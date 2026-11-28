@@ -54,4 +54,21 @@ describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
     recordFunnelcakeFailure(apiUrl, 'new outage 3');
     expect(mockCaptureMessage).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps a breadcrumb for each failure while the circuit is already open', () => {
+    recordFunnelcakeFailure(apiUrl, 'timeout 1');
+    recordFunnelcakeFailure(apiUrl, 'timeout 2');
+    recordFunnelcakeFailure(apiUrl, 'timeout 3');
+    mockAddBreadcrumb.mockReset();
+
+    recordFunnelcakeFailure(apiUrl, 'HTTP 502');
+
+    expect(mockAddBreadcrumb).toHaveBeenCalledTimes(1);
+    expect(mockAddBreadcrumb).toHaveBeenCalledWith('Funnelcake API error', 'api', {
+      apiUrl,
+      errorCount: 4,
+      error: 'HTTP 502',
+    });
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+  });
 });
