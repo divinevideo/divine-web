@@ -90,8 +90,9 @@ export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
   // while the circuit is already open, still leave a breadcrumb trail.
   if (status.available && !newStatus.available) {
     debugError(`[FunnelcakeHealth] Circuit opened for ${apiUrl} after ${newErrorCount} failures: ${error}`);
-    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, errorCount: newErrorCount, lastError: error });
-    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, errorCount: newErrorCount, lastError: error } });
+    // No errorCount here: the transition always happens at exactly the threshold.
+    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, lastError: error });
+    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, lastError: error } });
     return;
   }
 

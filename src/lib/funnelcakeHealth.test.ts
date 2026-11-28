@@ -40,6 +40,10 @@ describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
     // 3rd failure opens the circuit -> report once
     recordFunnelcakeFailure(apiUrl, 'timeout 3');
     expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      extra: { apiUrl, lastError: 'timeout 3' },
+    });
 
     // Subsequent failures while already open must not spam Sentry
     recordFunnelcakeFailure(apiUrl, 'timeout 4');
