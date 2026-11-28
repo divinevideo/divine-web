@@ -59,6 +59,20 @@ describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
     expect(mockCaptureMessage).toHaveBeenCalledTimes(2);
   });
 
+  it('leaves only the circuit-opened breadcrumb for the failure that opens the circuit', () => {
+    recordFunnelcakeFailure(apiUrl, 'timeout 1');
+    recordFunnelcakeFailure(apiUrl, 'timeout 2');
+    mockAddBreadcrumb.mockReset();
+
+    recordFunnelcakeFailure(apiUrl, 'timeout 3');
+
+    expect(mockAddBreadcrumb).toHaveBeenCalledTimes(1);
+    expect(mockAddBreadcrumb).toHaveBeenCalledWith('Funnelcake circuit breaker opened', 'api', {
+      apiUrl,
+      lastError: 'timeout 3',
+    });
+  });
+
   it('keeps a breadcrumb for each failure while the circuit is already open', () => {
     recordFunnelcakeFailure(apiUrl, 'timeout 1');
     recordFunnelcakeFailure(apiUrl, 'timeout 2');
