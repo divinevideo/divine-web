@@ -13,7 +13,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ArrowsClockwise as RefreshCw } from '@phosphor-icons/react';
 import { feedUrls } from '@/lib/feedUrls';
-import { useRssFeedAvailable } from '@/hooks/useRssFeedAvailable';
 import type { SortMode } from '@/types/nostr';
 import { SORT_MODES } from '@/lib/constants/sortModes';
 
@@ -23,11 +22,10 @@ export function HomePage() {
   const { data: followList, isLoading, isFetching, dataUpdatedAt } = useFollowList();
   const [sortMode, setSortMode] = useState<SortMode | undefined>(undefined);
 
-  // RSS auto-discovery link for feed readers (only if feed endpoints exist)
-  const rssFeedAvailable = useRssFeedAvailable();
+  // RSS auto-discovery link for feed readers
   const userNpub = user?.pubkey ? nip19.npubEncode(user.pubkey) : '';
   useHead({
-    link: rssFeedAvailable ? [
+    link: [
       {
         rel: 'alternate',
         type: 'application/rss+xml',
@@ -40,7 +38,7 @@ export function HomePage() {
         title: 'Your Feed - Divine',
         href: feedUrls.userFeed(userNpub),
       }] : []),
-    ] : [],
+    ],
   });
 
   // Check if data is from cache (not currently fetching but has data)

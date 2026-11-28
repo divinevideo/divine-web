@@ -9,7 +9,6 @@ import { nip19 } from 'nostr-tools';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { useHead, useSeoMeta } from '@unhead/react';
 import { feedUrls } from '@/lib/feedUrls';
-import { useRssFeedAvailable } from '@/hooks/useRssFeedAvailable';
 import { SquaresFour as Grid, List, CircleNotch as Loader2 } from '@phosphor-icons/react';
 import { PROFILE_SORT_MODES } from '@/lib/constants/sortModes';
 import InfiniteScroll from 'react-infinite-scroll-component';
@@ -260,11 +259,10 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     ? resolveDisplayName(metadata, pubkey)
     : t('profilePage.defaultUser');
 
-  // RSS auto-discovery link for feed readers (only if feed endpoints exist)
-  const rssFeedAvailable = useRssFeedAvailable();
+  // RSS auto-discovery link for feed readers
   const profileNpub = pubkey ? nip19.npubEncode(pubkey) : '';
   useHead({
-    link: rssFeedAvailable && profileNpub ? [
+    link: profileNpub ? [
       {
         rel: 'alternate',
         type: 'application/rss+xml',

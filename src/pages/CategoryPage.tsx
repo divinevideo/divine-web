@@ -8,7 +8,6 @@ import { SmartLink } from '@/components/SmartLink';
 import { ArrowLeft, GridFour as Grid3X3, List, Rss } from '@phosphor-icons/react';
 import { useHead, useSeoMeta } from '@unhead/react';
 import { feedUrls } from '@/lib/feedUrls';
-import { useRssFeedAvailable } from '@/hooks/useRssFeedAvailable';
 import { VideoFeed } from '@/components/VideoFeed';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -31,10 +30,9 @@ export function CategoryPage() {
   const displayName = config?.label || categoryName;
   const emoji = config?.emoji || '';
 
-  // RSS auto-discovery link for feed readers (only if feed endpoints exist)
-  const rssFeedAvailable = useRssFeedAvailable();
+  // RSS auto-discovery link for feed readers
   useHead({
-    link: rssFeedAvailable && categoryName ? [
+    link: categoryName ? [
       {
         rel: 'alternate',
         type: 'application/rss+xml',
@@ -100,16 +98,14 @@ export function CategoryPage() {
                 </p>
               </div>
             </div>
-            {rssFeedAvailable && (
-              <a
-                href={feedUrls.category(categoryName)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <Rss className="h-3.5 w-3.5" /> {t('categoryPage.rssLabel')}
-              </a>
-            )}
+            <a
+              href={feedUrls.category(categoryName)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <Rss className="h-3.5 w-3.5" /> {t('categoryPage.rssLabel')}
+            </a>
           </div>
 
           {/* View Toggle and Sort Selector */}

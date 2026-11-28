@@ -23,7 +23,6 @@ import { LoginArea } from '@/components/auth/LoginArea';
 import { cn } from '@/lib/utils';
 import { isChatEnabled } from '@/lib/chat/config';
 import { feedUrls } from '@/lib/feedUrls';
-import { useRssFeedAvailable } from '@/hooks/useRssFeedAvailable';
 import { usePlatformStats } from '@/hooks/usePlatformStats';
 import { LanguageMenu } from '@/components/LanguageMenu';
 import { SocialLinks } from '@/components/SocialLinks';
@@ -75,7 +74,6 @@ export function AppSidebar({ className }: { className?: string }) {
   const [divineOpen, setDivineOpen] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
 
-  const rssFeedAvailable = useRssFeedAvailable();
   const { data: platformStats } = usePlatformStats();
   const { data: categories } = useCategories();
   // Funnelcake answers 200 with vine_videos: 0 when its count query fails, so a
@@ -327,7 +325,7 @@ export function AppSidebar({ className }: { className?: string }) {
           </div>
         )}
 
-        {rssFeedAvailable && <div className="mt-4 px-3">
+        <div className="mt-4 px-3">
           <Collapsible open={rssOpen} onOpenChange={setRssOpen}>
             <CollapsibleTrigger asChild>
               <button
@@ -375,7 +373,7 @@ export function AppSidebar({ className }: { className?: string }) {
               </div>
             </CollapsibleContent>
           </Collapsible>
-        </div>}
+        </div>
 
         {/* Theme Toggle */}
         <div className="mt-4 px-3">

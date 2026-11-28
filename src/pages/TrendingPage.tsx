@@ -7,7 +7,6 @@ import { Rss } from '@phosphor-icons/react';
 import { useHead } from '@unhead/react';
 import { VideoFeed } from '@/components/VideoFeed';
 import { feedUrls } from '@/lib/feedUrls';
-import { useRssFeedAvailable } from '@/hooks/useRssFeedAvailable';
 import type { SortMode } from '@/types/nostr';
 import { EXTENDED_SORT_MODES as SORT_MODES } from '@/lib/constants/sortModes';
 
@@ -15,17 +14,16 @@ export function TrendingPage() {
   const { t } = useTranslation();
   const [sortMode, setSortMode] = useState<SortMode>('hot');
 
-  // RSS auto-discovery link for feed readers (only if feed endpoints exist)
-  const rssFeedAvailable = useRssFeedAvailable();
+  // RSS auto-discovery link for feed readers
   useHead({
-    link: rssFeedAvailable ? [
+    link: [
       {
         rel: 'alternate',
         type: 'application/rss+xml',
         title: t('trendingPage.rssTitle'),
         href: feedUrls.trending(),
       },
-    ] : [],
+    ],
   });
 
   return (
@@ -39,16 +37,14 @@ export function TrendingPage() {
                 {t('trendingPage.subheading')}
               </p>
             </div>
-            {rssFeedAvailable && (
-              <a
-                href={feedUrls.trending()}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <Rss className="h-3.5 w-3.5" /> {t('trendingPage.rssLink')}
-              </a>
-            )}
+            <a
+              href={feedUrls.trending()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <Rss className="h-3.5 w-3.5" /> {t('trendingPage.rssLink')}
+            </a>
           </div>
 
           {/* Sort mode selector as prominent tabs/buttons */}
