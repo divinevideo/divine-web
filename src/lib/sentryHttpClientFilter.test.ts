@@ -210,6 +210,21 @@ describe('shouldDropHandledMediaHttpClientEvent', () => {
     expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(true);
   });
 
+  // The player probes `hlsUrl || allUrls[currentUrlIndex]`, so videos without
+  // HLS send the same HEAD to the blob or MP4 URL.
+  it.each([
+    'https://media.divine.video/f423713',
+    'https://media.divine.video/f423713/downloads/default.mp4',
+  ])('keeps 422 responses to HEAD probes of non-HLS media %s', (url) => {
+    const event = createHttpClientEvent({
+      url,
+      method: 'HEAD',
+      statusCode: 422,
+    });
+
+    expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(false);
+  });
+
   it.each(['GET', undefined])('keeps HLS 422 events with request method %s', (method) => {
     const event = createHttpClientEvent({
       url: 'https://media.divine.video/f423713/hls/master.m3u8',
