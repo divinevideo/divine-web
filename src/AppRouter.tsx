@@ -223,6 +223,7 @@ export function AppRouter() {
         {/* /about redirects to about.divine.video via _redirects (301) */}
         <Route path="/authenticity" element={<AuthenticityPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/open-source" element={<OpenSourcePage />} />
         <Route path="/proofmode" element={<ProofModePage />} />

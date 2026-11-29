@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { nip19 } from 'nostr-tools';
+
+import { buildVideoPath } from '@/lib/eventRouting';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 
@@ -18,12 +21,17 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     mockUseVideoByIdFunnelcake(options),
 }));
 
+function Destination() {
+  const { pathname, search, hash } = useLocation();
+  return <output aria-label="Video destination">{pathname}{search}{hash}</output>;
+}
+
 function renderWithRoute(initialPath: string, report = vi.fn()) {
   return render(
     <PagePerformanceContext.Provider value={report}><MemoryRouter initialEntries={[initialPath]}>
       <Routes>
         <Route path="/v/:legacyVineId" element={<LegacyVineVideoPage />} />
-        <Route path="/video/:id" element={<div data-testid="redirected" />} />
+        <Route path="/video/:id" element={<Destination />} />
         <Route path="*" element={<div data-testid="not-routed" />} />
       </Routes>
     </MemoryRouter></PagePerformanceContext.Provider>,
@@ -67,7 +75,26 @@ describe('LegacyVineVideoPage', () => {
     renderWithRoute('/v/5B1TZKezL6r');
 
     await waitFor(() => {
-      expect(screen.getByTestId('redirected')).toBeInTheDocument();
+      expect(screen.getByLabelText('Video destination')).toHaveTextContent('/video/event-abc');
+    });
+  });
+
+  it('opens an addressable video link without making a legacy ID lookup', async () => {
+    const reference = nip19.naddrEncode({
+      kind: 34236,
+      pubkey: 'a'.repeat(64),
+      identifier: 'sample-video',
+    });
+    setLookupResult({ video: null, isLoading: false });
+
+    renderWithRoute(`/v/${reference}?hashtag=loops#details`);
+
+    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
+      `${buildVideoPath(reference)}?hashtag=loops#details`,
+    );
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
+      videoId: reference,
+      enabled: false,
     });
   });
 

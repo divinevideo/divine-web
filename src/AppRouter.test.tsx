@@ -55,6 +55,10 @@ vi.mock('./pages/NIP19Page', () => ({
   NIP19Page: () => <div data-testid="nip19-page" />,
 }));
 
+vi.mock('./pages/PrivacyPage', () => ({
+  default: () => <div>Privacy destination</div>,
+}));
+
 vi.mock('./pages/DiscoveryPage', () => ({
   default: () => <div data-testid="discovery-page" />,
 }));
@@ -120,6 +124,15 @@ describe('AppRouter', () => {
     sessionStorage.clear();
     window.history.pushState({}, '', '/');
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it('opens the privacy page from the privacy-policy URL', async () => {
+    window.history.pushState({}, '', '/privacy-policy');
+
+    renderRouter();
+
+    expect(await screen.findByText('Privacy destination')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/privacy');
   });
 
   // A reload of a logged-in page has a moment before the saved sign-in
