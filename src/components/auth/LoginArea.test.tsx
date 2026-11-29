@@ -1,8 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initializeI18n } from '@/lib/i18n';
+import { LegacyInviteRedirectPage } from '@/pages/LegacyInviteRedirectPage';
 import { LoginArea } from './LoginArea';
 
 const mockCloseLoginDialog = vi.fn();
@@ -46,6 +48,7 @@ describe('LoginArea', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
     sessionStorage.clear();
   });
 
@@ -74,5 +77,48 @@ describe('LoginArea', () => {
     expect(mockLoginDialog).toHaveBeenLastCalledWith(
       expect.objectContaining({ initialTab: 'register', isOpen: true }),
     );
+  });
+
+  function denySessionStorage() {
+    vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Access is denied for this document.', 'SecurityError');
+    });
+  }
+
+  it('keeps the log-in button usable when the browser denies session storage', async () => {
+    denySessionStorage();
+    const user = userEvent.setup();
+
+    render(<LoginArea />);
+    await user.click(screen.getByRole('button', { name: /Log in/i }));
+
+    expect(screen.getByText('Login Dialog')).toBeInTheDocument();
+    expect(mockLoginDialog).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialTab: 'signin', isOpen: true }),
+    );
+  });
+
+  it('opens signup once after a retired invite when session storage is denied', async () => {
+    denySessionStorage();
+
+    const view = render(
+      <MemoryRouter initialEntries={['/invite/retired-code']}>
+        <Routes>
+          <Route path="/invite/:code" element={
+            <LegacyInviteRedirectPage hasUser={false} isSessionResolving={false} />
+          } />
+          <Route path="/" element={<LoginArea />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Login Dialog')).toBeInTheDocument();
+    expect(mockLoginDialog).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialTab: 'register', isOpen: true }),
+    );
+
+    view.unmount();
+    render(<LoginArea />);
+    expect(screen.queryByText('Login Dialog')).not.toBeInTheDocument();
   });
 });

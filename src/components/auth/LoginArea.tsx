@@ -10,6 +10,7 @@ import { useLoggedInAccounts } from '@/hooks/useLoggedInAccounts';
 import { AccountSwitcher } from './AccountSwitcher';
 import { cn } from '@/lib/utils';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
+import { consumeSignupDialogRequest } from '@/lib/signupDialogRequest';
 
 export interface LoginAreaProps {
   className?: string;
@@ -22,10 +23,8 @@ export function LoginArea({ className }: LoginAreaProps) {
   const [localLoginDialogOpen, setLocalLoginDialogOpen] = useState(false);
   const [localInitialTab, setLocalInitialTab] = useState<'register' | 'signin'>('signin');
 
-  // Open registration from the legacy #signup deep link handling in main.tsx.
   useEffect(() => {
-    if (sessionStorage.getItem('openSignup')) {
-      sessionStorage.removeItem('openSignup');
+    if (consumeSignupDialogRequest()) {
       setLocalInitialTab('register');
       setLocalLoginDialogOpen(true);
     }

@@ -4,6 +4,7 @@ import { CircleNotch } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 
 import { captureProductAnalyticsUtm } from '@/lib/analyticsClient';
+import { requestSignupDialog } from '@/lib/signupDialogRequest';
 
 interface LegacyInviteRedirectPageProps {
   hasUser: boolean;
@@ -25,7 +26,7 @@ export function LegacyInviteRedirectPage({
     captureProductAnalyticsUtm(window.location.search);
 
     if (!hasUser) {
-      sessionStorage.setItem('openSignup', '1');
+      requestSignupDialog();
     }
 
     navigate(hasUser ? '/home' : '/', { replace: true });
