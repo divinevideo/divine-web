@@ -3,7 +3,7 @@
  */
 
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Outlet, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Outlet, Route, useLocation, useParams } from "react-router-dom";
 import { SentryRoutes } from '@/components/SentryRoutes';
 import { PagePerformanceProvider } from '@/components/PagePerformanceProvider';
 import { ScrollToTop } from "./components/ScrollToTop";
@@ -117,6 +117,12 @@ function InviteLinkRoute({
   );
 }
 
+function LegacyTagRedirect() {
+  const { tag = '' } = useParams<'tag'>();
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: `/t/${encodeURIComponent(tag)}`, search, hash }} replace />;
+}
+
 export function AppRouter() {
   const { user, isAuthPending, isRenewingSession } = useCurrentUser();
 
@@ -149,6 +155,7 @@ export function AppRouter() {
       <Route path="/category" element={<CategoriesIndexPage />} />
       <Route path="/category/:name" element={<CategoryPage />} />
       <Route path="/t/:tag" element={<TagPage />} />
+      <Route path="/tag/:tag" element={<LegacyTagRedirect />} />
       <Route path="/profile/:npub" element={<ProfilePage />} />
       <Route path="/profile/:npub/lists" element={<ProfileListsPage />} />
       <Route path="/video/:id" element={<VideoPage />} />
@@ -214,6 +221,7 @@ export function AppRouter() {
         {/* /about redirects to about.divine.video via _redirects (301) */}
         <Route path="/authenticity" element={<AuthenticityPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/open-source" element={<OpenSourcePage />} />
         <Route path="/proofmode" element={<ProofModePage />} />
