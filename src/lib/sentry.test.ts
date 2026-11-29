@@ -1,3 +1,4 @@
+import { stringMatchesSomePattern } from '@sentry/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const sentryMocks = vi.hoisted(() => ({
@@ -65,6 +66,19 @@ describe('initializeSentry', () => {
       replaysSessionSampleRate: 0,
       replaysOnErrorSampleRate: 0,
     });
+  });
+
+  it.each([
+    ['TypeError: Failed to fetch', true],
+    ['TypeError: Failed to fetch dynamically imported module: https://example.test/assets/page.js', false],
+  ])('sets Sentry filtering for %s', (message, ignored) => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    initializeSentry();
+
+    expect(stringMatchesSomePattern(message, sentryMocks.init.mock.calls[0][0].ignoreErrors)).toBe(ignored);
   });
 });
 
