@@ -232,7 +232,9 @@ describe('AppRouter', () => {
 
   it('shows the 404 page without reporting an application error', async () => {
     window.history.pushState({}, '', '/missing/page');
+    // Sentry captures both levels as issues (src/lib/sentry.ts).
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     try {
       renderRouter();
@@ -240,8 +242,15 @@ describe('AppRouter', () => {
       expect(await screen.findByRole('heading', { name: '404' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Get Me Outta Here!' })).toHaveAttribute('href', '/');
       expect(consoleError).not.toHaveBeenCalled();
+      // BrowserRouter logs its one-time v7 future-flag notices in development
+      // only; which test triggers them depends on run order, so skip them.
+      const warnings = consoleWarn.mock.calls.filter(
+        ([message]) => !String(message).includes('React Router Future Flag Warning'),
+      );
+      expect(warnings).toEqual([]);
     } finally {
       consoleError.mockRestore();
+      consoleWarn.mockRestore();
     }
   });
 
