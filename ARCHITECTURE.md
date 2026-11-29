@@ -183,6 +183,11 @@ accounts and older or non-Divine clients.
 People-list detail routes preserve `?relays=` hints from NIP-19 addresses and
 generic event redirects so lists published only to non-default relays can still
 be resolved.
+
+Incoming `/privacy-policy` and `/tag/:tag` links redirect to `/privacy`
+and `/t/:tag`. Explicit Nostr video references under `/v/:id` redirect
+to the corresponding `/video/:id` route for author-aware resolution.
+
 A video named by its author (an `naddr1` or a raw `kind:pubkey:d` coordinate)
 can route to `/video/<naddr>` or `/video/<kind>:<pubkey>:<d>`. New video
 shares encode the complete address as `naddr` before requesting a short link;

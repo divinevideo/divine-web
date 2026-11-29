@@ -54,6 +54,14 @@ vi.mock('./pages/NIP19Page', () => ({
   NIP19Page: () => <div data-testid="nip19-page" />,
 }));
 
+vi.mock('./pages/PrivacyPage', () => ({
+  default: () => <div>Privacy destination</div>,
+}));
+
+vi.mock('./pages/TagPage', () => ({
+  TagPage: () => <div>Hashtag destination</div>,
+}));
+
 vi.mock('./pages/DiscoveryPage', () => ({
   default: () => <div data-testid="discovery-page" />,
 }));
@@ -109,6 +117,26 @@ describe('AppRouter', () => {
     sessionStorage.clear();
     window.history.pushState({}, '', '/');
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it('opens the privacy page from the privacy-policy URL', async () => {
+    window.history.pushState({}, '', '/privacy-policy');
+
+    renderRouter();
+
+    expect(await screen.findByText('Privacy destination')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/privacy');
+  });
+
+  it('opens a hashtag from the tag URL with its original query and fragment', async () => {
+    window.history.pushState({}, '', '/tag/caf%C3%A9?source=link#videos');
+
+    renderRouter();
+
+    expect(await screen.findByText('Hashtag destination')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/t/caf%C3%A9');
+    expect(window.location.search).toBe('?source=link');
+    expect(window.location.hash).toBe('#videos');
   });
 
   // A reload of a logged-in page has a moment before the saved sign-in

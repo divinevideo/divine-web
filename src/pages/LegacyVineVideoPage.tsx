@@ -1,18 +1,28 @@
+import { useLocation, useParams, Navigate } from 'react-router-dom';
+
 import { usePageContentReady } from '@/hooks/usePageContentReady';
-import { useParams, Navigate } from 'react-router-dom';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
 import { buildVideoPath } from '@/lib/eventRouting';
-import NotFound from './NotFound';
+import { parseVideoRouteId } from '@/lib/videoRoute';
+import NotFound from '@/pages/NotFound';
 
 export function LegacyVineVideoPage() {
-  const { legacyVineId } = useParams<{ legacyVineId: string }>();
+  const { legacyVineId = '' } = useParams<{ legacyVineId: string }>();
+  const { search, hash } = useLocation();
+  const target = parseVideoRouteId(legacyVineId);
+  const directVideo = Boolean(target.address || target.eventId);
+  const needsLookup = Boolean(legacyVineId && !directVideo);
 
   const { video, isLoading } = useVideoByIdFunnelcake({
-    videoId: legacyVineId || '',
-    enabled: !!legacyVineId,
+    videoId: legacyVineId,
+    enabled: needsLookup,
   });
 
-  usePageContentReady(!legacyVineId || (!isLoading && !video) ? 'error' : null);
+  usePageContentReady(!legacyVineId || (needsLookup && !isLoading && !video) ? 'error' : null);
+
+  if (directVideo) {
+    return <Navigate to={{ pathname: buildVideoPath(legacyVineId), search, hash }} replace />;
+  }
 
   if (!legacyVineId) {
     return <NotFound />;
