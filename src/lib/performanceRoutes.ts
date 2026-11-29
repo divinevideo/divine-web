@@ -2,7 +2,7 @@ import { matchPath, parsePath } from 'react-router-dom';
 
 const routes = [
   '/', '/discovery', '/discovery/:tab', '/trending', '/popular', '/hashtags',
-  '/hashtag/:tag', '/category', '/category/:name', '/t/:tag',
+  '/hashtag/:tag', '/tag/:tag', '/category', '/category/:name', '/t/:tag',
   '/profile/:npub/lists', '/profile/:npub', '/u/:userId', '/video/:id', '/v/:legacyVineId',
   '/search', '/leaderboard', '/merch', '/supporters', '/services',
   '/list/:pubkey/:listId', '/people-lists/:pubkey/:listId',

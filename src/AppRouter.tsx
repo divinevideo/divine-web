@@ -117,6 +117,12 @@ function InviteLinkRoute({
   );
 }
 
+function LegacyHashtagRedirect() {
+  const { pathname, search, hash } = useLocation();
+  const hashtagPath = pathname.replace(/^\/[^/]+/, '/hashtag');
+  return <Navigate to={{ pathname: hashtagPath, search, hash }} replace />;
+}
+
 export function AppRouter() {
   const { user, isAuthPending, isRenewingSession } = useCurrentUser();
 
@@ -146,6 +152,7 @@ export function AppRouter() {
       <Route path="/popular" element={<PopularPage />} />
       <Route path="/hashtags" element={<HashtagDiscoveryPage />} />
       <Route path="/hashtag/:tag" element={<HashtagPage />} />
+      <Route path="/tag/:tag" element={<LegacyHashtagRedirect />} />
       <Route path="/category" element={<CategoriesIndexPage />} />
       <Route path="/category/:name" element={<CategoryPage />} />
       <Route path="/t/:tag" element={<TagPage />} />

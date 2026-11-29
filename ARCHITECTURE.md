@@ -135,6 +135,8 @@ in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
+Hashtag RSS channel links at `/tag/:tag` redirect to `/hashtag/:tag`,
+preserving the encoded tag, query string, and fragment.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
 Community chat `/chat/*` and `/invite/<naddr>` capability routes always support

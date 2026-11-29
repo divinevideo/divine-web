@@ -58,6 +58,16 @@ vi.mock('./pages/DiscoveryPage', () => ({
   default: () => <div data-testid="discovery-page" />,
 }));
 
+vi.mock('./pages/HashtagPage', async () => {
+  const { useParams } = await import('react-router-dom');
+  return {
+    default: function HashtagPage() {
+      const { tag } = useParams();
+      return <h1>#{tag}</h1>;
+    },
+  };
+});
+
 vi.mock('./pages/ExitStartPage', () => ({
   ExitStartPage: () => <div data-testid="exit-start-page" />,
 }));
@@ -331,6 +341,17 @@ describe('AppRouter', () => {
       await screen.findByRole('heading', { name: 'Move your Divine account' }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId('nip19-page')).not.toBeInTheDocument();
+  });
+
+  it.each(['/tag', '/%74ag'])('opens the hashtag from an RSS channel link at %s', async (prefix) => {
+    window.history.pushState({}, '', `${prefix}/caf%C3%A9?sort=recent#videos`);
+
+    renderRouter();
+
+    expect(await screen.findByRole('heading', { name: '#café' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/hashtag/caf%C3%A9');
+    expect(window.location.search).toBe('?sort=recent');
+    expect(window.location.hash).toBe('#videos');
   });
 
   it('routes the public download page outside the app shell', async () => {
