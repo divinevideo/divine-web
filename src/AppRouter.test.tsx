@@ -230,6 +230,21 @@ describe('AppRouter', () => {
     expect(screen.getByTestId('discovery-page')).toBeInTheDocument();
   });
 
+  it('shows the 404 page without reporting an application error', async () => {
+    window.history.pushState({}, '', '/missing/page');
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      renderRouter();
+
+      expect(await screen.findByRole('heading', { name: '404' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Get Me Outta Here!' })).toHaveAttribute('href', '/');
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it('redirects retired invite URLs to ordinary signup with sanitized campaign attribution', async () => {
     mockUseCurrentUser.mockReturnValue({
       user: undefined,
