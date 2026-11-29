@@ -25,6 +25,8 @@ original address after the history update.
 [`src/main.tsx`](./src/main.tsx) sets up root services (Sentry, i18n, etc),
 hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
+If the browser cannot load a lazy module needed to render the page, the
+boundary tries one automatic reload per tab and build and reports the error.
 [`src/App.tsx`](./src/App.tsx) assembles multiple provider layers and UI
 primitives (toast, tooltip). Add new providers there. [`src/AppRouter.tsx`](./src/AppRouter.tsx) defines all routes using
 react-router-dom `BrowserRouter`. Primary feed routes (`Index`, `DiscoveryPage`,

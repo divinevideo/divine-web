@@ -1,5 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { trackError } from '@/lib/analytics';
+import { reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
 import { captureException } from '@/lib/sentry';
 
 interface ErrorBoundaryState {
@@ -33,6 +34,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    reloadAfterModuleLoadFailure(error, window);
+
     console.error('Error caught by ErrorBoundary:', error, errorInfo);
 
     // Report to Sentry (primary crash reporting)
