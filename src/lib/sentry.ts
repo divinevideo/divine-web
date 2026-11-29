@@ -268,7 +268,7 @@ export function initializeSentry() {
       "Can't find variable: logMutedMessage",
       // Network errors that are expected
       'Network request failed',
-      'Failed to fetch',
+      /Failed to fetch(?! dynamically imported module(?::|$))/,
       'Load failed',
       // User aborted requests
       'AbortError',
