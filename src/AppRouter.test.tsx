@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getProductAnalyticsUtm } from '@/lib/analyticsClient';
 import { initializeI18n } from '@/lib/i18n';
+import { consumeRegistrationDialogRequest } from '@/lib/registrationDialogRequest';
 import AppRouter from './AppRouter';
 import communityFixture from '../test-fixtures/concord/community-interop.json';
 
@@ -269,6 +270,24 @@ describe('AppRouter', () => {
     });
     expect(sessionStorage.getItem('openSignup')).toBeNull();
     expect(screen.getByTestId('home-page')).toBeInTheDocument();
+  });
+
+  it('redirects a retired invite to signup when the browser blocks session storage', async () => {
+    mockUseCurrentUser.mockReturnValue({ user: undefined, isAuthPending: false });
+    window.history.pushState({}, '', '/invite/ABCD-1234');
+    const blockedStorage = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage access is denied', 'SecurityError');
+    });
+
+    try {
+      renderRouter();
+
+      expect(await screen.findByTestId('index-page')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/');
+      expect(consumeRegistrationDialogRequest()).toBe(true);
+    } finally {
+      blockedStorage.mockRestore();
+    }
   });
 
   it('waits for session restoration before redirecting a stale session to signup', async () => {
