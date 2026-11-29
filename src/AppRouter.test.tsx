@@ -344,12 +344,12 @@ describe('AppRouter', () => {
   });
 
   it.each(['/tag', '/%74ag'])('opens the hashtag from an RSS channel link at %s', async (prefix) => {
-    window.history.pushState({}, '', `${prefix}/caf%C3%A9?sort=recent#videos`);
+    window.history.pushState({}, '', `${prefix}/caf%C3%A9%3Fmusic%23live?sort=recent#videos`);
 
     renderRouter();
 
-    expect(await screen.findByRole('heading', { name: '#café' })).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/hashtag/caf%C3%A9');
+    expect(await screen.findByRole('heading', { name: '#café?music#live' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/hashtag/caf%C3%A9%3Fmusic%23live');
     expect(window.location.search).toBe('?sort=recent');
     expect(window.location.hash).toBe('#videos');
   });
