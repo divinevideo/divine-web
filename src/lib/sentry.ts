@@ -310,8 +310,9 @@ export function initializeSentry() {
       "Blocked a frame with origin",
       // Android WebView Java bridge errors
       'Java bridge method invocation error',
-      // Sentry SDK internal error on iOS DuckDuckGo/older browsers
+      // Browser user-script bridge errors
       'feature named `performanceMetrics` was not found',
+      /^feature named `pageContext` was not found$/,
     ],
 
     // Don't send PII
