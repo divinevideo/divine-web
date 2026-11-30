@@ -1,3 +1,4 @@
+import { BrowserClient, defaultStackParser, eventFiltersIntegration, makeFetchTransport } from '@sentry/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const sentryMocks = vi.hoisted(() => ({
@@ -65,6 +66,27 @@ describe('initializeSentry', () => {
       replaysSessionSampleRate: 0,
       replaysOnErrorSampleRate: 0,
     });
+  });
+
+  it('drops the browser pageContext error while keeping other missing feature errors', () => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    initializeSentry();
+
+    const filter = eventFiltersIntegration();
+    const client = new BrowserClient({
+      ignoreErrors: sentryMocks.init.mock.calls[0][0].ignoreErrors,
+      integrations: [filter],
+      stackParser: defaultStackParser,
+      transport: makeFetchTransport,
+    });
+    const browserError = { exception: { values: [{ type: 'Error', value: 'feature named `pageContext` was not found' }] } };
+    const otherError = { exception: { values: [{ type: 'Error', value: 'feature named `player` was not found' }] } };
+
+    expect(filter.processEvent?.(browserError, {}, client)).toBeNull();
+    expect(filter.processEvent?.(otherError, {}, client)).toEqual(otherError);
   });
 });
 
