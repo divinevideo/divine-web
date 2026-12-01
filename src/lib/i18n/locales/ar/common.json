@@ -751,11 +751,11 @@
       "mastodon": "انشر toot يحتوي على النص أدناه، ثم الصق معرّف المنشور من الرابط.",
       "telegram": "أرسل رسالة في قناة/مجموعة عامة تحتوي على النص أدناه، ثم الصق مسار الرسالة (مثلاً channelname/123).",
       "bluesky": "انشر على Bluesky منشوراً يحتوي على النص أدناه، ثم الصق مفتاح السجل (rkey) من رابط المنشور.",
-      "discord": "انشر رسالة تحتوي على النص أدناه، ثم انقر عليها بزر الفأرة الأيمن واختر \u2066«Copy Message Link»\u2069 (نسخ رابط الرسالة). لا يمكن لدعوة الخادم أن تثبت من يملك الحساب. أدخل اسم مستخدم Discord الخاص بك — الاسم الموجود في ملفك الشخصي، وليس اسم العرض."
+      "discord": "انشر رسالة تحتوي على النص أدناه، ثم انقر عليها بزر الفأرة الأيمن واختر ⁦«Copy Message Link»⁩ (نسخ رابط الرسالة). لا يمكن لدعوة الخادم أن تثبت من يملك الحساب. أدخل اسم مستخدم Discord الخاص بك — الاسم الموجود في ملفك الشخصي، وليس اسم العرض."
     },
     "toastErrorTitle": "خطأ",
     "toastEnterProof": "يرجى إدخال رابط أو معرّف الإثبات",
-    "toastInvalidDiscordLink": "الصق رابط رسالة من Discord: انقر على رسالتك بزر الفأرة الأيمن واختر \u2066«Copy Message Link»\u2069 (نسخ رابط الرسالة).",
+    "toastInvalidDiscordLink": "الصق رابط رسالة من Discord: انقر على رسالتك بزر الفأرة الأيمن واختر ⁦«Copy Message Link»⁩ (نسخ رابط الرسالة).",
     "discordUsernameLabel": "اسم مستخدم Discord الخاص بك",
     "discordUsernamePlaceholder": "yourusername",
     "youtubeChannelLabel": "اسمك المعرِّف (@) على YouTube أو معرّف القناة",
@@ -895,10 +895,8 @@
   "videoMetadataForm": {
     "titleLabel": "العنوان *",
     "titlePlaceholder": "سمِّ حلقتك",
-    "titleCharCount": "{{count}}/{{max}} حرف",
     "descriptionLabel": "الوصف",
     "descriptionPlaceholder": "قل شيئاً عنه...",
-    "descriptionCharCount": "{{count}}/{{max}} حرف",
     "hashtagsLabel": "الوسوم",
     "hashtagsPlaceholder": "ضع الوسوم (اضغط Enter)",
     "addHashtagButton": "إضافة",
@@ -913,7 +911,8 @@
     "publishSuccessTitle": "حلقتك منشورة.",
     "publishSuccessDescription": "هيا بنا.",
     "publishErrorTitle": "لم تُنشر.",
-    "publishErrorDescription": "تعثّر النشر. هل تجرب من جديد؟"
+    "publishErrorDescription": "تعثّر النشر. هل تجرب من جديد؟",
+    "metadataLimitWarning": "تم الوصول إلى حد 64 كيلوبايت. أزل بعض المحتوى للمتابعة."
   },
   "uploadPage": {
     "loginRequiredTitle": "تسجيل الدخول مطلوب",

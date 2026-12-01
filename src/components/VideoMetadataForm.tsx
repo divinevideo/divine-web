@@ -8,11 +8,12 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { X, Hash, CircleNotch as Loader2 } from '@phosphor-icons/react';
+import { X, Hash, CircleNotch as Loader2, Warning } from '@phosphor-icons/react';
 import { useVideoUpload } from '@/hooks/useVideoUpload';
 import { usePublishVideo } from '@/hooks/usePublishVideo';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/useToast';
+import { isVideoMetadataOverLimit } from '@/lib/videoMetadataLimits';
 import { cn } from '@/lib/utils';
 
 interface VideoSegment {
@@ -44,6 +45,11 @@ export function VideoMetadataForm({
   const { mutateAsync: publishVideo, isPending: isPublishing } = usePublishVideo();
 
   const isProcessing = isUploading || isPublishing;
+  const isMetadataOverLimit = isVideoMetadataOverLimit({
+    title,
+    description,
+    hashtags,
+  });
 
   // Detect desktop
   useEffect(() => {
@@ -92,6 +98,15 @@ export function VideoMetadataForm({
       toast({
         title: t('videoMetadataForm.titleRequiredTitle'),
         description: t('videoMetadataForm.titleRequiredDescription'),
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (isMetadataOverLimit) {
+      toast({
+        title: t('videoMetadataForm.publishErrorTitle'),
+        description: t('videoMetadataForm.metadataLimitWarning'),
         variant: 'destructive',
       });
       return;
@@ -156,6 +171,16 @@ export function VideoMetadataForm({
       {/* Metadata Form - scrollable */}
       <div className="flex-1 overflow-y-auto pb-safe">
         <div className="p-4 space-y-4">
+          {isMetadataOverLimit && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              <Warning className="h-4 w-4 mt-0.5 flex-shrink-0" />
+              <span>{t('videoMetadataForm.metadataLimitWarning')}</span>
+            </div>
+          )}
+
           <div>
             <Label htmlFor="title">{t('videoMetadataForm.titleLabel')}</Label>
             <Input
@@ -163,13 +188,9 @@ export function VideoMetadataForm({
               placeholder={t('videoMetadataForm.titlePlaceholder')}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              maxLength={100}
               disabled={isProcessing}
               className="mt-1.5"
             />
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('videoMetadataForm.titleCharCount', { count: title.length, max: 100 })}
-            </p>
           </div>
 
           <div>
@@ -180,13 +201,9 @@ export function VideoMetadataForm({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
-              maxLength={500}
               disabled={isProcessing}
               className="mt-1.5"
             />
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('videoMetadataForm.descriptionCharCount', { count: description.length, max: 500 })}
-            </p>
           </div>
 
           <div>
@@ -255,7 +272,7 @@ export function VideoMetadataForm({
           <Button
             onClick={handlePublish}
             className="w-full h-11"
-            disabled={isProcessing || !title.trim()}
+            disabled={isProcessing || !title.trim() || isMetadataOverLimit}
           >
             {isProcessing ? (
               <>

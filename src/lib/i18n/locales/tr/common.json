@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "Başlık *",
     "titlePlaceholder": "Loop'una bir isim ver",
-    "titleCharCount": "{{count}}/{{max}} karakter",
     "descriptionLabel": "Açıklama",
     "descriptionPlaceholder": "Bunun hakkında bir şeyler söyle...",
-    "descriptionCharCount": "{{count}}/{{max}} karakter",
     "hashtagsLabel": "Hashtag'ler",
     "hashtagsPlaceholder": "Etiketle (Enter'a bas)",
     "addHashtagButton": "Ekle",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "Loop'un yayında.",
     "publishSuccessDescription": "Hadi bakalım.",
     "publishErrorTitle": "Çıkamadı.",
-    "publishErrorDescription": "Yayınlama takıldı. Tekrar dene?"
+    "publishErrorDescription": "Yayınlama takıldı. Tekrar dene?",
+    "metadataLimitWarning": "64KB sınırına ulaşıldı. Devam etmek için bazı içerikleri kaldırın."
   },
   "uploadPage": {
     "loginRequiredTitle": "Giriş Gerekli",

@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titel *",
     "titlePlaceholder": "Namnge din loop",
-    "titleCharCount": "{{count}}/{{max}} tecken",
     "descriptionLabel": "Beskrivning",
     "descriptionPlaceholder": "Säg något om den...",
-    "descriptionCharCount": "{{count}}/{{max}} tecken",
     "hashtagsLabel": "Hashtaggar",
     "hashtagsPlaceholder": "Tagga upp den (tryck Enter)",
     "addHashtagButton": "Lägg till",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "Din loop är live.",
     "publishSuccessDescription": "Nu kör vi.",
     "publishErrorTitle": "Den kom inte ut.",
-    "publishErrorDescription": "Publiceringen krånglade. Försök igen?"
+    "publishErrorDescription": "Publiceringen krånglade. Försök igen?",
+    "metadataLimitWarning": "Gränsen på 64KB är nådd. Ta bort innehåll för att fortsätta."
   },
   "uploadPage": {
     "loginRequiredTitle": "Inloggning krävs",
