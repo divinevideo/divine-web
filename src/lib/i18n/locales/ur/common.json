@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "عنوان *",
     "titlePlaceholder": "اپنے لوپ کا نام رکھیں",
-    "titleCharCount": "{{count}}/{{max}} حروف",
     "descriptionLabel": "تفصیل",
     "descriptionPlaceholder": "اس کے بارے میں کچھ لکھیں...",
-    "descriptionCharCount": "{{count}}/{{max}} حروف",
     "hashtagsLabel": "ہیش ٹیگز",
     "hashtagsPlaceholder": "ٹیگ لگائیں (Enter دبائیں)",
     "addHashtagButton": "شامل کریں",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "آپ کا لوپ لائیو ہے۔",
     "publishSuccessDescription": "چلیں جی۔",
     "publishErrorTitle": "باہر نہیں جا سکا۔",
-    "publishErrorDescription": "شائع کرتے وقت اٹک گیا۔ دوبارہ کوشش کریں؟"
+    "publishErrorDescription": "شائع کرتے وقت اٹک گیا۔ دوبارہ کوشش کریں؟",
+    "metadataLimitWarning": "64KB کی حد پوری ہو گئی۔ جاری رکھنے کے لیے کچھ مواد ہٹائیں۔"
   },
   "uploadPage": {
     "loginRequiredTitle": "لاگ اِن درکار ہے",

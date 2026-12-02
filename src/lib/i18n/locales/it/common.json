@@ -846,10 +846,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titolo *",
     "titlePlaceholder": "Dai un nome al tuo loop",
-    "titleCharCount": "{{count}}/{{max}} caratteri",
     "descriptionLabel": "Descrizione",
     "descriptionPlaceholder": "Di' qualcosa al riguardo...",
-    "descriptionCharCount": "{{count}}/{{max}} caratteri",
     "hashtagsLabel": "Hashtag",
     "hashtagsPlaceholder": "Aggiungi i tag (premi Invio)",
     "addHashtagButton": "Aggiungi",
@@ -864,7 +862,8 @@
     "publishSuccessTitle": "Il tuo loop è online.",
     "publishSuccessDescription": "Andiamo.",
     "publishErrorTitle": "Non è uscito.",
-    "publishErrorDescription": "La pubblicazione ha fatto cilecca. Riprovi?"
+    "publishErrorDescription": "La pubblicazione ha fatto cilecca. Riprovi?",
+    "metadataLimitWarning": "Limite di 64 KB raggiunto. Rimuovi alcuni contenuti per continuare."
   },
   "uploadPage": {
     "loginRequiredTitle": "Accesso richiesto",

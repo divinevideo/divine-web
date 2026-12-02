@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "标题 *",
     "titlePlaceholder": "给你的循环起个名",
-    "titleCharCount": "{{count}}/{{max}} 字符",
     "descriptionLabel": "描述",
     "descriptionPlaceholder": "说点什么吧…",
-    "descriptionCharCount": "{{count}}/{{max}} 字符",
     "hashtagsLabel": "话题标签",
     "hashtagsPlaceholder": "打上标签（回车添加）",
     "addHashtagButton": "添加",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "你的循环上线了。",
     "publishSuccessDescription": "走起！",
     "publishErrorTitle": "没能发出去。",
-    "publishErrorDescription": "发布卡住了，再试一次？"
+    "publishErrorDescription": "发布卡住了，再试一次？",
+    "metadataLimitWarning": "已达 64KB 上限。请删减一些内容再继续。"
   },
   "uploadPage": {
     "loginRequiredTitle": "需要登录",

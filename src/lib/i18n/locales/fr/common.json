@@ -846,10 +846,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titre *",
     "titlePlaceholder": "Nomme ton loop",
-    "titleCharCount": "{{count}}/{{max}} caractères",
     "descriptionLabel": "Description",
     "descriptionPlaceholder": "Dis quelque chose à propos...",
-    "descriptionCharCount": "{{count}}/{{max}} caractères",
     "hashtagsLabel": "Hashtags",
     "hashtagsPlaceholder": "Tague-le (appuie sur Entrée)",
     "addHashtagButton": "Ajouter",
@@ -864,7 +862,8 @@
     "publishSuccessTitle": "Ton loop est en ligne.",
     "publishSuccessDescription": "Allons-y.",
     "publishErrorTitle": "Pas passé.",
-    "publishErrorDescription": "La publication a coincé. On réessaie ?"
+    "publishErrorDescription": "La publication a coincé. On réessaie ?",
+    "metadataLimitWarning": "Limite de 64 Ko atteinte. Supprimez du contenu pour continuer."
   },
   "uploadPage": {
     "loginRequiredTitle": "Connexion requise",

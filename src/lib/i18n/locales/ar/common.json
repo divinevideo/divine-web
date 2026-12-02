@@ -895,10 +895,8 @@
   "videoMetadataForm": {
     "titleLabel": "العنوان *",
     "titlePlaceholder": "سمِّ حلقتك",
-    "titleCharCount": "{{count}}/{{max}} حرف",
     "descriptionLabel": "الوصف",
     "descriptionPlaceholder": "قل شيئاً عنه...",
-    "descriptionCharCount": "{{count}}/{{max}} حرف",
     "hashtagsLabel": "الوسوم",
     "hashtagsPlaceholder": "ضع الوسوم (اضغط Enter)",
     "addHashtagButton": "إضافة",
@@ -913,7 +911,8 @@
     "publishSuccessTitle": "حلقتك منشورة.",
     "publishSuccessDescription": "هيا بنا.",
     "publishErrorTitle": "لم تُنشر.",
-    "publishErrorDescription": "تعثّر النشر. هل تجرب من جديد؟"
+    "publishErrorDescription": "تعثّر النشر. هل تجرب من جديد؟",
+    "metadataLimitWarning": "تم الوصول إلى حد 64 كيلوبايت. أزل بعض المحتوى للمتابعة."
   },
   "uploadPage": {
     "loginRequiredTitle": "تسجيل الدخول مطلوب",

@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titel *",
     "titlePlaceholder": "Gib deinem Loop einen Namen",
-    "titleCharCount": "{{count}}/{{max}} Zeichen",
     "descriptionLabel": "Beschreibung",
     "descriptionPlaceholder": "Sag was dazu...",
-    "descriptionCharCount": "{{count}}/{{max}} Zeichen",
     "hashtagsLabel": "Hashtags",
     "hashtagsPlaceholder": "Tag dranhängen (Enter drücken)",
     "addHashtagButton": "Hinzufügen",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "Dein Loop ist live.",
     "publishSuccessDescription": "Auf geht's.",
     "publishErrorTitle": "Hat's nicht rausgeschafft.",
-    "publishErrorDescription": "Veröffentlichen hat geklemmt. Nochmal versuchen?"
+    "publishErrorDescription": "Veröffentlichen hat geklemmt. Nochmal versuchen?",
+    "metadataLimitWarning": "64KB-Limit erreicht. Entferne einige Inhalte, um fortzufahren."
   },
   "uploadPage": {
     "loginRequiredTitle": "Anmeldung erforderlich",

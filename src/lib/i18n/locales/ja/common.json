@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "タイトル *",
     "titlePlaceholder": "ループに名前を付けて",
-    "titleCharCount": "{{count}}/{{max}}文字",
     "descriptionLabel": "説明",
     "descriptionPlaceholder": "何か書いてみよう...",
-    "descriptionCharCount": "{{count}}/{{max}}文字",
     "hashtagsLabel": "ハッシュタグ",
     "hashtagsPlaceholder": "タグを付けよう（Enterキー）",
     "addHashtagButton": "追加",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "ループが公開されました。",
     "publishSuccessDescription": "いきましょう。",
     "publishErrorTitle": "公開できませんでした。",
-    "publishErrorDescription": "公開で問題が発生しました。もう一度試しますか？"
+    "publishErrorDescription": "公開で問題が発生しました。もう一度試しますか？",
+    "metadataLimitWarning": "64KBの上限に達しました。続けるにはコンテンツを削除してください。"
   },
   "uploadPage": {
     "loginRequiredTitle": "ログインが必要です",
