@@ -121,7 +121,7 @@ export function VideoMetadataForm({
 
       // Step 2: Publish to Nostr
       await publishVideo({
-        content: description,
+        content: description.trim(),
         videoUrl: uploadResult.url,
         title: title.trim(),
         duration: Math.round(uploadResult.duration / 1000), // Convert ms to seconds

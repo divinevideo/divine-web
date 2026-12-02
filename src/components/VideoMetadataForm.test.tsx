@@ -1,6 +1,6 @@
 // ABOUTME: Component tests for VideoMetadataForm 64 KB combined metadata limit
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_VIDEO_METADATA_BYTES } from '@/lib/videoMetadataLimits';
 import { VideoMetadataForm } from './VideoMetadataForm';
@@ -107,5 +107,22 @@ describe('VideoMetadataForm', () => {
 
     expect(screen.queryByRole('alert')).toBeNull();
     expect(publishButton.disabled).toBe(false);
+  });
+
+  it('publishes the trimmed description that the 64 KB budget measured', async () => {
+    mockUploadVideo.mockResolvedValue({ url: 'https://example.com/v.mp4', duration: 6000 });
+    mockPublishVideo.mockResolvedValue({});
+    renderForm();
+
+    fireEvent.change(screen.getByLabelText('videoMetadataForm.titleLabel'), {
+      target: { value: 'My loop' },
+    });
+    fireEvent.change(screen.getByLabelText('videoMetadataForm.descriptionLabel'), {
+      target: { value: '  hello world \n' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'videoMetadataForm.publishButton' }));
+
+    await waitFor(() => expect(mockPublishVideo).toHaveBeenCalledTimes(1));
+    expect(mockPublishVideo.mock.calls[0][0].content).toBe('hello world');
   });
 });
