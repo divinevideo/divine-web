@@ -95,7 +95,16 @@ addEventListener("fetch", (event) => event.respondWith(handleRequest(event)));
 // the visitor's host. Vary on the host headers everywhere so a shared cache
 // keyed on the backend Host never serves one host's response to another.
 async function handleRequest(event) {
-  return withHostVary(await routeRequest(event));
+  let response;
+  try {
+    response = await routeRequest(event);
+  } catch (err) {
+    // An escaped error would otherwise become a runtime 500 with no cache
+    // headers, which a shared cache could store under the backend key.
+    console.error('Unhandled request error:', err?.message, err?.stack);
+    response = uncacheableHostResponse('Internal Server Error', 500);
+  }
+  return withHostVary(response);
 }
 
 async function routeRequest(event) {
@@ -497,7 +506,9 @@ async function serveStaticWellKnownFile(request, pathname, { varyByOriginalHost 
     return new Response(wkResponse.body, { status: 200, headers });
   }
 
-  return new Response('Not Found', { status: 404 });
+  // Also reached for www and subdomain hosts before their own handling, so a
+  // miss must not be stored under the shared backend key.
+  return uncacheableHostResponse('Not Found', 404);
 }
 
 /**

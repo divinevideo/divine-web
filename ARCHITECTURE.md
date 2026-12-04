@@ -296,7 +296,9 @@ adds both headers to `Vary` on every response
 ([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
 keeping any tokens already there. Every subdomain response with a 4xx or 5xx
 status, such as `Profile not found`, is `private, no-store` so a shared cache
-never serves it at `/` on the apex. `compute-js/src/index.test.js` sends
+never serves it at `/` on the apex. `.well-known` misses on any host and
+errors that escape a handler get the same `no-store` 404 or 500.
+`compute-js/src/index.test.js` sends
 requests through the worker entry point to pin both rules.
 Templates with a distinct crawler response also vary by user agent so one
 response cannot replace the other in the edge cache. Bare vanity-subdomain

@@ -132,6 +132,36 @@ describe('subdomain misses never reach a shared cache', () => {
   });
 });
 
+describe('errors outside the subdomain branch are uncacheable too', () => {
+  it('serves a missing www app-link file as uncacheable', async () => {
+    const response = await dispatch('/.well-known/assetlinks.json', 'www.divine.video');
+
+    expect(response.status).toBe(404);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+
+  it('turns a publisher rejection on a subdomain into an uncacheable 500', async () => {
+    publisher.serveRequest = async () => { throw new Error('content blob missing'); };
+
+    const response = await dispatch('/.well-known/assetlinks.json', 'alice.divine.video');
+
+    expect(response.status).toBe(500);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+
+  it('turns a publisher rejection on the apex into an uncacheable 500', async () => {
+    publisher.serveRequest = async () => { throw new Error('content blob missing'); };
+
+    const response = await dispatch('/assets/index-abc.js', 'divine.video');
+
+    expect(response.status).toBe(500);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+});
+
 describe('cacheable responses vary by host', () => {
   it('keeps the apex feed page cacheable and adds the host headers next to User-Agent', async () => {
     const response = await dispatch('/', 'divine.video');
