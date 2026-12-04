@@ -1,9 +1,11 @@
 // ABOUTME: Header normalization for static content served through Fastly Compute.
 // ABOUTME: Keeps HTML fresh while preserving long-lived caching for hashed assets.
 
+import { mergeVary } from './hostCachePolicy.js';
+
 export function applyStaticResponseHeaders(headers, { isHtml = false, decoded = false } = {}) {
   const next = new Headers(headers);
-  next.append('Vary', 'X-Original-Host');
+  mergeVary(next);
 
   if (isHtml) {
     next.set('Cache-Control', 'no-store');

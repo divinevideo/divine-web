@@ -289,10 +289,18 @@ shared-cache freshness and one hour of stale-while-revalidate. Hashtag cards
 use the brand image without a Funnelcake lookup. Dynamic OG cards retain the
 five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
-Templates with a distinct crawler response vary by both the original host and
-user agent so one response cannot replace the other in the edge cache. Bare
-vanity-subdomain profiles vary only by original host because crawlers and
-browsers receive the same HTML there.
+divine-router sends the apex and every vanity subdomain to this worker under
+one backend `Host`, passing the visitor's host in `X-Original-Host` and
+`X-Forwarded-Host`. The subdomain branch answers every path, so `index.js`
+adds both headers to `Vary` on every response
+([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
+keeping any tokens already there. Subdomain misses and errors, such as
+`Profile not found`, are `private, no-store` so a shared cache never serves
+them at `/` on the apex.
+Templates with a distinct crawler response also vary by user agent so one
+response cannot replace the other in the edge cache. Bare vanity-subdomain
+profiles vary only by host because crawlers and browsers receive the same HTML
+there.
 
 The CSP therefore exists as **two copies**: the meta tag in `index.html` and
 `SHELL_CSP` in `shell.js`. They must stay byte-identical. A directive present

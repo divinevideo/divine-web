@@ -33,6 +33,7 @@ import {
   isEmbedWidgetPath,
 } from './embedWidget.js';
 import { createEdgeTemplateHeaders } from './templateCachePolicy.js';
+import { profileNotFoundResponse, uncacheableHostResponse, withHostVary } from './hostCachePolicy.js';
 import { feedPagePath, renderFeedPage, renderVideoPage, renderProfilePage, renderSearchPage } from './templates/pages.js';
 import { isSearchCrawler, searchFeedFallbackTab, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
 
@@ -84,7 +85,14 @@ const EXTERNAL_REDIRECTS = {
 
 addEventListener("fetch", (event) => event.respondWith(handleRequest(event)));
 
+// The subdomain branch below answers every path, so every response depends on
+// the visitor's host. Vary on the host headers everywhere so a shared cache
+// keyed on the backend Host never serves one host's response to another.
 async function handleRequest(event) {
+  return withHostVary(await routeRequest(event));
+}
+
+async function routeRequest(event) {
   const version = env('FASTLY_SERVICE_VERSION');
   console.log('FASTLY_SERVICE_VERSION', version);
 
@@ -125,7 +133,10 @@ async function handleRequest(event) {
           return await handleSubdomainNip05(subdomain);
         } catch (err) {
           console.error('Subdomain NIP-05 error:', err.message, err.stack);
-          return jsonResponse({ error: 'Handler error' }, 500);
+          return uncacheableHostResponse(JSON.stringify({ error: 'Handler error' }), 500, {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*',
+          });
         }
       }
       // Other .well-known files (apple-app-site-association, assetlinks.json)
@@ -139,7 +150,7 @@ async function handleRequest(event) {
       return await handleSubdomainProfile(subdomain, url, request, hostnameToUse, true);
     } catch (err) {
       console.error('Subdomain profile error:', err.message, err.stack);
-      return new Response('Profile not found', { status: 404 });
+      return profileNotFoundResponse();
     }
   }
 
@@ -880,13 +891,13 @@ async function handleSubdomainNip05(subdomain) {
   const entry = await store.get(`user:${subdomain}`);
   
   if (!entry) {
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   const userData = JSON.parse(await entry.text());
   
   if (userData.status !== 'active') {
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   // Build NIP-05 response with underscore name for subdomain format
@@ -925,7 +936,7 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
     if (response != null) {
       return response;
     }
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   // Look up user data from KV store
@@ -933,13 +944,13 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
   const entry = await namesStore.get(`user:${subdomain}`);
 
   if (!entry) {
-    return new Response('Profile not found', { status: 404 });
+    return profileNotFoundResponse();
   }
 
   const userData = JSON.parse(await entry.text());
 
   if (userData.status !== 'active' || !userData.pubkey) {
-    return new Response('Profile not found', { status: 404 });
+    return profileNotFoundResponse();
   }
 
   // Convert hex pubkey to npub for the profile URL

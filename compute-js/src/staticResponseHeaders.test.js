@@ -24,6 +24,15 @@ describe('applyStaticResponseHeaders', () => {
     expect(headers.get('Vary')).toContain('X-Original-Host');
   });
 
+  it('adds both host headers to Vary without dropping existing tokens', () => {
+    const headers = applyStaticResponseHeaders(new Headers({
+      'Content-Type': 'text/html; charset=utf-8',
+      'Vary': 'Accept-Encoding',
+    }), { isHtml: true });
+
+    expect(headers.get('Vary')).toBe('Accept-Encoding, X-Original-Host, X-Forwarded-Host');
+  });
+
   it('strips compression-coupled headers when the body was decoded for rewriting', () => {
     // Regression for #435: feed injection reads the body back as a plain string, so the
     // returned bytes are identity-encoded and must not advertise the original br/gzip.
