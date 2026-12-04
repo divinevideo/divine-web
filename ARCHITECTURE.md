@@ -559,6 +559,11 @@ answer takes priority over the earlier 1.5-second display cap.
 The optional local deletion lookup is also capped at 1.5 seconds and reacts
 to caller cancellation, so blocked
 IndexedDB cannot hold a completed relay read open. Displays can use partial results.
+A display read rejects only when every routed request rejects. The relay
+pool's `NPool.query` does not reject when a relay fails or times out; it
+resolves with whatever arrived, often nothing. So when every relay fails, a
+display read through the pool still resolves empty, and its caller cannot
+tell that from relays that hold no matching lists.
 Membership mutations request complete reads and reject aborted owner or
 participant lookups before publishing, rather than falling back to stale owner
 membership. People-list metadata/member edits and duplicate-coordinate checks
