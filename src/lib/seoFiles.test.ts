@@ -31,7 +31,6 @@ describe('public robots.txt', () => {
     'ClaudeBot',
     'anthropic-ai',
     'Google-Extended',
-    'GoogleOther',
     'GoogleOther-Image',
     'GoogleOther-Video',
     'FacebookBot',
@@ -51,6 +50,19 @@ describe('public robots.txt', () => {
     'PanguBot',
   ])('disallows AI training and scraping crawler %s', agent => {
     expect(rulesFor(agent)).toEqual(['Disallow: /']);
+  });
+
+  it('lets GoogleOther fetch only the public legal and safety pages', () => {
+    // Google Play checks the published child safety standards at /safety. Keep the rest of
+    // the catalog closed to GoogleOther, matching the edge exemption for the same pages.
+    expect(rulesFor('GoogleOther')).toEqual([
+      'Allow: /safety',
+      'Allow: /terms',
+      'Allow: /privacy',
+      'Allow: /dmca',
+      'Allow: /delete-account',
+      'Disallow: /',
+    ]);
   });
 
   it.each(['Claude-Web', 'Claude-User', 'Claude-SearchBot', 'OAI-SearchBot', 'PerplexityBot'])(

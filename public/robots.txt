@@ -59,7 +59,14 @@ Disallow: /
 User-agent: Google-Extended
 Disallow: /
 
+# GoogleOther may fetch the public legal and safety pages that app-store reviews check,
+# but nothing else on the site.
 User-agent: GoogleOther
+Allow: /safety
+Allow: /terms
+Allow: /privacy
+Allow: /dmca
+Allow: /delete-account
 Disallow: /
 
 User-agent: GoogleOther-Image

@@ -21,9 +21,10 @@ export function SafetyPage() {
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.overview')}</h2>
             <p className="mb-3">
               These Safety Standards describe the rules and enforcement practices that apply to use of the
-              Divine&trade; app (the &ldquo;Service&rdquo;). The Service is provided by Verse Communications PBC
-              dba Divine (&ldquo;Divine&rdquo;). These standards are incorporated into and form part of the Terms
-              of Service.
+              Divine app, published on Google Play as Divine (co.openvine.app) (the &ldquo;Service&rdquo;). The
+              Service is provided by Verse Communications PBC dba Divine (&ldquo;Divine&rdquo;), listed as the
+              developer on Google Play as Verse Communication PBC. These standards are incorporated into and form
+              part of the Terms of Service.
             </p>
             <p>
               Divine enforces these standards within Divine-controlled infrastructure. Because the Service
@@ -97,9 +98,20 @@ export function SafetyPage() {
           <section>
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.childSafety')}</h2>
             <p className="mb-3">
-              Divine maintains a zero-tolerance policy for child sexual abuse material and related exploitation.
-              Divine may remove such content from Divine-controlled infrastructure, restrict access, preserve
-              evidence, and report to appropriate authorities where required or appropriate.
+              Divine prohibits child sexual abuse and exploitation (CSAE) and child sexual abuse material (CSAM)
+              on the Service, and maintains a zero-tolerance policy for both. CSAE includes content or behavior
+              that sexually exploits, abuses, or endangers children, such as grooming a child for sexual
+              exploitation, sextorting a child, or trafficking a child for sex.
+            </p>
+            <p className="mb-3">
+              Divine may remove such content from Divine-controlled infrastructure, suspend or terminate the
+              accounts involved, restrict access, and preserve evidence. Divine complies with applicable child
+              safety laws, including by reporting apparent CSAM to the National Center for Missing &amp; Exploited
+              Children (NCMEC) and other relevant authorities.
+            </p>
+            <p className="mb-3">
+              To report CSAE or CSAM in the app, use the report option on the video, comment, or profile and choose
+              the child safety or child sexual abuse reason.
             </p>
             <p>
               To report child safety concerns or reach our child safety point of contact regarding child sexual
