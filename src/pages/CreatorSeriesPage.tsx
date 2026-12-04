@@ -12,22 +12,26 @@ import { buildProfilePath } from '@/lib/eventRouting';
 import { toDiscoverableSeries } from '@/lib/profileLists';
 import { decodeCreatorPubkey, selectCreatorSeries } from '@/lib/series';
 
+function SeriesLoadError({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="container mx-auto max-w-3xl px-4 py-16 text-center">
+      <SectionHeader className="text-2xl">Series did not load.</SectionHeader>
+      <p className="mt-3 text-muted-foreground">
+        Relay trouble got in the way. Try again?
+      </p>
+      <Button className="mt-6" variant="outline" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
 function SeriesGallery({ pubkey }: { pubkey: string }) {
   const query = useVideoLists(pubkey);
   const series = selectCreatorSeries(query.data ?? [], pubkey).map(toDiscoverableSeries);
 
   if (query.isError && series.length === 0) {
-    return (
-      <div className="container mx-auto max-w-3xl px-4 py-16 text-center">
-        <SectionHeader className="text-2xl">Series did not load.</SectionHeader>
-        <p className="mt-3 text-muted-foreground">
-          Relay trouble got in the way. Try again?
-        </p>
-        <Button className="mt-6" variant="outline" onClick={() => void query.refetch()}>
-          Try again
-        </Button>
-      </div>
-    );
+    return <SeriesLoadError onRetry={() => void query.refetch()} />;
   }
 
   return (
