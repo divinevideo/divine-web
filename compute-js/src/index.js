@@ -364,7 +364,7 @@ async function handleRequest(event) {
   // Edge-templated feed pages
   if (shouldRenderFeedPage) {
     try {
-      const feedType = discoveryFeedType || 'trending';
+      const feedType = discoveryFeedType || 'classics';
       const feedPageResponse = await handleFeedPage(event, feedType, funnelcakeTarget, url.pathname);
       if (feedPageResponse) {
         return feedPageResponse;
@@ -482,11 +482,9 @@ function getDiscoveryFeedType(pathname) {
   const tab = match[1];
   // 'new' is disabled (#513: unmoderated new-video discovery) — let the SPA
   // shell serve it so the client-side redirect to /discovery/hot runs.
-  if (tab === 'new') return null;
+  if (tab === 'new' || tab === 'top') return null;
   if (tab === 'hot') return 'trending';
-  // Classics starts from a randomized offset in the client, so the first query
-  // cannot consume an injected page without changing the feed ordering.
-  if (tab === 'classics' || tab === 'top') return null;
+  if (tab === 'classics') return 'classics';
   return null;
 }
 
@@ -499,7 +497,7 @@ function getFeedApiUrl(feedType) {
     // past the injected first page; v1 arrays cannot express one for this feed.
     case 'trending': return '/api/v2/videos?sort=watching&limit=10';
     case 'recent': return '/api/videos?sort=recent&limit=10';
-    case 'classics': return '/api/videos?sort=loops&limit=10';
+    case 'classics': return '/api/videos?sort=loops&limit=12&classic=true&platform=vine&offset=0';
     default: return '/api/videos?sort=trending&limit=10';
   }
 }

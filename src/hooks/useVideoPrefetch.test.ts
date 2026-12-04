@@ -86,7 +86,7 @@ describe('useVideoPrefetch', () => {
     expect(prefetchHrefs).not.toContain(original);
   });
 
-  it('prefetches the original for a migrated archive clip', () => {
+  it('prefetches the faststart 480p rendition for a migrated archive clip', () => {
     const original = `https://media.divine.video/${'a'.repeat(64)}`;
 
     renderHook(() =>
@@ -99,7 +99,8 @@ describe('useVideoPrefetch', () => {
     const prefetchHrefs = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="prefetch"]'))
       .map((link) => link.href);
 
-    expect(prefetchHrefs).toContain(original);
+    expect(prefetchHrefs).toContain(`${original}/480p.mp4`);
+    expect(prefetchHrefs).not.toContain(original);
     expect(prefetchHrefs).not.toContain(`${original}/720p.mp4`);
   });
 

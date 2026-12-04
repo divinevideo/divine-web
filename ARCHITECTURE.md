@@ -254,11 +254,13 @@ On Fastly, some routes are not served from
 [`compute-js/`](./compute-js) renders its own HTML document from
 [`compute-js/src/templates/shell.js`](./compute-js/src/templates/shell.js) —
 identifiable by the `x-divine-edge: template` response header — and that shell
-boots the same SPA bundle. `/`, `/discovery/hot`, `/video/:id`, `/@username`,
+boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`, `/video/:id`, `/@username`,
 and vanity subdomains go through it today;
 [`compute-js/src/index.js`](./compute-js/src/index.js) can route more.
-Feed HTML is cached by path so the homepage and hot discovery page keep
-their own titles and canonical URLs even though both use the trending feed;
+Feed HTML is cached by path so the homepage and discovery pages keep
+their own titles and canonical URLs (`/` and `/discovery/classics` inject the
+classics feed matching the anonymous default without redirecting `/`, while
+`/discovery/hot` injects the trending feed);
 `/index.html` shares the `/` entry. Stale KV entries are served immediately
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
@@ -272,8 +274,9 @@ On Fastly and Cloudflare Pages, `/embed/:id` tries the 720p MP4 of a Divine
 blob before the original. Direct social video metadata still names the original:
 unfurlers have no fallback source, and the video's age does not establish that
 its rendition is ready.
-The feed player and its prefetch use the original for migrated archive clips:
-copy-only media may not have a 720p rendition to request.
+The feed player and its prefetch try the faststart 480p MP4 first for migrated
+Vine archive clips (720p for modern Divine uploads), falling back to the
+original blob and remembering unavailable renditions for ten minutes.
 The SPA updates discovery titles and canonical URLs on client navigation through
 `DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
 from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.

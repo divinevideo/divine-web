@@ -166,7 +166,7 @@ describe('canServeFeedViaWebsocket', () => {
 });
 
 describe('useVideoProvider', () => {
-  it('uses a bounded classics randomization window to avoid high-offset timeouts', () => {
+  it('starts classics from offset 0 so CDN caching and edge hydration can be reused', () => {
     renderHook(() =>
       useVideoProvider({
         feedType: 'classics',
@@ -176,9 +176,10 @@ describe('useVideoProvider', () => {
     expect(mockUseInfiniteVideosFunnelcake).toHaveBeenCalledWith(expect.objectContaining({
       feedType: 'classics',
       apiUrl: 'https://api.divine.video',
-      randomizeWithinTop: 120,
       enabled: true,
     }));
+    const callArg = mockUseInfiniteVideosFunnelcake.mock.calls.at(-1)?.[0];
+    expect(callArg?.randomizeWithinTop).toBeUndefined();
   });
 
   it('routes category feeds away from the WebSocket hook', () => {
