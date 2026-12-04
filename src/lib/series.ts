@@ -2,15 +2,14 @@
 // ABOUTME: Mirrors the mobile app: a series is tagged ["series","true"] and holds the creator's own videos
 
 import { nip19 } from 'nostr-tools';
+import { isHex64 } from '@/lib/nostrCoordinates';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { SHORT_VIDEO_KIND } from '@/types/video';
-
-const HEX_PUBKEY_PATTERN = /^[0-9a-f]{64}$/i;
 
 /** The creator's hex pubkey from a hex, npub or nprofile path segment, or null. */
 export function decodeCreatorPubkey(identifier: string | undefined): string | null {
   if (!identifier) return null;
-  if (HEX_PUBKEY_PATTERN.test(identifier)) return identifier.toLowerCase();
+  if (isHex64(identifier)) return identifier.toLowerCase();
 
   try {
     const decoded = nip19.decode(identifier);
@@ -19,7 +18,7 @@ export function decodeCreatorPubkey(identifier: string | undefined): string | nu
       : decoded.type === 'nprofile'
         ? decoded.data.pubkey
         : null;
-    return candidate && HEX_PUBKEY_PATTERN.test(candidate) ? candidate.toLowerCase() : null;
+    return candidate && isHex64(candidate) ? candidate.toLowerCase() : null;
   } catch {
     return null;
   }
