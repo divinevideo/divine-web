@@ -52,18 +52,39 @@ describe('public robots.txt', () => {
     expect(rulesFor(agent)).toEqual(['Disallow: /']);
   });
 
-  it('lets GoogleOther fetch only the public legal and safety pages', () => {
-    // Google Play checks the published child safety standards at /safety. Keep the rest of
-    // the catalog closed to GoogleOther, matching the edge exemption for the same pages.
-    expect(rulesFor('GoogleOther')).toEqual([
-      'Allow: /safety',
-      'Allow: /terms',
-      'Allow: /privacy',
-      'Allow: /dmca',
-      'Allow: /delete-account',
-      'Disallow: /',
-    ]);
+  // Google's robots.txt matching: rules are path prefixes, `*` matches any run of characters,
+  // a trailing `$` anchors the end, the longest matching rule wins, and Allow wins a tie.
+  function isAllowed(agent: string, path: string) {
+    let best: { allow: boolean; length: number } | undefined;
+    for (const rule of rulesFor(agent)) {
+      const [directive, pattern] = rule.split(/:\s*/, 2);
+      const anchored = pattern.endsWith('$');
+      const body = anchored ? pattern.slice(0, -1) : pattern;
+      const source = body.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+      if (!new RegExp(`^${source}${anchored ? '$' : ''}`).test(path)) continue;
+      const allow = directive === 'Allow';
+      if (!best || pattern.length > best.length || (pattern.length === best.length && allow)) {
+        best = { allow, length: pattern.length };
+      }
+    }
+    return best?.allow ?? true;
+  }
+
+  const LEGAL_PAGES = ['/safety', '/terms', '/privacy', '/dmca', '/delete-account'];
+
+  it.each(LEGAL_PAGES)('lets GoogleOther fetch %s with or without a trailing slash', page => {
+    // Google Play checks the published child safety standards at /safety; the edge exempts
+    // the same legal pages from its GoogleOther block (divine-router#45).
+    expect(isAllowed('GoogleOther', page)).toBe(true);
+    expect(isAllowed('GoogleOther', `${page}/`)).toBe(true);
   });
+
+  it.each(['/', '/discovery', '/video/abc', '/safety-check', '/safety/extra', '/terms.json', '/privacy/x/y'])(
+    'keeps GoogleOther out of %s',
+    path => {
+      expect(isAllowed('GoogleOther', path)).toBe(false);
+    },
+  );
 
   it.each(['Claude-Web', 'Claude-User', 'Claude-SearchBot', 'OAI-SearchBot', 'PerplexityBot'])(
     'asks %s to crawl only the assistant guide',
