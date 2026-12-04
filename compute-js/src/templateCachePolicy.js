@@ -1,4 +1,6 @@
-const ORIGINAL_HOST_VARY = 'X-Original-Host';
+import { HOST_VARY_HEADERS } from './hostCachePolicy.js';
+
+const ORIGINAL_HOST_VARY = HOST_VARY_HEADERS.join(', ');
 const CRAWLER_VARY = `${ORIGINAL_HOST_VARY}, User-Agent`;
 
 export function createEdgeTemplateHeaders({
