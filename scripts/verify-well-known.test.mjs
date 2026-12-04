@@ -40,14 +40,6 @@ describe('verify-well-known universal link guard', () => {
     expect(missingRequiredAasaPaths(servedAasa)).toEqual([]);
   });
 
-  it('opens a creator series link in the app', () => {
-    const series = servedAasa.applinks.details[0].components.find(
-      (component) => component['/'] === '/series/*',
-    );
-    expect(series).toBeDefined();
-    expect(componentPatternMatchesPath(series['/'], `/series/${'a'.repeat(64)}`)).toBe(true);
-  });
-
   it('reports a required path the association leaves out or excludes', () => {
     expect(missingRequiredAasaPaths({
       applinks: {
@@ -55,10 +47,10 @@ describe('verify-well-known universal link guard', () => {
           components: [
             { '/': '/video/*' },
             { '/': '/list/*' },
-            { '/': '/series/*', exclude: true },
+            { '/': '/people-lists/*', exclude: true },
           ],
         }],
       },
-    })).toEqual(['/profile/*', '/invite/*', '/people-lists/*', '/series/*']);
+    })).toEqual(['/profile/*', '/invite/*', '/people-lists/*']);
   });
 });

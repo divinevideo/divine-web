@@ -35,7 +35,6 @@ export const REQUIRED_AASA_PATHS = Object.freeze([
   '/invite/*',
   '/list/*',
   '/people-lists/*',
-  '/series/*',
 ]);
 
 export function missingRequiredAasaPaths(aasa) {

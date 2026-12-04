@@ -171,8 +171,10 @@ people sets use separate owner-aware detail routes: `/list/:pubkey/:listId`
 for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
 apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
-creator's series, the kind `30005` lists they tagged `["series", "true"]`, as
-the browser side of the mobile app's `/series/*` universal link. Kind `30000`
+creator's series, the kind `30005` lists they tagged `["series", "true"]`. The
+iOS association file does not claim `/series/*` yet: installed apps without a
+series route would open those links on an error screen, so the claim waits for
+an app release that handles them. Kind `30000`
 is not uniformly a people set: reserved system lists such as mute, block, DM-contact,
 hidden, and deny lists also use kind `30000` events. Their normalized d-tags
 are rejected by
