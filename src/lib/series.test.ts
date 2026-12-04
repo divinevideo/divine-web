@@ -2,7 +2,8 @@
 
 import { nip19 } from 'nostr-tools';
 import { describe, expect, it } from 'vitest';
-import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import type { NostrEvent } from '@nostrify/nostrify';
+import { parseVideoListFromEvent, type VideoList } from '@/lib/parseVideoListFromEvent';
 import {
   decodeCreatorPubkey,
   isSeriesList,
@@ -85,5 +86,34 @@ describe('selectCreatorSeries', () => {
     expect(
       selectCreatorSeries([older, plainList, empty, newer, someoneElses], CREATOR).map((list) => list.id),
     ).toEqual(['newer', 'older']);
+  });
+});
+
+describe('series read from a published list event', () => {
+  it('recognizes a kind 30005 event tagged as a series and counts its episodes', () => {
+    const event: NostrEvent = {
+      id: 'd'.repeat(64),
+      pubkey: CREATOR,
+      created_at: 100,
+      kind: 30005,
+      tags: [
+        ['d', 'my-series'],
+        ['title', 'My series'],
+        ['series', 'true'],
+        ['a', `34236:${CREATOR}:episode-1`],
+        ['a', `34236:${OTHER}:theirs`],
+        ['a', `34236:${CREATOR}:episode-2`],
+      ],
+      content: '',
+      sig: 'e'.repeat(128),
+    };
+
+    const list = parseVideoListFromEvent(event);
+    expect(list).not.toBeNull();
+    expect(selectCreatorSeries([list!], CREATOR).map((series) => series.id)).toEqual(['my-series']);
+    expect(seriesEpisodeCoordinates(list!)).toEqual([
+      `34236:${CREATOR}:episode-1`,
+      `34236:${CREATOR}:episode-2`,
+    ]);
   });
 });
