@@ -9,6 +9,18 @@ import { initializeI18n } from '@/lib/i18n';
 import type { VideoSticker } from '@/types/video';
 import { STICKER_DOUBLE_TAP_MS, VideoStickerOverlay } from './VideoStickerOverlay';
 
+vi.mock('@/components/PollStickerCard', () => ({
+  PollStickerCard: ({ content, videoPubkey, box }: {
+    content: { question: string };
+    videoPubkey: string;
+    box: { left: number; top: number; width: number; height: number };
+  }) => (
+    <div data-testid="poll-card" data-author={videoPubkey} data-box={JSON.stringify(box)}>
+      {content.question}
+    </div>
+  ),
+}));
+
 const PUBKEY = 'a'.repeat(64);
 const EVENT_ID = 'e'.repeat(64);
 
@@ -80,7 +92,7 @@ function renderOverlay(
       <div onClick={onParentClick}>
         <VideoStickerOverlay
           videoElement={video.element}
-          video={{ stickers, replyRootRouteId }}
+          video={{ stickers, replyRootRouteId, pubkey: PUBKEY }}
           objectFit={objectFit}
           onDoubleTap={onDoubleTap}
           onBeforeNavigate={onBeforeNavigate}
@@ -119,6 +131,26 @@ describe('VideoStickerOverlay', () => {
     ]);
 
     expect(container.querySelector('[data-testid="video-sticker-overlay"]')).toBeNull();
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+  });
+
+  it('draws a light poll sticker as its card over exactly the sticker\'s area', () => {
+    // 1080×1920 contained in 1000×500: the frame is 281.25×500, centred.
+    renderOverlay([sticker({
+      kind: 'poll',
+      target: EVENT_ID,
+      style: 'light',
+      label: 'Q?\nA\nB',
+      centerX: 0.5,
+      centerY: 0.25,
+      width: 0.8,
+      height: 0.2,
+    })]);
+
+    const card = screen.getByTestId('poll-card');
+    expect(card.textContent).toBe('Q?');
+    expect(card.dataset.author).toBe(PUBKEY);
+    expect(JSON.parse(card.dataset.box!)).toEqual({ left: 28.125, top: 75, width: 225, height: 100 });
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 

@@ -1048,7 +1048,16 @@
     "reply": "Naklejka z odpowiedzią, otwiera to, na co odpowiada ten film",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Otworzyć link zewnętrzny?",
-    "linkDialogBody": "Ten link otwiera się poza Divine. Sprawdź adres, zanim przejdziesz dalej."
+    "linkDialogBody": "Ten link otwiera się poza Divine. Sprawdź adres, zanim przejdziesz dalej.",
+    "pollSignInToVote": "Zaloguj się, aby głosować.",
+    "pollVoteFailed": "Twój głos nie dotarł. Spróbuj ponownie.",
+    "pollVotesArePublic": "Głosy są publiczne. Każdy może zobaczyć twój wybór.",
+    "quizRightAnswer": "Poprawna odpowiedź",
+    "quizWrongAnswer": "Błędna odpowiedź",
+    "pollVoteCount_one": "{{count}} głos",
+    "pollVoteCount_few": "{{count}} głosy",
+    "pollVoteCount_many": "{{count}} głosów",
+    "pollVoteCount_other": "{{count}} głosu"
   },
   "thumbnailPlayer": {
     "videoPreview": "Podgląd wideo",

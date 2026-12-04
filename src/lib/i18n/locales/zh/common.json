@@ -1034,7 +1034,14 @@
     "reply": "回复贴纸，打开这个视频回复的内容",
     "labeled": "{{label}}：{{action}}",
     "linkDialogTitle": "打开外部链接？",
-    "linkDialogBody": "此链接会在 Divine 之外打开。继续之前请先核对网址。"
+    "linkDialogBody": "此链接会在 Divine 之外打开。继续之前请先核对网址。",
+    "pollSignInToVote": "登录后才能投票。",
+    "pollVoteFailed": "你的投票没有发送成功，请重试。",
+    "pollVotesArePublic": "投票是公开的，任何人都能看到你的选择。",
+    "quizRightAnswer": "正确答案",
+    "quizWrongAnswer": "错误答案",
+    "pollVoteCount_one": "{{count}} 票",
+    "pollVoteCount_other": "{{count}} 票"
   },
   "thumbnailPlayer": {
     "videoPreview": "视频预览",

@@ -1034,7 +1034,14 @@
     "reply": "Yanıt çıkartması, bu videonun yanıt verdiği şeyi açar",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Harici bağlantı açılsın mı?",
-    "linkDialogBody": "Bu bağlantı Divine dışında açılır. Devam etmeden önce adresi kontrol et."
+    "linkDialogBody": "Bu bağlantı Divine dışında açılır. Devam etmeden önce adresi kontrol et.",
+    "pollSignInToVote": "Oy vermek için giriş yap.",
+    "pollVoteFailed": "Verdiğin oy gönderilemedi. Tekrar dene.",
+    "pollVotesArePublic": "Oylar herkese açık. Herkes neyi seçtiğini görebilir.",
+    "quizRightAnswer": "Doğru cevap",
+    "quizWrongAnswer": "Yanlış cevap",
+    "pollVoteCount_one": "{{count}} oy",
+    "pollVoteCount_other": "{{count}} oy"
   },
   "thumbnailPlayer": {
     "videoPreview": "Video Önizlemesi",

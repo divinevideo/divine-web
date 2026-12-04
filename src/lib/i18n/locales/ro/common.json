@@ -1041,7 +1041,15 @@
     "reply": "Sticker cu răspuns, deschide la ce răspunde acest videoclip",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Deschizi linkul extern?",
-    "linkDialogBody": "Acest link se deschide în afara Divine. Verifică adresa înainte să continui."
+    "linkDialogBody": "Acest link se deschide în afara Divine. Verifică adresa înainte să continui.",
+    "pollSignInToVote": "Conectează-te ca să votezi.",
+    "pollVoteFailed": "Votul tău nu a ajuns. Încearcă din nou.",
+    "pollVotesArePublic": "Voturile sunt publice. Oricine poate vedea ce ai ales.",
+    "quizRightAnswer": "Răspuns corect",
+    "quizWrongAnswer": "Răspuns greșit",
+    "pollVoteCount_one": "{{count}} vot",
+    "pollVoteCount_few": "{{count}} voturi",
+    "pollVoteCount_other": "{{count}} de voturi"
   },
   "thumbnailPlayer": {
     "videoPreview": "Previzualizare videoclip",

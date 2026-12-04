@@ -20,7 +20,7 @@ import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
 import { SubtitleOverlay } from '@/components/SubtitleOverlay';
 import { VideoStickerOverlay } from '@/components/VideoStickerOverlay';
-import { isClickableVideoSticker } from '@/lib/videoStickerActions';
+import { isInteractiveVideoSticker } from '@/lib/videoStickerActions';
 import { bandwidthTracker } from '@/lib/bandwidthTracker';
 import { buildPlaybackUrls, markProgressiveUnavailable } from '@/lib/divineMediaUrls';
 import { isProtectedDivineMediaUrl, useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
@@ -142,7 +142,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const containerRef = useRef<HTMLDivElement | null>(null);
     // The <video> the sticker buttons follow, kept in state so they re-measure
     // once it is mounted. Only held for a video with stickers to open.
-    const hasClickableStickers = showStickers && !!videoData?.stickers?.some(isClickableVideoSticker);
+    const hasClickableStickers = showStickers && !!videoData?.stickers?.some(isInteractiveVideoSticker);
     const [stickerVideoElement, setStickerVideoElement] = useState<HTMLVideoElement | null>(null);
     useEffect(() => {
       setStickerVideoElement(hasClickableStickers ? videoRef.current : null);

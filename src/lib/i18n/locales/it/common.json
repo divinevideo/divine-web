@@ -1041,7 +1041,15 @@
     "reply": "Sticker risposta, apre ciò a cui risponde questo video",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Aprire il link esterno?",
-    "linkDialogBody": "Questo link si apre fuori da Divine. Controlla l'indirizzo prima di andare."
+    "linkDialogBody": "Questo link si apre fuori da Divine. Controlla l'indirizzo prima di andare.",
+    "pollSignInToVote": "Accedi per votare.",
+    "pollVoteFailed": "Il tuo voto non è arrivato. Riprova.",
+    "pollVotesArePublic": "I voti sono pubblici. Chiunque può vedere cosa hai scelto.",
+    "quizRightAnswer": "Risposta giusta",
+    "quizWrongAnswer": "Risposta sbagliata",
+    "pollVoteCount_one": "{{count}} voto",
+    "pollVoteCount_many": "{{count}} di voti",
+    "pollVoteCount_other": "{{count}} voti"
   },
   "thumbnailPlayer": {
     "videoPreview": "Anteprima video",

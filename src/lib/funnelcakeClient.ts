@@ -618,6 +618,36 @@ export async function fetchRecommendations(
 }
 
 /**
+ * Fetch how many votes each answer of a NIP-88 poll has, counted by
+ * Funnelcake one vote per pubkey without deleted votes and moderated accounts.
+ *
+ * @param apiUrl - Base URL of the Funnelcake API
+ * @param pollId - The poll's `kind:1068` event ID (hex)
+ * @param signal - Optional abort signal
+ * @returns Promise with the votes by answer id
+ */
+export async function fetchPollResults(
+  apiUrl: string = API_CONFIG.funnelcake.baseUrl,
+  pollId: string,
+  signal?: AbortSignal
+): Promise<Record<string, number>> {
+  const endpoint = API_CONFIG.funnelcake.endpoints.pollResults.replace('{pollId}', encodeURIComponent(pollId));
+  const response = await funnelcakeRequest<{ options?: unknown }>(apiUrl, endpoint, {}, signal);
+  if (!Array.isArray(response.options)) {
+    throw new FunnelcakeApiError('Funnelcake API error: poll results without options', null);
+  }
+  const votes: Record<string, number> = {};
+  for (const option of response.options) {
+    if (!option || typeof option !== 'object') continue;
+    const { id, votes: count } = option as { id?: unknown; votes?: unknown };
+    if (typeof id === 'string' && typeof count === 'number' && Number.isFinite(count)) {
+      votes[id] = count;
+    }
+  }
+  return votes;
+}
+
+/**
  * Fetch statistics for a specific video
  *
  * @param apiUrl - Base URL of the Funnelcake API

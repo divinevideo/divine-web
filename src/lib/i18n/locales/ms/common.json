@@ -1034,7 +1034,14 @@
     "reply": "Pelekat balasan, membuka apa yang dibalas oleh video ini",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Buka pautan luaran?",
-    "linkDialogBody": "Pautan ini dibuka di luar Divine. Semak alamatnya sebelum anda teruskan."
+    "linkDialogBody": "Pautan ini dibuka di luar Divine. Semak alamatnya sebelum anda teruskan.",
+    "pollSignInToVote": "Log masuk untuk mengundi.",
+    "pollVoteFailed": "Undian anda tidak dihantar. Cuba lagi.",
+    "pollVotesArePublic": "Undian adalah awam. Sesiapa pun boleh melihat pilihan anda.",
+    "quizRightAnswer": "Jawapan betul",
+    "quizWrongAnswer": "Jawapan salah",
+    "pollVoteCount_one": "{{count}} undian",
+    "pollVoteCount_other": "{{count}} undian"
   },
   "thumbnailPlayer": {
     "videoPreview": "Pratonton Video",

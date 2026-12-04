@@ -1041,7 +1041,15 @@
     "reply": "Sticker réponse, ouvre ce à quoi cette vidéo répond",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Ouvrir le lien externe ?",
-    "linkDialogBody": "Ce lien s'ouvre en dehors de Divine. Vérifie l'adresse avant d'y aller."
+    "linkDialogBody": "Ce lien s'ouvre en dehors de Divine. Vérifie l'adresse avant d'y aller.",
+    "pollSignInToVote": "Connecte-toi pour voter.",
+    "pollVoteFailed": "Ton vote n'est pas passé. Réessaie.",
+    "pollVotesArePublic": "Les votes sont publics. Tout le monde peut voir ce que tu as choisi.",
+    "quizRightAnswer": "Bonne réponse",
+    "quizWrongAnswer": "Mauvaise réponse",
+    "pollVoteCount_one": "{{count}} vote",
+    "pollVoteCount_many": "{{count}} de votes",
+    "pollVoteCount_other": "{{count}} votes"
   },
   "thumbnailPlayer": {
     "videoPreview": "Aperçu de la vidéo",

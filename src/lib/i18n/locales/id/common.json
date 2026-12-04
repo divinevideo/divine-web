@@ -1034,7 +1034,14 @@
     "reply": "Stiker balasan, membuka apa yang dibalas video ini",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Buka tautan eksternal?",
-    "linkDialogBody": "Tautan ini terbuka di luar Divine. Periksa alamatnya sebelum kamu lanjut."
+    "linkDialogBody": "Tautan ini terbuka di luar Divine. Periksa alamatnya sebelum kamu lanjut.",
+    "pollSignInToVote": "Masuk untuk memilih.",
+    "pollVoteFailed": "Suaramu tidak terkirim. Coba lagi.",
+    "pollVotesArePublic": "Suara bersifat publik. Siapa pun bisa melihat pilihanmu.",
+    "quizRightAnswer": "Jawaban benar",
+    "quizWrongAnswer": "Jawaban salah",
+    "pollVoteCount_one": "{{count}} suara",
+    "pollVoteCount_other": "{{count}} suara"
   },
   "thumbnailPlayer": {
     "videoPreview": "Pratinjau Video",

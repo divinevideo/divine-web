@@ -1034,7 +1034,14 @@
     "reply": "Reply sticker, opens what this video replies to",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Open external link?",
-    "linkDialogBody": "This link opens outside Divine. Check the address before you go."
+    "linkDialogBody": "This link opens outside Divine. Check the address before you go.",
+    "pollSignInToVote": "Sign in to vote.",
+    "pollVoteFailed": "Your vote didn't go through. Try again.",
+    "pollVotesArePublic": "Votes are public. Anyone can see what you picked.",
+    "quizRightAnswer": "Right answer",
+    "quizWrongAnswer": "Wrong answer",
+    "pollVoteCount_one": "{{count}} vote",
+    "pollVoteCount_other": "{{count}} votes"
   },
   "thumbnailPlayer": {
     "videoPreview": "Video Preview",
