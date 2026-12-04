@@ -9,6 +9,7 @@ import { buildListPath } from '@/lib/eventRouting';
 import CreatorSeriesPage from './CreatorSeriesPage';
 
 const CREATOR = 'a'.repeat(64);
+const OTHER = 'b'.repeat(64);
 const mockUseVideoLists = vi.fn();
 const mockRefetch = vi.fn();
 
@@ -17,7 +18,12 @@ vi.mock('@/hooks/useVideoLists', () => ({
 }));
 
 function videoList(id: string, name: string, createdAt: number, sourceTags: string[][]): VideoList {
-  const videoCoordinates = [`34236:${CREATOR}:${id}-1`, `34236:${CREATOR}:${id}-2`];
+  // Three videos, but another creator's is not an episode, so a series card says 2.
+  const videoCoordinates = [
+    `34236:${CREATOR}:${id}-1`,
+    `34236:${OTHER}:guest-video`,
+    `34236:${CREATOR}:${id}-2`,
+  ];
   return {
     id,
     name,
