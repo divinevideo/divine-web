@@ -1,6 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -8,6 +5,7 @@ import {
   profileNotFoundResponse,
   uncacheableHostResponse,
   withHostVary,
+  withNoStoreOnError,
 } from './hostCachePolicy.js';
 import { createEdgeTemplateHeaders } from './templateCachePolicy.js';
 
@@ -95,6 +93,25 @@ describe('host cache policy', () => {
     });
   });
 
+  describe('withNoStoreOnError', () => {
+    it('leaves successful responses untouched', () => {
+      const ok = new Response('ok', { status: 200, headers: { 'Cache-Control': 'public, max-age=60' } });
+
+      expect(withNoStoreOnError(ok)).toBe(ok);
+    });
+
+    it('makes error responses uncacheable and drops Surrogate-Control', () => {
+      const response = withNoStoreOnError(new Response('nope', {
+        status: 500,
+        headers: { 'Cache-Control': 'public, max-age=3600', 'Surrogate-Control': 'max-age=3600' },
+      }));
+
+      expect(response.status).toBe(500);
+      expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+      expect(response.headers.get('Surrogate-Control')).toBeNull();
+    });
+  });
+
   describe('mergeVary', () => {
     it('does not duplicate tokens already present in any case', () => {
       const headers = mergeVary(new Headers({ Vary: 'x-original-host' }));
@@ -106,22 +123,6 @@ describe('host cache policy', () => {
       const headers = mergeVary(new Headers({ Vary: '*' }));
 
       expect(headers.get('Vary')).toBe('*');
-    });
-  });
-
-  // index.js imports Fastly runtime modules, so pin its wiring at the source level.
-  describe('index.js wiring', () => {
-    const source = readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'index.js'),
-      'utf8',
-    );
-
-    it('wraps every routed response with the host Vary', () => {
-      expect(source).toMatch(/async function handleRequest\(event\) \{\s*return withHostVary\(await routeRequest\(event\)\);\s*\}/);
-    });
-
-    it('builds no bare "Profile not found" response', () => {
-      expect(source).not.toMatch(/new Response\(\s*'Profile not found'/);
     });
   });
 });

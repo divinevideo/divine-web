@@ -33,7 +33,13 @@ import {
   isEmbedWidgetPath,
 } from './embedWidget.js';
 import { createEdgeTemplateHeaders } from './templateCachePolicy.js';
-import { profileNotFoundResponse, uncacheableHostResponse, withHostVary } from './hostCachePolicy.js';
+import {
+  mergeVary,
+  profileNotFoundResponse,
+  uncacheableHostResponse,
+  withHostVary,
+  withNoStoreOnError,
+} from './hostCachePolicy.js';
 import { feedPagePath, renderFeedPage, renderVideoPage, renderProfilePage, renderSearchPage } from './templates/pages.js';
 import { isSearchCrawler, searchFeedFallbackTab, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
 
@@ -125,33 +131,9 @@ async function routeRequest(event) {
   const subdomain = getSubdomain(hostnameToUse);
   
   if (subdomain) {
-    // Subdomain .well-known requests
-    if (url.pathname.startsWith('/.well-known/')) {
-      if (url.pathname === '/.well-known/nostr.json') {
-        console.log('Handling subdomain NIP-05 for:', subdomain);
-        try {
-          return await handleSubdomainNip05(subdomain);
-        } catch (err) {
-          console.error('Subdomain NIP-05 error:', err.message, err.stack);
-          return uncacheableHostResponse(JSON.stringify({ error: 'Handler error' }), 500, {
-            'Content-Type': 'application/json',
-            'Access-Control-Allow-Origin': '*',
-          });
-        }
-      }
-      // Other .well-known files (apple-app-site-association, assetlinks.json)
-      console.log('Handling subdomain .well-known file:', url.pathname);
-      return await serveStaticWellKnownFile(request, url.pathname);
-    }
-
-    // Subdomain profile - serve SPA with injected user data
-    console.log('Handling subdomain profile for:', subdomain);
-    try {
-      return await handleSubdomainProfile(subdomain, url, request, hostnameToUse, true);
-    } catch (err) {
-      console.error('Subdomain profile error:', err.message, err.stack);
-      return profileNotFoundResponse();
-    }
+    // A miss or error on one subdomain must never be stored under the shared
+    // backend cache key, where another host (including the apex) would get it.
+    return withNoStoreOnError(await handleSubdomainRequest(subdomain, url, request, hostnameToUse));
   }
 
   // 3. Handle external redirects
@@ -331,7 +313,7 @@ async function routeRequest(event) {
     if (response != null) {
       const headers = new Headers(response.headers);
       headers.set('Cache-Control', 'no-cache');
-      headers.set('Vary', 'X-Original-Host');
+      mergeVary(headers);
       return new Response(response.body, {
         status: response.status,
         headers,
@@ -463,6 +445,40 @@ async function routeRequest(event) {
   }
 
   return new Response('Not Found', { status: 404 });
+}
+
+/**
+ * Handle every request on a user subdomain (e.g. alice.dvine.video/...):
+ * NIP-05, other .well-known files, and the edge-rendered profile page.
+ */
+async function handleSubdomainRequest(subdomain, url, request, hostnameToUse) {
+  // Subdomain .well-known requests
+  if (url.pathname.startsWith('/.well-known/')) {
+    if (url.pathname === '/.well-known/nostr.json') {
+      console.log('Handling subdomain NIP-05 for:', subdomain);
+      try {
+        return await handleSubdomainNip05(subdomain);
+      } catch (err) {
+        console.error('Subdomain NIP-05 error:', err.message, err.stack);
+        return uncacheableHostResponse(JSON.stringify({ error: 'Handler error' }), 500, {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        });
+      }
+    }
+    // Other .well-known files (apple-app-site-association, assetlinks.json)
+    console.log('Handling subdomain .well-known file:', url.pathname);
+    return await serveStaticWellKnownFile(request, url.pathname);
+  }
+
+  // Subdomain profile - serve SPA with injected user data
+  console.log('Handling subdomain profile for:', subdomain);
+  try {
+    return await handleSubdomainProfile(subdomain, url, request, hostnameToUse, true);
+  } catch (err) {
+    console.error('Subdomain profile error:', err.message, err.stack);
+    return profileNotFoundResponse();
+  }
 }
 
 async function serveStaticWellKnownFile(request, pathname, { varyByOriginalHost = false } = {}) {

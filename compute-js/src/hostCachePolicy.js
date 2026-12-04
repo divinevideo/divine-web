@@ -65,3 +65,21 @@ export function profileNotFoundResponse() {
     'Content-Type': 'text/plain; charset=utf-8',
   });
 }
+
+/**
+ * Return `response` unchanged when it succeeded or redirected; otherwise a copy
+ * no cache may store. Drops Surrogate-Control, which Fastly would otherwise
+ * prefer over Cache-Control when picking a TTL.
+ */
+export function withNoStoreOnError(response) {
+  if (response.status < 400) return response;
+
+  const headers = new Headers(response.headers);
+  headers.set('Cache-Control', UNCACHEABLE_CACHE_CONTROL);
+  headers.delete('Surrogate-Control');
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
