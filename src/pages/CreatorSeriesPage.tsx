@@ -46,7 +46,7 @@ function SeriesGallery({ pubkey }: { pubkey: string }) {
           <p className="text-muted-foreground">Stories told one loop at a time.</p>
         </div>
       </div>
-      {query.isLoading && series.length === 0 ? (
+      {query.isPending && series.length === 0 ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {Array.from({ length: 6 }, (_, index) => (
             <Skeleton key={index} className="h-32 rounded-[22px]" />

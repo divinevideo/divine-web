@@ -34,7 +34,7 @@ function videoList(id: string, name: string, createdAt: number, sourceTags: stri
 function mockLists(data: VideoList[], overrides: Record<string, unknown> = {}) {
   mockUseVideoLists.mockReturnValue({
     data,
-    isLoading: false,
+    isPending: false,
     isError: false,
     refetch: mockRefetch,
     ...overrides,
