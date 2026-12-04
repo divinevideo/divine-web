@@ -1,8 +1,9 @@
 import { matchPath, parsePath } from 'react-router-dom';
 
+const legacyHashtagRoute = '/tag/:tag';
 const routes = [
   '/', '/discovery', '/discovery/:tab', '/trending', '/popular', '/hashtags',
-  '/hashtag/:tag', '/category', '/category/:name', '/t/:tag',
+  '/hashtag/:tag', legacyHashtagRoute, '/category', '/category/:name', '/t/:tag',
   '/profile/:npub/lists', '/profile/:npub', '/u/:userId', '/video/:id', '/v/:legacyVineId',
   '/search', '/leaderboard', '/merch', '/supporters', '/services',
   '/list/:pubkey/:listId', '/people-lists/:pubkey/:listId',
@@ -21,7 +22,14 @@ export function getPerformanceRoute(value: string): string {
   const pathname = value.startsWith('/')
     ? parsePath(value).pathname ?? '/'
     : new URL(value, 'https://divine.video').pathname;
-  return routes.find(path => matchPath({ path, end: true }, pathname)) ?? '/:unmatched';
+  const route = routes.find(path => matchPath({ path, end: true }, pathname));
+  if (route) return route;
+
+  try {
+    return matchPath(legacyHashtagRoute, decodeURI(pathname)) ? legacyHashtagRoute : '/:unmatched';
+  } catch {
+    return '/:unmatched';
+  }
 }
 
 export function measuresContentReadiness(route: string): boolean {
