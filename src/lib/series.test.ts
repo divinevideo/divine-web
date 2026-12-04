@@ -8,7 +8,7 @@ import {
   decodeCreatorPubkey,
   isSeriesList,
   selectCreatorSeries,
-  seriesEpisodeCoordinates,
+  getSeriesEpisodeCoordinates,
 } from './series';
 
 const CREATOR = 'a'.repeat(64);
@@ -57,7 +57,7 @@ describe('isSeriesList', () => {
   });
 });
 
-describe('seriesEpisodeCoordinates', () => {
+describe('getSeriesEpisodeCoordinates', () => {
   it("keeps only the creator's own short videos, in list order", () => {
     const list = videoList({
       videoCoordinates: [
@@ -69,7 +69,7 @@ describe('seriesEpisodeCoordinates', () => {
       ],
     });
 
-    expect(seriesEpisodeCoordinates(list)).toEqual([
+    expect(getSeriesEpisodeCoordinates(list)).toEqual([
       `34236:${CREATOR}:episode-2`,
       `34236:${CREATOR}:episode-1`,
     ]);
@@ -83,7 +83,7 @@ describe('seriesEpisodeCoordinates', () => {
       ],
     });
 
-    expect(seriesEpisodeCoordinates(list)).toEqual([`34236:${CREATOR}:episode-1`]);
+    expect(getSeriesEpisodeCoordinates(list)).toEqual([`34236:${CREATOR}:episode-1`]);
   });
 });
 
@@ -123,7 +123,7 @@ describe('series read from a published list event', () => {
     const list = parseVideoListFromEvent(event);
     expect(list).not.toBeNull();
     expect(selectCreatorSeries([list!], CREATOR).map((series) => series.id)).toEqual(['my-series']);
-    expect(seriesEpisodeCoordinates(list!)).toEqual([
+    expect(getSeriesEpisodeCoordinates(list!)).toEqual([
       `34236:${CREATOR}:episode-1`,
       `34236:${CREATOR}:episode-2`,
     ]);

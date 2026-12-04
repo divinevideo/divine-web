@@ -35,7 +35,7 @@ export function isSeriesList(list: VideoList): boolean {
  * referenced by event id, is not an episode. As in the app, the address must
  * name the author in lowercase hex, the way Nostr writes pubkeys.
  */
-export function seriesEpisodeCoordinates(list: VideoList): string[] {
+export function getSeriesEpisodeCoordinates(list: VideoList): string[] {
   const prefix = `${SHORT_VIDEO_KIND}:${list.pubkey.toLowerCase()}:`;
   return list.videoCoordinates.filter(
     (coordinate) => coordinate.length > prefix.length && coordinate.startsWith(prefix),
@@ -49,7 +49,7 @@ export function selectCreatorSeries(lists: VideoList[], creatorPubkey: string): 
     .filter((list) => (
       list.pubkey.toLowerCase() === creator
       && isSeriesList(list)
-      && seriesEpisodeCoordinates(list).length > 0
+      && getSeriesEpisodeCoordinates(list).length > 0
     ))
     .sort((a, b) => b.createdAt - a.createdAt);
 }

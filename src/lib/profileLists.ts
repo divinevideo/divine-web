@@ -2,7 +2,7 @@
 
 import { PEOPLE_LIST_KIND, type PeopleList } from '@/lib/parsePeopleListFromEvent';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
-import { seriesEpisodeCoordinates } from '@/lib/series';
+import { getSeriesEpisodeCoordinates } from '@/lib/series';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
 import { buildAddressableCoordinate } from '@/lib/nostrCoordinates';
 
@@ -54,7 +54,7 @@ export function toDiscoverableSeries(list: VideoList): DiscoverableList {
   return {
     ...toDiscoverableVideoList(list),
     type: 'series',
-    itemCount: seriesEpisodeCoordinates(list).length,
+    itemCount: getSeriesEpisodeCoordinates(list).length,
   };
 }
 
