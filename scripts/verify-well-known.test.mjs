@@ -48,9 +48,17 @@ describe('verify-well-known universal link guard', () => {
     expect(componentPatternMatchesPath(series['/'], `/series/${'a'.repeat(64)}`)).toBe(true);
   });
 
-  it('reports a required path the association leaves out', () => {
+  it('reports a required path the association leaves out or excludes', () => {
     expect(missingRequiredAasaPaths({
-      applinks: { details: [{ components: [{ '/': '/video/*' }, { '/': '/list/*' }] }] },
+      applinks: {
+        details: [{
+          components: [
+            { '/': '/video/*' },
+            { '/': '/list/*' },
+            { '/': '/series/*', exclude: true },
+          ],
+        }],
+      },
     })).toEqual(['/profile/*', '/invite/*', '/people-lists/*', '/series/*']);
   });
 });

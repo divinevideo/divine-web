@@ -14,9 +14,12 @@ export function decodeCreatorPubkey(identifier: string | undefined): string | nu
 
   try {
     const decoded = nip19.decode(identifier);
-    if (decoded.type === 'npub') return decoded.data;
-    if (decoded.type === 'nprofile') return decoded.data.pubkey;
-    return null;
+    const candidate = decoded.type === 'npub'
+      ? decoded.data
+      : decoded.type === 'nprofile'
+        ? decoded.data.pubkey
+        : null;
+    return candidate && HEX_PUBKEY_PATTERN.test(candidate) ? candidate.toLowerCase() : null;
   } catch {
     return null;
   }

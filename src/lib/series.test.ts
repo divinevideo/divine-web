@@ -42,6 +42,7 @@ describe('decodeCreatorPubkey', () => {
     expect(decodeCreatorPubkey(undefined)).toBeNull();
     expect(decodeCreatorPubkey('not-a-key')).toBeNull();
     expect(decodeCreatorPubkey(nip19.noteEncode('c'.repeat(64)))).toBeNull();
+    expect(decodeCreatorPubkey(nip19.npubEncode('aa'))).toBeNull();
   });
 });
 

@@ -38,7 +38,7 @@ export function ProfileListCard({ list }: ProfileListCardProps) {
             )}
           </div>
           <div className="min-w-0 p-4">
-            <p className="mb-1 text-xs font-semibold text-primary">{display.label}</p>
+            <p className="mb-1 text-xs font-semibold text-brand-dark-green dark:text-brand-green">{display.label}</p>
             <h3 className="line-clamp-1 font-display text-lg font-extrabold text-brand-dark-green dark:text-brand-off-white">
               {list.name}
             </h3>

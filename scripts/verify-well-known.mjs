@@ -42,6 +42,7 @@ export function missingRequiredAasaPaths(aasa) {
   const declaredPaths = new Set(
     (aasa?.applinks?.details ?? [])
       .flatMap((detail) => detail.components ?? [])
+      .filter((component) => component?.exclude !== true)
       .map((component) => component?.['/'])
       .filter(Boolean),
   );
