@@ -7,6 +7,7 @@ describe('performance route grouping', () => {
   it.each([
     ['/u/sample-user?ref=private#secret', '/u/:userId'],
     [`/profile/${'a'.repeat(64)}/lists`, '/profile/:npub/lists'],
+    [`/series/${'a'.repeat(64)}`, '/series/:pubkey'],
     [`https://divine.video/video/${'b'.repeat(64)}?q=private`, '/video/:id'],
     ['/discovery/classics', '/discovery/:tab'],
     ['/search?q=private', '/search'],

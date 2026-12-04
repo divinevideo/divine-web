@@ -170,8 +170,12 @@ Public profiles expose a compact mixed NIP-51 list shelf and a filterable
 people sets use separate owner-aware detail routes: `/list/:pubkey/:listId`
 for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
-apps, which claim `/list/*` for video-list deep links. Kind `30000` is not
-uniformly a people set: reserved system lists such as mute, block, DM-contact,
+apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
+creator's series, the kind `30005` lists they tagged `["series", "true"]`. The
+iOS association file does not claim `/series/*` yet: installed apps without a
+series route would open those links on an error screen, so the claim waits for
+an app release that handles them. Kind `30000`
+is not uniformly a people set: reserved system lists such as mute, block, DM-contact,
 hidden, and deny lists also use kind `30000` events. Their normalized d-tags
 are rejected by
 [`parsePeopleListFromEvent`](./src/lib/parsePeopleListFromEvent.ts), so the
@@ -568,6 +572,11 @@ answer takes priority over the earlier 1.5-second display cap.
 The optional local deletion lookup is also capped at 1.5 seconds and reacts
 to caller cancellation, so blocked
 IndexedDB cannot hold a completed relay read open. Displays can use partial results.
+A display read rejects only when every routed request rejects. The relay
+pool's `NPool.query` does not reject when a relay fails or times out; it
+resolves with whatever arrived, often nothing. So when every relay fails, a
+display read through the pool still resolves empty, and its caller cannot
+tell that from relays that hold no matching lists.
 Membership mutations request complete reads and reject aborted owner or
 participant lookups before publishing, rather than falling back to stale owner
 membership. People-list metadata/member edits and duplicate-coordinate checks
