@@ -74,6 +74,17 @@ describe('seriesEpisodeCoordinates', () => {
       `34236:${CREATOR}:episode-1`,
     ]);
   });
+
+  it('needs the address to name the creator in lowercase hex, as the app does', () => {
+    const list = videoList({
+      videoCoordinates: [
+        `34236:${CREATOR.toUpperCase()}:shouted`,
+        `34236:${CREATOR}:episode-1`,
+      ],
+    });
+
+    expect(seriesEpisodeCoordinates(list)).toEqual([`34236:${CREATOR}:episode-1`]);
+  });
 });
 
 describe('selectCreatorSeries', () => {

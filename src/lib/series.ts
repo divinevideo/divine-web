@@ -33,12 +33,13 @@ export function isSeriesList(list: VideoList): boolean {
 /**
  * The episodes of a series in its creator's order: the list's kind 34236
  * addresses by the list's own author. Another creator's video, or a video
- * referenced by event id, is not an episode.
+ * referenced by event id, is not an episode. As in the app, the address must
+ * name the author in lowercase hex, the way Nostr writes pubkeys.
  */
 export function seriesEpisodeCoordinates(list: VideoList): string[] {
   const prefix = `${SHORT_VIDEO_KIND}:${list.pubkey.toLowerCase()}:`;
   return list.videoCoordinates.filter(
-    (coordinate) => coordinate.length > prefix.length && coordinate.toLowerCase().startsWith(prefix),
+    (coordinate) => coordinate.length > prefix.length && coordinate.startsWith(prefix),
   );
 }
 
