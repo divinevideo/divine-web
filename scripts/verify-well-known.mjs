@@ -29,6 +29,26 @@ function componentsClaimPath(components, candidatePath) {
   return false;
 }
 
+export const REQUIRED_AASA_PATHS = Object.freeze([
+  '/video/*',
+  '/profile/*',
+  '/invite/*',
+  '/list/*',
+  '/people-lists/*',
+  '/series/*',
+]);
+
+export function missingRequiredAasaPaths(aasa) {
+  const declaredPaths = new Set(
+    (aasa?.applinks?.details ?? [])
+      .flatMap((detail) => detail.components ?? [])
+      .map((component) => component?.['/'])
+      .filter(Boolean),
+  );
+
+  return REQUIRED_AASA_PATHS.filter((requiredPath) => !declaredPaths.has(requiredPath));
+}
+
 export function declaredComponentsClaimExit(components) {
   return componentsClaimPath(components, '/exit') || componentsClaimPath(components, '/exit/start');
 }
@@ -52,19 +72,12 @@ async function verifyWellKnown() {
     throw new Error('apple-app-site-association is missing applinks.details[].appIDs');
   }
 
-  const requiredPaths = new Set(['/video/*', '/profile/*', '/invite/*', '/list/*', '/people-lists/*']);
-  const declaredComponentGroups = aasa?.applinks?.details?.map((detail) => detail.components ?? []) ?? [];
-  const declaredComponents = declaredComponentGroups.flat();
-  const declaredPaths = new Set(
-    declaredComponents.map((component) => component?.['/']).filter(Boolean),
-  );
-
-  for (const requiredPath of requiredPaths) {
-    if (!declaredPaths.has(requiredPath)) {
-      throw new Error(`apple-app-site-association is missing required path ${requiredPath}`);
-    }
+  const [missingPath] = missingRequiredAasaPaths(aasa);
+  if (missingPath) {
+    throw new Error(`apple-app-site-association is missing required path ${missingPath}`);
   }
 
+  const declaredComponentGroups = aasa?.applinks?.details?.map((detail) => detail.components ?? []) ?? [];
   if (declaredComponentGroups.some((components) => declaredComponentsClaimExit(components))) {
     throw new Error('apple-app-site-association must not claim /exit for mobile universal links');
   }

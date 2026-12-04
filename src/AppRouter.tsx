@@ -41,6 +41,7 @@ const ListsPage = lazy(() => import("./pages/ListsPage"));
 const ListDetailPage = lazy(() => import("./pages/ListDetailPage"));
 const PeopleListDetailPage = lazy(() => import("./pages/PeopleListDetailPage"));
 const ProfileListsPage = lazy(() => import("./pages/ProfileListsPage"));
+const CreatorSeriesPage = lazy(() => import("./pages/CreatorSeriesPage"));
 const ModerationSettingsPage = lazy(() => import("./pages/ModerationSettingsPage"));
 const LinkedAccountsSettingsPage = lazy(() => import("./pages/LinkedAccountsSettingsPage"));
 const SupportersPage = lazy(() => import("./pages/SupportersPage"));
@@ -161,6 +162,7 @@ export function AppRouter() {
       <Route path="/u/:userId" element={<UniversalUserPage />} />
       <Route path="/list/:pubkey/:listId" element={<ListDetailPage />} />
       <Route path="/people-lists/:pubkey/:listId" element={<PeopleListDetailPage />} />
+      <Route path="/series/:pubkey" element={<CreatorSeriesPage />} />
       <Route path="/event/:eventId" element={<EventPage />} />
       <Route path="/event/a/:kind/:pubkey/:identifier" element={<EventPage />} />
       <Route path="/:nip19" element={<NIP19Page />} />

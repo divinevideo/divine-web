@@ -50,6 +50,11 @@ export function buildPeopleListPath(pubkey: string, listId: string): string {
   return `/people-lists/${pubkey}/${encodeURIComponent(listId)}`;
 }
 
+/** Path for every series a creator made; the mobile app claims the same address. */
+export function buildCreatorSeriesPath(pubkey: string): string {
+  return `/series/${pubkey}`;
+}
+
 export function buildEventPath(eventId: string): string {
   return `/event/${encodeURIComponent(eventId)}`;
 }
