@@ -31,7 +31,6 @@ describe('public robots.txt', () => {
     'ClaudeBot',
     'anthropic-ai',
     'Google-Extended',
-    'GoogleOther',
     'GoogleOther-Image',
     'GoogleOther-Video',
     'FacebookBot',
@@ -51,6 +50,12 @@ describe('public robots.txt', () => {
     'PanguBot',
   ])('disallows AI training and scraping crawler %s', agent => {
     expect(rulesFor(agent)).toEqual(['Disallow: /']);
+  });
+
+  it('allows GoogleOther to crawl only the exact legal URLs with or without a trailing slash', () => {
+    const legalPages = ['/safety', '/terms', '/privacy', '/dmca', '/delete-account'];
+    const legalRules = legalPages.flatMap(page => [`Allow: ${page}$`, `Allow: ${page}/$`]);
+    expect(rulesFor('GoogleOther').sort()).toEqual([...legalRules, 'Disallow: /'].sort());
   });
 
   it.each(['Claude-Web', 'Claude-User', 'Claude-SearchBot', 'OAI-SearchBot', 'PerplexityBot'])(
