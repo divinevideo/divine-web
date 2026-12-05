@@ -766,7 +766,10 @@ pubkey's latest vote counts, for a quiz its first. `usePollSticker` takes the
 count from Funnelcake's `/api/polls/{id}/results`, the viewer's own vote from
 the relays, and falls back to counting the relays' votes. It publishes a vote
 optimistically and remembers it for ten minutes, because a relay can take that
-long to return it. `videoStickerLayout` maps an area onto the rect the
+long to return it. A vote is public and stays on the relays, so before a
+viewer's first vote in a browser the card says so and sends it only once they
+confirm; `src/lib/pollVoteNote.ts` remembers the confirmation.
+`videoStickerLayout` maps an area onto the rect the
 browser draws the video in for `object-fit` contain or cover, and the overlay
 follows the time window with `requestVideoFrameCallback`, falling back to
 `timeupdate`. `videoStickerActions` decides what a click opens and which kinds

@@ -174,21 +174,6 @@ export async function fetchPollSticker({
   };
 }
 
-/** Set once the viewer was told that votes are public, after their first. */
-export const POLL_VOTES_PUBLIC_NOTE_KEY = 'divine.pollVotesPublicNoteShown';
-
-/** Whether this is the first vote this browser cast, which it then remembers. */
-function takeFirstVoteNote(): boolean {
-  try {
-    if (localStorage.getItem(POLL_VOTES_PUBLIC_NOTE_KEY)) return false;
-    localStorage.setItem(POLL_VOTES_PUBLIC_NOTE_KEY, '1');
-    return true;
-  } catch {
-    // Storage unavailable (private mode): saying it every time beats never.
-    return true;
-  }
-}
-
 interface UsePollStickerOptions {
   pollId: string;
   authorPubkey: string;
@@ -229,14 +214,14 @@ export function usePollSticker({ pollId, authorPubkey, content, enabled = true }
     retry: 1,
   });
 
-  const vote = useCallback(async (optionId: string): Promise<{ outcome: PollVoteOutcome; isFirstVote?: boolean }> => {
+  const vote = useCallback(async (optionId: string): Promise<PollVoteOutcome> => {
     const snapshot = queryClient.getQueryData<PollStickerSnapshot | null>(queryKey);
-    if (!snapshot || !viewerPubkey || sendingRef.current) return { outcome: 'ignored' };
+    if (!snapshot || !viewerPubkey || sendingRef.current) return 'ignored';
     const { poll, results } = snapshot;
     if (results.ownVoteId === optionId || (poll.kind === 'quiz' && results.ownVoteId !== undefined)) {
-      return { outcome: 'ignored' };
+      return 'ignored';
     }
-    if (!poll.options.some((option) => option.id === optionId)) return { outcome: 'ignored' };
+    if (!poll.options.some((option) => option.id === optionId)) return 'ignored';
 
     sendingRef.current = true;
     setIsSending(true);
@@ -255,13 +240,13 @@ export function usePollSticker({ pollId, authorPubkey, content, enabled = true }
       queryClient.setQueryData<PollStickerSnapshot>(queryKey, (current) => (
         current ? { ...current, ownVoteCreatedAt: event.created_at } : current
       ));
-      return { outcome: 'sent', isFirstVote: takeFirstVoteNote() };
+      return 'sent';
     } catch (error) {
       debugLog('[usePollSticker] Vote failed:', error);
       queryClient.setQueryData<PollStickerSnapshot>(queryKey, (current) => (
         current ? { ...current, results } : current
       ));
-      return { outcome: 'failed' };
+      return 'failed';
     } finally {
       sendingRef.current = false;
       setIsSending(false);

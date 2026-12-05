@@ -2,11 +2,22 @@
 // ABOUTME: Its answers or slider take the viewer's vote, and the votes show once they voted
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject } from 'react';
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent, RefObject, SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Check, X } from '@phosphor-icons/react';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { usePollSticker } from '@/hooks/usePollSticker';
 import { useToast } from '@/hooks/useToast';
+import { hasSeenPollVotesPublicNote, markPollVotesPublicNoteSeen } from '@/lib/pollVoteNote';
 import { cn } from '@/lib/utils';
 import {
   ownSliderValue,
@@ -15,6 +26,7 @@ import {
   pollVoteTotal,
   sliderAverage,
   sliderOptionAt,
+  MAX_SLIDER_VALUE,
   type PollStickerContent,
 } from '@/lib/polls';
 import type { Rect } from '@/lib/videoStickerLayout';
@@ -67,6 +79,8 @@ export function PollStickerCard({ sticker, content, videoPubkey, box }: PollStic
     content,
   });
   const [announcement, setAnnouncement] = useState('');
+  /** The answer a first vote picked while the viewer reads that votes are public. */
+  const [pendingVote, setPendingVote] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const scale = useFittedScale(contentRef, box);
 
@@ -81,22 +95,38 @@ export function PollStickerCard({ sticker, content, videoPubkey, box }: PollStic
     [i18n.language],
   );
 
-  const castVote = useCallback(async (optionId: string) => {
-    if (!viewerPubkey) {
-      toast({ description: t('videoStickers.pollSignInToVote') });
-      return;
-    }
-    const { outcome, isFirstVote } = await vote(optionId);
+  const sendVote = useCallback(async (optionId: string) => {
+    const outcome = await vote(optionId);
     if (outcome === 'failed') {
       toast({ description: t('videoStickers.pollVoteFailed') });
       return;
     }
-    if (outcome !== 'sent') return;
-    if (poll?.kind === 'quiz') {
+    if (outcome === 'sent' && poll?.kind === 'quiz') {
       setAnnouncement(t(optionId === poll.answerId ? 'videoStickers.quizRightAnswer' : 'videoStickers.quizWrongAnswer'));
     }
-    if (isFirstVote) toast({ description: t('videoStickers.pollVotesArePublic') });
-  }, [viewerPubkey, vote, poll, toast, t]);
+  }, [vote, poll, toast, t]);
+
+  const castVote = useCallback((optionId: string) => {
+    if (!viewerPubkey) {
+      toast({ description: t('videoStickers.pollSignInToVote') });
+      return;
+    }
+    if (results?.ownVoteId === optionId) return;
+    // A vote is public and stays on the relays, so the viewer learns that
+    // before their first one goes out, not after.
+    if (!hasSeenPollVotesPublicNote()) {
+      setPendingVote(optionId);
+      return;
+    }
+    void sendVote(optionId);
+  }, [viewerPubkey, results, sendVote, toast, t]);
+
+  const confirmPendingVote = useCallback(() => {
+    if (pendingVote === null) return;
+    markPollVotesPublicNoteSeen();
+    setPendingVote(null);
+    void sendVote(pendingVote);
+  }, [pendingVote, sendVote]);
 
   const radius = box.width * (POLL_CARD_RADIUS / POLL_CARD_WIDTH);
   return (
@@ -134,7 +164,9 @@ export function PollStickerCard({ sticker, content, videoPubkey, box }: PollStic
           <SliderScale
             question={content.question}
             emoji={content.emoji ?? ''}
-            ownValue={poll && results ? ownSliderValue(poll, results) : undefined}
+            ownValue={pendingVote !== null
+              ? Number(pendingVote) / MAX_SLIDER_VALUE
+              : poll && results ? ownSliderValue(poll, results) : undefined}
             average={showsResults && poll && results ? sliderAverage(poll, results) : undefined}
             rotationDegrees={sticker.rotationDegrees}
             scale={scale}
@@ -175,6 +207,55 @@ export function PollStickerCard({ sticker, content, videoPubkey, box }: PollStic
         </div>
       )}
       <span className="sr-only" aria-live="polite">{announcement}</span>
+      <PublicVoteNote
+        open={pendingVote !== null}
+        onVote={confirmPendingVote}
+        onCancel={() => setPendingVote(null)}
+      />
+    </div>
+  );
+}
+
+/**
+ * The note renders in a portal, but React still bubbles its events through the
+ * card to the player, which plays or pauses on a click, and to the fullscreen
+ * feed, which leaves on Escape. They stop here.
+ */
+function keepFromPlayer(event: SyntheticEvent) {
+  event.stopPropagation();
+}
+
+interface PublicVoteNoteProps {
+  open: boolean;
+  onVote: () => void;
+  onCancel: () => void;
+}
+
+/** Before a first vote: votes are public, so the viewer sends it or leaves it. */
+function PublicVoteNote({ open, onVote, onCancel }: PublicVoteNoteProps) {
+  const { t } = useTranslation();
+  return (
+    <div
+      className="contents"
+      onClick={keepFromPlayer}
+      onDoubleClick={keepFromPlayer}
+      onTouchStart={keepFromPlayer}
+      onTouchMove={keepFromPlayer}
+      onTouchEnd={keepFromPlayer}
+      onKeyDown={keepFromPlayer}
+    >
+      <AlertDialog open={open} onOpenChange={(isOpen) => { if (!isOpen) onCancel(); }}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('videoStickers.pollPublicNoteTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('videoStickers.pollPublicNoteBody')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('videoStickers.pollPublicNoteCancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={onVote}>{t('videoStickers.pollPublicNoteVote')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

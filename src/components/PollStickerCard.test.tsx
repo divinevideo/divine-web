@@ -1,9 +1,10 @@
-// ABOUTME: Tests the poll, quiz and slider card drawn over a video: who can vote, what a vote
-// ABOUTME: says back, and the results the viewer and the author see
+// ABOUTME: Tests the poll, quiz and slider card drawn over a video: who can vote, the note that
+// ABOUTME: votes are public before the first one, what a vote says back, and the results
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeI18n } from '@/lib/i18n';
+import { markPollVotesPublicNoteSeen } from '@/lib/pollVoteNote';
 import type { Poll, PollResults, PollStickerContent } from '@/lib/polls';
 import type { VideoSticker } from '@/types/video';
 import { PollStickerCard } from './PollStickerCard';
@@ -81,6 +82,80 @@ describe('PollStickerCard', () => {
     pollMocks.vote.mockReset();
     pollMocks.toast.mockReset();
     pollMocks.state = { snapshot: { poll, results: { counts: { 0: 1, 1: 3 } } }, viewerPubkey: VIEWER, isAuthor: false };
+    localStorage.clear();
+    // Most tests vote as a viewer who already read the note; its own group clears it.
+    markPollVotesPublicNoteSeen();
+  });
+
+  describe('the note that votes are public', () => {
+    beforeEach(() => {
+      localStorage.clear();
+      pollMocks.vote.mockResolvedValue('sent');
+    });
+
+    it('asks before the first vote and sends nothing until the viewer votes', () => {
+      renderCard();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dogs' }));
+
+      const note = screen.getByRole('alertdialog', { name: 'Votes are public' });
+      expect(note.textContent).toContain('Anyone can see what you pick.');
+      expect(pollMocks.vote).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Vote' }));
+
+      expect(pollMocks.vote).toHaveBeenCalledWith('1');
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+
+    it('shows only once: the next vote goes out without it', () => {
+      renderCard();
+      fireEvent.click(screen.getByRole('button', { name: 'Dogs' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Vote' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cats' }));
+
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      expect(pollMocks.vote).toHaveBeenLastCalledWith('0');
+    });
+
+    it('shows again in a browser that has forgotten it', () => {
+      renderCard();
+      fireEvent.click(screen.getByRole('button', { name: 'Dogs' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Vote' }));
+      localStorage.clear();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cats' }));
+
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+      expect(pollMocks.vote).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends nothing when the viewer cancels, and asks again next time', () => {
+      renderCard();
+      fireEvent.click(screen.getByRole('button', { name: 'Dogs' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Dogs' }));
+
+      expect(pollMocks.vote).not.toHaveBeenCalled();
+      expect(screen.getByRole('alertdialog')).toBeTruthy();
+    });
+
+    it('keeps a click in the note from reaching the player', () => {
+      const onParentClick = vi.fn();
+      render(
+        <div onClick={onParentClick}>
+          <PollStickerCard sticker={sticker} content={content} videoPubkey={AUTHOR} box={{ left: 0, top: 0, width: 360, height: 120 }} />
+        </div>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Dogs' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Vote' }));
+
+      expect(pollMocks.vote).toHaveBeenCalledWith('1');
+      expect(onParentClick).not.toHaveBeenCalled();
+    });
   });
 
   describe('voting', () => {
@@ -105,19 +180,18 @@ describe('PollStickerCard', () => {
       expect(pollMocks.toast).toHaveBeenCalledWith({ description: 'Sign in to vote.' });
     });
 
-    it('votes for the answer clicked and says once that votes are public', async () => {
-      pollMocks.vote.mockResolvedValue({ outcome: 'sent', isFirstVote: true });
+    it('votes for the answer clicked', () => {
+      pollMocks.vote.mockResolvedValue('sent');
       renderCard();
 
       fireEvent.click(screen.getByRole('button', { name: 'Dogs' }));
 
       expect(pollMocks.vote).toHaveBeenCalledWith('1');
-      await vi.waitFor(() => expect(pollMocks.toast)
-        .toHaveBeenCalledWith({ description: 'Votes are public. Anyone can see what you picked.' }));
+      expect(pollMocks.toast).not.toHaveBeenCalled();
     });
 
     it('keeps a click on an answer from reaching the player', () => {
-      pollMocks.vote.mockResolvedValue({ outcome: 'sent', isFirstVote: false });
+      pollMocks.vote.mockResolvedValue('sent');
       const onParentClick = vi.fn();
       render(
         <div onClick={onParentClick}>
@@ -131,7 +205,7 @@ describe('PollStickerCard', () => {
     });
 
     it('says when a vote did not go through', async () => {
-      pollMocks.vote.mockResolvedValue({ outcome: 'failed' });
+      pollMocks.vote.mockResolvedValue('failed');
       renderCard();
 
       fireEvent.click(screen.getByRole('button', { name: 'Cats' }));
@@ -165,7 +239,7 @@ describe('PollStickerCard', () => {
 
     it('announces whether a quiz answer was right', async () => {
       pollMocks.state.snapshot = { poll: { ...poll, kind: 'quiz', answerId: '1' }, results: { counts: {} } };
-      pollMocks.vote.mockResolvedValue({ outcome: 'sent', isFirstVote: false });
+      pollMocks.vote.mockResolvedValue('sent');
       const { container } = renderCard({ sticker: { ...sticker, kind: 'quiz' }, content: { ...content, kind: 'quiz' } });
 
       await act(async () => {
@@ -198,7 +272,7 @@ describe('PollStickerCard', () => {
 
     it('rates from the keyboard at the nearest step', () => {
       pollMocks.state.snapshot = { poll: sliderPoll, results: { counts: {} } };
-      pollMocks.vote.mockResolvedValue({ outcome: 'sent', isFirstVote: false });
+      pollMocks.vote.mockResolvedValue('sent');
       renderCard({ sticker: sliderSticker, content: sliderContent });
 
       const slider = screen.getByRole('slider', { name: 'How hot?' });
