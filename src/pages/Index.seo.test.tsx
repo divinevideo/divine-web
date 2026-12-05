@@ -65,14 +65,15 @@ describe('homepage SEO for signed-out visitors', () => {
     await initializeI18n({ force: true, languages: ['en-US'] });
   });
 
-  it('does not point the homepage canonical at the tab it redirects to', async () => {
+  it('keeps signed-out homepage visitors at / with the homepage canonical and title', async () => {
     const { getPath } = renderApp('/');
 
-    await waitFor(() => expect(getPath()).toBe('/discovery/classics'));
-    // Let unhead flush whatever the redirected page sets.
+    await waitFor(() => expect(canonicalHref()).toBe('https://divine.video/'));
+    // Let effects flush to confirm no redirect or discovery SEO overwrite fires.
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(canonicalHref()).not.toBe('https://divine.video/discovery/classics');
+    expect(getPath()).toBe('/');
+    expect(canonicalHref()).toBe('https://divine.video/');
     expect(document.title).not.toBe('Classic Vines - Divine');
   });
 

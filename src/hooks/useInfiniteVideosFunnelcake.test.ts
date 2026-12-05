@@ -178,6 +178,30 @@ describe('edge-injected feed handling', () => {
     );
     expect(mockFetchVideos).not.toHaveBeenCalled();
   });
+
+  it('hydrates classics from an edge-injected bare array and paginates from its length', async () => {
+    const rawVideos = Array.from({ length: 12 }, (_, i) => makeRawVideo({ id: `classic-${i}`, d_tag: `vine-${i}` }));
+    window.__DIVINE_FEED__ = rawVideos as never;
+    window.__DIVINE_FEED_TYPE__ = 'classics';
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'classics', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockFetchVideos).not.toHaveBeenCalled();
+    expect(result.current.data?.pages[0].videos).toHaveLength(12);
+    expect(result.current.hasNextPage).toBe(true);
+    expect(window.__DIVINE_FEED__).toBeUndefined();
+  });
 });
 
 describe('useInfiniteVideosFunnelcake', () => {

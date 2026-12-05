@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildPlaybackUrls,
+  getProgressive480pUrl,
   getProgressive720pUrl,
   markProgressiveUnavailable,
 } from './divineMediaUrls';
@@ -53,11 +54,24 @@ describe('buildPlaybackUrls', () => {
       .toEqual(['https://cdn.example.com/video.mp4', 'https://cdn.example.com/fallback.mp4']);
   });
 
-  it('does not speculate on a 720p rendition for migrated archive clips', () => {
+  it('plays the faststart 480p rendition first for migrated Vine archive clips and keeps the original as fallback', () => {
     const original = `https://media.divine.video/${hashOf('7')}`;
 
+    expect(getProgressive480pUrl(original)).toBe(`${original}/480p.mp4`);
     expect(buildPlaybackUrls(original, ['https://mirror.example.com/v.mp4'], { isVineMigrated: true }))
-      .toEqual([original, 'https://mirror.example.com/v.mp4']);
+      .toEqual([`${original}/480p.mp4`, original, 'https://mirror.example.com/v.mp4']);
+  });
+
+  it('skips the 480p MP4 for a migrated archive clip after it failed, until the failure expires', () => {
+    const original = `https://media.divine.video/${hashOf('8')}`;
+    const failedAt = 2_000_000;
+
+    markProgressiveUnavailable(`${original}/480p.mp4`, failedAt);
+
+    expect(buildPlaybackUrls(original, [], { isVineMigrated: true, now: failedAt + 60_000 }))
+      .toEqual([original]);
+    expect(buildPlaybackUrls(original, [], { isVineMigrated: true, now: failedAt + 11 * 60_000 }))
+      .toEqual([`${original}/480p.mp4`, original]);
   });
 
   it('drops duplicate URLs', () => {

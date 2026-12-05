@@ -133,10 +133,11 @@ export function renderShell({
   <link rel="apple-touch-icon" href="/app_icon.png" />
   <link rel="manifest" href="/manifest.webmanifest">
 
-  <!-- Fonts -->
+  <!-- Fonts (non-render-blocking so font CSS never delays first paint or JS execution) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet"></noscript>
 
   <!-- Performance preconnects -->
   <link rel="dns-prefetch" href="//api.divine.video" />
@@ -146,6 +147,7 @@ export function renderShell({
   <link rel="dns-prefetch" href="//relay.divine.video" />
   <link rel="preconnect" href="https://relay.divine.video" crossorigin />
 
+  ${mainScript ? `<link rel="modulepreload" href="${escapeHtml(mainScript)}" />` : ''}
   ${preloadLinks}
 
   <!-- Critical CSS for edge-rendered content -->

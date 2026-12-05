@@ -1,25 +1,31 @@
 // ABOUTME: Picks the playback URL for videos hosted on media.divine.video
-// ABOUTME: Plays the progressive 720p MP4 first and keeps the original blob as fallback
+// ABOUTME: Plays faststart progressive renditions (480p for classic Vines, 720p for modern videos) with original fallback
 
 const DIVINE_MEDIA_HOSTNAME = 'media.divine.video';
 const ORIGINAL_BLOB_PATH = /^\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
-const PROGRESSIVE_720P_PATH = /^\/([0-9a-f]{64})\/720p\.mp4$/i;
+const PROGRESSIVE_RENDITION_PATH = /^\/([0-9a-f]{64})\/(480p|720p)\.mp4$/i;
 
 /**
- * How long a failed 720p rendition is skipped. A missing rendition makes the
+ * How long a failed progressive rendition is skipped. A missing rendition makes the
  * media server start transcoding, so it is worth trying again later.
  */
 const UNAVAILABLE_RETRY_MS = 10 * 60 * 1000;
 
 const unavailableSince = new Map<string, number>();
 
+type ProgressiveRendition = '480p' | '720p';
+
 interface DivineMediaPath {
   origin: string;
   hash: string;
 }
 
-function toProgressiveUrl({ origin, hash }: DivineMediaPath): string {
-  return `${origin}/${hash}/720p.mp4`;
+function toProgressiveUrl({ origin, hash }: DivineMediaPath, rendition: ProgressiveRendition): string {
+  return `${origin}/${hash}/${rendition}.mp4`;
+}
+
+function unavailableKey(hash: string, rendition: ProgressiveRendition): string {
+  return `${hash}:${rendition}`;
 }
 
 function matchDivineMediaPath(url: string, pattern: RegExp): DivineMediaPath | undefined {
@@ -33,11 +39,27 @@ function matchDivineMediaPath(url: string, pattern: RegExp): DivineMediaPath | u
   }
 }
 
-function isMarkedUnavailable(hash: string, now: number): boolean {
-  const failedAt = unavailableSince.get(hash);
+function matchProgressiveRendition(url: string): { hash: string; rendition: ProgressiveRendition } | undefined {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== DIVINE_MEDIA_HOSTNAME) return undefined;
+    const match = PROGRESSIVE_RENDITION_PATH.exec(parsed.pathname);
+    if (!match) return undefined;
+    return {
+      hash: match[1].toLowerCase(),
+      rendition: match[2].toLowerCase() as ProgressiveRendition,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function isMarkedUnavailable(hash: string, rendition: ProgressiveRendition, now: number): boolean {
+  const key = unavailableKey(hash, rendition);
+  const failedAt = unavailableSince.get(key);
   if (failedAt === undefined) return false;
   if (now - failedAt < UNAVAILABLE_RETRY_MS) return true;
-  unavailableSince.delete(hash);
+  unavailableSince.delete(key);
   return false;
 }
 
@@ -51,23 +73,34 @@ function isMarkedUnavailable(hash: string, now: number): boolean {
  */
 export function getProgressive720pUrl(url: string): string | undefined {
   const match = matchDivineMediaPath(url, ORIGINAL_BLOB_PATH);
-  return match ? toProgressiveUrl(match) : undefined;
+  return match ? toProgressiveUrl(match, '720p') : undefined;
 }
 
 /**
- * Remembers that a 720p rendition failed to load, so the next playback of the
- * same video goes straight to the original for a while. URLs that are not
- * 720p renditions are ignored.
+ * Returns the progressive 480p MP4 rendition of an original Divine blob URL.
+ * Classic Vines are square 480x480 clips whose original blobs often place the
+ * MP4 moov atom at EOF (requiring 3 sequential HTTP range requests), whereas
+ * the 480p rendition is faststart and roughly a third of the original size.
+ */
+export function getProgressive480pUrl(url: string): string | undefined {
+  const match = matchDivineMediaPath(url, ORIGINAL_BLOB_PATH);
+  return match ? toProgressiveUrl(match, '480p') : undefined;
+}
+
+/**
+ * Remembers that a progressive rendition failed to load, so the next playback
+ * of the same video goes straight to the original for a while. URLs that are
+ * not progressive renditions are ignored.
  */
 export function markProgressiveUnavailable(url: string, now: number = Date.now()): void {
-  const match = matchDivineMediaPath(url, PROGRESSIVE_720P_PATH);
-  if (match) unavailableSince.set(match.hash, now);
+  const match = matchProgressiveRendition(url);
+  if (match) unavailableSince.set(unavailableKey(match.hash, match.rendition), now);
 }
 
 /**
- * Orders the URLs a player should try: the 720p rendition of a Divine blob
- * (unless it recently failed or the clip is from the migrated archive), then
- * the source itself, then the fallbacks.
+ * Orders the URLs a player should try: the progressive faststart rendition of a
+ * Divine blob (480p for migrated Vine archive clips, 720p for modern uploads,
+ * unless it recently failed), then the source itself, then the fallbacks.
  */
 export function buildPlaybackUrls(
   src: string | undefined,
@@ -77,8 +110,9 @@ export function buildPlaybackUrls(
   const urls: string[] = [];
   if (src) {
     const original = matchDivineMediaPath(src, ORIGINAL_BLOB_PATH);
-    if (original && !isVineMigrated && !isMarkedUnavailable(original.hash, now)) {
-      urls.push(toProgressiveUrl(original));
+    const preferredRendition: ProgressiveRendition = isVineMigrated ? '480p' : '720p';
+    if (original && !isMarkedUnavailable(original.hash, preferredRendition, now)) {
+      urls.push(toProgressiveUrl(original, preferredRendition));
     }
     urls.push(src);
   }
