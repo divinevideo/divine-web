@@ -77,10 +77,6 @@ vi.mock('@/hooks/useNip05Validation', () => ({
   useNip05Validation: () => ({ isValid: false }),
 }));
 
-vi.mock('@/hooks/useRssFeedAvailable', () => ({
-  useRssFeedAvailable: () => ({ data: false }),
-}));
-
 vi.mock('@/hooks/useResolveSubdomainPubkey', () => ({
   useResolveSubdomainPubkey: () => ({ pubkey: undefined, isLoading: false }),
 }));

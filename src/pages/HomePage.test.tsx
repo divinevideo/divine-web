@@ -16,10 +16,6 @@ vi.mock('@/components/auth/LoginArea', () => ({
   LoginArea: () => <div data-testid="login-area" />,
 }));
 
-vi.mock('@/hooks/useRssFeedAvailable', () => ({
-  useRssFeedAvailable: () => false,
-}));
-
 vi.mock('@unhead/react', () => ({
   useHead: () => undefined,
 }));
