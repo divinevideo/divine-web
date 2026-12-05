@@ -125,6 +125,7 @@ const PLACEHOLDER_PARITY_EXCEPTIONS = new Set([
   'ar.common:categoriesPage.videoCount_one',
   'ar.common:categoriesPage.videoCount_two',
   'ar.common:categoriesPage.videoCount_zero',
+  'ar.common:videoStickers.pollVoteCount_one',
 ]);
 
 /**

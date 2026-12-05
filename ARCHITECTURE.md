@@ -763,8 +763,22 @@ drop rules number for number. It is the security boundary for link stickers:
 only an http(s) address with a host survives. It also reads the video's
 NIP-22 root into `replyRootRouteId`, which a reply sticker opens.
 
-`VideoStickerOverlay` lays transparent buttons over the frames; the stickers
-are not drawn again. `videoStickerLayout` maps an area onto the rect the
+`VideoStickerOverlay` lays transparent buttons over the frames; those stickers
+are not drawn again. Poll, quiz and slider stickers in the app's light look
+are: `PollStickerCard` covers the card burned into the frames with a live copy
+at the sticker's exact area and angle, laid out in the app's
+`poll_sticker_card.dart` measures and scaled to fit. Its answers or slider
+take the vote, and the shares show once the viewer voted, or at once for the
+video's author. `src/lib/polls.ts` reads the NIP-88 `kind:1068` poll and
+counts `kind:1018` votes the way the app's `poll_repository` does: each
+pubkey's latest vote counts, for a quiz its first. `usePollSticker` takes the
+count from Funnelcake's `/api/polls/{id}/results`, the viewer's own vote from
+the relays, and falls back to counting the relays' votes. It publishes a vote
+optimistically and remembers it for ten minutes, because a relay can take that
+long to return it. A vote is public and stays on the relays, so before a
+viewer's first vote in a browser the card says so and sends it only once they
+confirm; `src/lib/pollVoteNote.ts` remembers the confirmation.
+`videoStickerLayout` maps an area onto the rect the
 browser draws the video in for `object-fit` contain or cover, and the overlay
 follows the time window with `requestVideoFrameCallback`, falling back to
 `timeupdate`. `videoStickerActions` decides what a click opens and which kinds

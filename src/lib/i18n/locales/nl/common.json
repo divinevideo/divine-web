@@ -1034,7 +1034,17 @@
     "reply": "Antwoordsticker, opent waarop deze video reageert",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Externe link openen?",
-    "linkDialogBody": "Deze link opent buiten Divine. Controleer het adres voordat je verdergaat."
+    "linkDialogBody": "Deze link opent buiten Divine. Controleer het adres voordat je verdergaat.",
+    "pollSignInToVote": "Log in om te stemmen.",
+    "pollVoteFailed": "Je stem is niet aangekomen. Probeer het opnieuw.",
+    "pollPublicNoteTitle": "Stemmen zijn openbaar",
+    "pollPublicNoteBody": "Iedereen kan zien wat je kiest.",
+    "pollPublicNoteVote": "Stemmen",
+    "pollPublicNoteCancel": "Annuleren",
+    "quizRightAnswer": "Goed antwoord",
+    "quizWrongAnswer": "Fout antwoord",
+    "pollVoteCount_one": "{{count}} stem",
+    "pollVoteCount_other": "{{count}} stemmen"
   },
   "thumbnailPlayer": {
     "videoPreview": "Videovoorbeeld",
