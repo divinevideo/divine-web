@@ -58,10 +58,12 @@ export function LegacyVineVideoPage() {
   const referenceKind = getReferenceKind(legacyVineId);
   // A reference that names a non-video kind, such as a list's naddr or
   // coordinate or a note's nevent, opens where `/:nip19` would send it, not on
-  // the video page.
-  const otherReferencePath = referenceKind !== undefined && !VIDEO_REFERENCE_KINDS.includes(referenceKind)
-    ? getDirectSearchTarget(legacyVineId)?.path
-    : undefined;
+  // the video page. An naddr or coordinate names a video only when it parses
+  // to a video address; an nevent, when its kind is a video kind.
+  const namesOtherKind = referenceKind !== undefined
+    && !target.address
+    && !(target.eventId && VIDEO_REFERENCE_KINDS.includes(referenceKind));
+  const otherReferencePath = namesOtherKind ? getDirectSearchTarget(legacyVineId)?.path : undefined;
   const directVideo = !otherReferencePath && Boolean(target.address || target.eventId);
   const needsLookup = Boolean(legacyVineId && !directVideo && !otherReferencePath);
 
