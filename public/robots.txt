@@ -59,7 +59,20 @@ Disallow: /
 User-agent: Google-Extended
 Disallow: /
 
+# GoogleOther may fetch the public legal and safety pages that app-store reviews check,
+# but nothing else on the site. The $ anchors keep each rule to the page itself, with or
+# without a trailing slash, instead of every path that starts with it.
 User-agent: GoogleOther
+Allow: /safety$
+Allow: /safety/$
+Allow: /terms$
+Allow: /terms/$
+Allow: /privacy$
+Allow: /privacy/$
+Allow: /dmca$
+Allow: /dmca/$
+Allow: /delete-account$
+Allow: /delete-account/$
 Disallow: /
 
 User-agent: GoogleOther-Image

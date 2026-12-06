@@ -235,6 +235,22 @@ describe('prerendered legal pages', () => {
     expect(visible.match(/Do not attach or forward suspected child sexual abuse material/g)).toHaveLength(2);
   });
 
+  it('states the CSAE prohibition and names the app and developer as Google Play lists them', () => {
+    // Google Play rejects published child safety standards that do not explicitly prohibit
+    // CSAE or that do not reference the app or developer name shown on the store listing.
+    const visible = prerenderLegalPages()('safety')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\s+/g, ' ');
+
+    expect(visible).toContain('published on Google Play as Divine (co.openvine.app)');
+    expect(visible).toContain('listed as the developer on Google Play as Verse Communication PBC');
+    expect(visible).toContain(
+      'Divine prohibits child sexual abuse and exploitation (CSAE) and child sexual abuse material (CSAM) on the Service',
+    );
+    expect(visible).toContain('reporting apparent CSAM to the National Center for Missing &amp; Exploited Children (NCMEC)');
+    expect(visible).toContain('use the report option on the video, comment, or profile');
+  });
+
   it('keeps the period attached to the account-deletion link on the prerendered safety page', () => {
     // React trims the line break between a multi-line </a> and a following period, but the
     // prerender copies it into the HTML, where crawlers and no-JS visitors see "works ."
