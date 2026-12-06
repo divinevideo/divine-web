@@ -225,7 +225,7 @@ for variant management. No CSS modules or styled-components.
 vite build
 cp dist/index.html dist/404.html
 node scripts/copy-well-known.mjs
-node scripts/prerender-legal.mjs      # legal pages, /faq, /services: full body + table head
+node scripts/prerender-legal.mjs      # legal pages, /delete-account, /faq, /services: full body + table head
 node scripts/prerender-marketing.mjs  # /family/*: React SSG body + table head
 node scripts/prerender-pages.mjs      # every other fixed page: shell + table head; sitemap.xml; self-check
 node scripts/verify-well-known.mjs

@@ -1,0 +1,74 @@
+<!-- Static copy of src/pages/DeleteAccountPage.tsx for crawlers and non-JS clients.
+     tests/delete-account-prerender-content.test.ts fails when the two drift apart. -->
+<section>
+  <h1>Delete your Divine account</h1>
+  <p>Deleting your Divine account asks Divine to remove your account and content from servers Divine controls. Divine is part of an open network, so copies may still exist on servers, apps, archives, caches, or search indexes that Divine does not control.</p>
+  <nav aria-label="On this page">
+    <ul>
+      <li><a href="#before-you-delete">Before you delete</a></li>
+      <li><a href="#mobile">Mobile app</a></li>
+      <li><a href="#web">Web app</a></li>
+      <li><a href="#what-divine-can-delete">What Divine can delete</a></li>
+      <li><a href="#what-may-remain">What may remain</a></li>
+    </ul>
+  </nav>
+</section>
+
+<section id="before-you-delete">
+  <h2>Deletion is different from moving</h2>
+  <p>Moving your account helps you keep using your identity somewhere else. Deleting asks Divine to remove what it can from Divine-operated services.</p>
+  <p>If you want to keep your account and content, use the account portability flow instead. If you want Divine to remove your account and content from Divine-controlled infrastructure, use the deletion path below.</p>
+  <p>If you may want a copy later, export your archive before you delete. Deletion can remove access to the tools that prove the request is yours.</p>
+  <p>Deletion is not instant everywhere. Some steps depend on servers accepting and processing deletion requests.</p>
+  <p><a href="/exit/start">Export your archive first</a></p>
+</section>
+
+<section id="mobile">
+  <h2>Delete from the Divine mobile app</h2>
+  <p>The mobile app has an in-app deletion flow for signed-in users.</p>
+  <h3>Steps</h3>
+  <ol>
+    <li>Open the Divine mobile app and sign in.</li>
+    <li>Open Settings.</li>
+    <li>Open Nostr settings, then tap Delete Account and Data.</li>
+    <li>Read the warning, type the requested confirmation, and tap the delete button only if you are sure.</li>
+  </ol>
+</section>
+
+<section id="web">
+  <h2>Request deletion from the web app</h2>
+  <p>Divine Web does not currently have the same one-tap account deletion flow as mobile. Use Support from the web app to request deletion.</p>
+  <h3>Steps</h3>
+  <ol>
+    <li>Open Divine Web and sign in to the account you want deleted.</li>
+    <li>Go to Support and create a request.</li>
+    <li>Say that you want to delete your Divine account. Include your profile link, username, or npub if you have it.</li>
+    <li>Watch for a reply from Support. The team may need to confirm account ownership before deleting anything.</li>
+  </ol>
+  <p><a href="https://help.divine.video/hc/en-gb/requests/new?ticket_form_id=14332938774671">Open a Support request</a></p>
+</section>
+
+<section id="what-divine-can-delete">
+  <h2>Divine can delete from Divine-controlled services</h2>
+  <p>Divine can act on servers and systems Divine operates. That includes Divine-controlled account services, relay data, media storage, caches, and search or display systems.</p>
+  <p>When Divine processes account deletion, Divine removes or disables what it controls and sends deletion requests where the protocol supports them.</p>
+  <p>Divine may keep limited records when required for legal, safety, security, fraud-prevention, dispute-resolution, or compliance reasons.</p>
+</section>
+
+<section id="what-may-remain">
+  <h2>Open networks can have copies</h2>
+  <p>Divine cannot delete data from servers, apps, archives, screenshots, downloads, caches, search indexes, or backups run by other people.</p>
+  <p>Divine is built on Nostr, an open network. Other relays and clients may have received your posts or profile data before you asked Divine to delete them.</p>
+  <p>Many servers honor deletion requests. Some may not receive the request, may process it later, or may choose to keep copies under their own rules.</p>
+  <p>This is the tradeoff of an open network: your account is not locked inside Divine, but Divine also cannot control every copy outside Divine.</p>
+</section>
+
+<section>
+  <h2>Related Divine docs</h2>
+  <ul>
+    <li><a href="/exit">Move Your Account</a></li>
+    <li><a href="/privacy">Privacy Policy</a></li>
+    <li><a href="/support">Support</a></li>
+  </ul>
+  <p>Questions? Email <a href="mailto:support@divine.video">support@divine.video</a>.</p>
+</section>
