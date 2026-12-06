@@ -84,6 +84,23 @@ beforeEach(() => {
   publisher.serveRequest = async () => null;
 });
 
+describe('fixed restoration page metadata', () => {
+  it.each(['/discovery/classics/restored', '/discovery/classics/restored/'])(
+    'serves the static link preview for %s',
+    async (path) => {
+      const body = '<html><head><title>Just restored - Divine</title></head></html>';
+      publisher.serveRequest = async () => new Response(body, {
+        headers: { 'Content-Type': 'text/html' },
+      });
+
+      const response = await dispatch(path, 'divine.video', { 'User-Agent': 'Slackbot-LinkExpanding 1.0' });
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(body);
+    },
+  );
+});
+
 describe('subdomain misses never reach a shared cache', () => {
   it('serves an unknown subdomain root as an uncacheable 404', async () => {
     const response = await dispatch('/', 'nobody.divine.video');

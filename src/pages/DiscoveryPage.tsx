@@ -363,7 +363,7 @@ export function DiscoveryPage() {
           <DiscoveryTabContent value="classics" activeTab={activeTab} className="mt-0 space-y-6">
             {/* Classic Viners horizontal row */}
             <ClassicVinersRow />
-            <SmartLink to="/discovery/restored" className={buttonVariants({ variant: 'outline' })}>
+            <SmartLink to="/discovery/classics/restored" className={buttonVariants({ variant: 'outline' })}>
               {t('recentRestorations.title')}
             </SmartLink>
 

@@ -135,7 +135,7 @@ catch-all fallback.
 The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
-The Classics tab links to `/discovery/restored`, which loads a rotating set
+The Classics tab links to `/discovery/classics/restored`, which loads a rotating set
 of recent imports from Funnelcake's `/api/videos/recent-restorations` endpoint.
 The archive publisher supplies the pool in relay confirmation order, and
 Funnelcake applies public visibility checks before returning video cards.

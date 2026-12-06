@@ -150,7 +150,7 @@ export function AppRouter() {
       <Route path="/discovery/new" element={<Navigate to="/discovery/hot" replace />} />
       <Route path="/discovery" element={<DiscoveryPage />} />
       <Route path="/discovery/:tab" element={<DiscoveryPage />} />
-      <Route path="/discovery/restored" element={<RecentRestorationsPage />} />
+      <Route path="/discovery/classics/restored" element={<RecentRestorationsPage />} />
       <Route path="/trending" element={<TrendingPage />} />
       <Route path="/popular" element={<PopularPage />} />
       <Route path="/hashtags" element={<HashtagDiscoveryPage />} />

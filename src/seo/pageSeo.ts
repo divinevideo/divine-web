@@ -38,7 +38,7 @@ export interface PageSeoRow {
 
 export const PAGE_SEO: readonly PageSeoRow[] = [
   {
-    path: '/discovery/restored',
+    path: '/discovery/classics/restored',
     title: { key: 'recentRestorations.title' },
     description: 'See a fresh mix of the latest Vines restored on Divine, including picks with popular original loop counts.',
   },

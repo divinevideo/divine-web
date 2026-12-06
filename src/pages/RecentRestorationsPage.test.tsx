@@ -13,6 +13,10 @@ vi.mock('@/components/VideoGrid', () => ({
   ),
 }));
 
+vi.mock('@/hooks/useFeedBlocklist', () => ({
+  useFeedBlocklist: () => new Set(['e'.repeat(64)]),
+}));
+
 vi.mock('@/hooks/useModeration', () => ({
   useContentModeration: () => ({
     checkContent: ({ text }: { text: string }) => ({ shouldFilter: text === 'Muted video' }),
@@ -25,10 +29,10 @@ vi.mock('@/hooks/useAgeRestrictedPreference', () => ({
 
 const mixKey = 'recent-restorations-mix';
 
-function rawVideo(id: string, content: string) {
+function rawVideo(id: string, content: string, author = 'f') {
   return {
     id: id.repeat(64),
-    pubkey: 'f'.repeat(64),
+    pubkey: author.repeat(64),
     created_at: 1418010221,
     kind: 34236,
     d_tag: id,
@@ -58,7 +62,7 @@ describe('Just restored', () => {
     const makeResponse = vi.fn((url: string) => {
       const mix = new URL(url).searchParams.get('mix');
       const videos = mix === '0'
-        ? [rawVideo('a', 'Popular clip'), rawVideo('b', 'New restoration'), rawVideo('c', 'Muted video')]
+        ? [rawVideo('a', 'Popular clip'), rawVideo('b', 'New restoration'), rawVideo('c', 'Muted video'), rawVideo('e', 'Blocked author', 'e')]
         : [rawVideo('d', 'Another restoration')];
       return Promise.resolve(Response.json({ data: videos }));
     });
@@ -70,6 +74,7 @@ describe('Just restored', () => {
       'Popular clip', 'New restoration',
     ]);
     expect(screen.queryByText('Muted video')).toBeNull();
+    expect(screen.queryByText('Blocked author')).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: 'Shuffle' }));
     expect(await screen.findByText('Another restoration')).toBeInTheDocument();

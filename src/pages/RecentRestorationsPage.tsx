@@ -7,8 +7,10 @@ import { VideoGrid } from '@/components/VideoGrid';
 import { Button } from '@/components/ui/button';
 import { API_CONFIG, getFunnelcakeBaseUrl } from '@/config/api';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
 import { useContentModeration } from '@/hooks/useModeration';
 import { usePageContentReady } from '@/hooks/usePageContentReady';
+import { filterBlockedVideos } from '@/lib/blocklistFilter';
 import { transformFunnelcakeResponse } from '@/lib/funnelcakeTransform';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 
@@ -40,6 +42,7 @@ async function fetchRestorations(baseUrl: string, mix: number, signal: AbortSign
 export default function RecentRestorationsPage() {
   const { t } = useTranslation();
   const { checkContent } = useContentModeration();
+  const blockedPubkeys = useFeedBlocklist();
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const [mix, setMix] = useState(getInitialMix);
   const baseUrl = getFunnelcakeBaseUrl();
@@ -49,7 +52,7 @@ export default function RecentRestorationsPage() {
     staleTime: 30_000,
     retry: false,
   });
-  const videos = query.data?.filter((video) => {
+  const videos = filterBlockedVideos(query.data ?? [], blockedPubkeys).filter((video) => {
     const moderation = checkContent({
       pubkey: video.pubkey,
       eventId: video.id,
