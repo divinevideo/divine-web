@@ -1,3 +1,4 @@
+import { decode } from 'nostr-tools/nip19';
 import { useLocation, useParams, Navigate } from 'react-router-dom';
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
@@ -6,6 +7,7 @@ import { getDirectSearchTarget } from '@/lib/directSearch';
 import { buildAddressableVideoPath, buildVideoPath } from '@/lib/eventRouting';
 import { parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
+import { VIDEO_REFERENCE_KINDS } from '@/types/video';
 
 /**
  * The `/video/` path for a reference that names a video. A `kind:pubkey:d`
@@ -20,17 +22,33 @@ function buildDirectVideoPath(routeId: string, target: VideoRouteTarget): string
   return buildVideoPath(routeId);
 }
 
+/**
+ * The kind an `naddr` or `nevent` names. A `note`, an `nevent` without a
+ * kind, a malformed reference, or anything else names none.
+ */
+function getReferenceKind(routeId: string): number | undefined {
+  if (!/^n(addr|event)1/i.test(routeId)) return undefined;
+  try {
+    const reference = decode(routeId);
+    if (reference.type === 'naddr' || reference.type === 'nevent') return reference.data.kind;
+  } catch {
+    // Malformed: the archive lookup gets it, as before.
+  }
+  return undefined;
+}
+
 export function LegacyVineVideoPage() {
   const { legacyVineId = '' } = useParams<{ legacyVineId: string }>();
   const { search, hash } = useLocation();
   const target = parseVideoRouteId(legacyVineId);
-  const directVideo = Boolean(target.address || target.eventId);
-  // An naddr for something other than a video, such as a list, parses to an
-  // empty lookup id. It opens where `/:nip19` would send it, not the archive lookup.
-  const otherAddressPath = legacyVineId && !directVideo && !target.lookupId
+  const referenceKind = getReferenceKind(legacyVineId);
+  // A reference that names a non-video kind, such as a list's naddr or a note's
+  // nevent, opens where `/:nip19` would send it, not on the video page.
+  const otherReferencePath = referenceKind !== undefined && !VIDEO_REFERENCE_KINDS.includes(referenceKind)
     ? getDirectSearchTarget(legacyVineId)?.path
     : undefined;
-  const needsLookup = Boolean(legacyVineId && !directVideo && !otherAddressPath);
+  const directVideo = !otherReferencePath && Boolean(target.address || target.eventId);
+  const needsLookup = Boolean(legacyVineId && !directVideo && !otherReferencePath);
 
   const { video, isLoading } = useVideoByIdFunnelcake({
     videoId: legacyVineId,
@@ -43,8 +61,8 @@ export function LegacyVineVideoPage() {
     return <Navigate to={{ pathname: buildDirectVideoPath(legacyVineId, target), search, hash }} replace />;
   }
 
-  if (otherAddressPath) {
-    return <Navigate to={otherAddressPath} replace />;
+  if (otherReferencePath) {
+    return <Navigate to={otherReferencePath} replace />;
   }
 
   if (!legacyVineId) {

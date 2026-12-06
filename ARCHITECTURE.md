@@ -199,9 +199,9 @@ Incoming `/privacy-policy` links redirect to `/privacy`, keeping the query and
 fragment. The legacy `/v/:legacyVineId` route looks up Vine archive IDs, but an
 explicit Nostr video reference there (an `naddr1`, `nevent1` or `note1`, or a
 `kind:pubkey:d` coordinate) skips that lookup and redirects to `/video/`, so
-the video page resolves it as it would any other video link. An `naddr1` for
-something other than a video, such as a list, opens on the page the `/:nip19`
-route would send it to.
+the video page resolves it as it would any other video link. An `naddr1` or
+`nevent1` that names a non-video kind, such as a list or a text note, opens on
+the page the `/:nip19` route would send it to.
 
 A video named by its author (an `naddr1` or a raw `kind:pubkey:d` coordinate)
 can route to `/video/<naddr>` or `/video/<kind>:<pubkey>:<d>`. New video

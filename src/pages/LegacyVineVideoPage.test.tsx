@@ -33,6 +33,7 @@ function renderWithRoute(initialPath: string, report = vi.fn()) {
         <Route path="/v/:legacyVineId" element={<LegacyVineVideoPage />} />
         <Route path="/video/:id" element={<Destination />} />
         <Route path="/list/:pubkey/:listId" element={<Destination label="List destination" />} />
+        <Route path="/event/:id" element={<Destination label="Event destination" />} />
         <Route path="*" element={<div data-testid="not-routed" />} />
       </Routes>
     </MemoryRouter></PagePerformanceContext.Provider>,
@@ -116,6 +117,7 @@ describe('LegacyVineVideoPage', () => {
 
   it.each([
     ['nevent', nip19.neventEncode({ id: 'b'.repeat(64), relays: ['wss://relay.example.com'] })],
+    ['video-kind nevent', nip19.neventEncode({ id: 'b'.repeat(64), kind: 34236 })],
     ['note', nip19.noteEncode('b'.repeat(64))],
   ])('opens a video link in %s form without making a legacy ID lookup', async (_form, reference) => {
     setLookupResult({ video: null, isLoading: false });
@@ -148,17 +150,26 @@ describe('LegacyVineVideoPage', () => {
     });
   });
 
-  it('opens a link to something other than a video on its own page', async () => {
-    const pubkey = 'd'.repeat(64);
-    const reference = nip19.naddrEncode({ kind: 30005, pubkey, identifier: 'favourites' });
+  it.each([
+    [
+      'a list naddr',
+      nip19.naddrEncode({ kind: 30005, pubkey: 'd'.repeat(64), identifier: 'favourites' }),
+      'List destination',
+      /^\/list\/d{64}\/favourites$/,
+    ],
+    [
+      'a text-note nevent',
+      nip19.neventEncode({ id: 'e'.repeat(64), kind: 1 }),
+      'Event destination',
+      /^\/event\/e{64}$/,
+    ],
+  ])('opens %s on its own page, not the video page', async (_form, reference, label, destination) => {
     setLookupResult({ video: null, isLoading: false });
     const report = vi.fn();
 
     renderWithRoute(`/v/${reference}`, report);
 
-    expect(await screen.findByLabelText('List destination')).toHaveTextContent(
-      /^\/list\/d{64}\/favourites$/,
-    );
+    expect(await screen.findByLabelText(label)).toHaveTextContent(destination);
     expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
       videoId: reference,
       enabled: false,
