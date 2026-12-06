@@ -139,6 +139,9 @@ The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
+Legacy auth hashes and retired invite links queue the registration dialog in
+session storage, with a one-time in-memory fallback when the browser denies
+storage access.
 Community chat `/chat/*` and `/invite/<naddr>` capability routes always support
 verified real invites. Without a held or configured invite they show an
 invite-required state; only dev and `VITE_CHAT_POC_ENABLED=true` builds permit

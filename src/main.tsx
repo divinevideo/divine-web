@@ -2,11 +2,10 @@
  * If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-// Capture auth-entry hashes before React renders (and the router redirects strip them).
-// ESM imports are hoisted above this code, but no import touches location.hash —
-// the router only runs when React mounts, so sessionStorage is set in time.
+import { requestRegistrationDialog } from '@/lib/registrationDialogRequest';
+
 if (window.location.hash === '#signup' || window.location.hash === '#login') {
-  sessionStorage.setItem('openSignup', '1');
+  requestRegistrationDialog();
   history.replaceState(null, '', window.location.pathname + window.location.search);
 }
 

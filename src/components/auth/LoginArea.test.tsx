@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initializeI18n } from '@/lib/i18n';
+import { requestRegistrationDialog } from '@/lib/registrationDialogRequest';
 import { LoginArea } from './LoginArea';
 
 const mockCloseLoginDialog = vi.fn();
@@ -74,5 +75,46 @@ describe('LoginArea', () => {
     expect(mockLoginDialog).toHaveBeenLastCalledWith(
       expect.objectContaining({ initialTab: 'register', isOpen: true }),
     );
+  });
+
+  it('keeps manual sign-in available when the browser blocks session storage', async () => {
+    const user = userEvent.setup();
+    const blockedStorage = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage access is denied', 'SecurityError');
+    });
+
+    try {
+      render(<LoginArea />);
+      await user.click(screen.getByRole('button', { name: /Log in/i }));
+
+      expect(screen.getByText('Login Dialog')).toBeInTheDocument();
+      expect(mockLoginDialog).toHaveBeenLastCalledWith(
+        expect.objectContaining({ initialTab: 'signin', isOpen: true }),
+      );
+    } finally {
+      blockedStorage.mockRestore();
+    }
+  });
+
+  it('opens a queued registration only once when the browser blocks session storage', () => {
+    const blockedStorage = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage access is denied', 'SecurityError');
+    });
+
+    try {
+      requestRegistrationDialog();
+      const view = render(<LoginArea />);
+
+      expect(screen.getByText('Login Dialog')).toBeInTheDocument();
+      expect(mockLoginDialog).toHaveBeenLastCalledWith(
+        expect.objectContaining({ initialTab: 'register', isOpen: true }),
+      );
+
+      view.unmount();
+      render(<LoginArea />);
+      expect(screen.queryByText('Login Dialog')).not.toBeInTheDocument();
+    } finally {
+      blockedStorage.mockRestore();
+    }
   });
 });
