@@ -2,9 +2,22 @@ import { useLocation, useParams, Navigate } from 'react-router-dom';
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
-import { buildVideoPath } from '@/lib/eventRouting';
-import { parseVideoRouteId } from '@/lib/videoRoute';
+import { buildAddressableVideoPath, buildVideoPath } from '@/lib/eventRouting';
+import { parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
+
+/**
+ * The `/video/` path for a reference that names a video. A `kind:pubkey:d`
+ * coordinate keeps its literal colons, as the app's own links write it; an
+ * `naddr`, `nevent` or `note` is kept whole so its relay hints survive.
+ */
+function buildDirectVideoPath(routeId: string, target: VideoRouteTarget): string {
+  if (target.address && !/^naddr1/i.test(routeId)) {
+    const { kind, pubkey, dTag } = target.address;
+    return buildAddressableVideoPath(kind, pubkey, dTag);
+  }
+  return buildVideoPath(routeId);
+}
 
 export function LegacyVineVideoPage() {
   const { legacyVineId = '' } = useParams<{ legacyVineId: string }>();
@@ -21,7 +34,7 @@ export function LegacyVineVideoPage() {
   usePageContentReady(!legacyVineId || (needsLookup && !isLoading && !video) ? 'error' : null);
 
   if (directVideo) {
-    return <Navigate to={{ pathname: buildVideoPath(legacyVineId), search, hash }} replace />;
+    return <Navigate to={{ pathname: buildDirectVideoPath(legacyVineId, target), search, hash }} replace />;
   }
 
   if (!legacyVineId) {

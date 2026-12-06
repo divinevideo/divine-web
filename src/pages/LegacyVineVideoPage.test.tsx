@@ -119,6 +119,21 @@ describe('LegacyVineVideoPage', () => {
     expect(report).not.toHaveBeenCalledWith('error');
   });
 
+  it('opens a video coordinate link with the colons the app writes', async () => {
+    const pubkey = 'c'.repeat(64);
+    setLookupResult({ video: null, isLoading: false });
+
+    renderWithRoute(`/v/34236:${pubkey}:my%20clip?hashtag=loops#details`);
+
+    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
+      `/video/34236:${pubkey}:my%20clip?hashtag=loops#details`,
+    );
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
+      videoId: `34236:${pubkey}:my clip`,
+      enabled: false,
+    });
+  });
+
   it('passes the legacyVineId into the hook and enables it', () => {
     setLookupResult({ video: null, isLoading: true });
 
