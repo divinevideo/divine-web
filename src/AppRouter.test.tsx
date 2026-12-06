@@ -127,12 +127,14 @@ describe('AppRouter', () => {
   });
 
   it('opens the privacy page from the privacy-policy URL', async () => {
-    window.history.pushState({}, '', '/privacy-policy');
+    window.history.pushState({}, '', '/privacy-policy?utm_source=store#retention');
 
     renderRouter();
 
     expect(await screen.findByText('Privacy destination')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/privacy');
+    expect(window.location.search).toBe('?utm_source=store');
+    expect(window.location.hash).toBe('#retention');
   });
 
   // A reload of a logged-in page has a moment before the saved sign-in

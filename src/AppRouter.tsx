@@ -124,6 +124,11 @@ function LegacyHashtagRedirect() {
   return <Navigate to={{ pathname: hashtagPath, search, hash }} replace />;
 }
 
+function RedirectKeepingQuery({ to }: { to: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: to, search, hash }} replace />;
+}
+
 export function AppRouter() {
   const { user, isAuthPending, isRenewingSession } = useCurrentUser();
 
@@ -223,7 +228,7 @@ export function AppRouter() {
         {/* /about redirects to about.divine.video via _redirects (301) */}
         <Route path="/authenticity" element={<AuthenticityPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
-        <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
+        <Route path="/privacy-policy" element={<RedirectKeepingQuery to="/privacy" />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/open-source" element={<OpenSourcePage />} />
         <Route path="/proofmode" element={<ProofModePage />} />
