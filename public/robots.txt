@@ -59,9 +59,9 @@ Disallow: /
 User-agent: Google-Extended
 Disallow: /
 
-# GoogleOther may fetch the public legal and safety pages that app-store reviews check,
-# but nothing else on the site. The $ anchors keep each rule to the page itself, with or
-# without a trailing slash, instead of every path that starts with it.
+# GoogleOther may fetch the public legal, about, and informational pages that app-store
+# reviews and product checks read, without opening the video catalog. The $ anchors keep
+# each rule to the page itself, with or without a trailing slash.
 User-agent: GoogleOther
 Allow: /safety$
 Allow: /safety/$
@@ -73,6 +73,56 @@ Allow: /dmca$
 Allow: /dmca/$
 Allow: /delete-account$
 Allow: /delete-account/$
+Allow: /about$
+Allow: /about/$
+Allow: /press$
+Allow: /press/$
+Allow: /news$
+Allow: /news/$
+Allow: /media-resources$
+Allow: /media-resources/$
+Allow: /news/vine-revisited$
+Allow: /news/vine-revisited/$
+Allow: /faq$
+Allow: /faq/$
+Allow: /services$
+Allow: /services/$
+Allow: /support$
+Allow: /support/$
+Allow: /authenticity$
+Allow: /authenticity/$
+Allow: /human-created$
+Allow: /human-created/$
+Allow: /proofmode$
+Allow: /proofmode/$
+Allow: /open-source$
+Allow: /open-source/$
+Allow: /kids$
+Allow: /kids/$
+Allow: /age-review$
+Allow: /age-review/$
+Allow: /download$
+Allow: /download/$
+Allow: /exit$
+Allow: /exit/$
+Allow: /account-portability$
+Allow: /account-portability/$
+Allow: /get-embed$
+Allow: /get-embed/$
+Allow: /merch$
+Allow: /merch/$
+Allow: /supporters$
+Allow: /supporters/$
+Allow: /family$
+Allow: /family/$
+Allow: /family/talking-to-your-teen$
+Allow: /family/talking-to-your-teen/$
+Allow: /family/media-plan$
+Allow: /family/media-plan/$
+Allow: /family/when-something-goes-wrong$
+Allow: /family/when-something-goes-wrong/$
+Allow: /family/safety-tools$
+Allow: /family/safety-tools/$
 Disallow: /
 
 User-agent: GoogleOther-Image
@@ -111,7 +161,8 @@ Disallow: /
 User-agent: PanguBot
 Disallow: /
 
-# Keep the assistant guide accessible without opening the catalog to these agents.
+# Keep the assistant guide and static public informational pages accessible without
+# opening the video catalog to these agents.
 User-agent: ChatGPT-User
 User-agent: OAI-SearchBot
 User-agent: Claude-Web
@@ -120,6 +171,66 @@ User-agent: Claude-SearchBot
 User-agent: Meta-ExternalFetcher
 User-agent: PerplexityBot
 Allow: /llms.txt$
+Allow: /safety$
+Allow: /safety/$
+Allow: /terms$
+Allow: /terms/$
+Allow: /privacy$
+Allow: /privacy/$
+Allow: /dmca$
+Allow: /dmca/$
+Allow: /delete-account$
+Allow: /delete-account/$
+Allow: /about$
+Allow: /about/$
+Allow: /press$
+Allow: /press/$
+Allow: /news$
+Allow: /news/$
+Allow: /media-resources$
+Allow: /media-resources/$
+Allow: /news/vine-revisited$
+Allow: /news/vine-revisited/$
+Allow: /faq$
+Allow: /faq/$
+Allow: /services$
+Allow: /services/$
+Allow: /support$
+Allow: /support/$
+Allow: /authenticity$
+Allow: /authenticity/$
+Allow: /human-created$
+Allow: /human-created/$
+Allow: /proofmode$
+Allow: /proofmode/$
+Allow: /open-source$
+Allow: /open-source/$
+Allow: /kids$
+Allow: /kids/$
+Allow: /age-review$
+Allow: /age-review/$
+Allow: /download$
+Allow: /download/$
+Allow: /exit$
+Allow: /exit/$
+Allow: /account-portability$
+Allow: /account-portability/$
+Allow: /get-embed$
+Allow: /get-embed/$
+Allow: /merch$
+Allow: /merch/$
+Allow: /supporters$
+Allow: /supporters/$
+Allow: /family$
+Allow: /family/$
+Allow: /family/talking-to-your-teen$
+Allow: /family/talking-to-your-teen/$
+Allow: /family/media-plan$
+Allow: /family/media-plan/$
+Allow: /family/when-something-goes-wrong$
+Allow: /family/when-something-goes-wrong/$
+Allow: /family/safety-tools$
+Allow: /family/safety-tools/$
 Disallow: /
 
 # Allow social link-preview unfurlers that honor robots.txt to render OG/Twitter cards
