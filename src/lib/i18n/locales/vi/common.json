@@ -1034,7 +1034,17 @@
     "reply": "Nhãn dán trả lời, mở nội dung video này trả lời",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Mở liên kết ngoài?",
-    "linkDialogBody": "Liên kết này mở bên ngoài Divine. Hãy kiểm tra địa chỉ trước khi tiếp tục."
+    "linkDialogBody": "Liên kết này mở bên ngoài Divine. Hãy kiểm tra địa chỉ trước khi tiếp tục.",
+    "pollSignInToVote": "Đăng nhập để bình chọn.",
+    "pollVoteFailed": "Phiếu bầu của bạn chưa được gửi. Hãy thử lại.",
+    "pollPublicNoteTitle": "Phiếu bầu là công khai",
+    "pollPublicNoteBody": "Ai cũng có thể thấy bạn chọn gì.",
+    "pollPublicNoteVote": "Bình chọn",
+    "pollPublicNoteCancel": "Hủy",
+    "quizRightAnswer": "Đáp án đúng",
+    "quizWrongAnswer": "Đáp án sai",
+    "pollVoteCount_one": "{{count}} phiếu bầu",
+    "pollVoteCount_other": "{{count}} phiếu bầu"
   },
   "thumbnailPlayer": {
     "videoPreview": "Xem trước video",

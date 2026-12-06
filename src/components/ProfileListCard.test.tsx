@@ -47,4 +47,14 @@ describe('ProfileListCard', () => {
       buildListPath(OWNER, 'friends'),
     );
   });
+
+  it('labels a series by its episodes', () => {
+    renderCard('series');
+    expect(screen.getByText('Series')).toBeInTheDocument();
+    expect(screen.getByText('3 episodes')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Favorites/ })).toHaveAttribute(
+      'href',
+      buildListPath(OWNER, 'friends'),
+    );
+  });
 });

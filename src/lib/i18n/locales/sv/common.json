@@ -1034,7 +1034,17 @@
     "reply": "Svarsklistermärke, öppnar det som videon svarar på",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Öppna extern länk?",
-    "linkDialogBody": "Länken öppnas utanför Divine. Kolla adressen innan du fortsätter."
+    "linkDialogBody": "Länken öppnas utanför Divine. Kolla adressen innan du fortsätter.",
+    "pollSignInToVote": "Logga in för att rösta.",
+    "pollVoteFailed": "Din röst gick inte fram. Försök igen.",
+    "pollPublicNoteTitle": "Röster är offentliga",
+    "pollPublicNoteBody": "Alla kan se vad du väljer.",
+    "pollPublicNoteVote": "Rösta",
+    "pollPublicNoteCancel": "Avbryt",
+    "quizRightAnswer": "Rätt svar",
+    "quizWrongAnswer": "Fel svar",
+    "pollVoteCount_one": "{{count}} röst",
+    "pollVoteCount_other": "{{count}} röster"
   },
   "thumbnailPlayer": {
     "videoPreview": "Förhandsvisning av video",

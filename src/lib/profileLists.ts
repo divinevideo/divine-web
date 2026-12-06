@@ -2,12 +2,13 @@
 
 import { PEOPLE_LIST_KIND, type PeopleList } from '@/lib/parsePeopleListFromEvent';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import { getSeriesEpisodeCoordinates } from '@/lib/series';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
 import { buildAddressableCoordinate } from '@/lib/nostrCoordinates';
 
 export interface DiscoverableList {
   key: string;
-  type: 'people' | 'videos';
+  type: 'people' | 'videos' | 'series';
   id: string;
   name: string;
   description?: string;
@@ -45,6 +46,15 @@ export function toDiscoverableVideoList(list: VideoList): DiscoverableList {
     createdAt: list.createdAt,
     itemCount: list.memberCount,
     href: buildListPath(list.pubkey, list.id),
+  };
+}
+
+/** A video list shown as a series: it counts episodes, not every video on it. */
+export function toDiscoverableSeries(list: VideoList): DiscoverableList {
+  return {
+    ...toDiscoverableVideoList(list),
+    type: 'series',
+    itemCount: getSeriesEpisodeCoordinates(list).length,
   };
 }
 

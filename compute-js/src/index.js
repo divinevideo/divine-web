@@ -33,6 +33,13 @@ import {
   isEmbedWidgetPath,
 } from './embedWidget.js';
 import { createEdgeTemplateHeaders } from './templateCachePolicy.js';
+import {
+  mergeVary,
+  profileNotFoundResponse,
+  uncacheableHostResponse,
+  withHostVary,
+  withNoStoreOnError,
+} from './hostCachePolicy.js';
 import { feedPagePath, renderFeedPage, renderVideoPage, renderProfilePage, renderSearchPage } from './templates/pages.js';
 import { isSearchCrawler, searchFeedFallbackTab, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
 
@@ -84,7 +91,23 @@ const EXTERNAL_REDIRECTS = {
 
 addEventListener("fetch", (event) => event.respondWith(handleRequest(event)));
 
+// The subdomain branch below answers every path, so every response depends on
+// the visitor's host. Vary on the host headers everywhere so a shared cache
+// keyed on the backend Host never serves one host's response to another.
 async function handleRequest(event) {
+  let response;
+  try {
+    response = await routeRequest(event);
+  } catch (err) {
+    // An escaped error would otherwise become a runtime 500 with no cache
+    // headers, which a shared cache could store under the backend key.
+    console.error('Unhandled request error:', err?.message, err?.stack);
+    response = uncacheableHostResponse('Internal Server Error', 500);
+  }
+  return withHostVary(response);
+}
+
+async function routeRequest(event) {
   const version = env('FASTLY_SERVICE_VERSION');
   console.log('FASTLY_SERVICE_VERSION', version);
 
@@ -117,30 +140,9 @@ async function handleRequest(event) {
   const subdomain = getSubdomain(hostnameToUse);
   
   if (subdomain) {
-    // Subdomain .well-known requests
-    if (url.pathname.startsWith('/.well-known/')) {
-      if (url.pathname === '/.well-known/nostr.json') {
-        console.log('Handling subdomain NIP-05 for:', subdomain);
-        try {
-          return await handleSubdomainNip05(subdomain);
-        } catch (err) {
-          console.error('Subdomain NIP-05 error:', err.message, err.stack);
-          return jsonResponse({ error: 'Handler error' }, 500);
-        }
-      }
-      // Other .well-known files (apple-app-site-association, assetlinks.json)
-      console.log('Handling subdomain .well-known file:', url.pathname);
-      return await serveStaticWellKnownFile(request, url.pathname);
-    }
-
-    // Subdomain profile - serve SPA with injected user data
-    console.log('Handling subdomain profile for:', subdomain);
-    try {
-      return await handleSubdomainProfile(subdomain, url, request, hostnameToUse, true);
-    } catch (err) {
-      console.error('Subdomain profile error:', err.message, err.stack);
-      return new Response('Profile not found', { status: 404 });
-    }
+    // A miss or error on one subdomain must never be stored under the shared
+    // backend cache key, where another host (including the apex) would get it.
+    return withNoStoreOnError(await handleSubdomainRequest(subdomain, url, request, hostnameToUse));
   }
 
   // 3. Handle external redirects
@@ -320,7 +322,7 @@ async function handleRequest(event) {
     if (response != null) {
       const headers = new Headers(response.headers);
       headers.set('Cache-Control', 'no-cache');
-      headers.set('Vary', 'X-Original-Host');
+      mergeVary(headers);
       return new Response(response.body, {
         status: response.status,
         headers,
@@ -454,6 +456,40 @@ async function handleRequest(event) {
   return new Response('Not Found', { status: 404 });
 }
 
+/**
+ * Handle every request on a user subdomain (e.g. alice.dvine.video/...):
+ * NIP-05, other .well-known files, and the edge-rendered profile page.
+ */
+async function handleSubdomainRequest(subdomain, url, request, hostnameToUse) {
+  // Subdomain .well-known requests
+  if (url.pathname.startsWith('/.well-known/')) {
+    if (url.pathname === '/.well-known/nostr.json') {
+      console.log('Handling subdomain NIP-05 for:', subdomain);
+      try {
+        return await handleSubdomainNip05(subdomain);
+      } catch (err) {
+        console.error('Subdomain NIP-05 error:', err.message, err.stack);
+        return uncacheableHostResponse(JSON.stringify({ error: 'Handler error' }), 500, {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        });
+      }
+    }
+    // Other .well-known files (apple-app-site-association, assetlinks.json)
+    console.log('Handling subdomain .well-known file:', url.pathname);
+    return await serveStaticWellKnownFile(request, url.pathname);
+  }
+
+  // Subdomain profile - serve SPA with injected user data
+  console.log('Handling subdomain profile for:', subdomain);
+  try {
+    return await handleSubdomainProfile(subdomain, url, request, hostnameToUse, true);
+  } catch (err) {
+    console.error('Subdomain profile error:', err.message, err.stack);
+    return profileNotFoundResponse();
+  }
+}
+
 async function serveStaticWellKnownFile(request, pathname, { varyByOriginalHost = false } = {}) {
   const wkResponse = await publisherServer.serveRequest(request);
   // Guard: if publisher returns text/html, it's the SPA fallback, not the real file.
@@ -470,7 +506,9 @@ async function serveStaticWellKnownFile(request, pathname, { varyByOriginalHost 
     return new Response(wkResponse.body, { status: 200, headers });
   }
 
-  return new Response('Not Found', { status: 404 });
+  // Also reached for www and subdomain hosts before their own handling, so a
+  // miss must not be stored under the shared backend key.
+  return uncacheableHostResponse('Not Found', 404);
 }
 
 /**
@@ -880,13 +918,13 @@ async function handleSubdomainNip05(subdomain) {
   const entry = await store.get(`user:${subdomain}`);
   
   if (!entry) {
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   const userData = JSON.parse(await entry.text());
   
   if (userData.status !== 'active') {
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   // Build NIP-05 response with underscore name for subdomain format
@@ -925,7 +963,7 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
     if (response != null) {
       return response;
     }
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   // Look up user data from KV store
@@ -933,13 +971,13 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
   const entry = await namesStore.get(`user:${subdomain}`);
 
   if (!entry) {
-    return new Response('Profile not found', { status: 404 });
+    return profileNotFoundResponse();
   }
 
   const userData = JSON.parse(await entry.text());
 
   if (userData.status !== 'active' || !userData.pubkey) {
-    return new Response('Profile not found', { status: 404 });
+    return profileNotFoundResponse();
   }
 
   // Convert hex pubkey to npub for the profile URL

@@ -5,7 +5,7 @@ const routes = [
   '/hashtag/:tag', '/category', '/category/:name', '/t/:tag',
   '/profile/:npub/lists', '/profile/:npub', '/u/:userId', '/video/:id', '/v/:legacyVineId',
   '/search', '/leaderboard', '/merch', '/supporters', '/services',
-  '/list/:pubkey/:listId', '/people-lists/:pubkey/:listId',
+  '/list/:pubkey/:listId', '/people-lists/:pubkey/:listId', '/series/:pubkey',
   '/event/a/:kind/:pubkey/:identifier', '/event/:eventId',
   '/home', '/notifications', '/messages/:conversationId', '/messages', '/analytics', '/lists',
   '/collabs', '/collabs/:tab', '/settings/moderation', '/settings/linked-accounts', '/settings/relays', '/debug-video',

@@ -1034,7 +1034,17 @@
     "reply": "Antwort-Sticker, öffnet, worauf dieses Video antwortet",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Externen Link öffnen?",
-    "linkDialogBody": "Dieser Link öffnet sich außerhalb von Divine. Prüf die Adresse, bevor du weitergehst."
+    "linkDialogBody": "Dieser Link öffnet sich außerhalb von Divine. Prüf die Adresse, bevor du weitergehst.",
+    "pollSignInToVote": "Melde dich an, um abzustimmen.",
+    "pollVoteFailed": "Deine Stimme ist nicht angekommen. Versuch es noch mal.",
+    "pollPublicNoteTitle": "Stimmen sind öffentlich",
+    "pollPublicNoteBody": "Alle können sehen, was du wählst.",
+    "pollPublicNoteVote": "Abstimmen",
+    "pollPublicNoteCancel": "Abbrechen",
+    "quizRightAnswer": "Richtige Antwort",
+    "quizWrongAnswer": "Falsche Antwort",
+    "pollVoteCount_one": "{{count}} Stimme",
+    "pollVoteCount_other": "{{count}} Stimmen"
   },
   "thumbnailPlayer": {
     "videoPreview": "Videovorschau",

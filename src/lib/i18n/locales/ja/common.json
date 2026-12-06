@@ -1034,7 +1034,17 @@
     "reply": "返信ステッカー、この動画の返信先を開きます",
     "labeled": "{{label}}：{{action}}",
     "linkDialogTitle": "外部リンクを開きますか？",
-    "linkDialogBody": "このリンクはDivineの外で開きます。移動する前にアドレスを確認してください。"
+    "linkDialogBody": "このリンクはDivineの外で開きます。移動する前にアドレスを確認してください。",
+    "pollSignInToVote": "投票するにはログインしてください。",
+    "pollVoteFailed": "投票を送信できませんでした。もう一度お試しください。",
+    "pollPublicNoteTitle": "投票は公開されます",
+    "pollPublicNoteBody": "誰でもあなたの選択を見られます。",
+    "pollPublicNoteVote": "投票する",
+    "pollPublicNoteCancel": "キャンセル",
+    "quizRightAnswer": "正解",
+    "quizWrongAnswer": "不正解",
+    "pollVoteCount_one": "{{count}}票",
+    "pollVoteCount_other": "{{count}}票"
   },
   "thumbnailPlayer": {
     "videoPreview": "動画プレビュー",

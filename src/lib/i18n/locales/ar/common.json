@@ -1106,7 +1106,21 @@
     "reply": "ملصق رد، يفتح ما يرد عليه هذا الفيديو",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "فتح رابط خارجي؟",
-    "linkDialogBody": "يُفتح هذا الرابط خارج Divine. تحقّق من العنوان قبل أن تنتقل."
+    "linkDialogBody": "يُفتح هذا الرابط خارج Divine. تحقّق من العنوان قبل أن تنتقل.",
+    "pollSignInToVote": "يلزم تسجيل الدخول للتصويت.",
+    "pollVoteFailed": "تعذّر إرسال التصويت. يُرجى المحاولة مرة أخرى.",
+    "pollPublicNoteTitle": "الأصوات علنية",
+    "pollPublicNoteBody": "يمكن لأي شخص رؤية اختيارك.",
+    "pollPublicNoteVote": "تصويت",
+    "pollPublicNoteCancel": "إلغاء",
+    "quizRightAnswer": "إجابة صحيحة",
+    "quizWrongAnswer": "إجابة خاطئة",
+    "pollVoteCount_zero": "لا أصوات",
+    "pollVoteCount_one": "صوت واحد",
+    "pollVoteCount_two": "صوتان",
+    "pollVoteCount_few": "{{count}} أصوات",
+    "pollVoteCount_many": "{{count}} صوتًا",
+    "pollVoteCount_other": "{{count}} صوت"
   },
   "thumbnailPlayer": {
     "videoPreview": "معاينة الفيديو",

@@ -1034,7 +1034,17 @@
     "reply": "Reply sticker, binubuksan ang sinasagot ng video na ito",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Buksan ang external na link?",
-    "linkDialogBody": "Bubuksan ang link na ito sa labas ng Divine. Tingnan muna ang address bago ka tumuloy."
+    "linkDialogBody": "Bubuksan ang link na ito sa labas ng Divine. Tingnan muna ang address bago ka tumuloy.",
+    "pollSignInToVote": "Mag-sign in para bumoto.",
+    "pollVoteFailed": "Hindi naipadala ang boto mo. Subukan ulit.",
+    "pollPublicNoteTitle": "Public ang mga boto",
+    "pollPublicNoteBody": "Makikita ng kahit sino ang pipiliin mo.",
+    "pollPublicNoteVote": "Bumoto",
+    "pollPublicNoteCancel": "Kanselahin",
+    "quizRightAnswer": "Tamang sagot",
+    "quizWrongAnswer": "Maling sagot",
+    "pollVoteCount_one": "{{count}} boto",
+    "pollVoteCount_other": "{{count}} boto"
   },
   "thumbnailPlayer": {
     "videoPreview": "Preview ng video",

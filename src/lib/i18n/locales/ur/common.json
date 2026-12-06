@@ -1034,7 +1034,17 @@
     "reply": "جواب اسٹیکر، وہ کھولتا ہے جس کا یہ ویڈیو جواب ہے",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "بیرونی لنک کھولیں؟",
-    "linkDialogBody": "یہ لنک Divine سے باہر کھلتا ہے۔ آگے جانے سے پہلے ایڈریس دیکھ لیں۔"
+    "linkDialogBody": "یہ لنک Divine سے باہر کھلتا ہے۔ آگے جانے سے پہلے ایڈریس دیکھ لیں۔",
+    "pollSignInToVote": "ووٹ دینے کے لیے سائن ان کریں۔",
+    "pollVoteFailed": "آپ کا ووٹ نہیں پہنچا۔ دوبارہ کوشش کریں۔",
+    "pollPublicNoteTitle": "ووٹ عوامی ہوتے ہیں",
+    "pollPublicNoteBody": "کوئی بھی دیکھ سکتا ہے کہ آپ کیا چنتے ہیں۔",
+    "pollPublicNoteVote": "ووٹ دیں",
+    "pollPublicNoteCancel": "منسوخ",
+    "quizRightAnswer": "درست جواب",
+    "quizWrongAnswer": "غلط جواب",
+    "pollVoteCount_one": "{{count}} ووٹ",
+    "pollVoteCount_other": "{{count}} ووٹ"
   },
   "thumbnailPlayer": {
     "videoPreview": "ویڈیو پریویو",

@@ -6,7 +6,7 @@ describe('edge template cache policy', () => {
   it('separates crawler responses from browser responses by default', () => {
     const headers = createEdgeTemplateHeaders({ cacheControl: 'public, max-age=60' });
 
-    expect(headers.get('Vary')).toBe('X-Original-Host, User-Agent');
+    expect(headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, User-Agent');
     expect(headers.get('Cache-Control')).toBe('public, max-age=60');
     expect(headers.get('Content-Type')).toBe('text/html; charset=utf-8');
     expect(headers.get('X-Divine-Edge')).toBe('template');
@@ -19,7 +19,7 @@ describe('edge template cache policy', () => {
       varyByUserAgent: false,
     });
 
-    expect(headers.get('Vary')).toBe('X-Original-Host');
+    expect(headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host');
     expect(headers.get('X-Divine-Subdomain')).toBe('creator');
   });
 });

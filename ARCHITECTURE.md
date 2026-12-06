@@ -170,8 +170,12 @@ Public profiles expose a compact mixed NIP-51 list shelf and a filterable
 people sets use separate owner-aware detail routes: `/list/:pubkey/:listId`
 for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
-apps, which claim `/list/*` for video-list deep links. Kind `30000` is not
-uniformly a people set: reserved system lists such as mute, block, DM-contact,
+apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
+creator's series, the kind `30005` lists they tagged `["series", "true"]`. The
+iOS association file does not claim `/series/*` yet: installed apps without a
+series route would open those links on an error screen, so the claim waits for
+an app release that handles them. Kind `30000`
+is not uniformly a people set: reserved system lists such as mute, block, DM-contact,
 hidden, and deny lists also use kind `30000` events. Their normalized d-tags
 are rejected by
 [`parsePeopleListFromEvent`](./src/lib/parsePeopleListFromEvent.ts), so the
@@ -289,10 +293,21 @@ shared-cache freshness and one hour of stale-while-revalidate. Hashtag cards
 use the brand image without a Funnelcake lookup. Dynamic OG cards retain the
 five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
-Templates with a distinct crawler response vary by both the original host and
-user agent so one response cannot replace the other in the edge cache. Bare
-vanity-subdomain profiles vary only by original host because crawlers and
-browsers receive the same HTML there.
+divine-router sends the apex and every vanity subdomain to this worker under
+one backend `Host`, passing the visitor's host in `X-Original-Host` and
+`X-Forwarded-Host`. The subdomain branch answers every path, so `index.js`
+adds both headers to `Vary` on every response
+([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
+keeping any tokens already there. Every subdomain response with a 4xx or 5xx
+status, such as `Profile not found`, is `private, no-store` so a shared cache
+never serves it at `/` on the apex. `.well-known` misses on any host and
+errors that escape a handler get the same `no-store` 404 or 500.
+`compute-js/src/index.test.js` sends
+requests through the worker entry point to pin both rules.
+Templates with a distinct crawler response also vary by user agent so one
+response cannot replace the other in the edge cache. Bare vanity-subdomain
+profiles vary only by host because crawlers and browsers receive the same HTML
+there.
 
 The CSP therefore exists as **two copies**: the meta tag in `index.html` and
 `SHELL_CSP` in `shell.js`. They must stay byte-identical. A directive present
@@ -557,6 +572,11 @@ answer takes priority over the earlier 1.5-second display cap.
 The optional local deletion lookup is also capped at 1.5 seconds and reacts
 to caller cancellation, so blocked
 IndexedDB cannot hold a completed relay read open. Displays can use partial results.
+A display read rejects only when every routed request rejects. The relay
+pool's `NPool.query` does not reject when a relay fails or times out; it
+resolves with whatever arrived, often nothing. So when every relay fails, a
+display read through the pool still resolves empty, and its caller cannot
+tell that from relays that hold no matching lists.
 Membership mutations request complete reads and reject aborted owner or
 participant lookups before publishing, rather than falling back to stale owner
 membership. People-list metadata/member edits and duplicate-coordinate checks
@@ -743,8 +763,22 @@ drop rules number for number. It is the security boundary for link stickers:
 only an http(s) address with a host survives. It also reads the video's
 NIP-22 root into `replyRootRouteId`, which a reply sticker opens.
 
-`VideoStickerOverlay` lays transparent buttons over the frames; the stickers
-are not drawn again. `videoStickerLayout` maps an area onto the rect the
+`VideoStickerOverlay` lays transparent buttons over the frames; those stickers
+are not drawn again. Poll, quiz and slider stickers in the app's light look
+are: `PollStickerCard` covers the card burned into the frames with a live copy
+at the sticker's exact area and angle, laid out in the app's
+`poll_sticker_card.dart` measures and scaled to fit. Its answers or slider
+take the vote, and the shares show once the viewer voted, or at once for the
+video's author. `src/lib/polls.ts` reads the NIP-88 `kind:1068` poll and
+counts `kind:1018` votes the way the app's `poll_repository` does: each
+pubkey's latest vote counts, for a quiz its first. `usePollSticker` takes the
+count from Funnelcake's `/api/polls/{id}/results`, the viewer's own vote from
+the relays, and falls back to counting the relays' votes. It publishes a vote
+optimistically and remembers it for ten minutes, because a relay can take that
+long to return it. A vote is public and stays on the relays, so before a
+viewer's first vote in a browser the card says so and sends it only once they
+confirm; `src/lib/pollVoteNote.ts` remembers the confirmation.
+`videoStickerLayout` maps an area onto the rect the
 browser draws the video in for `object-fit` contain or cover, and the overlay
 follows the time window with `requestVideoFrameCallback`, falling back to
 `timeupdate`. `videoStickerActions` decides what a click opens and which kinds
