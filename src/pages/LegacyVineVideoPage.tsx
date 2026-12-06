@@ -2,6 +2,7 @@ import { useLocation, useParams, Navigate } from 'react-router-dom';
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
+import { getDirectSearchTarget } from '@/lib/directSearch';
 import { buildAddressableVideoPath, buildVideoPath } from '@/lib/eventRouting';
 import { parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
@@ -24,7 +25,12 @@ export function LegacyVineVideoPage() {
   const { search, hash } = useLocation();
   const target = parseVideoRouteId(legacyVineId);
   const directVideo = Boolean(target.address || target.eventId);
-  const needsLookup = Boolean(legacyVineId && !directVideo);
+  // An naddr for something other than a video, such as a list, parses to an
+  // empty lookup id. It opens where `/:nip19` would send it, not the archive lookup.
+  const otherAddressPath = legacyVineId && !directVideo && !target.lookupId
+    ? getDirectSearchTarget(legacyVineId)?.path
+    : undefined;
+  const needsLookup = Boolean(legacyVineId && !directVideo && !otherAddressPath);
 
   const { video, isLoading } = useVideoByIdFunnelcake({
     videoId: legacyVineId,
@@ -35,6 +41,10 @@ export function LegacyVineVideoPage() {
 
   if (directVideo) {
     return <Navigate to={{ pathname: buildDirectVideoPath(legacyVineId, target), search, hash }} replace />;
+  }
+
+  if (otherAddressPath) {
+    return <Navigate to={otherAddressPath} replace />;
   }
 
   if (!legacyVineId) {

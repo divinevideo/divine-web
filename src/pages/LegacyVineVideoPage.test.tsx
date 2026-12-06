@@ -21,9 +21,9 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     mockUseVideoByIdFunnelcake(options),
 }));
 
-function Destination() {
+function Destination({ label = 'Video destination' }: { label?: string }) {
   const { pathname, search, hash } = useLocation();
-  return <output aria-label="Video destination">{pathname}{search}{hash}</output>;
+  return <output aria-label={label}>{pathname}{search}{hash}</output>;
 }
 
 function renderWithRoute(initialPath: string, report = vi.fn()) {
@@ -32,6 +32,7 @@ function renderWithRoute(initialPath: string, report = vi.fn()) {
       <Routes>
         <Route path="/v/:legacyVineId" element={<LegacyVineVideoPage />} />
         <Route path="/video/:id" element={<Destination />} />
+        <Route path="/list/:pubkey/:listId" element={<Destination label="List destination" />} />
         <Route path="*" element={<div data-testid="not-routed" />} />
       </Routes>
     </MemoryRouter></PagePerformanceContext.Provider>,
@@ -145,6 +146,24 @@ describe('LegacyVineVideoPage', () => {
       videoId: `34236:${pubkey}:my clip`,
       enabled: false,
     });
+  });
+
+  it('opens a link to something other than a video on its own page', async () => {
+    const pubkey = 'd'.repeat(64);
+    const reference = nip19.naddrEncode({ kind: 30005, pubkey, identifier: 'favourites' });
+    setLookupResult({ video: null, isLoading: false });
+    const report = vi.fn();
+
+    renderWithRoute(`/v/${reference}`, report);
+
+    expect(await screen.findByLabelText('List destination')).toHaveTextContent(
+      /^\/list\/d{64}\/favourites$/,
+    );
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
+      videoId: reference,
+      enabled: false,
+    });
+    expect(report).not.toHaveBeenCalledWith('error');
   });
 
   it('passes the legacyVineId into the hook and enables it', () => {
