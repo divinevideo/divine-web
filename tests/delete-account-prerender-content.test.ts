@@ -28,10 +28,11 @@ const DELETION_STEPS = [
   'Open Nostr settings, then tap Delete Account and Data.',
   'Go to Support and create a request.',
   'Say that you want to delete your Divine account.',
-  'https://help.divine.video/hc/en-gb/requests/new?ticket_form_id=14332938774671',
   'Divine can delete from Divine-controlled services',
   'Divine cannot delete data from servers, apps, archives, screenshots, downloads, caches, search indexes, or backups run by other people.',
 ];
+
+const SUPPORT_REQUEST_URL = 'https://help.divine.video/hc/en-gb/requests/new?ticket_form_id=14332938774671';
 
 const normalize = (text: string) => text.replace(/’/g, "'").replace(/\s+/g, ' ').trim();
 
@@ -108,9 +109,28 @@ describe('prerendered delete-account page', () => {
   it('ships the deletion steps as static text with no JavaScript', () => {
     expect(html).toContain('<title>Delete Your Divine Account</title>');
     // Body only: the deletion copy must not be satisfied by the head's description.
-    const body = normalize(html.slice(html.indexOf('<body>')));
+    const body = new DOMParser().parseFromString(html, 'text/html').body;
+    const bodyText = normalize(body.textContent ?? '');
     for (const step of DELETION_STEPS) {
-      expect(body, `prerendered /delete-account must contain: ${step}`).toContain(step);
+      expect(bodyText, `prerendered /delete-account must contain: ${step}`).toContain(step);
+    }
+    const supportLink = [...body.querySelectorAll('a')].find((a) => a.getAttribute('href') === SUPPORT_REQUEST_URL);
+    expect(normalize(supportLink?.textContent ?? '')).toBe('Open a Support request');
+  });
+
+  it('links to the same places as the React page', () => {
+    const links = (root: ParentNode) =>
+      [...root.querySelectorAll('a')].map((a) => `${a.getAttribute('href')} ${normalize(a.textContent ?? '')}`).sort();
+    const pageLinks = links(renderPageRoot());
+    expect(pageLinks).toContain(`${SUPPORT_REQUEST_URL} Open a Support request`);
+    expect(links(readPartialRoot())).toEqual(pageLinks);
+  });
+
+  it('keeps every link readable before React loads', () => {
+    // The prerender shell colors links #27C58B unless they carry text-foreground,
+    // and that green fails AA contrast against the light page background.
+    for (const link of readPartialRoot().querySelectorAll('a')) {
+      expect(link.classList.contains('text-foreground'), `${link.getAttribute('href')} needs text-foreground`).toBe(true);
     }
   });
 

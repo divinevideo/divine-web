@@ -1,15 +1,17 @@
 <!-- Static copy of src/pages/DeleteAccountPage.tsx for crawlers and non-JS clients.
-     tests/delete-account-prerender-content.test.ts fails when the two drift apart. -->
+     tests/delete-account-prerender-content.test.ts fails when the two drift apart.
+     Links carry text-foreground: the prerender shell paints other links #27C58B,
+     which fails AA contrast on the light background. -->
 <section>
   <h1>Delete your Divine account</h1>
   <p>Deleting your Divine account asks Divine to remove your account and content from servers Divine controls. Divine is part of an open network, so copies may still exist on servers, apps, archives, caches, or search indexes that Divine does not control.</p>
   <nav aria-label="On this page">
     <ul>
-      <li><a href="#before-you-delete">Before you delete</a></li>
-      <li><a href="#mobile">Mobile app</a></li>
-      <li><a href="#web">Web app</a></li>
-      <li><a href="#what-divine-can-delete">What Divine can delete</a></li>
-      <li><a href="#what-may-remain">What may remain</a></li>
+      <li><a class="text-foreground underline underline-offset-2 font-medium" href="#before-you-delete">Before you delete</a></li>
+      <li><a class="text-foreground underline underline-offset-2 font-medium" href="#mobile">Mobile app</a></li>
+      <li><a class="text-foreground underline underline-offset-2 font-medium" href="#web">Web app</a></li>
+      <li><a class="text-foreground underline underline-offset-2 font-medium" href="#what-divine-can-delete">What Divine can delete</a></li>
+      <li><a class="text-foreground underline underline-offset-2 font-medium" href="#what-may-remain">What may remain</a></li>
     </ul>
   </nav>
 </section>
@@ -20,7 +22,7 @@
   <p>If you want to keep your account and content, use the account portability flow instead. If you want Divine to remove your account and content from Divine-controlled infrastructure, use the deletion path below.</p>
   <p>If you may want a copy later, export your archive before you delete. Deletion can remove access to the tools that prove the request is yours.</p>
   <p>Deletion is not instant everywhere. Some steps depend on servers accepting and processing deletion requests.</p>
-  <p><a href="/exit/start">Export your archive first</a></p>
+  <p><a class="text-foreground underline underline-offset-2 font-medium" href="/exit/start">Export your archive first</a></p>
 </section>
 
 <section id="mobile">
@@ -45,7 +47,7 @@
     <li>Say that you want to delete your Divine account. Include your profile link, username, or npub if you have it.</li>
     <li>Watch for a reply from Support. The team may need to confirm account ownership before deleting anything.</li>
   </ol>
-  <p><a href="https://help.divine.video/hc/en-gb/requests/new?ticket_form_id=14332938774671">Open a Support request</a></p>
+  <p><a class="text-foreground underline underline-offset-2 font-medium" href="https://help.divine.video/hc/en-gb/requests/new?ticket_form_id=14332938774671">Open a Support request</a></p>
 </section>
 
 <section id="what-divine-can-delete">
@@ -66,9 +68,9 @@
 <section>
   <h2>Related Divine docs</h2>
   <ul>
-    <li><a href="/exit">Move Your Account</a></li>
-    <li><a href="/privacy">Privacy Policy</a></li>
-    <li><a href="/support">Support</a></li>
+    <li><a class="text-foreground underline underline-offset-2 font-medium" href="/exit">Move Your Account</a></li>
+    <li><a class="text-foreground underline underline-offset-2 font-medium" href="/privacy">Privacy Policy</a></li>
+    <li><a class="text-foreground underline underline-offset-2 font-medium" href="/support">Support</a></li>
   </ul>
-  <p>Questions? Email <a href="mailto:support@divine.video">support@divine.video</a>.</p>
+  <p>Questions? Email <a class="text-foreground underline underline-offset-2 font-medium" href="mailto:support@divine.video">support@divine.video</a>.</p>
 </section>
