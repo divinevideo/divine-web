@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "제목 *",
     "titlePlaceholder": "루프 이름 짓기",
-    "titleCharCount": "{{count}}/{{max}}자",
     "descriptionLabel": "설명",
     "descriptionPlaceholder": "한마디 남겨 보세요...",
-    "descriptionCharCount": "{{count}}/{{max}}자",
     "hashtagsLabel": "해시태그",
     "hashtagsPlaceholder": "태그 추가 (Enter)",
     "addHashtagButton": "추가",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "루프가 라이브됐어요.",
     "publishSuccessDescription": "갑시다.",
     "publishErrorTitle": "발행 실패.",
-    "publishErrorDescription": "발행이 막혔어요. 다시 시도할까요?"
+    "publishErrorDescription": "발행이 막혔어요. 다시 시도할까요?",
+    "metadataLimitWarning": "64KB 제한에 도달했습니다. 계속하려면 일부 콘텐츠를 삭제하세요."
   },
   "uploadPage": {
     "loginRequiredTitle": "로그인 필요",

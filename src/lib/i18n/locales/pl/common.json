@@ -853,10 +853,8 @@
   "videoMetadataForm": {
     "titleLabel": "Tytuł *",
     "titlePlaceholder": "Nazwij swoją pętlę",
-    "titleCharCount": "{{count}}/{{max}} znaków",
     "descriptionLabel": "Opis",
     "descriptionPlaceholder": "Powiedz coś o tym...",
-    "descriptionCharCount": "{{count}}/{{max}} znaków",
     "hashtagsLabel": "Hashtagi",
     "hashtagsPlaceholder": "Otaguj (Enter zatwierdza)",
     "addHashtagButton": "Dodaj",
@@ -871,7 +869,8 @@
     "publishSuccessTitle": "Twoja pętla jest na żywo.",
     "publishSuccessDescription": "Lecimy.",
     "publishErrorTitle": "Nie wyszło.",
-    "publishErrorDescription": "Publikacja się posypała. Spróbuj jeszcze raz?"
+    "publishErrorDescription": "Publikacja się posypała. Spróbuj jeszcze raz?",
+    "metadataLimitWarning": "Osiągnięto limit 64 KB. Usuń część treści, aby kontynuować."
   },
   "uploadPage": {
     "loginRequiredTitle": "Wymagane logowanie",

@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "Judul *",
     "titlePlaceholder": "Beri nama loop kamu",
-    "titleCharCount": "{{count}}/{{max}} karakter",
     "descriptionLabel": "Deskripsi",
     "descriptionPlaceholder": "Ceritakan sesuatu...",
-    "descriptionCharCount": "{{count}}/{{max}} karakter",
     "hashtagsLabel": "Hashtag",
     "hashtagsPlaceholder": "Tag aja (tekan Enter)",
     "addHashtagButton": "Tambah",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "Loop kamu sudah live.",
     "publishSuccessDescription": "Yuk gas.",
     "publishErrorTitle": "Gagal terbit.",
-    "publishErrorDescription": "Publish tersangkut. Coba lagi?"
+    "publishErrorDescription": "Publish tersangkut. Coba lagi?",
+    "metadataLimitWarning": "Batas 64KB tercapai. Hapus beberapa konten untuk melanjutkan."
   },
   "uploadPage": {
     "loginRequiredTitle": "Login Diperlukan",

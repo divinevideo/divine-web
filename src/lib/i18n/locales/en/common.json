@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "Title *",
     "titlePlaceholder": "Name your loop",
-    "titleCharCount": "{{count}}/{{max}} characters",
     "descriptionLabel": "Description",
     "descriptionPlaceholder": "Say something about it...",
-    "descriptionCharCount": "{{count}}/{{max}} characters",
     "hashtagsLabel": "Hashtags",
     "hashtagsPlaceholder": "Tag it up (hit Enter)",
     "addHashtagButton": "Add",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "Your loop is live.",
     "publishSuccessDescription": "Let's go.",
     "publishErrorTitle": "Didn't make it out.",
-    "publishErrorDescription": "Publish hit a snag. Try again?"
+    "publishErrorDescription": "Publish hit a snag. Try again?",
+    "metadataLimitWarning": "64KB limit reached. Remove some content to continue."
   },
   "uploadPage": {
     "loginRequiredTitle": "Login Required",

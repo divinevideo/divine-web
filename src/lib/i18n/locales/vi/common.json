@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "Tiêu đề *",
     "titlePlaceholder": "Đặt tên cho vòng lặp của bạn",
-    "titleCharCount": "{{count}}/{{max}} ký tự",
     "descriptionLabel": "Mô tả",
     "descriptionPlaceholder": "Nói gì đó về nó...",
-    "descriptionCharCount": "{{count}}/{{max}} ký tự",
     "hashtagsLabel": "Hashtag",
     "hashtagsPlaceholder": "Gắn thẻ vào nào (nhấn Enter)",
     "addHashtagButton": "Thêm",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "Vòng lặp của bạn đã lên sóng.",
     "publishSuccessDescription": "Triển thôi.",
     "publishErrorTitle": "Chưa lên sóng được.",
-    "publishErrorDescription": "Đăng bị vấp. Thử lại nhé?"
+    "publishErrorDescription": "Đăng bị vấp. Thử lại nhé?",
+    "metadataLimitWarning": "Đã đạt giới hạn 64KB. Bớt nội dung để tiếp tục."
   },
   "uploadPage": {
     "loginRequiredTitle": "Cần đăng nhập",

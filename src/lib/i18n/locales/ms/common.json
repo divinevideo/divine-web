@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "Tajuk *",
     "titlePlaceholder": "Namakan gelung anda",
-    "titleCharCount": "{{count}}/{{max}} aksara",
     "descriptionLabel": "Penerangan",
     "descriptionPlaceholder": "Cakap sesuatu tentangnya...",
-    "descriptionCharCount": "{{count}}/{{max}} aksara",
     "hashtagsLabel": "Hashtag",
     "hashtagsPlaceholder": "Tagkan ia (tekan Enter)",
     "addHashtagButton": "Tambah",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "Gelung anda dah siar.",
     "publishSuccessDescription": "Jom.",
     "publishErrorTitle": "Tak keluar pun.",
-    "publishErrorDescription": "Penerbitan tersangkut. Cuba lagi?"
+    "publishErrorDescription": "Penerbitan tersangkut. Cuba lagi?",
+    "metadataLimitWarning": "Had 64KB dicapai. Alih keluar sesetengah kandungan untuk meneruskan."
   },
   "uploadPage": {
     "loginRequiredTitle": "Log Masuk Diperlukan",

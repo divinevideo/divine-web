@@ -846,10 +846,8 @@
   "videoMetadataForm": {
     "titleLabel": "Título *",
     "titlePlaceholder": "Dá um nome pro seu loop",
-    "titleCharCount": "{{count}}/{{max}} caracteres",
     "descriptionLabel": "Descrição",
     "descriptionPlaceholder": "Conta algo sobre ele...",
-    "descriptionCharCount": "{{count}}/{{max}} caracteres",
     "hashtagsLabel": "Hashtags",
     "hashtagsPlaceholder": "Marca aí (aperta Enter)",
     "addHashtagButton": "Adicionar",
@@ -864,7 +862,8 @@
     "publishSuccessTitle": "Seu loop tá no ar.",
     "publishSuccessDescription": "Bora.",
     "publishErrorTitle": "Não foi.",
-    "publishErrorDescription": "A publicação travou. Tenta de novo?"
+    "publishErrorDescription": "A publicação travou. Tenta de novo?",
+    "metadataLimitWarning": "Limite de 64 KB atingido. Remova parte do conteúdo para continuar."
   },
   "uploadPage": {
     "loginRequiredTitle": "Login obrigatório",

@@ -846,10 +846,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titlu *",
     "titlePlaceholder": "Pune un nume loop-ului tău",
-    "titleCharCount": "{{count}}/{{max}} caractere",
     "descriptionLabel": "Descriere",
     "descriptionPlaceholder": "Spune ceva despre el...",
-    "descriptionCharCount": "{{count}}/{{max}} caractere",
     "hashtagsLabel": "Hashtag-uri",
     "hashtagsPlaceholder": "Pune etichete (apasă Enter)",
     "addHashtagButton": "Adaugă",
@@ -864,7 +862,8 @@
     "publishSuccessTitle": "Loop-ul tău e live.",
     "publishSuccessDescription": "Hai!",
     "publishErrorTitle": "N-a ieșit la lumină.",
-    "publishErrorDescription": "Publicarea a dat-o-n bară. Mai încerci?"
+    "publishErrorDescription": "Publicarea a dat-o-n bară. Mai încerci?",
+    "metadataLimitWarning": "Limita de 64KB a fost atinsă. Elimină conținut pentru a continua."
   },
   "uploadPage": {
     "loginRequiredTitle": "Conectare necesară",

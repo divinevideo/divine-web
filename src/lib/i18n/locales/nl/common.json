@@ -839,10 +839,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titel *",
     "titlePlaceholder": "Geef je loop een naam",
-    "titleCharCount": "{{count}}/{{max}} tekens",
     "descriptionLabel": "Beschrijving",
     "descriptionPlaceholder": "Zeg er iets over...",
-    "descriptionCharCount": "{{count}}/{{max}} tekens",
     "hashtagsLabel": "Hashtags",
     "hashtagsPlaceholder": "Tag het op (druk op Enter)",
     "addHashtagButton": "Toevoegen",
@@ -857,7 +855,8 @@
     "publishSuccessTitle": "Je loop staat live.",
     "publishSuccessDescription": "Let's go.",
     "publishErrorTitle": "Hij is niet doorgekomen.",
-    "publishErrorDescription": "Publiceren liep vast. Nog eens proberen?"
+    "publishErrorDescription": "Publiceren liep vast. Nog eens proberen?",
+    "metadataLimitWarning": "Limiet van 64KB bereikt. Verwijder wat inhoud om door te gaan."
   },
   "uploadPage": {
     "loginRequiredTitle": "Inloggen vereist",

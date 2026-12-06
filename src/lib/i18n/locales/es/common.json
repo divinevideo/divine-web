@@ -846,10 +846,8 @@
   "videoMetadataForm": {
     "titleLabel": "Título *",
     "titlePlaceholder": "Ponle nombre a tu loop",
-    "titleCharCount": "{{count}}/{{max}} caracteres",
     "descriptionLabel": "Descripción",
     "descriptionPlaceholder": "Cuenta algo sobre el video...",
-    "descriptionCharCount": "{{count}}/{{max}} caracteres",
     "hashtagsLabel": "Hashtags",
     "hashtagsPlaceholder": "Etiquétalo (pulsa Enter)",
     "addHashtagButton": "Añadir",
@@ -864,7 +862,8 @@
     "publishSuccessTitle": "Tu loop está publicado.",
     "publishSuccessDescription": "Vamos.",
     "publishErrorTitle": "No salió.",
-    "publishErrorDescription": "La publicación se atascó. ¿Lo intentas de nuevo?"
+    "publishErrorDescription": "La publicación se atascó. ¿Lo intentas de nuevo?",
+    "metadataLimitWarning": "Se alcanzó el límite de 64 KB. Elimina parte del contenido para continuar."
   },
   "uploadPage": {
     "loginRequiredTitle": "Inicio de sesión requerido",
