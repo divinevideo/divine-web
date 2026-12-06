@@ -867,6 +867,11 @@
     "recordWithCameraButton": "Spela in med kamera",
     "cancelButton": "Avbryt"
   },
+  "recentRestorations": {
+    "title": "Nyligen återställda",
+    "shuffle": "Blanda",
+    "empty": "Inga nyligen återställda Vine-videor."
+  },
   "videoPage": {
     "seoTitle": "Video på Divine",
     "seoDescription": "Titta på den här videon på Divine",

@@ -867,6 +867,11 @@
     "recordWithCameraButton": "کیمرے سے ریکارڈ کریں",
     "cancelButton": "منسوخ"
   },
+  "recentRestorations": {
+    "title": "ابھی بحال ہوئے",
+    "shuffle": "ترتیب بدلیں",
+    "empty": "ابھی حال ہی میں کوئی وائن بحال نہیں ہوئی۔"
+  },
   "videoPage": {
     "seoTitle": "Divine پر ویڈیو",
     "seoDescription": "Divine پر یہ ویڈیو دیکھیں",

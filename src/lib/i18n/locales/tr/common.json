@@ -867,6 +867,11 @@
     "recordWithCameraButton": "Kamerayla Kaydet",
     "cancelButton": "İptal"
   },
+  "recentRestorations": {
+    "title": "Yeni geri yüklenenler",
+    "shuffle": "Karıştır",
+    "empty": "Yakın zamanda geri yüklenen Vine yok."
+  },
   "videoPage": {
     "seoTitle": "Divine'da Video",
     "seoDescription": "Bu videoyu Divine'da izle",

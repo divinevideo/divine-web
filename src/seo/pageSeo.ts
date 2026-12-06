@@ -38,6 +38,11 @@ export interface PageSeoRow {
 
 export const PAGE_SEO: readonly PageSeoRow[] = [
   {
+    path: '/discovery/restored',
+    title: { key: 'recentRestorations.title' },
+    description: 'See a fresh mix of the latest Vines restored on Divine, including picks with popular original loop counts.',
+  },
+  {
     path: '/authenticity',
     title: { key: 'hero.title', ns: 'authenticity' },
     description: "In a world of AI-generated content, Divine is a home for real human creativity. We brought back the Vine archive, and we're keeping it human.",

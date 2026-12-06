@@ -923,6 +923,11 @@
     "recordWithCameraButton": "سجّل بالكاميرا",
     "cancelButton": "إلغاء"
   },
+  "recentRestorations": {
+    "title": "استعيدت مؤخرًا",
+    "shuffle": "امزج من جديد",
+    "empty": "لا توجد مقاطع فاين مستعادة مؤخرًا."
+  },
   "videoPage": {
     "seoTitle": "فيديو على Divine",
     "seoDescription": "شاهد هذا الفيديو على Divine",

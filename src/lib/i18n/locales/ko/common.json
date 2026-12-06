@@ -867,6 +867,11 @@
     "recordWithCameraButton": "카메라로 녹화",
     "cancelButton": "취소"
   },
+  "recentRestorations": {
+    "title": "방금 복원된 영상",
+    "shuffle": "섞기",
+    "empty": "최근에 복원된 Vine이 없습니다."
+  },
   "videoPage": {
     "seoTitle": "Divine의 비디오",
     "seoDescription": "Divine에서 이 비디오를 보세요",

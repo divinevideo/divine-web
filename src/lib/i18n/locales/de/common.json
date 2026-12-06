@@ -867,6 +867,11 @@
     "recordWithCameraButton": "Mit Kamera aufnehmen",
     "cancelButton": "Abbrechen"
   },
+  "recentRestorations": {
+    "title": "Neu restauriert",
+    "shuffle": "Neu mischen",
+    "empty": "Keine kürzlich restaurierten Vines."
+  },
   "videoPage": {
     "seoTitle": "Video auf Divine",
     "seoDescription": "Schau dir dieses Video auf Divine an",

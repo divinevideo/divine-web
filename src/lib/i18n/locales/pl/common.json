@@ -881,6 +881,11 @@
     "recordWithCameraButton": "Nagraj kamerą",
     "cancelButton": "Anuluj"
   },
+  "recentRestorations": {
+    "title": "Świeżo przywrócone",
+    "shuffle": "Losuj",
+    "empty": "Brak ostatnio przywróconych filmów Vine."
+  },
   "videoPage": {
     "seoTitle": "Wideo na Divine",
     "seoDescription": "Obejrzyj to wideo na Divine",

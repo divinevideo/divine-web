@@ -874,6 +874,11 @@
     "recordWithCameraButton": "Înregistrează cu camera",
     "cancelButton": "Anulează"
   },
+  "recentRestorations": {
+    "title": "Abia restaurate",
+    "shuffle": "Amestecă",
+    "empty": "Nu există clipuri Vine restaurate recent."
+  },
   "videoPage": {
     "seoTitle": "Videoclip pe Divine",
     "seoDescription": "Vezi acest videoclip pe Divine",

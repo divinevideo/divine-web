@@ -135,6 +135,11 @@ catch-all fallback.
 The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
+The Classics tab links to `/discovery/restored`, which loads a rotating set
+of recent imports from Funnelcake's `/api/videos/recent-restorations` endpoint.
+The archive publisher supplies the pool in relay confirmation order, and
+Funnelcake applies public visibility checks before returning video cards.
+
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
 Hashtag RSS channel links at `/tag/:tag` redirect to `/hashtag/:tag`,

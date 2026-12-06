@@ -2,7 +2,7 @@ import { matchPath, parsePath } from 'react-router-dom';
 
 const legacyHashtagRoute = '/tag/:tag';
 const routes = [
-  '/', '/discovery', '/discovery/:tab', '/trending', '/popular', '/hashtags',
+  '/', '/discovery', '/discovery/restored', '/discovery/:tab', '/trending', '/popular', '/hashtags',
   '/hashtag/:tag', legacyHashtagRoute, '/category', '/category/:name', '/t/:tag',
   '/profile/:npub/lists', '/profile/:npub', '/u/:userId', '/video/:id', '/v/:legacyVineId',
   '/search', '/leaderboard', '/merch', '/supporters', '/services',
@@ -33,6 +33,6 @@ export function getPerformanceRoute(value: string): string {
 }
 
 export function measuresContentReadiness(route: string): boolean {
-  return ['/', '/home', '/discovery', '/discovery/:tab', '/trending', '/popular',
+  return ['/', '/home', '/discovery', '/discovery/restored', '/discovery/:tab', '/trending', '/popular',
     '/search', '/profile/:npub', '/u/:userId', '/video/:id', '/v/:legacyVineId'].includes(route);
 }

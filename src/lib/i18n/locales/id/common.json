@@ -867,6 +867,11 @@
     "recordWithCameraButton": "Rekam dengan Kamera",
     "cancelButton": "Batal"
   },
+  "recentRestorations": {
+    "title": "Baru dipulihkan",
+    "shuffle": "Acak",
+    "empty": "Belum ada Vine yang baru dipulihkan."
+  },
   "videoPage": {
     "seoTitle": "Video di Divine",
     "seoDescription": "Tonton video ini di Divine",

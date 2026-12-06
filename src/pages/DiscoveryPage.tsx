@@ -12,6 +12,8 @@ import { DiscoverySeo } from '@/components/DiscoverySeo';
 import { VerifiedOnlyToggle } from '@/components/VerifiedOnlyToggle';
 import { HashtagExplorer } from '@/components/HashtagExplorer';
 import { ClassicVinersRow } from '@/components/ClassicVinersRow';
+import { SmartLink } from '@/components/SmartLink';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Star, Hash, Flame, Sparkle as Sparkles } from '@phosphor-icons/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -361,6 +363,9 @@ export function DiscoveryPage() {
           <DiscoveryTabContent value="classics" activeTab={activeTab} className="mt-0 space-y-6">
             {/* Classic Viners horizontal row */}
             <ClassicVinersRow />
+            <SmartLink to="/discovery/restored" className={buttonVariants({ variant: 'outline' })}>
+              {t('recentRestorations.title')}
+            </SmartLink>
 
             {/* Classic Vines feed - uses Funnelcake API */}
             <VideoFeed

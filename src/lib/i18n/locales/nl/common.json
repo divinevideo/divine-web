@@ -867,6 +867,11 @@
     "recordWithCameraButton": "Opnemen met camera",
     "cancelButton": "Annuleren"
   },
+  "recentRestorations": {
+    "title": "Net hersteld",
+    "shuffle": "Husselen",
+    "empty": "Er zijn geen recent herstelde Vines."
+  },
   "videoPage": {
     "seoTitle": "Video op Divine",
     "seoDescription": "Bekijk deze video op Divine",

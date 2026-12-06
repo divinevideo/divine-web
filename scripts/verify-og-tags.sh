@@ -61,7 +61,7 @@ ROUTES=(
 # src/seo/pageSeo.ts (#726): every row of that table, and nothing else.
 # tests/verify-og-tags-table-routes.test.ts keeps this list equal to the table.
 TABLE_ROUTES=(
-  "/authenticity" "/privacy" "/terms" "/open-source" "/proofmode"
+  "/discovery/restored" "/authenticity" "/privacy" "/terms" "/open-source" "/proofmode"
   "/human-created" "/dmca" "/safety" "/family" "/family/talking-to-your-teen"
   "/family/media-plan" "/family/when-something-goes-wrong" "/family/safety-tools"
   "/age-review" "/kids" "/download" "/exit" "/exit/start" "/delete-account"

@@ -165,7 +165,7 @@ describe('verify-og-tags.sh network resilience', () => {
     const { output, status } = await runAudit(fixture.baseUrl);
 
     expect(output).toContain('og:title is generic brand fallback (no per-route handler fired)');
-    expect(output).toContain('FAILED: 1 of 42 checks did not pass');
+    expect(output).toContain('FAILED: 1 of 43 checks did not pass');
     expect(status).toBe(1);
   }, 60_000);
 
@@ -187,7 +187,7 @@ describe('verify-og-tags.sh network resilience', () => {
 
     expect(output).not.toContain('000000');
     expect(output).toMatch(/network error.*curl exit \d+/);
-    expect(output).toContain('FAILED: 1 of 42 checks did not pass');
+    expect(output).toContain('FAILED: 1 of 43 checks did not pass');
     expect(status).toBe(1);
   }, 60_000);
 

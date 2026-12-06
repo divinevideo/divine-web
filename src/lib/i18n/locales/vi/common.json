@@ -867,6 +867,11 @@
     "recordWithCameraButton": "Quay bằng camera",
     "cancelButton": "Hủy"
   },
+  "recentRestorations": {
+    "title": "Vừa khôi phục",
+    "shuffle": "Xáo trộn",
+    "empty": "Hiện chưa có video Vine nào mới được khôi phục."
+  },
   "videoPage": {
     "seoTitle": "Video trên Divine",
     "seoDescription": "Xem video này trên Divine",
