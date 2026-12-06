@@ -139,6 +139,14 @@ The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
 Hashtag RSS channel links at `/tag/:tag` redirect to `/hashtag/:tag`,
 preserving the encoded tag, query string, and fragment.
+Incoming `/privacy-policy` links redirect to `/privacy`. The legacy
+`/v/:legacyVineId` route looks up Vine archive IDs, but an explicit Nostr video
+reference there (an `naddr1`, `nevent1` or `note1`, or a `kind:pubkey:d`
+coordinate) skips that lookup and redirects to `/video/`, so the video page
+resolves it as it would any other video link. An `naddr1`, `nevent1` or
+coordinate that names a non-video kind, such as a list or a text note, opens on
+the page the `/:nip19` route would send it to. All of these redirects keep the
+query string and fragment.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
 Legacy auth hashes and retired invite links queue the registration dialog in
@@ -194,15 +202,6 @@ accounts and older or non-Divine clients.
 People-list detail routes preserve `?relays=` hints from NIP-19 addresses and
 generic event redirects so lists published only to non-default relays can still
 be resolved.
-
-Incoming `/privacy-policy` links redirect to `/privacy`, keeping the query and
-fragment. The legacy `/v/:legacyVineId` route looks up Vine archive IDs, but an
-explicit Nostr video reference there (an `naddr1`, `nevent1` or `note1`, or a
-`kind:pubkey:d` coordinate) skips that lookup and redirects to `/video/`, so
-the video page resolves it as it would any other video link. An `naddr1` or
-`nevent1` that names a non-video kind, such as a list or a text note, opens on
-the page the `/:nip19` route would send it to.
-
 A video named by its author (an `naddr1` or a raw `kind:pubkey:d` coordinate)
 can route to `/video/<naddr>` or `/video/<kind>:<pubkey>:<d>`. New video
 shares encode the complete address as `naddr` before requesting a short link;
