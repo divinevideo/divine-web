@@ -79,6 +79,19 @@ describe('LegacyVineVideoPage', () => {
     });
   });
 
+  it('keeps the query and fragment when an archived Vine redirects', async () => {
+    setLookupResult({
+      video: { id: 'event-abc', pubkey: 'a'.repeat(64) },
+      isLoading: false,
+    });
+
+    renderWithRoute('/v/5B1TZKezL6r?hashtag=loops#details');
+
+    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
+      /^\/video\/event-abc\?hashtag=loops#details$/,
+    );
+  });
+
   it('opens an addressable video link without making a legacy ID lookup', async () => {
     const reference = nip19.naddrEncode({
       kind: 34236,

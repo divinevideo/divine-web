@@ -53,5 +53,5 @@ export function LegacyVineVideoPage() {
     return <NotFound />;
   }
 
-  return <Navigate to={buildVideoPath(video.id)} replace />;
+  return <Navigate to={{ pathname: buildVideoPath(video.id), search, hash }} replace />;
 }
