@@ -86,8 +86,9 @@ describe('LegacyVineVideoPage', () => {
       identifier: 'sample-video',
     });
     setLookupResult({ video: null, isLoading: false });
+    const report = vi.fn();
 
-    renderWithRoute(`/v/${reference}?hashtag=loops#details`);
+    renderWithRoute(`/v/${reference}?hashtag=loops#details`, report);
 
     expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
       `${buildVideoPath(reference)}?hashtag=loops#details`,
@@ -96,6 +97,26 @@ describe('LegacyVineVideoPage', () => {
       videoId: reference,
       enabled: false,
     });
+    expect(report).not.toHaveBeenCalledWith('error');
+  });
+
+  it.each([
+    ['nevent', nip19.neventEncode({ id: 'b'.repeat(64), relays: ['wss://relay.example.com'] })],
+    ['note', nip19.noteEncode('b'.repeat(64))],
+  ])('opens a video link in %s form without making a legacy ID lookup', async (_form, reference) => {
+    setLookupResult({ video: null, isLoading: false });
+    const report = vi.fn();
+
+    renderWithRoute(`/v/${reference}?hashtag=loops#details`, report);
+
+    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
+      `/video/${reference}?hashtag=loops#details`,
+    );
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
+      videoId: reference,
+      enabled: false,
+    });
+    expect(report).not.toHaveBeenCalledWith('error');
   });
 
   it('passes the legacyVineId into the hook and enables it', () => {
