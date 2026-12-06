@@ -195,9 +195,13 @@ People-list detail routes preserve `?relays=` hints from NIP-19 addresses and
 generic event redirects so lists published only to non-default relays can still
 be resolved.
 
-Incoming `/privacy-policy` links redirect to `/privacy`. Explicit Nostr video
-references under `/v/:id` redirect to the corresponding `/video/:id` route
-for author-aware resolution.
+Incoming `/privacy-policy` links redirect to `/privacy`, keeping the query and
+fragment. The legacy `/v/:legacyVineId` route looks up Vine archive IDs, but an
+explicit Nostr video reference there (an `naddr1`, `nevent1` or `note1`, or a
+`kind:pubkey:d` coordinate) skips that lookup and redirects to `/video/`, so
+the video page resolves it as it would any other video link. An `naddr1` for
+something other than a video, such as a list, opens on the page the `/:nip19`
+route would send it to.
 
 A video named by its author (an `naddr1` or a raw `kind:pubkey:d` coordinate)
 can route to `/video/<naddr>` or `/video/<kind>:<pubkey>:<d>`. New video
