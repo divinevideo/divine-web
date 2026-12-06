@@ -82,16 +82,15 @@ function insertFeaturedTab(
   ];
 }
 
-// Marks the redirect a signed-out visit to `/` takes into the default tab.
-interface HomeRedirectState {
-  fromHome?: boolean;
-}
-
-function DiscoveryTabContent(props: ComponentProps<typeof TabsContent>) {
+function DiscoveryTabContent({
+  activeTab,
+  ...props
+}: ComponentProps<typeof TabsContent> & { activeTab: string }) {
   const { tab } = useParams<{ tab: string }>();
   const reportReady = useContext(PagePerformanceContext);
+  const effectiveTab = tab?.toLowerCase() || activeTab;
   return (
-    <PagePerformanceContext.Provider value={tab?.toLowerCase() === props.value ? reportReady : null}>
+    <PagePerformanceContext.Provider value={effectiveTab === props.value ? reportReady : null}>
       <TabsContent {...props} />
     </PagePerformanceContext.Provider>
   );
@@ -101,7 +100,6 @@ export function DiscoveryPage() {
   const navigate = useSubdomainNavigate();
   const location = useLocation();
   const { pathname } = location;
-  const isRedirectFromHome = (location.state as HomeRedirectState | null)?.fromHome === true;
   const { t } = useTranslation();
   const params = useParams<{ tab?: string }>();
   const { user, isAuthPending } = useCurrentUser();
@@ -219,15 +217,12 @@ export function DiscoveryPage() {
     navigate,
   ]);
 
-  // Redirect bare /discovery to default tab (foryou for logged in, classics for anonymous).
-  // Index renders this page for signed-out visitors at `/`, so the redirect fires
-  // there too; the state lets the tab skip the discovery metadata below.
+  // Redirect bare /discovery to the default tab, but leave `/` in place so
+  // signed-out homepage visits render immediately without an extra route swap
+  // that unmounts the feed and aborts its initial requests.
   useEffect(() => {
-    if (!params.tab) {
-      navigate(
-        `/discovery/${defaultTab}`,
-        pathname === '/' ? { replace: true, state: { fromHome: true } satisfies HomeRedirectState } : { replace: true },
-      );
+    if (!params.tab && pathname !== '/') {
+      navigate(`/discovery/${defaultTab}`, { replace: true });
     }
   }, [params.tab, navigate, defaultTab, pathname]);
 
@@ -248,9 +243,7 @@ export function DiscoveryPage() {
 
   return (
     <div className="container mx-auto px-4 py-6">
-      {/* A crawler at `/` runs this redirect too; a discovery canonical here would
-          contradict the homepage's own. */}
-      {pathname !== '/' && !isRedirectFromHome && <DiscoverySeo pathname={pathname} />}
+      {pathname !== '/' && <DiscoverySeo pathname={pathname} />}
       <div className={activeTab === 'hashtags' ? 'max-w-6xl mx-auto' : 'max-w-2xl mx-auto'}>
         <header className="mb-6 space-y-4">
           <div className="flex items-start justify-between mb-4">
@@ -354,7 +347,7 @@ export function DiscoveryPage() {
           </TabsList>
 
           {isLoggedIn && (
-            <DiscoveryTabContent value="foryou" className="mt-0 space-y-6">
+            <DiscoveryTabContent value="foryou" activeTab={activeTab} className="mt-0 space-y-6">
               <VideoFeed
                 feedType="foryou"
                 verifiedOnly={verifiedOnly}
@@ -365,7 +358,7 @@ export function DiscoveryPage() {
             </DiscoveryTabContent>
           )}
 
-          <DiscoveryTabContent value="classics" className="mt-0 space-y-6">
+          <DiscoveryTabContent value="classics" activeTab={activeTab} className="mt-0 space-y-6">
             {/* Classic Viners horizontal row */}
             <ClassicVinersRow />
 
@@ -380,7 +373,7 @@ export function DiscoveryPage() {
             />
           </DiscoveryTabContent>
 
-          <DiscoveryTabContent value="hot" className="mt-0 space-y-6">
+          <DiscoveryTabContent value="hot" activeTab={activeTab} className="mt-0 space-y-6">
             <VideoFeed
               feedType="trending"
               sortMode="hot"
@@ -392,12 +385,12 @@ export function DiscoveryPage() {
             />
           </DiscoveryTabContent>
 
-          <DiscoveryTabContent value="hashtags" className="mt-0 space-y-6">
+          <DiscoveryTabContent value="hashtags" activeTab={activeTab} className="mt-0 space-y-6">
             <HashtagExplorer />
           </DiscoveryTabContent>
 
           {activeTabItem?.featuredTab && (
-            <DiscoveryTabContent value={activeTabItem.featuredTab.slug} className="mt-0 space-y-6">
+            <DiscoveryTabContent value={activeTabItem.featuredTab.slug} activeTab={activeTab} className="mt-0 space-y-6">
               {activeTabItem.featuredTab.sponsorName && (
                 <div className="flex justify-center">
                   {/*

@@ -183,6 +183,13 @@ describe('VideoPlayer', () => {
 
     const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
     (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue({ authorized: true, status: 200 });
+
+    const { useInView } = await import('react-intersection-observer');
+    (useInView as ReturnType<typeof vi.fn>).mockReturnValue({
+      ref: hlsTestState.inViewRef,
+      inView: true,
+      entry: null,
+    });
   });
 
   afterEach(() => {
@@ -1177,6 +1184,124 @@ describe('VideoPlayer', () => {
       await waitFor(() => {
         expect(second.video.src).toBe(original);
       });
+    });
+
+    it('plays the faststart 480p MP4 for migrated classic Vines and falls back to original on error', async () => {
+      const original = `https://media.divine.video/${'7'.repeat(64)}`;
+      const { container } = render(
+        <VideoPlayer
+          videoId="classic-vine-480p"
+          src={original}
+          videoData={{
+            id: 'classic-vine-480p',
+            pubkey: 'pub',
+            kind: 34236,
+            createdAt: 0,
+            content: '',
+            videoUrl: original,
+            hashtags: [],
+            vineId: 'vine-7',
+            reposts: [],
+            isVineMigrated: true,
+          }}
+        />
+      );
+      const video = container.querySelector('video');
+      expect(video).not.toBeNull();
+      if (!video) throw new Error('expected rendered video element');
+
+      await waitFor(() => {
+        expect(video.src).toBe(`${original}/480p.mp4`);
+      });
+
+      fireEvent.error(video);
+
+      await waitFor(() => {
+        expect(video.src).toBe(original);
+      });
+    });
+  });
+
+  describe('startup network gating', () => {
+    it('fires onPlaybackStarted on playing, not on play while still buffering', async () => {
+      const onPlaybackStarted = vi.fn();
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: 'playing-gate',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+
+      const { container } = render(
+        <VideoPlayer
+          videoId="playing-gate"
+          src="https://example.com/playing-gate.mp4"
+          onPlaybackStarted={onPlaybackStarted}
+        />
+      );
+      const video = container.querySelector('video');
+      expect(video).not.toBeNull();
+      if (!video) throw new Error('expected rendered video element');
+
+      fireEvent.play(video);
+      expect(onPlaybackStarted).not.toHaveBeenCalled();
+
+      fireEvent.playing(video);
+      expect(onPlaybackStarted).toHaveBeenCalledTimes(1);
+
+      // Subsequent playing events (e.g. after rebuffering) only report once.
+      fireEvent.playing(video);
+      expect(onPlaybackStarted).toHaveBeenCalledTimes(1);
+    });
+
+    it('defers auth probes, posters, and src setup for off-screen non-priority cards', async () => {
+      const { useInView } = await import('react-intersection-observer');
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (useInView as ReturnType<typeof vi.fn>).mockReturnValue({
+        ref: hlsTestState.inViewRef,
+        inView: false,
+        entry: null,
+      });
+
+      const { container } = render(
+        <VideoPlayer
+          videoId="offscreen-card"
+          src="https://media.divine.video/offscreen.mp4"
+          poster="https://media.divine.video/offscreen.jpg"
+          isPriority={false}
+        />
+      );
+      const video = container.querySelector('video');
+      expect(video).not.toBeNull();
+      if (!video) throw new Error('expected rendered video element');
+
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      expect(checkMediaAuth).not.toHaveBeenCalled();
+      expect(video.getAttribute('poster')).toBeNull();
+      expect(video.src).toBe('');
+
+      // Priority cards still prepare immediately before intersection observers fire.
+      const priorityView = render(
+        <VideoPlayer
+          videoId="priority-card"
+          src="https://media.divine.video/priority.mp4"
+          poster="https://media.divine.video/priority.jpg"
+          isPriority={true}
+        />
+      );
+      const priorityVideo = priorityView.container.querySelector('video');
+      expect(priorityVideo).not.toBeNull();
+      if (!priorityVideo) throw new Error('expected rendered priority video element');
+
+      await waitFor(() => {
+        expect(priorityVideo.src).toBe('https://media.divine.video/priority.mp4');
+      });
+      expect(priorityVideo.getAttribute('poster')).toBe('https://media.divine.video/priority.jpg');
     });
   });
 });

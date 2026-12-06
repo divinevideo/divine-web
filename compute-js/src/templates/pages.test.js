@@ -63,8 +63,10 @@ describe('edge page templates', () => {
       },
     });
 
+    expect(html).toContain('<link rel="modulepreload" href="/assets/index-abc123.js" />');
     expect(html).toContain('<script type="module" src="/assets/index-abc123.js"></script>');
     expect(html).toContain('<link rel="stylesheet" href="/assets/index-abc123.css" />');
+    expect(html).toContain('media="print" onload="this.media=\'all\'"');
     expect(html).not.toContain('/src/main.tsx');
   });
 
