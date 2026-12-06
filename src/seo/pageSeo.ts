@@ -187,6 +187,7 @@ export const PAGE_SEO: readonly PageSeoRow[] = [
     title: 'Delete Your Divine Account',
     description: 'How to request deletion of your Divine account and what deletion can and cannot remove on an open network.',
     lastModified: '2026-08-15',
+    prerenderedBy: 'legal',
   },
   {
     path: '/support',
