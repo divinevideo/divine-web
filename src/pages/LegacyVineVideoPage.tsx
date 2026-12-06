@@ -5,6 +5,7 @@ import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
 import { getDirectSearchTarget } from '@/lib/directSearch';
 import { buildAddressableVideoPath, buildVideoPath } from '@/lib/eventRouting';
+import { parseCoordinateWithOptionalDTag } from '@/lib/nostrCoordinates';
 import { parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
 import { VIDEO_REFERENCE_KINDS } from '@/types/video';
@@ -23,11 +24,11 @@ function buildDirectVideoPath(routeId: string, target: VideoRouteTarget): string
 }
 
 /**
- * The kind an `naddr` or `nevent` names. A `note`, an `nevent` without a
- * kind, a malformed reference, or anything else names none.
+ * The kind an `naddr`, `nevent` or `kind:pubkey:d` coordinate names. A `note`,
+ * an `nevent` without a kind, a malformed reference, or anything else names none.
  */
 function getReferenceKind(routeId: string): number | undefined {
-  if (!/^n(addr|event)1/i.test(routeId)) return undefined;
+  if (!/^n(addr|event)1/i.test(routeId)) return parseCoordinateWithOptionalDTag(routeId)?.kind;
   try {
     const reference = decode(routeId);
     if (reference.type === 'naddr' || reference.type === 'nevent') return reference.data.kind;
@@ -42,8 +43,9 @@ export function LegacyVineVideoPage() {
   const { search, hash } = useLocation();
   const target = parseVideoRouteId(legacyVineId);
   const referenceKind = getReferenceKind(legacyVineId);
-  // A reference that names a non-video kind, such as a list's naddr or a note's
-  // nevent, opens where `/:nip19` would send it, not on the video page.
+  // A reference that names a non-video kind, such as a list's naddr or
+  // coordinate or a note's nevent, opens where `/:nip19` would send it, not on
+  // the video page.
   const otherReferencePath = referenceKind !== undefined && !VIDEO_REFERENCE_KINDS.includes(referenceKind)
     ? getDirectSearchTarget(legacyVineId)?.path
     : undefined;

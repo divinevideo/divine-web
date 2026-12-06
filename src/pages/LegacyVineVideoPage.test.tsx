@@ -158,6 +158,12 @@ describe('LegacyVineVideoPage', () => {
       /^\/list\/d{64}\/favourites$/,
     ],
     [
+      'a list coordinate',
+      `30005:${'d'.repeat(64)}:favourites`,
+      'List destination',
+      /^\/list\/d{64}\/favourites$/,
+    ],
+    [
       'a text-note nevent',
       nip19.neventEncode({ id: 'e'.repeat(64), kind: 1 }),
       'Event destination',
