@@ -155,25 +155,25 @@ describe('LegacyVineVideoPage', () => {
       'a list naddr',
       nip19.naddrEncode({ kind: 30005, pubkey: 'd'.repeat(64), identifier: 'favourites' }),
       'List destination',
-      /^\/list\/d{64}\/favourites$/,
+      /^\/list\/d{64}\/favourites\?utm_source=x#frag$/,
     ],
     [
       'a list coordinate',
       `30005:${'d'.repeat(64)}:favourites`,
       'List destination',
-      /^\/list\/d{64}\/favourites$/,
+      /^\/list\/d{64}\/favourites\?utm_source=x#frag$/,
     ],
     [
       'a text-note nevent',
-      nip19.neventEncode({ id: 'e'.repeat(64), kind: 1 }),
+      nip19.neventEncode({ id: 'e'.repeat(64), kind: 1, relays: ['wss://relay.example.com'] }),
       'Event destination',
-      /^\/event\/e{64}$/,
+      /^\/event\/e{64}\?relays=wss%3A%2F%2Frelay\.example\.com&utm_source=x#frag$/,
     ],
   ])('opens %s on its own page, not the video page', async (_form, reference, label, destination) => {
     setLookupResult({ video: null, isLoading: false });
     const report = vi.fn();
 
-    renderWithRoute(`/v/${reference}`, report);
+    renderWithRoute(`/v/${reference}?utm_source=x#frag`, report);
 
     expect(await screen.findByLabelText(label)).toHaveTextContent(destination);
     expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({

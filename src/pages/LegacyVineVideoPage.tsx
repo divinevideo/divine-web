@@ -1,5 +1,5 @@
 import { decode } from 'nostr-tools/nip19';
-import { useLocation, useParams, Navigate } from 'react-router-dom';
+import { parsePath, useLocation, useParams, Navigate, type Path } from 'react-router-dom';
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
@@ -38,6 +38,19 @@ function getReferenceKind(routeId: string): number | undefined {
   return undefined;
 }
 
+/**
+ * `path` with the incoming query string added after its own (such as the
+ * `?relays=` hints an event route carries), and the incoming fragment.
+ */
+function appendQueryAndFragment(path: string, search: string, hash: string): Partial<Path> {
+  const target = parsePath(path);
+  const query = [target.search, search]
+    .map((part) => part?.replace(/^\?/, ''))
+    .filter(Boolean)
+    .join('&');
+  return { pathname: target.pathname, search: query && `?${query}`, hash };
+}
+
 export function LegacyVineVideoPage() {
   const { legacyVineId = '' } = useParams<{ legacyVineId: string }>();
   const { search, hash } = useLocation();
@@ -64,7 +77,7 @@ export function LegacyVineVideoPage() {
   }
 
   if (otherReferencePath) {
-    return <Navigate to={otherReferencePath} replace />;
+    return <Navigate to={appendQueryAndFragment(otherReferencePath, search, hash)} replace />;
   }
 
   if (!legacyVineId) {
