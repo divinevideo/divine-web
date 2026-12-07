@@ -32,31 +32,47 @@ import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/mobileStoreLinks';
 import { SmartLink } from '@/components/SmartLink';
 import { isPopularRestorationsEnabled } from '@/config/feed';
 
-interface NavItemProps {
+type NavItemProps = {
   icon: React.ReactNode;
   label: string;
-  onClick: () => void;
   isActive?: boolean;
-}
+} & ({ to: string; onClick?: never } | { to?: never; onClick: () => void });
 
-function NavItem({ icon, label, onClick, isActive }: NavItemProps) {
-  return (
-    <button
-      onClick={onClick}
-      className={cn(
-        "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] transition-all duration-150",
-        isActive
-          ? "bg-primary text-primary-foreground font-medium brand-offset-shadow-sm-dark"
-          : "text-muted-foreground font-normal hover:bg-muted hover:text-foreground hover:font-medium"
-      )}
-    >
+function NavItem({ icon, label, onClick, isActive, to }: NavItemProps) {
+  const className = cn(
+    "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] transition-all duration-150",
+    isActive
+      ? "bg-primary text-primary-foreground font-medium brand-offset-shadow-sm-dark"
+      : "text-muted-foreground font-normal hover:bg-muted hover:text-foreground hover:font-medium"
+  );
+  const content = (
+    <>
       <span className={cn(
         "transition-transform duration-150",
+        to !== undefined && "shrink-0",
         !isActive && "group-hover:scale-105"
       )}>
         {icon}
       </span>
       <span>{label}</span>
+    </>
+  );
+
+  if (to !== undefined) {
+    return (
+      <SmartLink
+        to={to}
+        aria-current={isActive ? 'page' : undefined}
+        className={cn(className, 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}
+      >
+        {content}
+      </SmartLink>
+    );
+  }
+
+  return (
+    <button onClick={onClick} className={className}>
+      {content}
     </button>
   );
 }
@@ -91,8 +107,9 @@ export function AppSidebar({ className }: { className?: string }) {
   // an in-app navigation does.
   const isActive = (path: string) =>
     location.pathname === path || location.pathname === `${path}/`;
+  const isRestorationsActive = restorationsEnabled && isActive(restorationsPath);
   const isDiscoveryActive = () =>
-    (location.pathname === '/discovery' || location.pathname.startsWith('/discovery/')) && !isActive(restorationsPath);
+    (location.pathname === '/discovery' || location.pathname.startsWith('/discovery/')) && !isRestorationsActive;
   const isPopularActive = () => location.pathname === '/popular';
   const isMessagesActive = () =>
     location.pathname === '/messages' || location.pathname.startsWith('/messages/');
@@ -195,19 +212,12 @@ export function AppSidebar({ className }: { className?: string }) {
           />
 
           {restorationsEnabled && (
-            <SmartLink
+            <NavItem
               to={restorationsPath}
-              aria-current={isActive(restorationsPath) ? 'page' : undefined}
-              className={cn(
-                'group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                isActive(restorationsPath)
-                  ? 'bg-primary text-primary-foreground font-medium brand-offset-shadow-sm-dark'
-                  : 'text-muted-foreground font-normal hover:bg-muted hover:text-foreground hover:font-medium',
-              )}
-            >
-              <ArrowCounterClockwise className="h-[18px] w-[18px] shrink-0" weight={isActive(restorationsPath) ? 'fill' : 'bold'} />
-              <span>{t('recentRestorations.title')}</span>
-            </SmartLink>
+              label={t('recentRestorations.title')}
+              icon={<ArrowCounterClockwise className="h-[18px] w-[18px]" weight={isRestorationsActive ? 'fill' : 'bold'} />}
+              isActive={isRestorationsActive}
+            />
           )}
 
           <NavItem
