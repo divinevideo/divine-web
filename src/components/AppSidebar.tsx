@@ -2,7 +2,7 @@
 // ABOUTME: Shows main nav, login/signup, expandable Divine links section
 
 import { Link, useLocation } from 'react-router-dom';
-import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle } from '@phosphor-icons/react';
+import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCategories } from '@/hooks/useCategories';
@@ -29,6 +29,8 @@ import { SocialLinks } from '@/components/SocialLinks';
 import { getTranslatedCategoryLabel } from '@/lib/constants/categories';
 import { getSupportDmConversationPath } from '@/lib/dmAccessPolicy';
 import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/mobileStoreLinks';
+import { SmartLink } from '@/components/SmartLink';
+import { isPopularRestorationsEnabled } from '@/config/feed';
 
 interface NavItemProps {
   icon: React.ReactNode;
@@ -80,6 +82,8 @@ export function AppSidebar({ className }: { className?: string }) {
   // zero means the total is unknown. Show nothing rather than "0 Vines recovered".
   const vineVideos = platformStats?.vine_videos;
   const classicVinesRecovered = vineVideos ? vineVideos.toLocaleString() : undefined;
+  const restorationsEnabled = isPopularRestorationsEnabled();
+  const restorationsPath = '/discovery/classics/restored';
 
   // Prerendered routes are served from a directory (dist/services/index.html),
   // and Cloudflare Pages 308-redirects /services to /services/. Match the
@@ -88,7 +92,7 @@ export function AppSidebar({ className }: { className?: string }) {
   const isActive = (path: string) =>
     location.pathname === path || location.pathname === `${path}/`;
   const isDiscoveryActive = () =>
-    location.pathname === '/discovery' || location.pathname.startsWith('/discovery/');
+    (location.pathname === '/discovery' || location.pathname.startsWith('/discovery/')) && !isActive(restorationsPath);
   const isPopularActive = () => location.pathname === '/popular';
   const isMessagesActive = () =>
     location.pathname === '/messages' || location.pathname.startsWith('/messages/');
@@ -189,6 +193,22 @@ export function AppSidebar({ className }: { className?: string }) {
             onClick={() => navigate('/discovery')}
             isActive={isDiscoveryActive()}
           />
+
+          {restorationsEnabled && (
+            <SmartLink
+              to={restorationsPath}
+              aria-current={isActive(restorationsPath) ? 'page' : undefined}
+              className={cn(
+                'group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                isActive(restorationsPath)
+                  ? 'bg-primary text-primary-foreground font-medium brand-offset-shadow-sm-dark'
+                  : 'text-muted-foreground font-normal hover:bg-muted hover:text-foreground hover:font-medium',
+              )}
+            >
+              <ArrowCounterClockwise className="h-[18px] w-[18px] shrink-0" weight={isActive(restorationsPath) ? 'fill' : 'bold'} />
+              <span>{t('recentRestorations.title')}</span>
+            </SmartLink>
+          )}
 
           <NavItem
             icon={<TrendUp className="h-[18px] w-[18px]" weight={isPopularActive() ? 'fill' : 'bold'} />}
@@ -434,11 +454,6 @@ export function AppSidebar({ className }: { className?: string }) {
             >
               <div className="min-w-0">
                 <div>{t('footer.aboutDivine')}</div>
-                {classicVinesRecovered && (
-                  <div className="mt-0.5 text-[11px] font-normal text-muted-foreground group-hover:text-muted-foreground">
-                    {t('footer.vinesRecovered', { count: classicVinesRecovered })}
-                  </div>
-                )}
               </div>
               <ChevronDown className={cn(
                 "mt-0.5 h-3.5 w-3.5 shrink-0 transition-transform duration-200",
@@ -446,6 +461,20 @@ export function AppSidebar({ className }: { className?: string }) {
               )} />
             </button>
           </CollapsibleTrigger>
+          {classicVinesRecovered && (
+            restorationsEnabled ? (
+              <SmartLink
+                to={restorationsPath}
+                className="block rounded-sm py-2 text-[11px] font-normal text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t('footer.vinesRecovered', { count: classicVinesRecovered })}
+              </SmartLink>
+            ) : (
+              <div className="text-[11px] font-normal text-muted-foreground">
+                {t('footer.vinesRecovered', { count: classicVinesRecovered })}
+              </div>
+            )
+          )}
           <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 py-2 text-[12px] font-normal text-foreground">
               <a
