@@ -76,7 +76,12 @@
     "tags": "Taggar",
     "verifiedOnly": "Skapad av manniskor",
     "verifiedOnlyHint": "Visar endast videor med ProofMode-verifiering",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Bara osedda",
+    "unwatchedClassicsHint": "De populäraste efter ursprungliga Vine-loopar. Visningshistoriken stannar i den här webbläsaren.",
+    "noUnwatchedClassics": "Inga osedda klassiker i den här omgången",
+    "findingUnwatchedClassics": "Letar efter fler klassiker du inte har sett än…",
+    "unwatchedClassicsEnd": "Du är ikapp. Stäng av Bara osedda för att se klassikerna igen."
   },
   "categories": {
     "beauty": "Skonhet",

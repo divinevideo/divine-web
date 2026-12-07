@@ -835,6 +835,7 @@ failures never interrupt playback. This history is local to the browser and
 does not import earlier views or sync with mobile.
 
 The feed snapshots history when opened or when the switch/account changes, so
-a playing video stays mounted. Empty watched batches continue through API
-pagination; partially filtered batches retain the explicit next-page control.
+a playing video stays mounted. Watched-only batches continue through API
+pagination even after earlier visible results; partially filtered batches retain
+the explicit next-page control.
 Fullscreen and compilation playback use the filtered list.

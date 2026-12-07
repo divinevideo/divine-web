@@ -76,7 +76,12 @@
     "tags": "태그",
     "verifiedOnly": "사람이 만든 콘텐츠",
     "verifiedOnlyHint": "ProofMode 검증이 있는 동영상만 표시합니다",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "시청하지 않은 영상만",
+    "unwatchedClassicsHint": "Vine 원본 반복 재생 수가 많은 순입니다. 시청 기록은 이 브라우저에 저장됩니다.",
+    "noUnwatchedClassics": "이 목록에 시청하지 않은 클래식이 없어요",
+    "findingUnwatchedClassics": "아직 보지 않은 클래식을 더 찾고 있어요…",
+    "unwatchedClassicsEnd": "모두 확인했어요. 클래식을 다시 보려면 시청하지 않은 영상만을 끄세요."
   },
   "categories": {
     "beauty": "뷰티",

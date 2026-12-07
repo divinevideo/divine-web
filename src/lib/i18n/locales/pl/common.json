@@ -76,7 +76,12 @@
     "tags": "Tagi",
     "verifiedOnly": "Stworzone przez ludzi",
     "verifiedOnlyHint": "Pokazuje tylko filmy z weryfikacja ProofMode",
-    "classicViners": "Klasyczni Vinerzy"
+    "classicViners": "Klasyczni Vinerzy",
+    "unwatchedOnly": "Tylko nieobejrzane",
+    "unwatchedClassicsHint": "Najpopularniejsze według oryginalnych odtworzeń Vine. Historia pozostaje w tej przeglądarce.",
+    "noUnwatchedClassics": "Brak nieobejrzanych klasyków w tej partii",
+    "findingUnwatchedClassics": "Szukamy kolejnych klasyków, których jeszcze nie obejrzano…",
+    "unwatchedClassicsEnd": "Jesteś na bieżąco. Wyłącz Tylko nieobejrzane, aby wrócić do klasyków."
   },
   "categories": {
     "beauty": "Uroda",

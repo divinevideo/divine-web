@@ -49,3 +49,34 @@ for (const width of [390, 1280]) {
     await expect(feed.getByText('No unwatched classics in this batch')).toBeVisible();
   });
 }
+
+test('Play all advances across a page containing only watched classics', async ({ page }) => {
+  const watched = Array.from({ length: 23 }, (_, index) => ({
+    ...VIDEOS[0], id: String(index + 100).padStart(64, '0'), d_tag: `watched-${index}`,
+    title: `Watched classic ${index}`, tags: [['d', `watched-${index}`]],
+  }));
+  const feed = [VIDEOS[0], ...watched, VIDEOS[1]];
+  const offsets: number[] = [];
+  await page.routeWebSocket(/^wss:\/\//, ws => ws.close());
+  await page.route(/^https?:\/\/(?!localhost[:/])/, route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'media.divine.video') {
+      return route.fulfill({ path: MEDIA_PATH, contentType: 'video/mp4', headers: { 'access-control-allow-origin': '*' } });
+    }
+    if (url.hostname === 'api.divine.video' && url.pathname === '/api/videos') {
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      offsets.push(offset);
+      return route.fulfill({ json: feed.slice(offset, offset + Number(url.searchParams.get('limit'))) });
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.addInitScript(history => {
+    localStorage.setItem('divine-watched-videos:anonymous', JSON.stringify(history));
+  }, watched.map(video => `${video.pubkey}:34236:${video.d_tag}`));
+  await page.goto('/discovery/classics');
+  await expect(page.getByText('Synthetic classic 1', { exact: true })).toBeVisible();
+  await page.getByRole('switch', { name: 'Unwatched only' }).click();
+  await page.getByRole('button', { name: 'Play all' }).click();
+  await expect.poll(() => offsets.includes(24), { timeout: 15000 }).toBe(true);
+  await expect(page.getByText('Synthetic classic 2', { exact: true }).last()).toBeInViewport({ timeout: 15000 });
+});

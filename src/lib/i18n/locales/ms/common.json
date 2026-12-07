@@ -76,7 +76,12 @@
     "tags": "Tag",
     "verifiedOnly": "Buatan Manusia",
     "verifiedOnlyHint": "Menunjukkan hanya video dengan pengesahan ProofMode",
-    "classicViners": "Viner Klasik"
+    "classicViners": "Viner Klasik",
+    "unwatchedOnly": "Yang belum ditonton sahaja",
+    "unwatchedClassicsHint": "Paling popular mengikut gelung asal Vine. Sejarah tontonan kekal dalam pelayar ini.",
+    "noUnwatchedClassics": "Tiada video klasik yang belum ditonton dalam kumpulan ini",
+    "findingUnwatchedClassics": "Mencari lebih banyak video klasik yang belum anda tonton…",
+    "unwatchedClassicsEnd": "Anda sudah melihat semuanya. Matikan Yang belum ditonton sahaja untuk menonton semula video klasik."
   },
   "categories": {
     "music": "Muzik",

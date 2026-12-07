@@ -185,7 +185,7 @@ describe('VideoFeed', () => {
     expect(screen.getAllByRole('button', { name: 'Start video' })).toHaveLength(3);
   });
 
-  it('continues past an entirely watched page without changing scroll progress', () => {
+  it('continues past an entirely watched first page', () => {
     const video = { ...mockUseVideoProvider().data.pages[0].videos[0], kind: 34236, vineId: 'watched' };
     markVideoWatched(video);
     const fetchNextPage = vi.fn();
@@ -193,6 +193,24 @@ describe('VideoFeed', () => {
     render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeDefined();
+  });
+
+  it('keeps compilation moving past a watched-only page after earlier visible videos', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const first = { ...base, id: 'first', vineId: 'first' };
+    const watched = { ...base, id: 'watched', vineId: 'watched' };
+    const next = { ...base, id: 'next', vineId: 'next' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    const query = { ...mockUseVideoProvider(), data: { pages: [{ videos: [first] }, { videos: [watched] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 2 };
+    mockUseVideoProvider.mockReturnValue(query);
+    const { rerender } = render(<MemoryRouter initialEntries={['/discovery/classics?play=compilation']}><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    mockUseVideoProvider.mockReturnValue({ ...query, data: { pages: [...query.data.pages, { videos: [next] }] }, hasNextPage: false, fetchedCount: 3 });
+    mockSetVideosForFullscreen.mockClear();
+    rerender(<MemoryRouter initialEntries={['/discovery/classics?play=compilation']}><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(mockSetVideosForFullscreen).toHaveBeenLastCalledWith([first, next], fetchNextPage, false);
+    expect(mockInfiniteScroll).toHaveBeenLastCalledWith({ dataLength: 3 });
   });
 
   it('offers the app inline after playback, without an entry prompt', () => {

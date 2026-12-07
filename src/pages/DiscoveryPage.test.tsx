@@ -146,7 +146,7 @@ describe('DiscoveryPage', () => {
 
   it('lets viewers request unwatched classics', () => {
     render(<MemoryRouter initialEntries={['/discovery/classics']}><Routes><Route path="/discovery/:tab" element={<DiscoveryPage />} /></Routes></MemoryRouter>);
-    const toggle = screen.getByRole('switch', { name: 'Unwatched only' });
+    const toggle = screen.getByRole('switch', { name: 'Solo sin ver' });
     expect(toggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'true');

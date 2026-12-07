@@ -189,10 +189,13 @@ export function VideoFeed({
   ), [moderationVideos, shouldHideVideo, watchedVideos]);
 
   useEffect(() => {
-    if (unwatchedOnly && !isLoading && !isFetchingNextPage && !error && hasNextPage && filteredVideos.length === 0) {
+    if (!unwatchedOnly || isLoading || isFetchingNextPage || error || !hasNextPage) return;
+    const lastPage = data?.pages[data.pages.length - 1];
+    const visibleIds = new Set(filteredVideos.map(video => video.id));
+    if (lastPage && !lastPage.videos.some(video => visibleIds.has(video.id))) {
       void fetchNextPage();
     }
-  }, [unwatchedOnly, isLoading, isFetchingNextPage, error, hasNextPage, filteredVideos.length, fetchNextPage]);
+  }, [unwatchedOnly, isLoading, isFetchingNextPage, error, hasNextPage, filteredVideos, data, fetchNextPage]);
 
   useEffect(() => {
     if (!isLoading && filteredVideos.length > 0) {
