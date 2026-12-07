@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 
 import { VideoGrid } from '@/components/VideoGrid';
@@ -67,7 +68,9 @@ export default function RecentRestorationsPage() {
   const queryClient = useQueryClient();
   const sentinel = useRef<HTMLDivElement>(null);
   const baseUrl = getFunnelcakeBaseUrl();
-  const queryKey = ['recent-restorations', baseUrl] as const;
+  const { key: visitKey } = useLocation();
+  // Keep pages for Back without pinning a new visit to an earlier hour.
+  const queryKey = ['recent-restorations', baseUrl, visitKey] as const;
   const query = useInfiniteQuery({
     queryKey,
     initialPageParam: null as RestorationPageParam | null,

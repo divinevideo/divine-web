@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -42,8 +43,20 @@ function rawVideo(id: number, content = `Rank ${id + 1}`, author = 'f') {
   };
 }
 
+function NewVisit() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate('/discovery/classics/restored')}>Open restorations again</button>;
+}
+
 function mountPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
-  return render(<QueryClientProvider client={client}><RecentRestorationsPage /></QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/discovery/classics/restored']}>
+        <NewVisit />
+        <RecentRestorationsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
 }
 
 describe('Popular restorations', () => {
@@ -144,6 +157,21 @@ describe('Popular restorations', () => {
     mountPage(client);
 
     expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Rank 1', 'Rank 25']);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('requests the latest batch for a new history entry while the old visit is cached', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch: batch + 3600, next_offset: null, data: [rawVideo(99)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+    await screen.findByText('Rank 1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open restorations again' }));
+
+    expect(await screen.findByText('Rank 100')).toBeInTheDocument();
+    expect(screen.queryByText('Rank 1')).toBeNull();
     expect(fetchPage).toHaveBeenCalledTimes(2);
   });
 
