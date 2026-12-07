@@ -465,7 +465,7 @@ export function AppSidebar({ className }: { className?: string }) {
             restorationsEnabled ? (
               <SmartLink
                 to={restorationsPath}
-                className="block rounded-sm py-2 text-[11px] font-normal text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="block rounded-sm py-2 text-[11px] font-normal text-muted-foreground underline decoration-muted-foreground/60 underline-offset-4 transition-colors hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {t('footer.vinesRecovered', { count: classicVinesRecovered })}
               </SmartLink>
