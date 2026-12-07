@@ -184,10 +184,14 @@ describe('AppSidebar', () => {
     },
   );
 
-  it('marks restorations current on a direct visit with a trailing slash', () => {
+  it.each([
+    '/discovery/classics/restored/',
+    '/discovery/Classics/Restored',
+    '/discovery/classics/restored//',
+  ])('marks restorations current on a direct visit to %s', (path) => {
     vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
     render(
-      <MemoryRouter initialEntries={['/discovery/classics/restored/']}>
+      <MemoryRouter initialEntries={[path]}>
         <AppSidebar />
       </MemoryRouter>,
     );

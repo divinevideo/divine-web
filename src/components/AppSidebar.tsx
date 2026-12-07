@@ -1,7 +1,7 @@
 // ABOUTME: TikTok-style left sidebar navigation for desktop
 // ABOUTME: Shows main nav, login/signup, expandable Divine links section
 
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useMatch } from 'react-router-dom';
 import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle, ArrowCounterClockwise } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -100,6 +100,7 @@ export function AppSidebar({ className }: { className?: string }) {
   const classicVinesRecovered = vineVideos ? vineVideos.toLocaleString() : undefined;
   const restorationsEnabled = isPopularRestorationsEnabled();
   const restorationsPath = '/discovery/classics/restored';
+  const restorationsMatch = useMatch(restorationsPath);
 
   // Prerendered routes are served from a directory (dist/services/index.html),
   // and Cloudflare Pages 308-redirects /services to /services/. Match the
@@ -107,7 +108,7 @@ export function AppSidebar({ className }: { className?: string }) {
   // an in-app navigation does.
   const isActive = (path: string) =>
     location.pathname === path || location.pathname === `${path}/`;
-  const isRestorationsActive = restorationsEnabled && isActive(restorationsPath);
+  const isRestorationsActive = restorationsEnabled && !!restorationsMatch;
   const isDiscoveryActive = () =>
     (location.pathname === '/discovery' || location.pathname.startsWith('/discovery/')) && !isRestorationsActive;
   const isPopularActive = () => location.pathname === '/popular';
