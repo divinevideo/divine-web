@@ -868,9 +868,11 @@
     "cancelButton": "Kanselahin"
   },
   "recentRestorations": {
-    "title": "Bagong naibalik",
-    "shuffle": "Haluin",
-    "empty": "Walang bagong naibalik na Vine ngayon."
+    "title": "Mga sikat na naibalik na Vine",
+    "description": "Nakaayos ayon sa mga orihinal na Vine loop · {{range}}",
+    "empty": "Walang bagong naibalik na Vine ngayon.",
+    "more": "Mag-load pa",
+    "expired": "Nag-expire na ang batch na ito."
   },
   "videoPage": {
     "seoTitle": "Loop sa Divine",

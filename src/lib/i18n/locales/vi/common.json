@@ -868,9 +868,11 @@
     "cancelButton": "Hủy"
   },
   "recentRestorations": {
-    "title": "Vừa khôi phục",
-    "shuffle": "Xáo trộn",
-    "empty": "Hiện chưa có video Vine nào mới được khôi phục."
+    "title": "Video khôi phục phổ biến",
+    "description": "Xếp theo số vòng lặp gốc trên Vine · {{range}}",
+    "empty": "Hiện chưa có video Vine nào mới được khôi phục.",
+    "more": "Tải thêm",
+    "expired": "Danh sách này đã hết hạn."
   },
   "videoPage": {
     "seoTitle": "Video trên Divine",

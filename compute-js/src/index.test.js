@@ -88,7 +88,7 @@ describe('fixed restoration page metadata', () => {
   it.each(['/discovery/classics/restored', '/discovery/classics/restored/'])(
     'serves the static link preview for %s',
     async (path) => {
-      const body = '<html><head><title>Just restored - Divine</title></head></html>';
+      const body = '<html><head><title>Popular restorations - Divine</title></head></html>';
       publisher.serveRequest = async () => new Response(body, {
         headers: { 'Content-Type': 'text/html' },
       });

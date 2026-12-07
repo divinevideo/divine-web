@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Shuffle } from '@phosphor-icons/react';
+import { useEffect, useRef } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
 import { VideoGrid } from '@/components/VideoGrid';
@@ -12,89 +11,137 @@ import { useContentModeration } from '@/hooks/useModeration';
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { filterBlockedVideos } from '@/lib/blocklistFilter';
 import { transformFunnelcakeResponse } from '@/lib/funnelcakeTransform';
+import { videoAddress } from '@/lib/videoAddress';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 
-const MIX_COUNT = 8;
-const MIX_STORAGE_KEY = 'recent-restorations-mix';
-
-function getInitialMix(): number {
-  try {
-    const stored = window.sessionStorage.getItem(MIX_STORAGE_KEY);
-    if (stored && /^[0-7]$/.test(stored)) return (Number(stored) + 1) % MIX_COUNT;
-  } catch {
-    // Rotation still works when the browser blocks session storage.
-  }
-  return Math.floor(Math.random() * MIX_COUNT);
+interface RestorationPageParam {
+  batch: number;
+  offset: number;
 }
 
-async function fetchRestorations(baseUrl: string, mix: number, signal: AbortSignal) {
-  const timeout = AbortSignal.timeout(API_CONFIG.funnelcake.timeout);
-  const response = await fetch(
-    `${baseUrl}/api/videos/recent-restorations?mix=${mix}`,
-    { signal: AbortSignal.any([signal, timeout]) },
-  );
-  if (!response.ok) throw new Error(`Restoration feed unavailable (${response.status})`);
-  const { data } = await response.json() as { data: FunnelcakeVideoRaw[] };
-  if (!Array.isArray(data)) throw new Error('Restoration feed response is missing videos');
-  return transformFunnelcakeResponse(data);
+class RestorationFeedError extends Error {
+  constructor(readonly status: number) {
+    super(`Restoration feed unavailable (${status})`);
+  }
+}
+
+async function fetchRestorations(baseUrl: string, page: RestorationPageParam | null, signal: AbortSignal) {
+  const url = new URL(`${baseUrl}/api/videos/recent-restorations`);
+  if (page) {
+    url.searchParams.set('batch', String(page.batch));
+    url.searchParams.set('offset', String(page.offset));
+  }
+  const response = await fetch(url.toString(), {
+    signal: AbortSignal.any([signal, AbortSignal.timeout(API_CONFIG.funnelcake.timeout)]),
+  });
+  if (!response.ok) throw new RestorationFeedError(response.status);
+  const { batch, data, next_offset: nextOffset } = await response.json() as {
+    batch: number;
+    data: FunnelcakeVideoRaw[];
+    next_offset: number | null;
+  };
+  if (!Number.isSafeInteger(batch) || batch <= 0 || batch > Date.now() / 1000 + 60 || batch % 3600 !== 0
+    || (page && page.batch !== batch) || !Array.isArray(data)
+    || (nextOffset !== null && (!Number.isSafeInteger(nextOffset) || nextOffset <= (page?.offset ?? 0) || nextOffset >= 1000))) {
+    throw new Error('Invalid restoration page');
+  }
+  return {
+    batch,
+    videos: transformFunnelcakeResponse(data),
+    nextPage: nextOffset === null ? undefined : { batch, offset: nextOffset },
+  };
+}
+
+function formatRestorationHour(batch: number, locale?: string): string {
+  const formatter = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const start = new Date((batch - 3600) * 1000);
+  const end = new Date(batch * 1000);
+  return `${formatter.format(start)} – ${formatter.format(end)}`;
 }
 
 export default function RecentRestorationsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { checkContent } = useContentModeration();
   const blockedPubkeys = useFeedBlocklist();
   const { shouldHideVideo } = useAgeRestrictedPreference();
-  const [mix, setMix] = useState(getInitialMix);
+  const queryClient = useQueryClient();
+  const sentinel = useRef<HTMLDivElement>(null);
   const baseUrl = getFunnelcakeBaseUrl();
-  const query = useQuery({
-    queryKey: ['recent-restorations', baseUrl, mix],
-    queryFn: ({ signal }) => fetchRestorations(baseUrl, mix, signal),
-    staleTime: 30_000,
+  const queryKey = ['recent-restorations', baseUrl] as const;
+  const query = useInfiniteQuery({
+    queryKey,
+    initialPageParam: null as RestorationPageParam | null,
+    queryFn: ({ pageParam, signal }) => fetchRestorations(baseUrl, pageParam, signal),
+    getNextPageParam: (lastPage) => lastPage.nextPage,
+    staleTime: Infinity,
+    gcTime: 0,
     retry: false,
   });
-  const videos = filterBlockedVideos(query.data ?? [], blockedPubkeys).filter((video) => {
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = query;
+  const loaded = query.data?.pages.flatMap((page) => page.videos) ?? [];
+  const seen = new Set<string>();
+  const videos = filterBlockedVideos(loaded, blockedPubkeys).filter((video) => {
+    const address = videoAddress(video);
+    if (seen.has(address) || shouldHideVideo(video)) return false;
     const moderation = checkContent({
       pubkey: video.pubkey,
       eventId: video.id,
       hashtags: video.hashtags,
       text: video.content,
     });
-    return !moderation.shouldFilter && !shouldHideVideo(video);
+    if (moderation.shouldFilter) return false;
+    seen.add(address);
+    return true;
   });
+  const batch = query.data?.pages[0].batch;
+  const range = batch && formatRestorationHour(batch, i18n.resolvedLanguage);
+  const expired = query.error instanceof RestorationFeedError && query.error.status === 410;
 
   useEffect(() => {
-    if (query.isSuccess) {
-      try {
-        window.sessionStorage.setItem(MIX_STORAGE_KEY, String(mix));
-      } catch {
-        // The current mix is also held in React state.
-      }
+    const target = sentinel.current;
+    if (!target || !hasNextPage || isFetching || isFetchNextPageError || typeof IntersectionObserver === 'undefined') {
+      return;
     }
-  }, [mix, query.isSuccess]);
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        void fetchNextPage({ cancelRefetch: false });
+      }
+    }, { rootMargin: '300px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError]);
 
-  usePageContentReady(query.isPending ? null : query.isError ? 'error' : videos?.length ? 'ready' : 'empty');
-  const changeMix = () => setMix((current) => (current + 1) % MIX_COUNT);
+  usePageContentReady(query.isPending ? null : videos.length ? 'ready' : query.isError ? 'error' : hasNextPage ? null : 'empty');
 
   return (
     <div className="container mx-auto max-w-6xl space-y-6 px-4 py-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="space-y-1">
         <h1 className="font-display text-2xl font-bold">{t('recentRestorations.title')}</h1>
-        <Button variant="outline" onClick={changeMix} disabled={query.isPending}>
-          <Shuffle aria-hidden />
-          {t('recentRestorations.shuffle')}
-        </Button>
+        {range && <p className="text-muted-foreground">{t('recentRestorations.description', { range })}</p>}
       </header>
       {query.isPending && <p role="status" className="text-muted-foreground">{t('videoPage.loadingVideos')}</p>}
+      {videos.length > 0 && <VideoGrid videos={videos} prioritizeFirstThumbnail />}
+      {query.isSuccess && videos.length === 0 && !hasNextPage && (
+        <p role="status" className="text-muted-foreground">{t('recentRestorations.empty')}</p>
+      )}
       {query.isError && (
         <div role="alert" className="space-y-3">
-          <p>{t('profilePage.failedToLoadVideos')}</p>
-          <Button variant="outline" onClick={() => void query.refetch()}>{t('profilePage.tryAgain')}</Button>
+          <p>{t(expired ? 'recentRestorations.expired' : 'profilePage.failedToLoadVideos')}</p>
+          <Button variant="outline" onClick={() => {
+            if (expired) void queryClient.resetQueries({ queryKey, exact: true });
+            else if (isFetchNextPageError) void fetchNextPage({ cancelRefetch: false });
+            else void query.refetch();
+          }}>
+            {t(expired ? 'rss.latestVideos' : 'profilePage.tryAgain')}
+          </Button>
         </div>
       )}
-      {query.isSuccess && (
-        videos?.length
-          ? <VideoGrid videos={videos} prioritizeFirstThumbnail />
-          : <p role="status" className="text-muted-foreground">{t('recentRestorations.empty')}</p>
+      {hasNextPage && !isFetchNextPageError && (
+        <div ref={sentinel} className="flex justify-center">
+          <Button variant="outline" aria-busy={isFetching} disabled={isFetching} onClick={() => void fetchNextPage({ cancelRefetch: false })}>
+            {t(isFetching ? 'profilePage.loadingMore' : 'recentRestorations.more')}
+          </Button>
+        </div>
       )}
     </div>
   );

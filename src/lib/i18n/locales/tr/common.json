@@ -868,9 +868,11 @@
     "cancelButton": "İptal"
   },
   "recentRestorations": {
-    "title": "Yeni geri yüklenenler",
-    "shuffle": "Karıştır",
-    "empty": "Yakın zamanda geri yüklenen Vine yok."
+    "title": "Popüler geri yüklemeler",
+    "description": "Orijinal Vine döngü sayısına göre sıralı · {{range}}",
+    "empty": "Yakın zamanda geri yüklenen Vine yok.",
+    "more": "Daha fazla yükle",
+    "expired": "Bu listenin süresi doldu."
   },
   "videoPage": {
     "seoTitle": "Divine'da Video",

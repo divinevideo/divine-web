@@ -875,9 +875,11 @@
     "cancelButton": "Annuler"
   },
   "recentRestorations": {
-    "title": "Tout juste restaurés",
-    "shuffle": "Mélanger",
-    "empty": "Aucun Vine restauré récemment."
+    "title": "Restaurations populaires",
+    "description": "Classées par nombre de boucles sur Vine · {{range}}",
+    "empty": "Aucun Vine restauré récemment.",
+    "more": "Afficher plus",
+    "expired": "Cette sélection a expiré."
   },
   "videoPage": {
     "seoTitle": "Vidéo sur Divine",

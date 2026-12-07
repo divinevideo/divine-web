@@ -868,9 +868,11 @@
     "cancelButton": "Avbryt"
   },
   "recentRestorations": {
-    "title": "Nyligen återställda",
-    "shuffle": "Blanda",
-    "empty": "Inga nyligen återställda Vine-videor."
+    "title": "Populära återställda Vines",
+    "description": "Sorterat efter ursprungliga Vine-loopar · {{range}}",
+    "empty": "Inga nyligen återställda Vine-videor.",
+    "more": "Läs in fler",
+    "expired": "Det här urvalet har gått ut."
   },
   "videoPage": {
     "seoTitle": "Video på Divine",

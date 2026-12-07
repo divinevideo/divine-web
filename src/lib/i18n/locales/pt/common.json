@@ -875,9 +875,11 @@
     "cancelButton": "Cancelar"
   },
   "recentRestorations": {
-    "title": "Recém-restaurados",
-    "shuffle": "Embaralhar",
-    "empty": "Não há Vines restaurados recentemente."
+    "title": "Restaurações populares",
+    "description": "Em ordem de loops originais no Vine · {{range}}",
+    "empty": "Não há Vines restaurados recentemente.",
+    "more": "Carregar mais",
+    "expired": "Esta seleção expirou."
   },
   "videoPage": {
     "seoTitle": "Vídeo na Divine",

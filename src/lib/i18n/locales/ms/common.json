@@ -868,9 +868,11 @@
     "cancelButton": "Batal"
   },
   "recentRestorations": {
-    "title": "Baru dipulihkan",
-    "shuffle": "Kocok",
-    "empty": "Tiada Vine yang baru dipulihkan."
+    "title": "Vine popular yang dipulihkan",
+    "description": "Disusun mengikut bilangan gelung asal di Vine · {{range}}",
+    "empty": "Tiada Vine yang baru dipulihkan.",
+    "more": "Muatkan lagi",
+    "expired": "Kumpulan ini telah tamat tempoh."
   },
   "videoPage": {
     "seoTitle": "Video di Divine",

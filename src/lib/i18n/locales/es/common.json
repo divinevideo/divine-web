@@ -875,9 +875,11 @@
     "cancelButton": "Cancelar"
   },
   "recentRestorations": {
-    "title": "Recién restaurados",
-    "shuffle": "Mezclar",
-    "empty": "No hay Vines recién restaurados."
+    "title": "Restauraciones populares",
+    "description": "Ordenados por reproducciones originales en Vine · {{range}}",
+    "empty": "No hay Vines recién restaurados.",
+    "more": "Cargar más",
+    "expired": "Este lote ha caducado."
   },
   "videoPage": {
     "seoTitle": "Video en Divine",

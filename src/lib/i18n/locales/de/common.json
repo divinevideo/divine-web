@@ -868,9 +868,11 @@
     "cancelButton": "Abbrechen"
   },
   "recentRestorations": {
-    "title": "Neu restauriert",
-    "shuffle": "Neu mischen",
-    "empty": "Keine kürzlich restaurierten Vines."
+    "title": "Beliebte restaurierte Vines",
+    "description": "Nach ursprünglichen Vine-Loops sortiert · {{range}}",
+    "empty": "Keine kürzlich restaurierten Vines.",
+    "more": "Mehr laden",
+    "expired": "Diese Auswahl ist abgelaufen."
   },
   "videoPage": {
     "seoTitle": "Video auf Divine",

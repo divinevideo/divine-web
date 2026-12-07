@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { initializeI18n } from '@/lib/i18n';
@@ -27,15 +27,15 @@ vi.mock('@/hooks/useAgeRestrictedPreference', () => ({
   useAgeRestrictedPreference: () => ({ shouldHideVideo: () => false }),
 }));
 
-const mixKey = 'recent-restorations-mix';
+const batch = 1_700_002_800;
 
-function rawVideo(id: string, content: string, author = 'f') {
+function rawVideo(id: number, content = `Rank ${id + 1}`, author = 'f') {
   return {
-    id: id.repeat(64),
+    id: id.toString(16).padStart(64, '0'),
     pubkey: author.repeat(64),
     created_at: 1418010221,
     kind: 34236,
-    d_tag: id,
+    d_tag: String(id),
     content,
     video_url: 'https://media.divine.video/test.mp4',
     platform: 'vine',
@@ -47,51 +47,85 @@ function mountPage() {
   return render(<QueryClientProvider client={client}><RecentRestorationsPage /></QueryClientProvider>);
 }
 
-describe('Just restored', () => {
+describe('Popular restorations', () => {
   beforeEach(async () => {
     await initializeI18n({ force: true, languages: ['en-US'] });
-    window.sessionStorage.setItem(mixKey, '7');
   });
 
   afterEach(() => {
-    window.sessionStorage.removeItem(mixKey);
     vi.unstubAllGlobals();
   });
 
-  it('advances the mix on reload and on shuffle while preserving feed order', async () => {
-    const makeResponse = vi.fn((url: string) => {
-      const mix = new URL(url).searchParams.get('mix');
-      const videos = mix === '0'
-        ? [rawVideo('a', 'Popular clip'), rawVideo('b', 'New restoration'), rawVideo('c', 'Muted video'), rawVideo('e', 'Blocked author', 'e')]
-        : [rawVideo('d', 'Another restoration')];
-      return Promise.resolve(Response.json({ data: videos }));
-    });
+  it('keeps ranked order and viewer moderation across pages', async () => {
+    const makeResponse = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        batch,
+        next_offset: 24,
+        data: [rawVideo(0), rawVideo(1, 'Muted video'), rawVideo(2, 'Blocked author', 'e')],
+      }))
+      .mockResolvedValueOnce(Response.json({
+        batch,
+        next_offset: null,
+        data: [rawVideo(24), rawVideo(25)],
+      }));
     vi.stubGlobal('fetch', makeResponse);
-    const first = mountPage();
+    mountPage();
 
-    expect(await screen.findByText('Popular clip')).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
-      'Popular clip', 'New restoration',
-    ]);
+    expect(await screen.findByText('Rank 1')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Popular restorations' })).toBeInTheDocument();
     expect(screen.queryByText('Muted video')).toBeNull();
     expect(screen.queryByText('Blocked author')).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Shuffle' }));
-    expect(await screen.findByText('Another restoration')).toBeInTheDocument();
-    first.unmount();
-    mountPage();
-    expect(await screen.findByText('Another restoration')).toBeInTheDocument();
-    expect(makeResponse.mock.calls.map(([url]) => new URL(url).searchParams.get('mix'))).toEqual(['0', '1', '2']);
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Rank 26')).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Rank 1', 'Rank 25', 'Rank 26']);
+    const pageUrl = new URL(makeResponse.mock.calls[1][0]);
+    expect(pageUrl.searchParams.get('batch')).toBe(String(batch));
+    expect(pageUrl.searchParams.get('offset')).toBe('24');
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
-  it('lets viewers retry when the restoration endpoint is unavailable', async () => {
-    vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockResolvedValueOnce(Response.json({ data: [] })));
+  it('loads hundreds of clips on scroll and stops at the end of the batch', async () => {
+    let intersect: IntersectionObserverCallback | undefined;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) { intersect = callback; }
+      observe() {}
+      disconnect() { intersect = undefined; }
+    });
+    const makeResponse = vi.fn((url: string) => {
+      const offset = Number(new URL(url).searchParams.get('offset') ?? 0);
+      return Promise.resolve(Response.json({
+        batch,
+        data: Array.from({ length: 24 }, (_, index) => rawVideo(offset + index)),
+        next_offset: offset + 24 < 216 ? offset + 24 : null,
+      }));
+    });
+    vi.stubGlobal('fetch', makeResponse);
     mountPage();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load videos');
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('No recently restored Vines right now.')).toBeInTheDocument();
+    await screen.findByText('Rank 24');
+    for (let end = 48; end <= 216; end += 24) {
+      act(() => intersect?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver));
+      await screen.findByText(`Rank ${end}`);
+    }
+    expect(screen.getAllByRole('listitem')).toHaveLength(216);
+    expect(makeResponse).toHaveBeenCalledTimes(9);
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('keeps what the viewer has seen when a batch expires and can open the latest one', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(new Response(null, { status: 410 }))
+      .mockResolvedValueOnce(Response.json({ batch: batch + 3600, next_offset: null, data: [rawVideo(99)] })));
+    mountPage();
+
+    expect(await screen.findByText('Rank 1')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This batch has expired');
+    expect(screen.getByText('Rank 1')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Latest Videos' }));
+    expect(await screen.findByText('Rank 100')).toBeInTheDocument();
+    expect(screen.queryByText('Rank 1')).toBeNull();
   });
 });

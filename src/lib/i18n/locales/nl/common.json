@@ -868,9 +868,11 @@
     "cancelButton": "Annuleren"
   },
   "recentRestorations": {
-    "title": "Net hersteld",
-    "shuffle": "Husselen",
-    "empty": "Er zijn geen recent herstelde Vines."
+    "title": "Populaire herstelde Vines",
+    "description": "Op aantal originele Vine-loops · {{range}}",
+    "empty": "Er zijn geen recent herstelde Vines.",
+    "more": "Meer laden",
+    "expired": "Deze selectie is verlopen."
   },
   "videoPage": {
     "seoTitle": "Video op Divine",

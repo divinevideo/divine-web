@@ -875,9 +875,11 @@
     "cancelButton": "Anulează"
   },
   "recentRestorations": {
-    "title": "Abia restaurate",
-    "shuffle": "Amestecă",
-    "empty": "Nu există clipuri Vine restaurate recent."
+    "title": "Restaurări populare",
+    "description": "Ordonate după numărul de bucle originale pe Vine · {{range}}",
+    "empty": "Nu există clipuri Vine restaurate recent.",
+    "more": "Încarcă mai multe",
+    "expired": "Această selecție a expirat."
   },
   "videoPage": {
     "seoTitle": "Videoclip pe Divine",
