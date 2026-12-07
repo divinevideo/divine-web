@@ -42,8 +42,7 @@ function rawVideo(id: number, content = `Rank ${id + 1}`, author = 'f') {
   };
 }
 
-function mountPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function mountPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(<QueryClientProvider client={client}><RecentRestorationsPage /></QueryClientProvider>);
 }
 
@@ -85,6 +84,22 @@ describe('Popular restorations', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
 
+  it('accepts the current server batch when the viewer clock is behind', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue((batch - 300) * 1000);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      batch,
+      next_offset: null,
+      data: [rawVideo(0)],
+    })));
+    mountPage();
+
+    try {
+      expect(await screen.findByText('Rank 1')).toBeInTheDocument();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('loads hundreds of clips on scroll and stops at the end of the batch', async () => {
     let intersect: IntersectionObserverCallback | undefined;
     vi.stubGlobal('IntersectionObserver', class {
@@ -111,6 +126,25 @@ describe('Popular restorations', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(216);
     expect(makeResponse).toHaveBeenCalledTimes(9);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('keeps loaded pages when the viewer returns from a video', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const firstVisit = mountPage(client);
+    await screen.findByText('Rank 1');
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Rank 25');
+    firstVisit.unmount();
+    await new Promise<void>((resolve) => setTimeout(resolve));
+
+    mountPage(client);
+
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Rank 1', 'Rank 25']);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
   });
 
   it('keeps what the viewer has seen when a batch expires and can open the latest one', async () => {

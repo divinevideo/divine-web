@@ -40,7 +40,7 @@ async function fetchRestorations(baseUrl: string, page: RestorationPageParam | n
     data: FunnelcakeVideoRaw[];
     next_offset: number | null;
   };
-  if (!Number.isSafeInteger(batch) || batch <= 0 || batch > Date.now() / 1000 + 60 || batch % 3600 !== 0
+  if (!Number.isSafeInteger(batch) || batch <= 0 || !Number.isFinite(new Date(batch * 1000).getTime()) || batch % 3600 !== 0
     || (page && page.batch !== batch) || !Array.isArray(data)
     || (nextOffset !== null && (!Number.isSafeInteger(nextOffset) || nextOffset <= (page?.offset ?? 0) || nextOffset >= 1000))) {
     throw new Error('Invalid restoration page');
@@ -74,7 +74,7 @@ export default function RecentRestorationsPage() {
     queryFn: ({ pageParam, signal }) => fetchRestorations(baseUrl, pageParam, signal),
     getNextPageParam: (lastPage) => lastPage.nextPage,
     staleTime: Infinity,
-    gcTime: 0,
+    gcTime: 10 * 60 * 1000,
     retry: false,
   });
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = query;
