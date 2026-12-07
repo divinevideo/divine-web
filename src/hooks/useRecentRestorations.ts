@@ -16,6 +16,15 @@ import {
 import { videoAddress } from '@/lib/videoAddress';
 
 /**
+ * Funnelcake answers 503 on purpose while its hydration slots are busy or a
+ * replica has not loaded the newer hour yet. Retry those and network failures
+ * with React Query's backoff; a 4xx such as an expired batch never recovers.
+ */
+function shouldRetryRestorationFetch(failureCount: number, error: Error): boolean {
+  return failureCount < 2 && !(error instanceof RestorationFeedError && error.status < 500);
+}
+
+/**
  * Ranked restorations for one browser history entry, with the viewer's
  * blocklist, age-restriction and moderation rules applied.
  */
@@ -38,7 +47,7 @@ export function useRecentRestorations() {
     getNextPageParam: (lastPage) => lastPage.nextPage,
     staleTime: Infinity,
     gcTime: 10 * 60 * 1000,
-    retry: false,
+    retry: shouldRetryRestorationFetch,
   });
   const pages = query.data?.pages;
   // Fetch-state changes re-render without new pages; don't rescan up to 1,000 clips.

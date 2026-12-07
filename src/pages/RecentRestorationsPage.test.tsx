@@ -63,7 +63,8 @@ function pageTree(client: QueryClient) {
   );
 }
 
-function mountPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+// retryDelay 0 keeps the feed's own retry policy without real backoff waits.
+function mountPage(client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })) {
   return render(pageTree(client));
 }
 
@@ -166,6 +167,34 @@ describe('Popular restorations', () => {
     expect(moderation.checkContent).not.toHaveBeenCalled();
   });
 
+  it('retries a busy feed instead of showing an error', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ error: 'Restoration feed busy' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(0)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+
+    expect(await screen.findByText('Rank 1')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a next page that a replica has not loaded yet', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ error: 'Restoration batch unavailable' }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+    await screen.findByText('Rank 1');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    expect(await screen.findByText('Rank 25')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(new URL(fetchPage.mock.calls[2][0]).searchParams.get('offset')).toBe('24');
+  });
+
   it('keeps loaded pages when the viewer returns from a video', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
@@ -201,15 +230,17 @@ describe('Popular restorations', () => {
   });
 
   it('keeps what the viewer has seen when a batch expires and can open the latest one', async () => {
-    vi.stubGlobal('fetch', vi.fn()
+    const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
       .mockResolvedValueOnce(new Response(null, { status: 410 }))
-      .mockResolvedValueOnce(Response.json({ batch: batch + 3600, next_offset: null, data: [rawVideo(99)] })));
+      .mockResolvedValueOnce(Response.json({ batch: batch + 3600, next_offset: null, data: [rawVideo(99)] }));
+    vi.stubGlobal('fetch', fetchPage);
     mountPage();
 
     expect(await screen.findByText('Rank 1')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('This batch has expired');
+    expect(fetchPage).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Rank 1')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Latest Videos' }));
     expect(await screen.findByText('Rank 100')).toBeInTheDocument();
