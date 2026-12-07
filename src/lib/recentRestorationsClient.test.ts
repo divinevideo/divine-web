@@ -32,6 +32,14 @@ describe('fetchRecentRestorations', () => {
     expect(page.nextPage).toEqual({ batch, offset: 48 });
   });
 
+  it('leaves the batch size limit to the server', async () => {
+    fetchMock.mockResolvedValue(Response.json({ batch, next_offset: 1008, data: [] }));
+
+    const page = await fetchRecentRestorations(API_URL, { batch, offset: 984 }, new AbortController().signal);
+
+    expect(page.nextPage).toEqual({ batch, offset: 1008 });
+  });
+
   it('does not count expired batches or busy responses toward the shared breaker', async () => {
     for (const status of [410, 503, 410, 503]) {
       fetchMock.mockResolvedValueOnce(new Response(null, { status }));

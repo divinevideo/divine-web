@@ -29,8 +29,7 @@ function isValidRestorationPage(body: RestorationResponseRaw, page: RestorationP
   const { batch, data, next_offset: nextOffset } = body;
   return Number.isSafeInteger(batch) && batch > 0 && Number.isFinite(new Date(batch * 1000).getTime())
     && batch % 3600 === 0 && (!page || page.batch === batch) && Array.isArray(data)
-    && (nextOffset === null
-      || (Number.isSafeInteger(nextOffset) && nextOffset > (page?.offset ?? 0) && nextOffset < 1000));
+    && (nextOffset === null || (Number.isSafeInteger(nextOffset) && nextOffset > (page?.offset ?? 0)));
 }
 
 /**
