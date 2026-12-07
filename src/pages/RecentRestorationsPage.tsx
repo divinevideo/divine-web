@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { VideoGrid } from '@/components/VideoGrid';
@@ -13,13 +13,17 @@ function formatRestorationHour(batch: number, locale?: string): string {
   return `${formatter.format(start)} – ${formatter.format(end)}`;
 }
 
-export default function RecentRestorationsPage() {
-  const { t, i18n } = useTranslation();
-  const sentinel = useRef<HTMLDivElement>(null);
-  const { query, videos, batch, expired, loadLatest } = useRecentRestorations();
-  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = query;
-  const range = batch && formatRestorationHour(batch, i18n.resolvedLanguage);
+interface NextPageState {
+  fetchNextPage: (options: { cancelRefetch: boolean }) => Promise<unknown>;
+  hasNextPage: boolean;
+  isFetching: boolean;
+  isFetchNextPageError: boolean;
+}
 
+function useLoadMoreOnScroll(
+  sentinel: RefObject<HTMLDivElement>,
+  { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError }: NextPageState,
+) {
   useEffect(() => {
     const target = sentinel.current;
     if (!target || !hasNextPage || isFetching || isFetchNextPageError || typeof IntersectionObserver === 'undefined') {
@@ -32,8 +36,29 @@ export default function RecentRestorationsPage() {
     }, { rootMargin: '300px' });
     observer.observe(target);
     return () => observer.disconnect();
-  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError]);
+  }, [sentinel, fetchNextPage, hasNextPage, isFetching, isFetchNextPageError]);
+}
 
+function RestorationLoadError({ expired, onRetry }: { expired: boolean; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div role="alert" className="space-y-3">
+      <p>{t(expired ? 'recentRestorations.expired' : 'profilePage.failedToLoadVideos')}</p>
+      <Button variant="outline" onClick={onRetry}>
+        {t(expired ? 'rss.latestVideos' : 'profilePage.tryAgain')}
+      </Button>
+    </div>
+  );
+}
+
+export default function RecentRestorationsPage() {
+  const { t, i18n } = useTranslation();
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { query, videos, batch, expired, loadLatest } = useRecentRestorations();
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = query;
+  const range = batch && formatRestorationHour(batch, i18n.resolvedLanguage);
+
+  useLoadMoreOnScroll(sentinel, query);
   usePageContentReady(query.isPending ? null : videos.length ? 'ready' : query.isError ? 'error' : hasNextPage ? null : 'empty');
 
   return (
@@ -48,16 +73,11 @@ export default function RecentRestorationsPage() {
         <p role="status" className="text-muted-foreground">{t('recentRestorations.empty')}</p>
       )}
       {query.isError && (
-        <div role="alert" className="space-y-3">
-          <p>{t(expired ? 'recentRestorations.expired' : 'profilePage.failedToLoadVideos')}</p>
-          <Button variant="outline" onClick={() => {
-            if (expired) void loadLatest();
-            else if (isFetchNextPageError) void fetchNextPage({ cancelRefetch: false });
-            else void query.refetch();
-          }}>
-            {t(expired ? 'rss.latestVideos' : 'profilePage.tryAgain')}
-          </Button>
-        </div>
+        <RestorationLoadError expired={expired} onRetry={() => {
+          if (expired) void loadLatest();
+          else if (isFetchNextPageError) void fetchNextPage({ cancelRefetch: false });
+          else void query.refetch();
+        }} />
       )}
       {hasNextPage && !isFetchNextPageError && (
         <div ref={sentinel} className="flex justify-center">
