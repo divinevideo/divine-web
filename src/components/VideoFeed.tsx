@@ -332,7 +332,7 @@ export function VideoFeed({
       {t('moderationSettings.showAgeRestrictedVideos')}
     </Button>
   ) : null;
-  const recoveryPagingControl = hasNextPage && filteredVideos.length > 0 && filteredVideos.length < moderationVideos.length ? (
+  const recoveryPagingControl = hasNextPage && filteredVideos.length > 0 && (filteredVideos.length < moderationVideos.length || (unwatchedOnly && !!error)) ? (
     <Button type="button" variant="outline" disabled={isFetchingNextPage} aria-busy={isFetchingNextPage} onClick={() => void fetchNextPage()} className="mt-4">
       {isFetchingNextPage ? t('profilePage.loadingMore') : t('uiPagination.goToNext')}
     </Button>
@@ -419,8 +419,8 @@ export function VideoFeed({
   }
 
   // Error state
-  // An automatic skip past watched pages must not tear down cards already on
-  // screen; the next-page control below lets the viewer retry.
+  // With Unwatched only, a failed next page (automatic skip or scroll) must not
+  // tear down cards already on screen; the next-page control lets the viewer retry.
   if (error && !(unwatchedOnly && filteredVideos.length > 0)) {
     return (
       <div

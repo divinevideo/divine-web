@@ -829,9 +829,10 @@ player needs an HLS source; MP4 playback and profile thumbnails do not load it.
 Discovery's Classics tab offers an optional “Unwatched only” switch over the
 existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
 most recently watched logical video identities per account (or signed-out
-browser) in localStorage. Playback qualifies once whole seconds actually played
-reach 75% of the video's duration (a play that stops just past 75% can miss),
-independent of analytics consent or successful view-event publication. Storage
+browser) in localStorage. Watch detection is approximate: playback qualifies
+once whole seconds actually played reach 75% of the video's duration, so a play
+that stops just past 75%, or a clip shorter than one second, can go unrecorded.
+It is independent of analytics consent or successful view-event publication. Storage
 failures never interrupt playback. This history is local to the browser origin
 (creator subdomains keep their own) and does not import earlier views or sync
 with mobile.
@@ -841,6 +842,6 @@ a playing video stays mounted. Batches emptied by watch history (nothing visible
 and history hid a video every other filter allowed) continue through API
 pagination even after earlier visible results. Batches emptied only by other
 filters, and partially filtered batches, keep the explicit next-page control.
-If an automatic skip fails, cards already shown stay mounted and the next-page
-control retries.
+With the switch on, a failed next page keeps the cards already shown and offers
+the next-page control as a retry.
 Fullscreen and compilation playback use the filtered list.

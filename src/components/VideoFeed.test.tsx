@@ -227,6 +227,16 @@ describe('VideoFeed', () => {
     expect(mockVideoCardWithMetrics.mock.calls.map(([props]) => props.video.id)).toContain('first');
   });
 
+  it('offers a retry when a scroll fetch fails with every loaded video visible', async () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [{ ...base, id: 'first', vineId: 'first' }] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 1, error: new Error('next page failed') });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.queryByText('Failed to load videos')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps compilation moving past a watched-only page after earlier visible videos', () => {
     const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
     const first = { ...base, id: 'first', vineId: 'first' };
