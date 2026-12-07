@@ -18,7 +18,9 @@ vi.mock('@/components/VideoGrid', () => ({
 
 const moderation = vi.hoisted(() => ({
   blocked: new Set(['e'.repeat(64)]),
-  checkContent: vi.fn(({ text }: { text: string }) => ({ shouldFilter: text === 'Muted video' })),
+  checkContent: vi.fn(({ text, hashtags }: { text: string; hashtags: string[] }) => ({
+    shouldFilter: text === 'Muted video' || hashtags.includes('muted-tag'),
+  })),
 }));
 
 vi.mock('@/hooks/useFeedBlocklist', () => ({
@@ -126,6 +128,18 @@ describe('Popular restorations', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it('hides a restored clip whose muted hashtag appears only in its event tags', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      batch,
+      next_offset: null,
+      data: [rawVideo(0), { ...rawVideo(1), tags: [['t', 'Muted-Tag']] }],
+    })));
+    mountPage();
+
+    expect(await screen.findByText('Rank 1')).toBeInTheDocument();
+    expect(screen.queryByText('Rank 2')).toBeNull();
   });
 
   it('lets viewers recover clips hidden by their age preference when the batch ends', async () => {
