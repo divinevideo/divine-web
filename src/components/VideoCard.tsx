@@ -79,6 +79,7 @@ interface VideoCardProps {
   onLoadedData?: () => void;
   onEnterFullscreen?: () => void;
   onPlaybackStarted?: () => void;
+  loopFullVideo?: boolean;
   isLiked?: boolean;
   isReposted?: boolean;
   likeCount?: number;
@@ -114,6 +115,7 @@ export function VideoCard({
   onLoadedData,
   onEnterFullscreen,
   onPlaybackStarted,
+  loopFullVideo,
   isLiked = false,
   isReposted = false,
   likeCount = 0,
@@ -690,6 +692,7 @@ export function VideoCard({
                     onLoadStart={() => setVideoError(false)}
                     onError={handleVideoError}
                     onEnded={handleVideoEnd}
+                    loopFullVideo={loopFullVideo}
                     onLoadedData={onLoadedData}
                     onPlaybackStarted={handlePlaybackStarted}
                     onVideoDimensions={handleVideoDimensions}

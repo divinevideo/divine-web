@@ -719,6 +719,23 @@ describe('VideoPlayer', () => {
   });
 
   describe('loop playback control', () => {
+    it('plays beyond the feed limit before looping a full video', () => {
+      const { container } = render(
+        <VideoPlayer
+          videoId="test-full-video"
+          src="https://example.com/recap.mp4"
+          loopFullVideo
+        />,
+      );
+      const video = container.querySelector('video')!;
+      expect(video.loop).toBe(true);
+
+      video.currentTime = 13;
+      fireEvent.timeUpdate(video);
+
+      expect(video.currentTime).toBe(13);
+    });
+
     it('disables native and manual looping when loopPlayback is false', async () => {
       const onEnded = vi.fn();
       const playSpy = vi.fn().mockResolvedValue(undefined);
@@ -804,6 +821,9 @@ describe('VideoPlayer', () => {
         },
         configurable: true,
       });
+
+      fireEvent.timeUpdate(video);
+      expect(currentTimeValue).toBe(0);
 
       fireEvent.ended(video);
 

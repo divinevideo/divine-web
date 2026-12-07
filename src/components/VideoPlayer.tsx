@@ -57,6 +57,7 @@ interface VideoPlayerProps {
   autoPlay?: boolean;
   muted?: boolean;
   loopPlayback?: boolean;
+  loopFullVideo?: boolean;
   onLoadStart?: () => void;
   onLoadedData?: () => void;
   onPlaybackStarted?: () => void;
@@ -110,6 +111,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       autoPlay: _autoPlay = true,
       muted: _muted = true,
       loopPlayback = true,
+      loopFullVideo = false,
       onLoadStart,
       onLoadedData,
       onPlaybackStarted,
@@ -747,7 +749,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       const video = videoRef.current;
       if (!video) return;
 
-      if (loopPlayback && video.currentTime >= MAX_PLAYBACK_DURATION) {
+      if (loopPlayback && !loopFullVideo && video.currentTime >= MAX_PLAYBACK_DURATION) {
         video.currentTime = 0;
       }
 
@@ -757,7 +759,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         playbackSecondRef.current = sec;
         setPlaybackSecond(sec);
       }
-    }, [loopPlayback]);
+    }, [loopPlayback, loopFullVideo]);
 
     // Handle age verification completion - retry video load
     const handleAgeVerified = useCallback(() => {

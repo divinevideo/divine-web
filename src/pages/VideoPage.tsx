@@ -32,7 +32,7 @@ import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
-import { supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
+import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
 
 function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): number {
   const navigationIndex = (video as ParsedVideoData & { navigationIndex?: unknown }).navigationIndex;
@@ -48,7 +48,7 @@ interface VideoPageCardActions {
   handleCloseComments: () => void;
 }
 
-function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, showComments, navigationContext, onPlaybackStarted }: {
+function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, loopFullVideo }: {
   video: ParsedVideoData;
   shareUrl?: string;
   userInteractions?: UserInteractions;
@@ -56,6 +56,7 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
   showComments: boolean;
   navigationContext: VideoNavigationContext | null;
   onPlaybackStarted?: () => void;
+  loopFullVideo?: boolean;
 }) {
   const supportsDivineInteractions = supportsDivineVideoInteractions(video);
   const socialMetrics = useVideoSocialMetrics(video.id, video.pubkey, video.vineId, { enabled: supportsDivineInteractions });
@@ -80,7 +81,7 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
       isLiked={userInteractions?.hasLiked || false} isReposted={userInteractions?.hasReposted || false}
       likeCount={video.likeCount ?? 0} repostCount={video.repostCount ?? 0} commentCount={video.commentCount ?? 0}
       viewCount={displayCount} showComments={showComments} navigationContext={navigationContext || undefined}
-      onPlaybackStarted={onPlaybackStarted} />
+      onPlaybackStarted={onPlaybackStarted} loopFullVideo={loopFullVideo} />
   );
 }
 
@@ -106,6 +107,9 @@ export function VideoPage() {
   const context: VideoNavigationContext | null = useMemo(() => {
     return parseVideoNavigationContext(searchParams);
   }, [searchParams]);
+  const shouldPlayFullRecap = (video: ParsedVideoData) =>
+    context === null && isRouteVideo(video) &&
+    video.kind === NORMAL_VIDEO_KIND && video.hashtags.includes('yearinreview');
   const profileContextPubkey = context?.source === 'profile' ? context.pubkey : undefined;
 
   // Fast video loading via Funnelcake REST API
@@ -862,6 +866,7 @@ export function VideoPage() {
                   <VideoCardWithMetrics
                     video={video}
                     shareUrl={isCurrentVideo ? routeShareUrl : undefined}
+                    loopFullVideo={isCurrentVideo && shouldPlayFullRecap(video)}
                     onPlaybackStarted={() => handleScrollPlaybackStarted(video.id)}
                     actions={videoCardActions}
                     showComments={showCommentsForVideo === video.id}
@@ -1030,6 +1035,7 @@ export function VideoPage() {
           <VideoCardWithMetrics
             video={currentVideo}
             shareUrl={routeShareUrl}
+            loopFullVideo={shouldPlayFullRecap(currentVideo)}
             onPlaybackStarted={() => setPlayedVideoId(currentVideo.id)}
             actions={videoCardActions}
             showComments={showCommentsForVideo === currentVideo.id}

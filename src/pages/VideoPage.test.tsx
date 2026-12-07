@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { HTMLAttributes, ReactNode } from 'react';
+import { nip19 } from 'nostr-tools';
 import VideoPage from './VideoPage';
 import { initializeI18n } from '@/lib/i18n';
 
@@ -90,7 +91,14 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
       },
     ];
 
-    const video = videos.find((v) => v.id === options.videoId) ?? videos[1];
+    const recapFixture = [
+      { id: 'normal-recap', kind: 34235, hashtags: ['yearinreview'] },
+      { id: 'short-recap', kind: 34236, hashtags: ['yearinreview'] },
+      { id: 'normal-post', kind: 34235, hashtags: [] },
+    ].find((candidate) => candidate.id === options.videoId);
+    const video = recapFixture
+      ? { ...videos[0], ...recapFixture, vineId: recapFixture.id }
+      : (videos.find((v) => v.id === options.videoId) ?? videos[1]);
 
     if (options.query === 'twerking') {
       return {
@@ -437,8 +445,8 @@ vi.mock('@/contexts/LoginDialogContext', () => ({
 }));
 
 vi.mock('@/components/VideoCard', () => ({
-  VideoCard: ({ video, onLike, onRepost, onPlaybackStarted }: { video: { id: string }; onLike?: () => void; onRepost?: () => void; onPlaybackStarted?: () => void }) => (
-    <div data-testid="video-card">
+  VideoCard: ({ video, onLike, onRepost, onPlaybackStarted, loopFullVideo }: { video: { id: string }; onLike?: () => void; onRepost?: () => void; onPlaybackStarted?: () => void; loopFullVideo?: boolean }) => (
+    <div data-testid="video-card" data-full-length={String(loopFullVideo ?? false)}>
       {video.id}
       <button aria-label="Like video" onClick={onLike} />
       <button aria-label="Repost video" onClick={onRepost} />
@@ -525,6 +533,18 @@ describe('VideoPage', () => {
       } satisfies Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'clear'>,
     });
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it.each([
+    { kind: 34235, id: 'normal-recap', expected: 'true' },
+    { kind: 34236, id: 'short-recap', expected: 'false' },
+    { kind: 34235, id: 'normal-post', expected: 'false' },
+  ])('selects full playback for qualifying direct video $id', ({ kind, id, expected }) => {
+    const reference = nip19.naddrEncode({ kind, identifier: id, pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent(id);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-full-length', expected);
   });
 
   it('offers the app below a direct video only after playback', () => {
