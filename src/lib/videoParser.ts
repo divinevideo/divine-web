@@ -379,6 +379,10 @@ export function parseVideoEvent(event: NostrEvent): VideoEvent | null {
   return videoEvent;
 }
 
+export function hasYearInReviewVideoTag(tags?: NostrEvent['tags']): boolean {
+  return tags?.some(([name, value]) => name === 't' && value === 'yearinreview') ?? false;
+}
+
 /**
  * Get the d tag (vine ID) from an event
  */

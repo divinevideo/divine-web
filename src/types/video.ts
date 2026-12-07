@@ -150,6 +150,7 @@ export interface ParsedVideoData {
   sha256?: string; // Content hash from imeta x or Divine-hosted media URL
   ageRestricted?: boolean;
   hashtags: string[];
+  hasYearInReviewTag?: boolean; // From the original event tags
   vineId: string | null;
   loopCount?: number;
   divineViewCount?: number;

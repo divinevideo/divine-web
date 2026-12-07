@@ -33,6 +33,7 @@ import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
 import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
+import { hasYearInReviewVideoTag } from '@/lib/videoParser';
 
 function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): number {
   const navigationIndex = (video as ParsedVideoData & { navigationIndex?: unknown }).navigationIndex;
@@ -109,7 +110,8 @@ export function VideoPage() {
   }, [searchParams]);
   const shouldPlayFullRecap = (video: ParsedVideoData) =>
     context === null && isRouteVideo(video) &&
-    video.kind === NORMAL_VIDEO_KIND && video.hashtags.includes('yearinreview');
+    video.kind === NORMAL_VIDEO_KIND &&
+    (video.hasYearInReviewTag === true || hasYearInReviewVideoTag(video.originalEvent?.tags));
   const profileContextPubkey = context?.source === 'profile' ? context.pubkey : undefined;
 
   // Fast video loading via Funnelcake REST API
@@ -866,7 +868,6 @@ export function VideoPage() {
                   <VideoCardWithMetrics
                     video={video}
                     shareUrl={isCurrentVideo ? routeShareUrl : undefined}
-                    loopFullVideo={isCurrentVideo && shouldPlayFullRecap(video)}
                     onPlaybackStarted={() => handleScrollPlaybackStarted(video.id)}
                     actions={videoCardActions}
                     showComments={showCommentsForVideo === video.id}

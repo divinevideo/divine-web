@@ -5,7 +5,7 @@ import { parseByteArrayId } from './funnelcakeClient';
 import type { ParsedVideoData, ProofModeData, ProofModeLevel } from '@/types/video';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import { debugLog } from './debug';
-import { getProofModeData, getVineId } from './videoParser';
+import { getProofModeData, getVineId, hasYearInReviewVideoTag } from './videoParser';
 import { extractSha256FromVideoUrl, normalizeSha256 } from './videoVerification';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
@@ -226,6 +226,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     sha256: normalizeSha256(raw.sha256) ?? extractSha256FromVideoUrl(raw.video_url),
     ageRestricted: raw.age_restricted === true || raw.moderation_status === 'age_restricted',
     hashtags,
+    hasYearInReviewTag: hasYearInReviewVideoTag(fullEvent?.tags),
 
     // Vine-specific fields
     vineId, // The `d` tag: the addressable event's unique identifier

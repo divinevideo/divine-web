@@ -92,9 +92,9 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     ];
 
     const recapFixture = [
-      { id: 'normal-recap', kind: 34235, hashtags: ['yearinreview'] },
-      { id: 'short-recap', kind: 34236, hashtags: ['yearinreview'] },
-      { id: 'normal-post', kind: 34235, hashtags: [] },
+      { id: 'normal-recap', kind: 34235, hashtags: [], hasYearInReviewTag: true },
+      { id: 'short-recap', kind: 34236, hashtags: [], hasYearInReviewTag: true },
+      { id: 'normal-post', kind: 34235, hashtags: ['yearinreview'] },
     ].find((candidate) => candidate.id === options.videoId);
     const video = recapFixture
       ? { ...videos[0], ...recapFixture, vineId: recapFixture.id }
@@ -359,7 +359,7 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     }
 
     return {
-      video,
+      video: options.videoId === 'relay-recap' ? null : video,
       videos: null,
       featuredNavigationState: 'not-featured',
       featuredTab: null,
@@ -545,6 +545,35 @@ describe('VideoPage', () => {
 
     expect(screen.getByTestId('video-card')).toHaveTextContent(id);
     expect(screen.getByTestId('video-card')).toHaveAttribute('data-full-length', expected);
+  });
+
+  it('plays a tagged relay recap in full when the detail API misses', () => {
+    const identifier = 'relay-recap';
+    const event = {
+      id: 'd'.repeat(64),
+      kind: 34235,
+      pubkey: VIDEO_1_AUTHOR_PK,
+      content: '',
+      tags: [['d', identifier], ['t', 'yearinreview']],
+    };
+    mockUseVideoNavigation.mockReturnValue({
+      currentVideo: {
+        ...event,
+        vineId: identifier,
+        createdAt: 1,
+        videoUrl: 'https://example.com/recap.mp4',
+        hashtags: [],
+        reposts: [],
+        originalEvent: event,
+      },
+      videos: null,
+      isLoading: false,
+    });
+    const reference = nip19.naddrEncode({ kind: event.kind, identifier, pubkey: event.pubkey });
+    renderPage(`/video/${reference}`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent(event.id);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-full-length', 'true');
   });
 
   it('offers the app below a direct video only after playback', () => {
