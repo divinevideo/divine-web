@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useNavigate } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -10,7 +10,9 @@ import RecentRestorationsPage from './RecentRestorationsPage';
 
 vi.mock('@/components/VideoGrid', () => ({
   VideoGrid: ({ videos }: { videos: ParsedVideoData[] }) => (
-    <ul>{videos.map((video) => <li key={video.id}>{video.content}</li>)}</ul>
+    <ul>{videos.map((video) => (
+      <li key={video.id}><Link to={`/video/${video.id}`}>{video.content}</Link></li>
+    ))}</ul>
   ),
 }));
 
@@ -47,12 +49,20 @@ function NewVisit() {
   return <button onClick={() => navigate('/discovery/classics/restored')}>Open restorations again</button>;
 }
 
+function VideoDetails() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>Back from video</button>;
+}
+
 function pageTree(client: QueryClient) {
   return (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/discovery/classics/restored']}>
         <NewVisit />
-        <RecentRestorationsPage />
+        <Routes>
+          <Route path="/discovery/classics/restored" element={<RecentRestorationsPage />} />
+          <Route path="/video/:id" element={<VideoDetails />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -217,15 +227,13 @@ describe('Popular restorations', () => {
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
       .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
     vi.stubGlobal('fetch', fetchPage);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const firstVisit = mountPage(client);
+    mountPage();
     await screen.findByText('Rank 1');
     await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
-    await screen.findByText('Rank 25');
-    firstVisit.unmount();
-    await new Promise<void>((resolve) => setTimeout(resolve));
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 25' }));
+    expect(screen.queryByRole('heading', { name: 'Popular restorations' })).toBeNull();
 
-    mountPage(client);
+    await userEvent.click(screen.getByRole('button', { name: 'Back from video' }));
 
     expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Rank 1', 'Rank 25']);
     expect(fetchPage).toHaveBeenCalledTimes(2);
