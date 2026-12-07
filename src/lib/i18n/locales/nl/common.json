@@ -867,6 +867,14 @@
     "recordWithCameraButton": "Opnemen met camera",
     "cancelButton": "Annuleren"
   },
+  "recentRestorations": {
+    "title": "Populaire herstelde Vines",
+    "description": "Op aantal originele Vine-loops · {{range}}",
+    "empty": "Er zijn geen recent herstelde Vines.",
+    "more": "Meer laden",
+    "expired": "Deze selectie is verlopen.",
+    "latest": "Nieuwste selectie laden"
+  },
   "videoPage": {
     "seoTitle": "Video op Divine",
     "seoDescription": "Bekijk deze video op Divine",

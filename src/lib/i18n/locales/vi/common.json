@@ -867,6 +867,14 @@
     "recordWithCameraButton": "Quay bằng camera",
     "cancelButton": "Hủy"
   },
+  "recentRestorations": {
+    "title": "Video khôi phục phổ biến",
+    "description": "Xếp theo số vòng lặp gốc trên Vine · {{range}}",
+    "empty": "Hiện chưa có video Vine nào mới được khôi phục.",
+    "more": "Tải thêm",
+    "expired": "Danh sách này đã hết hạn.",
+    "latest": "Tải danh sách mới nhất"
+  },
   "videoPage": {
     "seoTitle": "Video trên Divine",
     "seoDescription": "Xem video này trên Divine",

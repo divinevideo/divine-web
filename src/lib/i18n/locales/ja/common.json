@@ -867,6 +867,14 @@
     "recordWithCameraButton": "カメラで録画",
     "cancelButton": "キャンセル"
   },
+  "recentRestorations": {
+    "title": "人気の復元動画",
+    "description": "Vine の元のループ回数順 · {{range}}",
+    "empty": "最近復元された Vine はありません。",
+    "more": "さらに読み込む",
+    "expired": "この一覧の有効期限が切れました。",
+    "latest": "最新の一覧を読み込む"
+  },
   "videoPage": {
     "seoTitle": "Divineの動画",
     "seoDescription": "Divineでこの動画を視聴",

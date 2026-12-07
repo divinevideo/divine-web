@@ -9,6 +9,7 @@ import { PagePerformanceProvider } from '@/components/PagePerformanceProvider';
 import { ScrollToTop } from "./components/ScrollToTop";
 import { SignInLoading } from "./components/auth/SignInLoading";
 import { PageSeoForRoute } from "@/components/PageSeoForRoute";
+import { isPopularRestorationsEnabled } from "@/config/feed";
 import { AnalyticsPageTracker } from "./components/AnalyticsPageTracker";
 import { AnalyticsUserTracker } from "./components/AnalyticsUserTracker";
 import { getSubdomainUser } from "./hooks/useSubdomainUser";
@@ -27,6 +28,7 @@ const NIP19Page = lazy(() => import("./pages/NIP19Page").then((m) => ({ default:
 const NotFound = lazy(() => import("./pages/NotFound"));
 const HomePage = lazy(() => import("./pages/HomePage"));
 const TrendingPage = lazy(() => import("./pages/TrendingPage"));
+const RecentRestorationsPage = lazy(() => import("./pages/RecentRestorationsPage"));
 const PopularPage = lazy(() => import("./pages/PopularPage"));
 const HashtagPage = lazy(() => import("./pages/HashtagPage"));
 const CategoryPage = lazy(() => import("./pages/CategoryPage"));
@@ -149,6 +151,9 @@ export function AppRouter() {
       <Route path="/discovery/new" element={<Navigate to="/discovery/hot" replace />} />
       <Route path="/discovery" element={<DiscoveryPage />} />
       <Route path="/discovery/:tab" element={<DiscoveryPage />} />
+      <Route path="/discovery/classics/restored" element={isPopularRestorationsEnabled()
+        ? <RecentRestorationsPage />
+        : <Navigate to="/discovery/classics" replace />} />
       <Route path="/trending" element={<TrendingPage />} />
       <Route path="/popular" element={<PopularPage />} />
       <Route path="/hashtags" element={<HashtagDiscoveryPage />} />

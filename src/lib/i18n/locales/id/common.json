@@ -867,6 +867,14 @@
     "recordWithCameraButton": "Rekam dengan Kamera",
     "cancelButton": "Batal"
   },
+  "recentRestorations": {
+    "title": "Vine populer yang dipulihkan",
+    "description": "Diurutkan menurut jumlah putaran asli di Vine · {{range}}",
+    "empty": "Belum ada Vine yang baru dipulihkan.",
+    "more": "Muat lainnya",
+    "expired": "Kumpulan ini sudah kedaluwarsa.",
+    "latest": "Muat kumpulan terbaru"
+  },
   "videoPage": {
     "seoTitle": "Video di Divine",
     "seoDescription": "Tonton video ini di Divine",

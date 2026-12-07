@@ -867,6 +867,14 @@
     "recordWithCameraButton": "Mit Kamera aufnehmen",
     "cancelButton": "Abbrechen"
   },
+  "recentRestorations": {
+    "title": "Beliebte restaurierte Vines",
+    "description": "Nach ursprünglichen Vine-Loops sortiert · {{range}}",
+    "empty": "Keine kürzlich restaurierten Vines.",
+    "more": "Mehr laden",
+    "expired": "Diese Auswahl ist abgelaufen.",
+    "latest": "Neueste Auswahl laden"
+  },
   "videoPage": {
     "seoTitle": "Video auf Divine",
     "seoDescription": "Schau dir dieses Video auf Divine an",

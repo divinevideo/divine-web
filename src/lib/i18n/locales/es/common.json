@@ -874,6 +874,14 @@
     "recordWithCameraButton": "Grabar con cámara",
     "cancelButton": "Cancelar"
   },
+  "recentRestorations": {
+    "title": "Restauraciones populares",
+    "description": "Ordenados por reproducciones originales en Vine · {{range}}",
+    "empty": "No hay Vines recién restaurados.",
+    "more": "Cargar más",
+    "expired": "Este lote ha caducado.",
+    "latest": "Cargar el lote más reciente"
+  },
   "videoPage": {
     "seoTitle": "Video en Divine",
     "seoDescription": "Mira este video en Divine",

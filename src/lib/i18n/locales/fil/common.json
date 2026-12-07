@@ -867,6 +867,14 @@
     "recordWithCameraButton": "I-record gamit ang camera",
     "cancelButton": "Kanselahin"
   },
+  "recentRestorations": {
+    "title": "Mga sikat na naibalik na Vine",
+    "description": "Nakaayos ayon sa mga orihinal na Vine loop · {{range}}",
+    "empty": "Walang bagong naibalik na Vine ngayon.",
+    "more": "Mag-load pa",
+    "expired": "Nag-expire na ang batch na ito.",
+    "latest": "I-load ang pinakabagong batch"
+  },
   "videoPage": {
     "seoTitle": "Loop sa Divine",
     "seoDescription": "Panoorin ang loop na 'to sa Divine",

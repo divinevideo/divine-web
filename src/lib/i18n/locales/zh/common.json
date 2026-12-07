@@ -867,6 +867,14 @@
     "recordWithCameraButton": "用相机录制",
     "cancelButton": "取消"
   },
+  "recentRestorations": {
+    "title": "热门恢复视频",
+    "description": "按 Vine 原始循环次数排序 · {{range}}",
+    "empty": "目前没有最近恢复的 Vine 视频。",
+    "more": "加载更多",
+    "expired": "此批次已过期。",
+    "latest": "加载最新批次"
+  },
   "videoPage": {
     "seoTitle": "Divine 视频",
     "seoDescription": "在 Divine 上观看这个视频",

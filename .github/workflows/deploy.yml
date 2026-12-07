@@ -49,6 +49,7 @@ jobs:
           VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
           VITE_SENTRY_ENVIRONMENT: 'production'
           VITE_PRODUCT_ANALYTICS_ENABLED: 'false'
+          VITE_POPULAR_RESTORATIONS_ENABLED: ${{ vars.VITE_POPULAR_RESTORATIONS_ENABLED }}
         run: npm run build
 
       - name: Upload build artifact

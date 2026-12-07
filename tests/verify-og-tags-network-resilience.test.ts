@@ -125,10 +125,15 @@ async function startFixture(
  * Must stay async: the fixture server shares this process's event loop, so a
  * synchronous spawn would deadlock the audit's own requests.
  */
-function runAudit(baseUrl: string): Promise<{ output: string; status: number | null }> {
+function runAudit(baseUrl: string, restorationsEnabled = true): Promise<{ output: string; status: number | null }> {
   return new Promise((resolve) => {
     const child = spawn('bash', [SCRIPT], {
-      env: { ...process.env, BASE_URL: baseUrl, UA_ONLY: 'slackbot' },
+      env: {
+        ...process.env,
+        BASE_URL: baseUrl,
+        UA_ONLY: 'slackbot',
+        VITE_POPULAR_RESTORATIONS_ENABLED: String(restorationsEnabled),
+      },
     });
 
     let output = '';
@@ -159,13 +164,23 @@ describe('verify-og-tags.sh network resilience', () => {
     expect(status).toBe(0);
   }, 60_000);
 
+  it('skips the unpublished restorations preview', async () => {
+    fixture = await startFixture({}, undefined, undefined, '/discovery/classics/restored');
+
+    const { output, status } = await runAudit(fixture.baseUrl, false);
+
+    expect(output).not.toContain('/discovery/classics/restored');
+    expect(output).toContain('All checks passed.');
+    expect(status).toBe(0);
+  }, 60_000);
+
   it('rejects a route that unexpectedly serves the current SPA shell title', async () => {
     fixture = await startFixture({}, undefined, undefined, '/category/dance');
 
     const { output, status } = await runAudit(fixture.baseUrl);
 
     expect(output).toContain('og:title is generic brand fallback (no per-route handler fired)');
-    expect(output).toContain('FAILED: 1 of 42 checks did not pass');
+    expect(output).toContain('FAILED: 1 of 43 checks did not pass');
     expect(status).toBe(1);
   }, 60_000);
 
@@ -187,7 +202,7 @@ describe('verify-og-tags.sh network resilience', () => {
 
     expect(output).not.toContain('000000');
     expect(output).toMatch(/network error.*curl exit \d+/);
-    expect(output).toContain('FAILED: 1 of 42 checks did not pass');
+    expect(output).toContain('FAILED: 1 of 43 checks did not pass');
     expect(status).toBe(1);
   }, 60_000);
 

@@ -867,6 +867,14 @@
     "recordWithCameraButton": "Kamerayla Kaydet",
     "cancelButton": "İptal"
   },
+  "recentRestorations": {
+    "title": "Popüler geri yüklemeler",
+    "description": "Orijinal Vine döngü sayısına göre sıralı · {{range}}",
+    "empty": "Yakın zamanda geri yüklenen Vine yok.",
+    "more": "Daha fazla yükle",
+    "expired": "Bu listenin süresi doldu.",
+    "latest": "En yeni listeyi yükle"
+  },
   "videoPage": {
     "seoTitle": "Divine'da Video",
     "seoDescription": "Bu videoyu Divine'da izle",

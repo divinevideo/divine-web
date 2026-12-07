@@ -881,6 +881,14 @@
     "recordWithCameraButton": "Nagraj kamerą",
     "cancelButton": "Anuluj"
   },
+  "recentRestorations": {
+    "title": "Popularne przywrócone Vines",
+    "description": "Według liczby oryginalnych zapętleń w Vine · {{range}}",
+    "empty": "Brak ostatnio przywróconych filmów Vine.",
+    "more": "Wczytaj więcej",
+    "expired": "Ta lista wygasła.",
+    "latest": "Wczytaj najnowszą listę"
+  },
   "videoPage": {
     "seoTitle": "Wideo na Divine",
     "seoDescription": "Obejrzyj to wideo na Divine",

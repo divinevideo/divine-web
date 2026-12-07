@@ -1,0 +1,85 @@
+import { useMemo } from 'react';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
+
+import { getFunnelcakeBaseUrl } from '@/config/api';
+import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
+import { useContentModeration } from '@/hooks/useModeration';
+import { filterBlockedVideos } from '@/lib/blocklistFilter';
+import { transformFunnelcakeResponse } from '@/lib/funnelcakeTransform';
+import {
+  fetchRecentRestorations,
+  RestorationFeedError,
+  type RestorationPageParam,
+} from '@/lib/recentRestorationsClient';
+import { videoAddress } from '@/lib/videoAddress';
+
+/**
+ * Funnelcake answers 503 on purpose while its hydration slots are busy or a
+ * replica has not loaded the newer hour yet. Retry those and network failures
+ * with React Query's backoff; a 4xx such as an expired batch never recovers.
+ */
+function shouldRetryRestorationFetch(failureCount: number, error: Error): boolean {
+  return failureCount < 2 && !(error instanceof RestorationFeedError && error.status < 500);
+}
+
+/**
+ * Ranked restorations for one browser history entry, with the viewer's
+ * blocklist, age-restriction and moderation rules applied.
+ */
+export function useRecentRestorations() {
+  const { checkContent } = useContentModeration();
+  const blockedPubkeys = useFeedBlocklist();
+  const { shouldHideVideo } = useAgeRestrictedPreference();
+  const queryClient = useQueryClient();
+  const apiUrl = getFunnelcakeBaseUrl();
+  const { key: visitKey } = useLocation();
+  // Keep pages for Back without pinning a new visit to an earlier hour.
+  const queryKey = ['recent-restorations', apiUrl, visitKey] as const;
+  const query = useInfiniteQuery({
+    queryKey,
+    initialPageParam: null as RestorationPageParam | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const page = await fetchRecentRestorations(apiUrl, pageParam, signal);
+      return { batch: page.batch, videos: transformFunnelcakeResponse(page.data), nextPage: page.nextPage };
+    },
+    getNextPageParam: (lastPage) => lastPage.nextPage,
+    staleTime: Infinity,
+    gcTime: 10 * 60 * 1000,
+    retry: shouldRetryRestorationFetch,
+  });
+  const pages = query.data?.pages;
+  // Fetch-state changes re-render without new pages; don't rescan up to 1,000 clips.
+  const { videos, hasAgeHiddenVideos } = useMemo(() => {
+    const seen = new Set<string>();
+    let hasAgeHiddenVideos = false;
+    const videos = filterBlockedVideos(pages?.flatMap((page) => page.videos) ?? [], blockedPubkeys).filter((video) => {
+      const address = videoAddress(video);
+      if (seen.has(address)) return false;
+      const moderation = checkContent({
+        pubkey: video.pubkey,
+        eventId: video.id,
+        hashtags: video.hashtags,
+        text: video.content,
+      });
+      if (moderation.shouldFilter) return false;
+      if (shouldHideVideo(video)) {
+        hasAgeHiddenVideos = true;
+        return false;
+      }
+      seen.add(address);
+      return true;
+    });
+    return { videos, hasAgeHiddenVideos };
+  }, [pages, blockedPubkeys, checkContent, shouldHideVideo]);
+
+  return {
+    query,
+    videos,
+    hasAgeHiddenVideos,
+    batch: pages?.[0].batch,
+    expired: query.error instanceof RestorationFeedError && query.error.status === 410,
+    loadLatest: () => queryClient.resetQueries({ queryKey, exact: true }),
+  };
+}

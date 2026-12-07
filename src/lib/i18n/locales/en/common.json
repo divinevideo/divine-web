@@ -867,6 +867,14 @@
     "recordWithCameraButton": "Record with Camera",
     "cancelButton": "Cancel"
   },
+  "recentRestorations": {
+    "title": "Popular restorations",
+    "description": "Ranked by original Vine loops · {{range}}",
+    "empty": "No recently restored Vines right now.",
+    "more": "Load more",
+    "expired": "This batch has expired.",
+    "latest": "Load the latest batch"
+  },
   "videoPage": {
     "seoTitle": "Video on Divine",
     "seoDescription": "Watch this video on Divine",
