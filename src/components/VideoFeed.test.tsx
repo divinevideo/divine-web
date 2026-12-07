@@ -205,6 +205,28 @@ describe('VideoFeed', () => {
     expect(screen.queryByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeNull();
   });
 
+  it('does not page automatically when the only watched video was already hidden by another filter', () => {
+    const base = { ...mockUseVideoProvider().data.pages[0].videos[0], kind: 34236 };
+    const watched = { ...base, id: 'watched-unverified', vineId: 'watched-unverified' };
+    const unseen = { ...base, id: 'unseen-unverified', vineId: 'unseen-unverified' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [watched, unseen] }] }, hasNextPage: true, fetchNextPage });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly verifiedOnly /></MemoryRouter>);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+  });
+
+  it('keeps visible cards when an automatic skip past watched videos fails', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const first = { ...base, id: 'first', vineId: 'first' };
+    const watched = { ...base, id: 'watched', vineId: 'watched' };
+    markVideoWatched(watched);
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [first] }, { videos: [watched] }] }, hasNextPage: true, fetchNextPage: vi.fn(), fetchedCount: 2, error: new Error('next page failed') });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.queryByText('Failed to load videos')).toBeNull();
+    expect(mockVideoCardWithMetrics.mock.calls.map(([props]) => props.video.id)).toContain('first');
+  });
+
   it('keeps compilation moving past a watched-only page after earlier visible videos', () => {
     const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
     const first = { ...base, id: 'first', vineId: 'first' };

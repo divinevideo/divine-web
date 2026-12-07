@@ -184,20 +184,21 @@ export function VideoFeed({
     });
   }, [allVideos, checkContent, verifiedOnly]);
   const watchedVideos = useMemo(() => unwatchedOnly ? readWatchedVideos(watchHistoryScope) : new Set<string>(), [unwatchedOnly, watchHistoryScope]);
-  const filteredVideos = useMemo(() => moderationVideos.filter(video =>
-    !shouldHideVideo(video) && !watchedVideos.has(videoAddress(video))
-  ), [moderationVideos, shouldHideVideo, watchedVideos]);
+  const shownVideos = useMemo(() => moderationVideos.filter(video => !shouldHideVideo(video)), [moderationVideos, shouldHideVideo]);
+  const filteredVideos = useMemo(() => shownVideos.filter(video => !watchedVideos.has(videoAddress(video))), [shownVideos, watchedVideos]);
 
-  // A page counts as skippable only when watch history emptied it. Pages emptied
-  // by other filters (e.g. Human Made) wait for the explicit next-page control
-  // instead of chaining through the catalog.
+  // A page counts as skippable only when watch history emptied it: nothing on it
+  // is visible, and history hid at least one video every other filter allowed.
+  // Pages emptied by other filters (e.g. Human Made) wait for the explicit
+  // next-page control instead of chaining through the catalog.
   const lastPageEmptiedByHistory = useMemo(() => {
     const lastPage = data?.pages[data.pages.length - 1];
     if (!unwatchedOnly || !lastPage) return false;
+    const watchedShown = new Set(shownVideos.filter(video => watchedVideos.has(videoAddress(video))).map(video => video.id));
     const visibleIds = new Set(filteredVideos.map(video => video.id));
     return !lastPage.videos.some(video => visibleIds.has(video.id)) &&
-      lastPage.videos.some(video => watchedVideos.has(videoAddress(video)));
-  }, [unwatchedOnly, data, filteredVideos, watchedVideos]);
+      lastPage.videos.some(video => watchedShown.has(video.id));
+  }, [unwatchedOnly, data, shownVideos, filteredVideos, watchedVideos]);
 
   useEffect(() => {
     if (!lastPageEmptiedByHistory || isLoading || isFetchingNextPage || error || !hasNextPage) return;
@@ -418,7 +419,9 @@ export function VideoFeed({
   }
 
   // Error state
-  if (error) {
+  // An automatic skip past watched pages must not tear down cards already on
+  // screen; the next-page control below lets the viewer retry.
+  if (error && !(unwatchedOnly && filteredVideos.length > 0)) {
     return (
       <div
         ref={feedRootRef}
