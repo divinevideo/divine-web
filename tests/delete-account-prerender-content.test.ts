@@ -54,6 +54,8 @@ function prerenderDeleteAccountPage(): string {
       recursive: true,
     });
     cpSync(resolve(REPO_ROOT, 'src/seo'), join(tmp, 'src/seo'), { recursive: true });
+    mkdirSync(join(tmp, 'src/config'), { recursive: true });
+    copyFileSync(resolve(REPO_ROOT, 'src/config/feed.ts'), join(tmp, 'src/config/feed.ts'));
     mkdirSync(join(tmp, 'src/lib/i18n'), { recursive: true });
     for (const file of ['index.ts', 'config.ts']) {
       copyFileSync(resolve(REPO_ROOT, 'src/lib/i18n', file), join(tmp, 'src/lib/i18n', file));

@@ -5,6 +5,7 @@
 import { type ComponentProps, type ComponentType, useContext, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useParams } from 'react-router-dom';
+import { isPopularRestorationsEnabled } from '@/config/feed';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { VideoFeed } from '@/components/VideoFeed';
@@ -363,9 +364,11 @@ export function DiscoveryPage() {
           <DiscoveryTabContent value="classics" activeTab={activeTab} className="mt-0 space-y-6">
             {/* Classic Viners horizontal row */}
             <ClassicVinersRow />
-            <SmartLink to="/discovery/classics/restored" className={buttonVariants({ variant: 'outline' })}>
-              {t('recentRestorations.title')}
-            </SmartLink>
+            {isPopularRestorationsEnabled() && (
+              <SmartLink to="/discovery/classics/restored" className={buttonVariants({ variant: 'outline' })}>
+                {t('recentRestorations.title')}
+              </SmartLink>
+            )}
 
             {/* Classic Vines feed - uses Funnelcake API */}
             <VideoFeed

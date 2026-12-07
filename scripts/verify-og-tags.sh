@@ -443,6 +443,9 @@ main() {
 
   local table_path
   for table_path in "${TABLE_ROUTES[@]}"; do
+    if [[ "$table_path" == "/discovery/classics/restored" && "${VITE_POPULAR_RESTORATIONS_ENABLED:-}" != "true" ]]; then
+      continue
+    fi
     if [[ "$table_path" == "/faq" ]] && is_cloudflare_target; then
       # Cloudflare redirects /faq to about.divine.video/faqs/ (public/_redirects)
       # while Fastly serves the prerendered page. That host split is a separate

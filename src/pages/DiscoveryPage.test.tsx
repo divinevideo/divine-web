@@ -144,6 +144,28 @@ describe('DiscoveryPage', () => {
     mockUseFeaturedTabArgs.length = 0;
   });
 
+  it.each(['', 'true'])('shows the restorations link only when explicitly enabled (%s)', (enabled) => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', enabled);
+    try {
+      render(
+        <MemoryRouter initialEntries={['/discovery/classics']}>
+          <Routes>
+            <Route path="/discovery/:tab" element={<DiscoveryPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      const link = screen.queryByRole('link', { name: 'Restauraciones populares' });
+      if (enabled === 'true') {
+        expect(link).toHaveAttribute('href', '/discovery/classics/restored');
+      } else {
+        expect(link).toBeNull();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('reports readiness for the destination tab on browser back', () => {
     function BackButton() {
       const navigate = useNavigate();

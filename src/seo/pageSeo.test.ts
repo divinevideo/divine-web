@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 // Plain JS config in the Fastly package; typed as any (noImplicitAny is off), so no directive is needed.
 import publishConfig from '../../compute-js/publish-content.config.js';
@@ -103,6 +103,17 @@ describe('normalizePath / findPageSeo', () => {
     expect(findPageSeo('/family/media-plan/')?.path).toBe('/family/media-plan');
   });
 
+  it('omits disabled restorations from the page head and prerender output', async () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', '');
+    try {
+      expect(findPageSeo('/discovery/classics/restored/')).toBeUndefined();
+      const heads = await resolveAllPageSeoForBuild();
+      expect(heads.map((head) => head.path)).not.toContain('/discovery/classics/restored');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns undefined for pages outside the table', () => {
     expect(findPageSeo('/')).toBeUndefined();
     expect(findPageSeo('/discovery')).toBeUndefined();
@@ -143,7 +154,13 @@ describe('resolvePageSeo', () => {
   });
 
   it('resolves every row in English for the build', async () => {
-    const heads = await resolveAllPageSeoForBuild();
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
+    let heads: Awaited<ReturnType<typeof resolveAllPageSeoForBuild>>;
+    try {
+      heads = await resolveAllPageSeoForBuild();
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(heads).toHaveLength(30);
     PAGE_SEO.forEach((row, index) => {
       const head = heads[index];

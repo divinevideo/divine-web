@@ -140,6 +140,10 @@ ranks the last completed import hour by original Vine loops and keeps up to
 1,000 clips. The page scrolls through 24-entry pages from Funnelcake's
 `/api/videos/recent-restorations` endpoint. Following pages pin the same batch
 across an hourly refresh, and Funnelcake applies current public visibility.
+Production builds expose the route, Classics link and sitemap entry when
+`VITE_POPULAR_RESTORATIONS_ENABLED=true`. While disabled, a direct visit
+returns to Classics. Verify the hourly exporter and public API before setting
+the repository variable and running the production web build.
 
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.

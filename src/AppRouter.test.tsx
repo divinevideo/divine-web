@@ -59,6 +59,10 @@ vi.mock('./pages/DiscoveryPage', () => ({
   default: () => <div data-testid="discovery-page" />,
 }));
 
+vi.mock('./pages/RecentRestorationsPage', () => ({
+  default: () => <h1>Popular restorations</h1>,
+}));
+
 vi.mock('./pages/HashtagPage', async () => {
   const { useParams } = await import('react-router-dom');
   return {
@@ -120,6 +124,33 @@ describe('AppRouter', () => {
     sessionStorage.clear();
     window.history.pushState({}, '', '/');
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it('returns a disabled restorations deep link to Classics', async () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', '');
+    try {
+      window.history.pushState({}, '', '/discovery/classics/restored');
+      renderRouter();
+
+      expect(await screen.findByTestId('discovery-page')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/discovery/classics');
+      expect(screen.queryByRole('heading', { name: 'Popular restorations' })).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('opens a restorations deep link when enabled', async () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
+    try {
+      window.history.pushState({}, '', '/discovery/classics/restored');
+      renderRouter();
+
+      expect(await screen.findByRole('heading', { name: 'Popular restorations' })).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/discovery/classics/restored');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   // A reload of a logged-in page has a moment before the saved sign-in
