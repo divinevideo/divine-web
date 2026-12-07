@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 
@@ -39,26 +40,29 @@ export function useRecentRestorations() {
     gcTime: 10 * 60 * 1000,
     retry: false,
   });
-  const loaded = query.data?.pages.flatMap((page) => page.videos) ?? [];
-  const seen = new Set<string>();
-  const videos = filterBlockedVideos(loaded, blockedPubkeys).filter((video) => {
-    const address = videoAddress(video);
-    if (seen.has(address) || shouldHideVideo(video)) return false;
-    const moderation = checkContent({
-      pubkey: video.pubkey,
-      eventId: video.id,
-      hashtags: video.hashtags,
-      text: video.content,
+  const pages = query.data?.pages;
+  // Fetch-state changes re-render without new pages; don't rescan up to 1,000 clips.
+  const videos = useMemo(() => {
+    const seen = new Set<string>();
+    return filterBlockedVideos(pages?.flatMap((page) => page.videos) ?? [], blockedPubkeys).filter((video) => {
+      const address = videoAddress(video);
+      if (seen.has(address) || shouldHideVideo(video)) return false;
+      const moderation = checkContent({
+        pubkey: video.pubkey,
+        eventId: video.id,
+        hashtags: video.hashtags,
+        text: video.content,
+      });
+      if (moderation.shouldFilter) return false;
+      seen.add(address);
+      return true;
     });
-    if (moderation.shouldFilter) return false;
-    seen.add(address);
-    return true;
-  });
+  }, [pages, blockedPubkeys, checkContent, shouldHideVideo]);
 
   return {
     query,
     videos,
-    batch: query.data?.pages[0].batch,
+    batch: pages?.[0].batch,
     expired: query.error instanceof RestorationFeedError && query.error.status === 410,
     loadLatest: () => queryClient.resetQueries({ queryKey, exact: true }),
   };

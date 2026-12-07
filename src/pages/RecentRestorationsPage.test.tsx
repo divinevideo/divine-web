@@ -14,18 +14,22 @@ vi.mock('@/components/VideoGrid', () => ({
   ),
 }));
 
+const moderation = vi.hoisted(() => ({
+  blocked: new Set(['e'.repeat(64)]),
+  checkContent: vi.fn(({ text }: { text: string }) => ({ shouldFilter: text === 'Muted video' })),
+  shouldHideVideo: () => false,
+}));
+
 vi.mock('@/hooks/useFeedBlocklist', () => ({
-  useFeedBlocklist: () => new Set(['e'.repeat(64)]),
+  useFeedBlocklist: () => moderation.blocked,
 }));
 
 vi.mock('@/hooks/useModeration', () => ({
-  useContentModeration: () => ({
-    checkContent: ({ text }: { text: string }) => ({ shouldFilter: text === 'Muted video' }),
-  }),
+  useContentModeration: () => ({ checkContent: moderation.checkContent }),
 }));
 
 vi.mock('@/hooks/useAgeRestrictedPreference', () => ({
-  useAgeRestrictedPreference: () => ({ shouldHideVideo: () => false }),
+  useAgeRestrictedPreference: () => ({ shouldHideVideo: moderation.shouldHideVideo }),
 }));
 
 const batch = 1_700_002_800;
@@ -48,15 +52,19 @@ function NewVisit() {
   return <button onClick={() => navigate('/discovery/classics/restored')}>Open restorations again</button>;
 }
 
-function mountPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
-  return render(
+function pageTree(client: QueryClient) {
+  return (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/discovery/classics/restored']}>
         <NewVisit />
         <RecentRestorationsPage />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function mountPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  return render(pageTree(client));
 }
 
 describe('Popular restorations', () => {
@@ -139,6 +147,23 @@ describe('Popular restorations', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(216);
     expect(makeResponse).toHaveBeenCalledTimes(9);
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
+  it('does not re-run moderation over loaded clips when nothing new arrived', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      batch,
+      next_offset: null,
+      data: [rawVideo(0), rawVideo(1)],
+    })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = mountPage(client);
+    await screen.findByText('Rank 2');
+    moderation.checkContent.mockClear();
+
+    view.rerender(pageTree(client));
+
+    expect(screen.getByText('Rank 2')).toBeInTheDocument();
+    expect(moderation.checkContent).not.toHaveBeenCalled();
   });
 
   it('keeps loaded pages when the viewer returns from a video', async () => {
