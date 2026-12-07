@@ -10,6 +10,9 @@ import { AppSidebar } from './AppSidebar';
 import type { CategoryWithConfig } from '@/hooks/useCategories';
 import type { PlatformStats } from '@/hooks/usePlatformStats';
 
+const RECOVERED_VINE_COUNT = 2158963;
+const RECOVERED_VINES_LABEL = `${RECOVERED_VINE_COUNT.toLocaleString()} Vines recuperados`;
+
 const { mockNavigate, mockSetTheme, mockCategories, shell, mockStats } = vi.hoisted(() => ({
   mockStats: { current: undefined as PlatformStats | undefined },
   mockNavigate: vi.fn(),
@@ -62,7 +65,7 @@ vi.mock('@/components/auth/LoginArea', () => ({
 
 describe('AppSidebar', () => {
   beforeEach(async () => {
-    mockStats.current = { total_events: 0, total_videos: 0, vine_videos: 2158963 };
+    mockStats.current = { total_events: 0, total_videos: 0, vine_videos: RECOVERED_VINE_COUNT };
     const storage = new Map<string, string>();
 
     Object.defineProperty(window, 'localStorage', {
@@ -151,12 +154,12 @@ describe('AppSidebar', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('2,158,963 Vines recuperados')).toBeVisible();
-    expect(screen.queryByRole('link', { name: '2,158,963 Vines recuperados' })).not.toBeInTheDocument();
+    expect(screen.getByText(RECOVERED_VINES_LABEL)).toBeVisible();
+    expect(screen.queryByRole('link', { name: RECOVERED_VINES_LABEL })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Restauraciones populares' })).not.toBeInTheDocument();
   });
 
-  it.each(['Restauraciones populares', '2,158,963 Vines recuperados'])(
+  it.each(['Restauraciones populares', RECOVERED_VINES_LABEL])(
     'opens the restorations feed from %s without expanding About Divine',
     (label) => {
       vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
