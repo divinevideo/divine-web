@@ -51,11 +51,12 @@ export function useRecentRestorations() {
   });
   const pages = query.data?.pages;
   // Fetch-state changes re-render without new pages; don't rescan up to 1,000 clips.
-  const videos = useMemo(() => {
+  const { videos, hasAgeHiddenVideos } = useMemo(() => {
     const seen = new Set<string>();
-    return filterBlockedVideos(pages?.flatMap((page) => page.videos) ?? [], blockedPubkeys).filter((video) => {
+    let hasAgeHiddenVideos = false;
+    const videos = filterBlockedVideos(pages?.flatMap((page) => page.videos) ?? [], blockedPubkeys).filter((video) => {
       const address = videoAddress(video);
-      if (seen.has(address) || shouldHideVideo(video)) return false;
+      if (seen.has(address)) return false;
       const moderation = checkContent({
         pubkey: video.pubkey,
         eventId: video.id,
@@ -63,14 +64,20 @@ export function useRecentRestorations() {
         text: video.content,
       });
       if (moderation.shouldFilter) return false;
+      if (shouldHideVideo(video)) {
+        hasAgeHiddenVideos = true;
+        return false;
+      }
       seen.add(address);
       return true;
     });
+    return { videos, hasAgeHiddenVideos };
   }, [pages, blockedPubkeys, checkContent, shouldHideVideo]);
 
   return {
     query,
     videos,
+    hasAgeHiddenVideos,
     batch: pages?.[0].batch,
     expired: query.error instanceof RestorationFeedError && query.error.status === 410,
     loadLatest: () => queryClient.resetQueries({ queryKey, exact: true }),

@@ -1,6 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { AgeRestrictedPreferenceCard } from '@/components/AgeRestrictedPreferenceCard';
 import { VideoGrid } from '@/components/VideoGrid';
 import { Button } from '@/components/ui/button';
 import { usePageContentReady } from '@/hooks/usePageContentReady';
@@ -54,7 +55,7 @@ function RestorationLoadError({ expired, onRetry }: { expired: boolean; onRetry:
 export default function RecentRestorationsPage() {
   const { t, i18n } = useTranslation();
   const sentinel = useRef<HTMLDivElement>(null);
-  const { query, videos, batch, expired, loadLatest } = useRecentRestorations();
+  const { query, videos, hasAgeHiddenVideos, batch, expired, loadLatest } = useRecentRestorations();
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = query;
   const range = batch && formatRestorationHour(batch, i18n.resolvedLanguage);
 
@@ -70,7 +71,9 @@ export default function RecentRestorationsPage() {
       {query.isPending && <p role="status" className="text-muted-foreground">{t('videoPage.loadingVideos')}</p>}
       {videos.length > 0 && <VideoGrid videos={videos} prioritizeFirstThumbnail />}
       {query.isSuccess && videos.length === 0 && !hasNextPage && (
-        <p role="status" className="text-muted-foreground">{t('recentRestorations.empty')}</p>
+        hasAgeHiddenVideos
+          ? <AgeRestrictedPreferenceCard />
+          : <p role="status" className="text-muted-foreground">{t('recentRestorations.empty')}</p>
       )}
       {query.isError && (
         <RestorationLoadError expired={expired} onRetry={() => {

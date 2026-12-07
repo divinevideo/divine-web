@@ -17,7 +17,6 @@ vi.mock('@/components/VideoGrid', () => ({
 const moderation = vi.hoisted(() => ({
   blocked: new Set(['e'.repeat(64)]),
   checkContent: vi.fn(({ text }: { text: string }) => ({ shouldFilter: text === 'Muted video' })),
-  shouldHideVideo: () => false,
 }));
 
 vi.mock('@/hooks/useFeedBlocklist', () => ({
@@ -26,10 +25,6 @@ vi.mock('@/hooks/useFeedBlocklist', () => ({
 
 vi.mock('@/hooks/useModeration', () => ({
   useContentModeration: () => ({ checkContent: moderation.checkContent }),
-}));
-
-vi.mock('@/hooks/useAgeRestrictedPreference', () => ({
-  useAgeRestrictedPreference: () => ({ shouldHideVideo: moderation.shouldHideVideo }),
 }));
 
 const batch = 1_700_002_800;
@@ -75,6 +70,7 @@ describe('Popular restorations', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    localStorage.removeItem('hide-age-restricted-videos');
   });
 
   it('keeps ranked order and viewer moderation across pages', async () => {
@@ -120,6 +116,27 @@ describe('Popular restorations', () => {
     } finally {
       clock.mockRestore();
     }
+  });
+
+  it('lets viewers recover clips hidden by their age preference when the batch ends', async () => {
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    const fetchPage = vi.fn().mockResolvedValue(Response.json({
+      batch,
+      next_offset: null,
+      data: [{ ...rawVideo(0), age_restricted: true }, rawVideo(1, 'Muted video')],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+
+    const showVideos = await screen.findByRole('button', { name: 'Show age-restricted videos' });
+    expect(screen.queryByText('Rank 1')).toBeNull();
+    expect(screen.queryByText('No recently restored Vines right now.')).toBeNull();
+
+    await userEvent.click(showVideos);
+
+    expect(await screen.findByText('Rank 1')).toBeInTheDocument();
+    expect(screen.queryByText('Muted video')).toBeNull();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
   });
 
   it('loads hundreds of clips on scroll and stops at the end of the batch', async () => {
