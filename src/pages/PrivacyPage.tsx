@@ -184,8 +184,8 @@ export function PrivacyPage() {
               connected to, which handle them under their own rules. Divine uses them to count views and to
               improve recommendations, and keeps each account&rsquo;s viewing history with no set end date, until
               the account is deleted. In the app, turning off &ldquo;Share usage data&rdquo; stops these events.
-              divine.video does not offer that setting yet, so watching videos there while signed in always sends
-              them.
+              divine.video does not offer this setting. When you are signed in, divine.video sends view events for
+              eligible playback.
             </p>
             <p className="mb-3">
               <strong className="text-foreground">Push notifications.</strong> If you allow notifications, the
@@ -424,10 +424,12 @@ export function PrivacyPage() {
               the purchase, never your Nostr public key.
             </p>
             <p className="mb-3">
-              When you are signed in, the Divine app and divine.video ask Divine for your Supporter status
-              (divine.video on most pages; the app when you open Settings, your profile, or the Supporter screen).
-              The first time, Divine creates a Supporter record for your public key, with public recognition turned
-              off, even if you never buy anything.
+              When you are signed in, the Divine app asks Divine for your Supporter status when you open Settings,
+              your profile, or the Supporter screen. divine.video asks automatically on most pages if you signed in
+              with a Divine account or by entering your private key. If you signed in with an external signer, such
+              as a browser extension, divine.video asks only when you choose to check. The first time the app or
+              divine.video asks, Divine creates a Supporter record for your public key, with public recognition
+              turned off, even if you never buy anything.
             </p>
             <p className="mb-3">
               Purchases made through Apple&rsquo;s or Google&rsquo;s testing programs, such as TestFlight, are
