@@ -45,7 +45,7 @@ function RestorationLoadError({ expired, onRetry }: { expired: boolean; onRetry:
     <div role="alert" className="space-y-3">
       <p>{t(expired ? 'recentRestorations.expired' : 'profilePage.failedToLoadVideos')}</p>
       <Button variant="outline" onClick={onRetry}>
-        {t(expired ? 'rss.latestVideos' : 'profilePage.tryAgain')}
+        {t(expired ? 'recentRestorations.latest' : 'profilePage.tryAgain')}
       </Button>
     </div>
   );

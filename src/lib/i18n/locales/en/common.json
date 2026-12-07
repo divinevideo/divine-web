@@ -872,7 +872,8 @@
     "description": "Ranked by original Vine loops · {{range}}",
     "empty": "No recently restored Vines right now.",
     "more": "Load more",
-    "expired": "This batch has expired."
+    "expired": "This batch has expired.",
+    "latest": "Load the latest batch"
   },
   "videoPage": {
     "seoTitle": "Video on Divine",

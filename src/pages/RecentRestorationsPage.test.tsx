@@ -242,7 +242,7 @@ describe('Popular restorations', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('This batch has expired');
     expect(fetchPage).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Rank 1')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Latest Videos' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Load the latest batch' }));
     expect(await screen.findByText('Rank 100')).toBeInTheDocument();
     expect(screen.queryByText('Rank 1')).toBeNull();
   });

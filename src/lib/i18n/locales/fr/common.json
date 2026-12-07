@@ -879,7 +879,8 @@
     "description": "Classées par nombre de boucles sur Vine · {{range}}",
     "empty": "Aucun Vine restauré récemment.",
     "more": "Afficher plus",
-    "expired": "Cette sélection a expiré."
+    "expired": "Cette sélection a expiré.",
+    "latest": "Afficher la dernière sélection"
   },
   "videoPage": {
     "seoTitle": "Vidéo sur Divine",

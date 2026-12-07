@@ -872,7 +872,8 @@
     "description": "Vine의 원래 반복 재생 횟수순 · {{range}}",
     "empty": "최근에 복원된 Vine이 없습니다.",
     "more": "더 불러오기",
-    "expired": "이 목록은 만료되었습니다."
+    "expired": "이 목록은 만료되었습니다.",
+    "latest": "최신 목록 불러오기"
   },
   "videoPage": {
     "seoTitle": "Divine의 비디오",

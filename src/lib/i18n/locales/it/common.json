@@ -879,7 +879,8 @@
     "description": "Ordinati per loop originali su Vine · {{range}}",
     "empty": "Nessun Vine restaurato di recente.",
     "more": "Carica altro",
-    "expired": "Questa selezione è scaduta."
+    "expired": "Questa selezione è scaduta.",
+    "latest": "Carica la selezione più recente"
   },
   "videoPage": {
     "seoTitle": "Video su Divine",

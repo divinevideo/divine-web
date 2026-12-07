@@ -879,7 +879,8 @@
     "description": "Em ordem de loops originais no Vine · {{range}}",
     "empty": "Não há Vines restaurados recentemente.",
     "more": "Carregar mais",
-    "expired": "Esta seleção expirou."
+    "expired": "Esta seleção expirou.",
+    "latest": "Carregar a seleção mais recente"
   },
   "videoPage": {
     "seoTitle": "Vídeo na Divine",

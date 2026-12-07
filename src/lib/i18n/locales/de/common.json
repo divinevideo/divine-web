@@ -872,7 +872,8 @@
     "description": "Nach ursprünglichen Vine-Loops sortiert · {{range}}",
     "empty": "Keine kürzlich restaurierten Vines.",
     "more": "Mehr laden",
-    "expired": "Diese Auswahl ist abgelaufen."
+    "expired": "Diese Auswahl ist abgelaufen.",
+    "latest": "Neueste Auswahl laden"
   },
   "videoPage": {
     "seoTitle": "Video auf Divine",

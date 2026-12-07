@@ -872,7 +872,8 @@
     "description": "Xếp theo số vòng lặp gốc trên Vine · {{range}}",
     "empty": "Hiện chưa có video Vine nào mới được khôi phục.",
     "more": "Tải thêm",
-    "expired": "Danh sách này đã hết hạn."
+    "expired": "Danh sách này đã hết hạn.",
+    "latest": "Tải danh sách mới nhất"
   },
   "videoPage": {
     "seoTitle": "Video trên Divine",
