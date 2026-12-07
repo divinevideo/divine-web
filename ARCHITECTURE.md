@@ -823,3 +823,18 @@ Optional linked-account proof checks wait for the critical name/NIP-05 reads; ca
 verified badges remain visible. Both HTML entry surfaces preconnect to the canonical
 REST API and media origins. HLS playback runtime code is imported only when a
 player needs an HLS source; MP4 playback and profile thumbnails do not load it.
+
+## Unwatched Classics
+
+Discovery's Classics tab offers an optional “Unwatched only” switch over the
+existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
+most recently watched logical video identities per account (or signed-out
+browser) in localStorage. Playback qualifies at 75% of the video's duration,
+independent of analytics consent or successful view-event publication. Storage
+failures never interrupt playback. This history is local to the browser and
+does not import earlier views or sync with mobile.
+
+The feed snapshots history when opened or when the switch/account changes, so
+a playing video stays mounted. Empty watched batches continue through API
+pagination; partially filtered batches retain the explicit next-page control.
+Fullscreen and compilation playback use the filtered list.

@@ -4,14 +4,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useVideoMetricsTracker } from './useVideoMetricsTracker';
+import { readWatchedVideos } from '@/lib/watchHistory';
+import { videoAddress } from '@/lib/videoAddress';
 import type { ParsedVideoData } from '@/types/video';
 
 // Mock the view event publisher
+const mockViewer = vi.hoisted(() => ({ isAuthenticated: true, viewerPubkey: undefined as string | undefined }));
 const mockPublishViewEvent = vi.fn().mockResolvedValue(true);
 vi.mock('./useViewEventPublisher', () => ({
   useViewEventPublisher: () => ({
     publishViewEvent: mockPublishViewEvent,
-    isAuthenticated: true,
+    ...mockViewer,
   }),
 }));
 
@@ -43,6 +46,9 @@ const makeVideo = (id: string): ParsedVideoData => ({
 describe('useVideoMetricsTracker', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    mockViewer.isAuthenticated = true;
+    mockViewer.viewerPubkey = undefined;
     vi.useFakeTimers();
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
@@ -52,6 +58,56 @@ describe('useVideoMetricsTracker', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('remembers actual playback after 75%, excluding paused or stalled time', () => {
+    const video = makeVideo('watched');
+    const { rerender } = renderHook(({ isPlaying, currentTime }) => useVideoMetricsTracker({
+      video, isPlaying, currentTime, duration: 6,
+    }), { initialProps: { isPlaying: true, currentTime: 0 } });
+    act(() => { vi.advanceTimersByTime(10000); });
+    expect(readWatchedVideos().size).toBe(0);
+    for (const currentTime of [1, 2, 3]) rerender({ isPlaying: true, currentTime });
+    expect(readWatchedVideos().size).toBe(0);
+    rerender({ isPlaying: false, currentTime: 3 });
+    act(() => { vi.advanceTimersByTime(10000); });
+    expect(readWatchedVideos().size).toBe(0);
+    for (const currentTime of [3, 4, 5]) rerender({ isPlaying: true, currentTime });
+    expect(readWatchedVideos().has(videoAddress(video))).toBe(true);
+  });
+
+  it('ignores seeking, disabled playback, and watch time from the previous video', () => {
+    const first = makeVideo('first');
+    const second = makeVideo('second');
+    const { rerender } = renderHook(({ video, enabled, currentTime }) => useVideoMetricsTracker({
+      video, enabled, isPlaying: true, currentTime, duration: 6,
+    }), { initialProps: { video: first, enabled: false, currentTime: 0 } });
+    rerender({ video: first, enabled: false, currentTime: 5 });
+    expect(readWatchedVideos().size).toBe(0);
+    for (const currentTime of [0, 1, 2]) rerender({ video: first, enabled: true, currentTime });
+    for (const currentTime of [0, 1, 2]) rerender({ video: second, enabled: true, currentTime });
+    expect(readWatchedVideos().size).toBe(0);
+    rerender({ video: second, enabled: true, currentTime: 5 });
+    expect(readWatchedVideos().size).toBe(0);
+    for (const currentTime of [0, 1, 2]) rerender({ video: second, enabled: true, currentTime });
+    expect([...readWatchedVideos()]).toEqual([videoAddress(second)]);
+  });
+
+  it('records signed-out viewing without publishing and resets progress on account changes', () => {
+    mockViewer.isAuthenticated = false;
+    const video = makeVideo('local-only');
+    const { rerender } = renderHook(({ currentTime }) => useVideoMetricsTracker({
+      video, isPlaying: true, currentTime, duration: 6,
+    }), { initialProps: { currentTime: 0 } });
+    for (const currentTime of [1, 2, 3, 4, 5]) rerender({ currentTime });
+    expect(readWatchedVideos().has(videoAddress(video))).toBe(true);
+    expect(mockPublishViewEvent).not.toHaveBeenCalled();
+    mockViewer.viewerPubkey = 'viewer';
+    rerender({ currentTime: 5 });
+    for (const currentTime of [0, 1, 2]) rerender({ currentTime });
+    expect(readWatchedVideos('viewer').size).toBe(0);
+    for (const currentTime of [3, 4]) rerender({ currentTime });
+    expect(readWatchedVideos('viewer').has(videoAddress(video))).toBe(true);
   });
 
   it('does not publish when disabled', () => {

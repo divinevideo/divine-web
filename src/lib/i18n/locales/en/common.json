@@ -76,7 +76,12 @@
     "tags": "Tags",
     "verifiedOnly": "Human Made",
     "verifiedOnlyHint": "Showing only videos with ProofMode verification",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Unwatched only",
+    "unwatchedClassicsHint": "Most popular by original Vine loops. Watch history stays in this browser.",
+    "noUnwatchedClassics": "No unwatched classics in this batch",
+    "findingUnwatchedClassics": "Looking for more classics you haven't watched yet…",
+    "unwatchedClassicsEnd": "You're caught up. Turn off Unwatched only to revisit the classics."
   },
   "categories": {
     "music": "Music",

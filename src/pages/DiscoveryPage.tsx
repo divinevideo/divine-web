@@ -14,6 +14,7 @@ import { VerifiedOnlyToggle } from '@/components/VerifiedOnlyToggle';
 import { HashtagExplorer } from '@/components/HashtagExplorer';
 import { ClassicVinersRow } from '@/components/ClassicVinersRow';
 import { SmartLink } from '@/components/SmartLink';
+import { Switch } from '@/components/ui/switch';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Star, Hash, Flame, Sparkle as Sparkles } from '@phosphor-icons/react';
@@ -161,6 +162,7 @@ export function DiscoveryPage() {
   const initialTab = allowedTabs.includes(normalizedTab) ? normalizedTab : defaultTab;
   const [activeTab, setActiveTab] = useState(initialTab);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [unwatchedOnly, setUnwatchedOnly] = useState(false);
 
   // Note: We no longer force relay changes here as it causes navigation delays
   // The default relay (relay.divine.video) is already configured in App.tsx
@@ -370,14 +372,24 @@ export function DiscoveryPage() {
               </SmartLink>
             )}
 
-            {/* Classic Vines feed - uses Funnelcake API */}
+            <div className="space-y-1">
+              <label htmlFor="unwatched-classics" className="flex items-center gap-3 font-medium">
+                <Switch id="unwatched-classics" checked={unwatchedOnly} onCheckedChange={setUnwatchedOnly} aria-describedby="unwatched-classics-hint" />
+                {t('discovery.unwatchedOnly')}
+              </label>
+              <p id="unwatched-classics-hint" className="text-sm text-muted-foreground">
+                {t('discovery.unwatchedClassicsHint')}
+              </p>
+            </div>
             <VideoFeed
               feedType="classics"
               verifiedOnly={verifiedOnly}
               accent="violet"
               data-testid="video-feed-classics"
               className="space-y-6"
-              key="classics"
+              unwatchedOnly={unwatchedOnly}
+              watchHistoryScope={user?.pubkey}
+              key={`classics-${unwatchedOnly}-${user?.pubkey ?? 'anonymous'}`}
             />
           </DiscoveryTabContent>
 

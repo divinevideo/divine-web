@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import { initializeI18n } from '@/lib/i18n';
+import { markVideoWatched } from '@/lib/watchHistory';
 import { VideoFeed } from './VideoFeed';
 
 const {
@@ -163,6 +164,35 @@ describe('VideoFeed', () => {
       fetchedCount: 1,
       dataSource: 'funnelcake',
     });
+  });
+
+  it('keeps popularity order while excluding watched logical identities', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const videos = [
+      { ...base, id: 'replacement', vineId: 'watched' },
+      { ...base, id: 'unseen-popular', vineId: 'popular' },
+      { ...base, id: 'unseen-next', vineId: 'next' },
+    ];
+    markVideoWatched({ ...videos[0], id: 'old-event' }, 'viewer');
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos }] }, fetchedCount: 3 });
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly watchHistoryScope="viewer" /></MemoryRouter>);
+    expect(mockVideoCardWithMetrics.mock.calls.map(([props]) => props.video.id)).toEqual(['unseen-popular', 'unseen-next']);
+    markVideoWatched(videos[1], 'viewer');
+    mockVideoCardWithMetrics.mockClear();
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly watchHistoryScope="viewer" /></MemoryRouter>);
+    expect(screen.getAllByRole('button', { name: 'Start video' })).toHaveLength(2);
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly watchHistoryScope="other" /></MemoryRouter>);
+    expect(screen.getAllByRole('button', { name: 'Start video' })).toHaveLength(3);
+  });
+
+  it('continues past an entirely watched page without changing scroll progress', () => {
+    const video = { ...mockUseVideoProvider().data.pages[0].videos[0], kind: 34236, vineId: 'watched' };
+    markVideoWatched(video);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [video] }] }, hasNextPage: true, fetchNextPage });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeDefined();
   });
 
   it('offers the app inline after playback, without an entry prompt', () => {

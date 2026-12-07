@@ -33,6 +33,8 @@ import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
 import type { PopularPeriod, PopularSource } from '@/hooks/useInfiniteVideosFunnelcake';
 import { trackEvent } from '@/lib/analytics';
+import { readWatchedVideos } from '@/lib/watchHistory';
+import { videoAddress } from '@/lib/videoAddress';
 
 type ViewMode = 'feed' | 'grid';
 
@@ -46,6 +48,8 @@ interface VideoFeedProps {
   sortMode?: SortMode; // NIP-50 sort mode (hot, top, rising, controversial)
   popularSource?: PopularSource;
   popularPeriod?: PopularPeriod;
+  unwatchedOnly?: boolean;
+  watchHistoryScope?: string;
   viewMode?: ViewMode; // Display mode: feed (full cards) or grid (thumbnails)
   className?: string;
   verifiedOnly?: boolean; // Filter to show only ProofMode verified videos
@@ -71,6 +75,8 @@ export function VideoFeed({
   sortMode,
   popularSource,
   popularPeriod,
+  unwatchedOnly = false,
+  watchHistoryScope,
   viewMode = 'feed',
   className,
   verifiedOnly = false,
@@ -177,7 +183,16 @@ export function VideoFeed({
       return true;
     });
   }, [allVideos, checkContent, verifiedOnly]);
-  const filteredVideos = useMemo(() => moderationVideos.filter(video => !shouldHideVideo(video)), [moderationVideos, shouldHideVideo]);
+  const watchedVideos = useMemo(() => unwatchedOnly ? readWatchedVideos(watchHistoryScope) : new Set<string>(), [unwatchedOnly, watchHistoryScope]);
+  const filteredVideos = useMemo(() => moderationVideos.filter(video =>
+    !shouldHideVideo(video) && !watchedVideos.has(videoAddress(video))
+  ), [moderationVideos, shouldHideVideo, watchedVideos]);
+
+  useEffect(() => {
+    if (unwatchedOnly && !isLoading && !isFetchingNextPage && !error && hasNextPage && filteredVideos.length === 0) {
+      void fetchNextPage();
+    }
+  }, [unwatchedOnly, isLoading, isFetchingNextPage, error, hasNextPage, filteredVideos.length, fetchNextPage]);
 
   useEffect(() => {
     if (!isLoading && filteredVideos.length > 0) {
@@ -440,7 +455,7 @@ export function VideoFeed({
           <CardContent className="py-16 px-8 text-center">
             <div className="max-w-md mx-auto space-y-6">
               {/* Show reclining Divine image for discovery/trending/classics feeds when no videos */}
-              {(feedType === 'discovery' || feedType === 'trending' || feedType === 'classics') && !allFiltered ? (
+              {(feedType === 'discovery' || feedType === 'trending' || feedType === 'classics') && !allFiltered && !unwatchedOnly ? (
                 <>
                   <div className="mx-auto -mx-8 -mt-16">
                     <img
@@ -468,7 +483,9 @@ export function VideoFeed({
                   </div>
                   <div className="space-y-2">
                     <p className="text-lg font-medium text-foreground">
-                      {allFiltered
+                      {unwatchedOnly
+                        ? t('discovery.noUnwatchedClassics')
+                        : allFiltered
                         ? "All videos filtered"
                         : feedType === 'home'
                         ? "Your feed is empty"
@@ -481,7 +498,9 @@ export function VideoFeed({
                         : "No videos found"}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      {allFiltered
+                      {unwatchedOnly
+                        ? t(hasNextPage ? 'discovery.findingUnwatchedClassics' : 'discovery.unwatchedClassicsEnd')
+                        : allFiltered
                         ? "All videos from this feed match your filters. Adjust your viewing preferences in moderation settings to see them."
                         : feedType === 'home'
                         ? "Follow some creators to see their videos here!"

@@ -93,14 +93,14 @@ vi.mock('@/components/DiscoverySeo', () => ({
 }));
 
 vi.mock('@/components/VideoFeed', () => ({
-  VideoFeed: ({ feedType, featuredTabId }: { feedType: string; featuredTabId?: string }) => {
+  VideoFeed: ({ feedType, featuredTabId, unwatchedOnly }: { feedType: string; featuredTabId?: string; unwatchedOnly?: boolean }) => {
     usePageContentReady(feedType === 'classics' ? 'empty' : 'ready');
     const message = feedType === 'featured' && mockFeaturedFeedState.current !== 'normal'
       ? mockFeaturedFeedState.current
       : null;
 
     return (
-      <div data-testid={`video-feed-${feedType}`} data-featured-tab-id={featuredTabId}>
+      <div data-testid={`video-feed-${feedType}`} data-featured-tab-id={featuredTabId} data-unwatched-only={unwatchedOnly}>
         {message}
       </div>
     );
@@ -142,6 +142,15 @@ describe('DiscoveryPage', () => {
     mockFeaturedApiUrl.current = 'https://api.divine.video';
     mockFeaturedFeedState.current = 'normal';
     mockUseFeaturedTabArgs.length = 0;
+  });
+
+  it('lets viewers request unwatched classics', () => {
+    render(<MemoryRouter initialEntries={['/discovery/classics']}><Routes><Route path="/discovery/:tab" element={<DiscoveryPage />} /></Routes></MemoryRouter>);
+    const toggle = screen.getByRole('switch', { name: 'Unwatched only' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('video-feed-classics')).toHaveAttribute('data-unwatched-only', 'true');
   });
 
   it.each(['', 'true'])('shows the restorations link only when explicitly enabled (%s)', (enabled) => {
