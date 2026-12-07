@@ -831,11 +831,13 @@ existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
 most recently watched logical video identities per account (or signed-out
 browser) in localStorage. Playback qualifies at 75% of the video's duration,
 independent of analytics consent or successful view-event publication. Storage
-failures never interrupt playback. This history is local to the browser and
-does not import earlier views or sync with mobile.
+failures never interrupt playback. This history is local to the browser origin
+(creator subdomains keep their own) and does not import earlier views or sync
+with mobile.
 
 The feed snapshots history when opened or when the switch/account changes, so
-a playing video stays mounted. Watched-only batches continue through API
-pagination even after earlier visible results; partially filtered batches retain
+a playing video stays mounted. Batches emptied by watch history continue
+through API pagination even after earlier visible results; batches emptied only
+by other filters wait for the next-page control; partially filtered batches retain
 the explicit next-page control.
 Fullscreen and compilation playback use the filtered list.

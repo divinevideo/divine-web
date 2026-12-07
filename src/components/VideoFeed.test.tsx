@@ -195,6 +195,16 @@ describe('VideoFeed', () => {
     expect(screen.getByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeDefined();
   });
 
+  it('does not page automatically when another filter empties a page with nothing watched', () => {
+    const video = { ...mockUseVideoProvider().data.pages[0].videos[0], kind: 34236, vineId: 'unverified' };
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [video] }] }, hasNextPage: true, fetchNextPage });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly verifiedOnly /></MemoryRouter>);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+    expect(screen.getByText('All videos filtered')).toBeDefined();
+    expect(screen.queryByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeNull();
+  });
+
   it('keeps compilation moving past a watched-only page after earlier visible videos', () => {
     const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
     const first = { ...base, id: 'first', vineId: 'first' };

@@ -188,14 +188,21 @@ export function VideoFeed({
     !shouldHideVideo(video) && !watchedVideos.has(videoAddress(video))
   ), [moderationVideos, shouldHideVideo, watchedVideos]);
 
-  useEffect(() => {
-    if (!unwatchedOnly || isLoading || isFetchingNextPage || error || !hasNextPage) return;
+  // A page counts as skippable only when watch history emptied it. Pages emptied
+  // by other filters (e.g. Human Made) wait for the explicit next-page control
+  // instead of chaining through the catalog.
+  const lastPageEmptiedByHistory = useMemo(() => {
     const lastPage = data?.pages[data.pages.length - 1];
+    if (!unwatchedOnly || !lastPage) return false;
     const visibleIds = new Set(filteredVideos.map(video => video.id));
-    if (lastPage && !lastPage.videos.some(video => visibleIds.has(video.id))) {
-      void fetchNextPage();
-    }
-  }, [unwatchedOnly, isLoading, isFetchingNextPage, error, hasNextPage, filteredVideos, data, fetchNextPage]);
+    return !lastPage.videos.some(video => visibleIds.has(video.id)) &&
+      lastPage.videos.some(video => watchedVideos.has(videoAddress(video)));
+  }, [unwatchedOnly, data, filteredVideos, watchedVideos]);
+
+  useEffect(() => {
+    if (!lastPageEmptiedByHistory || isLoading || isFetchingNextPage || error || !hasNextPage) return;
+    void fetchNextPage();
+  }, [lastPageEmptiedByHistory, isLoading, isFetchingNextPage, error, hasNextPage, fetchNextPage]);
 
   useEffect(() => {
     if (!isLoading && filteredVideos.length > 0) {
@@ -439,6 +446,7 @@ export function VideoFeed({
   if (!filteredVideos || filteredVideos.length === 0) {
     // Check if we have videos but they're all filtered
     const allFiltered = allVideos && allVideos.length > 0 && filteredVideos.length === 0;
+    const showUnwatchedEmptyCopy = unwatchedOnly && (!allFiltered || lastPageEmptiedByHistory);
 
     return (
       <div
@@ -486,7 +494,7 @@ export function VideoFeed({
                   </div>
                   <div className="space-y-2">
                     <p className="text-lg font-medium text-foreground">
-                      {unwatchedOnly
+                      {showUnwatchedEmptyCopy
                         ? t('discovery.noUnwatchedClassics')
                         : allFiltered
                         ? "All videos filtered"
@@ -501,7 +509,7 @@ export function VideoFeed({
                         : "No videos found"}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      {unwatchedOnly
+                      {showUnwatchedEmptyCopy
                         ? t(hasNextPage ? 'discovery.findingUnwatchedClassics' : 'discovery.unwatchedClassicsEnd')
                         : allFiltered
                         ? "All videos from this feed match your filters. Adjust your viewing preferences in moderation settings to see them."
