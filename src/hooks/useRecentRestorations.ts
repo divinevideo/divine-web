@@ -1,0 +1,65 @@
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
+
+import { getFunnelcakeBaseUrl } from '@/config/api';
+import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
+import { useContentModeration } from '@/hooks/useModeration';
+import { filterBlockedVideos } from '@/lib/blocklistFilter';
+import { transformFunnelcakeResponse } from '@/lib/funnelcakeTransform';
+import {
+  fetchRecentRestorations,
+  RestorationFeedError,
+  type RestorationPageParam,
+} from '@/lib/recentRestorationsClient';
+import { videoAddress } from '@/lib/videoAddress';
+
+/**
+ * Ranked restorations for one browser history entry, with the viewer's
+ * blocklist, age-restriction and moderation rules applied.
+ */
+export function useRecentRestorations() {
+  const { checkContent } = useContentModeration();
+  const blockedPubkeys = useFeedBlocklist();
+  const { shouldHideVideo } = useAgeRestrictedPreference();
+  const queryClient = useQueryClient();
+  const apiUrl = getFunnelcakeBaseUrl();
+  const { key: visitKey } = useLocation();
+  // Keep pages for Back without pinning a new visit to an earlier hour.
+  const queryKey = ['recent-restorations', apiUrl, visitKey] as const;
+  const query = useInfiniteQuery({
+    queryKey,
+    initialPageParam: null as RestorationPageParam | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const page = await fetchRecentRestorations(apiUrl, pageParam, signal);
+      return { batch: page.batch, videos: transformFunnelcakeResponse(page.data), nextPage: page.nextPage };
+    },
+    getNextPageParam: (lastPage) => lastPage.nextPage,
+    staleTime: Infinity,
+    gcTime: 10 * 60 * 1000,
+    retry: false,
+  });
+  const loaded = query.data?.pages.flatMap((page) => page.videos) ?? [];
+  const seen = new Set<string>();
+  const videos = filterBlockedVideos(loaded, blockedPubkeys).filter((video) => {
+    const address = videoAddress(video);
+    if (seen.has(address) || shouldHideVideo(video)) return false;
+    const moderation = checkContent({
+      pubkey: video.pubkey,
+      eventId: video.id,
+      hashtags: video.hashtags,
+      text: video.content,
+    });
+    if (moderation.shouldFilter) return false;
+    seen.add(address);
+    return true;
+  });
+
+  return {
+    query,
+    videos,
+    batch: query.data?.pages[0].batch,
+    expired: query.error instanceof RestorationFeedError && query.error.status === 410,
+    loadLatest: () => queryClient.resetQueries({ queryKey, exact: true }),
+  };
+}
