@@ -5,9 +5,10 @@ export async function withViteSsr(root, fn) {
   const { createServer } = await import('vite'); // lazy: importers that never call this stay light
   const vite = await createServer({
     root,
-    // Loads .env.production like `vite build`. Only env files follow the mode:
-    // NODE_ENV still defaults to development for a dev server, so prerendered
-    // modules see import.meta.env.DEV true and PROD false, unlike the client.
+    // Loads .env.production like `vite build` and sets import.meta.env.MODE to
+    // 'production'. NODE_ENV still defaults to development for a dev server, so
+    // prerendered modules see import.meta.env.DEV true and PROD false, unlike
+    // the client.
     mode: 'production',
     logLevel: 'error',
     appType: 'custom',
