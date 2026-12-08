@@ -32,8 +32,11 @@ for (const width of [390, 1280]) {
     }, { pubkey: PUBKEY });
     await page.goto('/discovery/classics');
     const feed = page.getByTestId('video-feed-classics');
+    const header = page.locator('header').filter({ has: page.getByRole('heading', { name: 'Discover', level: 1 }) });
     await expect(feed.getByText('Synthetic classic 1', { exact: true })).toBeVisible();
-    const toggle = page.getByRole('switch', { name: 'Unwatched videos only' });
+    await expect(header.getByRole('switch', { name: 'Human Made' })).toBeVisible();
+    const toggle = header.getByRole('switch', { name: 'Unwatched videos only' });
+    await expect(toggle).toHaveAccessibleDescription(/Watch history stays in this browser/);
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expect(feed.getByText('Synthetic classic 1', { exact: true })).toHaveCount(0);
