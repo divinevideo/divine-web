@@ -33,7 +33,7 @@ for (const width of [390, 1280]) {
     await page.goto('/discovery/classics');
     const feed = page.getByTestId('video-feed-classics');
     await expect(feed.getByText('Synthetic classic 1', { exact: true })).toBeVisible();
-    const toggle = page.getByRole('switch', { name: 'Unwatched only' });
+    const toggle = page.getByRole('switch', { name: 'Unwatched videos only' });
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expect(feed.getByText('Synthetic classic 1', { exact: true })).toHaveCount(0);
@@ -75,7 +75,7 @@ test('Play all advances across a page containing only watched classics', async (
   }, watched.map(video => `${video.pubkey}:34236:${video.d_tag}`));
   await page.goto('/discovery/classics');
   await expect(page.getByText('Synthetic classic 1', { exact: true })).toBeVisible();
-  await page.getByRole('switch', { name: 'Unwatched only' }).click();
+  await page.getByRole('switch', { name: 'Unwatched videos only' }).click();
   await page.getByRole('button', { name: 'Play all' }).click();
   await expect.poll(() => offsets.includes(24), { timeout: 15000 }).toBe(true);
   await expect(page.getByText('Synthetic classic 2', { exact: true }).last()).toBeInViewport({ timeout: 15000 });
