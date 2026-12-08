@@ -311,6 +311,28 @@ describe('VideoFeed', () => {
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for the next-page control when a page is only partly watched', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const unseen = { ...base, id: 'unseen', vineId: 'unseen' };
+    const watched = { ...base, id: 'watched', vineId: 'watched' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [unseen, watched] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 2 });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Go to next page' })).toBeDefined();
+  });
+
+  it('says the viewer is caught up when the last page is all watched and nothing follows', () => {
+    const video = { pubkey: 'a'.repeat(64), kind: 34236, id: 'watched', vineId: 'watched', videoUrl: 'https://example.com/video.mp4' };
+    markVideoWatched(video);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [video] }] }, hasNextPage: false, fetchNextPage, fetchedCount: 1 });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+    expect(screen.getByText("You're caught up", { exact: false })).toBeDefined();
+  });
+
   it('keeps the usual empty state when nothing loaded, since history hid nothing', () => {
     mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [] }] }, hasNextPage: true, fetchedCount: 0 });
     const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);

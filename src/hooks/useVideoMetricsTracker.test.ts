@@ -105,6 +105,18 @@ describe('useVideoMetricsTracker', () => {
     expect([...readWatchedVideos()]).toEqual([videoAddress(second)]);
   });
 
+  it('does not count progress while paused or disabled, even in small steps', () => {
+    const video = makeVideo('scrubbed');
+    const { rerender } = renderHook(({ isPlaying, enabled, currentTime }) => useVideoMetricsTracker({
+      video, isPlaying, enabled, currentTime, duration: 6,
+    }), { initialProps: { isPlaying: false, enabled: true, currentTime: 0 } });
+    // Scrubbing a paused video moves currentTime in steps the seek cap accepts.
+    for (const currentTime of [1, 2, 3, 4, 5]) rerender({ isPlaying: false, enabled: true, currentTime });
+    expect(readWatchedVideos().size).toBe(0);
+    for (const currentTime of [0, 1, 2, 3, 4, 5]) rerender({ isPlaying: true, enabled: false, currentTime });
+    expect(readWatchedVideos().size).toBe(0);
+  });
+
   it('does not count playback in a background tab', () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     const video = makeVideo('background');
