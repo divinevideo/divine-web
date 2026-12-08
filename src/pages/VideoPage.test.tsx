@@ -555,6 +555,16 @@ describe('VideoPage', () => {
     expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', 'default');
   });
 
+  it('keeps the feed limit for a recap opened from restorations while that feed is off', ({ onTestFinished }) => {
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'false');
+    const reference = nip19.naddrEncode({ kind: 34235, identifier: 'normal-recap', pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}?source=restorations`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent('normal-recap');
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', 'default');
+  });
+
   it('raises the playback limit for a tagged relay recap when the detail API misses', () => {
     const identifier = 'relay-recap';
     const event = {

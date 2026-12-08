@@ -138,8 +138,11 @@ function VideoPageContent({ context, restorations }: {
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const isVideoVisible = useCallback((video: ParsedVideoData) => isRouteVideo(video) || !shouldHideVideo(video), [isRouteVideo, shouldHideVideo]);
 
+  // Read the URL, not `context`: with the restorations feed off, a `?source=restorations`
+  // link reaches here with a null context but is still not a direct permalink.
+  const isDirectPermalink = !searchParams.get('source');
   const isRecapPermalink = (video: ParsedVideoData) =>
-    context === null && isRouteVideo(video) &&
+    isDirectPermalink && isRouteVideo(video) &&
     video.kind === NORMAL_VIDEO_KIND &&
     (video.hasYearInReviewTag === true || hasYearInReviewVideoTag(video.originalEvent?.tags));
   const profileContextPubkey = context?.source === 'profile' ? context.pubkey : undefined;
