@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { Tag } from '@phosphor-icons/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -155,6 +155,20 @@ describe('DiscoveryPage', () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByTestId('video-feed-classics')).toHaveAttribute('data-unwatched-only', 'true');
+  });
+
+  it('puts the unwatched switch in the page header with its watch-history hint', () => {
+    render(<MemoryRouter initialEntries={['/discovery/classics']}><Routes><Route path="/discovery/:tab" element={<DiscoveryPage />} /></Routes></MemoryRouter>);
+    const header = screen.getByRole('heading', { level: 1, name: 'Descubrir' }).closest('header')!;
+    expect(within(header).getByRole('switch', { name: 'Hecho por humanos' })).toBeInTheDocument();
+    expect(within(header).getByRole('switch', { name: 'Solo sin ver' }))
+      .toHaveAccessibleDescription(/El historial se guarda en este navegador/);
+  });
+
+  it('offers the unwatched switch on Classics only', () => {
+    render(<MemoryRouter initialEntries={['/discovery/hot']}><Routes><Route path="/discovery/:tab" element={<DiscoveryPage />} /></Routes></MemoryRouter>);
+    expect(screen.getByRole('switch', { name: 'Hecho por humanos' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Solo sin ver' })).not.toBeInTheDocument();
   });
 
   it('keeps the classics feed mounted while sign-in resolves or renews', () => {
