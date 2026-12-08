@@ -547,6 +547,14 @@ describe('VideoPage', () => {
     expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', expected);
   });
 
+  it('keeps the feed limit for a recap opened from a feed', () => {
+    const reference = nip19.naddrEncode({ kind: 34235, identifier: 'normal-recap', pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}?source=profile&pubkey=${VIDEO_1_AUTHOR_PK}&index=0`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent('normal-recap');
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', 'default');
+  });
+
   it('raises the playback limit for a tagged relay recap when the detail API misses', () => {
     const identifier = 'relay-recap';
     const event = {
