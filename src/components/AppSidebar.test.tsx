@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { Tag } from '@phosphor-icons/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupportDmConversationPath } from '@/lib/dmAccessPolicy';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/config';
@@ -9,6 +9,9 @@ import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/mobileStoreLinks';
 import { AppSidebar } from './AppSidebar';
 import type { CategoryWithConfig } from '@/hooks/useCategories';
 import type { PlatformStats } from '@/hooks/usePlatformStats';
+
+const RECOVERED_VINE_COUNT = 2158963;
+const RECOVERED_VINES_LABEL = `${RECOVERED_VINE_COUNT.toLocaleString()} Vines recuperados`;
 
 const { mockNavigate, mockSetTheme, mockCategories, shell, mockStats } = vi.hoisted(() => ({
   mockStats: { current: undefined as PlatformStats | undefined },
@@ -62,7 +65,7 @@ vi.mock('@/components/auth/LoginArea', () => ({
 
 describe('AppSidebar', () => {
   beforeEach(async () => {
-    mockStats.current = { total_events: 0, total_videos: 0, vine_videos: 2158963 };
+    mockStats.current = { total_events: 0, total_videos: 0, vine_videos: RECOVERED_VINE_COUNT };
     const storage = new Map<string, string>();
 
     Object.defineProperty(window, 'localStorage', {
@@ -143,19 +146,67 @@ describe('AppSidebar', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/delete-account');
   });
 
-  it('shows the sidebar imported Vines total', () => {
+  it('shows the recovered Vines total as text when restorations are disabled', () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'false');
     render(
       <MemoryRouter>
         <AppSidebar />
       </MemoryRouter>,
     );
 
-    expect(screen.getByText(/2,158,963 vines (recovered|recuperados)/i)).toBeInTheDocument();
+    expect(screen.getByText(RECOVERED_VINES_LABEL)).toBeVisible();
+    expect(screen.queryByRole('link', { name: RECOVERED_VINES_LABEL })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Restauraciones populares' })).not.toBeInTheDocument();
+  });
+
+  it.each(['Restauraciones populares', RECOVERED_VINES_LABEL])(
+    'opens the restorations feed from %s without expanding About Divine',
+    (label) => {
+      vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
+      render(
+        <MemoryRouter initialEntries={['/discovery/classics']}>
+          <AppSidebar />
+          <Routes>
+            <Route path="/discovery/classics" element={<h1>Classics feed</h1>} />
+            <Route path="/discovery/classics/restored" element={<h1>Restorations feed</h1>} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      const restorations = screen.getByRole('link', { name: 'Restauraciones populares' });
+      const discover = screen.getByRole('button', { name: 'Descubrir' });
+      expect(restorations).not.toHaveAttribute('aria-current');
+      expect(discover).toHaveClass('bg-primary');
+
+      fireEvent.click(screen.getByRole('link', { name: label }));
+
+      expect(screen.getByRole('heading', { name: 'Restorations feed' })).toBeVisible();
+      expect(restorations).toHaveAttribute('aria-current', 'page');
+      expect(discover).not.toHaveClass('bg-primary');
+      expect(screen.getByRole('button', { name: 'Acerca de Divine' })).toHaveAttribute('aria-expanded', 'false');
+    },
+  );
+
+  it.each([
+    '/discovery/classics/restored/',
+    '/discovery/Classics/Restored',
+    '/discovery/classics/restored//',
+  ])('marks restorations current on a direct visit to %s', (path) => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <AppSidebar />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Restauraciones populares' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Descubrir' })).not.toHaveClass('bg-primary');
   });
 
   it('does not show a zero archive total', () => {
     // Funnelcake answers 200 with vine_videos: 0 when its count query fails,
     // so a zero means "unknown", not "none recovered".
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
     mockStats.current = { total_events: 0, total_videos: 0, vine_videos: 0 };
     render(
       <MemoryRouter>
