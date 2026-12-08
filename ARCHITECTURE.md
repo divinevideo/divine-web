@@ -141,6 +141,11 @@ ranks the last completed import hour by original Vine loops and keeps up to
 1,000 clips. The page scrolls through 24-entry pages from Funnelcake's
 `/api/videos/recent-restorations` endpoint. Following pages pin the same batch
 across an hourly refresh, and Funnelcake applies current public visibility.
+While the page is visible, web checks the latest first page every minute and
+on tab focus or visibility return. A newer batch replaces the loaded pages
+together, cancelling an older pagination request so hours cannot mix. Unchanged
+batches retain the loaded pages. Returning through browser history also checks
+again when the cached visit is at least a minute old.
 Production builds expose the route, navigation links and sitemap entry when
 `VITE_POPULAR_RESTORATIONS_ENABLED=true`. While disabled, a direct visit
 returns to Classics. Verify the hourly exporter and public API before setting

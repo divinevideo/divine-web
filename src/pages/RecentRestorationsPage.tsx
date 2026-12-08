@@ -55,7 +55,7 @@ function RestorationLoadError({ expired, onRetry }: { expired: boolean; onRetry:
 export default function RecentRestorationsPage() {
   const { t, i18n } = useTranslation();
   const sentinel = useRef<HTMLDivElement>(null);
-  const { query, videos, hasAgeHiddenVideos, batch, expired, loadLatest } = useRecentRestorations();
+  const { query, videos, hasAgeHiddenVideos, batch, expired, refreshError, loadLatest } = useRecentRestorations();
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = query;
   const range = batch && formatRestorationHour(batch, i18n.resolvedLanguage);
 
@@ -75,9 +75,9 @@ export default function RecentRestorationsPage() {
           ? <AgeRestrictedPreferenceCard />
           : <p role="status" className="text-muted-foreground">{t('recentRestorations.empty')}</p>
       )}
-      {query.isError && (
+      {(query.isError || refreshError) && (
         <RestorationLoadError expired={expired} onRetry={() => {
-          if (expired) void loadLatest();
+          if (expired || refreshError) void loadLatest();
           else if (isFetchNextPageError) void fetchNextPage({ cancelRefetch: false });
           else void query.refetch();
         }} />
