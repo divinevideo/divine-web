@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -11,6 +12,11 @@ const RESTORATIONS_URL = 'https://divine.video/discovery/classics/restored';
 // or vitest's 5s default fails it before the child's own limit applies.
 const CHILD_TIMEOUT_MS = 15_000;
 const TEST_TIMEOUT_MS = CHILD_TIMEOUT_MS + 5_000;
+// A developer's gitignored .env.production.local outranks .env.production, so
+// the committed default is only observable when that file leaves the flag alone.
+const LOCAL_ENV_FILE = resolve(REPO_ROOT, '.env.production.local');
+const LOCAL_FLAG_OVERRIDE = existsSync(LOCAL_ENV_FILE)
+  && /^\s*(?:export\s+)?VITE_POPULAR_RESTORATIONS_ENABLED\s*=/m.test(readFileSync(LOCAL_ENV_FILE, 'utf8'));
 
 function buildPrerenderSitemap(flag?: 'false' | ''): string {
   const env = { ...process.env };
@@ -30,7 +36,7 @@ function buildPrerenderSitemap(flag?: 'false' | ''): string {
 }
 
 describe('production prerender defaults', () => {
-  it('includes Popular restorations in the sitemap with no flag supplied', () => {
+  it.skipIf(LOCAL_FLAG_OVERRIDE)('includes Popular restorations in the sitemap with no flag supplied', () => {
     expect(buildPrerenderSitemap()).toContain(`<loc>${RESTORATIONS_URL}</loc>`);
   }, TEST_TIMEOUT_MS);
 
