@@ -157,7 +157,10 @@ coordinate) skips that lookup and redirects to `/video/`, so the video page
 resolves it as it would any other video link. An `naddr1`, `nevent1` or
 coordinate that names a non-video kind, such as a list or a text note, opens on
 the page the `/:nip19` route would send it to. All of these redirects keep the
-query string and fragment.
+query string and fragment, including when the event page opens a resolved
+address by event ID. The legacy and current video routes decode the raw path
+segment once so a literal percent escape in a `d` tag stays distinct from the
+character it could encode.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
 Legacy auth hashes and retired invite links queue the registration dialog in
@@ -222,10 +225,11 @@ start like a NIP-19 reference but do not decode. Divine's `d` tag is
 the sha256 of the uploaded file, so accounts that upload the same file share
 one, and any account can publish under any `d` tag.
 [`parseVideoRouteId`](./src/lib/videoRoute.ts) turns that route into a lookup
-held to the author, even with an empty `d` tag. Standard `naddr` references
-also require the original event kind. An `nevent` requires the exact event ID.
-Both can carry optional relay hints for fallback lookups. Historical raw-coordinate
-aliases retain their existing compatibility behavior. Videos of other event kinds
+held to the author, even with an empty `d` tag. Standard `naddr` references and
+raw kind 34235 coordinates also require the original event kind. An `nevent`
+requires the exact event ID. Both NIP-19 forms can carry optional relay hints for
+fallback lookups. Historical kind 34236 raw coordinates retain their existing
+compatibility behavior. Videos of other event kinds
 can be played and shared. Inline and fullscreen cards hide interactions and
 skip social metrics that assume kind 34236. `VideoPage` rejects a REST
 answer by another account, checks the author's own newest videos, then falls

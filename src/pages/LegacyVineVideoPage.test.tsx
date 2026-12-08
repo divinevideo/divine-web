@@ -137,17 +137,32 @@ describe('LegacyVineVideoPage', () => {
     expect(report).not.toHaveBeenCalledWith('error');
   });
 
-  it('opens a video coordinate link with the colons the app writes', async () => {
+  it.each([34235, 34236])('opens a kind-%i coordinate link with the colons the app writes', async (kind) => {
     const pubkey = 'c'.repeat(64);
     setLookupResult({ video: null, isLoading: false });
 
-    renderWithRoute(`/v/34236:${pubkey}:my%20clip?hashtag=loops#details`);
+    renderWithRoute(`/v/${kind}:${pubkey}:my%20clip?hashtag=loops#details`);
 
     expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
-      `/video/34236:${pubkey}:my%20clip?hashtag=loops#details`,
+      `/video/${kind}:${pubkey}:my%20clip?hashtag=loops#details`,
     );
     expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: `34236:${pubkey}:my clip`,
+      videoId: `${kind}:${pubkey}:my clip`,
+      enabled: false,
+    });
+  });
+
+  it.each(['literal%2Fid', 'folder/clip'])('keeps the exact d tag %s in a forwarded coordinate', async (identifier) => {
+    const coordinate = `34236:${'c'.repeat(64)}:${encodeURIComponent(identifier)}`;
+    setLookupResult({ video: null, isLoading: false });
+
+    renderWithRoute(`/v/${coordinate}?hashtag=loops#details`);
+
+    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
+      `/video/${coordinate}?hashtag=loops#details`,
+    );
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
+      videoId: `34236:${'c'.repeat(64)}:${identifier}`,
       enabled: false,
     });
   });
@@ -164,6 +179,12 @@ describe('LegacyVineVideoPage', () => {
       `30005:${'d'.repeat(64)}:favourites`,
       'List destination',
       /^\/list\/d{64}\/favourites\?utm_source=x#frag$/,
+    ],
+    [
+      'a post coordinate with trailing whitespace in its d tag',
+      `30023:${'d'.repeat(64)}:post%20`,
+      'Event destination',
+      /^\/event\/a\/30023\/d{64}\/post%20\?utm_source=x#frag$/,
     ],
     [
       'a text-note nevent',
@@ -186,7 +207,7 @@ describe('LegacyVineVideoPage', () => {
 
     expect(await screen.findByLabelText(label)).toHaveTextContent(destination);
     expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: reference,
+      videoId: decodeURIComponent(reference),
       enabled: false,
     });
     expect(report).not.toHaveBeenCalledWith('error');

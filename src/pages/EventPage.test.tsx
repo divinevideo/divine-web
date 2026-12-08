@@ -103,6 +103,11 @@ function PeopleListRouteProbe() {
   return <div data-testid="people-list-page">People list page {location.search}</div>;
 }
 
+function CurrentLocation() {
+  const { pathname, search, hash } = useLocation();
+  return <output aria-label="Current location">{pathname}{search}{hash}</output>;
+}
+
 function renderPage(initialEntries: string[]) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -113,6 +118,7 @@ function renderPage(initialEntries: string[]) {
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={initialEntries}>
+        <CurrentLocation />
         <Routes>
           <Route path="/event/:eventId" element={<EventPage />} />
           <Route path="/event/a/:kind/:pubkey/:identifier" element={<EventPage />} />
@@ -175,6 +181,25 @@ describe('EventPage', () => {
     renderPage([`/event/a/30023/${'f'.repeat(64)}/my-post/`]);
     await waitFor(() => expect(mockFetchAddressableEvent).toHaveBeenCalled());
     expect(mockFetchAddressableEvent.mock.calls[0][1]).toMatchObject({ identifier: 'my-post' });
+  });
+
+  it('preserves query parameters and the fragment when a resolved address opens by event ID', async () => {
+    const event = {
+      id: 'e'.repeat(64),
+      pubkey: 'f'.repeat(64),
+      created_at: 1_700_000_000,
+      kind: 30023,
+      tags: [['d', 'my-post']],
+      content: 'An addressable post',
+      sig: '0'.repeat(128),
+    };
+    mockFetchAddressableEvent.mockResolvedValue(event);
+    mockFetchEventById.mockResolvedValue(event);
+    const suffix = '?relays=wss%3A%2F%2Frelay.example&utm_source=archive#details';
+
+    renderPage([`/event/a/30023/${event.pubkey}/my-post${suffix}`]);
+
+    await waitFor(() => expect(screen.getByLabelText('Current location')).toHaveTextContent(`/event/${event.id}${suffix}`));
   });
 
   it('redirects video lists to the existing list page', async () => {

@@ -4,8 +4,8 @@ import { parsePath, useLocation, useParams, Navigate, type Path } from 'react-ro
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
 import { getDirectSearchTarget } from '@/lib/directSearch';
-import { buildAddressableVideoPath, buildVideoPath } from '@/lib/eventRouting';
-import { parseCoordinateWithOptionalDTag } from '@/lib/nostrCoordinates';
+import { buildAddressableRoute, buildAddressableVideoPath, buildVideoPath } from '@/lib/eventRouting';
+import { decodeRouteIdentifier, parseCoordinateWithOptionalDTag } from '@/lib/nostrCoordinates';
 import { parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
 import { VIDEO_REFERENCE_KINDS } from '@/types/video';
@@ -24,11 +24,11 @@ function buildDirectVideoPath(routeId: string, target: VideoRouteTarget): string
 }
 
 /**
- * The kind an `naddr`, `nevent` or `kind:pubkey:d` coordinate names. A `note`,
- * an `nevent` without a kind, a malformed reference, or anything else names none.
+ * The kind an `naddr` or `nevent` names. A `note`, an `nevent` without a kind,
+ * or a malformed reference names none.
  */
 function getReferenceKind(routeId: string): number | undefined {
-  if (!/^n(addr|event)1/i.test(routeId)) return parseCoordinateWithOptionalDTag(routeId)?.kind;
+  if (!/^n(addr|event)1/i.test(routeId)) return undefined;
   try {
     const reference = decode(routeId);
     if (reference.type === 'naddr' || reference.type === 'nevent') return reference.data.kind;
@@ -52,10 +52,12 @@ function appendQueryAndFragment(path: string, search: string, hash: string): Par
 }
 
 export function LegacyVineVideoPage() {
-  const { legacyVineId = '' } = useParams<{ legacyVineId: string }>();
-  const { search, hash } = useLocation();
+  const { legacyVineId: routeId } = useParams<{ legacyVineId: string }>();
+  const { pathname, search, hash } = useLocation();
+  const legacyVineId = decodeRouteIdentifier(pathname, routeId) ?? '';
   const target = parseVideoRouteId(legacyVineId);
-  const referenceKind = getReferenceKind(legacyVineId);
+  const coordinate = parseCoordinateWithOptionalDTag(legacyVineId);
+  const referenceKind = coordinate?.kind ?? getReferenceKind(legacyVineId);
   // A reference that names a non-video kind, such as a list's naddr or
   // coordinate or a note's nevent, opens where `/:nip19` would send it, not on
   // the video page. An naddr or coordinate names a video only when it parses
@@ -63,7 +65,12 @@ export function LegacyVineVideoPage() {
   const namesOtherKind = referenceKind !== undefined
     && !target.address
     && !(target.eventId && VIDEO_REFERENCE_KINDS.includes(referenceKind));
-  const otherReferencePath = namesOtherKind ? getDirectSearchTarget(legacyVineId)?.path : undefined;
+  let otherReferencePath: string | undefined;
+  if (namesOtherKind) {
+    otherReferencePath = coordinate
+      ? buildAddressableRoute(coordinate.kind, coordinate.pubkey, coordinate.dTag)
+      : getDirectSearchTarget(legacyVineId)?.path;
+  }
   const directVideo = !otherReferencePath && Boolean(target.address || target.eventId);
   const needsLookup = Boolean(legacyVineId && !directVideo && !otherReferencePath);
 
