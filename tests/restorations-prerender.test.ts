@@ -3,6 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
 const RESTORATIONS_URL = 'https://divine.video/discovery/classics/restored';
+// The child blocks synchronously, so the test needs more time than the child
+// or vitest's 5s default fails it before the child's own limit applies.
+const CHILD_TIMEOUT_MS = 15_000;
+const TEST_TIMEOUT_MS = CHILD_TIMEOUT_MS + 5_000;
 
 function buildPrerenderSitemap(flag?: 'false' | ''): string {
   const env = { ...process.env };
@@ -18,21 +22,21 @@ function buildPrerenderSitemap(flag?: 'false' | ''): string {
       return buildSitemap(await resolveAllPageSeoForBuild());
     });
     process.stdout.write(sitemap);
-  `], { env, encoding: 'utf8', timeout: 15_000 });
+  `], { env, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
 }
 
 describe('production prerender defaults', () => {
   it('includes Popular restorations in the sitemap with no flag supplied', () => {
     expect(buildPrerenderSitemap()).toContain(`<loc>${RESTORATIONS_URL}</loc>`);
-  });
+  }, TEST_TIMEOUT_MS);
 
   it('omits Popular restorations when the flag is explicitly false', () => {
     expect(buildPrerenderSitemap('false')).not.toContain(`<loc>${RESTORATIONS_URL}</loc>`);
-  });
+  }, TEST_TIMEOUT_MS);
 
   // Actions exports a deleted or blank repository variable as an empty string,
   // and Vite lets that override .env.production.
   it('omits Popular restorations when the flag is set but empty', () => {
     expect(buildPrerenderSitemap('')).not.toContain(`<loc>${RESTORATIONS_URL}</loc>`);
-  });
+  }, TEST_TIMEOUT_MS);
 });
