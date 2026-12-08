@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const RESTORATIONS_URL = 'https://divine.video/discovery/classics/restored';
 
-function buildPrerenderSitemap(flag?: 'false'): string {
+function buildPrerenderSitemap(flag?: 'false' | ''): string {
   const env = { ...process.env };
   delete env.VITE_POPULAR_RESTORATIONS_ENABLED;
   if (flag !== undefined) env.VITE_POPULAR_RESTORATIONS_ENABLED = flag;
@@ -28,5 +28,11 @@ describe('production prerender defaults', () => {
 
   it('omits Popular restorations when the flag is explicitly false', () => {
     expect(buildPrerenderSitemap('false')).not.toContain(`<loc>${RESTORATIONS_URL}</loc>`);
+  });
+
+  // Actions exports a deleted or blank repository variable as an empty string,
+  // and Vite lets that override .env.production.
+  it('omits Popular restorations when the flag is set but empty', () => {
+    expect(buildPrerenderSitemap('')).not.toContain(`<loc>${RESTORATIONS_URL}</loc>`);
   });
 });
