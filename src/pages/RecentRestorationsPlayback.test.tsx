@@ -1,0 +1,325 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
+
+import { initializeI18n } from '@/lib/i18n';
+import type { ParsedVideoData } from '@/types/video';
+import RecentRestorationsPage from './RecentRestorationsPage';
+import VideoPage from './VideoPage';
+
+const lookups = vi.hoisted(() => ({ rest: vi.fn(), relay: vi.fn() }));
+vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
+vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
+  useVideoByIdFunnelcake: (options: { enabled: boolean }) => {
+    lookups.rest(options);
+    return { video: null, videos: null, isLoading: false, windowOffset: 0, fetchedCount: 0 };
+  },
+}));
+vi.mock('@/hooks/useVideoNavigation', async (original) => ({
+  ...await original<typeof import('@/hooks/useVideoNavigation')>(),
+  useVideoNavigation: (_id: string, options: { enabled: boolean }) => {
+    lookups.relay(options);
+    return { currentVideo: null, videos: undefined, isLoading: false };
+  },
+}));
+vi.mock('@/hooks/useFeedBlocklist', () => ({ useFeedBlocklist: () => new Set(['e'.repeat(64)]) }));
+vi.mock('@/hooks/useModeration', () => ({
+  useContentModeration: () => ({ checkContent: ({ text }: { text: string }) => ({ shouldFilter: text === 'Muted video' }) }),
+}));
+vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => ({ data: null }) }));
+vi.mock('@/hooks/useBatchedVideoInteractions', () => ({ useBatchedVideoInteractions: () => ({ interactions: new Map() }) }));
+vi.mock('@/hooks/useNostrPublish', () => ({ useNostrPublish: () => ({ mutateAsync: vi.fn() }) }));
+vi.mock('@/hooks/usePublishVideo', () => ({ useRepostVideo: () => ({ mutateAsync: vi.fn() }) }));
+vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => ({ user: null }) }));
+vi.mock('@/hooks/useVideoSocialMetrics', () => ({ useVideoSocialMetrics: () => ({ data: null }) }));
+vi.mock('@/contexts/LoginDialogContext', () => ({ useLoginDialog: () => ({ openLoginDialog: vi.fn() }) }));
+vi.mock('@/components/MobileAppLink', () => ({ MobileAppLink: () => null }));
+vi.mock('@/components/VideoCard', () => ({
+  VideoCard: ({ video }: { video: ParsedVideoData }) => <article aria-label={video.content}>{video.content}</article>,
+}));
+vi.mock('@/components/VideoGrid', async () => {
+  const { buildVideoNavigationUrl } = await import('@/hooks/useVideoNavigation');
+  return {
+    VideoGrid: ({ videos, navigationContext, navigationState }: {
+      videos: ParsedVideoData[];
+      navigationContext?: Parameters<typeof buildVideoNavigationUrl>[1];
+      navigationState?: Record<string, unknown>;
+    }) => (
+      <ul>{videos.map((video, index) => <li key={video.id}>
+        <Link to={navigationContext ? buildVideoNavigationUrl(video.id, navigationContext, index) : `/video/${video.id}`} state={navigationState}>{video.content}</Link>
+      </li>)}</ul>
+    ),
+  };
+});
+vi.mock('react-infinite-scroll-component', () => ({
+  default: ({ children, next, hasMore }: { children: ReactNode; next: () => Promise<void>; hasMore: boolean }) => (
+    <div>{children}{hasMore && <button onClick={() => void next()}>Scroll for more</button>}</div>
+  ),
+}));
+
+const batch = 1_700_002_800;
+const videoId = (id: number) => id.toString(16).padStart(64, '0');
+function rawVideo(id: number, content = `Rank ${id + 1}`, author = 'f') {
+  return { id: videoId(id), pubkey: author.repeat(64), created_at: 1418010221, kind: 34236,
+    d_tag: String(id), content, video_url: 'https://media.divine.video/test.mp4', platform: 'vine' };
+}
+function BrowserControls() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return <><output aria-label="Current URL">{location.pathname}{location.search}</output><button onClick={() => navigate(-1)}>Browser Back</button></>;
+}
+function mountPage(path = '/discovery/classics/restored', client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })) {
+  return render(<QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={[path]}><BrowserControls /><Routes>
+      <Route path="/discovery/classics/restored" element={<RecentRestorationsPage />} />
+      <Route path="/video/:id" element={<VideoPage />} />
+    </Routes></MemoryRouter>
+  </QueryClientProvider>);
+}
+
+describe('Restorations playback', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
+    await initializeI18n({ force: true, languages: ['en-US'] });
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    localStorage.removeItem('hide-age-restricted-videos');
+  });
+
+  it('opens the ranked list, pages the same batch, and returns to the cached grid with Back', async () => {
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0), rawVideo(1), rawVideo(2, 'Muted video'), rawVideo(3, 'Blocked video', 'e'), { ...rawVideo(4), age_restricted: true }] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24), rawVideo(25)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 2' }));
+
+    expect(await screen.findByRole('article', { name: 'Rank 2' })).toBeVisible();
+    expect(await screen.findByRole('article', { name: 'Rank 1' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Muted video' })).toBeNull();
+    expect(screen.queryByRole('article', { name: 'Blocked video' })).toBeNull();
+    expect(screen.queryByRole('article', { name: 'Rank 5' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Scroll for more' }));
+    expect(await screen.findByRole('article', { name: 'Rank 26' })).toBeVisible();
+    expect(screen.getAllByRole('article').map(row => row.textContent)).toEqual(['Rank 1', 'Rank 2', 'Rank 25', 'Rank 26']);
+    expect(new URL(fetchPage.mock.calls[1][0]).searchParams.get('batch')).toBe(String(batch));
+
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    await waitFor(() => expect(screen.getByLabelText('Current URL')).toHaveTextContent(`/video/${videoId(24)}?source=restorations`));
+    await userEvent.click(screen.getByRole('button', { name: 'Popular restorations' }));
+    expect(await screen.findByRole('heading', { name: 'Popular restorations' })).toBeVisible();
+    expect(screen.getAllByRole('listitem').map(row => row.textContent)).toEqual(['Rank 1', 'Rank 2', 'Rank 25', 'Rank 26']);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(lookups.rest.mock.calls.every(([options]) => !options.enabled)).toBe(true);
+    expect(lookups.relay.mock.calls.every(([options]) => !options.enabled)).toBe(true);
+  });
+
+  it('rehydrates a copied playback link across multiple fast pages of its pinned batch', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 48, data: [rawVideo(24)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(48)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(48)}?source=restorations&batch=${batch}&visit=original&index=2`);
+    expect(await screen.findByRole('article', { name: 'Rank 49' })).toBeVisible();
+    expect(fetchPage.mock.calls.map(([url]) => new URL(url).search)).toEqual(
+      [0, 24, 48].map(offset => `?batch=${batch}&offset=${offset}`),
+    );
+  });
+
+  it('opens a fresh grid when leaving a copied link without a grid history entry', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch: batch + 3600, next_offset: null, data: [rawVideo(99)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(0)}?source=restorations&batch=${batch}&visit=original`);
+
+    await screen.findByRole('article', { name: 'Rank 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Popular restorations' }));
+    expect(await screen.findByRole('link', { name: 'Rank 100' })).toBeVisible();
+  });
+
+  it('keeps loaded pages when advancing from a pinned link without a visit key', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(0), rawVideo(1)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(0)}?source=restorations&batch=${batch}`);
+
+    await screen.findByRole('article', { name: 'Rank 1' });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    await waitFor(() => expect(screen.getByLabelText('Current URL')).toHaveTextContent(`/video/${videoId(1)}?source=restorations`));
+    expect(await screen.findByRole('article', { name: 'Rank 2' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens playback with pages loaded on the grid after returning from playback', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 1' }));
+    await screen.findByRole('article', { name: 'Rank 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 25' }));
+
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
+    expect(await screen.findByRole('link', { name: 'Rank 25' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows only loading feedback while looking for the clip in a copied link', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let finishPage!: (response: Response) => void;
+    const laterPage = new Promise<Response>((resolve) => { finishPage = resolve; });
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockReturnValueOnce(laterPage);
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(24)}?source=restorations&batch=${batch}`);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('article', { name: 'Rank 1' })).toBeNull();
+    finishPage(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByRole('article', { name: 'Rank 25' })).toBeVisible();
+  });
+
+  it('stops looking once the requested event is found and filtered out', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0, 'Muted video')] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(0)}?source=restorations&batch=${batch}`);
+
+    expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a failed pinned page for a copied link at the same offset', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(24)}?source=restorations&batch=${batch}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+    expect(fetchPage.mock.calls.slice(1).map(([url]) => new URL(url).search)).toEqual([
+      `?batch=${batch}&offset=24`,
+      `?batch=${batch}&offset=24`,
+    ]);
+  });
+
+  it('uses standard video lookup when the restorations flag is off', async () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'false');
+    const fetchPage = vi.fn();
+    vi.stubGlobal('fetch', fetchPage);
+    const id = videoId(0);
+    mountPage(`/video/${id}?source=restorations&batch=${batch}`);
+
+    await waitFor(() => expect(lookups.rest).toHaveBeenCalledWith(expect.objectContaining({
+      videoId: id, enabled: true,
+    })));
+    expect(lookups.relay).toHaveBeenCalledWith(expect.objectContaining({ context: null, enabled: true }));
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it('skips a fully hidden page when advancing beyond the last loaded clip', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 48, data: [rawVideo(24, 'Muted video')] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(48)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 1' }));
+    await screen.findByRole('article', { name: 'Rank 1' });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    await waitFor(() => expect(screen.getByLabelText('Current URL')).toHaveTextContent(`/video/${videoId(48)}?source=restorations`));
+    expect(await screen.findByRole('article', { name: 'Rank 49' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
+  it('can load another page when the first page shows only one clip', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0), rawVideo(1, 'Muted video')] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(0)}?source=restorations&batch=${batch}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+  });
+
+  it('keeps loaded clips when pagination expires and offers a fresh grid', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(new Response(null, { status: 410 }))
+      .mockResolvedValueOnce(Response.json({ batch: batch + 3600, next_offset: null, data: [rawVideo(99)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Scroll for more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This batch has expired');
+    expect(screen.getByRole('article', { name: 'Rank 1' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Load the latest batch' }));
+    expect(await screen.findByRole('link', { name: 'Rank 100' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    expect(lookups.relay.mock.calls.every(([options]) => !options.enabled)).toBe(true);
+  });
+
+  it('starts deep in the grid without mounting every preceding video player', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: Array.from({ length: 24 }, (_, index) => rawVideo(index)) }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: Array.from({ length: 24 }, (_, index) => rawVideo(index + 24)) }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 40' }));
+    expect(await screen.findByRole('article', { name: 'Rank 40' })).toBeVisible();
+    expect(await screen.findByRole('article', { name: 'Rank 41' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Rank 1' })).toBeNull();
+    expect(screen.getAllByRole('article').length).toBeLessThanOrEqual(6);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps playback pinned through freshness ticks, focus, and a newer grid cache', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    mountPage('/discovery/classics/restored', client);
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 1' }));
+    await screen.findByRole('article', { name: 'Rank 1' });
+    const gridQuery = client.getQueryCache().find({ queryKey: ['recent-restorations'], exact: false });
+    act(() => {
+      client.setQueryData(gridQuery!.queryKey, { pages: [{ batch: batch + 3600, videos: [], nextPage: undefined }], pageParams: [null] });
+      vi.advanceTimersByTime(120_000);
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(screen.getByRole('article', { name: 'Rank 1' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Scroll for more' }));
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(new URL(fetchPage.mock.calls[1][0]).searchParams.get('batch')).toBe(String(batch));
+    expect(client.getQueryData<{ pages: Array<{ batch: number }> }>(gridQuery!.queryKey)?.pages[0].batch).toBe(batch + 3600);
+  });
+});
