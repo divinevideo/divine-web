@@ -76,7 +76,12 @@
     "tags": "Tags",
     "verifiedOnly": "Door mensen gemaakt",
     "verifiedOnlyHint": "Toont alleen video's met ProofMode-verificatie",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Alleen ongezien",
+    "unwatchedClassicsHint": "De populairste op basis van oorspronkelijke Vine-loops. Je kijkgeschiedenis blijft in deze browser.",
+    "noUnwatchedClassics": "Geen ongeziene klassiekers in deze selectie",
+    "findingUnwatchedClassics": "Op zoek naar meer klassiekers die je nog niet hebt gezien…",
+    "unwatchedClassicsEnd": "Je bent bij. Schakel Alleen ongezien uit om klassiekers opnieuw te bekijken."
   },
   "categories": {
     "beauty": "Beauty",

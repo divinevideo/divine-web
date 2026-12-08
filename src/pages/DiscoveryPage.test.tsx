@@ -35,6 +35,7 @@ const {
   mockTrackEvent,
   mockFeaturedResolved,
   mockAuthPending,
+  mockRenewingSession,
   mockFeaturedApiUrl,
   mockFeaturedFeedState,
   mockUseFeaturedTabArgs,
@@ -46,6 +47,7 @@ const {
   mockFeaturedResolved: { current: true },
   mockCurrentUser: { current: null as { pubkey: string } | null },
   mockAuthPending: { current: false },
+  mockRenewingSession: { current: false },
   mockFeaturedApiUrl: { current: 'https://api.divine.video' },
   mockFeaturedFeedState: { current: 'normal' as 'normal' | 'empty' | 'failed' },
   mockUseFeaturedTabArgs: [] as Array<{ apiUrl?: string } | undefined>,
@@ -59,6 +61,7 @@ vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({
     user: mockCurrentUser.current,
     isAuthPending: mockAuthPending.current,
+    isRenewingSession: mockRenewingSession.current,
   }),
 }));
 
@@ -93,14 +96,14 @@ vi.mock('@/components/DiscoverySeo', () => ({
 }));
 
 vi.mock('@/components/VideoFeed', () => ({
-  VideoFeed: ({ feedType, featuredTabId }: { feedType: string; featuredTabId?: string }) => {
+  VideoFeed: ({ feedType, featuredTabId, unwatchedOnly, watchHistoryScope }: { feedType: string; featuredTabId?: string; unwatchedOnly?: boolean; watchHistoryScope?: string }) => {
     usePageContentReady(feedType === 'classics' ? 'empty' : 'ready');
     const message = feedType === 'featured' && mockFeaturedFeedState.current !== 'normal'
       ? mockFeaturedFeedState.current
       : null;
 
     return (
-      <div data-testid={`video-feed-${feedType}`} data-featured-tab-id={featuredTabId}>
+      <div data-testid={`video-feed-${feedType}`} data-featured-tab-id={featuredTabId} data-unwatched-only={unwatchedOnly} data-watch-history-scope={watchHistoryScope}>
         {message}
       </div>
     );
@@ -138,10 +141,47 @@ describe('DiscoveryPage', () => {
     mockFeaturedTab.current = null;
     mockFeaturedResolved.current = true;
     mockAuthPending.current = false;
+    mockRenewingSession.current = false;
     mockCurrentUser.current = null;
     mockFeaturedApiUrl.current = 'https://api.divine.video';
     mockFeaturedFeedState.current = 'normal';
     mockUseFeaturedTabArgs.length = 0;
+  });
+
+  it('lets viewers request unwatched classics', () => {
+    render(<MemoryRouter initialEntries={['/discovery/classics']}><Routes><Route path="/discovery/:tab" element={<DiscoveryPage />} /></Routes></MemoryRouter>);
+    const toggle = screen.getByRole('switch', { name: 'Solo sin ver' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('video-feed-classics')).toHaveAttribute('data-unwatched-only', 'true');
+  });
+
+  it('keeps the classics feed mounted while sign-in resolves or renews', () => {
+    const page = () => <MemoryRouter initialEntries={['/discovery/classics']}><Routes><Route path="/discovery/:tab" element={<DiscoveryPage />} /></Routes></MemoryRouter>;
+    mockAuthPending.current = true;
+    const { rerender } = render(page());
+    const feed = screen.getByTestId('video-feed-classics');
+
+    mockAuthPending.current = false;
+    mockCurrentUser.current = { pubkey: 'viewer' };
+    rerender(page());
+    expect(screen.getByTestId('video-feed-classics')).toBe(feed);
+    expect(feed).toHaveAttribute('data-watch-history-scope', 'viewer');
+
+    // A renewed token briefly has no user, but it's the same account.
+    mockAuthPending.current = true;
+    mockRenewingSession.current = true;
+    mockCurrentUser.current = null;
+    rerender(page());
+    expect(screen.getByTestId('video-feed-classics')).toBe(feed);
+    expect(feed).toHaveAttribute('data-watch-history-scope', 'viewer');
+
+    // Signing out is not a renewal.
+    mockAuthPending.current = false;
+    mockRenewingSession.current = false;
+    rerender(page());
+    expect(screen.getByTestId('video-feed-classics')).not.toHaveAttribute('data-watch-history-scope');
   });
 
   it.each(['', 'true'])('shows the restorations link only when explicitly enabled (%s)', (enabled) => {

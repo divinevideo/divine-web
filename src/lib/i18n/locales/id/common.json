@@ -76,7 +76,12 @@
     "tags": "Tag",
     "verifiedOnly": "Buatan manusia",
     "verifiedOnlyHint": "Hanya menampilkan video dengan verifikasi ProofMode",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Hanya yang belum ditonton",
+    "unwatchedClassicsHint": "Terpopuler berdasarkan putaran asli Vine. Riwayat tontonan tersimpan di browser ini.",
+    "noUnwatchedClassics": "Tidak ada video klasik yang belum ditonton di kumpulan ini",
+    "findingUnwatchedClassics": "Mencari lebih banyak video klasik yang belum kamu tonton…",
+    "unwatchedClassicsEnd": "Kamu sudah melihat semuanya. Nonaktifkan Hanya yang belum ditonton untuk menonton ulang video klasik."
   },
   "categories": {
     "beauty": "Kecantikan",

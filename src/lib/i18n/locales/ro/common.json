@@ -76,7 +76,12 @@
     "tags": "Etichete",
     "verifiedOnly": "Creat de oameni",
     "verifiedOnlyHint": "Afiseaza doar videoclipuri cu verificare ProofMode",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Doar nevăzute",
+    "unwatchedClassicsHint": "Cele mai populare după redările originale de pe Vine. Istoricul rămâne în acest browser.",
+    "noUnwatchedClassics": "Niciun clasic nevăzut în acest lot",
+    "findingUnwatchedClassics": "Căutăm mai multe clasice pe care nu le-ai văzut încă…",
+    "unwatchedClassicsEnd": "Ești la zi. Dezactivează Doar nevăzute pentru a revedea clasicele."
   },
   "categories": {
     "beauty": "Frumusete",

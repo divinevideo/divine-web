@@ -76,7 +76,12 @@
     "tags": "タグ",
     "verifiedOnly": "人が作成",
     "verifiedOnlyHint": "ProofMode 検証済みの動画のみ表示しています",
-    "classicViners": "クラシックViner"
+    "classicViners": "クラシックViner",
+    "unwatchedOnly": "未視聴のみ",
+    "unwatchedClassicsHint": "Vine当時のループ数が多い順。視聴履歴はこのブラウザに保存されます。",
+    "noUnwatchedClassics": "この一覧に未視聴のクラシックはありません",
+    "findingUnwatchedClassics": "まだ見ていないクラシックを探しています…",
+    "unwatchedClassicsEnd": "すべてチェック済み。「未視聴のみ」をオフにすると、クラシックをもう一度楽しめます。"
   },
   "categories": {
     "beauty": "美容",

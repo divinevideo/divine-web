@@ -76,7 +76,12 @@
     "tags": "الوسوم",
     "verifiedOnly": "من صنع البشر",
     "verifiedOnlyHint": "يتم عرض الفيديوهات التي تحتوي على تحقق ProofMode فقط",
-    "classicViners": "Viners كلاسيكيون"
+    "classicViners": "Viners كلاسيكيون",
+    "unwatchedOnly": "غير المشاهدة فقط",
+    "unwatchedClassicsHint": "الأكثر شعبية حسب مرات التكرار الأصلية على Vine. يبقى سجل المشاهدة في هذا المتصفح.",
+    "noUnwatchedClassics": "لا توجد مقاطع كلاسيكية غير مشاهدة في هذه الدفعة",
+    "findingUnwatchedClassics": "نبحث عن المزيد من المقاطع الكلاسيكية التي لم تشاهدها بعد…",
+    "unwatchedClassicsEnd": "أنت مطّلع على كل جديد. أوقف خيار غير المشاهدة فقط لإعادة مشاهدة الكلاسيكيات."
   },
   "categories": {
     "beauty": "الجمال",

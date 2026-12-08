@@ -76,7 +76,12 @@
     "tags": "ٹیگز",
     "verifiedOnly": "انسان کا بنایا",
     "verifiedOnlyHint": "صرف ProofMode تصدیق شدہ ویڈیوز دکھائی جا رہی ہیں",
-    "classicViners": "کلاسک Viners"
+    "classicViners": "کلاسک Viners",
+    "unwatchedOnly": "صرف ان دیکھی",
+    "unwatchedClassicsHint": "Vine کے اصل لوپس کے لحاظ سے مقبول ترین۔ دیکھنے کی سرگزشت اسی براؤزر میں رہتی ہے۔",
+    "noUnwatchedClassics": "اس بیچ میں کوئی ان دیکھی کلاسک ویڈیو نہیں",
+    "findingUnwatchedClassics": "مزید کلاسک ویڈیوز تلاش کر رہے ہیں جو آپ نے ابھی نہیں دیکھیں…",
+    "unwatchedClassicsEnd": "آپ سب دیکھ چکے ہیں۔ کلاسک ویڈیوز دوبارہ دیکھنے کے لیے صرف ان دیکھی بند کریں۔"
   },
   "categories": {
     "music": "موسیقی",

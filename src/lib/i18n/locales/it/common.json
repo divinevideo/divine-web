@@ -76,7 +76,12 @@
     "tags": "Tag",
     "verifiedOnly": "Creato da umani",
     "verifiedOnlyHint": "Mostra solo video con verifica ProofMode",
-    "classicViners": "Viner Classici"
+    "classicViners": "Viner Classici",
+    "unwatchedOnly": "Solo non visti",
+    "unwatchedClassicsHint": "I più popolari per riproduzioni originali su Vine. La cronologia resta in questo browser.",
+    "noUnwatchedClassics": "Nessun classico non visto in questo gruppo",
+    "findingUnwatchedClassics": "Cerchiamo altri classici che non hai ancora visto…",
+    "unwatchedClassicsEnd": "Sei in pari. Disattiva Solo non visti per rivedere i classici."
   },
   "categories": {
     "beauty": "Bellezza",
