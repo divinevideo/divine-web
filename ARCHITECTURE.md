@@ -157,7 +157,10 @@ environment variable override `.env.production` even when it is blank. The
 deploy and OG-audit workflows pass the repository variable through, so keep it
 set to `true`; deleting or clearing it turns the feed off in production. While
 disabled, grid links return to Classics and playback links open the individual
-video. The hourly exporter and public API are enabled in production.
+video. The hourly exporter and public API are enabled in production. The dev
+server (`npm run dev`) runs in development mode and never reads
+`.env.production`, so it keeps the feed off unless `.env.local` sets the
+variable to `true`.
 
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
