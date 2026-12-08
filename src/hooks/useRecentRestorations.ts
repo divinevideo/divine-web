@@ -29,6 +29,10 @@ interface RestorationPage {
 
 type RestorationPages = InfiniteData<RestorationPage, RestorationPageParam | null>;
 
+function restorationPlaybackKey(apiUrl: string, visitKey: string, batch: number) {
+  return ['recent-restorations-playback', apiUrl, visitKey, batch] as const;
+}
+
 /**
  * Funnelcake answers 503 on purpose while its hydration slots are busy or a
  * replica has not loaded the newer hour yet. Retry those and network failures
@@ -54,7 +58,7 @@ export function useRecentRestorations(options: { visitKey?: string; batch?: numb
   // Keep pages for Back without pinning a new visit to an earlier hour.
   const visitQueryKey = useMemo(() => ['recent-restorations', apiUrl, visitKey] as const, [apiUrl, visitKey]);
   const queryKey = options.batch
-    ? ['recent-restorations-playback', apiUrl, visitKey, options.batch] as const
+    ? restorationPlaybackKey(apiUrl, visitKey, options.batch)
     : visitQueryKey;
   const query = useInfiniteQuery<RestorationPage, Error, RestorationPages, readonly unknown[], RestorationPageParam | null>({
     queryKey,
@@ -74,11 +78,15 @@ export function useRecentRestorations(options: { visitKey?: string; batch?: numb
   });
   const data = query.data;
   useEffect(() => {
-    if (!options.batch || !data) return;
-    queryClient.setQueryData<RestorationPages>(visitQueryKey, current => current?.pages[0]?.batch === options.batch
-      ? { ...data, pageParams: [null, ...data.pageParams.slice(1)] } : current,
-    { updatedAt: queryClient.getQueryState(visitQueryKey)?.dataUpdatedAt });
-  }, [data, options.batch, queryClient, visitQueryKey]);
+    const batch = data?.pages[0]?.batch;
+    if (!data || batch === undefined) return;
+    const otherKey = options.batch ? visitQueryKey : restorationPlaybackKey(apiUrl, visitKey, batch);
+    const firstPageParam = options.batch ? null : { batch, offset: 0 };
+    queryClient.setQueryData<RestorationPages>(otherKey, current => {
+      if (current?.pages[0]?.batch !== batch || current.pages.length >= data.pages.length) return undefined;
+      return { ...data, pageParams: [firstPageParam, ...data.pageParams.slice(1)] };
+    }, { updatedAt: queryClient.getQueryState(otherKey)?.dataUpdatedAt });
+  }, [apiUrl, data, options.batch, queryClient, visitKey, visitQueryKey]);
   const pages = data?.pages;
   const hasPages = !!pages?.length;
 

@@ -129,6 +129,25 @@ describe('Restorations playback', () => {
     expect(new URL(fetchPage.mock.calls[1][0]).searchParams.get('offset')).toBe('24');
   });
 
+  it('reopens playback with pages loaded on the grid after returning from playback', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 1' }));
+    await screen.findByRole('article', { name: 'Rank 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Rank 25' }));
+
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
+    expect(await screen.findByRole('link', { name: 'Rank 25' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
   it('skips a fully hidden page when advancing beyond the last loaded clip', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
