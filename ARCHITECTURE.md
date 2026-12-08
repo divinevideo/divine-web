@@ -207,11 +207,11 @@ held to the author, even with an empty `d` tag. Standard `naddr` references
 also require the original event kind. An `nevent` requires the exact event ID.
 Both can carry optional relay hints for fallback lookups. Historical raw-coordinate
 aliases retain their existing compatibility behavior. Videos of other event kinds
-can be played and shared. Direct permalinks to addressable normal videos
-(kind 34235) tagged `yearinreview` play for up to 89 seconds, the longest recap
-the app renders, instead of looping at 6.3 seconds. Inline and fullscreen
-cards hide interactions and skip social metrics that assume kind 34236. `VideoPage` rejects a REST
-answer by another account, checks the author's own newest videos, then falls
+can be played and shared. Inline and fullscreen cards hide interactions and skip
+social metrics that assume kind 34236. Direct permalinks to addressable normal
+videos (kind 34235) tagged `yearinreview` play for up to 89 seconds, the longest
+recap the app renders, instead of looping at 6.3 seconds. `VideoPage` rejects a
+REST answer by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
 resolves by event id or `d` tag. The mobile app accepts the same coordinate as
