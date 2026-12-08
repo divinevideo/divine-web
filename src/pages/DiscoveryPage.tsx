@@ -267,7 +267,7 @@ export function DiscoveryPage() {
                   onToggle={setVerifiedOnly}
                 />
                 {activeTab === 'classics' && (
-                  <div className="flex items-center space-x-2">
+                  <div className="flex items-center gap-2">
                     <Switch id="unwatched-classics" checked={unwatchedOnly} onCheckedChange={setUnwatchedOnly} aria-describedby="unwatched-classics-hint" />
                     <Label htmlFor="unwatched-classics" className="cursor-pointer text-sm text-foreground">
                       {t('discovery.unwatchedOnly')}
