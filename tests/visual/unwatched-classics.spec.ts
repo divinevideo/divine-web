@@ -53,6 +53,29 @@ for (const width of [390, 1280]) {
   });
 }
 
+test('checked Discover switches move toward the left in Arabic', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.routeWebSocket(/^wss:\/\//, ws => ws.close());
+  await page.route(/^https?:\/\/(?!localhost[:/])/, route => route.fulfill({ json: [] }));
+  await page.addInitScript(() => localStorage.setItem('divine:locale', 'ar'));
+  await page.goto('/discovery/classics');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+
+  for (const label of ['من صنع البشر', 'غير المشاهدة فقط']) {
+    const toggle = page.getByRole('switch', { name: label, exact: true });
+    await toggle.press('Space');
+    await expect(toggle).toBeChecked();
+    await expect.poll(() => toggle.evaluate(track => {
+      const thumb = track.querySelector('[data-state="checked"]');
+      if (!thumb) return false;
+      const trackBounds = track.getBoundingClientRect();
+      const thumbBounds = thumb.getBoundingClientRect();
+      return thumbBounds.left >= trackBounds.left && thumbBounds.right <= trackBounds.right
+        && thumbBounds.left + thumbBounds.right < trackBounds.left + trackBounds.right;
+    })).toBe(true);
+  }
+});
+
 test('Play all advances across a page containing only watched classics', async ({ page }) => {
   const watched = Array.from({ length: 23 }, (_, index) => ({
     ...VIDEOS[0], id: String(index + 100).padStart(64, '0'), d_tag: `watched-${index}`,
