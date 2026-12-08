@@ -150,11 +150,12 @@ function VideoPageContent({ context, restorations }: {
   };
   const isFetchingRestorations = restorations?.query.isFetching;
   const fetchNextRestorationsPage = restorations?.query.fetchNextPage;
+  const loadedRestorationPages = restorations?.query.data?.pages.length;
   useEffect(() => {
     if (seekingRestoration && !isFetchingRestorations && fetchNextRestorationsPage) {
       void fetchNextRestorationsPage({ cancelRefetch: false });
     }
-  }, [seekingRestoration, isFetchingRestorations, fetchNextRestorationsPage]);
+  }, [seekingRestoration, isFetchingRestorations, fetchNextRestorationsPage, loadedRestorationPages]);
 
   // Fast video loading via Funnelcake REST API
   const standardPlayback = useVideoByIdFunnelcake({
@@ -365,7 +366,7 @@ function VideoPageContent({ context, restorations }: {
   const hasMoreFeedVideos = hasMoreToShow || (isUsingFunnelcakeVideos && funnelcakeHasNextPage);
   // InfiniteScroll waits for dataLength to change before calling next again.
   // Each fetched restoration page advances the counter, including empty pages.
-  const fetchedProgress = restorations?.query.data?.pages.length ?? funnelcakeFetchedCount;
+  const fetchedProgress = loadedRestorationPages ?? funnelcakeFetchedCount;
   const scrollDataLength = isUsingFunnelcakeVideos
     ? fetchedProgress + Math.min(maxRendered, videos?.length || 0)
     : Math.min(maxRendered, videos?.length || 0);

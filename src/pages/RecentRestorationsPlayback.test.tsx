@@ -123,16 +123,17 @@ describe('Restorations playback', () => {
     expect(lookups.relay.mock.calls.every(([options]) => !options.enabled)).toBe(true);
   });
 
-  it('rehydrates a copied playback link from its pinned batch and finds a later page', async () => {
+  it('rehydrates a copied playback link across multiple fast pages of its pinned batch', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
-      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 48, data: [rawVideo(24)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(48)] }));
     vi.stubGlobal('fetch', fetchPage);
-    mountPage(`/video/${videoId(24)}?source=restorations&batch=${batch}&visit=original&index=1`);
-    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
-    expect(fetchPage).toHaveBeenCalledTimes(2);
-    expect(new URL(fetchPage.mock.calls[0][0]).searchParams.get('batch')).toBe(String(batch));
-    expect(new URL(fetchPage.mock.calls[1][0]).searchParams.get('offset')).toBe('24');
+    mountPage(`/video/${videoId(48)}?source=restorations&batch=${batch}&visit=original&index=2`);
+    expect(await screen.findByRole('article', { name: 'Rank 49' })).toBeVisible();
+    expect(fetchPage.mock.calls.map(([url]) => new URL(url).search)).toEqual(
+      [0, 24, 48].map(offset => `?batch=${batch}&offset=${offset}`),
+    );
   });
 
   it('opens a fresh grid when leaving a copied link without a grid history entry', async () => {
