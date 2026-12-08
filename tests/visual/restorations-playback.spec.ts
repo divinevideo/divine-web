@@ -43,11 +43,17 @@ for (const width of [390, 1280]) {
     await expect(page).toHaveURL(/\/video\/.*source=restorations/);
     await expect(page.getByText('Synthetic restoration 2', { exact: true })).toBeInViewport();
     await expect(page.getByText('Synthetic restoration 3', { exact: true })).toBeVisible();
+    const cards = page.locator('main .brand-card');
+    const openedPlayer = cards.filter({ has: page.getByText('Synthetic restoration 2', { exact: true }) }).locator('video');
+    const nextPlayer = cards.filter({ has: page.getByText('Synthetic restoration 3', { exact: true }) }).locator('video');
+    await expect(openedPlayer).toHaveJSProperty('paused', false);
     await page.mouse.move(width / 2, 450);
     const second = await page.getByText('Synthetic restoration 2', { exact: true }).boundingBox();
     const third = await page.getByText('Synthetic restoration 3', { exact: true }).boundingBox();
     await page.mouse.wheel(0, third!.y - second!.y);
     await expect(page.getByText('Synthetic restoration 3', { exact: true })).toBeInViewport();
+    await expect(nextPlayer).toHaveJSProperty('paused', false);
+    await expect(openedPlayer).toHaveJSProperty('paused', true);
     const lastClip = page.getByText('Synthetic restoration 26', { exact: true });
     for (let step = 0; step < 45 && !(await lastClip.count()); step++) {
       await page.mouse.wheel(0, 1600);
