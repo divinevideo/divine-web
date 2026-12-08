@@ -1,7 +1,11 @@
 import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+// The child resolves ./scripts and its Vite root from its cwd, so pin it here
+// rather than inherit whichever directory vitest was started from.
+const REPO_ROOT = resolve(__dirname, '..');
 const RESTORATIONS_URL = 'https://divine.video/discovery/classics/restored';
 // The child blocks synchronously, so the test needs more time than the child
 // or vitest's 5s default fails it before the child's own limit applies.
@@ -22,7 +26,7 @@ function buildPrerenderSitemap(flag?: 'false' | ''): string {
       return buildSitemap(await resolveAllPageSeoForBuild());
     });
     process.stdout.write(sitemap);
-  `], { env, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
+  `], { cwd: REPO_ROOT, env, encoding: 'utf8', timeout: CHILD_TIMEOUT_MS });
 }
 
 describe('production prerender defaults', () => {
