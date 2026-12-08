@@ -987,10 +987,10 @@ function VideoPageContent({ context, restorations }: {
             );
           })}
         </InfiniteScroll>
-        {hasMoreFeedVideos && hiddenRowsInWindow && (
+        {hasMoreFeedVideos && (isRestorations || hiddenRowsInWindow) && (
           <div className="mt-4 flex justify-center">
             <Button type="button" variant="outline" disabled={isFetchingNextFunnelcakePage} onClick={() => void showMoreVideos()}>
-              {isFetchingNextFunnelcakePage ? t('videoPage.loadingMore') : t('uiPagination.goToNext')}
+              {isFetchingNextFunnelcakePage ? t('videoPage.loadingMore') : t(isRestorations ? 'recentRestorations.more' : 'uiPagination.goToNext')}
             </Button>
           </div>
         )}

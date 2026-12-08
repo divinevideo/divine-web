@@ -242,6 +242,17 @@ describe('Restorations playback', () => {
     expect(fetchPage).toHaveBeenCalledTimes(3);
   });
 
+  it('can load another page when the first page shows only one clip', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0), rawVideo(1, 'Muted video')] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(0)}?source=restorations&batch=${batch}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+  });
+
   it('keeps loaded clips when pagination expires and offers a fresh grid', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
