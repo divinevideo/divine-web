@@ -76,7 +76,12 @@
     "tags": "Tag",
     "verifiedOnly": "Buatan Manusia",
     "verifiedOnlyHint": "Menunjukkan hanya video dengan pengesahan ProofMode",
-    "classicViners": "Viner Klasik"
+    "classicViners": "Viner Klasik",
+    "unwatchedOnly": "Yang belum ditonton sahaja",
+    "unwatchedClassicsHint": "Paling popular mengikut gelung asal Vine. Sejarah tontonan kekal dalam pelayar ini.",
+    "noUnwatchedClassics": "Tiada video klasik yang belum ditonton dalam kumpulan ini",
+    "findingUnwatchedClassics": "Mencari lebih banyak video klasik yang belum anda tonton…",
+    "unwatchedClassicsEnd": "Anda sudah melihat semuanya. Matikan Yang belum ditonton sahaja untuk menonton semula video klasik."
   },
   "categories": {
     "music": "Muzik",
@@ -866,6 +871,14 @@
     "createSubtitle": "Rakam video gelung 6 saat untuk dikongsi dengan dunia",
     "recordWithCameraButton": "Rakam dengan Kamera",
     "cancelButton": "Batal"
+  },
+  "recentRestorations": {
+    "title": "Vine popular yang dipulihkan",
+    "description": "Disusun mengikut bilangan gelung asal di Vine · {{range}}",
+    "empty": "Tiada Vine yang baru dipulihkan.",
+    "more": "Muatkan lagi",
+    "expired": "Kumpulan ini telah tamat tempoh.",
+    "latest": "Muatkan kumpulan terkini"
   },
   "videoPage": {
     "seoTitle": "Video di Divine",

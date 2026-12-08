@@ -76,7 +76,12 @@
     "tags": "Tags",
     "verifiedOnly": "Door mensen gemaakt",
     "verifiedOnlyHint": "Toont alleen video's met ProofMode-verificatie",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Alleen ongezien",
+    "unwatchedClassicsHint": "De populairste op basis van oorspronkelijke Vine-loops. Je kijkgeschiedenis blijft in deze browser.",
+    "noUnwatchedClassics": "Geen ongeziene klassiekers in deze selectie",
+    "findingUnwatchedClassics": "Op zoek naar meer klassiekers die je nog niet hebt gezien…",
+    "unwatchedClassicsEnd": "Je bent bij. Schakel Alleen ongezien uit om klassiekers opnieuw te bekijken."
   },
   "categories": {
     "beauty": "Beauty",
@@ -866,6 +871,14 @@
     "createSubtitle": "Neem een loopende video van 6 seconden op om met de wereld te delen",
     "recordWithCameraButton": "Opnemen met camera",
     "cancelButton": "Annuleren"
+  },
+  "recentRestorations": {
+    "title": "Populaire herstelde Vines",
+    "description": "Op aantal originele Vine-loops · {{range}}",
+    "empty": "Er zijn geen recent herstelde Vines.",
+    "more": "Meer laden",
+    "expired": "Deze selectie is verlopen.",
+    "latest": "Nieuwste selectie laden"
   },
   "videoPage": {
     "seoTitle": "Video op Divine",

@@ -719,22 +719,25 @@ describe('VideoPlayer', () => {
   });
 
   describe('loop playback control', () => {
-    it('plays past the feed limit and loops at a raised playback limit', () => {
+    it.each([
+      { cap: 6.3, maxPlaybackDuration: undefined },
+      { cap: 89, maxPlaybackDuration: 89 },
+    ])('plays up to $cap seconds and loops at the limit', ({ cap, maxPlaybackDuration }) => {
       const { container } = render(
         <VideoPlayer
-          videoId="test-recap-video"
-          src="https://example.com/recap.mp4"
-          maxPlaybackDuration={89}
+          videoId="test-loop-video"
+          src="https://example.com/loop.mp4"
+          maxPlaybackDuration={maxPlaybackDuration}
         />,
       );
       const video = container.querySelector('video')!;
       expect(video.loop).toBe(true);
 
-      video.currentTime = 13;
+      video.currentTime = cap - 0.01;
       fireEvent.timeUpdate(video);
-      expect(video.currentTime).toBe(13);
+      expect(video.currentTime).toBe(cap - 0.01);
 
-      video.currentTime = 89;
+      video.currentTime = cap;
       fireEvent.timeUpdate(video);
       expect(video.currentTime).toBe(0);
     });

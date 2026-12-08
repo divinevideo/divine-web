@@ -2,7 +2,7 @@ import { matchPath, parsePath } from 'react-router-dom';
 
 const legacyHashtagRoute = '/tag/:tag';
 const routes = [
-  '/', '/discovery', '/discovery/:tab', '/trending', '/popular', '/hashtags',
+  '/', '/discovery', '/discovery/classics/restored', '/discovery/:tab', '/trending', '/popular', '/hashtags',
   '/hashtag/:tag', legacyHashtagRoute, '/category', '/category/:name', '/t/:tag',
   '/profile/:npub/lists', '/profile/:npub', '/u/:userId', '/video/:id', '/v/:legacyVineId',
   '/search', '/leaderboard', '/merch', '/supporters', '/services',
@@ -12,7 +12,7 @@ const routes = [
   '/collabs', '/collabs/:tab', '/settings/moderation', '/settings/linked-accounts', '/settings/relays', '/debug-video',
   '/chat/:communityId/:channelId/thread/:threadId', '/chat/:communityId/:channelId',
   '/chat/invite', '/chat/:communityId', '/chat', '/invite/:code',
-  '/authenticity', '/privacy', '/terms', '/open-source', '/proofmode', '/human-created',
+  '/authenticity', '/privacy', '/privacy-policy', '/terms', '/open-source', '/proofmode', '/human-created',
   '/dmca', '/safety', '/family', '/family/:page', '/age-review', '/kids', '/download',
   '/exit/start', '/exit', '/account-portability', '/delete-account', '/support', '/faq',
   '/get-embed', '/app/callback', '/auth/callback', '/__brand-preview', '/:nip19',
@@ -33,6 +33,6 @@ export function getPerformanceRoute(value: string): string {
 }
 
 export function measuresContentReadiness(route: string): boolean {
-  return ['/', '/home', '/discovery', '/discovery/:tab', '/trending', '/popular',
+  return ['/', '/home', '/discovery', '/discovery/classics/restored', '/discovery/:tab', '/trending', '/popular',
     '/search', '/profile/:npub', '/u/:userId', '/video/:id', '/v/:legacyVineId'].includes(route);
 }

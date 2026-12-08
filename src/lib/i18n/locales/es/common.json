@@ -76,7 +76,12 @@
     "tags": "Etiquetas",
     "verifiedOnly": "Hecho por humanos",
     "verifiedOnlyHint": "Mostrando solo videos con verificacion ProofMode",
-    "classicViners": "Viners Clásicos"
+    "classicViners": "Viners Clásicos",
+    "unwatchedOnly": "Solo sin ver",
+    "unwatchedClassicsHint": "Las más populares por reproducciones originales de Vine. El historial se guarda en este navegador.",
+    "noUnwatchedClassics": "No hay clásicos sin ver en este lote",
+    "findingUnwatchedClassics": "Buscando más clásicos que aún no has visto…",
+    "unwatchedClassicsEnd": "Estás al día. Desactiva Solo sin ver para volver a ver los clásicos."
   },
   "categories": {
     "music": "Musica",
@@ -873,6 +878,14 @@
     "createSubtitle": "Graba un video en loop de 6 segundos para compartir con el mundo",
     "recordWithCameraButton": "Grabar con cámara",
     "cancelButton": "Cancelar"
+  },
+  "recentRestorations": {
+    "title": "Restauraciones populares",
+    "description": "Ordenados por reproducciones originales en Vine · {{range}}",
+    "empty": "No hay Vines recién restaurados.",
+    "more": "Cargar más",
+    "expired": "Este lote ha caducado.",
+    "latest": "Cargar el lote más reciente"
   },
   "videoPage": {
     "seoTitle": "Video en Divine",

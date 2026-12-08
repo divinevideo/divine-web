@@ -76,7 +76,12 @@
     "tags": "Etiketler",
     "verifiedOnly": "Insan yapimi",
     "verifiedOnlyHint": "Yalnizca ProofMode dogrulamali videolar gosteriliyor",
-    "classicViners": "Klasik Viner'lar"
+    "classicViners": "Klasik Viner'lar",
+    "unwatchedOnly": "Yalnızca izlenmemişler",
+    "unwatchedClassicsHint": "Orijinal Vine döngü sayısına göre en popülerler. İzleme geçmişi bu tarayıcıda kalır.",
+    "noUnwatchedClassics": "Bu grupta izlenmemiş klasik yok",
+    "findingUnwatchedClassics": "Henüz izlemediğin daha fazla klasik aranıyor…",
+    "unwatchedClassicsEnd": "Hepsini gördün. Klasikleri tekrar izlemek için Yalnızca izlenmemişler seçeneğini kapat."
   },
   "categories": {
     "beauty": "Guzellik",
@@ -866,6 +871,14 @@
     "createSubtitle": "Dünyayla paylaşmak için 6 saniyelik bir loop video kaydet",
     "recordWithCameraButton": "Kamerayla Kaydet",
     "cancelButton": "İptal"
+  },
+  "recentRestorations": {
+    "title": "Popüler geri yüklemeler",
+    "description": "Orijinal Vine döngü sayısına göre sıralı · {{range}}",
+    "empty": "Yakın zamanda geri yüklenen Vine yok.",
+    "more": "Daha fazla yükle",
+    "expired": "Bu listenin süresi doldu.",
+    "latest": "En yeni listeyi yükle"
   },
   "videoPage": {
     "seoTitle": "Divine'da Video",

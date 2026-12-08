@@ -76,7 +76,12 @@
     "tags": "Thẻ",
     "verifiedOnly": "Do con người tạo ra",
     "verifiedOnlyHint": "Chỉ hiển thị video có xác minh ProofMode",
-    "classicViners": "Viner kinh điển"
+    "classicViners": "Viner kinh điển",
+    "unwatchedOnly": "Chỉ video chưa xem",
+    "unwatchedClassicsHint": "Phổ biến nhất theo vòng lặp gốc trên Vine. Lịch sử xem được lưu trong trình duyệt này.",
+    "noUnwatchedClassics": "Không có video kinh điển chưa xem trong nhóm này",
+    "findingUnwatchedClassics": "Đang tìm thêm video kinh điển bạn chưa xem…",
+    "unwatchedClassicsEnd": "Bạn đã xem hết. Tắt Chỉ video chưa xem để xem lại các video kinh điển."
   },
   "categories": {
     "music": "Âm nhạc",
@@ -866,6 +871,14 @@
     "createSubtitle": "Quay một video vòng lặp 6 giây để chia sẻ với cả thế giới",
     "recordWithCameraButton": "Quay bằng camera",
     "cancelButton": "Hủy"
+  },
+  "recentRestorations": {
+    "title": "Video khôi phục phổ biến",
+    "description": "Xếp theo số vòng lặp gốc trên Vine · {{range}}",
+    "empty": "Hiện chưa có video Vine nào mới được khôi phục.",
+    "more": "Tải thêm",
+    "expired": "Danh sách này đã hết hạn.",
+    "latest": "Tải danh sách mới nhất"
   },
   "videoPage": {
     "seoTitle": "Video trên Divine",

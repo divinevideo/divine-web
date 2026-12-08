@@ -76,7 +76,12 @@
     "tags": "Tags",
     "verifiedOnly": "Human Made",
     "verifiedOnlyHint": "Showing only videos with ProofMode verification",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Unwatched only",
+    "unwatchedClassicsHint": "Most popular by original Vine loops. Watch history stays in this browser.",
+    "noUnwatchedClassics": "No unwatched classics in this batch",
+    "findingUnwatchedClassics": "Looking for more classics you haven't watched yet…",
+    "unwatchedClassicsEnd": "You're caught up. Turn off Unwatched only to revisit the classics."
   },
   "categories": {
     "music": "Music",
@@ -866,6 +871,14 @@
     "createSubtitle": "Record a 6-second looping video to share with the world",
     "recordWithCameraButton": "Record with Camera",
     "cancelButton": "Cancel"
+  },
+  "recentRestorations": {
+    "title": "Popular restorations",
+    "description": "Ranked by original Vine loops · {{range}}",
+    "empty": "No recently restored Vines right now.",
+    "more": "Load more",
+    "expired": "This batch has expired.",
+    "latest": "Load the latest batch"
   },
   "videoPage": {
     "seoTitle": "Video on Divine",

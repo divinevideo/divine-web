@@ -76,7 +76,12 @@
     "tags": "标签",
     "verifiedOnly": "真人创作",
     "verifiedOnlyHint": "只显示通过 ProofMode 验证的视频",
-    "classicViners": "Vine 元老"
+    "classicViners": "Vine 元老",
+    "unwatchedOnly": "仅未看过",
+    "unwatchedClassicsHint": "按 Vine 原始循环播放次数排序。观看记录保存在此浏览器中。",
+    "noUnwatchedClassics": "这批内容中没有未看过的经典",
+    "findingUnwatchedClassics": "正在寻找更多你还没看过的经典…",
+    "unwatchedClassicsEnd": "你已看完。关闭“仅未看过”即可重温经典。"
   },
   "categories": {
     "music": "音乐",
@@ -866,6 +871,14 @@
     "createSubtitle": "录一段 6 秒循环视频，分享给全世界",
     "recordWithCameraButton": "用相机录制",
     "cancelButton": "取消"
+  },
+  "recentRestorations": {
+    "title": "热门恢复视频",
+    "description": "按 Vine 原始循环次数排序 · {{range}}",
+    "empty": "目前没有最近恢复的 Vine 视频。",
+    "more": "加载更多",
+    "expired": "此批次已过期。",
+    "latest": "加载最新批次"
   },
   "videoPage": {
     "seoTitle": "Divine 视频",

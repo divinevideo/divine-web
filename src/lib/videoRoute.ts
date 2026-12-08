@@ -4,7 +4,9 @@
 import { decode } from 'nostr-tools/nip19';
 
 import { parseCoordinateWithOptionalDTag, type AddressableCoordinate } from '@/lib/nostrCoordinates';
-import { VIDEO_KINDS, type ParsedVideoData } from '@/types/video';
+import { NORMAL_VIDEO_KIND, SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
+
+const ADDRESSABLE_VIDEO_KINDS = [NORMAL_VIDEO_KIND, SHORT_VIDEO_KIND];
 
 export interface VideoRouteTarget {
   /** The event id or `d` tag to look the video up by. REST `/api/videos/{id}` accepts either. */
@@ -39,7 +41,7 @@ export function parseVideoRouteId(routeId: string, legacyAuthor?: string | null)
       const reference = decode(routeId);
       if (reference.type === 'naddr') {
         const { identifier, pubkey, kind, relays } = reference.data;
-        if (![34235, 34236].includes(kind)) return { lookupId: '', address: null };
+        if (!ADDRESSABLE_VIDEO_KINDS.includes(kind)) return { lookupId: '', address: null };
         return {
           lookupId: identifier,
           strictKind: true,
@@ -58,12 +60,14 @@ export function parseVideoRouteId(routeId: string, legacyAuthor?: string | null)
     }
   }
   const coordinate = parseCoordinateWithOptionalDTag(routeId);
-  if (!coordinate || !VIDEO_KINDS.includes(coordinate.kind as typeof VIDEO_KINDS[number])) {
+  if (!coordinate || !ADDRESSABLE_VIDEO_KINDS.includes(coordinate.kind)) {
     return legacyTarget;
   }
 
   const address = { ...coordinate, pubkey: coordinate.pubkey.toLowerCase() };
-  return { lookupId: address.dTag, address };
+  const target: VideoRouteTarget = { lookupId: address.dTag, address };
+  if (address.kind === NORMAL_VIDEO_KIND) target.strictKind = true;
+  return target;
 }
 
 /**

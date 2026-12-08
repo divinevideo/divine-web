@@ -76,7 +76,12 @@
     "tags": "Mga Tag",
     "verifiedOnly": "Gawa ng Tao",
     "verifiedOnlyHint": "Mga video lang na may ProofMode verification.",
-    "classicViners": "Mga Klasikong Viner"
+    "classicViners": "Mga Klasikong Viner",
+    "unwatchedOnly": "Mga hindi pa napanood lang",
+    "unwatchedClassicsHint": "Pinakasikat ayon sa orihinal na Vine loops. Nananatili sa browser na ito ang history ng panonood.",
+    "noUnwatchedClassics": "Walang hindi pa napanood na classic sa batch na ito",
+    "findingUnwatchedClassics": "Naghahanap pa ng mga classic na hindi mo pa napanood…",
+    "unwatchedClassicsEnd": "Napanood mo na ang lahat. I-off ang Mga hindi pa napanood lang para balikan ang mga classic."
   },
   "categories": {
     "music": "Musika",
@@ -866,6 +871,14 @@
     "createSubtitle": "Mag-record ng 6 na segundong looping video para i-share sa mundo",
     "recordWithCameraButton": "I-record gamit ang camera",
     "cancelButton": "Kanselahin"
+  },
+  "recentRestorations": {
+    "title": "Mga sikat na naibalik na Vine",
+    "description": "Nakaayos ayon sa mga orihinal na Vine loop · {{range}}",
+    "empty": "Walang bagong naibalik na Vine ngayon.",
+    "more": "Mag-load pa",
+    "expired": "Nag-expire na ang batch na ito.",
+    "latest": "I-load ang pinakabagong batch"
   },
   "videoPage": {
     "seoTitle": "Loop sa Divine",

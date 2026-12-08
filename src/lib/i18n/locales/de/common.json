@@ -76,7 +76,12 @@
     "tags": "Tags",
     "verifiedOnly": "Von Menschen gemacht",
     "verifiedOnlyHint": "Es werden nur Videos mit ProofMode-Verifizierung angezeigt",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Nur ungesehene",
+    "unwatchedClassicsHint": "Die beliebtesten nach ursprünglichen Vine-Loops. Dein Wiedergabeverlauf bleibt in diesem Browser.",
+    "noUnwatchedClassics": "Keine ungesehenen Klassiker in dieser Auswahl",
+    "findingUnwatchedClassics": "Suche nach weiteren Klassikern, die du noch nicht gesehen hast…",
+    "unwatchedClassicsEnd": "Du bist auf dem neuesten Stand. Deaktiviere Nur ungesehene, um Klassiker erneut anzusehen."
   },
   "categories": {
     "beauty": "Beauty",
@@ -866,6 +871,14 @@
     "createSubtitle": "Nimm ein 6-Sekunden-Video als Loop auf und teile es mit der Welt",
     "recordWithCameraButton": "Mit Kamera aufnehmen",
     "cancelButton": "Abbrechen"
+  },
+  "recentRestorations": {
+    "title": "Beliebte restaurierte Vines",
+    "description": "Nach ursprünglichen Vine-Loops sortiert · {{range}}",
+    "empty": "Keine kürzlich restaurierten Vines.",
+    "more": "Mehr laden",
+    "expired": "Diese Auswahl ist abgelaufen.",
+    "latest": "Neueste Auswahl laden"
   },
   "videoPage": {
     "seoTitle": "Video auf Divine",

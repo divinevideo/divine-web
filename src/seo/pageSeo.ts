@@ -1,6 +1,7 @@
 // ABOUTME: Single source of truth for fixed public pages' titles, descriptions, and preview images
 // ABOUTME: Feeds the build-time static page heads, browser tab titles, the sitemap, and route coverage tests
 
+import { isPopularRestorationsEnabled } from '@/config/feed';
 import { createI18nInstance } from '@/lib/i18n';
 
 import type { ResolvedPageHead } from './headTags';
@@ -37,6 +38,11 @@ export interface PageSeoRow {
 }
 
 export const PAGE_SEO: readonly PageSeoRow[] = [
+  {
+    path: '/discovery/classics/restored',
+    title: { key: 'recentRestorations.title' },
+    description: 'Browse popular Vines from the latest hourly restoration batch, ranked by their original Vine loops.',
+  },
   {
     path: '/authenticity',
     title: { key: 'hero.title', ns: 'authenticity' },
@@ -256,6 +262,7 @@ export const EXCLUDED_ROUTES: Readonly<Record<string, string>> = {
   '/': 'data-driven: the edge renders the home preview',
   '/discovery': 'data-driven: the edge renders the discovery preview',
   '/discovery/new': 'redirect to /discovery/hot',
+  '/privacy-policy': 'redirect to /privacy',
   '/category': 'data-driven: the edge renders the category preview',
   '/search': 'data-driven: the edge renders the search preview',
   '/home': 'logged-in only',
@@ -283,9 +290,13 @@ export function normalizePath(pathname: string): string {
   return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 }
 
+function isPublishedPage(row: PageSeoRow): boolean {
+  return row.path !== '/discovery/classics/restored' || isPopularRestorationsEnabled();
+}
+
 export function findPageSeo(pathname: string): PageSeoRow | undefined {
   const path = normalizePath(pathname);
-  return PAGE_SEO.find((row) => row.path === path);
+  return PAGE_SEO.find((row) => row.path === path && isPublishedPage(row));
 }
 
 export function withTitleSuffix(title: string): string {
@@ -320,9 +331,9 @@ export function resolvePageSeo(row: PageSeoRow, t: Translate): ResolvedPageHead 
   };
 }
 
-/** Every row resolved in one language (English by default), for build scripts. */
+/** Published pages resolved in one language (English by default), for build scripts. */
 export async function resolveAllPageSeoForBuild(languages: readonly string[] = ['en']): Promise<ResolvedPageHead[]> {
   const i18n = await createI18nInstance({ languages });
   const t: Translate = (key, options) => i18n.t(key, options);
-  return PAGE_SEO.map((row) => resolvePageSeo(row, t));
+  return PAGE_SEO.filter(isPublishedPage).map((row) => resolvePageSeo(row, t));
 }

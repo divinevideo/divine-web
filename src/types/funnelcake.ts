@@ -69,8 +69,8 @@ export interface FunnelcakeVideoRaw {
   text_track_ref?: string;     // Reference to Kind 39307 event
   text_track_content?: string; // Embedded VTT content
 
-  // Full event tags (only present from /api/videos/{id} endpoint)
-  tags?: string[][];      // Nostr event tags for ProofMode extraction
+  // Nostr event tags from detail responses and list responses that include compact tags.
+  tags?: string[][];
   event_json?: string | Record<string, unknown>; // Full Nostr event payload when provided by detail APIs
   proof?: FunnelcakeProofSummary; // Compact ProofMode summary for list/feed endpoints
 }

@@ -7,6 +7,7 @@ import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake'
 import { debugLog } from './debug';
 import { getProofModeData, getVineId, hasYearInReviewVideoTag } from './videoParser';
 import { extractSha256FromVideoUrl, normalizeSha256 } from './videoVerification';
+import { extractHashtagsFromTags } from '@/lib/hashtag';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
 import type { NostrEvent } from '@nostrify/nostrify';
@@ -161,15 +162,9 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
   const id = Array.isArray(raw.id) ? parseByteArrayId(raw.id) : String(raw.id);
   const pubkey = Array.isArray(raw.pubkey) ? parseByteArrayId(raw.pubkey) : String(raw.pubkey);
 
-  // Extract hashtags from title/content (if not already parsed by Funnelcake)
-  // Funnelcake might not return hashtags separately, extract from title if needed
-  const hashtags: string[] = [];
-  if (raw.title) {
-    const matches = raw.title.match(/#(\w+)/g);
-    if (matches) {
-      hashtags.push(...matches.map(tag => tag.slice(1).toLowerCase()));
-    }
-  }
+  const titleHashtags = raw.title?.match(/#\w+/g) ?? [];
+  const eventHashtags = raw.tags?.flatMap(([name, value]) => name === 't' && value ? [value] : []) ?? [];
+  const hashtags = [...new Set(extractHashtagsFromTags([...titleHashtags, ...eventHashtags]))];
 
   const taggedPlatform = raw.tags?.find((tag) => tag[0] === 'platform')?.[1]?.toLowerCase();
   const originPlatform = raw.tags?.find((tag) => tag[0] === 'origin')?.[1]?.toLowerCase();

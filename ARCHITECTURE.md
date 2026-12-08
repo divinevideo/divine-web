@@ -135,10 +135,31 @@ catch-all fallback.
 The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
+The Classics tab, sidebar Popular restorations link, and sidebar recovered-Vines
+count link to `/discovery/classics/restored`. The archive publisher
+ranks the last completed import hour by original Vine loops and keeps up to
+1,000 clips. The page scrolls through 24-entry pages from Funnelcake's
+`/api/videos/recent-restorations` endpoint. Following pages pin the same batch
+across an hourly refresh, and Funnelcake applies current public visibility.
+Production builds expose the route, navigation links and sitemap entry when
+`VITE_POPULAR_RESTORATIONS_ENABLED=true`. While disabled, a direct visit
+returns to Classics. Verify the hourly exporter and public API before setting
+the repository variable and running the production web build.
+
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
 Hashtag RSS channel links at `/tag/:tag` redirect to `/hashtag/:tag`,
 preserving the encoded tag, query string, and fragment.
+Incoming `/privacy-policy` links redirect to `/privacy`. The legacy
+`/v/:legacyVineId` route looks up Vine archive IDs, but an explicit Nostr video
+reference there (an `naddr1`, `nevent1` or `note1`, or a `kind:pubkey:d`
+coordinate) skips that lookup and redirects to `/video/`, so the video page
+resolves it as it would any other video link. These redirects keep the query
+string and fragment. The legacy and current video routes decode the raw path
+segment once so a literal percent escape in a `d` tag stays distinct from the
+character it could encode. An archive lookup uses an exact event reference
+when the incoming query carries an author or feed context, so the context does
+not change the video the archive ID resolved to.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
 Legacy auth hashes and retired invite links queue the registration dialog in
@@ -203,15 +224,16 @@ start like a NIP-19 reference but do not decode. Divine's `d` tag is
 the sha256 of the uploaded file, so accounts that upload the same file share
 one, and any account can publish under any `d` tag.
 [`parseVideoRouteId`](./src/lib/videoRoute.ts) turns that route into a lookup
-held to the author, even with an empty `d` tag. Standard `naddr` references
-also require the original event kind. An `nevent` requires the exact event ID.
-Both can carry optional relay hints for fallback lookups. Historical raw-coordinate
-aliases retain their existing compatibility behavior. Videos of other event kinds
-can be played and shared. Inline and fullscreen cards hide interactions and skip
-social metrics that assume kind 34236. Direct permalinks to addressable normal
-videos (kind 34235) tagged `yearinreview` play for up to 89 seconds, the longest
-recap the app renders, instead of looping at 6.3 seconds. `VideoPage` rejects a
-REST answer by another account, checks the author's own newest videos, then falls
+held to the author, even with an empty `d` tag. Standard `naddr` references and
+raw kind 34235 coordinates also require the original event kind. An `nevent`
+requires the exact event ID. Both NIP-19 forms can carry optional relay hints for
+fallback lookups. Historical kind 34236 raw coordinates retain their existing
+compatibility behavior. Videos of other event kinds can be played and shared.
+Inline and fullscreen cards hide interactions and skip social metrics that
+assume kind 34236. Direct permalinks to addressable normal videos (kind 34235)
+tagged `yearinreview` play for up to 89 seconds, the longest recap the app
+renders, instead of looping at 6.3 seconds. `VideoPage` rejects a REST answer
+by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
 resolves by event id or `d` tag. The mobile app accepts the same coordinate as
@@ -815,3 +837,27 @@ Optional linked-account proof checks wait for the critical name/NIP-05 reads; ca
 verified badges remain visible. Both HTML entry surfaces preconnect to the canonical
 REST API and media origins. HLS playback runtime code is imported only when a
 player needs an HLS source; MP4 playback and profile thumbnails do not load it.
+
+## Unwatched Classics
+
+Discovery's Classics tab offers an optional “Unwatched only” switch over the
+existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
+most recently watched logical video identities per account (or signed-out
+browser) in localStorage. Watch detection is approximate: playback qualifies
+once whole seconds actually played reach 75% of the video's duration, so a play
+that stops just past 75%, or a clip shorter than one second, can go unrecorded.
+It is independent of analytics consent or successful view-event publication. Storage
+failures never interrupt playback. `useWatchHistoryScope` picks the account: it
+holds the account through a hosted token renewal, and nothing is recorded while
+a sign-in is still resolving. This history is local to the browser origin
+(creator subdomains keep their own) and does not import earlier views or sync
+with mobile.
+
+The feed snapshots history when opened or when the switch/account changes, so
+a playing video stays mounted. Batches emptied by watch history (nothing visible,
+and history hid a video every other filter allowed) continue through API
+pagination even after earlier visible results. Batches emptied only by other
+filters, and partially filtered batches, keep the explicit next-page control.
+With the switch on, a failed next page keeps the cards already shown and offers
+the next-page control as a retry.
+Fullscreen and compilation playback use the filtered list.
