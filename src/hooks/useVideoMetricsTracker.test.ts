@@ -93,6 +93,16 @@ describe('useVideoMetricsTracker', () => {
     expect([...readWatchedVideos()]).toEqual([videoAddress(second)]);
   });
 
+  it('does not count playback in a background tab', () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    const video = makeVideo('background');
+    const { rerender } = renderHook(({ currentTime }) => useVideoMetricsTracker({
+      video, isPlaying: true, currentTime, duration: 6,
+    }), { initialProps: { currentTime: 0 } });
+    for (const currentTime of [1, 2, 3, 4, 5, 6]) rerender({ currentTime });
+    expect(readWatchedVideos().size).toBe(0);
+  });
+
   it('records signed-out viewing without publishing and resets progress on account changes', () => {
     mockViewer.isAuthenticated = false;
     const video = makeVideo('local-only');

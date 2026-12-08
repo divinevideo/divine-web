@@ -221,10 +221,13 @@ describe('VideoFeed', () => {
     const first = { ...base, id: 'first', vineId: 'first' };
     const watched = { ...base, id: 'watched', vineId: 'watched' };
     markVideoWatched(watched);
-    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [first] }, { videos: [watched] }] }, hasNextPage: true, fetchNextPage: vi.fn(), fetchedCount: 2, error: new Error('next page failed') });
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [first] }, { videos: [watched] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 2, error: new Error('next page failed') });
     render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
     expect(screen.queryByText('Failed to load videos')).toBeNull();
     expect(mockVideoCardWithMetrics.mock.calls.map(([props]) => props.video.id)).toContain('first');
+    // Retrying is the viewer's call; an automatic retry would loop against a failing API.
+    expect(fetchNextPage).not.toHaveBeenCalled();
   });
 
   it('offers a retry when a scroll fetch fails with every loaded video visible', async () => {
