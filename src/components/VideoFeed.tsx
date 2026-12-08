@@ -454,7 +454,9 @@ export function VideoFeed({
   if (!filteredVideos || filteredVideos.length === 0) {
     // Check if we have videos but they're all filtered
     const allFiltered = allVideos && allVideos.length > 0 && filteredVideos.length === 0;
-    const showUnwatchedEmptyCopy = unwatchedOnly && (!allFiltered || lastPageEmptiedByHistory);
+    // The unwatched copy applies only when history emptied the page: with
+    // nothing loaded, history hid nothing and the usual empty state stands.
+    const showUnwatchedEmptyCopy = lastPageEmptiedByHistory;
 
     return (
       <div
@@ -474,7 +476,7 @@ export function VideoFeed({
           <CardContent className="py-16 px-8 text-center">
             <div className="max-w-md mx-auto space-y-6">
               {/* Show reclining Divine image for discovery/trending/classics feeds when no videos */}
-              {(feedType === 'discovery' || feedType === 'trending' || feedType === 'classics') && !allFiltered && !unwatchedOnly ? (
+              {(feedType === 'discovery' || feedType === 'trending' || feedType === 'classics') && !allFiltered && !showUnwatchedEmptyCopy ? (
                 <>
                   <div className="mx-auto -mx-8 -mt-16">
                     <img

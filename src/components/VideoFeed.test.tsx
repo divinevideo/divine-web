@@ -270,6 +270,17 @@ describe('VideoFeed', () => {
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the usual empty state when nothing loaded, since history hid nothing', () => {
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [] }] }, hasNextPage: true, fetchedCount: 0 });
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.queryByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeNull();
+    expect(screen.getByText('Divine needs a rest')).toBeDefined();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), hasNextPage: false });
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.queryByText("You're caught up", { exact: false })).toBeNull();
+    expect(screen.getByText('Divine needs a rest')).toBeDefined();
+  });
+
   it('offers the app inline after playback, without an entry prompt', () => {
     render(<MemoryRouter><VideoFeed feedType="discovery" /></MemoryRouter>);
     expect(screen.queryByRole('link', { name: 'Get Divine' })).not.toBeInTheDocument();
