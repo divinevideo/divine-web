@@ -17,6 +17,7 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     command: `npx vite --port ${PORT} --strictPort`,
+    env: { VITE_POPULAR_RESTORATIONS_ENABLED: 'true' },
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

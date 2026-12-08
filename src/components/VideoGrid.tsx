@@ -26,6 +26,7 @@ interface VideoGridProps {
   loading?: boolean;
   className?: string;
   navigationContext?: VideoNavigationContext;
+  navigationState?: Record<string, unknown>;
   navigationIndices?: ReadonlyMap<string, number>;
   onLoadMore?: () => void;
   isLoadingMore?: boolean;
@@ -149,7 +150,7 @@ function VideoGridMedia({
   );
 }
 
-export function VideoGrid({ videos, loading = false, className, navigationContext, navigationIndices, onLoadMore, isLoadingMore, prioritizeFirstThumbnail = false }: VideoGridProps) {
+export function VideoGrid({ videos, loading = false, className, navigationContext, navigationState, navigationIndices, onLoadMore, isLoadingMore, prioritizeFirstThumbnail = false }: VideoGridProps) {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
   const { isVerified: isAdultVerified, confirmAdult, isLoading: isCheckingAge, isProtectedMinor } = useAdultVerification();
@@ -400,6 +401,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
               // plain left-click stays SPA navigation via SmartLink.
               <SmartLink
                 to={buildVideoUrl(video.id, index)}
+                state={navigationState}
                 ownerPubkey={video.pubkey}
                 className="block"
                 aria-label={video.title || video.content || 'Open video'}

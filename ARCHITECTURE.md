@@ -141,11 +141,20 @@ ranks the last completed import hour by original Vine loops and keeps up to
 1,000 clips. The page scrolls through 24-entry pages from Funnelcake's
 `/api/videos/recent-restorations` endpoint. Following pages pin the same batch
 across an hourly refresh, and Funnelcake applies current public visibility.
-Production builds expose the route, navigation links and sitemap entry by
-default through `.env.production`, including Cloudflare Git previews. An
-explicit `VITE_POPULAR_RESTORATIONS_ENABLED=false` build variable disables them
-and redirects a direct visit to Classics. The hourly exporter and public API
-are enabled in production.
+Opening a clip carries the batch and originating history-entry key into the
+video page, which reuses the filtered list and loads following pages in rank
+order. Copied playback links reload the pinned batch. Restorations keyboard
+navigation replaces the video history entry so Back returns to the cached grid.
+The open grid checks for a newer hour every minute and when the tab regains
+focus or visibility. A newer batch replaces its pages from rank one, while
+playback remains pinned to the batch selected when the clip was opened.
+A failed freshness check keeps loaded clips visible with retry feedback.
+Production builds expose the grid, playback context, navigation links and
+sitemap entry by default through `.env.production`, including Cloudflare Git
+previews. An explicit `VITE_POPULAR_RESTORATIONS_ENABLED=false` build variable
+disables them. In that case, grid links return to Classics and playback links
+open the individual video. The hourly exporter and public API are enabled in
+production.
 
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.

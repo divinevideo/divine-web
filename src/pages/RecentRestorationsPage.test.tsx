@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { initializeI18n } from '@/lib/i18n';
@@ -81,8 +81,146 @@ describe('Popular restorations', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     localStorage.removeItem('hide-age-restricted-videos');
+  });
+
+  it('replaces an open feed with the newer hour without refetching its old pages', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const requested: URL[] = [];
+    let currentBatch = batch;
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      const request = new URL(url);
+      requested.push(request);
+      const offset = Number(request.searchParams.get('offset') ?? 0);
+      return Promise.resolve(Response.json({
+        batch: currentBatch,
+        next_offset: offset === 0 ? 24 : null,
+        data: [rawVideo((currentBatch === batch ? 0 : 100) + offset)],
+      }));
+    }));
+    mountPage();
+    await screen.findByText('Rank 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Rank 25');
+
+    currentBatch = batch + 3600;
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+
+    expect(await screen.findByText('Rank 101')).toBeInTheDocument();
+    expect(screen.queryByText('Rank 1')).toBeNull();
+    expect(screen.queryByText('Rank 25')).toBeNull();
+    expect(requested).toHaveLength(3);
+    expect(requested[2].search).toBe('');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Rank 125')).toBeInTheDocument();
+    expect(requested[3].searchParams.get('batch')).toBe(String(batch + 3600));
+  });
+
+  it('checks for the latest hour when returning to the tab and preserves unchanged pages', async () => {
+    let currentBatch = batch;
+    const requested: URL[] = [];
+    vi.stubGlobal('fetch', vi.fn((url: string) => {
+      requested.push(new URL(url));
+      return Promise.resolve(Response.json({ batch: currentBatch, next_offset: null, data: [rawVideo(currentBatch === batch ? 0 : 100)] }));
+    }));
+    mountPage();
+    await screen.findByText('Rank 1');
+    moderation.checkContent.mockClear();
+    fireEvent.focus(window);
+    await waitFor(() => expect(requested).toHaveLength(2));
+    expect(screen.getByText('Rank 1')).toBeInTheDocument();
+    expect(moderation.checkContent).not.toHaveBeenCalled();
+
+    currentBatch = batch + 3600;
+    fireEvent.focus(window);
+    expect(await screen.findByText('Rank 101')).toBeInTheDocument();
+    expect(screen.queryByText('Rank 1')).toBeNull();
+  });
+
+  it('cannot append an old in-flight page after moving to a newer batch', async () => {
+    let resolveOldPage: ((response: Response) => void) | undefined;
+    let oldSignal: AbortSignal | undefined;
+    let currentBatch = batch;
+    vi.stubGlobal('fetch', vi.fn((url: string, options: RequestInit) => {
+      const request = new URL(url);
+      if (request.searchParams.get('batch') === String(batch)) {
+        oldSignal = options.signal as AbortSignal;
+        return new Promise<Response>((resolve) => { resolveOldPage = resolve; });
+      }
+      return Promise.resolve(Response.json({
+        batch: currentBatch,
+        next_offset: 24,
+        data: [rawVideo(currentBatch === batch ? 0 : 100)],
+      }));
+    }));
+    mountPage();
+    await screen.findByText('Rank 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(resolveOldPage).toBeDefined());
+    currentBatch = batch + 3600;
+    fireEvent.focus(window);
+    await screen.findByText('Rank 101');
+
+    await act(async () => {
+      resolveOldPage?.(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    });
+
+    expect(oldSignal?.aborted).toBe(true);
+    expect(screen.getAllByRole('listitem').map(item => item.textContent)).toEqual(['Rank 101']);
+  });
+
+  it('keeps the current feed visible and reports a failed freshness check', async () => {
+    let available = true;
+    let currentBatch = batch;
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(available
+      ? Response.json({ batch: currentBatch, next_offset: null, data: [rawVideo(currentBatch === batch ? 0 : 100)] })
+      : new Response(null, { status: 503 }))));
+    mountPage();
+    await screen.findByText('Rank 1');
+    available = false;
+    fireEvent.focus(window);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Rank 1')).toBeInTheDocument();
+
+    available = true;
+    currentBatch = batch + 3600;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Rank 101')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps paged clips when retrying a freshness check in the same hour', async () => {
+    let available = true;
+    let finishRetry: ((response: Response) => void) | undefined;
+    let retrying = false;
+    const fetchPage = vi.fn((url: string) => {
+      if (!available) return Promise.resolve(new Response(null, { status: 503 }));
+      if (retrying) return new Promise<Response>((resolve) => { finishRetry = resolve; });
+      const offset = Number(new URL(url).searchParams.get('offset') ?? 0);
+      return Promise.resolve(Response.json({
+        batch, next_offset: offset === 0 ? 24 : null, data: [rawVideo(offset)],
+      }));
+    });
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+    await screen.findByText('Rank 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Rank 25');
+    available = false;
+    fireEvent.focus(window);
+    await screen.findByRole('alert');
+
+    available = true;
+    retrying = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(finishRetry).toBeDefined());
+    expect(screen.getByText('Rank 25')).toBeVisible();
+    await act(async () => { finishRetry?.(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] })); });
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByText('Rank 25')).toBeVisible();
   });
 
   it('keeps ranked order and viewer moderation across pages', async () => {

@@ -11,7 +11,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { VideoCard } from '@/components/VideoCard';
 import { MobileAppLink } from '@/components/MobileAppLink';
+import { isPopularRestorationsEnabled } from '@/config/feed';
 import { buildVideoNavigationUrl, parseVideoNavigationContext, useVideoNavigation, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
+import { useRecentRestorations } from '@/hooks/useRecentRestorations';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthor } from '@/hooks/useAuthor';
@@ -34,6 +36,8 @@ import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
 import { supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
+
+const RESTORATIONS_PATH = '/discovery/classics/restored';
 
 function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): number {
   const navigationIndex = (video as ParsedVideoData & { navigationIndex?: unknown }).navigationIndex;
@@ -86,11 +90,38 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
 }
 
 export function VideoPage() {
+  const [searchParams] = useSearchParams();
+  const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
+  if (context?.source === 'restorations') {
+    return isPopularRestorationsEnabled()
+      ? <RestorationsVideoPage context={context} />
+      : <VideoPageContent context={null} />;
+  }
+  return <VideoPageContent context={context} />;
+}
+
+function RestorationsVideoPage({ context }: { context: VideoNavigationContext }) {
+  const restorations = useRecentRestorations({
+    enabled: Boolean(context.restorationBatch),
+    visitKey: context.restorationVisitKey,
+    batch: context.restorationBatch,
+  });
+  const playbackContext = useMemo(
+    () => context.restorationVisitKey ? context : { ...context, restorationVisitKey: restorations.visitKey },
+    [context, restorations.visitKey],
+  );
+  return <VideoPageContent context={playbackContext} restorations={restorations} />;
+}
+
+function VideoPageContent({ context, restorations }: {
+  context: VideoNavigationContext | null;
+  restorations?: ReturnType<typeof useRecentRestorations>;
+}) {
   const { t } = useTranslation();
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
   const { id: routeId } = useParams<{ id: string }>();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const id = decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
   const legacyAuthor = searchParams.get('author');
@@ -105,13 +136,48 @@ export function VideoPage() {
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const isVideoVisible = useCallback((video: ParsedVideoData) => isRouteVideo(video) || !shouldHideVideo(video), [isRouteVideo, shouldHideVideo]);
 
-  // Parse navigation context from URL params
-  const context: VideoNavigationContext | null = useMemo(() => {
-    return parseVideoNavigationContext(searchParams);
-  }, [searchParams]);
   const profileContextPubkey = context?.source === 'profile' ? context.pubkey : undefined;
 
+  const isRestorations = restorations !== undefined;
+  const restorationVideo = restorations?.videos.find(isRouteVideo) ?? null;
+  const restorationBatchMatches = !restorations?.batch || restorations.batch === context?.restorationBatch;
+  const restorationPages = restorations?.query.data?.pages;
+  const exactRestorationWasFiltered = !restorationVideo && !routeTarget.address && restorationPages?.some(
+    page => page.videos.some(video => video.id === lookupId && isRouteVideo(video)),
+  );
+  const seekingRestoration = Boolean(
+    restorations && restorationBatchMatches && !restorationVideo && !exactRestorationWasFiltered
+    && restorations.query.hasNextPage && !restorations.query.isError,
+  );
+  const retryRestorations = () => {
+    if (!restorations) return;
+    const { query } = restorations;
+    if (query.isFetchNextPageError) void query.fetchNextPage({ cancelRefetch: false });
+    else void query.refetch({ cancelRefetch: false });
+  };
+  const isFetchingRestorations = restorations?.query.isFetching;
+  const fetchNextRestorationsPage = restorations?.query.fetchNextPage;
+  const loadedRestorationPages = restorationPages?.length;
+  useEffect(() => {
+    if (seekingRestoration && !isFetchingRestorations && fetchNextRestorationsPage) {
+      void fetchNextRestorationsPage({ cancelRefetch: false });
+    }
+  }, [seekingRestoration, isFetchingRestorations, fetchNextRestorationsPage, loadedRestorationPages]);
+
   // Fast video loading via Funnelcake REST API
+  const standardPlayback = useVideoByIdFunnelcake({
+    videoId: lookupId,
+    author: routeAuthor,
+    routeTarget,
+    pubkey: profileContextPubkey,
+    hashtag: context?.source === 'hashtag' ? context.hashtag : undefined,
+    query: context?.source === 'search' ? context.query : undefined,
+    featuredTabId: context?.source === 'featured' ? context.featuredTabId : undefined,
+    sortMode: context?.sortMode,
+    currentIndex: context?.currentIndex,
+    enabled: Boolean(lookupId) && !isRestorations,
+    isVideoVisible,
+  });
   const {
     video: funnelcakeVideo,
     videos: funnelcakeVideos,
@@ -124,19 +190,17 @@ export function VideoPage() {
     fetchNextPage: fetchNextFunnelcakePage,
     isLoading: funnelcakeLoading,
     error: funnelcakeError,
-  } = useVideoByIdFunnelcake({
-    videoId: lookupId,
-    author: routeAuthor,
-    routeTarget,
-    pubkey: profileContextPubkey,
-    hashtag: context?.source === 'hashtag' ? context.hashtag : undefined,
-    query: context?.source === 'search' ? context.query : undefined,
-    featuredTabId: context?.source === 'featured' ? context.featuredTabId : undefined,
-    sortMode: context?.sortMode,
-    currentIndex: context?.currentIndex,
-    enabled: Boolean(lookupId),
-    isVideoVisible,
-  });
+  } = isRestorations ? {
+    ...standardPlayback,
+    video: restorationBatchMatches ? restorationVideo : null,
+    videos: restorations.videos,
+    windowOffset: 0,
+    hasNextPage: restorations.query.hasNextPage && !restorations.expired,
+    isFetchingNextPage: restorations.query.isFetchingNextPage,
+    fetchNextPage: restorations.fetchNextVideos,
+    isLoading: restorations.query.isLoading || seekingRestoration || (!restorationVideo && restorations.query.isFetchingNextPage),
+    error: restorations.query.error,
+  } : standardPlayback;
 
   const isFeaturedTabUnavailable = featuredNavigationState === 'tab-unavailable';
   const isFeaturedTargetOutOfRange = featuredNavigationState === 'target-out-of-range';
@@ -144,7 +208,7 @@ export function VideoPage() {
     () => isFeaturedTabUnavailable ? { source: 'trending' } : context,
     [context, isFeaturedTabUnavailable]
   );
-  const shouldEnableWebsocketNavigation = !!lookupId && !funnelcakeLoading && (
+  const shouldEnableWebsocketNavigation = !isRestorations && !!lookupId && !funnelcakeLoading && (
     !funnelcakeVideo ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)
   );
@@ -232,9 +296,12 @@ export function VideoPage() {
       return;
     }
 
-    navigate(buildNavigationUrl(nextVideo, getNavigationIndex(nextVideo, navigationIndexBase + nextIndex)));
+    const nextUrl = buildNavigationUrl(nextVideo, getNavigationIndex(nextVideo, navigationIndexBase + nextIndex));
+    if (isRestorations) navigate(nextUrl, { replace: true, state });
+    else navigate(nextUrl);
   }, [
     hasNext,
+    isRestorations,
     videos,
     hasNextLoaded,
     isUsingFunnelcakeVideos,
@@ -243,6 +310,7 @@ export function VideoPage() {
     isFetchingNextFunnelcakePage,
     currentIndex,
     navigate,
+    state,
     buildNavigationUrl,
     navigationIndexBase,
     toast,
@@ -253,8 +321,10 @@ export function VideoPage() {
   const goToPrevious = useCallback(() => {
     if (!hasPrevious || !videos) return;
     const prevVideo = videos[previousLoadedIndex];
-    navigate(buildNavigationUrl(prevVideo, getNavigationIndex(prevVideo, navigationIndexBase + previousLoadedIndex)));
-  }, [hasPrevious, videos, previousLoadedIndex, navigate, buildNavigationUrl, navigationIndexBase]);
+    const previousUrl = buildNavigationUrl(prevVideo, getNavigationIndex(prevVideo, navigationIndexBase + previousLoadedIndex));
+    if (isRestorations) navigate(previousUrl, { replace: true, state });
+    else navigate(previousUrl);
+  }, [hasPrevious, isRestorations, videos, previousLoadedIndex, navigate, buildNavigationUrl, navigationIndexBase, state]);
 
   // Get author data for profile context
   // Prefer cached author name from video/Funnelcake, then fetched profile, then generated fallback
@@ -270,6 +340,13 @@ export function VideoPage() {
   const INITIAL_RENDER_COUNT = 10;
   const LOAD_MORE_COUNT = 10;
   const [maxRendered, setMaxRendered] = useState(INITIAL_RENDER_COUNT);
+  const [restorationStartIndex, setRestorationStartIndex] = useState<number | null>(null);
+  const renderStart = isRestorations ? restorationStartIndex ?? Math.max(0, currentIndex - 1) : 0;
+  useEffect(() => {
+    if (isRestorations && currentIndex >= 0) {
+      setRestorationStartIndex(previous => Math.min(previous ?? currentIndex, Math.max(0, currentIndex - 1)));
+    }
+  }, [isRestorations, currentIndex]);
 
   // Ensure we always render at least up to the current video + buffer
   useEffect(() => {
@@ -280,8 +357,8 @@ export function VideoPage() {
 
   const visibleVideos = useMemo(() => {
     if (!videos) return [];
-    return videos.slice(0, maxRendered).filter((video, index) => index === currentIndex || !shouldHideVideo(video));
-  }, [videos, maxRendered, currentIndex, shouldHideVideo]);
+    return videos.slice(renderStart, maxRendered).filter((video, index) => index + renderStart === currentIndex || !shouldHideVideo(video));
+  }, [videos, renderStart, maxRendered, currentIndex, shouldHideVideo]);
 
   // Like VideoFeed: the app link stays under the first video that played, so
   // later autoplays don't pull it out from above the viewport and shift the page.
@@ -294,10 +371,11 @@ export function VideoPage() {
   const hasMoreToShow = maxRendered < (videos?.length || 0);
   const hiddenRowsInWindow = visibleVideos.length < Math.min(maxRendered, videos?.length || 0);
   const hasMoreFeedVideos = hasMoreToShow || (isUsingFunnelcakeVideos && funnelcakeHasNextPage);
-  // InfiniteScroll only calls next when dataLength grows. The unfiltered fetched
-  // count keeps it moving after a fully filtered page; visibleVideos controls UI.
+  // InfiniteScroll waits for dataLength to change before calling next again.
+  // Each fetched restoration page advances the counter, including empty pages.
+  const fetchedProgress = loadedRestorationPages ?? funnelcakeFetchedCount;
   const scrollDataLength = isUsingFunnelcakeVideos
-    ? funnelcakeFetchedCount + Math.min(maxRendered, videos?.length || 0)
+    ? fetchedProgress + Math.min(maxRendered, videos?.length || 0)
     : Math.min(maxRendered, videos?.length || 0);
 
   const showMoreVideos = useCallback(async () => {
@@ -368,12 +446,12 @@ export function VideoPage() {
 
   // Batch fetch user interactions only for VISIBLE videos (not all)
   const videosForInteractions = useMemo(() => {
-    return (videos?.slice(0, maxRendered) ?? []).filter(supportsDivineVideoInteractions).map(v => ({
+    return (videos?.slice(renderStart, maxRendered) ?? []).filter(supportsDivineVideoInteractions).map(v => ({
       id: v.id,
       pubkey: v.pubkey,
       vineId: v.vineId,
     }));
-  }, [videos, maxRendered]);
+  }, [videos, renderStart, maxRendered]);
 
   // Social interaction hooks
   const [showCommentsForVideo, setShowCommentsForVideo] = useState<string | null>(null);
@@ -440,6 +518,8 @@ export function VideoPage() {
   });
 
   // Navigation back to source
+  const openedFromRestorationGrid = context?.restorationVisitKey !== undefined
+    && state?.restorationGridVisit === context.restorationVisitKey;
   const handleGoBack = useCallback(() => {
     // Both featured branches read the *effective* context: once navigation has
     // fallen back off an unavailable tab, `featuredTab` holds whichever tab is
@@ -471,10 +551,12 @@ export function VideoPage() {
         buildListPath(effectiveNavigationContext.pubkey, effectiveNavigationContext.listId),
         { ownerPubkey: effectiveNavigationContext.pubkey },
       );
+    } else if (isRestorations && !openedFromRestorationGrid) {
+      navigate(RESTORATIONS_PATH, { replace: true });
     } else {
       navigate(-1); // Browser back
     }
-  }, [effectiveNavigationContext, featuredTab?.slug, isFeaturedTargetOutOfRange, navigate]);
+  }, [effectiveNavigationContext, featuredTab?.slug, isFeaturedTargetOutOfRange, isRestorations, navigate, openedFromRestorationGrid]);
 
   // Social interaction handlers (same as VideoFeed)
   const handleLike = useCallback(async (video: ParsedVideoData) => {
@@ -649,10 +731,11 @@ export function VideoPage() {
   // Reset primary loaded state when video changes
   useEffect(() => {
     setPrimaryVideoLoaded(false);
+    if (isRestorations) hasScrolledRef.current = false;
     // Mark as loaded after a short delay to allow video to start loading
     const timer = setTimeout(() => setPrimaryVideoLoaded(true), 500);
     return () => clearTimeout(timer);
-  }, [id]);
+  }, [id, isRestorations]);
 
   // Scroll to the initial video when feed mode loads
   useEffect(() => {
@@ -679,6 +762,17 @@ export function VideoPage() {
     );
   }
 
+  if (isRestorations && !isLoading && !currentVideo) {
+    const canRetry = restorations.query.isError && !restorations.expired;
+    return (
+      <div className="container py-6 space-y-4" role="alert">
+        <p>{t(restorations.expired ? 'recentRestorations.expired' : canRetry ? 'profilePage.failedToLoadVideos' : 'videoPage.notFoundDescription')}</p>
+        {canRetry && <Button variant="outline" onClick={retryRestorations}>{t('profilePage.tryAgain')}</Button>}
+        <Button onClick={() => navigate(RESTORATIONS_PATH, { replace: true })}>{t('recentRestorations.latest')}</Button>
+      </div>
+    );
+  }
+
   // Show error state if video not found
   if (!isLoading && !currentVideo) {
     return (
@@ -701,7 +795,7 @@ export function VideoPage() {
   // Feed mode: show all videos in a scrollable list when we have context
   // Show feed mode immediately when we have context, even while loading
   const showFeedMode = context && (videos?.length ?? 0) > 0;
-  const showFeedLoading = context && isLoading && !videos?.length;
+  const showFeedLoading = context && isLoading && (!videos?.length || (isRestorations && !currentVideo));
 
   if (showFeedLoading) {
     // Show feed-style loading when we have context but videos haven't loaded yet
@@ -725,6 +819,7 @@ export function VideoPage() {
                   {t('videoPage.loadingVideos')}
                 </>
               )}
+              {isRestorations && <span>{t('recentRestorations.title')}</span>}
               {effectiveNavigationContext?.source === 'search' && (
                 <span>{effectiveNavigationContext.query ? t('videoPage.searchPrefix', { query: effectiveNavigationContext.query }) : t('videoPage.searchResults')}</span>
               )}
@@ -795,6 +890,7 @@ export function VideoPage() {
                   {t('videoPage.authorVideos', { name: authorName })}
                 </>
               )}
+              {isRestorations && <span>{t('recentRestorations.title')}</span>}
               {effectiveNavigationContext?.source === 'search' && (
                 <span>{effectiveNavigationContext.query ? t('videoPage.searchPrefix', { query: effectiveNavigationContext.query }) : t('videoPage.searchResults')}</span>
               )}
@@ -821,6 +917,16 @@ export function VideoPage() {
             </Button>
           </div>
         </div>
+
+        {isRestorations && restorations.query.isError && (
+          <div role="alert" className="mb-4 space-y-3">
+            <p>{t(restorations.expired ? 'recentRestorations.expired' : 'profilePage.failedToLoadVideos')}</p>
+            <Button variant="outline" onClick={() => {
+              if (restorations.expired) navigate(RESTORATIONS_PATH, { replace: true });
+              else retryRestorations();
+            }}>{t(restorations.expired ? 'recentRestorations.latest' : 'profilePage.tryAgain')}</Button>
+          </div>
+        )}
 
         {isFeaturedTabUnavailable && (
           <p className="mb-4 text-center text-sm text-muted-foreground">
@@ -889,10 +995,10 @@ export function VideoPage() {
             );
           })}
         </InfiniteScroll>
-        {hasMoreFeedVideos && hiddenRowsInWindow && (
+        {hasMoreFeedVideos && (isRestorations || hiddenRowsInWindow) && (
           <div className="mt-4 flex justify-center">
             <Button type="button" variant="outline" disabled={isFetchingNextFunnelcakePage} onClick={() => void showMoreVideos()}>
-              {isFetchingNextFunnelcakePage ? t('videoPage.loadingMore') : t('uiPagination.goToNext')}
+              {isFetchingNextFunnelcakePage ? t('videoPage.loadingMore') : t(isRestorations ? 'recentRestorations.more' : 'uiPagination.goToNext')}
             </Button>
           </div>
         )}
