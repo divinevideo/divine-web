@@ -55,7 +55,7 @@ function RestorationLoadError({ expired, onRetry }: { expired: boolean; onRetry:
 export default function RecentRestorationsPage() {
   const { t, i18n } = useTranslation();
   const sentinel = useRef<HTMLDivElement>(null);
-  const { query, videos, hasAgeHiddenVideos, batch, expired, loadLatest } = useRecentRestorations();
+  const { query, videos, hasAgeHiddenVideos, batch, expired, loadLatest, visitKey, refreshError } = useRecentRestorations();
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = query;
   const range = batch && formatRestorationHour(batch, i18n.resolvedLanguage);
 
@@ -69,15 +69,17 @@ export default function RecentRestorationsPage() {
         {range && <p className="text-muted-foreground">{t('recentRestorations.description', { range })}</p>}
       </header>
       {query.isPending && <p role="status" className="text-muted-foreground">{t('videoPage.loadingVideos')}</p>}
-      {videos.length > 0 && <VideoGrid videos={videos} prioritizeFirstThumbnail />}
+      {videos.length > 0 && <VideoGrid videos={videos} prioritizeFirstThumbnail navigationContext={{
+        source: 'restorations', restorationBatch: batch, restorationVisitKey: visitKey,
+      }} />}
       {query.isSuccess && videos.length === 0 && !hasNextPage && (
         hasAgeHiddenVideos
           ? <AgeRestrictedPreferenceCard />
           : <p role="status" className="text-muted-foreground">{t('recentRestorations.empty')}</p>
       )}
-      {query.isError && (
+      {(query.isError || refreshError) && (
         <RestorationLoadError expired={expired} onRetry={() => {
-          if (expired) void loadLatest();
+          if (expired || refreshError) void loadLatest();
           else if (isFetchNextPageError) void fetchNextPage({ cancelRefetch: false });
           else void query.refetch();
         }} />
