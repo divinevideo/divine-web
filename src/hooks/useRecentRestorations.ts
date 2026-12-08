@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 
@@ -54,6 +54,7 @@ export function useRecentRestorations(options: { visitKey?: string; batch?: numb
   const apiUrl = getFunnelcakeBaseUrl();
   const { key } = useLocation();
   const [refreshError, setRefreshError] = useState<Error | null>(null);
+  const retryRefresh = useRef<() => void>();
   const visitKey = options.visitKey ?? key;
   // Keep pages for Back without pinning a new visit to an earlier hour.
   const visitQueryKey = useMemo(() => ['recent-restorations', apiUrl, visitKey] as const, [apiUrl, visitKey]);
@@ -121,12 +122,14 @@ export function useRecentRestorations(options: { visitKey?: string; batch?: numb
       }
     };
     const check = () => { void refresh(); };
+    retryRefresh.current = check;
     const interval = window.setInterval(check, 60_000);
     window.addEventListener('focus', check);
     document.addEventListener('visibilitychange', check);
     if (Date.now() - (queryClient.getQueryState(visitQueryKey)?.dataUpdatedAt ?? 0) >= 60_000) check();
     return () => {
       active = false;
+      retryRefresh.current = undefined;
       window.clearInterval(interval);
       window.removeEventListener('focus', check);
       document.removeEventListener('visibilitychange', check);
@@ -177,6 +180,7 @@ export function useRecentRestorations(options: { visitKey?: string; batch?: numb
     batch: pages?.[0].batch,
     expired: query.error instanceof RestorationFeedError && query.error.status === 410,
     refreshError,
+    retryRefresh: () => retryRefresh.current?.(),
     loadLatest: () => {
       setRefreshError(null);
       return queryClient.resetQueries({ queryKey, exact: true });

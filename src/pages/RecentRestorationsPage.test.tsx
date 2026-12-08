@@ -192,6 +192,37 @@ describe('Popular restorations', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('keeps paged clips when retrying a freshness check in the same hour', async () => {
+    let available = true;
+    let finishRetry: ((response: Response) => void) | undefined;
+    let retrying = false;
+    const fetchPage = vi.fn((url: string) => {
+      if (!available) return Promise.resolve(new Response(null, { status: 503 }));
+      if (retrying) return new Promise<Response>((resolve) => { finishRetry = resolve; });
+      const offset = Number(new URL(url).searchParams.get('offset') ?? 0);
+      return Promise.resolve(Response.json({
+        batch, next_offset: offset === 0 ? 24 : null, data: [rawVideo(offset)],
+      }));
+    });
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage();
+    await screen.findByText('Rank 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Rank 25');
+    available = false;
+    fireEvent.focus(window);
+    await screen.findByRole('alert');
+
+    available = true;
+    retrying = true;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(finishRetry).toBeDefined());
+    expect(screen.getByText('Rank 25')).toBeVisible();
+    await act(async () => { finishRetry?.(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] })); });
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(screen.getByText('Rank 25')).toBeVisible();
+  });
+
   it('keeps ranked order and viewer moderation across pages', async () => {
     const makeResponse = vi.fn()
       .mockResolvedValueOnce(Response.json({
