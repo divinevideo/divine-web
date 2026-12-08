@@ -63,6 +63,12 @@ test('checked Discover switches move toward the left in Arabic', async ({ page }
 
   for (const label of ['من صنع البشر', 'غير المشاهدة فقط']) {
     const toggle = page.getByRole('switch', { name: label, exact: true });
+    // In RTL the label sits left of its switch; both pairs need the same gap.
+    const gap = await toggle.evaluate(track => {
+      const text = document.querySelector(`label[for="${track.id}"]`)!.getBoundingClientRect();
+      return track.getBoundingClientRect().left - text.right;
+    });
+    expect(gap).toBe(8);
     await toggle.press('Space');
     await expect(toggle).toBeChecked();
     await expect.poll(() => toggle.evaluate(track => {
