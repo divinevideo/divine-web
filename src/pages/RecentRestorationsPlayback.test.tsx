@@ -198,6 +198,17 @@ describe('Restorations playback', () => {
     expect(screen.getByRole('article', { name: 'Rank 25' })).toBeVisible();
   });
 
+  it('stops looking once the requested event is found and filtered out', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0, 'Muted video')] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(0)}?source=restorations&batch=${batch}`);
+
+    expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
   it('retries a failed pinned page for a copied link at the same offset', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))

@@ -141,7 +141,14 @@ function VideoPageContent({ context, restorations }: {
   const isRestorations = restorations !== undefined;
   const restorationVideo = restorations?.videos.find(isRouteVideo) ?? null;
   const restorationBatchMatches = !restorations?.batch || restorations.batch === context?.restorationBatch;
-  const seekingRestoration = Boolean(restorations && restorationBatchMatches && !restorationVideo && restorations.query.hasNextPage && !restorations.query.isError);
+  const restorationPages = restorations?.query.data?.pages;
+  const exactRestorationWasFiltered = !restorationVideo && !routeTarget.address && restorationPages?.some(
+    page => page.videos.some(video => video.id === lookupId && isRouteVideo(video)),
+  );
+  const seekingRestoration = Boolean(
+    restorations && restorationBatchMatches && !restorationVideo && !exactRestorationWasFiltered
+    && restorations.query.hasNextPage && !restorations.query.isError,
+  );
   const retryRestorations = () => {
     if (!restorations) return;
     const { query } = restorations;
@@ -150,7 +157,7 @@ function VideoPageContent({ context, restorations }: {
   };
   const isFetchingRestorations = restorations?.query.isFetching;
   const fetchNextRestorationsPage = restorations?.query.fetchNextPage;
-  const loadedRestorationPages = restorations?.query.data?.pages.length;
+  const loadedRestorationPages = restorationPages?.length;
   useEffect(() => {
     if (seekingRestoration && !isFetchingRestorations && fetchNextRestorationsPage) {
       void fetchNextRestorationsPage({ cancelRefetch: false });
