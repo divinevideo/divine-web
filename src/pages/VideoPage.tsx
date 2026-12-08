@@ -187,7 +187,6 @@ function VideoPageContent({ context, restorations }: {
     video: restorationBatchMatches ? restorationVideo : null,
     videos: restorations.videos,
     windowOffset: 0,
-    fetchedCount: restorations.query.data?.pages.reduce((count, page) => count + page.videos.length, 0) ?? 0,
     hasNextPage: restorations.query.hasNextPage && !restorations.expired,
     isFetchingNextPage: restorations.query.isFetchingNextPage,
     fetchNextPage: restorations.fetchNextVideos,
@@ -364,10 +363,11 @@ function VideoPageContent({ context, restorations }: {
   const hasMoreToShow = maxRendered < (videos?.length || 0);
   const hiddenRowsInWindow = visibleVideos.length < Math.min(maxRendered, videos?.length || 0);
   const hasMoreFeedVideos = hasMoreToShow || (isUsingFunnelcakeVideos && funnelcakeHasNextPage);
-  // InfiniteScroll only calls next when dataLength grows. The unfiltered fetched
-  // count keeps it moving after a fully filtered page; visibleVideos controls UI.
+  // InfiniteScroll waits for dataLength to change before calling next again.
+  // Each fetched restoration page advances the counter, including empty pages.
+  const fetchedProgress = restorations?.query.data?.pages.length ?? funnelcakeFetchedCount;
   const scrollDataLength = isUsingFunnelcakeVideos
-    ? funnelcakeFetchedCount + Math.min(maxRendered, videos?.length || 0)
+    ? fetchedProgress + Math.min(maxRendered, videos?.length || 0)
     : Math.min(maxRendered, videos?.length || 0);
 
   const showMoreVideos = useCallback(async () => {

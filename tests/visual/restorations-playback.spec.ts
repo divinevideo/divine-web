@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type Route } from '@playwright/test';
 
 const BATCH = 1_700_002_800;
 const MEDIA_PATH = fileURLToPath(new URL('./fixtures/loop-with-audio.mp4', import.meta.url));
@@ -13,22 +13,28 @@ const VIDEOS = Array.from({ length: 26 }, (_, index) => ({
   tags: [['d', `restoration-${index}`]],
 }));
 
+async function serveRestorations(page: Page, respond: (route: Route, url: URL) => Promise<void>) {
+  await page.routeWebSocket(/^wss:\/\//, ws => ws.close());
+  await page.route(/^https?:\/\/(?!localhost[:/])/, route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'media.divine.video') {
+      return route.fulfill({ path: MEDIA_PATH, contentType: 'video/mp4', headers: { 'access-control-allow-origin': '*' } });
+    }
+    if (url.hostname === 'api.divine.video' && url.pathname === '/api/videos/recent-restorations') {
+      return respond(route, url);
+    }
+    return route.fulfill({ json: {} });
+  });
+}
+
 for (const width of [390, 1280]) {
   test(`restorations scroll playback at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     const pages: URL[] = [];
-    await page.routeWebSocket(/^wss:\/\//, ws => ws.close());
-    await page.route(/^https?:\/\/(?!localhost[:/])/, route => {
-      const url = new URL(route.request().url());
-      if (url.hostname === 'media.divine.video') {
-        return route.fulfill({ path: MEDIA_PATH, contentType: 'video/mp4', headers: { 'access-control-allow-origin': '*' } });
-      }
-      if (url.hostname === 'api.divine.video' && url.pathname === '/api/videos/recent-restorations') {
-        pages.push(url);
-        const offset = Number(url.searchParams.get('offset') ?? 0);
-        return route.fulfill({ json: { batch: BATCH, data: VIDEOS.slice(offset, offset + 24), next_offset: offset === 0 ? 24 : null } });
-      }
-      return route.fulfill({ json: {} });
+    await serveRestorations(page, (route, url) => {
+      pages.push(url);
+      const offset = Number(url.searchParams.get('offset') ?? 0);
+      return route.fulfill({ json: { batch: BATCH, data: VIDEOS.slice(offset, offset + 24), next_offset: offset === 0 ? 24 : null } });
     });
     await page.goto('/discovery/classics/restored');
     const clip = page.getByRole('link', { name: 'Synthetic restoration 2', exact: true });
@@ -58,3 +64,26 @@ for (const width of [390, 1280]) {
     expect(pages).toHaveLength(2);
   });
 }
+
+test('scrolling continues after a pagination retry returns an empty page', async ({ page }) => {
+  let failed = false;
+  await serveRestorations(page, (route, url) => {
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    if (offset === 24 && !failed) {
+      failed = true;
+      return route.fulfill({ status: 429 });
+    }
+    const data = offset === 0 ? VIDEOS.slice(0, 4) : offset === 24 ? [] : VIDEOS.slice(24);
+    return route.fulfill({ json: { batch: BATCH, data, next_offset: offset < 48 ? offset + 24 : null } });
+  });
+
+  await page.goto(`/video/${VIDEOS[0].id}?source=restorations&batch=${BATCH}`);
+  await expect(page.getByText('Synthetic restoration 4', { exact: true })).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  const retry = page.getByRole('button', { name: 'Try again' });
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await expect(page.getByText('Synthetic restoration 26', { exact: true })).toBeVisible();
+});
