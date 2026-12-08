@@ -188,6 +188,12 @@ export function PrivacyPage() {
               eligible playback.
             </p>
             <p className="mb-3">
+              <strong className="text-foreground">Watched videos in your browser.</strong> Separately,
+              divine.video keeps a list in your browser of videos you have mostly watched, even when you are
+              signed out, so it can hide them when you choose &ldquo;Unwatched only&rdquo;. The list is not sent
+              to Divine. It stays after you sign out, until you clear the site&rsquo;s data in your browser.
+            </p>
+            <p className="mb-3">
               <strong className="text-foreground">Push notifications.</strong> If you allow notifications, the
               app gives Divine&rsquo;s push service a device token from Firebase Cloud Messaging, together with
               your time zone, the kinds of notifications you have chosen to receive, and basic app and install
