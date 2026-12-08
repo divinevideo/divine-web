@@ -148,6 +148,24 @@ describe('Restorations playback', () => {
     expect(fetchPage).toHaveBeenCalledTimes(2);
   });
 
+  it('shows only loading feedback while looking for the clip in a copied link', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let finishPage!: (response: Response) => void;
+    const laterPage = new Promise<Response>((resolve) => { finishPage = resolve; });
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockReturnValueOnce(laterPage);
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(24)}?source=restorations&batch=${batch}`);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('article', { name: 'Rank 1' })).toBeNull();
+    finishPage(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByRole('article', { name: 'Rank 25' })).toBeVisible();
+  });
+
   it('skips a fully hidden page when advancing beyond the last loaded clip', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))

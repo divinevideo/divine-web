@@ -765,7 +765,7 @@ function VideoPageContent({ restorations }: { restorations?: ReturnType<typeof u
   // Feed mode: show all videos in a scrollable list when we have context
   // Show feed mode immediately when we have context, even while loading
   const showFeedMode = context && (videos?.length ?? 0) > 0;
-  const showFeedLoading = context && isLoading && !videos?.length;
+  const showFeedLoading = context && isLoading && (!videos?.length || (isRestorations && !currentVideo));
 
   if (showFeedLoading) {
     // Show feed-style loading when we have context but videos haven't loaded yet
