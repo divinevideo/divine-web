@@ -191,13 +191,18 @@ export function VideoFeed({
   // is visible, and history hid at least one video every other filter allowed.
   // Pages emptied by other filters (e.g. Human Made) wait for the explicit
   // next-page control instead of chaining through the catalog.
+  // Only videos the page added count: offset paging can repeat an earlier
+  // page's video, which neither keeps this page visible nor was hidden here.
   const lastPageEmptiedByHistory = useMemo(() => {
-    const lastPage = data?.pages[data.pages.length - 1];
+    const pages = data?.pages ?? [];
+    const lastPage = pages[pages.length - 1];
     if (!unwatchedOnly || !lastPage) return false;
-    const watchedShown = new Set(shownVideos.filter(video => watchedVideos.has(videoAddress(video))).map(video => video.id));
-    const visibleIds = new Set(filteredVideos.map(video => video.id));
-    return !lastPage.videos.some(video => visibleIds.has(video.id)) &&
-      lastPage.videos.some(video => watchedShown.has(video.id));
+    const earlier = new Set(pages.slice(0, -1).flatMap(page => page.videos.map(videoAddress)));
+    const added = lastPage.videos.map(videoAddress).filter(address => !earlier.has(address));
+    const visible = new Set(filteredVideos.map(videoAddress));
+    const shown = new Set(shownVideos.map(videoAddress));
+    return !added.some(address => visible.has(address)) &&
+      added.some(address => shown.has(address) && watchedVideos.has(address));
   }, [unwatchedOnly, data, shownVideos, filteredVideos, watchedVideos]);
 
   useEffect(() => {

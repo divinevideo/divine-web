@@ -258,6 +258,18 @@ describe('VideoFeed', () => {
     expect(mockInfiniteScroll).toHaveBeenLastCalledWith({ dataLength: 3 });
   });
 
+  it('continues past a page that only repeats an earlier visible video besides watched ones', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const first = { ...base, id: 'first', vineId: 'first' };
+    const watched = { ...base, id: 'watched', vineId: 'watched' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    // Offset paging can repeat a video across pages when the sort order shifts.
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [first] }, { videos: [first, watched] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 3 });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  });
+
   it('offers the app inline after playback, without an entry prompt', () => {
     render(<MemoryRouter><VideoFeed feedType="discovery" /></MemoryRouter>);
     expect(screen.queryByRole('link', { name: 'Get Divine' })).not.toBeInTheDocument();
