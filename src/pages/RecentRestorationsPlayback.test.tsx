@@ -79,11 +79,13 @@ function mountPage(path = '/discovery/classics/restored', client = new QueryClie
 describe('Restorations playback', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
     await initializeI18n({ force: true, languages: ['en-US'] });
     Element.prototype.scrollIntoView = vi.fn();
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     localStorage.removeItem('hide-age-restricted-videos');
   });
@@ -180,6 +182,20 @@ describe('Restorations playback', () => {
       `?batch=${batch}&offset=24`,
       `?batch=${batch}&offset=24`,
     ]);
+  });
+
+  it('uses standard video lookup when the restorations flag is off', async () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'false');
+    const fetchPage = vi.fn();
+    vi.stubGlobal('fetch', fetchPage);
+    const id = videoId(0);
+    mountPage(`/video/${id}?source=restorations&batch=${batch}`);
+
+    await waitFor(() => expect(lookups.rest).toHaveBeenCalledWith(expect.objectContaining({
+      videoId: id, enabled: true,
+    })));
+    expect(lookups.relay).toHaveBeenCalledWith(expect.objectContaining({ context: null, enabled: true }));
+    expect(fetchPage).not.toHaveBeenCalled();
   });
 
   it('skips a fully hidden page when advancing beyond the last loaded clip', async () => {

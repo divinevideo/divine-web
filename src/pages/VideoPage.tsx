@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { VideoCard } from '@/components/VideoCard';
 import { MobileAppLink } from '@/components/MobileAppLink';
+import { isPopularRestorationsEnabled } from '@/config/feed';
 import { buildVideoNavigationUrl, parseVideoNavigationContext, useVideoNavigation, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
 import { useRecentRestorations } from '@/hooks/useRecentRestorations';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
@@ -88,10 +89,13 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
 
 export function VideoPage() {
   const [searchParams] = useSearchParams();
-  const context = parseVideoNavigationContext(searchParams);
-  return context?.source === 'restorations'
-    ? <RestorationsVideoPage context={context} />
-    : <VideoPageContent />;
+  const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
+  if (context?.source === 'restorations') {
+    return isPopularRestorationsEnabled()
+      ? <RestorationsVideoPage context={context} />
+      : <VideoPageContent context={null} />;
+  }
+  return <VideoPageContent context={context} />;
 }
 
 function RestorationsVideoPage({ context }: { context: VideoNavigationContext }) {
@@ -100,10 +104,13 @@ function RestorationsVideoPage({ context }: { context: VideoNavigationContext })
     visitKey: context.restorationVisitKey,
     batch: context.restorationBatch,
   });
-  return <VideoPageContent restorations={restorations} />;
+  return <VideoPageContent context={context} restorations={restorations} />;
 }
 
-function VideoPageContent({ restorations }: { restorations?: ReturnType<typeof useRecentRestorations> }) {
+function VideoPageContent({ context, restorations }: {
+  context: VideoNavigationContext | null;
+  restorations?: ReturnType<typeof useRecentRestorations>;
+}) {
   const { t } = useTranslation();
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
@@ -123,10 +130,6 @@ function VideoPageContent({ restorations }: { restorations?: ReturnType<typeof u
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const isVideoVisible = useCallback((video: ParsedVideoData) => isRouteVideo(video) || !shouldHideVideo(video), [isRouteVideo, shouldHideVideo]);
 
-  // Parse navigation context from URL params
-  const context: VideoNavigationContext | null = useMemo(() => {
-    return parseVideoNavigationContext(searchParams);
-  }, [searchParams]);
   const profileContextPubkey = context?.source === 'profile' ? context.pubkey : undefined;
 
   const isRestorations = restorations !== undefined;

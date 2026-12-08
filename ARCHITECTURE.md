@@ -149,10 +149,11 @@ The open grid checks for a newer hour every minute and when the tab regains
 focus or visibility. A newer batch replaces its pages from rank one, while
 playback remains pinned to the batch selected when the clip was opened.
 A failed freshness check keeps loaded clips visible with retry feedback.
-Production builds expose the route, navigation links and sitemap entry when
-`VITE_POPULAR_RESTORATIONS_ENABLED=true`. While disabled, a direct visit
-returns to Classics. Verify the hourly exporter and public API before setting
-the repository variable and running the production web build.
+Production builds expose the grid, playback context, navigation links and
+sitemap entry when `VITE_POPULAR_RESTORATIONS_ENABLED=true`. While disabled,
+grid links return to Classics and playback links open the individual video.
+Verify the hourly exporter and public API before setting the repository
+variable and running the production web build.
 
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
