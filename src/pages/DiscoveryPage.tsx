@@ -5,6 +5,7 @@
 import { type ComponentProps, type ComponentType, useContext, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useParams } from 'react-router-dom';
+import { isPopularRestorationsEnabled } from '@/config/feed';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { VideoFeed } from '@/components/VideoFeed';
@@ -12,12 +13,16 @@ import { DiscoverySeo } from '@/components/DiscoverySeo';
 import { VerifiedOnlyToggle } from '@/components/VerifiedOnlyToggle';
 import { HashtagExplorer } from '@/components/HashtagExplorer';
 import { ClassicVinersRow } from '@/components/ClassicVinersRow';
+import { SmartLink } from '@/components/SmartLink';
+import { Switch } from '@/components/ui/switch';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Star, Hash, Flame, Sparkle as Sparkles } from '@phosphor-icons/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useCategories } from '@/hooks/useCategories';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
+import { useWatchHistoryScope } from '@/hooks/useWatchHistoryScope';
 import { getTranslatedCategoryLabel } from '@/lib/constants/categories';
 import { cn } from '@/lib/utils';
 import { trackEvent } from '@/lib/analytics';
@@ -158,6 +163,9 @@ export function DiscoveryPage() {
   const initialTab = allowedTabs.includes(normalizedTab) ? normalizedTab : defaultTab;
   const [activeTab, setActiveTab] = useState(initialTab);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [unwatchedOnly, setUnwatchedOnly] = useState(false);
+  // Held through a token renewal so the feed doesn't re-filter under the viewer.
+  const { scope: watchHistoryScope } = useWatchHistoryScope();
 
   // Note: We no longer force relay changes here as it causes navigation delays
   // The default relay (relay.divine.video) is already configured in App.tsx
@@ -361,15 +369,31 @@ export function DiscoveryPage() {
           <DiscoveryTabContent value="classics" activeTab={activeTab} className="mt-0 space-y-6">
             {/* Classic Viners horizontal row */}
             <ClassicVinersRow />
+            {isPopularRestorationsEnabled() && (
+              <SmartLink to="/discovery/classics/restored" className={buttonVariants({ variant: 'outline' })}>
+                {t('recentRestorations.title')}
+              </SmartLink>
+            )}
 
-            {/* Classic Vines feed - uses Funnelcake API */}
+            <div className="space-y-1">
+              <label htmlFor="unwatched-classics" className="flex items-center gap-3 font-medium">
+                <Switch id="unwatched-classics" checked={unwatchedOnly} onCheckedChange={setUnwatchedOnly} aria-describedby="unwatched-classics-hint" />
+                {t('discovery.unwatchedOnly')}
+              </label>
+              <p id="unwatched-classics-hint" className="text-sm text-muted-foreground">
+                {t('discovery.unwatchedClassicsHint')}
+              </p>
+            </div>
             <VideoFeed
               feedType="classics"
               verifiedOnly={verifiedOnly}
               accent="violet"
               data-testid="video-feed-classics"
               className="space-y-6"
-              key="classics"
+              unwatchedOnly={unwatchedOnly}
+              watchHistoryScope={watchHistoryScope}
+              // Not keyed by account: sign-in resolving must not remount a playing feed.
+              key={`classics-${unwatchedOnly}`}
             />
           </DiscoveryTabContent>
 

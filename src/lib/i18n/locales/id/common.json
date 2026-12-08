@@ -76,7 +76,12 @@
     "tags": "Tag",
     "verifiedOnly": "Buatan manusia",
     "verifiedOnlyHint": "Hanya menampilkan video dengan verifikasi ProofMode",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Hanya yang belum ditonton",
+    "unwatchedClassicsHint": "Terpopuler berdasarkan putaran asli Vine. Riwayat tontonan tersimpan di browser ini.",
+    "noUnwatchedClassics": "Tidak ada video klasik yang belum ditonton di kumpulan ini",
+    "findingUnwatchedClassics": "Mencari lebih banyak video klasik yang belum kamu tonton…",
+    "unwatchedClassicsEnd": "Kamu sudah melihat semuanya. Nonaktifkan Hanya yang belum ditonton untuk menonton ulang video klasik."
   },
   "categories": {
     "beauty": "Kecantikan",
@@ -839,10 +844,8 @@
   "videoMetadataForm": {
     "titleLabel": "Judul *",
     "titlePlaceholder": "Beri nama loop kamu",
-    "titleCharCount": "{{count}}/{{max}} karakter",
     "descriptionLabel": "Deskripsi",
     "descriptionPlaceholder": "Ceritakan sesuatu...",
-    "descriptionCharCount": "{{count}}/{{max}} karakter",
     "hashtagsLabel": "Hashtag",
     "hashtagsPlaceholder": "Tag aja (tekan Enter)",
     "addHashtagButton": "Tambah",
@@ -857,7 +860,8 @@
     "publishSuccessTitle": "Loop kamu sudah live.",
     "publishSuccessDescription": "Yuk gas.",
     "publishErrorTitle": "Gagal terbit.",
-    "publishErrorDescription": "Publish tersangkut. Coba lagi?"
+    "publishErrorDescription": "Publish tersangkut. Coba lagi?",
+    "metadataLimitWarning": "Batas 64KB tercapai. Hapus beberapa konten untuk melanjutkan."
   },
   "uploadPage": {
     "loginRequiredTitle": "Login Diperlukan",
@@ -867,6 +871,14 @@
     "createSubtitle": "Rekam video looping 6-detik untuk dibagikan ke dunia",
     "recordWithCameraButton": "Rekam dengan Kamera",
     "cancelButton": "Batal"
+  },
+  "recentRestorations": {
+    "title": "Vine populer yang dipulihkan",
+    "description": "Diurutkan menurut jumlah putaran asli di Vine · {{range}}",
+    "empty": "Belum ada Vine yang baru dipulihkan.",
+    "more": "Muat lainnya",
+    "expired": "Kumpulan ini sudah kedaluwarsa.",
+    "latest": "Muat kumpulan terbaru"
   },
   "videoPage": {
     "seoTitle": "Video di Divine",

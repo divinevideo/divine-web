@@ -76,7 +76,12 @@
     "tags": "태그",
     "verifiedOnly": "사람이 만든 콘텐츠",
     "verifiedOnlyHint": "ProofMode 검증이 있는 동영상만 표시합니다",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "시청하지 않은 영상만",
+    "unwatchedClassicsHint": "Vine 원본 반복 재생 수가 많은 순입니다. 시청 기록은 이 브라우저에 저장됩니다.",
+    "noUnwatchedClassics": "이 목록에 시청하지 않은 클래식이 없어요",
+    "findingUnwatchedClassics": "아직 보지 않은 클래식을 더 찾고 있어요…",
+    "unwatchedClassicsEnd": "모두 확인했어요. 클래식을 다시 보려면 시청하지 않은 영상만을 끄세요."
   },
   "categories": {
     "beauty": "뷰티",
@@ -839,10 +844,8 @@
   "videoMetadataForm": {
     "titleLabel": "제목 *",
     "titlePlaceholder": "루프 이름 짓기",
-    "titleCharCount": "{{count}}/{{max}}자",
     "descriptionLabel": "설명",
     "descriptionPlaceholder": "한마디 남겨 보세요...",
-    "descriptionCharCount": "{{count}}/{{max}}자",
     "hashtagsLabel": "해시태그",
     "hashtagsPlaceholder": "태그 추가 (Enter)",
     "addHashtagButton": "추가",
@@ -857,7 +860,8 @@
     "publishSuccessTitle": "루프가 라이브됐어요.",
     "publishSuccessDescription": "갑시다.",
     "publishErrorTitle": "발행 실패.",
-    "publishErrorDescription": "발행이 막혔어요. 다시 시도할까요?"
+    "publishErrorDescription": "발행이 막혔어요. 다시 시도할까요?",
+    "metadataLimitWarning": "64KB 제한에 도달했습니다. 계속하려면 일부 콘텐츠를 삭제하세요."
   },
   "uploadPage": {
     "loginRequiredTitle": "로그인 필요",
@@ -867,6 +871,14 @@
     "createSubtitle": "6초 루프 비디오를 녹화해서 세상과 공유하세요",
     "recordWithCameraButton": "카메라로 녹화",
     "cancelButton": "취소"
+  },
+  "recentRestorations": {
+    "title": "인기 복원 영상",
+    "description": "Vine의 원래 반복 재생 횟수순 · {{range}}",
+    "empty": "최근에 복원된 Vine이 없습니다.",
+    "more": "더 불러오기",
+    "expired": "이 목록은 만료되었습니다.",
+    "latest": "최신 목록 불러오기"
   },
   "videoPage": {
     "seoTitle": "Divine의 비디오",

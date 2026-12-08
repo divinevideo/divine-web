@@ -135,6 +135,17 @@ catch-all fallback.
 The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
+The Classics tab, sidebar Popular restorations link, and sidebar recovered-Vines
+count link to `/discovery/classics/restored`. The archive publisher
+ranks the last completed import hour by original Vine loops and keeps up to
+1,000 clips. The page scrolls through 24-entry pages from Funnelcake's
+`/api/videos/recent-restorations` endpoint. Following pages pin the same batch
+across an hourly refresh, and Funnelcake applies current public visibility.
+Production builds expose the route, navigation links and sitemap entry when
+`VITE_POPULAR_RESTORATIONS_ENABLED=true`. While disabled, a direct visit
+returns to Classics. Verify the hourly exporter and public API before setting
+the repository variable and running the production web build.
+
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
 Hashtag RSS channel links at `/tag/:tag` redirect to `/hashtag/:tag`,
@@ -240,7 +251,7 @@ for variant management. No CSS modules or styled-components.
 vite build
 cp dist/index.html dist/404.html
 node scripts/copy-well-known.mjs
-node scripts/prerender-legal.mjs      # legal pages, /faq, /services: full body + table head
+node scripts/prerender-legal.mjs      # legal pages, /delete-account, /faq, /services: full body + table head
 node scripts/prerender-marketing.mjs  # /family/*: React SSG body + table head
 node scripts/prerender-pages.mjs      # every other fixed page: shell + table head; sitemap.xml; self-check
 node scripts/verify-well-known.mjs
@@ -821,3 +832,27 @@ Optional linked-account proof checks wait for the critical name/NIP-05 reads; ca
 verified badges remain visible. Both HTML entry surfaces preconnect to the canonical
 REST API and media origins. HLS playback runtime code is imported only when a
 player needs an HLS source; MP4 playback and profile thumbnails do not load it.
+
+## Unwatched Classics
+
+Discovery's Classics tab offers an optional “Unwatched only” switch over the
+existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
+most recently watched logical video identities per account (or signed-out
+browser) in localStorage. Watch detection is approximate: playback qualifies
+once whole seconds actually played reach 75% of the video's duration, so a play
+that stops just past 75%, or a clip shorter than one second, can go unrecorded.
+It is independent of analytics consent or successful view-event publication. Storage
+failures never interrupt playback. `useWatchHistoryScope` picks the account: it
+holds the account through a hosted token renewal, and nothing is recorded while
+a sign-in is still resolving. This history is local to the browser origin
+(creator subdomains keep their own) and does not import earlier views or sync
+with mobile.
+
+The feed snapshots history when opened or when the switch/account changes, so
+a playing video stays mounted. Batches emptied by watch history (nothing visible,
+and history hid a video every other filter allowed) continue through API
+pagination even after earlier visible results. Batches emptied only by other
+filters, and partially filtered batches, keep the explicit next-page control.
+With the switch on, a failed next page keeps the cards already shown and offers
+the next-page control as a retry.
+Fullscreen and compilation playback use the filtered list.

@@ -76,7 +76,12 @@
     "tags": "Tags",
     "verifiedOnly": "Human Made",
     "verifiedOnlyHint": "Showing only videos with ProofMode verification",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Unwatched only",
+    "unwatchedClassicsHint": "Most popular by original Vine loops. Watch history stays in this browser.",
+    "noUnwatchedClassics": "No unwatched classics in this batch",
+    "findingUnwatchedClassics": "Looking for more classics you haven't watched yet…",
+    "unwatchedClassicsEnd": "You're caught up. Turn off Unwatched only to revisit the classics."
   },
   "categories": {
     "music": "Music",
@@ -839,10 +844,8 @@
   "videoMetadataForm": {
     "titleLabel": "Title *",
     "titlePlaceholder": "Name your loop",
-    "titleCharCount": "{{count}}/{{max}} characters",
     "descriptionLabel": "Description",
     "descriptionPlaceholder": "Say something about it...",
-    "descriptionCharCount": "{{count}}/{{max}} characters",
     "hashtagsLabel": "Hashtags",
     "hashtagsPlaceholder": "Tag it up (hit Enter)",
     "addHashtagButton": "Add",
@@ -857,7 +860,8 @@
     "publishSuccessTitle": "Your loop is live.",
     "publishSuccessDescription": "Let's go.",
     "publishErrorTitle": "Didn't make it out.",
-    "publishErrorDescription": "Publish hit a snag. Try again?"
+    "publishErrorDescription": "Publish hit a snag. Try again?",
+    "metadataLimitWarning": "64KB limit reached. Remove some content to continue."
   },
   "uploadPage": {
     "loginRequiredTitle": "Login Required",
@@ -867,6 +871,14 @@
     "createSubtitle": "Record a 6-second looping video to share with the world",
     "recordWithCameraButton": "Record with Camera",
     "cancelButton": "Cancel"
+  },
+  "recentRestorations": {
+    "title": "Popular restorations",
+    "description": "Ranked by original Vine loops · {{range}}",
+    "empty": "No recently restored Vines right now.",
+    "more": "Load more",
+    "expired": "This batch has expired.",
+    "latest": "Load the latest batch"
   },
   "videoPage": {
     "seoTitle": "Video on Divine",

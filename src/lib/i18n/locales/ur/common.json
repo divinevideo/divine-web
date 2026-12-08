@@ -76,7 +76,12 @@
     "tags": "ٹیگز",
     "verifiedOnly": "انسان کا بنایا",
     "verifiedOnlyHint": "صرف ProofMode تصدیق شدہ ویڈیوز دکھائی جا رہی ہیں",
-    "classicViners": "کلاسک Viners"
+    "classicViners": "کلاسک Viners",
+    "unwatchedOnly": "صرف ان دیکھی",
+    "unwatchedClassicsHint": "Vine کے اصل لوپس کے لحاظ سے مقبول ترین۔ دیکھنے کی سرگزشت اسی براؤزر میں رہتی ہے۔",
+    "noUnwatchedClassics": "اس بیچ میں کوئی ان دیکھی کلاسک ویڈیو نہیں",
+    "findingUnwatchedClassics": "مزید کلاسک ویڈیوز تلاش کر رہے ہیں جو آپ نے ابھی نہیں دیکھیں…",
+    "unwatchedClassicsEnd": "آپ سب دیکھ چکے ہیں۔ کلاسک ویڈیوز دوبارہ دیکھنے کے لیے صرف ان دیکھی بند کریں۔"
   },
   "categories": {
     "music": "موسیقی",
@@ -839,10 +844,8 @@
   "videoMetadataForm": {
     "titleLabel": "عنوان *",
     "titlePlaceholder": "اپنے لوپ کا نام رکھیں",
-    "titleCharCount": "{{count}}/{{max}} حروف",
     "descriptionLabel": "تفصیل",
     "descriptionPlaceholder": "اس کے بارے میں کچھ لکھیں...",
-    "descriptionCharCount": "{{count}}/{{max}} حروف",
     "hashtagsLabel": "ہیش ٹیگز",
     "hashtagsPlaceholder": "ٹیگ لگائیں (Enter دبائیں)",
     "addHashtagButton": "شامل کریں",
@@ -857,7 +860,8 @@
     "publishSuccessTitle": "آپ کا لوپ لائیو ہے۔",
     "publishSuccessDescription": "چلیں جی۔",
     "publishErrorTitle": "باہر نہیں جا سکا۔",
-    "publishErrorDescription": "شائع کرتے وقت اٹک گیا۔ دوبارہ کوشش کریں؟"
+    "publishErrorDescription": "شائع کرتے وقت اٹک گیا۔ دوبارہ کوشش کریں؟",
+    "metadataLimitWarning": "64KB کی حد پوری ہو گئی۔ جاری رکھنے کے لیے کچھ مواد ہٹائیں۔"
   },
   "uploadPage": {
     "loginRequiredTitle": "لاگ اِن درکار ہے",
@@ -867,6 +871,14 @@
     "createSubtitle": "دنیا کے ساتھ بانٹنے کے لیے 6 سیکنڈ کی لوپنگ ویڈیو ریکارڈ کریں",
     "recordWithCameraButton": "کیمرے سے ریکارڈ کریں",
     "cancelButton": "منسوخ"
+  },
+  "recentRestorations": {
+    "title": "مقبول بحال شدہ وائنز",
+    "description": "وائن کے اصل لوپس کے حساب سے ترتیب · {{range}}",
+    "empty": "ابھی حال ہی میں کوئی وائن بحال نہیں ہوئی۔",
+    "more": "مزید لوڈ کریں",
+    "expired": "اس فہرست کی مدت ختم ہو گئی۔",
+    "latest": "تازہ ترین فہرست لوڈ کریں"
   },
   "videoPage": {
     "seoTitle": "Divine پر ویڈیو",

@@ -3,7 +3,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
+import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
+import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
 import { initializeI18n } from '@/lib/i18n';
+import { markVideoWatched } from '@/lib/watchHistory';
 import { VideoFeed } from './VideoFeed';
 
 const {
@@ -125,9 +128,9 @@ vi.mock('@/components/ui/card', () => ({
 }));
 
 vi.mock('react-infinite-scroll-component', () => ({
-  default: ({ children, dataLength }: { children: ReactNode; dataLength: number }) => {
+  default: ({ children, dataLength, loader }: { children: ReactNode; dataLength: number; loader: ReactNode }) => {
     mockInfiniteScroll({ dataLength });
-    return <div>{children}</div>;
+    return <div data-testid="infinite-scroll" data-loader={loader ? 'shown' : 'none'}>{children}</div>;
   },
 }));
 
@@ -163,6 +166,182 @@ describe('VideoFeed', () => {
       fetchedCount: 1,
       dataSource: 'funnelcake',
     });
+  });
+
+  it('keeps popularity order while excluding watched logical identities', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const videos = [
+      { ...base, id: 'replacement', vineId: 'watched' },
+      { ...base, id: 'unseen-popular', vineId: 'popular' },
+      { ...base, id: 'unseen-next', vineId: 'next' },
+    ];
+    markVideoWatched({ ...videos[0], id: 'old-event' }, 'viewer');
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos }] }, fetchedCount: 3 });
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly watchHistoryScope="viewer" /></MemoryRouter>);
+    expect(mockVideoCardWithMetrics.mock.calls.map(([props]) => props.video.id)).toEqual(['unseen-popular', 'unseen-next']);
+    markVideoWatched(videos[1], 'viewer');
+    mockVideoCardWithMetrics.mockClear();
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly watchHistoryScope="viewer" /></MemoryRouter>);
+    expect(screen.getAllByRole('button', { name: 'Start video' })).toHaveLength(2);
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly watchHistoryScope="other" /></MemoryRouter>);
+    expect(screen.getAllByRole('button', { name: 'Start video' })).toHaveLength(3);
+  });
+
+  it('continues past an entirely watched first page', () => {
+    const video = { ...mockUseVideoProvider().data.pages[0].videos[0], kind: 34236, vineId: 'watched' };
+    markVideoWatched(video);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [video] }] }, hasNextPage: true, fetchNextPage });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeDefined();
+  });
+
+  it('does not page automatically when another filter empties a page with nothing watched', () => {
+    const video = { ...mockUseVideoProvider().data.pages[0].videos[0], kind: 34236, vineId: 'unverified' };
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [video] }] }, hasNextPage: true, fetchNextPage });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly verifiedOnly /></MemoryRouter>);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+    expect(screen.getByText('All videos filtered')).toBeDefined();
+    expect(screen.queryByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeNull();
+  });
+
+  it('does not page automatically when the only watched video was already hidden by another filter', () => {
+    const base = { ...mockUseVideoProvider().data.pages[0].videos[0], kind: 34236 };
+    const watched = { ...base, id: 'watched-unverified', vineId: 'watched-unverified' };
+    const unseen = { ...base, id: 'unseen-unverified', vineId: 'unseen-unverified' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [watched, unseen] }] }, hasNextPage: true, fetchNextPage });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly verifiedOnly /></MemoryRouter>);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+  });
+
+  it('keeps visible cards when an automatic skip past watched videos fails', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const first = { ...base, id: 'first', vineId: 'first' };
+    const watched = { ...base, id: 'watched', vineId: 'watched' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [first] }, { videos: [watched] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 2, error: new Error('next page failed') });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.queryByText('Failed to load videos')).toBeNull();
+    expect(mockVideoCardWithMetrics.mock.calls.map(([props]) => props.video.id)).toContain('first');
+    // Retrying is the viewer's call; an automatic retry would loop against a failing API.
+    expect(fetchNextPage).not.toHaveBeenCalled();
+  });
+
+  it('offers a retry when a scroll fetch fails with every loaded video visible', async () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [{ ...base, id: 'first', vineId: 'first' }] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 1, error: new Error('next page failed') });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.queryByText('Failed to load videos')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the scroll loader while the retry control is shown, in feed and grid', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const query = { ...mockUseVideoProvider(), data: { pages: [{ videos: [{ ...base, id: 'first', vineId: 'first' }] }] }, hasNextPage: true, fetchedCount: 1 };
+    mockUseVideoProvider.mockReturnValue(query);
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.getByTestId('infinite-scroll')).toHaveAttribute('data-loader', 'shown');
+    // A failed scroll fetch leaves the library's loader up until dataLength
+    // changes, so it would spin beside the retry control forever.
+    mockUseVideoProvider.mockReturnValue({ ...query, error: new Error('next page failed') });
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Go to next page' })).toBeDefined();
+    expect(screen.getByTestId('infinite-scroll')).toHaveAttribute('data-loader', 'none');
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly viewMode="grid" /></MemoryRouter>);
+    expect(screen.getByTestId('infinite-scroll')).toHaveAttribute('data-loader', 'none');
+  });
+
+  it('reports the page ready, not failed, when cards stay up through a next-page error', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const report = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [{ ...base, id: 'first', vineId: 'first' }] }] }, hasNextPage: true, fetchedCount: 1, error: new Error('next page failed') });
+    const { rerender } = render(<PagePerformanceContext.Provider value={report}><MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter></PagePerformanceContext.Provider>);
+    expect(report).toHaveBeenLastCalledWith('ready');
+    // Without the switch the same error replaces the cards, so it is a failure.
+    rerender(<PagePerformanceContext.Provider value={report}><MemoryRouter><VideoFeed feedType="classics" /></MemoryRouter></PagePerformanceContext.Provider>);
+    expect(screen.getByText('Failed to load videos')).toBeDefined();
+    expect(report).toHaveBeenLastCalledWith('error');
+  });
+
+  it('does not prefetch authors of videos hidden by watch history', () => {
+    const shown = { id: 'shown', pubkey: 'a'.repeat(64), kind: 34236, vineId: 'shown', videoUrl: 'https://example.com/video.mp4' };
+    const watched = { id: 'watched', pubkey: 'b'.repeat(64), kind: 34236, vineId: 'watched', videoUrl: 'https://example.com/video.mp4' };
+    markVideoWatched(watched);
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [shown, watched] }] }, fetchedCount: 2 });
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(vi.mocked(useBatchedAuthors)).toHaveBeenLastCalledWith([shown.pubkey]);
+    rerender(<MemoryRouter><VideoFeed feedType="classics" /></MemoryRouter>);
+    expect(vi.mocked(useBatchedAuthors)).toHaveBeenLastCalledWith([shown.pubkey, watched.pubkey]);
+  });
+
+  it('keeps compilation moving past a watched-only page after earlier visible videos', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const first = { ...base, id: 'first', vineId: 'first' };
+    const watched = { ...base, id: 'watched', vineId: 'watched' };
+    const next = { ...base, id: 'next', vineId: 'next' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    const query = { ...mockUseVideoProvider(), data: { pages: [{ videos: [first] }, { videos: [watched] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 2 };
+    mockUseVideoProvider.mockReturnValue(query);
+    const { rerender } = render(<MemoryRouter initialEntries={['/discovery/classics?play=compilation']}><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    mockUseVideoProvider.mockReturnValue({ ...query, data: { pages: [...query.data.pages, { videos: [next] }] }, hasNextPage: false, fetchedCount: 3 });
+    mockSetVideosForFullscreen.mockClear();
+    rerender(<MemoryRouter initialEntries={['/discovery/classics?play=compilation']}><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(mockSetVideosForFullscreen).toHaveBeenLastCalledWith([first, next], fetchNextPage, false);
+    expect(mockInfiniteScroll).toHaveBeenLastCalledWith({ dataLength: 3 });
+  });
+
+  it('continues past a page that only repeats an earlier visible video besides watched ones', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const first = { ...base, id: 'first', vineId: 'first' };
+    const watched = { ...base, id: 'watched', vineId: 'watched' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    // Offset paging can repeat a video across pages when the sort order shifts.
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [first] }, { videos: [first, watched] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 3 });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the next-page control when a page is only partly watched', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const unseen = { ...base, id: 'unseen', vineId: 'unseen' };
+    const watched = { ...base, id: 'watched', vineId: 'watched' };
+    markVideoWatched(watched);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [unseen, watched] }] }, hasNextPage: true, fetchNextPage, fetchedCount: 2 });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Go to next page' })).toBeDefined();
+  });
+
+  it('says the viewer is caught up when the last page is all watched and nothing follows', () => {
+    const video = { pubkey: 'a'.repeat(64), kind: 34236, id: 'watched', vineId: 'watched', videoUrl: 'https://example.com/video.mp4' };
+    markVideoWatched(video);
+    const fetchNextPage = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [video] }] }, hasNextPage: false, fetchNextPage, fetchedCount: 1 });
+    render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+    expect(screen.getByText("You're caught up", { exact: false })).toBeDefined();
+  });
+
+  it('keeps the usual empty state when nothing loaded, since history hid nothing', () => {
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [] }] }, hasNextPage: true, fetchedCount: 0 });
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.queryByText("Looking for more classics you haven't watched yet…", { exact: false })).toBeNull();
+    expect(screen.getByText('Divine needs a rest')).toBeDefined();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), hasNextPage: false });
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.queryByText("You're caught up", { exact: false })).toBeNull();
+    expect(screen.getByText('Divine needs a rest')).toBeDefined();
   });
 
   it('offers the app inline after playback, without an entry prompt', () => {

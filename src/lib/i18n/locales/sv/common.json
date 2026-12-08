@@ -76,7 +76,12 @@
     "tags": "Taggar",
     "verifiedOnly": "Skapad av manniskor",
     "verifiedOnlyHint": "Visar endast videor med ProofMode-verifiering",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Bara osedda",
+    "unwatchedClassicsHint": "De populäraste efter ursprungliga Vine-loopar. Visningshistoriken stannar i den här webbläsaren.",
+    "noUnwatchedClassics": "Inga osedda klassiker i den här omgången",
+    "findingUnwatchedClassics": "Letar efter fler klassiker du inte har sett än…",
+    "unwatchedClassicsEnd": "Du är ikapp. Stäng av Bara osedda för att se klassikerna igen."
   },
   "categories": {
     "beauty": "Skonhet",
@@ -839,10 +844,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titel *",
     "titlePlaceholder": "Namnge din loop",
-    "titleCharCount": "{{count}}/{{max}} tecken",
     "descriptionLabel": "Beskrivning",
     "descriptionPlaceholder": "Säg något om den...",
-    "descriptionCharCount": "{{count}}/{{max}} tecken",
     "hashtagsLabel": "Hashtaggar",
     "hashtagsPlaceholder": "Tagga upp den (tryck Enter)",
     "addHashtagButton": "Lägg till",
@@ -857,7 +860,8 @@
     "publishSuccessTitle": "Din loop är live.",
     "publishSuccessDescription": "Nu kör vi.",
     "publishErrorTitle": "Den kom inte ut.",
-    "publishErrorDescription": "Publiceringen krånglade. Försök igen?"
+    "publishErrorDescription": "Publiceringen krånglade. Försök igen?",
+    "metadataLimitWarning": "Gränsen på 64KB är nådd. Ta bort innehåll för att fortsätta."
   },
   "uploadPage": {
     "loginRequiredTitle": "Inloggning krävs",
@@ -867,6 +871,14 @@
     "createSubtitle": "Spela in en 6-sekunders loopande video och dela med världen",
     "recordWithCameraButton": "Spela in med kamera",
     "cancelButton": "Avbryt"
+  },
+  "recentRestorations": {
+    "title": "Populära återställda Vines",
+    "description": "Sorterat efter ursprungliga Vine-loopar · {{range}}",
+    "empty": "Inga nyligen återställda Vine-videor.",
+    "more": "Läs in fler",
+    "expired": "Det här urvalet har gått ut.",
+    "latest": "Läs in det senaste urvalet"
   },
   "videoPage": {
     "seoTitle": "Video på Divine",

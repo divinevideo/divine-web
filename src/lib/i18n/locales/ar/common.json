@@ -76,7 +76,12 @@
     "tags": "الوسوم",
     "verifiedOnly": "من صنع البشر",
     "verifiedOnlyHint": "يتم عرض الفيديوهات التي تحتوي على تحقق ProofMode فقط",
-    "classicViners": "Viners كلاسيكيون"
+    "classicViners": "Viners كلاسيكيون",
+    "unwatchedOnly": "غير المشاهدة فقط",
+    "unwatchedClassicsHint": "الأكثر شعبية حسب مرات التكرار الأصلية على Vine. يبقى سجل المشاهدة في هذا المتصفح.",
+    "noUnwatchedClassics": "لا توجد مقاطع كلاسيكية غير مشاهدة في هذه الدفعة",
+    "findingUnwatchedClassics": "نبحث عن المزيد من المقاطع الكلاسيكية التي لم تشاهدها بعد…",
+    "unwatchedClassicsEnd": "أنت مطّلع على كل جديد. أوقف خيار غير المشاهدة فقط لإعادة مشاهدة الكلاسيكيات."
   },
   "categories": {
     "beauty": "الجمال",
@@ -895,10 +900,8 @@
   "videoMetadataForm": {
     "titleLabel": "العنوان *",
     "titlePlaceholder": "سمِّ حلقتك",
-    "titleCharCount": "{{count}}/{{max}} حرف",
     "descriptionLabel": "الوصف",
     "descriptionPlaceholder": "قل شيئاً عنه...",
-    "descriptionCharCount": "{{count}}/{{max}} حرف",
     "hashtagsLabel": "الوسوم",
     "hashtagsPlaceholder": "ضع الوسوم (اضغط Enter)",
     "addHashtagButton": "إضافة",
@@ -913,7 +916,8 @@
     "publishSuccessTitle": "حلقتك منشورة.",
     "publishSuccessDescription": "هيا بنا.",
     "publishErrorTitle": "لم تُنشر.",
-    "publishErrorDescription": "تعثّر النشر. هل تجرب من جديد؟"
+    "publishErrorDescription": "تعثّر النشر. هل تجرب من جديد؟",
+    "metadataLimitWarning": "تم الوصول إلى حد 64 كيلوبايت. أزل بعض المحتوى للمتابعة."
   },
   "uploadPage": {
     "loginRequiredTitle": "تسجيل الدخول مطلوب",
@@ -923,6 +927,14 @@
     "createSubtitle": "سجّل فيديو متكرراً مدته 6 ثوانٍ لمشاركته مع العالم",
     "recordWithCameraButton": "سجّل بالكاميرا",
     "cancelButton": "إلغاء"
+  },
+  "recentRestorations": {
+    "title": "أشهر المقاطع المستعادة",
+    "description": "مقاطع مُرتّبة حسب عدد مرات التشغيل الأصلي على فاين · {{range}}",
+    "empty": "لا توجد مقاطع فاين مستعادة مؤخرًا.",
+    "more": "تحميل المزيد",
+    "expired": "انتهت صلاحية هذه الدفعة.",
+    "latest": "تحميل أحدث دفعة"
   },
   "videoPage": {
     "seoTitle": "فيديو على Divine",

@@ -76,7 +76,12 @@
     "tags": "Tag",
     "verifiedOnly": "Creato da umani",
     "verifiedOnlyHint": "Mostra solo video con verifica ProofMode",
-    "classicViners": "Viner Classici"
+    "classicViners": "Viner Classici",
+    "unwatchedOnly": "Solo non visti",
+    "unwatchedClassicsHint": "I più popolari per riproduzioni originali su Vine. La cronologia resta in questo browser.",
+    "noUnwatchedClassics": "Nessun classico non visto in questo gruppo",
+    "findingUnwatchedClassics": "Cerchiamo altri classici che non hai ancora visto…",
+    "unwatchedClassicsEnd": "Sei in pari. Disattiva Solo non visti per rivedere i classici."
   },
   "categories": {
     "beauty": "Bellezza",
@@ -846,10 +851,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titolo *",
     "titlePlaceholder": "Dai un nome al tuo loop",
-    "titleCharCount": "{{count}}/{{max}} caratteri",
     "descriptionLabel": "Descrizione",
     "descriptionPlaceholder": "Di' qualcosa al riguardo...",
-    "descriptionCharCount": "{{count}}/{{max}} caratteri",
     "hashtagsLabel": "Hashtag",
     "hashtagsPlaceholder": "Aggiungi i tag (premi Invio)",
     "addHashtagButton": "Aggiungi",
@@ -864,7 +867,8 @@
     "publishSuccessTitle": "Il tuo loop è online.",
     "publishSuccessDescription": "Andiamo.",
     "publishErrorTitle": "Non è uscito.",
-    "publishErrorDescription": "La pubblicazione ha fatto cilecca. Riprovi?"
+    "publishErrorDescription": "La pubblicazione ha fatto cilecca. Riprovi?",
+    "metadataLimitWarning": "Limite di 64 KB raggiunto. Rimuovi alcuni contenuti per continuare."
   },
   "uploadPage": {
     "loginRequiredTitle": "Accesso richiesto",
@@ -874,6 +878,14 @@
     "createSubtitle": "Registra un video in loop di 6 secondi da condividere con il mondo",
     "recordWithCameraButton": "Registra con la fotocamera",
     "cancelButton": "Annulla"
+  },
+  "recentRestorations": {
+    "title": "Restauri popolari",
+    "description": "Ordinati per loop originali su Vine · {{range}}",
+    "empty": "Nessun Vine restaurato di recente.",
+    "more": "Carica altro",
+    "expired": "Questa selezione è scaduta.",
+    "latest": "Carica la selezione più recente"
   },
   "videoPage": {
     "seoTitle": "Video su Divine",

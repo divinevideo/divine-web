@@ -307,7 +307,8 @@ async function routeRequest(event) {
       if (ogResponse) return ogResponse;
     }
 
-    if (url.pathname === '/discovery' || url.pathname.startsWith('/discovery/')) {
+    const hasRestorationPageMetadata = /^\/discovery\/classics\/restored\/?$/.test(url.pathname);
+    if (!hasRestorationPageMetadata && (url.pathname === '/discovery' || url.pathname.startsWith('/discovery/'))) {
       const type = url.pathname === '/discovery'
         ? 'trending'
         : url.pathname.slice('/discovery/'.length).split('?')[0];

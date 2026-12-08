@@ -61,7 +61,7 @@ ROUTES=(
 # src/seo/pageSeo.ts (#726): every row of that table, and nothing else.
 # tests/verify-og-tags-table-routes.test.ts keeps this list equal to the table.
 TABLE_ROUTES=(
-  "/authenticity" "/privacy" "/terms" "/open-source" "/proofmode"
+  "/discovery/classics/restored" "/authenticity" "/privacy" "/terms" "/open-source" "/proofmode"
   "/human-created" "/dmca" "/safety" "/family" "/family/talking-to-your-teen"
   "/family/media-plan" "/family/when-something-goes-wrong" "/family/safety-tools"
   "/age-review" "/kids" "/download" "/exit" "/exit/start" "/delete-account"
@@ -443,6 +443,9 @@ main() {
 
   local table_path
   for table_path in "${TABLE_ROUTES[@]}"; do
+    if [[ "$table_path" == "/discovery/classics/restored" && "${VITE_POPULAR_RESTORATIONS_ENABLED:-}" != "true" ]]; then
+      continue
+    fi
     if [[ "$table_path" == "/faq" ]] && is_cloudflare_target; then
       # Cloudflare redirects /faq to about.divine.video/faqs/ (public/_redirects)
       # while Fastly serves the prerendered page. That host split is a separate

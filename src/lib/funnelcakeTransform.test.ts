@@ -29,6 +29,15 @@ function transformOk(raw: FunnelcakeVideoRaw): ParsedVideoData {
 }
 
 describe('transformFunnelcakeVideo', () => {
+  it('keeps title hashtags and adds normalized event hashtags without duplicates', () => {
+    const video = transformOk(makeRawVideo({
+      title: 'A #Classic #Clip',
+      tags: [['t', 'CLASSIC'], ['t', ' #Restored '], ['t'], ['d', 'ignored']],
+    }));
+
+    expect(video.hashtags).toEqual(['classic', 'clip', 'restored']);
+  });
+
   it('treats direct lookup videos with a platform tag as archived Vine imports', () => {
     const video = transformOk(makeRawVideo({
       tags: [
