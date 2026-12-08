@@ -379,6 +379,12 @@ export function parseVideoEvent(event: NostrEvent): VideoEvent | null {
   return videoEvent;
 }
 
+/**
+ * Longest year-in-review recap the app renders, in seconds, which bounds its
+ * permalink playback. The hashtag is public, so anyone can tag a long video.
+ */
+export const YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS = 89;
+
 export function hasYearInReviewVideoTag(tags?: NostrEvent['tags']): boolean {
   return tags?.some(([name, value]) => name === 't' && value === 'yearinreview') ?? false;
 }

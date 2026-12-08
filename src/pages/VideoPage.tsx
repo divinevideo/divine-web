@@ -33,7 +33,7 @@ import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
 import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
-import { hasYearInReviewVideoTag } from '@/lib/videoParser';
+import { hasYearInReviewVideoTag, YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS } from '@/lib/videoParser';
 
 function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): number {
   const navigationIndex = (video as ParsedVideoData & { navigationIndex?: unknown }).navigationIndex;
@@ -49,7 +49,7 @@ interface VideoPageCardActions {
   handleCloseComments: () => void;
 }
 
-function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, loopFullVideo }: {
+function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, maxPlaybackDuration }: {
   video: ParsedVideoData;
   shareUrl?: string;
   userInteractions?: UserInteractions;
@@ -57,7 +57,7 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
   showComments: boolean;
   navigationContext: VideoNavigationContext | null;
   onPlaybackStarted?: () => void;
-  loopFullVideo?: boolean;
+  maxPlaybackDuration?: number;
 }) {
   const supportsDivineInteractions = supportsDivineVideoInteractions(video);
   const socialMetrics = useVideoSocialMetrics(video.id, video.pubkey, video.vineId, { enabled: supportsDivineInteractions });
@@ -82,7 +82,7 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
       isLiked={userInteractions?.hasLiked || false} isReposted={userInteractions?.hasReposted || false}
       likeCount={video.likeCount ?? 0} repostCount={video.repostCount ?? 0} commentCount={video.commentCount ?? 0}
       viewCount={displayCount} showComments={showComments} navigationContext={navigationContext || undefined}
-      onPlaybackStarted={onPlaybackStarted} loopFullVideo={loopFullVideo} />
+      onPlaybackStarted={onPlaybackStarted} maxPlaybackDuration={maxPlaybackDuration} />
   );
 }
 
@@ -108,7 +108,7 @@ export function VideoPage() {
   const context: VideoNavigationContext | null = useMemo(() => {
     return parseVideoNavigationContext(searchParams);
   }, [searchParams]);
-  const shouldPlayFullRecap = (video: ParsedVideoData) =>
+  const isRecapPermalink = (video: ParsedVideoData) =>
     context === null && isRouteVideo(video) &&
     video.kind === NORMAL_VIDEO_KIND &&
     (video.hasYearInReviewTag === true || hasYearInReviewVideoTag(video.originalEvent?.tags));
@@ -1036,7 +1036,7 @@ export function VideoPage() {
           <VideoCardWithMetrics
             video={currentVideo}
             shareUrl={routeShareUrl}
-            loopFullVideo={shouldPlayFullRecap(currentVideo)}
+            maxPlaybackDuration={isRecapPermalink(currentVideo) ? YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS : undefined}
             onPlaybackStarted={() => setPlayedVideoId(currentVideo.id)}
             actions={videoCardActions}
             showComments={showCommentsForVideo === currentVideo.id}

@@ -445,8 +445,8 @@ vi.mock('@/contexts/LoginDialogContext', () => ({
 }));
 
 vi.mock('@/components/VideoCard', () => ({
-  VideoCard: ({ video, onLike, onRepost, onPlaybackStarted, loopFullVideo }: { video: { id: string }; onLike?: () => void; onRepost?: () => void; onPlaybackStarted?: () => void; loopFullVideo?: boolean }) => (
-    <div data-testid="video-card" data-full-length={String(loopFullVideo ?? false)}>
+  VideoCard: ({ video, onLike, onRepost, onPlaybackStarted, maxPlaybackDuration }: { video: { id: string }; onLike?: () => void; onRepost?: () => void; onPlaybackStarted?: () => void; maxPlaybackDuration?: number }) => (
+    <div data-testid="video-card" data-max-playback={String(maxPlaybackDuration ?? 'default')}>
       {video.id}
       <button aria-label="Like video" onClick={onLike} />
       <button aria-label="Repost video" onClick={onRepost} />
@@ -536,18 +536,18 @@ describe('VideoPage', () => {
   });
 
   it.each([
-    { kind: 34235, id: 'normal-recap', expected: 'true' },
-    { kind: 34236, id: 'short-recap', expected: 'false' },
-    { kind: 34235, id: 'normal-post', expected: 'false' },
-  ])('selects full playback for qualifying direct video $id', ({ kind, id, expected }) => {
+    { kind: 34235, id: 'normal-recap', expected: '89' },
+    { kind: 34236, id: 'short-recap', expected: 'default' },
+    { kind: 34235, id: 'normal-post', expected: 'default' },
+  ])('raises the playback limit to the recap maximum only for qualifying direct video $id', ({ kind, id, expected }) => {
     const reference = nip19.naddrEncode({ kind, identifier: id, pubkey: VIDEO_1_AUTHOR_PK });
     renderPage(`/video/${reference}`);
 
     expect(screen.getByTestId('video-card')).toHaveTextContent(id);
-    expect(screen.getByTestId('video-card')).toHaveAttribute('data-full-length', expected);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', expected);
   });
 
-  it('plays a tagged relay recap in full when the detail API misses', () => {
+  it('raises the playback limit for a tagged relay recap when the detail API misses', () => {
     const identifier = 'relay-recap';
     const event = {
       id: 'd'.repeat(64),
@@ -573,7 +573,7 @@ describe('VideoPage', () => {
     renderPage(`/video/${reference}`);
 
     expect(screen.getByTestId('video-card')).toHaveTextContent(event.id);
-    expect(screen.getByTestId('video-card')).toHaveAttribute('data-full-length', 'true');
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', '89');
   });
 
   it('offers the app below a direct video only after playback', () => {
