@@ -92,6 +92,20 @@ describe('LegacyVineVideoPage', () => {
     );
   });
 
+  it.each([
+    ['another author', `author=${'c'.repeat(64)}`],
+    ['a feed context', 'source=hashtag&hashtag=loops'],
+  ])('keeps the resolved archive event when the incoming query names %s', async (_context, query) => {
+    const eventId = 'b'.repeat(64);
+    setLookupResult({ video: { id: eventId, pubkey: 'a'.repeat(64) }, isLoading: false });
+
+    renderWithRoute(`/v/5B1TZKezL6r?${query}&utm_source=archive#details`);
+
+    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
+      `/video/${nip19.neventEncode({ id: eventId })}?${query}&utm_source=archive#details`,
+    );
+  });
+
   it('opens an addressable video link without making a legacy ID lookup', async () => {
     const reference = nip19.naddrEncode({
       kind: 34236,

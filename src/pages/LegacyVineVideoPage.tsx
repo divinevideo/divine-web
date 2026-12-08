@@ -1,10 +1,10 @@
-import { decode } from 'nostr-tools/nip19';
+import { decode, neventEncode } from 'nostr-tools/nip19';
 import { useLocation, useParams, Navigate } from 'react-router-dom';
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
 import { buildAddressableVideoPath, buildVideoPath } from '@/lib/eventRouting';
-import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
+import { decodeRouteIdentifier, isHex64 } from '@/lib/nostrCoordinates';
 import { parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
 import { VIDEO_REFERENCE_KINDS } from '@/types/video';
@@ -64,5 +64,9 @@ export function LegacyVineVideoPage() {
     return <NotFound />;
   }
 
-  return <Navigate to={{ pathname: buildVideoPath(video.id), search, hash }} replace />;
+  const query = new URLSearchParams(search);
+  const author = query.get('author');
+  const hasLookupContext = Boolean(query.get('source') || (author && isHex64(author)));
+  const resolvedId = hasLookupContext && isHex64(video.id) ? neventEncode({ id: video.id }) : video.id;
+  return <Navigate to={{ pathname: buildVideoPath(resolvedId), search, hash }} replace />;
 }

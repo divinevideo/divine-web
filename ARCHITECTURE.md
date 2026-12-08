@@ -157,7 +157,9 @@ coordinate) skips that lookup and redirects to `/video/`, so the video page
 resolves it as it would any other video link. These redirects keep the query
 string and fragment. The legacy and current video routes decode the raw path
 segment once so a literal percent escape in a `d` tag stays distinct from the
-character it could encode.
+character it could encode. An archive lookup uses an exact event reference
+when the incoming query carries an author or feed context, so the context does
+not change the video the archive ID resolved to.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
 Legacy auth hashes and retired invite links queue the registration dialog in
