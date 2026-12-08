@@ -125,16 +125,16 @@ async function startFixture(
  * Must stay async: the fixture server shares this process's event loop, so a
  * synchronous spawn would deadlock the audit's own requests.
  */
-function runAudit(baseUrl: string, restorationsEnabled = true): Promise<{ output: string; status: number | null }> {
+function runAudit(
+  baseUrl: string,
+  restorationsFlag: string | null = 'true', // null leaves the variable unset
+): Promise<{ output: string; status: number | null }> {
+  const env: NodeJS.ProcessEnv = { ...process.env, BASE_URL: baseUrl, UA_ONLY: 'slackbot' };
+  delete env.VITE_POPULAR_RESTORATIONS_ENABLED;
+  if (restorationsFlag !== null) env.VITE_POPULAR_RESTORATIONS_ENABLED = restorationsFlag;
+
   return new Promise((resolve) => {
-    const child = spawn('bash', [SCRIPT], {
-      env: {
-        ...process.env,
-        BASE_URL: baseUrl,
-        UA_ONLY: 'slackbot',
-        VITE_POPULAR_RESTORATIONS_ENABLED: String(restorationsEnabled),
-      },
-    });
+    const child = spawn('bash', [SCRIPT], { env });
 
     let output = '';
     child.stdout.on('data', (chunk) => (output += chunk));
@@ -167,11 +167,30 @@ describe('verify-og-tags.sh network resilience', () => {
   it('skips the unpublished restorations preview', async () => {
     fixture = await startFixture({}, undefined, undefined, '/discovery/classics/restored');
 
-    const { output, status } = await runAudit(fixture.baseUrl, false);
+    const { output, status } = await runAudit(fixture.baseUrl, 'false');
 
     expect(output).not.toContain('/discovery/classics/restored');
     expect(output).toContain('All checks passed.');
     expect(status).toBe(0);
+  }, 60_000);
+
+  it('skips the restorations page when the flag is set but empty, as the build does', async () => {
+    fixture = await startFixture({}, undefined, undefined, '/discovery/classics/restored');
+
+    const { output, status } = await runAudit(fixture.baseUrl, '');
+
+    expect(output).not.toContain('/discovery/classics/restored');
+    expect(status).toBe(0);
+  }, 60_000);
+
+  it('audits the restorations page when the flag is unset, as .env.production enables it', async () => {
+    fixture = await startFixture({}, undefined, undefined, '/discovery/classics/restored');
+
+    const { output, status } = await runAudit(fixture.baseUrl, null);
+
+    expect(output).toContain('/discovery/classics/restored');
+    expect(output).toContain('og:title is generic brand fallback (no per-route handler fired)');
+    expect(status).toBe(1);
   }, 60_000);
 
   it('rejects a route that unexpectedly serves the current SPA shell title', async () => {
