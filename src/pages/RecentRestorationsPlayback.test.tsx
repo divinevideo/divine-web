@@ -43,9 +43,13 @@ vi.mock('@/components/VideoCard', () => ({
 vi.mock('@/components/VideoGrid', async () => {
   const { buildVideoNavigationUrl } = await import('@/hooks/useVideoNavigation');
   return {
-    VideoGrid: ({ videos, navigationContext }: { videos: ParsedVideoData[]; navigationContext?: Parameters<typeof buildVideoNavigationUrl>[1] }) => (
+    VideoGrid: ({ videos, navigationContext, navigationState }: {
+      videos: ParsedVideoData[];
+      navigationContext?: Parameters<typeof buildVideoNavigationUrl>[1];
+      navigationState?: Record<string, unknown>;
+    }) => (
       <ul>{videos.map((video, index) => <li key={video.id}>
-        <Link to={navigationContext ? buildVideoNavigationUrl(video.id, navigationContext, index) : `/video/${video.id}`}>{video.content}</Link>
+        <Link to={navigationContext ? buildVideoNavigationUrl(video.id, navigationContext, index) : `/video/${video.id}`} state={navigationState}>{video.content}</Link>
       </li>)}</ul>
     ),
   };
@@ -111,7 +115,7 @@ describe('Restorations playback', () => {
 
     fireEvent.keyDown(document.body, { key: 'ArrowDown' });
     await waitFor(() => expect(screen.getByLabelText('Current URL')).toHaveTextContent(`/video/${videoId(24)}?source=restorations`));
-    await userEvent.click(screen.getByRole('button', { name: 'Browser Back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Popular restorations' }));
     expect(await screen.findByRole('heading', { name: 'Popular restorations' })).toBeVisible();
     expect(screen.getAllByRole('listitem').map(row => row.textContent)).toEqual(['Rank 1', 'Rank 2', 'Rank 25', 'Rank 26']);
     expect(fetchPage).toHaveBeenCalledTimes(2);
@@ -129,6 +133,18 @@ describe('Restorations playback', () => {
     expect(fetchPage).toHaveBeenCalledTimes(2);
     expect(new URL(fetchPage.mock.calls[0][0]).searchParams.get('batch')).toBe(String(batch));
     expect(new URL(fetchPage.mock.calls[1][0]).searchParams.get('offset')).toBe('24');
+  });
+
+  it('opens a fresh grid when leaving a copied link without a grid history entry', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch: batch + 3600, next_offset: null, data: [rawVideo(99)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(0)}?source=restorations&batch=${batch}&visit=original`);
+
+    await screen.findByRole('article', { name: 'Rank 1' });
+    await userEvent.click(screen.getByRole('button', { name: 'Popular restorations' }));
+    expect(await screen.findByRole('link', { name: 'Rank 100' })).toBeVisible();
   });
 
   it('reopens playback with pages loaded on the grid after returning from playback', async () => {

@@ -37,6 +37,8 @@ import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
 import { supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
 
+const RESTORATIONS_PATH = '/discovery/classics/restored';
+
 function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): number {
   const navigationIndex = (video as ParsedVideoData & { navigationIndex?: unknown }).navigationIndex;
   return typeof navigationIndex === 'number' ? navigationIndex : fallbackIndex;
@@ -115,7 +117,7 @@ function VideoPageContent({ context, restorations }: {
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
   const { id: routeId } = useParams<{ id: string }>();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const id = decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
   const legacyAuthor = searchParams.get('author');
@@ -284,7 +286,7 @@ function VideoPageContent({ context, restorations }: {
     }
 
     const nextUrl = buildNavigationUrl(nextVideo, getNavigationIndex(nextVideo, navigationIndexBase + nextIndex));
-    if (isRestorations) navigate(nextUrl, { replace: true });
+    if (isRestorations) navigate(nextUrl, { replace: true, state });
     else navigate(nextUrl);
   }, [
     hasNext,
@@ -297,6 +299,7 @@ function VideoPageContent({ context, restorations }: {
     isFetchingNextFunnelcakePage,
     currentIndex,
     navigate,
+    state,
     buildNavigationUrl,
     navigationIndexBase,
     toast,
@@ -308,9 +311,9 @@ function VideoPageContent({ context, restorations }: {
     if (!hasPrevious || !videos) return;
     const prevVideo = videos[previousLoadedIndex];
     const previousUrl = buildNavigationUrl(prevVideo, getNavigationIndex(prevVideo, navigationIndexBase + previousLoadedIndex));
-    if (isRestorations) navigate(previousUrl, { replace: true });
+    if (isRestorations) navigate(previousUrl, { replace: true, state });
     else navigate(previousUrl);
-  }, [hasPrevious, isRestorations, videos, previousLoadedIndex, navigate, buildNavigationUrl, navigationIndexBase]);
+  }, [hasPrevious, isRestorations, videos, previousLoadedIndex, navigate, buildNavigationUrl, navigationIndexBase, state]);
 
   // Get author data for profile context
   // Prefer cached author name from video/Funnelcake, then fetched profile, then generated fallback
@@ -503,6 +506,8 @@ function VideoPageContent({ context, restorations }: {
   });
 
   // Navigation back to source
+  const openedFromRestorationGrid = context?.restorationVisitKey !== undefined
+    && state?.restorationGridVisit === context.restorationVisitKey;
   const handleGoBack = useCallback(() => {
     // Both featured branches read the *effective* context: once navigation has
     // fallen back off an unavailable tab, `featuredTab` holds whichever tab is
@@ -534,10 +539,12 @@ function VideoPageContent({ context, restorations }: {
         buildListPath(effectiveNavigationContext.pubkey, effectiveNavigationContext.listId),
         { ownerPubkey: effectiveNavigationContext.pubkey },
       );
+    } else if (isRestorations && !openedFromRestorationGrid) {
+      navigate(RESTORATIONS_PATH, { replace: true });
     } else {
       navigate(-1); // Browser back
     }
-  }, [effectiveNavigationContext, featuredTab?.slug, isFeaturedTargetOutOfRange, navigate]);
+  }, [effectiveNavigationContext, featuredTab?.slug, isFeaturedTargetOutOfRange, isRestorations, navigate, openedFromRestorationGrid]);
 
   // Social interaction handlers (same as VideoFeed)
   const handleLike = useCallback(async (video: ParsedVideoData) => {
@@ -749,7 +756,7 @@ function VideoPageContent({ context, restorations }: {
       <div className="container py-6 space-y-4" role="alert">
         <p>{t(restorations.expired ? 'recentRestorations.expired' : canRetry ? 'profilePage.failedToLoadVideos' : 'videoPage.notFoundDescription')}</p>
         {canRetry && <Button variant="outline" onClick={retryRestorations}>{t('profilePage.tryAgain')}</Button>}
-        <Button onClick={() => navigate('/discovery/classics/restored', { replace: true })}>{t('recentRestorations.latest')}</Button>
+        <Button onClick={() => navigate(RESTORATIONS_PATH, { replace: true })}>{t('recentRestorations.latest')}</Button>
       </div>
     );
   }
@@ -903,7 +910,7 @@ function VideoPageContent({ context, restorations }: {
           <div role="alert" className="mb-4 space-y-3">
             <p>{t(restorations.expired ? 'recentRestorations.expired' : 'profilePage.failedToLoadVideos')}</p>
             <Button variant="outline" onClick={() => {
-              if (restorations.expired) navigate('/discovery/classics/restored', { replace: true });
+              if (restorations.expired) navigate(RESTORATIONS_PATH, { replace: true });
               else retryRestorations();
             }}>{t(restorations.expired ? 'recentRestorations.latest' : 'profilePage.tryAgain')}</Button>
           </div>

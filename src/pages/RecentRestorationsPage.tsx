@@ -71,9 +71,14 @@ export default function RecentRestorationsPage() {
         {range && <p className="text-muted-foreground">{t('recentRestorations.description', { range })}</p>}
       </header>
       {query.isPending && <p role="status" className="text-muted-foreground">{t('videoPage.loadingVideos')}</p>}
-      {videos.length > 0 && <VideoGrid videos={videos} prioritizeFirstThumbnail navigationContext={{
-        source: 'restorations', restorationBatch: batch, restorationVisitKey: visitKey,
-      }} />}
+      {videos.length > 0 && (
+        <VideoGrid
+          videos={videos}
+          prioritizeFirstThumbnail
+          navigationContext={{ source: 'restorations', restorationBatch: batch, restorationVisitKey: visitKey }}
+          navigationState={{ restorationGridVisit: visitKey }}
+        />
+      )}
       {query.isSuccess && videos.length === 0 && !hasNextPage && (
         hasAgeHiddenVideos
           ? <AgeRestrictedPreferenceCard />
