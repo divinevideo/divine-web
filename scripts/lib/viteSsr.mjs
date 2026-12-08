@@ -5,6 +5,7 @@ export async function withViteSsr(root, fn) {
   const { createServer } = await import('vite'); // lazy: importers that never call this stay light
   const vite = await createServer({
     root,
+    mode: 'production',
     logLevel: 'error',
     appType: 'custom',
     server: { middlewareMode: true, ws: false },
