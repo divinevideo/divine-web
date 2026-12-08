@@ -126,9 +126,9 @@ vi.mock('@/components/ui/card', () => ({
 }));
 
 vi.mock('react-infinite-scroll-component', () => ({
-  default: ({ children, dataLength }: { children: ReactNode; dataLength: number }) => {
+  default: ({ children, dataLength, loader }: { children: ReactNode; dataLength: number; loader: ReactNode }) => {
     mockInfiniteScroll({ dataLength });
-    return <div>{children}</div>;
+    return <div data-testid="infinite-scroll" data-loader={loader ? 'shown' : 'none'}>{children}</div>;
   },
 }));
 
@@ -238,6 +238,22 @@ describe('VideoFeed', () => {
     expect(screen.queryByText('Failed to load videos')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops the scroll loader while the retry control is shown, in feed and grid', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const query = { ...mockUseVideoProvider(), data: { pages: [{ videos: [{ ...base, id: 'first', vineId: 'first' }] }] }, hasNextPage: true, fetchedCount: 1 };
+    mockUseVideoProvider.mockReturnValue(query);
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.getByTestId('infinite-scroll')).toHaveAttribute('data-loader', 'shown');
+    // A failed scroll fetch leaves the library's loader up until dataLength
+    // changes, so it would spin beside the retry control forever.
+    mockUseVideoProvider.mockReturnValue({ ...query, error: new Error('next page failed') });
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Go to next page' })).toBeDefined();
+    expect(screen.getByTestId('infinite-scroll')).toHaveAttribute('data-loader', 'none');
+    rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly viewMode="grid" /></MemoryRouter>);
+    expect(screen.getByTestId('infinite-scroll')).toHaveAttribute('data-loader', 'none');
   });
 
   it('keeps compilation moving past a watched-only page after earlier visible videos', () => {

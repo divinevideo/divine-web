@@ -541,6 +541,11 @@ export function VideoFeed({
     );
   }
 
+  // Reaching the cards with an error means a next page failed under Unwatched
+  // only. InfiniteScroll keeps its loader up until dataLength changes, so drop
+  // it while the next-page control offers the retry.
+  const showScrollLoader = !error;
+
   // Only create VideoCard components for videos in the visible range
   // Use infinite scroll component for smooth pagination
   // Grid mode uses VideoGrid component for thumbnail display
@@ -559,14 +564,14 @@ export function VideoFeed({
           dataLength={fetchedCount}
           next={fetchNextPage}
           hasMore={hasNextPage ?? false}
-          loader={
+          loader={showScrollLoader ? (
             <div className="h-16 flex items-center justify-center col-span-full">
               <div className="flex items-center gap-3">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
                 <span className="text-sm text-muted-foreground">Loading more videos...</span>
               </div>
             </div>
-          }
+          ) : null}
           endMessage={
             filteredVideos.length > 10 ? (
               <div className="py-8 text-center text-sm text-muted-foreground col-span-full">
@@ -617,14 +622,14 @@ export function VideoFeed({
         dataLength={fetchedCount}
         next={fetchNextPage}
         hasMore={hasNextPage ?? false}
-        loader={
+        loader={showScrollLoader ? (
           <div className="h-16 flex items-center justify-center">
             <div className="flex items-center gap-3">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
               <span className="text-sm text-muted-foreground">Loading more videos...</span>
             </div>
           </div>
-        }
+        ) : null}
         endMessage={
           filteredVideos.length > 10 ? (
             <div className="py-8 text-center text-sm text-muted-foreground">
