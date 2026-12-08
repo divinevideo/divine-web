@@ -133,6 +133,12 @@ function VideoPageContent({ restorations }: { restorations?: ReturnType<typeof u
   const restorationVideo = restorations?.videos.find(isRouteVideo) ?? null;
   const restorationBatchMatches = !restorations?.batch || restorations.batch === context?.restorationBatch;
   const seekingRestoration = Boolean(restorations && restorationBatchMatches && !restorationVideo && restorations.query.hasNextPage && !restorations.query.isError);
+  const retryRestorations = () => {
+    if (!restorations) return;
+    const { query } = restorations;
+    if (query.isFetchNextPageError) void query.fetchNextPage({ cancelRefetch: false });
+    else void query.refetch({ cancelRefetch: false });
+  };
   const isFetchingRestorations = restorations?.query.isFetching;
   const fetchNextRestorationsPage = restorations?.query.fetchNextPage;
   useEffect(() => {
@@ -176,7 +182,7 @@ function VideoPageContent({ restorations }: { restorations?: ReturnType<typeof u
     hasNextPage: restorations.query.hasNextPage && !restorations.expired,
     isFetchingNextPage: restorations.query.isFetchingNextPage,
     fetchNextPage: restorations.fetchNextVideos,
-    isLoading: restorations.query.isLoading || seekingRestoration,
+    isLoading: restorations.query.isLoading || seekingRestoration || (!restorationVideo && restorations.query.isFetchingNextPage),
     error: restorations.query.error,
   } : standardPlayback;
 
@@ -735,9 +741,11 @@ function VideoPageContent({ restorations }: { restorations?: ReturnType<typeof u
   }
 
   if (isRestorations && !isLoading && !currentVideo) {
+    const canRetry = restorations.query.isError && !restorations.expired;
     return (
       <div className="container py-6 space-y-4" role="alert">
-        <p>{t(restorations.expired ? 'recentRestorations.expired' : 'videoPage.notFoundDescription')}</p>
+        <p>{t(restorations.expired ? 'recentRestorations.expired' : canRetry ? 'profilePage.failedToLoadVideos' : 'videoPage.notFoundDescription')}</p>
+        {canRetry && <Button variant="outline" onClick={retryRestorations}>{t('profilePage.tryAgain')}</Button>}
         <Button onClick={() => navigate('/discovery/classics/restored', { replace: true })}>{t('recentRestorations.latest')}</Button>
       </div>
     );
@@ -893,7 +901,7 @@ function VideoPageContent({ restorations }: { restorations?: ReturnType<typeof u
             <p>{t(restorations.expired ? 'recentRestorations.expired' : 'profilePage.failedToLoadVideos')}</p>
             <Button variant="outline" onClick={() => {
               if (restorations.expired) navigate('/discovery/classics/restored', { replace: true });
-              else void showMoreVideos();
+              else retryRestorations();
             }}>{t(restorations.expired ? 'recentRestorations.latest' : 'profilePage.tryAgain')}</Button>
           </div>
         )}

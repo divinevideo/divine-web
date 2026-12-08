@@ -166,6 +166,22 @@ describe('Restorations playback', () => {
     expect(screen.getByRole('article', { name: 'Rank 25' })).toBeVisible();
   });
 
+  it('retries a failed pinned page for a copied link at the same offset', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(24)}?source=restorations&batch=${batch}`);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+    expect(fetchPage.mock.calls.slice(1).map(([url]) => new URL(url).search)).toEqual([
+      `?batch=${batch}&offset=24`,
+      `?batch=${batch}&offset=24`,
+    ]);
+  });
+
   it('skips a fully hidden page when advancing beyond the last loaded clip', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
