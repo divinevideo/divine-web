@@ -106,7 +106,11 @@ function RestorationsVideoPage({ context }: { context: VideoNavigationContext })
     visitKey: context.restorationVisitKey,
     batch: context.restorationBatch,
   });
-  return <VideoPageContent context={context} restorations={restorations} />;
+  const playbackContext = useMemo(
+    () => context.restorationVisitKey ? context : { ...context, restorationVisitKey: restorations.visitKey },
+    [context, restorations.visitKey],
+  );
+  return <VideoPageContent context={playbackContext} restorations={restorations} />;
 }
 
 function VideoPageContent({ context, restorations }: {

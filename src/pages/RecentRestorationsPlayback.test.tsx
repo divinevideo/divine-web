@@ -147,6 +147,19 @@ describe('Restorations playback', () => {
     expect(await screen.findByRole('link', { name: 'Rank 100' })).toBeVisible();
   });
 
+  it('keeps loaded pages when advancing from a pinned link without a visit key', async () => {
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(0), rawVideo(1)] }));
+    vi.stubGlobal('fetch', fetchPage);
+    mountPage(`/video/${videoId(0)}?source=restorations&batch=${batch}`);
+
+    await screen.findByRole('article', { name: 'Rank 1' });
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    await waitFor(() => expect(screen.getByLabelText('Current URL')).toHaveTextContent(`/video/${videoId(1)}?source=restorations`));
+    expect(await screen.findByRole('article', { name: 'Rank 2' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
   it('reopens playback with pages loaded on the grid after returning from playback', async () => {
     const fetchPage = vi.fn()
       .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
