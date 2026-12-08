@@ -262,6 +262,7 @@ export const EXCLUDED_ROUTES: Readonly<Record<string, string>> = {
   '/': 'data-driven: the edge renders the home preview',
   '/discovery': 'data-driven: the edge renders the discovery preview',
   '/discovery/new': 'redirect to /discovery/hot',
+  '/privacy-policy': 'redirect to /privacy',
   '/category': 'data-driven: the edge renders the category preview',
   '/search': 'data-driven: the edge renders the search preview',
   '/home': 'logged-in only',

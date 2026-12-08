@@ -527,6 +527,15 @@ describe('VideoPage', () => {
     await initializeI18n({ force: true, languages: ['en-US'] });
   });
 
+  it.each(['literal%2Fid', 'folder/clip'])('looks up the exact coordinate d tag %s', (identifier) => {
+    renderPage(`/video/34236:${VIDEO_2_AUTHOR_PK}:${encodeURIComponent(identifier)}`);
+
+    expect(lastFunnelcakeOptions.value).toMatchObject({
+      videoId: identifier,
+      routeTarget: { address: { dTag: identifier } },
+    });
+  });
+
   it('offers the app below a direct video only after playback', () => {
     renderPage('/video/video-2');
     expect(screen.queryByRole('link', { name: 'Get Divine' })).not.toBeInTheDocument();

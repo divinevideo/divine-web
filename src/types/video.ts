@@ -4,11 +4,12 @@
 import type { NostrEvent } from '@nostrify/nostrify';
 
 // Video Event Kinds
+export const NORMAL_VIDEO_KIND = 34235;
 export const SHORT_VIDEO_KIND = 34236; // Kind 34236 - Addressable short-form videos
 
 // Video kinds shown in ordinary feeds
 export const VIDEO_KINDS = [SHORT_VIDEO_KIND];
-export const VIDEO_REFERENCE_KINDS = [21, 22, 34235, 34236];
+export const VIDEO_REFERENCE_KINDS = [21, 22, NORMAL_VIDEO_KIND, SHORT_VIDEO_KIND];
 
 export const REPOST_KIND = 6;
 

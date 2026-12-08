@@ -150,6 +150,16 @@ The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
 Hashtag RSS channel links at `/tag/:tag` redirect to `/hashtag/:tag`,
 preserving the encoded tag, query string, and fragment.
+Incoming `/privacy-policy` links redirect to `/privacy`. The legacy
+`/v/:legacyVineId` route looks up Vine archive IDs, but an explicit Nostr video
+reference there (an `naddr1`, `nevent1` or `note1`, or a `kind:pubkey:d`
+coordinate) skips that lookup and redirects to `/video/`, so the video page
+resolves it as it would any other video link. These redirects keep the query
+string and fragment. The legacy and current video routes decode the raw path
+segment once so a literal percent escape in a `d` tag stays distinct from the
+character it could encode. An archive lookup uses an exact event reference
+when the incoming query carries an author or feed context, so the context does
+not change the video the archive ID resolved to.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
 Legacy auth hashes and retired invite links queue the registration dialog in
@@ -214,10 +224,11 @@ start like a NIP-19 reference but do not decode. Divine's `d` tag is
 the sha256 of the uploaded file, so accounts that upload the same file share
 one, and any account can publish under any `d` tag.
 [`parseVideoRouteId`](./src/lib/videoRoute.ts) turns that route into a lookup
-held to the author, even with an empty `d` tag. Standard `naddr` references
-also require the original event kind. An `nevent` requires the exact event ID.
-Both can carry optional relay hints for fallback lookups. Historical raw-coordinate
-aliases retain their existing compatibility behavior. Videos of other event kinds
+held to the author, even with an empty `d` tag. Standard `naddr` references and
+raw kind 34235 coordinates also require the original event kind. An `nevent`
+requires the exact event ID. Both NIP-19 forms can carry optional relay hints for
+fallback lookups. Historical kind 34236 raw coordinates retain their existing
+compatibility behavior. Videos of other event kinds
 can be played and shared. Inline and fullscreen cards hide interactions and
 skip social metrics that assume kind 34236. `VideoPage` rejects a REST
 answer by another account, checks the author's own newest videos, then falls

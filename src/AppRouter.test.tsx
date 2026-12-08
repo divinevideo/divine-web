@@ -55,6 +55,10 @@ vi.mock('./pages/NIP19Page', () => ({
   NIP19Page: () => <div data-testid="nip19-page" />,
 }));
 
+vi.mock('./pages/PrivacyPage', () => ({
+  default: () => <div>Privacy destination</div>,
+}));
+
 vi.mock('./pages/DiscoveryPage', () => ({
   default: () => <div data-testid="discovery-page" />,
 }));
@@ -124,6 +128,17 @@ describe('AppRouter', () => {
     sessionStorage.clear();
     window.history.pushState({}, '', '/');
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it('opens the privacy page from the privacy-policy URL', async () => {
+    window.history.pushState({}, '', '/privacy-policy?utm_source=store#retention');
+
+    renderRouter();
+
+    expect(await screen.findByText('Privacy destination')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/privacy');
+    expect(window.location.search).toBe('?utm_source=store');
+    expect(window.location.hash).toBe('#retention');
   });
 
   it('returns a disabled restorations deep link to Classics', async () => {
