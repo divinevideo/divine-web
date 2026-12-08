@@ -21,9 +21,9 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     mockUseVideoByIdFunnelcake(options),
 }));
 
-function Destination({ label = 'Video destination' }: { label?: string }) {
+function Destination() {
   const { pathname, search, hash } = useLocation();
-  return <output aria-label={label}>{pathname}{search}{hash}</output>;
+  return <output aria-label="Video destination">{pathname}{search}{hash}</output>;
 }
 
 function renderWithRoute(initialPath: string, report = vi.fn()) {
@@ -32,9 +32,6 @@ function renderWithRoute(initialPath: string, report = vi.fn()) {
       <Routes>
         <Route path="/v/:legacyVineId" element={<LegacyVineVideoPage />} />
         <Route path="/video/:id" element={<Destination />} />
-        <Route path="/list/:pubkey/:listId" element={<Destination label="List destination" />} />
-        <Route path="/event/:id" element={<Destination label="Event destination" />} />
-        <Route path="/event/a/:kind/:pubkey/:dTag" element={<Destination label="Event destination" />} />
         <Route path="*" element={<div data-testid="not-routed" />} />
       </Routes>
     </MemoryRouter></PagePerformanceContext.Provider>,
@@ -168,49 +165,21 @@ describe('LegacyVineVideoPage', () => {
   });
 
   it.each([
-    [
-      'a list naddr',
-      nip19.naddrEncode({ kind: 30005, pubkey: 'd'.repeat(64), identifier: 'favourites' }),
-      'List destination',
-      /^\/list\/d{64}\/favourites\?utm_source=x#frag$/,
-    ],
-    [
-      'a list coordinate',
-      `30005:${'d'.repeat(64)}:favourites`,
-      'List destination',
-      /^\/list\/d{64}\/favourites\?utm_source=x#frag$/,
-    ],
-    [
-      'a post coordinate with trailing whitespace in its d tag',
-      `30023:${'d'.repeat(64)}:post%20`,
-      'Event destination',
-      /^\/event\/a\/30023\/d{64}\/post%20\?utm_source=x#frag$/,
-    ],
-    [
-      'a text-note nevent',
-      nip19.neventEncode({ id: 'e'.repeat(64), kind: 1, relays: ['wss://relay.example.com'] }),
-      'Event destination',
-      /^\/event\/e{64}\?relays=wss%3A%2F%2Frelay\.example\.com&utm_source=x#frag$/,
-    ],
-    [
-      // NIP-71 kind 21 is a regular event, so an naddr for it is no video address.
-      'a kind-21 naddr',
-      nip19.naddrEncode({ kind: 21, pubkey: 'd'.repeat(64), identifier: 'clip' }),
-      'Event destination',
-      /^\/event\/a\/21\/d{64}\/clip\?utm_source=x#frag$/,
-    ],
-  ])('opens %s on its own page, not the video page', async (_form, reference, label, destination) => {
+    ['a list naddr', nip19.naddrEncode({ kind: 30005, pubkey: 'd'.repeat(64), identifier: '.' })],
+    ['a list coordinate', `30005:${'d'.repeat(64)}:favourites`],
+    ['a text-note nevent', nip19.neventEncode({ id: 'e'.repeat(64), kind: 1 })],
+    ['a kind-21 naddr', nip19.naddrEncode({ kind: 21, pubkey: 'd'.repeat(64), identifier: 'clip' })],
+  ])('keeps the legacy lookup for %s', async (_form, reference) => {
     setLookupResult({ video: null, isLoading: false });
-    const report = vi.fn();
 
-    renderWithRoute(`/v/${reference}?utm_source=x#frag`, report);
+    renderWithRoute(`/v/${reference}?utm_source=x#frag`);
 
-    expect(await screen.findByLabelText(label)).toHaveTextContent(destination);
+    expect(await screen.findByText('404')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Video destination')).not.toBeInTheDocument();
     expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: decodeURIComponent(reference),
-      enabled: false,
+      videoId: reference,
+      enabled: true,
     });
-    expect(report).not.toHaveBeenCalledWith('error');
   });
 
   it('passes the legacyVineId into the hook and enables it', () => {

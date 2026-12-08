@@ -154,11 +154,8 @@ Incoming `/privacy-policy` links redirect to `/privacy`. The legacy
 `/v/:legacyVineId` route looks up Vine archive IDs, but an explicit Nostr video
 reference there (an `naddr1`, `nevent1` or `note1`, or a `kind:pubkey:d`
 coordinate) skips that lookup and redirects to `/video/`, so the video page
-resolves it as it would any other video link. An `naddr1`, `nevent1` or
-coordinate that names a non-video kind, such as a list or a text note, opens on
-the page the `/:nip19` route would send it to. All of these redirects keep the
-query string and fragment, including when the event page opens a resolved
-address by event ID. The legacy and current video routes decode the raw path
+resolves it as it would any other video link. These redirects keep the query
+string and fragment. The legacy and current video routes decode the raw path
 segment once so a literal percent escape in a `d` tag stays distinct from the
 character it could encode.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out

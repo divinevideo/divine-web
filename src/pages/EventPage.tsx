@@ -19,8 +19,7 @@ import {
   isNoteEventKind,
 } from '@/lib/eventRouting';
 import { getDirectSearchTarget } from '@/lib/directSearch';
-import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
-import { parseRelayHints } from '@/lib/relayHints';
+import { appendRelayHints, parseRelayHints } from '@/lib/relayHints';
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { resolveDisplayName } from '@/lib/resolveDisplayName';
 import { getSafeProfileImage } from '@/lib/imageUtils';
@@ -112,6 +111,16 @@ function EventLoadingState() {
   );
 }
 
+function getAddressableIdentifier(pathname: string, routeIdentifier: string | undefined): string | undefined {
+  if (!routeIdentifier) return routeIdentifier;
+  try {
+    const path = pathname.replace(/\/+$/, '');
+    return decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
+  } catch {
+    return routeIdentifier;
+  }
+}
+
 export function EventPage() {
   const { eventId, kind, pubkey, identifier } = useParams<{
     eventId?: string;
@@ -126,7 +135,7 @@ export function EventPage() {
   const { t } = useTranslation();
 
   const numericKind = kind ? Number(kind) : null;
-  const decodedIdentifier = decodeRouteIdentifier(location.pathname, identifier);
+  const decodedIdentifier = getAddressableIdentifier(location.pathname, identifier);
   const relayHints = parseRelayHints(location.search);
   const configuredRelayUrls = [
     ...(config.relayUrls || [config.relayUrl]),
@@ -202,7 +211,7 @@ export function EventPage() {
   }
 
   if (event && redirectPath && redirectPath !== location.pathname) {
-    return <Navigate to={{ pathname: redirectPath, search: location.search, hash: location.hash }} replace />;
+    return <Navigate to={appendRelayHints(redirectPath, relayHints)} replace />;
   }
 
   if (!event) {
