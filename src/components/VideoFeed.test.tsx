@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
+import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
 import { initializeI18n } from '@/lib/i18n';
 import { markVideoWatched } from '@/lib/watchHistory';
 import { VideoFeed } from './VideoFeed';
@@ -267,6 +268,17 @@ describe('VideoFeed', () => {
     rerender(<PagePerformanceContext.Provider value={report}><MemoryRouter><VideoFeed feedType="classics" /></MemoryRouter></PagePerformanceContext.Provider>);
     expect(screen.getByText('Failed to load videos')).toBeDefined();
     expect(report).toHaveBeenLastCalledWith('error');
+  });
+
+  it('does not prefetch authors of videos hidden by watch history', () => {
+    const shown = { id: 'shown', pubkey: 'a'.repeat(64), kind: 34236, vineId: 'shown', videoUrl: 'https://example.com/video.mp4' };
+    const watched = { id: 'watched', pubkey: 'b'.repeat(64), kind: 34236, vineId: 'watched', videoUrl: 'https://example.com/video.mp4' };
+    markVideoWatched(watched);
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [shown, watched] }] }, fetchedCount: 2 });
+    const { rerender } = render(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
+    expect(vi.mocked(useBatchedAuthors)).toHaveBeenLastCalledWith([shown.pubkey]);
+    rerender(<MemoryRouter><VideoFeed feedType="classics" /></MemoryRouter>);
+    expect(vi.mocked(useBatchedAuthors)).toHaveBeenLastCalledWith([shown.pubkey, watched.pubkey]);
   });
 
   it('keeps compilation moving past a watched-only page after earlier visible videos', () => {

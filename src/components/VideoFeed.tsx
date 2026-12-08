@@ -254,6 +254,9 @@ export function VideoFeed({
     if (moderationVideos.length === 0) return [];
     const pubkeys = new Set<string>();
     moderationVideos.forEach(video => {
+      // Videos hidden by watch history never render, including every page
+      // skipped automatically, so their authors aren't needed.
+      if (watchedVideos.has(videoAddress(video))) return;
       pubkeys.add(video.pubkey);
       // Add all reposters' pubkeys
       if (video.reposts) {
@@ -261,7 +264,7 @@ export function VideoFeed({
       }
     });
     return Array.from(pubkeys);
-  }, [moderationVideos]);
+  }, [moderationVideos, watchedVideos]);
 
   // Prefetch all authors in a single query
   useBatchedAuthors(authorPubkeys);
