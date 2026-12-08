@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
+import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { initializeI18n } from '@/lib/i18n';
 import { markVideoWatched } from '@/lib/watchHistory';
 import { VideoFeed } from './VideoFeed';
@@ -254,6 +255,18 @@ describe('VideoFeed', () => {
     expect(screen.getByTestId('infinite-scroll')).toHaveAttribute('data-loader', 'none');
     rerender(<MemoryRouter><VideoFeed feedType="classics" unwatchedOnly viewMode="grid" /></MemoryRouter>);
     expect(screen.getByTestId('infinite-scroll')).toHaveAttribute('data-loader', 'none');
+  });
+
+  it('reports the page ready, not failed, when cards stay up through a next-page error', () => {
+    const base = { pubkey: 'a'.repeat(64), kind: 34236, videoUrl: 'https://example.com/video.mp4' };
+    const report = vi.fn();
+    mockUseVideoProvider.mockReturnValue({ ...mockUseVideoProvider(), data: { pages: [{ videos: [{ ...base, id: 'first', vineId: 'first' }] }] }, hasNextPage: true, fetchedCount: 1, error: new Error('next page failed') });
+    const { rerender } = render(<PagePerformanceContext.Provider value={report}><MemoryRouter><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter></PagePerformanceContext.Provider>);
+    expect(report).toHaveBeenLastCalledWith('ready');
+    // Without the switch the same error replaces the cards, so it is a failure.
+    rerender(<PagePerformanceContext.Provider value={report}><MemoryRouter><VideoFeed feedType="classics" /></MemoryRouter></PagePerformanceContext.Provider>);
+    expect(screen.getByText('Failed to load videos')).toBeDefined();
+    expect(report).toHaveBeenLastCalledWith('error');
   });
 
   it('keeps compilation moving past a watched-only page after earlier visible videos', () => {

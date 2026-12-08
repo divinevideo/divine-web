@@ -384,7 +384,11 @@ export function VideoFeed({
     });
   }, [allVideos.length, filteredVideos, trackFirstPlayback]);
 
-  usePageContentReady(isLoading || (!data && !error) ? null : error ? 'error' : filteredVideos.length ? 'ready' : 'empty');
+  // With Unwatched only, a failed next page (automatic skip or scroll) must not
+  // tear down cards already on screen; the next-page control lets the viewer retry.
+  const blockingError = unwatchedOnly && filteredVideos.length > 0 ? null : error;
+
+  usePageContentReady(isLoading || (!data && !error) ? null : blockingError ? 'error' : filteredVideos.length ? 'ready' : 'empty');
 
   // Loading state (initial load only)
   if (isLoading && !data) {
@@ -424,9 +428,7 @@ export function VideoFeed({
   }
 
   // Error state
-  // With Unwatched only, a failed next page (automatic skip or scroll) must not
-  // tear down cards already on screen; the next-page control lets the viewer retry.
-  if (error && !(unwatchedOnly && filteredVideos.length > 0)) {
+  if (blockingError) {
     return (
       <div
         ref={feedRootRef}
