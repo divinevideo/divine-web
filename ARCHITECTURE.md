@@ -833,7 +833,9 @@ browser) in localStorage. Watch detection is approximate: playback qualifies
 once whole seconds actually played reach 75% of the video's duration, so a play
 that stops just past 75%, or a clip shorter than one second, can go unrecorded.
 It is independent of analytics consent or successful view-event publication. Storage
-failures never interrupt playback. This history is local to the browser origin
+failures never interrupt playback. `useWatchHistoryScope` picks the account: it
+holds the account through a hosted token renewal, and nothing is recorded while
+a sign-in is still resolving. This history is local to the browser origin
 (creator subdomains keep their own) and does not import earlier views or sync
 with mobile.
 

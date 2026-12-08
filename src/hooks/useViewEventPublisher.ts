@@ -36,7 +36,6 @@ interface PublishViewEventParams {
 interface UseViewEventPublisherResult {
   publishViewEvent: (params: PublishViewEventParams) => Promise<boolean>;
   isAuthenticated: boolean;
-  viewerPubkey?: string;
 }
 
 /**
@@ -122,6 +121,5 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
   return {
     publishViewEvent,
     isAuthenticated: !!user,
-    viewerPubkey: user?.pubkey,
   };
 }

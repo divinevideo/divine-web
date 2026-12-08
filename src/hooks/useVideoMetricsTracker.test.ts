@@ -9,13 +9,23 @@ import { videoAddress } from '@/lib/videoAddress';
 import type { ParsedVideoData } from '@/types/video';
 
 // Mock the view event publisher
-const mockViewer = vi.hoisted(() => ({ isAuthenticated: true, viewerPubkey: undefined as string | undefined }));
+const mockViewer = vi.hoisted(() => ({ isAuthenticated: true }));
 const mockPublishViewEvent = vi.fn().mockResolvedValue(true);
 vi.mock('./useViewEventPublisher', () => ({
   useViewEventPublisher: () => ({
     publishViewEvent: mockPublishViewEvent,
     ...mockViewer,
   }),
+}));
+
+// The signed-in account decides whose watch history a play is recorded under
+const mockAuth = vi.hoisted(() => ({
+  user: undefined as { pubkey: string } | undefined,
+  isAuthPending: false,
+  isRenewingSession: false,
+}));
+vi.mock('./useCurrentUser', () => ({
+  useCurrentUser: () => mockAuth,
 }));
 
 vi.mock('@/lib/debug', () => ({
@@ -48,7 +58,9 @@ describe('useVideoMetricsTracker', () => {
     vi.clearAllMocks();
     localStorage.clear();
     mockViewer.isAuthenticated = true;
-    mockViewer.viewerPubkey = undefined;
+    mockAuth.user = undefined;
+    mockAuth.isAuthPending = false;
+    mockAuth.isRenewingSession = false;
     vi.useFakeTimers();
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
@@ -112,11 +124,42 @@ describe('useVideoMetricsTracker', () => {
     for (const currentTime of [1, 2, 3, 4, 5]) rerender({ currentTime });
     expect(readWatchedVideos().has(videoAddress(video))).toBe(true);
     expect(mockPublishViewEvent).not.toHaveBeenCalled();
-    mockViewer.viewerPubkey = 'viewer';
+    mockAuth.user = { pubkey: 'viewer' };
     rerender({ currentTime: 5 });
     for (const currentTime of [0, 1, 2]) rerender({ currentTime });
     expect(readWatchedVideos('viewer').size).toBe(0);
     for (const currentTime of [3, 4]) rerender({ currentTime });
+    expect(readWatchedVideos('viewer').has(videoAddress(video))).toBe(true);
+  });
+
+  it('keeps counting for the same account through a hosted token renewal', () => {
+    mockAuth.user = { pubkey: 'viewer' };
+    const video = makeVideo('renewal');
+    const { rerender } = renderHook(({ currentTime }) => useVideoMetricsTracker({
+      video, isPlaying: true, currentTime, duration: 6,
+    }), { initialProps: { currentTime: 0 } });
+    for (const currentTime of [1, 2]) rerender({ currentTime });
+    // The renewed token resolves: no user for a moment, same account.
+    mockAuth.user = undefined;
+    mockAuth.isAuthPending = true;
+    mockAuth.isRenewingSession = true;
+    for (const currentTime of [3, 4, 5]) rerender({ currentTime });
+    expect(readWatchedVideos('viewer').has(videoAddress(video))).toBe(true);
+    expect(readWatchedVideos().size).toBe(0);
+  });
+
+  it('does not record while a sign-in is still resolving', () => {
+    mockAuth.isAuthPending = true;
+    const video = makeVideo('pending');
+    const { rerender } = renderHook(({ currentTime }) => useVideoMetricsTracker({
+      video, isPlaying: true, currentTime, duration: 6,
+    }), { initialProps: { currentTime: 0 } });
+    for (const currentTime of [1, 2, 3, 4, 5]) rerender({ currentTime });
+    expect(readWatchedVideos().size).toBe(0);
+    mockAuth.isAuthPending = false;
+    mockAuth.user = { pubkey: 'viewer' };
+    for (const currentTime of [0, 1, 2, 3, 4, 5]) rerender({ currentTime });
+    expect(readWatchedVideos().size).toBe(0);
     expect(readWatchedVideos('viewer').has(videoAddress(video))).toBe(true);
   });
 

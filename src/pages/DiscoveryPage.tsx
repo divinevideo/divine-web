@@ -2,7 +2,7 @@
 // ABOUTME: Each video tab uses a moderated or curated feed source
 // ABOUTME: For You tab shows personalized recommendations when user is logged in
 
-import { type ComponentProps, type ComponentType, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentProps, type ComponentType, useContext, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useParams } from 'react-router-dom';
 import { isPopularRestorationsEnabled } from '@/config/feed';
@@ -22,6 +22,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useCategories } from '@/hooks/useCategories';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
+import { useWatchHistoryScope } from '@/hooks/useWatchHistoryScope';
 import { getTranslatedCategoryLabel } from '@/lib/constants/categories';
 import { cn } from '@/lib/utils';
 import { trackEvent } from '@/lib/analytics';
@@ -106,7 +107,7 @@ export function DiscoveryPage() {
   const { pathname } = location;
   const { t } = useTranslation();
   const params = useParams<{ tab?: string }>();
-  const { user, isAuthPending, isRenewingSession } = useCurrentUser();
+  const { user, isAuthPending } = useCurrentUser();
   const isLoggedIn = !!user?.pubkey;
   const { data: categories } = useCategories();
   const { apiUrl: featuredApiUrl } = useFunnelcakeSupport();
@@ -163,10 +164,8 @@ export function DiscoveryPage() {
   const [activeTab, setActiveTab] = useState(initialTab);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [unwatchedOnly, setUnwatchedOnly] = useState(false);
-  // A hosted token renewal has no user for a moment, but it is the same account.
-  // Keep its history scope so the feed doesn't re-filter under the viewer.
-  const watchHistoryScopeRef = useRef(user?.pubkey);
-  if (!isRenewingSession) watchHistoryScopeRef.current = user?.pubkey;
+  // Held through a token renewal so the feed doesn't re-filter under the viewer.
+  const { scope: watchHistoryScope } = useWatchHistoryScope();
 
   // Note: We no longer force relay changes here as it causes navigation delays
   // The default relay (relay.divine.video) is already configured in App.tsx
@@ -392,7 +391,7 @@ export function DiscoveryPage() {
               data-testid="video-feed-classics"
               className="space-y-6"
               unwatchedOnly={unwatchedOnly}
-              watchHistoryScope={watchHistoryScopeRef.current}
+              watchHistoryScope={watchHistoryScope}
               // Not keyed by account: sign-in resolving must not remount a playing feed.
               key={`classics-${unwatchedOnly}`}
             />
