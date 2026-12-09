@@ -857,8 +857,9 @@ player needs an HLS source; MP4 playback and profile thumbnails do not load it.
 ## Unwatched Classics
 
 Discovery's Classics tab offers an optional “Unwatched videos only” switch in
-the page header alongside Human Made. It filters the existing feed ranked by
-original Vine loops. `watchHistory` stores the 10,000
+the page header alongside Human Made. Filter hints sit below the controls, so
+enabling Human Made keeps both switches in place. The unwatched filter applies
+to the existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
 most recently watched logical video identities per account (or signed-out
 browser) in localStorage. Watch detection is approximate: playback qualifies
 once whole seconds actually played reach 75% of the video's duration, so a play
