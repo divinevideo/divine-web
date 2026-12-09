@@ -52,10 +52,13 @@ export function useNIP50Support(relayUrl?: string): boolean {
 /**
  * Hook to check if current relay supports video sorting for kind 34236 feeds.
  */
-export function useVideoSortSupport(relayUrl?: string): boolean {
+export function useVideoSortSupport(
+  relayUrl?: string,
+  options?: UseRelayCapabilitiesOptions,
+): boolean {
   const { config } = useAppContext();
   const effectiveRelayUrl = relayUrl || config.relayUrl;
-  const { data } = useRelayCapabilities(effectiveRelayUrl);
+  const { data } = useRelayCapabilities(effectiveRelayUrl, options);
 
   return data?.supportsVideoSorts ?? shouldUseVideoSorts(effectiveRelayUrl);
 }
