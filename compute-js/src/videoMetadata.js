@@ -36,6 +36,13 @@ export function isAddressableVideoRouteId(rawId) {
   return ADDRESSABLE_ROUTE_ID.test(id) || /^(?:naddr|nevent|note)1/i.test(id);
 }
 
+export function videoPageCanonicalUrl(videoId, isLegacyAlias, eventId) {
+  if (!isLegacyAlias) return `https://divine.video/video/${videoId}`;
+  return eventId
+    ? `https://divine.video/video/${eventId}`
+    : `https://divine.video/v/${videoId}`;
+}
+
 export function parseImetaTag(tag) {
   if (!Array.isArray(tag) || tag[0] !== 'imeta') return {};
   const out = {};
@@ -115,6 +122,7 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
   const ageRestricted = stats.age_restricted === true || stats.moderation_status === 'age_restricted';
 
   return {
+    eventId: typeof event.id === 'string' && /^[a-f0-9]{64}$/i.test(event.id) ? event.id : null,
     title: title || 'Video on Divine',
     description,
     thumbnail: imeta.image || defaultOgImage,

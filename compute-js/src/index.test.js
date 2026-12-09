@@ -102,15 +102,17 @@ describe('fixed restoration page metadata', () => {
 });
 
 describe('original classic video paths', () => {
+  const eventId = 'a'.repeat(64);
+
   it.each(['Mozilla/5.0', 'Googlebot/2.1', 'Twitterbot/1.0'])(
     'looks up the original clip ID and serves video metadata for %s',
     async (userAgent) => {
       const fetchVideo = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
         event: {
-          id: 'archived-event', pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
+          id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
           content: '',
           tags: [
-            ['d', 'legacy12345'], ['title', 'Classic clip'], ['platform', 'vine'],
+            ['d', 'nostr-address'], ['title', 'Classic clip'], ['origin', 'vine', 'legacy12345'],
             ['imeta', 'url https://media.example/classic.mp4', 'm video/mp4'],
           ],
         },
@@ -124,6 +126,8 @@ describe('original classic video paths', () => {
         expect(response.headers.get('Location')).toBeNull();
         expect(html).toContain('Classic clip');
         expect(html).toContain('https://media.example/classic.mp4');
+        expect(html).toContain(`rel="canonical" href="https://divine.video/video/${eventId}"`);
+        expect(html).toContain(`property="og:url" content="https://divine.video/video/${eventId}"`);
         expect(fetchVideo).toHaveBeenCalledWith(
           expect.stringContaining('/api/videos/legacy12345'), expect.anything(),
         );
@@ -137,8 +141,13 @@ describe('original classic video paths', () => {
     'serves the cached video HTML without redirecting for %s',
     async (userAgent) => {
       const html = '<html><body><video src="https://media.example/classic.mp4"></video></body></html>';
-      kv.set('page:video:legacy12345', JSON.stringify({
+      kv.set('page:v:legacy12345', JSON.stringify({
         html,
+        timestamp: Math.floor(Date.now() / 1000),
+        assetMainJs: '/assets/index-abc.js',
+      }));
+      kv.set('page:video:legacy12345', JSON.stringify({
+        html: '<html>Regular video route</html>',
         timestamp: Math.floor(Date.now() / 1000),
         assetMainJs: '/assets/index-abc.js',
       }));

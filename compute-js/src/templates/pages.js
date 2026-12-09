@@ -9,6 +9,7 @@ import {
 } from './shell.js';
 import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer } from './components.js';
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
+import { videoPageCanonicalUrl } from '../videoMetadata.js';
 
 /**
  * The path a feed page is rendered and cached under. `/index.html` is the
@@ -101,15 +102,16 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
  * @param {Object} options
  * @param {Object} options.video - Video data (merged event + stats)
  * @param {string} options.videoId - Video identifier
+ * @param {boolean} [options.isLegacyAlias] - Request uses the original Vine path
  * @param {Object} [options.staticAssets] - Build manifest asset paths
  */
-export function renderVideoPage({ video, videoId, staticAssets = null }) {
+export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticAssets = null }) {
   const title = video.title || 'Video on Divine';
   const description = video.description || video.content || 'Watch this short video on Divine';
   const isAgeRestricted = video.age_restricted === true || video.moderation_status === 'age_restricted';
   const thumbnail = isAgeRestricted ? 'https://divine.video/og.png' : (video.thumbnail || 'https://divine.video/og.png');
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
-  const ogUrl = `https://divine.video/video/${videoId}`;
+  const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias, video.eventId);
   const videoUrl = isAgeRestricted ? '' : (video.video_url || video.videoUrl || '');
 
   const body = `<div class="divine-shell">

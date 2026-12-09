@@ -22,7 +22,7 @@ import {
   handleDiscoveryOgTags,
   handleApexOgTags,
 } from './crawlerHandlers.js';
-import { isAddressableVideoRouteId, transformVideoApiResponse } from './videoMetadata.js';
+import { isAddressableVideoRouteId, transformVideoApiResponse, videoPageCanonicalUrl } from './videoMetadata.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 import { compactVideoForHydration, normalizeFeedResponse } from './feedHydration.js';
 import { renderEmbedPage } from './embedPage.js';
@@ -238,13 +238,14 @@ async function routeRequest(event) {
   // for browsers and search engines; keep compact OG player cards for social unfurlers.
   const isSearchEngineForVideo = isSearchCrawler(request.headers.get('User-Agent') || '');
   const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
+  const isLegacyAlias = url.pathname.startsWith('/v/');
   let attemptedEdgeVideoPage = false;
   if ((!isSocialMediaCrawler(request) || isSearchEngineForVideo) && videoId) {
     if (videoId) {
       attemptedEdgeVideoPage = true;
       console.log('Handling video page, id:', videoId);
       try {
-        const videoPageResponse = await handleVideoPage(event, request, videoId, url, funnelcakeTarget);
+        const videoPageResponse = await handleVideoPage(event, videoId, isLegacyAlias, funnelcakeTarget);
         if (videoPageResponse) {
           return videoPageResponse;
         }
@@ -261,7 +262,7 @@ async function routeRequest(event) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
       console.log('Video ID:', videoId);
       if (videoId) {
-        const ogResponse = await handleVideoOgTags(request, videoId, url, funnelcakeTarget);
+        const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
         if (ogResponse) {
           return ogResponse;
         }
@@ -1164,7 +1165,7 @@ async function fetchCategoriesMetadata(funnelcakeTarget = getFunnelcakeOriginFor
  * Handle video page requests for social media crawlers
  * Injects dynamic OG meta tags with video-specific content
  */
-async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
+async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget) {
   try {
     // Fetch video metadata from Funnelcake
     let videoMeta = null;
@@ -1179,7 +1180,7 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
     const thumbnail = videoMeta?.thumbnail || DEFAULT_OG_IMAGE;
     const authorName = videoMeta?.authorName || '';
-    const pageUrl = `https://divine.video/video/${videoId}`;
+    const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias, videoMeta?.eventId);
 
     const hasPlayableVideo = Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
@@ -1230,12 +1231,13 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
  * Handle video page requests — serve full edge-templated HTML for all visitors.
  * Falls back to SPA shell on error.
  */
-async function handleVideoPage(event, request, videoId, url, funnelcakeTarget) {
+async function handleVideoPage(event, videoId, isLegacyAlias, funnelcakeTarget) {
   const staticAssets = await getStaticAssets();
   if (!staticAssets) return null;
 
   return resolveCachedVideoPage({
     videoId,
+    isLegacyAlias,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
     fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget),

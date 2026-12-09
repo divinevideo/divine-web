@@ -259,8 +259,10 @@ Cloudflare function also omits its oEmbed link. They fall back to generic
 metadata: the shell's, or for crawlers on Fastly its "Video on Divine" card.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
-`/video/:id`. Cloudflare Pages injects video metadata for both paths. The
-canonical video metadata still uses `/video/:id`.
+`/video/:id`. Cloudflare Pages injects video metadata for both paths. For
+original Vine URLs, both edges advertise `/video/<event-id>` after lookup.
+That path identifies the clip even when the Vine archive ID differs from
+the Nostr event ID and the `d` tag.
 
 ## Styling
 

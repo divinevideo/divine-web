@@ -137,9 +137,12 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
 
   const videoId = extractVideoId(path);
   if (videoId && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
-    const videoUrl = `https://divine.video/video/${videoId}`;
-    const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
-    updatedHtml = upsertLinkTag(updatedHtml, 'alternate', 'application/json+oembed', oembedUrl);
+    const canonicalPath = path.startsWith('/v/') ? new URL(meta.url).pathname : `/video/${videoId}`;
+    if (canonicalPath.startsWith('/video/')) {
+      const videoUrl = `https://divine.video${canonicalPath}`;
+      const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
+      updatedHtml = upsertLinkTag(updatedHtml, 'alternate', 'application/json+oembed', oembedUrl);
+    }
   }
 
   return updatedHtml;
@@ -162,7 +165,13 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
       return null;
     }
 
-    const pageUrl = new URL(`/video/${encodeURIComponent(identifier)}`, url);
+    const isLegacyAlias = url.pathname.startsWith('/v/');
+    // Funnelcake can resolve origin IDs that /video/ would not recognize.
+    if (isLegacyAlias && !/^[a-f0-9]{64}$/i.test(payload.event.id)) {
+      return null;
+    }
+    const canonicalId = isLegacyAlias ? payload.event.id : identifier;
+    const pageUrl = new URL(`/video/${encodeURIComponent(canonicalId)}`, url);
     return buildVideoPageMeta(pageUrl, payload);
   } catch {
     return null;

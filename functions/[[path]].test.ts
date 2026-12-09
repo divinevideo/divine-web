@@ -8,6 +8,7 @@ const INDEX_HTML = readFileSync('index.html', 'utf8');
 const SHELL_META = new DOMParser().parseFromString(INDEX_HTML, 'text/html');
 const SHELL_TITLE = SHELL_META.title;
 const OLD_BLOB_HASH = '9'.repeat(64);
+const ARCHIVE_EVENT_ID = 'a'.repeat(64);
 
 describe('functions/[[path]]', () => {
   beforeEach(() => {
@@ -25,12 +26,14 @@ describe('functions/[[path]]', () => {
         });
       }
 
-      if (url.includes('/api/videos/abc123')) {
+      if (url.includes('/api/videos/abc123') || url.includes('/api/videos/legacy12345')) {
         return new Response(JSON.stringify({
           event: {
-            id: 'abc123',
+            id: url.includes('/api/videos/legacy12345') ? ARCHIVE_EVENT_ID : 'abc123',
             content: '',
             tags: [
+              ['d', 'nostr-address'],
+              ['origin', 'vine', 'legacy12345'],
               ['title', 'Bangkok rooftop'],
               ['summary', 'Skyline views over Bangkok'],
               ['imeta', 'url https://media.divine.video/abc123.mp4', 'm video/mp4', 'image https://media.divine.video/abc123.jpg', 'dim 1080x1080'],
@@ -129,7 +132,12 @@ describe('functions/[[path]]', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['/video/abc123', '/video/abc123/', '/v/abc123', '/v/abc123/'])('injects video-specific social metadata for %s', async (path) => {
+  it.each([
+    ['/video/abc123', 'abc123'],
+    ['/video/abc123/', 'abc123'],
+    ['/v/legacy12345', ARCHIVE_EVENT_ID],
+    ['/v/legacy12345/', ARCHIVE_EVENT_ID],
+  ])('injects video-specific social metadata for %s', async (path, linkedVideoId) => {
     const response = await onRequest({
       request: new Request(`https://divine.video${path}`),
       next: async () => new Response('not found', { status: 404 }),
@@ -141,7 +149,7 @@ describe('functions/[[path]]', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('Location')).toBeNull();
     expect(html).toContain('<title>Bangkok rooftop</title>');
-    expect(html).toContain('property="og:url" content="https://divine.video/video/abc123"');
+    expect(html).toContain(`property="og:url" content="https://divine.video/video/${linkedVideoId}"`);
     expect(html).toContain('property="og:type" content="video.other"');
     expect(html).toContain('property="og:title" content="Bangkok rooftop"');
     expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
@@ -149,14 +157,14 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('property="og:video" content="https://media.divine.video/abc123.mp4"');
     expect(html).toContain('property="og:video:type" content="video/mp4"');
     expect(html).toContain('name="twitter:card" content="player"');
-    expect(html).toContain('name="twitter:player" content="https://divine.video/embed/abc123"');
+    expect(html).toContain(`name="twitter:player" content="https://divine.video/embed/${linkedVideoId}"`);
     expect(html).toContain('property="og:video:width" content="1080"');
     expect(html).toContain('property="og:video:height" content="1080"');
     expect(html).toContain('name="twitter:player:width" content="1080"');
     expect(html).toContain('name="twitter:player:height" content="1080"');
     expect(html).toContain('name="twitter:title" content="Bangkok rooftop"');
     expect(html).toContain('rel="alternate" type="application/json+oembed"');
-    expect(html).toContain('href="https://relay.divine.video/api/oembed?url=https%3A%2F%2Fdivine.video%2Fvideo%2Fabc123"');
+    expect(html).toContain(`href="https://relay.divine.video/api/oembed?url=https%3A%2F%2Fdivine.video%2Fvideo%2F${linkedVideoId}"`);
   });
 
   it('keeps direct unfurls on the original when rendition availability is unknown', async () => {
