@@ -24,12 +24,15 @@ describe('prefetchWhenIdle', () => {
 
   it('waits for an idle main thread where the browser can say so', async () => {
     const idleCallbacks: Array<() => void> = [];
-    vi.stubGlobal('requestIdleCallback', vi.fn((callback: () => void) => idleCallbacks.push(callback)));
+    const requestIdleCallback = vi.fn((callback: () => void) => idleCallbacks.push(callback));
+    vi.stubGlobal('requestIdleCallback', requestIdleCallback);
     const load = vi.fn(() => Promise.resolve());
     prefetchWhenIdle([load]);
 
     await vi.advanceTimersByTimeAsync(3000);
     expect(load).not.toHaveBeenCalled();
+    // A busy main thread must not hold the prefetch back forever.
+    expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), { timeout: 5000 });
 
     idleCallbacks.forEach((callback) => callback());
     expect(load).toHaveBeenCalledTimes(1);
@@ -45,6 +48,15 @@ describe('prefetchWhenIdle', () => {
     await vi.advanceTimersByTimeAsync(3000);
     expect(shared).toHaveBeenCalledTimes(1);
     expect(other).toHaveBeenCalledTimes(1);
+  });
+
+  it('prefetches nothing when the browser asks to save data', async () => {
+    vi.stubGlobal('navigator', { ...navigator, connection: { saveData: true } });
+    const load = vi.fn(() => Promise.resolve());
+    prefetchWhenIdle([load]);
+
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(load).not.toHaveBeenCalled();
   });
 
   it('swallows a failed load so it never surfaces as an unhandled rejection', async () => {
