@@ -173,7 +173,6 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     const pageUrl = isLegacyAlias
       ? new URL(`/v/${encodedId}`, 'https://divine.video')
       : new URL(`/video/${lookupId}`, url);
-    // Archive lookups return raw event tags without a reliable moderation result.
     return buildVideoPageMeta(pageUrl, payload, { includeMedia: !isLegacyAlias });
   } catch {
     return null;

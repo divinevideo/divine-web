@@ -1174,7 +1174,6 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     // Default meta values if video not found
     const title = videoMeta?.title || 'Video on Divine';
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
-    // Archive lookups return raw event tags without a reliable moderation result.
     const thumbnail = (!isLegacyAlias && videoMeta?.thumbnail) || DEFAULT_OG_IMAGE;
     const authorName = videoMeta?.authorName || '';
     const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
