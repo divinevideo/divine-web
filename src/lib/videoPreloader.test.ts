@@ -99,6 +99,27 @@ describe('videoPreloader', () => {
     expect(isVideoUrlWarmed(url)).toBe(false);
   });
 
+  it('keeps only one media request in flight across consumers', async () => {
+    const fetchMock = vi.fn((_url: string, { signal }: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const inline = new AbortController();
+    const fullscreen = new AbortController();
+    const first = warmVideoUrls(['https://media.example/one.mp4'], inline.signal);
+    const second = warmVideoUrls(['https://media.example/two.mp4'], fullscreen.signal);
+    const countWhileBothMounted = fetchMock.mock.calls.length;
+    notifyActiveVideoBuffering(true);
+    inline.abort();
+    fullscreen.abort();
+    await Promise.all([first, second]);
+
+    expect(countWhileBothMounted).toBe(1);
+  });
+
   it('rejects oversized or non-video responses without marking them warmed', async () => {
     const oversizedUrl = 'https://media.divine.video/huge/720p.mp4';
     const htmlUrl = 'https://media.divine.video/not-video/720p.mp4';

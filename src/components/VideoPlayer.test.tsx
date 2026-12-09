@@ -212,6 +212,18 @@ describe('VideoPlayer', () => {
       await act(async () => { await vi.dynamicImportSettled(); });
       expect(hlsTestState.instances).toHaveLength(0);
     });
+
+    it('does not attach an inactive fullscreen HLS neighbor even near the viewport', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const { container } = render(
+        <VideoPlayer videoId="inactive-neighbor" src="https://example.com/video.mp4"
+          hlsUrl="https://example.com/video.m3u8" manageVisibility={false} />,
+      );
+      await act(async () => { await vi.dynamicImportSettled(); });
+
+      expect(hlsTestState.instances).toHaveLength(0);
+      expect(container.querySelector('video')).not.toHaveAttribute('src');
+    });
   });
 
   describe('URL handling - allUrls state management', () => {
@@ -1341,6 +1353,39 @@ describe('VideoPlayer', () => {
       );
 
       expect(mockUpdateVideoVisibility).not.toHaveBeenCalled();
+    });
+
+    it('measures visibility for the active fullscreen player without changing playback ownership', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const { useInView } = await import('react-intersection-observer');
+      const { useVideoMetricsTracker } = await import('@/hooks/useVideoMetricsTracker');
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(), activeVideoId: 'fullscreen:controlled',
+      });
+      const observedEntry = { intersectionRatio: 0.75 } as IntersectionObserverEntry;
+      const observation = (entry?: IntersectionObserverEntry): ReturnType<typeof useInView> => {
+        const ref = hlsTestState.inViewRef;
+        const inView = Boolean(entry);
+        const tuple: [typeof ref, boolean, IntersectionObserverEntry | undefined] = [ref, inView, entry];
+        return Object.assign(tuple, { ref, inView, entry });
+      };
+      vi.mocked(useInView).mockImplementation(({ skip } = {}) => observation(skip ? undefined : observedEntry));
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+
+      const player = <VideoPlayer videoId="controlled" playbackId="fullscreen:controlled"
+        src="https://example.com/controlled.mp4" manageVisibility={false} />;
+      const { rerender } = render(player);
+
+      expect(useVideoMetricsTracker).toHaveBeenLastCalledWith(expect.objectContaining({ visibilityRatio: 0.75 }));
+      expect(mockUpdateVideoVisibility).not.toHaveBeenCalled();
+
+      // Skipping observation on deactivation can leave its previous entry intact.
+      vi.mocked(useInView).mockReturnValue(observation(observedEntry));
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(), activeVideoId: 'fullscreen:other',
+      });
+      rerender(<VideoPlayer {...player.props} />);
+      expect(useVideoMetricsTracker).toHaveBeenLastCalledWith(expect.objectContaining({ visibilityRatio: 0 }));
     });
 
     it('falls back from a failing progressive rendition to the original without blocking on checkMediaAuth', async () => {

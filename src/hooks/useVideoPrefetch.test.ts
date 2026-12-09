@@ -54,15 +54,15 @@ describe('useVideoPrefetch', () => {
     document.head.querySelectorAll('link[rel="prefetch"]').forEach((link) => link.remove());
   });
 
-  it('does not prefetch age-restricted media.divine.video assets', () => {
+  it.each(['media.divine.video', 'media.example'])('skips age-restricted assets on %s', (hostname) => {
     renderHook(() =>
       useVideoPrefetch('video-1', [
         makeVideo({ id: 'video-1' }),
         makeVideo({
           id: 'restricted-video',
           ageRestricted: true,
-          videoUrl: 'https://media.divine.video/restricted-video',
-          thumbnailUrl: 'https://media.divine.video/restricted-video.jpg',
+          videoUrl: `https://${hostname}/restricted-video`,
+          thumbnailUrl: `https://${hostname}/restricted-video.jpg`,
         }),
       ]),
     );
@@ -70,8 +70,8 @@ describe('useVideoPrefetch', () => {
     const prefetchHrefs = Array.from(document.head.querySelectorAll('link[rel="prefetch"]'))
       .map((link) => (link as HTMLLinkElement).href);
 
-    expect(prefetchHrefs).not.toContain('https://media.divine.video/restricted-video');
-    expect(prefetchHrefs).not.toContain('https://media.divine.video/restricted-video.jpg');
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(prefetchHrefs).not.toContain(`https://${hostname}/restricted-video.jpg`);
   });
 
   it('continues prefetching unrestricted upcoming media', () => {
@@ -90,7 +90,7 @@ describe('useVideoPrefetch', () => {
     const prefetchHrefs = Array.from(document.head.querySelectorAll('link[rel="prefetch"]'))
       .map((link) => (link as HTMLLinkElement).href);
 
-    expect(prefetchHrefs).toContain('https://media.divine.video/public-video');
+    expect(fetchMock).toHaveBeenCalledWith('https://media.divine.video/public-video', expect.anything());
     expect(prefetchHrefs).toContain('https://media.divine.video/public-video.jpg');
   });
 
@@ -104,11 +104,7 @@ describe('useVideoPrefetch', () => {
       ]),
     );
 
-    const prefetchHrefs = Array.from(document.head.querySelectorAll('link[rel="prefetch"]'))
-      .map((link) => (link as HTMLLinkElement).href);
-
-    expect(prefetchHrefs).toContain(`${original}/720p.mp4`);
-    expect(prefetchHrefs).not.toContain(original);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${original}/720p.mp4`, expect.anything());
   });
 
   it('prefetches the faststart 480p rendition for a migrated archive clip', () => {
@@ -121,12 +117,7 @@ describe('useVideoPrefetch', () => {
       ]),
     );
 
-    const prefetchHrefs = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="prefetch"]'))
-      .map((link) => link.href);
-
-    expect(prefetchHrefs).toContain(`${original}/480p.mp4`);
-    expect(prefetchHrefs).not.toContain(original);
-    expect(prefetchHrefs).not.toContain(`${original}/720p.mp4`);
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${original}/480p.mp4`, expect.anything());
   });
 
   it('prefetches thumbnails but not video files when video prefetching is disabled', () => {
@@ -170,11 +161,12 @@ describe('useVideoPrefetch', () => {
 
     const prefetchLinks = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="prefetch"]'));
 
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(prefetchLinks.filter((link) => link.as === 'video')).toEqual([]);
     expect(prefetchLinks.map((link) => link.href)).toEqual(['https://media.divine.video/labeled-video.jpg']);
   });
 
-  it('matches anonymous CORS mode on video prefetch links and warms the HTTP cache', async () => {
+  it('uses one low-priority anonymous CORS request to warm the video cache', async () => {
     const original = `https://media.divine.video/${'c'.repeat(64)}`;
 
     renderHook(() =>
@@ -186,9 +178,7 @@ describe('useVideoPrefetch', () => {
 
     const videoLinks = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="prefetch"]'))
       .filter((link) => link.as === 'video');
-    expect(videoLinks).toHaveLength(1);
-    expect(videoLinks[0].href).toBe(`${original}/720p.mp4`);
-    expect(videoLinks[0].crossOrigin).toBe('anonymous');
+    expect(videoLinks).toHaveLength(0);
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -197,6 +187,7 @@ describe('useVideoPrefetch', () => {
           cache: 'force-cache',
           mode: 'cors',
           credentials: 'same-origin',
+          priority: 'low',
         }),
       );
     });

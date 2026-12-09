@@ -6,6 +6,7 @@ import { initializeI18n } from '@/lib/i18n';
 
 const mockSetGlobalMuted = vi.fn();
 const mockSetVisibilitySuspended = vi.fn();
+const mockUseVideoPrefetch = vi.fn();
 
 vi.mock('@/hooks/useVideoPlayback', () => ({
   useVideoPlayback: () => ({
@@ -20,6 +21,10 @@ vi.mock('@/hooks/useDeferredVideoMetrics', () => ({
     socialMetrics: { data: null },
     userInteractions: { data: null },
   }),
+}));
+
+vi.mock('@/hooks/useVideoPrefetch', () => ({
+  useVideoPrefetch: (...args: unknown[]) => mockUseVideoPrefetch(...args),
 }));
 
 vi.mock('@/hooks/useOptimisticLike', () => ({
@@ -71,14 +76,20 @@ vi.mock('@/components/FullscreenVideoItem', () => ({
     video,
     isActive,
     onEnded,
+    onPlaybackStarted,
   }: {
     video: { id: string };
     isActive: boolean;
     onEnded?: () => void;
+    onPlaybackStarted?: () => void;
   }) => (
     <div data-testid={`fullscreen-item-${video.id}`} data-active={String(isActive)}>
+      <textarea aria-label={`Comment on ${video.id}`} />
       <button type="button" onClick={onEnded}>
         end-{video.id}
+      </button>
+      <button type="button" onClick={onPlaybackStarted}>
+        play-{video.id}
       </button>
     </div>
   ),
@@ -215,5 +226,29 @@ describe('FullscreenFeed', () => {
 
     unmount();
     expect(mockSetVisibilitySuspended).toHaveBeenLastCalledWith(false);
+  });
+
+  it('leaves typing and editing keys to the focused field', () => {
+    render(<FullscreenFeed videos={[makeVideo('video-a'), makeVideo('video-b')]} startIndex={0} onClose={vi.fn()} />);
+
+    const field = screen.getByRole('textbox', { name: 'Comment on video-a' });
+    field.focus();
+    expect(fireEvent.keyDown(field, { key: 'j' })).toBe(true);
+    expect(fireEvent.keyDown(field, { key: 'ArrowDown' })).toBe(true);
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-active', 'true');
+  });
+
+  it('waits for each active clip to play before warming its neighbors', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} />);
+
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-a', videos, { prefetchVideos: false });
+    fireEvent.click(screen.getByRole('button', { name: 'play-video-a' }));
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-a', videos, { prefetchVideos: true });
+
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-b', videos, { prefetchVideos: false });
+    fireEvent.click(screen.getByRole('button', { name: 'play-video-b' }));
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-b', videos, { prefetchVideos: true });
   });
 });

@@ -2,7 +2,7 @@
 // ABOUTME: Provides fast video lookup for VideoPage with profile and hashtag context support
 
 import { useEffect, useMemo, useRef } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
@@ -231,37 +231,32 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   // Determine API URL from current relay
   const funnelcakeUrl = getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl();
 
-  // Anchor the initial window offset per navigation context so stepping through
-  // already-loaded neighbors past index 8 doesn't bust the React Query key and
-  // trigger a full refetch on every Next/Previous transition.
-  const contextKey = `${pubkey ?? ''}|${hashtag ?? ''}|${searchValue ?? ''}|${sortMode}|${funnelcakeUrl}`;
-  const anchoredWindowRef = useRef<{
-    contextKey: string;
-    offset: number;
-    lastIndex: number | undefined;
-  }>({
-    contextKey,
-    offset: getNavigationWindowOffset(currentIndex),
-    lastIndex: currentIndex,
-  });
+  const userQueryKey = ['funnelcake-user-videos', pubkey, funnelcakeUrl];
+  const hashtagQueryKey = ['funnelcake-hashtag-videos', hashtag, funnelcakeUrl];
+  const searchQueryKey = ['funnelcake-search-videos', searchValue, sortMode, funnelcakeUrl];
+  const contextQueryKey = pubkey ? userQueryKey : hashtag ? hashtagQueryKey : searchQueryKey;
+  const contextKey = JSON.stringify(contextQueryKey);
+  const initialOffset = getNavigationWindowOffset(currentIndex);
+  const anchoredWindowRef = useRef({ contextKey, offset: initialOffset, videoId });
+  const queryClient = useQueryClient();
 
-  const jumpedFar =
-    currentIndex !== undefined &&
-    anchoredWindowRef.current.lastIndex !== undefined &&
-    Math.abs(currentIndex - anchoredWindowRef.current.lastIndex) > NAVIGATION_WINDOW_SIZE;
-
-  if (
-    anchoredWindowRef.current.contextKey !== contextKey ||
-    (currentIndex !== undefined && currentIndex >= 0 && currentIndex < anchoredWindowRef.current.offset) ||
-    jumpedFar
-  ) {
-    anchoredWindowRef.current = {
-      contextKey,
-      offset: getNavigationWindowOffset(currentIndex),
-      lastIndex: currentIndex,
-    };
-  } else {
-    anchoredWindowRef.current.lastIndex = currentIndex;
+  // Reuse the loaded pages for adjacent navigation, and recenter when an
+  // in-app link asks for a target outside those pages.
+  const previous = anchoredWindowRef.current;
+  if (previous.contextKey !== contextKey) {
+    anchoredWindowRef.current = { contextKey, offset: initialOffset, videoId };
+  } else if (previous.videoId !== videoId && currentIndex !== undefined && currentIndex >= 0) {
+    const cachedData = queryClient.getQueryData<InfiniteData<VideoNavigationPage>>(
+      [...contextQueryKey, previous.offset],
+    );
+    const cachedVideos = visibleVideosFromResult(cachedData, blockedPubkeys);
+    const cachedIndex = cachedVideos?.findIndex(isTarget) ?? -1;
+    const hasEarlierVideo = cachedIndex > 0
+      && cachedVideos?.slice(0, cachedIndex).some(isVideoVisible ?? ALL_VIDEOS_VISIBLE);
+    const offset = cachedIndex >= 0 && (previous.offset === 0 || hasEarlierVideo)
+      ? previous.offset
+      : initialOffset;
+    anchoredWindowRef.current = { contextKey, offset, videoId };
   }
 
   const windowOffset = anchoredWindowRef.current.offset;
@@ -274,7 +269,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     : undefined;
 
   const userVideosQuery = useInfiniteQuery<VideoNavigationPage, Error>({
-    queryKey: ['funnelcake-user-videos', pubkey, funnelcakeUrl, windowOffset],
+    queryKey: [...userQueryKey, windowOffset],
     queryFn: async ({ pageParam, signal }) => {
       if (!pubkey) {
         throw new Error('User pubkey is required');
@@ -298,7 +293,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   });
 
   const hashtagVideosQuery = useInfiniteQuery<VideoNavigationPage, Error>({
-    queryKey: ['funnelcake-hashtag-videos', hashtag, funnelcakeUrl, windowOffset],
+    queryKey: [...hashtagQueryKey, windowOffset],
     queryFn: async ({ pageParam, signal }) => {
       if (!hashtag) {
         throw new Error('Hashtag is required');
@@ -322,7 +317,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   });
 
   const searchVideosQuery = useInfiniteQuery<VideoNavigationPage, Error>({
-    queryKey: ['funnelcake-search-videos', searchValue, sortMode, funnelcakeUrl, windowOffset],
+    queryKey: [...searchQueryKey, windowOffset],
     queryFn: async ({ pageParam, signal }) => {
       if (!searchValue) {
         throw new Error('Search query is required');

@@ -250,6 +250,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       threshold: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0], // Multiple thresholds for granular tracking
       rootMargin: '0px', // No margin, we want exact visibility
       triggerOnce: false, // Allow re-triggering when scrolling
+      skip: !manageVisibility && !isActive,
     });
 
     // Defer auth probes, poster fetches, and src attachment for off-screen cards so
@@ -257,8 +258,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const { ref: nearViewRef, inView: isNearView } = useInView({
       rootMargin: '300px 0px',
       triggerOnce: true,
+      skip: !manageVisibility,
     });
-    const shouldPrepareMedia = Boolean(!manageVisibility || isPriority || isActive || inView || isNearView || hasLoadedOnce);
+    const shouldPrepareMedia = Boolean(isPriority || isActive || hasLoadedOnce || (manageVisibility && (inView || isNearView)));
 
     const { mediaUrl: authenticatedPosterUrl } = useAuthenticatedMediaUrl(poster, {
       enabled: shouldPrepareMedia && !!poster && !requiresAuth && !authCheckPending,
@@ -299,7 +301,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       duration: videoDuration,
       source: trafficSource,
       enabled: !!videoData,
-      visibilityRatio: entry?.intersectionRatio ?? 0,
+      visibilityRatio: manageVisibility || isActive ? entry?.intersectionRatio ?? 0 : 0,
       position: analyticsPosition,
     });
 
@@ -369,6 +371,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     useEffect(() => {
       verboseLog(`[VideoPlayer ${videoId}] Active status changed: ${isActive}`);
       setIsPlaying(isActive && !isUserPaused);
+      if (!isActive) playbackStartedRef.current = false;
 
       // Actually control the video element
       if (videoRef.current) {
@@ -380,6 +383,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           verboseLog(`[VideoPlayer ${videoId}] Starting playback`);
           // Ensure video is not already playing before calling play()
           if (videoRef.current.paused) {
+            notifyActiveVideoBuffering(true);
             videoRef.current.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start playback:`, error);
               if (error.name === 'NotSupportedError') {
@@ -628,6 +632,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Handle video events
     const handleLoadStart = () => {
       loadStartTime.current = performance.now();
+      if (shouldBePlayingRef.current) notifyActiveVideoBuffering(true);
       verboseLog(`[VideoPlayer ${videoId}] Load started at ${loadStartTime.current.toFixed(2)}ms`);
       // Only show loading state if video hasn't loaded once yet
       if (!hasLoadedOnce) {
@@ -825,9 +830,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // and would kick off next-video prefetches while video #1 is still loading).
     const handlePlaying = () => {
       verboseLog(`[VideoPlayer ${videoId}] Playing event fired, isActive: ${isActive}`);
-      if (!isActive && videoRef.current) {
-        verboseLog(`[VideoPlayer ${videoId}] Not active on playing, pausing immediately`);
-        videoRef.current.pause();
+      if (!isActive) {
+        videoRef.current?.pause();
         return;
       }
       setIsPlaying(true);
@@ -842,11 +846,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const handleWaiting = () => {
       if (isActiveRef.current) {
         notifyActiveVideoBuffering(true);
-      }
-    };
-    const handleCanPlayThrough = () => {
-      if (isActiveRef.current) {
-        notifyActiveVideoBuffering(false);
       }
     };
     const handlePause = () => {
@@ -1294,9 +1293,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           // Preload active/priority/in-view videos aggressively, warm MP4 headers
           // (`metadata`) when approaching the viewport, and keep far cards at `none`.
           preload={
-            isPriority || isActive || hasLoadedOnce || inView
+            isPriority || isActive || hasLoadedOnce || (manageVisibility && inView)
               ? 'auto'
-              : (isNearView || preload === 'metadata' ? 'metadata' : preload)
+              : (manageVisibility && isNearView ? 'metadata' : preload)
           }
           // @ts-expect-error fetchpriority is a valid HTML attribute but not yet in React types
           fetchpriority={isPriority ? 'high' : undefined}
@@ -1314,7 +1313,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           onPlay={handlePlay}
           onPlaying={handlePlaying}
           onWaiting={handleWaiting}
-          onCanPlayThrough={handleCanPlayThrough}
           onPause={handlePause}
           onClick={!isMobile ? togglePlay : undefined}
         />

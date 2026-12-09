@@ -82,6 +82,7 @@ async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promi
   if (
     parentSignal.aborted ||
     activeVideoBuffering ||
+    (inFlightController && !inFlightController.signal.aborted) ||
     isDocumentHidden() ||
     isSaveDataEnabled() ||
     warmedUrls.has(url) ||
@@ -102,6 +103,7 @@ async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promi
       cache: 'force-cache',
       mode: 'cors',
       credentials: 'same-origin',
+      priority: 'low',
       signal: controller.signal,
     });
 

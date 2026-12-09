@@ -66,7 +66,6 @@ function FullscreenVideoWithMetrics({
     userPubkey: user?.pubkey,
     delay: 0,
     immediate: true,
-    skipStatsFetch: video.divineViewCount !== undefined,
   });
 
   const handleLike = async () => {
@@ -197,7 +196,7 @@ export function FullscreenFeed({
   const containerRef = useRef<HTMLDivElement>(null);
   const [currentIndex, setCurrentIndex] = useState(startIndex);
   const [mounted, setMounted] = useState(false);
-  const [hasStartedPlayback, setHasStartedPlayback] = useState(false);
+  const [lastPlayedVideoId, setLastPlayedVideoId] = useState<string | null>(null);
   const [awaitingNextPage, setAwaitingNextPage] = useState(false);
   const { setGlobalMuted, globalMuted, setVisibilitySuspended } = useVideoPlayback();
   const previousMutedState = useRef(globalMuted);
@@ -222,11 +221,8 @@ export function FullscreenFeed({
 
   // Warm the next upcoming fullscreen videos into the HTTP cache once playback begins
   const activeVideoId = videos[currentIndex]?.id ?? null;
-  useVideoPrefetch(activeVideoId, videos, { prefetchVideos: hasStartedPlayback });
+  useVideoPrefetch(activeVideoId, videos, { prefetchVideos: activeVideoId !== null && lastPlayedVideoId === activeVideoId });
 
-  const handlePlaybackStarted = useCallback(() => {
-    setHasStartedPlayback(true);
-  }, []);
 
   // Unmute when entering fullscreen, restore on exit
   useEffect(() => {
@@ -322,6 +318,14 @@ export function FullscreenFeed({
   // Handle keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented || e.isComposing ||
+        (e.target instanceof HTMLElement && (
+          e.target.isContentEditable || e.target.closest('input, textarea, select, [role="dialog"], [role="textbox"]')
+        ))
+      ) {
+        return;
+      }
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowDown' || e.key === 'j') {
@@ -375,7 +379,7 @@ export function FullscreenFeed({
               isActive={index === currentIndex}
               onBack={onClose}
               onEnded={handleAdvance}
-              onPlaybackStarted={handlePlaybackStarted}
+              onPlaybackStarted={() => setLastPlayedVideoId(video.id)}
               loopPlayback={!autoAdvance}
             />
           ) : (

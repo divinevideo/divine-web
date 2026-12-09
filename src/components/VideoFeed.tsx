@@ -90,7 +90,7 @@ export function VideoFeed({
   const location = useLocation();
   const [showCommentsForVideo, setShowCommentsForVideo] = useState<string | null>(null);
   const [showListDialog, setShowListDialog] = useState<{ videoId: string; videoPubkey: string } | null>(null);
-  const [hasFirstPlayback, setHasFirstPlayback] = useState(false);
+  const [lastPlayedVideoId, setLastPlayedVideoId] = useState<string | null>(null);
   const [firstPlayedVideoId, setFirstPlayedVideoId] = useState<string | null>(null);
   const mountTimeRef = useRef<number | null>(null);
   // The impression effect re-runs on every appended page; this keeps the
@@ -273,7 +273,9 @@ export function VideoFeed({
   // FullscreenFeed runs its own prefetcher while open, so skip duplicate work here.
   const { activeVideoId } = useVideoPlayback();
   const feedActiveVideoId = activeVideoId?.startsWith('fullscreen:') ? null : activeVideoId;
-  useVideoPrefetch(feedActiveVideoId, filteredVideos, { prefetchVideos: hasFirstPlayback });
+  useVideoPrefetch(feedActiveVideoId, filteredVideos, {
+    prefetchVideos: feedActiveVideoId !== null && lastPlayedVideoId === feedActiveVideoId,
+  });
 
   // Auto-navigate to discovery if home feed is empty
   useEffect(() => {
@@ -378,7 +380,7 @@ export function VideoFeed({
   }, [filteredVideos, enterFullscreen]);
 
   const handlePlaybackStarted = useCallback((video: ParsedVideoData) => {
-    setHasFirstPlayback(true);
+    setLastPlayedVideoId(video.id);
     setFirstPlayedVideoId((current) =>
       current && filteredVideos.some((visibleVideo) => visibleVideo.id === current) ? current : video.id
     );

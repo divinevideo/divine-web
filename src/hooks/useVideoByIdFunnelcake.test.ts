@@ -1078,4 +1078,38 @@ describe('useVideoByIdFunnelcake', () => {
     expect(mockFetchUserVideos).toHaveBeenCalledTimes(1);
     expect(result.current.windowOffset).toBe(1);
   });
+
+  it.each([true, false])('recenters outside the loaded window and near its start (hidden leading clip: %s)', async (hideLeadingClip) => {
+    const pubkey = 'p'.repeat(64);
+    mockFetchUserVideos.mockImplementation(async (_apiUrl, _pubkey, { offset }) => ({
+      videos: Array.from({ length: 16 }, (_, index) => ({
+        id: `video-${offset + index}`, d_tag: `video-${offset + index}`, pubkey,
+      })),
+      has_more: true,
+      next_cursor: String(offset + 16),
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ currentIndex }) => useVideoByIdFunnelcake({
+        videoId: `video-${currentIndex}`, pubkey, currentIndex,
+        isVideoVisible: (video) => !hideLeadingClip || video.id !== 'video-8',
+      }),
+      { initialProps: { currentIndex: 0 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('video-0'));
+    rerender({ currentIndex: 16 });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-16'));
+    expect(result.current.windowOffset).toBe(8);
+    expect(result.current.videos?.map((video) => video.id)).toContain('video-17');
+
+    rerender({ currentIndex: 10 });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-10'));
+    expect(result.current.windowOffset).toBe(8);
+    const firstVisible = hideLeadingClip ? 9 : 8;
+    rerender({ currentIndex: firstVisible });
+    await waitFor(() => expect(result.current.video?.id).toBe(`video-${firstVisible}`));
+    expect(result.current.windowOffset).toBe(firstVisible - 8);
+    expect(result.current.videos?.map((video) => video.id)).toContain('video-7');
+  });
 });

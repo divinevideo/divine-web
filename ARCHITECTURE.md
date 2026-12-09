@@ -328,6 +328,10 @@ its rendition is ready.
 The feed player and its prefetch try the faststart 480p MP4 first for migrated
 Vine archive clips (720p for modern Divine uploads), falling back to the
 original blob and remembering unavailable renditions for ten minutes.
+Once the active clip is playing, the feed warms upcoming media one request
+at a time. Video warming stops during buffering and respects Save-Data.
+Fullscreen mounts only the active clip and its immediate neighbors and
+defers media setup for neighbors until they first become active.
 The SPA updates discovery titles and canonical URLs on client navigation through
 `DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
 from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.

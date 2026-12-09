@@ -295,7 +295,6 @@ export function FullscreenVideoItem({
             blurhash={video.blurhash}
             isPriority={isActive}
             manageVisibility={false}
-            preload={isActive ? 'auto' : 'metadata'}
             className="w-full h-full object-contain"
             onError={() => setVideoError(true)}
             onEnded={onEnded}
