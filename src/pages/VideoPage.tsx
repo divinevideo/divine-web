@@ -35,6 +35,7 @@ import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
+import { DEFAULT_IMAGE, SITE_NAME, SITE_ORIGIN } from '@/seo/pageSeo';
 import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
 import { hasYearInReviewVideoTag, YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS } from '@/lib/videoParser';
 
@@ -510,7 +511,12 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   }, [handleKeyDown]);
 
   // Dynamic SEO meta tags for social sharing
-  const previewImage = (!/^\/v\//i.test(pathname) && currentVideo?.thumbnailUrl) || '/og.avif';
+  const archiveCanonicalUrl = /^\/v\//i.test(pathname)
+    ? `${SITE_ORIGIN}${pathname.replace(/\/+$/, '')}`
+    : undefined;
+  const previewImage = archiveCanonicalUrl
+    ? `${SITE_ORIGIN}${DEFAULT_IMAGE}`
+    : currentVideo?.thumbnailUrl || '/og.avif';
   useSeoMeta({
     title: currentVideo?.title || t('videoPage.seoTitle'),
     description: currentVideo?.content || (authorName ? t('videoPage.seoDescriptionWithAuthor', { name: authorName }) : t('videoPage.seoDescription')),
@@ -518,6 +524,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
     ogDescription: currentVideo?.content || t('videoPage.seoDescription'),
     ogImage: previewImage,
     ogType: 'video.other',
+    ...(archiveCanonicalUrl && { ogUrl: archiveCanonicalUrl, ogImageAlt: SITE_NAME }),
     twitterCard: 'summary_large_image',
     twitterTitle: currentVideo?.title || t('videoPage.seoTitle'),
     twitterDescription: currentVideo?.content || t('videoPage.seoDescription'),
@@ -525,14 +532,17 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   });
 
   useHead({
-    link: currentVideo?.origin?.platform === 'vine' && currentVideo.origin.externalId
-      ? [{
-          rel: 'alternate',
-          type: 'text/html',
-          href: `https://divine.video/v/${currentVideo.origin.externalId}`,
-          title: 'Legacy Vine URL',
-        }]
-      : [],
+    link: [
+      ...(archiveCanonicalUrl ? [{ rel: 'canonical', href: archiveCanonicalUrl }] : []),
+      ...(currentVideo?.origin?.platform === 'vine' && currentVideo.origin.externalId
+        ? [{
+            rel: 'alternate',
+            type: 'text/html',
+            href: `${SITE_ORIGIN}/v/${currentVideo.origin.externalId}`,
+            title: 'Legacy Vine URL',
+          }]
+        : []),
+    ],
   });
 
   // Navigation back to source

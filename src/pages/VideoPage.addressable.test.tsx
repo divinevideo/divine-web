@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { useSeoMeta } from '@unhead/react';
+import { createHead, UnheadProvider } from '@unhead/react/client';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { VideoPage } from './VideoPage';
@@ -71,7 +71,6 @@ vi.mock('@/hooks/useFollowList', () => ({ useFollowList: () => ({ data: [] }) })
 vi.mock('@/hooks/usePeopleLists', () => ({ usePeopleList: () => ({ data: null, isLoading: false }) }));
 vi.mock('@/hooks/usePeopleListVideos', () => ({ usePeopleListVideos: () => ({ data: null, isLoading: false }) }));
 vi.mock('@/lib/funnelcakeFallbackReporting', () => ({ reportFunnelcakeFallback: vi.fn() }));
-vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
 vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => vi.fn() }));
 vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useBatchedVideoInteractions', () => ({ useBatchedVideoInteractions: () => ({ interactions: new Map() }) }));
@@ -91,15 +90,17 @@ vi.mock('@/components/VideoCard', () => ({
 function renderAt(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/video/:id" element={<VideoPage />} />
-          <Route path="/v/:legacyVineId" element={<><LegacyVineVideoPage /><CurrentLocation /></>} />
-          <Route path="/:nip19" element={<NIP19Page />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <UnheadProvider head={createHead()}>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/video/:id" element={<VideoPage />} />
+            <Route path="/v/:legacyVineId" element={<><LegacyVineVideoPage /><CurrentLocation /></>} />
+            <Route path="/:nip19" element={<NIP19Page />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </UnheadProvider>,
   );
   return client;
 }
@@ -115,6 +116,7 @@ describe('VideoPage author-named video links', () => {
   let client: QueryClient | undefined;
 
   beforeEach(async () => {
+    document.head.innerHTML = '';
     await initializeI18n({ force: true, languages: ['en-US'] });
     Element.prototype.scrollIntoView = vi.fn();
     relayEvents.length = 0;
@@ -171,9 +173,9 @@ describe('VideoPage author-named video links', () => {
   });
 
   it.each([
-    ['/v/legacy12345', '/og.avif'],
-    [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg'],
-  ])('applies the route preview policy at %s after loading the clip', async (path, previewImage) => {
+    ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://divine.video/og.png', 'https://divine.video/v/%6Cegacy12345'],
+    [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null],
+  ])('applies the route metadata at %s after loading the clip', async (path, previewImage, canonicalUrl) => {
     mockFetchVideoById.mockResolvedValue({
       id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
@@ -184,9 +186,14 @@ describe('VideoPage author-named video links', () => {
     client = renderAt(path);
 
     expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
-    expect(useSeoMeta).toHaveBeenLastCalledWith(expect.objectContaining({
-      ogTitle: 'Restored classic', ogImage: previewImage, twitterImage: previewImage,
-    }));
+    await waitFor(() => expect(document.querySelector('meta[property="og:title"]')).toHaveAttribute('content', 'Restored classic'));
+    expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', previewImage);
+    expect(document.querySelector('meta[name="twitter:image"]')).toHaveAttribute('content', previewImage);
+    expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null).toBe(canonicalUrl);
+    if (canonicalUrl) {
+      expect(document.querySelector('meta[property="og:url"]')).toHaveAttribute('content', canonicalUrl);
+      expect(document.querySelector('meta[property="og:image:alt"]')).toHaveAttribute('content', 'Divine');
+    }
   });
 
   it('keeps a missing classic clip on its original URL', async () => {

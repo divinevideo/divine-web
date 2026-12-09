@@ -162,7 +162,7 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('href="https://relay.divine.video/api/oembed?url=https%3A%2F%2Fdivine.video%2Fvideo%2Fabc123"');
   });
 
-  it.each(['/v/legacy12345', '/v/legacy12345/', '/v/legacy%3Ftitle'])(
+  it.each(['/v/legacy12345', '/v/legacy12345/', '/v/%6Cegacy12345/', '/v/legacy%3Ftitle'])(
     'injects text and a canonical archive link without media at %s',
     async (path) => {
       const response = await onRequest({
@@ -180,6 +180,7 @@ describe('functions/[[path]]', () => {
       expect(html).toContain(`rel="canonical" href="${canonicalUrl}"`);
       expect(html).toContain('property="og:type" content="video.other"');
       expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
+      expect(html).toContain('property="og:image:alt" content="Divine"');
       expect(html).toContain('name="twitter:card" content="summary_large_image"');
       expect(html).not.toContain('property="og:video');
       expect(html).not.toContain('name="twitter:player');

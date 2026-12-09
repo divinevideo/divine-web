@@ -270,7 +270,7 @@ export function buildVideoPageMeta(
     ogType: 'video.other',
     url: url.toString(),
     image: media.image || DEFAULT_OG_IMAGE,
-    imageAlt: title,
+    imageAlt: includeMedia ? title : 'Divine',
     twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
     videoUrl: media.url,
     videoMimeType: media.mimeType,

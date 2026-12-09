@@ -168,7 +168,7 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     }
 
     // Funnelcake can resolve origin IDs that /video/ would not recognize.
-    const pageUrl = new URL(`/${isLegacyAlias ? 'v' : 'video'}/${encodeURIComponent(identifier)}`, url);
+    const pageUrl = new URL(isLegacyAlias ? `/v/${encodedId}` : `/video/${encodeURIComponent(identifier)}`, url);
     // Archive lookups return raw event tags without a reliable moderation result.
     return buildVideoPageMeta(pageUrl, payload, { includeMedia: !isLegacyAlias });
   } catch {
