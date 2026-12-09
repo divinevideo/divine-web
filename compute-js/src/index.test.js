@@ -37,6 +37,7 @@ function seedKv() {
     timestamp: Math.floor(Date.now() / 1000),
     assetMainJs: '/assets/index-abc.js',
     classicsSnapshotKey: null,
+    feedApiBaseUrl: 'https://api.divine.video',
   }));
   kv.set('user:alice', JSON.stringify({ status: 'active', pubkey: ALICE_PUBKEY }));
   kv.set('user:gone', JSON.stringify({ status: 'reserved', pubkey: ALICE_PUBKEY }));
@@ -231,19 +232,22 @@ describe('pre-burned iconic classics on edge feed routes', () => {
       '/iconic-classics.json': { key: `sha256:iconic-${version}` },
     }));
     kv.set(`default_files_sha256_${version}`, INDEX_HTML.replaceAll('abc', version));
-    kv.set(`default_files_sha256_iconic-${version}`, JSON.stringify([{
-      id: '11'.repeat(32),
-      pubkey: ALICE_PUBKEY,
-      kind: 34236,
-      d_tag: 'iconic-edge-1',
-      created_at: 1371871069,
-      title,
-      thumbnail: 'https://media.divine.video/iconic-edge-1.jpg',
-      video_url: 'https://media.divine.video/iconic-edge-1.mp4',
-      platform: 'vine',
-      loops: 99000000,
-      author_name: 'Classic Creator',
-    }]));
+    kv.set(`default_files_sha256_iconic-${version}`, JSON.stringify({
+      apiBaseUrl: 'https://api.divine.video',
+      videos: [{
+        id: '11'.repeat(32),
+        pubkey: ALICE_PUBKEY,
+        kind: 34236,
+        d_tag: 'iconic-edge-1',
+        created_at: 1371871069,
+        title,
+        thumbnail: 'https://media.divine.video/iconic-edge-1.jpg',
+        video_url: 'https://media.divine.video/iconic-edge-1.mp4',
+        platform: 'vine',
+        loops: 99000000,
+        author_name: 'Classic Creator',
+      }],
+    }));
   }
 
   it.each(['/', '/discovery/classics'])(
@@ -257,6 +261,7 @@ describe('pre-burned iconic classics on edge feed routes', () => {
         const html = await response.text();
         expect(html).toContain('Iconic Edge Classic');
         expect(html).toContain('window.__DIVINE_FEED_TYPE__="classics"');
+        expect(html).toContain('window.__DIVINE_FEED_API__="https://api.divine.video"');
         expect(fetchSpy).not.toHaveBeenCalled();
       } finally {
         fetchSpy.mockRestore();

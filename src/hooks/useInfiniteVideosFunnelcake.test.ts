@@ -3,6 +3,7 @@ import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 
+import { clearFunnelcakeApiModeOverride, setFunnelcakeApiModeOverride } from '@/config/api';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 
 const mockFetchVideos = vi.fn();
@@ -10,7 +11,7 @@ const mockFetchVideosV2 = vi.fn();
 const mockSearchVideos = vi.fn();
 const mockFetchRecommendations = vi.fn();
 const mockTransformToVideoPage = vi.fn();
-const mockGetPreburnedIconicClassics = vi.fn<() => FunnelcakeVideoRaw[]>(() => []);
+const mockGetPreburnedIconicClassics = vi.fn<(apiBaseUrl: string) => FunnelcakeVideoRaw[]>(() => []);
 
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({
@@ -41,7 +42,7 @@ vi.mock('@/lib/funnelcakeTransform', () => ({
 }));
 
 vi.mock('@/data/iconicClassics', () => ({
-  getPreburnedIconicClassics: () => mockGetPreburnedIconicClassics(),
+  getPreburnedIconicClassics: (apiBaseUrl: string) => mockGetPreburnedIconicClassics(apiBaseUrl),
 }));
 
 vi.mock('@/lib/debug', () => ({
@@ -495,6 +496,37 @@ describe('pre-burned iconic classics feed', () => {
   afterEach(() => {
     delete window.__DIVINE_FEED__;
     delete window.__DIVINE_FEED_TYPE__;
+    delete window.__DIVINE_FEED_API__;
+    clearFunnelcakeApiModeOverride();
+  });
+
+  it('fetches staging Classics when both opening feeds came from production', async () => {
+    const productionApi = 'https://api.divine.video';
+    const stagingApi = 'https://api.staging.divine.video';
+    const productionVideo = makeRawVideo({ d_tag: 'production-video' });
+    mockGetPreburnedIconicClassics.mockImplementation(
+      (apiBaseUrl) => apiBaseUrl === productionApi ? [productionVideo] : [],
+    );
+    window.__DIVINE_FEED__ = [productionVideo];
+    window.__DIVINE_FEED_TYPE__ = 'classics';
+    window.__DIVINE_FEED_API__ = productionApi;
+    setFunnelcakeApiModeOverride('staging');
+
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementation(transformToVideoPage);
+    mockFetchVideos.mockResolvedValueOnce({ videos: [makeRawVideo({ d_tag: 'staging-video' })] });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'classics' }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockGetPreburnedIconicClassics).toHaveBeenCalledWith(stagingApi);
+    expect(mockFetchVideos).toHaveBeenCalledWith(stagingApi, expect.anything());
+    expect(result.current.data?.pages[0].videos.map((video) => video.vineId)).toEqual(['staging-video']);
   });
 
   it('serves pre-burned iconic classics across pages in curated order without calling fetchVideos and clears edge globals', async () => {

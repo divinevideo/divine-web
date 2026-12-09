@@ -40,17 +40,20 @@ export function isIconicClassicsVideo(item) {
 }
 
 export function parseIconicClassicsSnapshot(json) {
-  if (typeof json !== 'string') return [];
+  if (typeof json !== 'string') return null;
   try {
     const parsed = JSON.parse(json);
-    return Array.isArray(parsed) ? parsed.filter(isIconicClassicsVideo) : [];
+    const apiBaseUrl = normalizeIconicClassicsApiUrl(parsed?.apiBaseUrl);
+    if (!apiBaseUrl || !Array.isArray(parsed.videos)) return null;
+    return { apiBaseUrl, videos: parsed.videos.filter(isIconicClassicsVideo) };
   } catch {
-    return [];
+    return null;
   }
 }
 
 export async function loadPreburnedIconicClassics({
   readStaticFile,
+  apiBaseUrl,
   limit = DEFAULT_EDGE_CLASSICS_LIMIT,
 } = {}) {
   if (typeof readStaticFile !== 'function') {
@@ -59,8 +62,9 @@ export async function loadPreburnedIconicClassics({
 
   try {
     const { body } = await readStaticFile(PREBURNED_ICONIC_CLASSICS_PATH);
-    const videos = parseIconicClassicsSnapshot(body);
-    return videos.length ? videos.slice(0, limit) : null;
+    const snapshot = parseIconicClassicsSnapshot(body);
+    if (!snapshot?.videos.length || snapshot.apiBaseUrl !== apiBaseUrl) return null;
+    return snapshot.videos.slice(0, limit);
   } catch {
     return null;
   }

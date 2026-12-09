@@ -5,6 +5,11 @@ import { parseIconicClassicsSnapshot } from '../../compute-js/src/iconicClassics
 
 const SYNTHETIC_PUBKEY = '11'.repeat(32);
 const SYNTHETIC_VIDEO_ID = '22'.repeat(32);
+const apiBaseUrl = 'https://api.divine.video';
+
+function snapshotJson(videos: unknown[]) {
+  return JSON.stringify({ apiBaseUrl, videos });
+}
 
 describe('parseIconicClassicsSnapshot', () => {
   it('keeps valid video entries and filters out malformed rows', () => {
@@ -19,7 +24,7 @@ describe('parseIconicClassicsSnapshot', () => {
       platform: 'vine',
     };
 
-    const parsed = parseIconicClassicsSnapshot(JSON.stringify([
+    const parsed = parseIconicClassicsSnapshot(snapshotJson([
       validRow,
       null,
       'bad',
@@ -29,17 +34,17 @@ describe('parseIconicClassicsSnapshot', () => {
       { ...validRow, d_tag: '' },
     ]));
 
-    expect(parsed).toEqual([validRow]);
+    expect(parsed).toEqual({ apiBaseUrl, videos: [validRow] });
   });
 
   it('returns an empty array for non-array inputs', () => {
-    expect(parseIconicClassicsSnapshot(null)).toEqual([]);
-    expect(parseIconicClassicsSnapshot(undefined)).toEqual([]);
-    expect(parseIconicClassicsSnapshot('{"videos":[]}')).toEqual([]);
+    expect(parseIconicClassicsSnapshot(null)).toBeNull();
+    expect(parseIconicClassicsSnapshot(undefined)).toBeNull();
+    expect(parseIconicClassicsSnapshot('{"videos":[]}')).toBeNull();
   });
 
   it('returns an empty array for malformed generated JSON', () => {
-    expect(parseIconicClassicsSnapshot('[{invalid json}]')).toEqual([]);
+    expect(parseIconicClassicsSnapshot('[{invalid json}]')).toBeNull();
     const validRow = {
       id: SYNTHETIC_VIDEO_ID,
       pubkey: SYNTHETIC_PUBKEY,
@@ -48,12 +53,13 @@ describe('parseIconicClassicsSnapshot', () => {
       tags: [['d', 'synthetic-vine-1']],
       video_url: 'https://media.divine.video/example.mp4',
     };
-    expect(parseIconicClassicsSnapshot(JSON.stringify([validRow]))).toEqual([validRow]);
+    expect(parseIconicClassicsSnapshot(snapshotJson([validRow]))).toEqual({ apiBaseUrl, videos: [validRow] });
   });
 });
 
 describe('getPreburnedIconicClassics', () => {
   it('safely returns an array even without a generated file on disk', () => {
-    expect(Array.isArray(getPreburnedIconicClassics())).toBe(true);
+    expect(Array.isArray(getPreburnedIconicClassics(apiBaseUrl))).toBe(true);
+    expect(getPreburnedIconicClassics('https://other-api.example')).toEqual([]);
   });
 });

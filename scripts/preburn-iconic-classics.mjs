@@ -202,8 +202,9 @@ export async function preburnIconicClassics({
       return { count: 0, skipped: false };
     }
 
-    writeJsonFile(spaOutputPath, compacted);
-    writeJsonFile(publicOutputPath, compacted);
+    const snapshot = { apiBaseUrl, videos: compacted };
+    writeJsonFile(spaOutputPath, snapshot);
+    writeJsonFile(publicOutputPath, snapshot);
     logger.log(`[preburn-iconic-classics] Pre-burned ${compacted.length} iconic classic videos`);
     return { count: compacted.length, skipped: false };
   } catch (error) {
@@ -220,5 +221,6 @@ export async function preburnIconicClassics({
 
 const isMainModule = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMainModule) {
-  await preburnIconicClassics();
+  const { loadEnv } = await import('vite');
+  await preburnIconicClassics({ env: { ...loadEnv('production', process.cwd(), 'VITE_'), ...process.env } });
 }

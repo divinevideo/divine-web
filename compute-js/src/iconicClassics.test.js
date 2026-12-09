@@ -5,6 +5,11 @@ import { loadPreburnedIconicClassics } from './iconicClassics.js';
 const VIDEO_ID_1 = '11'.repeat(32);
 const VIDEO_ID_2 = '22'.repeat(32);
 const PUBKEY_1 = 'aa'.repeat(32);
+const apiBaseUrl = 'https://api.divine.video';
+
+function snapshotJson(videos) {
+  return JSON.stringify({ apiBaseUrl, videos });
+}
 
 function makeVideo(overrides = {}) {
   return {
@@ -28,34 +33,43 @@ describe('loadPreburnedIconicClassics', () => {
       { broken: true },
     ];
     const readStaticFile = vi.fn().mockResolvedValue({
-      body: JSON.stringify(videos),
+      body: snapshotJson(videos),
     });
 
-    const result = await loadPreburnedIconicClassics({ readStaticFile, limit: 1 });
+    const result = await loadPreburnedIconicClassics({ readStaticFile, apiBaseUrl, limit: 1 });
 
     expect(readStaticFile).toHaveBeenCalledWith('/iconic-classics.json');
     expect(result).toEqual([videos[0]]);
+    expect(await loadPreburnedIconicClassics({
+      readStaticFile,
+      apiBaseUrl: 'https://api.staging.divine.video',
+    })).toBeNull();
   });
 
   it('returns null when /iconic-classics.json is missing, empty, or malformed', async () => {
     expect(await loadPreburnedIconicClassics({
+      apiBaseUrl,
       readStaticFile: vi.fn().mockRejectedValue(new Error('not in content index')),
     })).toBeNull();
 
     expect(await loadPreburnedIconicClassics({
-      readStaticFile: vi.fn().mockResolvedValue({ body: '[]' }),
+      apiBaseUrl,
+      readStaticFile: vi.fn().mockResolvedValue({ body: snapshotJson([]) }),
     })).toBeNull();
 
     expect(await loadPreburnedIconicClassics({
+      apiBaseUrl,
       readStaticFile: vi.fn().mockResolvedValue({ body: '{invalid json' }),
     })).toBeNull();
 
     expect(await loadPreburnedIconicClassics({
-      readStaticFile: vi.fn().mockResolvedValue({ body: JSON.stringify([{ bad: true }]) }),
+      apiBaseUrl,
+      readStaticFile: vi.fn().mockResolvedValue({ body: snapshotJson([{ bad: true }]) }),
     })).toBeNull();
     expect(await loadPreburnedIconicClassics({
+      apiBaseUrl,
       readStaticFile: vi.fn().mockResolvedValue({
-        body: JSON.stringify([
+        body: snapshotJson([
           makeVideo({ d_tag: '', tags: [] }),
           makeVideo({ title: 123 }),
           makeVideo({ author_avatar: {} }),

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import { getPreburnedIconicClassics } from '@/data/iconicClassics';
+import { normalizeIconicClassicsApiUrl } from '../../compute-js/src/iconicClassics.js';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeFetchOptions } from '@/types/funnelcake';
@@ -258,7 +259,7 @@ export function useInfiniteVideosFunnelcake({
       const totalStart = performance.now();
 
       const iconicClassics = feedType === 'classics' && !randomizeWithinTop
-        ? getPreburnedIconicClassics()
+        ? getPreburnedIconicClassics(effectiveApiUrl)
         : [];
       const isIconicClassicsParam = isIconicClassicsPageParam(pageParam);
       if (iconicClassics.length > 0 && (!pageParam || isIconicClassicsParam)) {
@@ -270,6 +271,7 @@ export function useInfiniteVideosFunnelcake({
           if (!pageParam && typeof window !== 'undefined' && window.__DIVINE_FEED_TYPE__ === 'classics') {
             delete window.__DIVINE_FEED__;
             delete window.__DIVINE_FEED_TYPE__;
+            delete window.__DIVINE_FEED_API__;
           }
           const nextOffset = startOffset + rawSlice.length;
           performanceMonitor.recordFeedLoad({
@@ -297,8 +299,10 @@ export function useInfiniteVideosFunnelcake({
       const edgeMatchesFeed = edgeFeedType === feedType || (edgeFeedType === undefined && feedType === 'trending');
       if (!pageParam && edgeMatchesFeed && typeof window !== 'undefined' && window.__DIVINE_FEED__) {
         const edgeData = window.__DIVINE_FEED__;
+        const edgeApi = window.__DIVINE_FEED_API__;
         delete window.__DIVINE_FEED__; // Consume once
         delete window.__DIVINE_FEED_TYPE__;
+        delete window.__DIVINE_FEED_API__;
 
         // Injected trending/popular pages paginate with the v2 opaque cursor,
         // matching the cursorType used for network fetches of the same feed.
@@ -312,14 +316,17 @@ export function useInfiniteVideosFunnelcake({
         // continues past the injected page. Opaque-cursor (v2) feeds can't
         // synthesize a valid cursor from an array, so those render as a single
         // page — the worker injects a v2 envelope for them instead.
-        const edgePayload =
-          Array.isArray(edgeData) && edgeCursorType === 'timestamp'
-            ? normalizeVideoArrayResponse(edgeData, {
+        const edgeApiMatches = !edgeApi || normalizeIconicClassicsApiUrl(effectiveApiUrl) === edgeApi;
+        const edgePayload = edgeApiMatches ? edgeData : [];
+        const page = transformToVideoPage(
+          Array.isArray(edgePayload) && edgeCursorType === 'timestamp'
+            ? normalizeVideoArrayResponse(edgePayload, {
                 sort: feedType === 'classics' ? 'loops' : 'recent',
                 limit: EDGE_INJECTED_FEED_LIMIT,
               })
-            : edgeData;
-        const page = transformToVideoPage(edgePayload, edgeCursorType);
+            : edgePayload,
+          edgeCursorType
+        );
 
         // An empty or unparseable injected payload must never become the first
         // page (it would render the empty state and stop pagination) — fall

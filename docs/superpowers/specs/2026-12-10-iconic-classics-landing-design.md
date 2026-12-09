@@ -37,6 +37,7 @@ Leading the `classics` feed with Divine HQ's curated **"The Classics - Divine HQ
   - Paginates `GET /api/v2/lists/{pubkey}/{d_tag}/items?include=details&kind=30005` until `has_more` is false, optionally enriches missing `author_avatar` via `POST /api/users/bulk`, compacts items with the same hydration fields (`platform`, `tags`, `loops`, `video_url`, `thumbnail`, `dimensions`, `sha256`, etc.), and writes two gitignored outputs:
     - `src/data/iconicClassics.generated.json` (imported as text and validated by the SPA, with an optional glob for builds without the file).
     - `public/iconic-classics.json` (copied into `dist/` and read by Fastly `compute-js` via `readPublishedStaticFile('/iconic-classics.json')`).
+  - The SPA and Fastly require the snapshot's source API to match the feed API. Staging and production feeds use their own snapshots or fall back to their own archive.
 - **SPA Classics feed (`src/hooks/useInfiniteVideosFunnelcake.ts`):**
   - When pre-burned iconic Classics are present and `feedType === 'classics'`, serve them in page-sized chunks (`FEED_PAGE_SIZE`, preserving Divine HQ's curated order) synchronously with zero network call.
   - Once the pre-burned pages finish, seamlessly transition pagination to `GET /api/videos?classic=true&platform=vine&sort=loops` starting at offset `0`, filtering out any videos already shown (deduped by `videoAddress`) so scrolling never repeats an iconic video.

@@ -319,7 +319,8 @@ fetches Divine HQ's curated iconic Classics list (`kind: 30005`) into gitignored
 [`src/data/iconicClassics.ts`](./src/data/iconicClassics.ts)) and
 `public/iconic-classics.json` (read by [`compute-js/src/iconicClassics.js`](./compute-js/src/iconicClassics.js)
 from Fastly's static store). The edge reads the shell and snapshot from the
-same published index. Both edge HTML and SPA open with iconic classic Vines
+same published index. Both readers use the snapshot only when its API matches
+the feed's API. Both edge HTML and SPA open with iconic classic Vines
 without a runtime list fetch and continue into the Funnelcake archive query
 once scrolled past (or if pre-burn data is absent). Stale KV entries are served immediately
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),

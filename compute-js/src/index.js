@@ -574,7 +574,9 @@ async function fetchFeedData(
   event = null,
   { forceRefresh = false } = {}
 ) {
-  const CACHE_KEY = `cache:feed:${feedType}`;
+  const CACHE_KEY = feedType === 'classics'
+    ? `cache:feed:${feedType}:${funnelcakeTarget.apiHost}`
+    : `cache:feed:${feedType}`;
   const CACHE_TTL_SECONDS = 60;
   const STALE_MAX_AGE_SECONDS = 3600;
 
@@ -1268,6 +1270,7 @@ async function handleVideoPage(event, request, videoId, url, funnelcakeTarget) {
  * Handle feed/discovery pages — render edge-templated HTML with video feed.
  */
 async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
+  const feedApiBaseUrl = feedType === 'classics' ? `https://${funnelcakeTarget.apiHost}` : undefined;
   const CACHE_KEY = `page:feed:${feedPagePath(pathname)}`;
   const CACHE_TTL = 60;
   const STALE_MAX_AGE = 3600;
@@ -1292,7 +1295,11 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     if (cached) {
       const parsed = JSON.parse(await cached.text());
       const age = Math.floor(Date.now() / 1000) - parsed.timestamp;
-      if (parsed.assetMainJs === staticAssets.mainJs && parsed.classicsSnapshotKey === classicsSnapshotKey) {
+      if (
+        parsed.assetMainJs === staticAssets.mainJs
+        && parsed.classicsSnapshotKey === classicsSnapshotKey
+        && parsed.feedApiBaseUrl === feedApiBaseUrl
+      ) {
         if (age < CACHE_TTL) {
           console.log(`Feed page cache hit, type: ${feedType}, age: ${age}s`);
           return new Response(parsed.html, {
@@ -1314,6 +1321,7 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
   const refreshFeedPage = async (isBackground = false) => {
     const preburned = classicsSnapshotKey && await loadPreburnedIconicClassics({
       readStaticFile: (path) => readPublishedStaticFile(path, classicsOptions),
+      apiBaseUrl: feedApiBaseUrl,
     });
     // Always fetch fresh feed data when rebuilding the HTML cache entry so a
     // cold page:feed:* miss cannot stamp up-to-1h-stale cache:feed:* data as fresh.
@@ -1325,13 +1333,14 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     const videos = feedData.videos || feedData;
     const compactVideos = (Array.isArray(videos) ? videos : []).map(compactVideoForHydration);
     const feedJson = JSON.stringify(feedData.videos ? { ...feedData, videos: compactVideos } : compactVideos);
-    const html = renderFeedPage({ videos, feedType, pathname, feedJson, staticAssets });
+    const html = renderFeedPage({ videos, feedType, pathname, feedJson, staticAssets, feedApiBaseUrl });
     console.log('Rendered feed page, type:', feedType, 'videos:', videos.length, 'length:', html.length);
 
     const putPromise = contentStore.put(CACHE_KEY, JSON.stringify({
       html,
       timestamp: Math.floor(Date.now() / 1000),
       assetMainJs: staticAssets.mainJs,
+      feedApiBaseUrl,
       // If the new file is still propagating, retry the snapshot rather than
       // caching the archive fallback as that release's curated feed.
       classicsSnapshotKey: preburned ? classicsSnapshotKey : (feedType === 'classics' ? null : undefined),

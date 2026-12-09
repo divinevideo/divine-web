@@ -181,10 +181,11 @@ describe('preburnIconicClassics', () => {
     const publicJson = JSON.parse(readFileSync(join(rootDir, 'public/iconic-classics.json'), 'utf8'));
 
     expect(spaJson).toEqual(publicJson);
-    expect(spaJson).toHaveLength(1);
-    expect(spaJson[0].author_avatar).toBe('https://media.divine.video/avatar-a.jpg');
-    expect(spaJson[0].tags.some((t) => t[0] === 'proofmode' || t[0] === 'device_attestation')).toBe(false);
-    expect(spaJson[0].tags.some((t) => t[0] === 'loops')).toBe(true);
+    expect(spaJson.apiBaseUrl).toBe('https://api.divine.video');
+    expect(spaJson.videos).toHaveLength(1);
+    expect(spaJson.videos[0].author_avatar).toBe('https://media.divine.video/avatar-a.jpg');
+    expect(spaJson.videos[0].tags.some((t) => t[0] === 'proofmode' || t[0] === 'device_attestation')).toBe(false);
+    expect(spaJson.videos[0].tags.some((t) => t[0] === 'loops')).toBe(true);
   });
 
   it('removes stale generated files when SKIP_ICONIC_CLASSICS_PREBURN=1', async () => {
