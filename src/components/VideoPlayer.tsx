@@ -218,20 +218,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     } = useVideoPlayback();
     const isActive = activeVideoId === resolvedPlaybackId;
     const isUserPaused = userPausedVideoId === resolvedPlaybackId;
-    const isEffectivelyActive =
-      isActive || (Boolean(isPriority) && activeVideoId === null && !isUserPaused && !hasError);
     const shouldBePlayingRef = useRef(isActive && !isUserPaused && !hasError);
     shouldBePlayingRef.current = isActive && !isUserPaused && !hasError;
-    const isPriorityRef = useRef(Boolean(isPriority));
-    isPriorityRef.current = Boolean(isPriority);
     const isActiveRef = useRef(isActive);
     isActiveRef.current = isActive;
-    const activeVideoIdRef = useRef(activeVideoId);
-    activeVideoIdRef.current = activeVideoId;
-    const isUserPausedRef = useRef(isUserPaused);
-    isUserPausedRef.current = isUserPaused;
-    const hasErrorRef = useRef(hasError);
-    hasErrorRef.current = hasError;
 
     // Store context functions in refs to avoid unstable dependencies in setRefs callback
     // This prevents infinite loops when context functions change reference
@@ -272,6 +262,13 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       triggerOnce: false, // Allow re-triggering when scrolling
       skip: !manageVisibility && !isActive,
     });
+    const canStartBeforeActivation = Boolean(
+      isPriority && manageVisibility && !entry && activeVideoId === null && !isUserPaused && !hasError,
+    );
+    const isEffectivelyActive = isActive || canStartBeforeActivation;
+    const shouldStartPriorityPlayback = Boolean(isPriority && isEffectivelyActive && !isUserPaused && !hasError);
+    const shouldStartPriorityPlaybackRef = useRef(shouldStartPriorityPlayback);
+    shouldStartPriorityPlaybackRef.current = shouldStartPriorityPlayback;
 
     // Defer auth probes, poster fetches, and src attachment for off-screen cards so
     // initial page load gives the first video uncontested bandwidth on media.divine.video.
@@ -1200,12 +1197,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             // if present and start playback immediately without waiting for an
             // extra React render round-trip from VideoPlaybackContext.
             if (
-              isPriorityRef.current &&
+              shouldStartPriorityPlaybackRef.current &&
               !isKnownAgeRestricted &&
-              !requiresAuth &&
-              !isUserPausedRef.current &&
-              !hasErrorRef.current &&
-              (isActiveRef.current || activeVideoIdRef.current === null)
+              !requiresAuth
             ) {
               const ssrWindow = typeof window !== 'undefined'
                 ? (window as WindowWithSsrVideoHandoff)

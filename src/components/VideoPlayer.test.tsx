@@ -1511,6 +1511,32 @@ describe('VideoPlayer', () => {
       });
     });
 
+    it('lets the visibility observer stop a priority card that is off-screen', async () => {
+      const { useInView } = await import('react-intersection-observer');
+      (useInView as ReturnType<typeof vi.fn>).mockReturnValue({
+        ref: hlsTestState.inViewRef,
+        inView: false,
+        entry: { intersectionRatio: 0 } as IntersectionObserverEntry,
+      });
+      const onPlaybackStarted = vi.fn();
+      const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+      vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(true);
+      const { container } = render(
+        <VideoPlayer
+          videoId="priority-offscreen"
+          src="https://media.divine.video/priority-offscreen.mp4"
+          isPriority
+          onPlaybackStarted={onPlaybackStarted}
+        />
+      );
+
+      const video = container.querySelector('video')!;
+      expect(video.src).toBe('https://media.divine.video/priority-offscreen.mp4');
+      expect(play).not.toHaveBeenCalled();
+      fireEvent.playing(video);
+      expect(onPlaybackStarted).not.toHaveBeenCalled();
+    });
+
     it('starts priority direct MP4 playback immediately without waiting for activeVideoId round-trip and resumes SSR handoff time', async () => {
       const playSpy = vi.fn().mockResolvedValue(undefined);
       const pauseSpy = vi.fn();
