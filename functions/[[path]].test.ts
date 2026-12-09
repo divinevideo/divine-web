@@ -189,6 +189,20 @@ describe('functions/[[path]]', () => {
     },
   );
 
+  it('points the archive canonical link at divine.video from any host', async () => {
+    const response = await onRequest({
+      request: new Request('https://preview.pages.dev/v/legacy12345'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    const html = await response.text();
+    // The app and Fastly both declare this origin for /v/ pages.
+    expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
+    expect(html).toContain('property="og:url" content="https://divine.video/v/legacy12345"');
+    expect(html).not.toContain('preview.pages.dev/v/');
+  });
+
   it('keeps an encoded video identifier intact when the path has a trailing slash', async () => {
     const response = await onRequest({
       request: new Request('https://divine.video/video/legacy%3Ftitle/'),

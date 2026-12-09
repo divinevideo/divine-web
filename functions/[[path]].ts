@@ -167,8 +167,12 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
       return null;
     }
 
-    // Funnelcake can resolve origin IDs that /video/ would not recognize.
-    const pageUrl = new URL(isLegacyAlias ? `/v/${encodedId}` : `/video/${lookupId}`, url);
+    // Funnelcake can resolve origin IDs that /video/ would not recognize. The
+    // archive URL becomes the canonical link, so it names divine.video, as the
+    // app and Fastly do, whichever host served this request.
+    const pageUrl = isLegacyAlias
+      ? new URL(`/v/${encodedId}`, 'https://divine.video')
+      : new URL(`/video/${lookupId}`, url);
     // Archive lookups return raw event tags without a reliable moderation result.
     return buildVideoPageMeta(pageUrl, payload, { includeMedia: !isLegacyAlias });
   } catch {
