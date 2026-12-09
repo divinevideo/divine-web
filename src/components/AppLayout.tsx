@@ -67,36 +67,35 @@ export function AppLayout() {
   // request is abandoned: the feed must not appear late over another page. This is
   // decided while rendering, so it also holds when the chunk arrives in the same update
   // as the navigation.
-  const [fullscreenOriginKey, setFullscreenOriginKey] = useState<string | null>(null);
-  const fullscreenShownRef = useRef(false);
-  if (!fullscreenState.isOpen && fullscreenOriginKey !== null) {
-    setFullscreenOriginKey(null);
-  } else if (fullscreenState.isOpen && fullscreenOriginKey === null) {
-    fullscreenShownRef.current = false;
-    setFullscreenOriginKey(location.key);
+  const { isOpen, requestId } = fullscreenState;
+  const [fullscreenOrigin, setFullscreenOrigin] = useState<{ requestId: number; locationKey: string } | null>(null);
+  const fullscreenShownRef = useRef<number | null>(null);
+  if (!isOpen && fullscreenOrigin !== null) {
+    setFullscreenOrigin(null);
+  } else if (isOpen && fullscreenOrigin?.requestId !== requestId) {
+    setFullscreenOrigin({ requestId, locationKey: location.key });
   }
-  const fullscreenAbandoned = fullscreenState.isOpen
-    && fullscreenOriginKey !== null
-    && fullscreenOriginKey !== location.key
-    && !fullscreenShownRef.current;
+  const fullscreenAbandoned = isOpen
+    && fullscreenOrigin?.requestId === requestId
+    && fullscreenOrigin.locationKey !== location.key
+    && fullscreenShownRef.current !== requestId;
   const markFullscreenShown = useCallback(() => {
-    fullscreenShownRef.current = true;
-  }, []);
+    fullscreenShownRef.current = requestId;
+  }, [requestId]);
 
   useEffect(() => {
     if (fullscreenAbandoned) {
-      exitFullscreen();
+      exitFullscreen(requestId);
     }
-  }, [fullscreenAbandoned, exitFullscreen]);
+  }, [fullscreenAbandoned, exitFullscreen, requestId]);
 
-  // The request lives in a provider above the router, so it outlives this layout. If a
-  // navigation to a page outside the layout unmounts it before the feed first shows, a
-  // later remount must not adopt the request as its own: cancel it on the way out.
-  const fullscreenOpenRef = useRef(fullscreenState.isOpen);
-  fullscreenOpenRef.current = fullscreenState.isOpen;
+  // The provider outlives this layout, including when a destination opens its own request.
+  const openRequestRef = useRef<number | null>(null);
+  openRequestRef.current = isOpen ? requestId : null;
   useEffect(() => () => {
-    if (fullscreenOpenRef.current && !fullscreenShownRef.current) {
-      exitFullscreen();
+    const openRequest = openRequestRef.current;
+    if (openRequest !== null && fullscreenShownRef.current !== openRequest) {
+      exitFullscreen(openRequest);
     }
   }, [exitFullscreen]);
 
@@ -107,7 +106,7 @@ export function AppLayout() {
   }, []);
 
   const handleCloseFullscreen = useCallback(() => {
-    exitFullscreen();
+    exitFullscreen(requestId);
 
     const currentRequest = parseCompilationPlaybackParams(searchParams);
     if (!currentRequest.play) {
@@ -117,7 +116,7 @@ export function AppLayout() {
     const nextParams = new URLSearchParams(searchParams);
     clearCompilationPlaybackParams(nextParams);
     setSearchParams(nextParams, { replace: true });
-  }, [exitFullscreen, searchParams, setSearchParams]);
+  }, [exitFullscreen, requestId, searchParams, setSearchParams]);
 
   const handleCompilationVideoChange = useCallback((videoId: string) => {
     const currentRequest = parseCompilationPlaybackParams(searchParams);
@@ -158,7 +157,7 @@ export function AppLayout() {
 
       {/* Fullscreen video feed overlay */}
       {fullscreenState.isOpen && !fullscreenAbandoned && (
-        <ErrorBoundary fallback={<RunOnMount onMount={handleCloseFullscreen} />}>
+        <ErrorBoundary key={requestId} fallback={<RunOnMount onMount={handleCloseFullscreen} />}>
           <Suspense fallback={<FullscreenFeedLoading onClose={handleCloseFullscreen} />}>
             <FullscreenFeed
               videos={fullscreenState.videos}
