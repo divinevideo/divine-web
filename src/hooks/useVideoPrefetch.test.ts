@@ -94,6 +94,19 @@ describe('useVideoPrefetch', () => {
     expect(prefetchHrefs).toContain('https://media.divine.video/public-video.jpg');
   });
 
+  it('keeps each media URL intact when deriving stable effect dependencies', async () => {
+    const videoUrl = 'https://media.example/clip\n-one.mp4';
+    const thumbnailUrl = 'https://media.example/poster\n-one.jpg';
+    renderHook(() => useVideoPrefetch('video-1', [
+      makeVideo(),
+      makeVideo({ id: 'next-video', videoUrl, thumbnailUrl }),
+    ]));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledExactlyOnceWith(videoUrl, expect.anything()));
+    const links = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="prefetch"]'));
+    expect(links.map((link) => link.href)).toEqual([new URL(thumbnailUrl).href]);
+  });
+
   it('prefetches the 720p rendition of a Divine blob instead of the original', () => {
     const original = `https://media.divine.video/${'e'.repeat(64)}`;
 

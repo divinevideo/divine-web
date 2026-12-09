@@ -60,15 +60,6 @@ function appendImagePrefetchLinks(urls: string[]): HTMLLinkElement[] {
   });
 }
 
-/** Joins URLs into a stable effect dependency; the effects split it back. */
-function toUrlKey(urls: string[]): string {
-  return urls.join('\n');
-}
-
-function fromUrlKey(key: string): string[] {
-  return key ? key.split('\n') : [];
-}
-
 /**
  * Prefetch upcoming video URLs when the active video changes.
  * Warms the next two videos through cancellable CORS requests and hints their images.
@@ -86,12 +77,12 @@ export function useVideoPrefetch(
       ? []
       : videos.slice(activeIndex + 1, activeIndex + 1 + PREFETCH_COUNT);
     const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos, prefetchVideos);
-    return { imageKey: toUrlKey(imageUrls), videoKey: toUrlKey(videoUrls) };
+    return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoUrls) };
   }, [activeVideoId, prefetchVideos, videos]);
 
   useEffect(() => {
     preconnectToMediaDomains();
-    const links = appendImagePrefetchLinks(fromUrlKey(imageKey));
+    const links = appendImagePrefetchLinks(JSON.parse(imageKey) as string[]);
     if (links.length > 0) {
       debugLog(`[VideoPrefetch] Hinting ${links.length} upcoming thumbnails`);
     }
@@ -101,7 +92,7 @@ export function useVideoPrefetch(
   }, [imageKey]);
 
   useEffect(() => {
-    const videoUrls = fromUrlKey(videoKey);
+    const videoUrls: string[] = JSON.parse(videoKey);
     if (videoUrls.length === 0) return;
 
     let warmController: AbortController | null = null;
