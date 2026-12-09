@@ -99,6 +99,40 @@ describe('lazy Firebase loading behind consent', () => {
 
     log.mockRestore();
   });
+
+  it('preserves the first playback and latest identity while consented Firebase starts', async () => {
+    const mod = await import('./analytics');
+    mod.initializeAnalytics();
+    consentCallback?.(true);
+
+    mod.setAnalyticsUserId('first-user');
+    mod.setAnalyticsUserId('current-user');
+    mod.trackFirstVideoPlayback();
+    mod.trackFirstVideoPlayback();
+
+    expect(mockLogEvent).not.toHaveBeenCalled();
+    expect(mockSetUserId).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(mockLogEvent).toHaveBeenCalledTimes(1));
+    expect(mockLogEvent).toHaveBeenCalledWith(expect.anything(), 'first_video_playback', {
+      time_to_playback_ms: expect.any(Number),
+      time_to_playback_seconds: expect.any(Number),
+    });
+    expect(mockSetUserId).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'current-user');
+  });
+
+  it('discards pending playback and identity if consent is revoked during startup', async () => {
+    const mod = await import('./analytics');
+    mod.initializeAnalytics();
+    consentCallback?.(true);
+    mod.setAnalyticsUserId('previous-user');
+    mod.trackFirstVideoPlayback();
+    consentCallback?.(false);
+    consentCallback?.(true);
+
+    await vi.waitFor(() => expect(mockSetAnalyticsCollectionEnabled).toHaveBeenCalledWith(expect.anything(), true));
+    expect(mockLogEvent).not.toHaveBeenCalled();
+    expect(mockSetUserId).not.toHaveBeenCalled();
+  });
 });
 
 describe('trackNonFatalError console echo', () => {

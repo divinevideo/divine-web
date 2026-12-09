@@ -48,6 +48,8 @@ let analyticsEnabled = false;
 let consentGranted = false;
 let enablePromise: Promise<void> | null = null;
 let errorHandlersSetUp = false;
+let pendingUserId: string | null | undefined;
+let pendingFirstPlaybackTime: number | undefined;
 
 /**
  * Register the GDPR consent listener for Firebase Analytics and Performance.
@@ -120,6 +122,9 @@ async function enableAnalytics(): Promise<void> {
       firebasePerf = performanceMod.getPerformance(app);
       analyticsEnabled = true;
 
+      if (pendingUserId !== undefined) setAnalyticsUserId(pendingUserId);
+      if (pendingFirstPlaybackTime !== undefined) logFirstVideoPlayback(pendingFirstPlaybackTime);
+
       console.log('[Analytics] Firebase Analytics enabled (consent granted)');
       console.log('[Performance] Firebase Performance Monitoring enabled');
 
@@ -130,6 +135,8 @@ async function enableAnalytics(): Promise<void> {
     } catch (error) {
       console.error('[Analytics] Failed to enable analytics:', error);
     } finally {
+      pendingUserId = undefined;
+      pendingFirstPlaybackTime = undefined;
       enablePromise = null;
     }
   })();
@@ -139,6 +146,8 @@ async function enableAnalytics(): Promise<void> {
 
 function disableAnalytics() {
   consentGranted = false;
+  pendingUserId = undefined;
+  pendingFirstPlaybackTime = undefined;
   if (analytics && analyticsMod) {
     analyticsMod.setAnalyticsCollectionEnabled(analytics, false);
   }
@@ -219,7 +228,12 @@ export function trackNonFatalError(error: Error, context?: Record<string, unknow
  * Set the current user ID for analytics
  */
 export function setAnalyticsUserId(userId: string | null) {
-  if (isSuppressed() || !analytics || !analyticsMod || !analyticsEnabled) return;
+  if (isSuppressed()) return;
+  if (consentGranted && enablePromise && !analyticsEnabled) {
+    pendingUserId = userId;
+    return;
+  }
+  if (!analytics || !analyticsMod || !analyticsEnabled) return;
 
   try {
     if (userId) {
@@ -318,6 +332,14 @@ export function trackFirstVideoPlayback() {
 
   const timeToFirstVideo = Math.round(window.performance.now());
 
+  if (!isSuppressed() && consentGranted && enablePromise && !analyticsEnabled) {
+    pendingFirstPlaybackTime = timeToFirstVideo;
+    return;
+  }
+  logFirstVideoPlayback(timeToFirstVideo);
+}
+
+function logFirstVideoPlayback(timeToFirstVideo: number) {
   trackEvent('first_video_playback', {
     time_to_playback_ms: timeToFirstVideo,
     time_to_playback_seconds: Math.round(timeToFirstVideo / 100) / 10, // 1 decimal place
