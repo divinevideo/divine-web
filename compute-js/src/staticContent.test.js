@@ -32,6 +32,26 @@ describe('extractStaticAssetsFromHtml', () => {
     expect(extractStaticAssetsFromHtml(html)).toEqual({
       mainJs: '/assets/index-IjKl.js',
       mainCss: '/assets/index-EfGh.css',
+      modulePreloads: [],
+    });
+  });
+
+  it('extracts modulepreload vendor chunks while deduplicating the entry script', () => {
+    const html = `
+      <script type="module" crossorigin src="/assets/index-IjKl.js"></script>
+      <link rel="modulepreload" crossorigin href="/assets/vendor-react-1234.js">
+      <link href="/assets/vendor-query-5678.js" rel="modulepreload" crossorigin>
+      <link rel="modulepreload" crossorigin href="/assets/index-IjKl.js">
+      <link rel="stylesheet" crossorigin href="/assets/index-EfGh.css">
+    `;
+
+    expect(extractStaticAssetsFromHtml(html)).toEqual({
+      mainJs: '/assets/index-IjKl.js',
+      mainCss: '/assets/index-EfGh.css',
+      modulePreloads: [
+        '/assets/vendor-react-1234.js',
+        '/assets/vendor-query-5678.js',
+      ],
     });
   });
 

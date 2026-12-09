@@ -36,20 +36,20 @@ export function formatDistanceToNow(
   let value: number;
   let unit: Intl.RelativeTimeFormatUnit;
 
-  if (absSeconds < 45 * MINUTE_SECONDS) {
-    value = Math.max(1, Math.round(absSeconds / MINUTE_SECONDS));
+  if (absSeconds < HOUR_SECONDS) {
+    value = Math.max(1, Math.floor(absSeconds / MINUTE_SECONDS));
     unit = 'minute';
-  } else if (absSeconds < 22 * HOUR_SECONDS) {
-    value = Math.max(1, Math.round(absSeconds / HOUR_SECONDS));
+  } else if (absSeconds < DAY_SECONDS) {
+    value = Math.floor(absSeconds / HOUR_SECONDS);
     unit = 'hour';
-  } else if (absSeconds < 26 * DAY_SECONDS) {
-    value = Math.max(1, Math.round(absSeconds / DAY_SECONDS));
+  } else if (absSeconds < MONTH_SECONDS) {
+    value = Math.floor(absSeconds / DAY_SECONDS);
     unit = 'day';
-  } else if (absSeconds < 11 * MONTH_SECONDS) {
-    value = Math.max(1, Math.round(absSeconds / MONTH_SECONDS));
+  } else if (absSeconds < YEAR_SECONDS) {
+    value = Math.min(11, Math.max(1, Math.floor(absSeconds / MONTH_SECONDS)));
     unit = 'month';
   } else {
-    value = Math.max(1, Math.round(absSeconds / YEAR_SECONDS));
+    value = Math.max(1, Math.floor(absSeconds / YEAR_SECONDS));
     unit = 'year';
   }
 

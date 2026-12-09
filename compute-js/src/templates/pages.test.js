@@ -53,17 +53,20 @@ describe('edge page templates', () => {
     expect(html).toContain('\\u2028\\u2029');
   });
 
-  it('uses the resolved production app entry script when provided', () => {
+  it('uses the resolved production app entry script and vendor modulepreloads when provided', () => {
     const html = renderFeedPage({
       videos: [],
       pathname: '/',
       staticAssets: {
         mainJs: '/assets/index-abc123.js',
         mainCss: '/assets/index-abc123.css',
+        modulePreloads: ['/assets/vendor-react-111.js', '/assets/vendor-query-222.js'],
       },
     });
 
-    expect(html).toContain('<link rel="modulepreload" href="/assets/index-abc123.js" />');
+    expect(html).toContain('<link rel="modulepreload" href="/assets/index-abc123.js" crossorigin />');
+    expect(html).toContain('<link rel="modulepreload" href="/assets/vendor-react-111.js" crossorigin />');
+    expect(html).toContain('<link rel="modulepreload" href="/assets/vendor-query-222.js" crossorigin />');
     expect(html).toContain('<script type="module" src="/assets/index-abc123.js"></script>');
     expect(html).toContain('<link rel="stylesheet" href="/assets/index-abc123.css" />');
     expect(html).toContain('media="print" onload="this.media=\'all\'"');

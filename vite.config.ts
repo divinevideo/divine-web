@@ -71,7 +71,10 @@ export default defineConfig(() => ({
               return "vendor-react";
             }
 
-            if (normalizedId.includes("/node_modules/@tanstack/")) {
+            if (
+              normalizedId.includes("/node_modules/@tanstack/react-query/") ||
+              normalizedId.includes("/node_modules/@tanstack/query-core/")
+            ) {
               return "vendor-query";
             }
           }

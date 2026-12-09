@@ -13,17 +13,32 @@ export function hasViteEntryScript(html) {
 }
 
 export function extractStaticAssetsFromHtml(html) {
-  const scriptSources = [...String(html).matchAll(/<script\b[^>]*\bsrc=(["'])([^"']+\.js)\1[^>]*>/gi)]
+  const source = String(html);
+  const scriptSources = [...source.matchAll(/<script\b[^>]*\bsrc=(["'])([^"']+\.js)\1[^>]*>/gi)]
     .map(match => match[2]);
   const mainJs = scriptSources.find(src => /\/assets\/index-[^/"']+\.js$/.test(src)) || null;
   if (!mainJs) return null;
 
-  const cssSources = [...String(html).matchAll(/<link\b[^>]*\bhref=(["'])([^"']+\.css)\1[^>]*>/gi)]
+  const cssSources = [...source.matchAll(/<link\b[^>]*\bhref=(["'])([^"']+\.css)\1[^>]*>/gi)]
     .map(match => match[2]);
+
+  const modulePreloads = [];
+  const seenPreloads = new Set([mainJs]);
+  for (const match of source.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = match[0];
+    if (!/\brel=(["'])modulepreload\1/i.test(tag)) continue;
+    const hrefMatch = tag.match(/\bhref=(["'])([^"']+\.js)\1/i);
+    const href = hrefMatch?.[2];
+    if (href && !seenPreloads.has(href)) {
+      seenPreloads.add(href);
+      modulePreloads.push(href);
+    }
+  }
 
   return {
     mainJs,
     mainCss: cssSources[0] || '',
+    modulePreloads,
   };
 }
 
