@@ -129,9 +129,9 @@ describe('functions/[[path]]', () => {
     vi.unstubAllGlobals();
   });
 
-  it('injects video-specific social metadata for video routes', async () => {
+  it.each(['/video/abc123', '/v/abc123'])('injects video-specific social metadata for %s', async (path) => {
     const response = await onRequest({
-      request: new Request('https://divine.video/video/abc123'),
+      request: new Request(`https://divine.video${path}`),
       next: async () => new Response('not found', { status: 404 }),
       env: {},
     });
@@ -139,6 +139,7 @@ describe('functions/[[path]]', () => {
     const html = await response.text();
 
     expect(response.status).toBe(200);
+    expect(response.headers.get('Location')).toBeNull();
     expect(html).toContain('<title>Bangkok rooftop</title>');
     expect(html).toContain('property="og:url" content="https://divine.video/video/abc123"');
     expect(html).toContain('property="og:type" content="video.other"');

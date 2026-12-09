@@ -237,9 +237,9 @@ async function routeRequest(event) {
   // 5. Handle video pages — serve full edge-templated HTML (with VideoObject JSON-LD)
   // for browsers and search engines; keep compact OG player cards for social unfurlers.
   const isSearchEngineForVideo = isSearchCrawler(request.headers.get('User-Agent') || '');
+  const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
   let attemptedEdgeVideoPage = false;
-  if ((!isSocialMediaCrawler(request) || isSearchEngineForVideo) && url.pathname.startsWith('/video/')) {
-    const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
+  if ((!isSocialMediaCrawler(request) || isSearchEngineForVideo) && videoId) {
     if (videoId) {
       attemptedEdgeVideoPage = true;
       console.log('Handling video page, id:', videoId);
@@ -257,24 +257,11 @@ async function routeRequest(event) {
 
   // 6. Handle dynamic OG meta tags for crawler requests
   if (isSocialMediaCrawler(request) && !serveSearchFeed) {
-    if (url.pathname.startsWith('/video/') && !attemptedEdgeVideoPage) {
+    if (videoId && !attemptedEdgeVideoPage) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
-      const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
       console.log('Video ID:', videoId);
       if (videoId) {
         const ogResponse = await handleVideoOgTags(request, videoId, url, funnelcakeTarget);
-        if (ogResponse) {
-          return ogResponse;
-        }
-      }
-      console.log('Falling through to SPA handler');
-    }
-
-    if (url.pathname.startsWith('/v/')) {
-      console.log('Handling legacy Vine vanity URL for crawler, path:', url.pathname);
-      const legacyId = url.pathname.split('/v/')[1]?.split('?')[0];
-      if (legacyId) {
-        const ogResponse = await handleVideoOgTags(request, legacyId, url, funnelcakeTarget);
         if (ogResponse) {
           return ogResponse;
         }

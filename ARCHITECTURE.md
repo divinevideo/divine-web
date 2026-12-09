@@ -259,6 +259,12 @@ function) skip their per-video metadata lookup for coordinate and NIP-19 routes,
 Cloudflare function also omits its oEmbed link. They fall back to generic
 metadata: the shell's, or for crawlers on Fastly its "Video on Divine" card.
 
+Original Vine clip paths `/v/:id` render `VideoPage` directly, using the
+original clip ID for lookup while preserving the path, query string, and
+fragment. Fastly serves the same edge-rendered video HTML for `/v/:id` and
+`/video/:id`; Cloudflare Pages injects video metadata for either path. The
+existing `/video/:id` canonical metadata remains unchanged.
+
 ## Styling
 
 TailwindCSS utility classes throughout. `tailwind-merge` resolves class

@@ -91,18 +91,18 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
   );
 }
 
-export function VideoPage() {
+export function VideoPage({ videoId }: { videoId?: string } = {}) {
   const [searchParams] = useSearchParams();
   const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
   if (context?.source === 'restorations') {
     return isPopularRestorationsEnabled()
-      ? <RestorationsVideoPage context={context} />
-      : <VideoPageContent context={null} />;
+      ? <RestorationsVideoPage context={context} videoId={videoId} />
+      : <VideoPageContent context={null} videoId={videoId} />;
   }
-  return <VideoPageContent context={context} />;
+  return <VideoPageContent context={context} videoId={videoId} />;
 }
 
-function RestorationsVideoPage({ context }: { context: VideoNavigationContext }) {
+function RestorationsVideoPage({ context, videoId }: { context: VideoNavigationContext; videoId?: string }) {
   const restorations = useRecentRestorations({
     enabled: Boolean(context.restorationBatch),
     visitKey: context.restorationVisitKey,
@@ -112,19 +112,20 @@ function RestorationsVideoPage({ context }: { context: VideoNavigationContext })
     () => context.restorationVisitKey ? context : { ...context, restorationVisitKey: restorations.visitKey },
     [context, restorations.visitKey],
   );
-  return <VideoPageContent context={playbackContext} restorations={restorations} />;
+  return <VideoPageContent context={playbackContext} restorations={restorations} videoId={videoId} />;
 }
 
-function VideoPageContent({ context, restorations }: {
+function VideoPageContent({ context, restorations, videoId }: {
   context: VideoNavigationContext | null;
   restorations?: ReturnType<typeof useRecentRestorations>;
+  videoId?: string;
 }) {
   const { t } = useTranslation();
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
   const { id: routeId } = useParams<{ id: string }>();
   const { pathname, state } = useLocation();
-  const id = decodeRouteIdentifier(pathname, routeId);
+  const id = videoId ?? decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
   const legacyAuthor = searchParams.get('author');
   const routeTarget = useMemo(() => parseVideoRouteId(id || '', legacyAuthor), [id, legacyAuthor]);

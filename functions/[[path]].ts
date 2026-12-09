@@ -80,11 +80,11 @@ function upsertLinkTag(html: string, rel: string, type: string, href: string): s
 }
 
 function isVideoPage(path: string): boolean {
-  return /^\/video\/([^/]+)$/.test(path);
+  return /^\/(?:video|v)\/([^/]+)$/.test(path);
 }
 
 function extractVideoId(path: string): string | null {
-  const match = path.match(/^\/video\/([^/]+)$/);
+  const match = path.match(/^\/(?:video|v)\/([^/]+)$/);
   return match ? match[1] : null;
 }
 
@@ -152,7 +152,7 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
 }
 
 async function fetchVideoMeta(url: URL): Promise<PageMeta | null> {
-  const match = url.pathname.match(/^\/(?:video|embed)\/([^/]+)$/);
+  const match = url.pathname.match(/^\/(?:video|v|embed)\/([^/]+)$/);
   if (!match) {
     return null;
   }
@@ -315,7 +315,7 @@ async function fetchCategoryMeta(url: URL): Promise<PageMeta | null> {
 }
 
 async function fetchRouteMeta(url: URL): Promise<PageMeta | null> {
-  if (url.pathname.startsWith('/video/')) {
+  if (isVideoPage(url.pathname)) {
     return fetchVideoMeta(url);
   }
 

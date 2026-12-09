@@ -101,6 +101,58 @@ describe('fixed restoration page metadata', () => {
   );
 });
 
+describe('original classic video paths', () => {
+  it.each(['Mozilla/5.0', 'Googlebot/2.1', 'Twitterbot/1.0'])(
+    'looks up the original clip ID and serves video metadata for %s',
+    async (userAgent) => {
+      const fetchVideo = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+        event: {
+          id: 'archived-event', pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
+          content: '',
+          tags: [
+            ['d', 'legacy12345'], ['title', 'Classic clip'], ['platform', 'vine'],
+            ['imeta', 'url https://media.example/classic.mp4', 'm video/mp4'],
+          ],
+        },
+        stats: {},
+      }), { headers: { 'Content-Type': 'application/json' } }));
+      try {
+        const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': userAgent });
+        const html = await response.text();
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Location')).toBeNull();
+        expect(html).toContain('Classic clip');
+        expect(html).toContain('https://media.example/classic.mp4');
+        expect(fetchVideo).toHaveBeenCalledWith(
+          expect.stringContaining('/api/videos/legacy12345'), expect.anything(),
+        );
+      } finally {
+        fetchVideo.mockRestore();
+      }
+    },
+  );
+
+  it.each(['Mozilla/5.0', 'Googlebot/2.1'])(
+    'serves the cached video HTML without redirecting for %s',
+    async (userAgent) => {
+      const html = '<html><body><video src="https://media.example/classic.mp4"></video></body></html>';
+      kv.set('page:video:legacy12345', JSON.stringify({
+        html,
+        timestamp: Math.floor(Date.now() / 1000),
+        assetMainJs: '/assets/index-abc.js',
+      }));
+
+      const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': userAgent });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Location')).toBeNull();
+      expect(await response.text()).toBe(html);
+      expectHostVary(response);
+    },
+  );
+});
+
 describe('subdomain misses never reach a shared cache', () => {
   it('serves an unknown subdomain root as an uncacheable 404', async () => {
     const response = await dispatch('/', 'nobody.divine.video');

@@ -4,10 +4,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { VideoPage } from './VideoPage';
+import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 import { NIP19Page } from './NIP19Page';
 import { initializeI18n } from '@/lib/i18n';
 
@@ -53,7 +54,7 @@ vi.mock('@/lib/funnelcakeClient', () => ({
   // The author's newest videos do not include this one, so after REST
   // answers with another account's video only the relay can find it.
   fetchUserVideos: vi.fn(async () => ({ videos: [] })),
-  searchVideos: vi.fn(),
+  searchVideos: vi.fn(async () => ({ videos: [] })),
 }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
 vi.mock('@/hooks/useFeaturedTab', () => ({ useFeaturedTab: () => ({ tab: null, isResolved: true }) }));
@@ -90,6 +91,7 @@ function renderAt(path: string) {
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/video/:id" element={<VideoPage />} />
+          <Route path="/v/:legacyVineId" element={<><LegacyVineVideoPage /><CurrentLocation /></>} />
           <Route path="/:nip19" element={<NIP19Page />} />
         </Routes>
       </MemoryRouter>
@@ -99,6 +101,11 @@ function renderAt(path: string) {
 }
 
 const authorNaddr = () => nip19.naddrEncode({ kind: 34236, pubkey: AUTHOR, identifier: SHARED_D_TAG });
+
+function CurrentLocation() {
+  const location = useLocation();
+  return <output aria-label="Current URL">{location.pathname}{location.search}{location.hash}</output>;
+}
 
 describe('VideoPage author-named video links', () => {
   let client: QueryClient | undefined;
@@ -121,6 +128,33 @@ describe('VideoPage author-named video links', () => {
 
   afterEach(() => {
     client?.clear();
+  });
+
+  it('loads a classic clip by its original ID and keeps its URL', async () => {
+    mockFetchVideoById.mockResolvedValue({
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: 'restored-d-tag', video_url: 'https://media.example/classic.mp4',
+      classic: true, platform: 'vine',
+    });
+
+    const path = `/v/legacy12345?source=search&q=loops&author=${SQUATTER}#comments`;
+    client = renderAt(path);
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
+    expect(mockFetchVideoById).toHaveBeenCalledWith(
+      expect.any(String), 'legacy12345', undefined, expect.any(AbortSignal),
+    );
+  });
+
+  it('keeps a missing classic clip on its original URL', async () => {
+    mockFetchVideoById.mockResolvedValue(null);
+
+    client = renderAt('/v/missing1234');
+
+    expect(await screen.findByText('404')).toBeInTheDocument();
+    expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent('/v/missing1234');
   });
 
   it("opens the named author's video from an naddr1 link when REST answers with another account's", async () => {
