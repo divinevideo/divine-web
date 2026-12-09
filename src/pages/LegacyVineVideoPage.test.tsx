@@ -27,8 +27,8 @@ function CurrentLocation() {
   return <output aria-label="Current URL">{pathname}{search}{hash}</output>;
 }
 
-function renderWithRoute(path: string, report = vi.fn()) {
-  return render(
+function routeTree(path: string, report: ReturnType<typeof vi.fn>) {
+  return (
     <PagePerformanceContext.Provider value={report}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -36,8 +36,12 @@ function renderWithRoute(path: string, report = vi.fn()) {
           <Route path="/video/:id" element={<div>Unexpected redirect</div>} />
         </Routes>
       </MemoryRouter>
-    </PagePerformanceContext.Provider>,
+    </PagePerformanceContext.Provider>
   );
+}
+
+function renderWithRoute(path: string, report = vi.fn()) {
+  return render(routeTree(path, report));
 }
 
 function setLookupResult(result: { video: unknown; isLoading: boolean }) {
@@ -79,6 +83,22 @@ describe('LegacyVineVideoPage', () => {
       expect(screen.queryByText('Unexpected redirect')).not.toBeInTheDocument();
     },
   );
+
+  it('keeps playing the resolved clip when a later archive lookup comes back empty', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false });
+    const report = vi.fn();
+    const view = renderWithRoute('/v/legacy12345', report);
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+
+    // A background refetch (stale query + reconnect) whose request failed:
+    // fetchVideoById turns the failure into a null result.
+    setLookupResult({ video: null, isLoading: false });
+    view.rerender(routeTree('/v/legacy12345', report));
+
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+    expect(screen.queryByText('404')).not.toBeInTheDocument();
+    expect(report).not.toHaveBeenCalledWith('error');
+  });
 
   it.each([
     nip19.naddrEncode({ kind: 34236, pubkey: 'a'.repeat(64), identifier: 'sample-video' }),

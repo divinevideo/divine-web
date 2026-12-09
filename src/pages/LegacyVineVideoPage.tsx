@@ -1,4 +1,5 @@
 import { decode } from 'nostr-tools/nip19';
+import { useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
@@ -29,7 +30,16 @@ export function LegacyVineVideoPage() {
     enabled: needsLookup,
   });
 
-  usePageContentReady(!legacyVineId || (needsLookup && !isLoading && !video) ? 'error' : null);
+  // Once the archive ID has resolved, keep that event on screen. The lookup
+  // stays mounted under the player, and a failed background refetch comes
+  // back as null, which must not swap a playing clip for NotFound.
+  const [resolved, setResolved] = useState<{ routeId: string; eventId: string } | null>(null);
+  if (video && (resolved?.routeId !== legacyVineId || resolved.eventId !== video.id)) {
+    setResolved({ routeId: legacyVineId, eventId: video.id });
+  }
+  const archiveEventId = video?.id ?? (resolved?.routeId === legacyVineId ? resolved.eventId : undefined);
+
+  usePageContentReady(!legacyVineId || (needsLookup && !isLoading && !archiveEventId) ? 'error' : null);
 
   if (directVideo) {
     return <VideoPage videoId={legacyVineId} />;
@@ -39,7 +49,7 @@ export function LegacyVineVideoPage() {
     return <NotFound />;
   }
 
-  if (isLoading) {
+  if (isLoading && !archiveEventId) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-muted-foreground">Finding this Vine...</div>
@@ -47,9 +57,9 @@ export function LegacyVineVideoPage() {
     );
   }
 
-  if (!video) {
+  if (!archiveEventId) {
     return <NotFound />;
   }
 
-  return <VideoPage archiveEventId={video.id} />;
+  return <VideoPage archiveEventId={archiveEventId} />;
 }
