@@ -546,7 +546,7 @@
   },
   "contentWarningOverlay": {
     "heading": "콘텐츠 경고",
-    "flashingLightsNotice": "번짝이는 불빛을 포함해요 (광과민 주의)",
+    "flashingLightsNotice": "번쩍이는 불빛을 포함해요 (광과민 주의)",
     "viewAnyway": "그래도 보기",
     "labels": {
       "nudity": "노출",
@@ -562,11 +562,11 @@
       "profanity": "욕설",
       "hate": "혐오 발언",
       "harassment": "괴롭힘",
-      "flashingLights": "번짝이는 불빛",
+      "flashingLights": "번쩍이는 불빛",
       "aiGenerated": "AI 생성",
       "deepfake": "딥페이크",
       "spam": "스팸",
-      "scam": "사기/사기",
+      "scam": "사기",
       "spoiler": "스포일러",
       "misleading": "오해의 소지",
       "sensitive": "민감한 콘텐츠"
