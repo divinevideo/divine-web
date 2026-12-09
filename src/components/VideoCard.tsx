@@ -808,7 +808,7 @@ export function VideoCard({
               )}
 
               {/* Fullscreen button overlay - bottom left corner */}
-              {isPlaying && !videoError && onEnterFullscreen && (
+              {isPlaying && !videoError && !isMediaCovered && onEnterFullscreen && (
                 <Button
                   variant="ghost"
                   size="sm"

@@ -755,6 +755,23 @@ describe('VideoCard', () => {
     expect(screen.queryByRole('button', { name: 'Unmute' })).not.toBeInTheDocument();
   });
 
+  it('keeps the fullscreen button off an auto-play card until its content warning is revealed', () => {
+    render(<VideoCard video={makeVideo({ contentWarnings: ['spoiler'] })} onEnterFullscreen={vi.fn()} />);
+
+    expect(screen.queryByRole('button', { name: 'Enter fullscreen' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+
+    expect(screen.getByRole('button', { name: 'Enter fullscreen' })).toBeInTheDocument();
+  });
+
+  it('keeps the fullscreen button off an auto-play card behind the age gate', () => {
+    render(<VideoCard video={makeVideo({ ageRestricted: true })} onEnterFullscreen={vi.fn()} />);
+
+    expect(screen.getByText('Log in to view')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enter fullscreen' })).not.toBeInTheDocument();
+  });
+
   it('age-gates a card its creator labeled gambling', () => {
     render(<VideoCard video={makeVideo({ contentWarnings: ['gambling'] })} mode="thumbnail" />);
 
