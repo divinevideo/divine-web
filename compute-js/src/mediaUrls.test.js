@@ -9,9 +9,9 @@ describe('isVineMigratedVideo', () => {
   it('detects classics feed and Vine metadata markers', () => {
     expect(isVineMigratedVideo({}, 'classics')).toBe(true);
     expect(isVineMigratedVideo({ platform: 'vine' }, 'trending')).toBe(true);
-    expect(isVineMigratedVideo({ is_vine_migrated: true }, 'trending')).toBe(true);
     expect(isVineMigratedVideo({ classic: true }, 'trending')).toBe(true);
     expect(isVineMigratedVideo({ tags: [['platform', 'vine']] }, 'trending')).toBe(true);
+    expect(isVineMigratedVideo({ tags: [['origin', 'Vine']] }, 'trending')).toBe(true);
     expect(isVineMigratedVideo({ platform: 'divine' }, 'trending')).toBe(false);
   });
 });
@@ -32,6 +32,16 @@ describe('getPreferredEdgeVideoUrl', () => {
   it('picks 720p.mp4 for modern media.divine.video blobs with original fallback', () => {
     expect(getPreferredEdgeVideoUrl({ video_url: BLOB_URL }, { feedType: 'trending' })).toEqual({
       preferredUrl: `https://media.divine.video/${HASH}/720p.mp4`,
+      fallbackUrl: BLOB_URL,
+    });
+  });
+
+  it('matches the player’s 480p rendition for an origin-tag-only Vine clip', () => {
+    expect(getPreferredEdgeVideoUrl({
+      video_url: BLOB_URL,
+      tags: [['origin', 'vine']],
+    }, { feedType: 'trending' })).toEqual({
+      preferredUrl: `https://media.divine.video/${HASH}/480p.mp4`,
       fallbackUrl: BLOB_URL,
     });
   });

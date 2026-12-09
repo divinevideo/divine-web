@@ -11,13 +11,13 @@ const ORIGINAL_BLOB_PATH = /^\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
 export function isVineMigratedVideo(video, feedType = '') {
   if (!video || typeof video !== 'object') return false;
   if (feedType === 'classics') return true;
-  if (video.platform === 'vine' || video.is_vine_migrated === true || video.classic === true) {
+  if (video.platform === 'vine' || video.classic === true) {
     return true;
   }
   if (Array.isArray(video.tags)) {
-    return video.tags.some(
-      (tag) => Array.isArray(tag) && tag[0] === 'platform' && String(tag[1]).toLowerCase() === 'vine',
-    );
+    const platform = video.tags.find((tag) => Array.isArray(tag) && tag[0] === 'platform')?.[1];
+    const origin = video.tags.find((tag) => Array.isArray(tag) && tag[0] === 'origin')?.[1];
+    return [platform, origin].some((value) => typeof value === 'string' && value.toLowerCase() === 'vine');
   }
   return false;
 }
