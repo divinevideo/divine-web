@@ -212,6 +212,18 @@ describe('VideoPlayer', () => {
       await act(async () => { await vi.dynamicImportSettled(); });
       expect(hlsTestState.instances).toHaveLength(0);
     });
+
+    it('does not attach an inactive fullscreen HLS neighbor even near the viewport', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const { container } = render(
+        <VideoPlayer videoId="inactive-neighbor" src="https://example.com/video.mp4"
+          hlsUrl="https://example.com/video.m3u8" manageVisibility={false} />,
+      );
+      await act(async () => { await vi.dynamicImportSettled(); });
+
+      expect(hlsTestState.instances).toHaveLength(0);
+      expect(container.querySelector('video')).not.toHaveAttribute('src');
+    });
   });
 
   describe('URL handling - allUrls state management', () => {
@@ -471,7 +483,49 @@ describe('VideoPlayer', () => {
     });
   });
 
+  it('keeps the poster visible until HLS has frame data', async () => {
+    hlsTestState.isSupported.mockReturnValue(true);
+    const posterUrl = 'https://example.com/hls-poster.jpg';
+    const { container } = render(<VideoPlayer videoId="hls-poster" src="https://example.com/video.mp4"
+      hlsUrl="https://example.com/video.m3u8" poster={posterUrl} isPriority />);
+
+    await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected rendered video element');
+    const poster = container.querySelector(`img[src="${posterUrl}"]`);
+    expect(poster).toHaveClass('opacity-100');
+
+    act(() => hlsTestState.instances[0].handlers.hlsManifestParsed[0]('hlsManifestParsed', {}));
+    expect(poster).toHaveClass('opacity-100');
+
+    fireEvent.loadedData(video);
+    expect(poster).toHaveClass('opacity-0');
+  });
+
   describe('protected media auth failures', () => {
+    it('removes both posters when verified HLS playback needs a retry', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const verification = useAdultVerification();
+      hlsTestState.isSupported.mockReturnValue(true);
+      const posterUrl = 'https://example.com/hls-auth-poster.jpg';
+      await vi.mocked(useAdultVerification).withImplementation(() => ({ ...verification, isVerified: true }), async () => {
+        const { container } = render(<VideoPlayer videoId="hls-auth-poster" src="https://example.com/video.mp4"
+          hlsUrl="https://example.com/video.m3u8" poster={posterUrl} isPriority />);
+
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        const video = container.querySelector('video');
+        const posterSelector = `img[src="${posterUrl}"]`;
+        expect(video).toHaveAttribute('poster', posterUrl);
+        expect(container.querySelector(posterSelector)).toBeInTheDocument();
+
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { response: { code: 403 } }));
+
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(video).not.toHaveAttribute('poster');
+        expect(container.querySelector(posterSelector)).not.toBeInTheDocument();
+      });
+    });
+
     it('continues direct playback when auth preflight returns no result', async () => {
       const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
       (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
@@ -1328,6 +1382,140 @@ describe('VideoPlayer', () => {
         expect(priorityVideo.src).toBe('https://media.divine.video/priority.mp4');
       });
       expect(priorityVideo.getAttribute('poster')).toBe('https://media.divine.video/priority.jpg');
+    });
+
+    it('skips IntersectionObserver visibility reporting when manageVisibility is false', () => {
+      render(
+        <VideoPlayer
+          videoId="controlled-fullscreen"
+          src="https://example.com/controlled.mp4"
+          manageVisibility={false}
+          isPriority
+        />
+      );
+
+      expect(mockUpdateVideoVisibility).not.toHaveBeenCalled();
+    });
+
+    it('gives a deferred fullscreen neighbor the full spinner delay after activation', async () => {
+      vi.useFakeTimers();
+      try {
+        const props = {
+          videoId: 'fullscreen-neighbor',
+          src: 'https://example.com/neighbor.mp4',
+          manageVisibility: false,
+        };
+        const { rerender } = render(<VideoPlayer {...props} />);
+        await act(async () => { vi.advanceTimersByTime(1000); });
+
+        rerender(<VideoPlayer {...props} isPriority />);
+        await act(async () => { vi.advanceTimersByTime(249); });
+        expect(screen.queryByRole('img', { name: 'Loading...' })).not.toBeInTheDocument();
+
+        await act(async () => { vi.advanceTimersByTime(1); });
+        expect(screen.getByRole('img', { name: 'Loading...' })).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('measures visibility for the active fullscreen player without changing playback ownership', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const { useInView } = await import('react-intersection-observer');
+      const { useVideoMetricsTracker } = await import('@/hooks/useVideoMetricsTracker');
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(), activeVideoId: 'fullscreen:controlled',
+      });
+      const observedEntry = { intersectionRatio: 0.75 } as IntersectionObserverEntry;
+      const observation = (entry?: IntersectionObserverEntry): ReturnType<typeof useInView> => {
+        const ref = hlsTestState.inViewRef;
+        const inView = Boolean(entry);
+        const tuple: [typeof ref, boolean, IntersectionObserverEntry | undefined] = [ref, inView, entry];
+        return Object.assign(tuple, { ref, inView, entry });
+      };
+      vi.mocked(useInView).mockImplementation(({ skip } = {}) => observation(skip ? undefined : observedEntry));
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+
+      const player = <VideoPlayer videoId="controlled" playbackId="fullscreen:controlled"
+        src="https://example.com/controlled.mp4" manageVisibility={false} />;
+      const { rerender } = render(player);
+
+      expect(useVideoMetricsTracker).toHaveBeenLastCalledWith(expect.objectContaining({ visibilityRatio: 0.75 }));
+      expect(mockUpdateVideoVisibility).not.toHaveBeenCalled();
+
+      // Skipping observation on deactivation can leave its previous entry intact.
+      vi.mocked(useInView).mockReturnValue(observation(observedEntry));
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(), activeVideoId: 'fullscreen:other',
+      });
+      rerender(<VideoPlayer {...player.props} />);
+      expect(useVideoMetricsTracker).toHaveBeenLastCalledWith(expect.objectContaining({ visibilityRatio: 0 }));
+    });
+
+    it('falls back from a failing progressive rendition to the original without blocking on checkMediaAuth', async () => {
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const original = `https://media.divine.video/${'8'.repeat(64)}`;
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockClear();
+      // Never resolve checkMediaAuth to prove rendition fallback does not wait on it.
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+
+      const { container } = render(
+        <VideoPlayer videoId="fast-fallback" src={original} />
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+
+      await waitFor(() => {
+        expect(video.src).toBe(`${original}/720p.mp4`);
+      });
+
+      fireEvent.error(video);
+
+      await waitFor(() => {
+        expect(video.src).toBe(original);
+      });
+    });
+
+    it('checks media auth before moving from a rendition to a separate fallback file', async () => {
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const rendition = `https://media.divine.video/${'9'.repeat(64)}/720p.mp4`;
+      const { container } = render(
+        <VideoPlayer videoId="rendition-auth" src={rendition} fallbackUrls={['https://example.com/fallback.mp4']} />
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+      await act(async () => { expect(video.src).toBe(rendition); });
+
+      vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
+      fireEvent.error(video);
+
+      expect(checkMediaAuth).toHaveBeenNthCalledWith(2, rendition);
+      expect(await screen.findByText(/age-restricted content/i)).toBeInTheDocument();
+      expect(video.src).toBe(rendition);
+    });
+
+    it('shows the poster overlay above the video while loading and crossfades it out once loaded', async () => {
+      const { container } = render(
+        <VideoPlayer
+          videoId="poster-reveal"
+          src="https://example.com/poster-reveal.mp4"
+          poster="https://example.com/poster-reveal.jpg"
+          isPriority
+        />
+      );
+
+      const video = container.querySelector('video');
+      const posterOverlay = container.querySelector('img[src="https://example.com/poster-reveal.jpg"]');
+      expect(video).not.toBeNull();
+      expect(posterOverlay).not.toBeNull();
+      expect(posterOverlay?.className).toContain('opacity-100');
+
+      if (!video) throw new Error('expected rendered video element');
+      fireEvent.loadedData(video);
+
+      await waitFor(() => {
+        expect(posterOverlay?.className).toContain('opacity-0');
+      });
     });
   });
 });

@@ -1037,4 +1037,166 @@ describe('useVideoByIdFunnelcake', () => {
       expect(result.current.featuredNavigationState).toBe('ok');
     });
   });
+
+  it('keeps the anchored window offset stable when stepping forward past index 8', async () => {
+    const videos = Array.from({ length: 16 }, (_, idx) => ({
+      id: `video-${idx + 1}`,
+      pubkey: 'p'.repeat(64),
+      d_tag: `video-${idx + 1}`,
+    }));
+    mockFetchUserVideos.mockResolvedValue({
+      videos,
+      has_more: true,
+      next_cursor: '17',
+    });
+
+    const { result, rerender } = renderHook(
+      ({ videoId, currentIndex }) =>
+        useVideoByIdFunnelcake({
+          videoId,
+          pubkey: 'p'.repeat(64),
+          currentIndex,
+        }),
+      {
+        initialProps: { videoId: 'video-9', currentIndex: 9 },
+        wrapper: createWrapper(),
+      }
+    );
+
+    await waitFor(() => {
+      expect(result.current.video?.id).toBe('video-9');
+    });
+    expect(mockFetchUserVideos).toHaveBeenCalledTimes(1);
+    expect(result.current.windowOffset).toBe(1);
+
+    rerender({ videoId: 'video-10', currentIndex: 10 });
+    rerender({ videoId: 'video-11', currentIndex: 11 });
+
+    await waitFor(() => {
+      expect(result.current.video?.id).toBe('video-11');
+    });
+    expect(mockFetchUserVideos).toHaveBeenCalledTimes(1);
+    expect(result.current.windowOffset).toBe(1);
+  });
+
+  it.each([true, false])('recenters outside the loaded window and near its start (hidden leading clip: %s)', async (hideLeadingClip) => {
+    const pubkey = 'p'.repeat(64);
+    mockFetchUserVideos.mockImplementation(async (_apiUrl, _pubkey, { offset }) => ({
+      videos: Array.from({ length: 16 }, (_, index) => ({
+        id: `video-${offset + index}`, d_tag: `video-${offset + index}`, pubkey,
+      })),
+      has_more: true,
+      next_cursor: String(offset + 16),
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ currentIndex }) => useVideoByIdFunnelcake({
+        videoId: `video-${currentIndex}`, pubkey, currentIndex,
+        isVideoVisible: (video) => !hideLeadingClip || video.id !== 'video-8',
+      }),
+      { initialProps: { currentIndex: 0 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('video-0'));
+    rerender({ currentIndex: 16 });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-16'));
+    expect(result.current.windowOffset).toBe(8);
+    expect(result.current.videos?.map((video) => video.id)).toContain('video-17');
+
+    rerender({ currentIndex: 10 });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-10'));
+    expect(result.current.windowOffset).toBe(8);
+    const firstVisible = hideLeadingClip ? 9 : 8;
+    rerender({ currentIndex: firstVisible });
+    await waitFor(() => expect(result.current.video?.id).toBe(`video-${firstVisible}`));
+    expect(result.current.windowOffset).toBe(firstVisible - 8);
+    expect(result.current.videos?.map((video) => video.id)).toContain('video-7');
+  });
+
+  it('recenters when a different uploader has a video with the same d tag', async () => {
+    const firstAuthor = 'a'.repeat(64);
+    const secondAuthor = 'b'.repeat(64);
+    mockSearchVideos.mockImplementation(async (_url, { offset }) => ({
+      videos: offset === 0
+        ? [{ id: 'video-a', d_tag: 'shared', pubkey: firstAuthor }]
+        : [{ id: 'video-b', d_tag: 'shared', pubkey: secondAuthor }],
+      has_more: false,
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ author, currentIndex }) => useVideoByIdFunnelcake({ videoId: 'shared', author, query: 'clips', currentIndex }),
+      { initialProps: { author: firstAuthor, currentIndex: 0 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('video-a'));
+    rerender({ author: secondAuthor, currentIndex: 24 });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-b'));
+    expect(result.current.windowOffset).toBe(16);
+  });
+
+  it('uses the default window for a new contextual link without an index when its video is not cached', async () => {
+    const pubkey = 'a'.repeat(64);
+    mockFetchUserVideos.mockImplementation(async (_url, _pubkey, { offset }) => ({
+      videos: offset === 0
+        ? [{ id: 'earlier-video', pubkey }]
+        : [{ id: 'later-video', pubkey }],
+      has_more: false,
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ videoId, currentIndex }: { videoId: string; currentIndex?: number }) =>
+        useVideoByIdFunnelcake({ videoId, pubkey, currentIndex }),
+      { initialProps: { videoId: 'later-video', currentIndex: 24 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('later-video'));
+    rerender({ videoId: 'earlier-video' });
+    await waitFor(() => expect(result.current.video?.id).toBe('earlier-video'));
+    expect(result.current.windowOffset).toBe(0);
+  });
+
+  it('finds earlier neighbors for an index-free link at the start of a cached window', async () => {
+    const pubkey = 'a'.repeat(64);
+    mockFetchUserVideos.mockImplementation(async (_url, _pubkey, { offset }) => ({
+      videos: Array.from({ length: 16 }, (_, index) => ({ id: `video-${offset + index}`, pubkey })),
+      has_more: false,
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ videoId, currentIndex }: { videoId: string; currentIndex?: number }) =>
+        useVideoByIdFunnelcake({ videoId, pubkey, currentIndex }),
+      { initialProps: { videoId: 'video-32', currentIndex: 32 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('video-32'));
+    rerender({ videoId: 'video-24' });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-24'));
+    expect(result.current.videos?.map((video) => video.id)).toContain('video-23');
+  });
+
+  it('recenters after advancing two pages beyond the anchor', async () => {
+    const pubkey = 'a'.repeat(64);
+    mockFetchUserVideos.mockImplementation(async (_url, _pubkey, { offset }) => ({
+      videos: Array.from({ length: 16 }, (_, index) => ({ id: `video-${offset + index}`, pubkey })),
+      has_more: true,
+      next_cursor: String(offset + 16),
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ currentIndex }) => useVideoByIdFunnelcake({ videoId: `video-${currentIndex}`, pubkey, currentIndex }),
+      { initialProps: { currentIndex: 0 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('video-0'));
+    await act(async () => { await result.current.fetchNextPage(); });
+    await act(async () => { await result.current.fetchNextPage(); });
+    rerender({ currentIndex: 31 });
+    expect(result.current.video?.id).toBe('video-31');
+    expect(result.current.windowOffset).toBe(0);
+
+    rerender({ currentIndex: 32 });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-32'));
+    expect(result.current.windowOffset).toBe(24);
+    expect(result.current.videos?.map((video) => video.id)).not.toContain('video-0');
+  });
 });
