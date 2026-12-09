@@ -104,10 +104,18 @@ function replayPendingAnalytics(): void {
 
   while (pendingEvents.length > 0 && analytics && runtime && analyticsEnabled) {
     const next = pendingEvents.shift();
-    if (next) {
+    if (!next) continue;
+    try {
       runtime.logEvent(analytics, next.eventName, next.params);
+    } catch (error) {
+      console.error('[Analytics] Failed to replay queued event:', next.eventName, error);
     }
   }
+}
+
+/** True while consent is granted and the SDKs are loading: the only window the queue covers. */
+function isLoadPending(): boolean {
+  return consentGranted && loadingFirebasePromise !== null;
 }
 
 /** Load the Firebase SDKs once consent is granted, then start them and replay the queue. */
@@ -125,6 +133,9 @@ function loadFirebaseAndEnable(): Promise<void> {
       replayPendingAnalytics();
     })
     .catch((error) => {
+      // Nothing will send what was queued for this load; a later consent grant loads afresh.
+      pendingEvents.length = 0;
+      pendingUserId = undefined;
       console.error('[Analytics] Failed to enable analytics:', error);
     })
     .finally(() => {
@@ -197,7 +208,7 @@ function disableAnalytics() {
 export function trackEvent(eventName: string, params?: Record<string, unknown>) {
   if (isSuppressed()) return;
   if (!analytics || !runtime) {
-    if (consentGranted && pendingEvents.length < MAX_PENDING_EVENTS) {
+    if (isLoadPending() && pendingEvents.length < MAX_PENDING_EVENTS) {
       pendingEvents.push({ eventName, params });
     }
     return;
@@ -272,7 +283,7 @@ export function trackNonFatalError(error: Error, context?: Record<string, unknow
 export function setAnalyticsUserId(userId: string | null) {
   if (isSuppressed()) return;
   if (!analytics || !runtime) {
-    if (consentGranted) {
+    if (isLoadPending()) {
       pendingUserId = userId;
     }
     return;
