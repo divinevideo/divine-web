@@ -57,7 +57,7 @@ import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
 import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
-import { requiresAgeVerification } from '@/lib/contentWarnings';
+import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
 
 // Shared by the controls laid over a playing video. The ghost button's base
@@ -669,7 +669,7 @@ export function VideoCard({
               ) : showContentWarning ? (
                 <ContentWarningOverlay
                   labels={video.contentWarnings ?? []}
-                  thumbnailUrl={video.thumbnailUrl}
+                  thumbnailUrl={getContentWarningBackdropUrl(video)}
                   onReveal={() => setRevealedWarningsFor(video.id)}
                 />
               ) : !isPlaying ? (

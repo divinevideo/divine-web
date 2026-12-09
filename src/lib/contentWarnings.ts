@@ -2,6 +2,7 @@
 // ABOUTME: Mirrors divine-mobile's ContentLabel parsing and the Funnelcake warn-only allowlist
 
 import type { ParsedVideoData } from '@/types/video';
+import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 
 /** The NIP-32 namespace of a creator's content-warning self-labels. */
 export const CONTENT_WARNING_NAMESPACE = 'content-warning';
@@ -116,6 +117,22 @@ export function getContentWarningFields(
 /** Whether any of these labels keeps the video from viewers who have not confirmed they are 18+. */
 export function contentWarningsRequireAge(labels: readonly ContentWarningLabel[] | undefined): boolean {
   return !!labels?.some((label) => !WARN_ONLY_LABELS.has(label));
+}
+
+/**
+ * The image a content-warning overlay may blur behind itself, if any.
+ *
+ * Parsers fall back to the video URL when an event has no thumbnail, so a
+ * thumbnail that is really the video is skipped: none of the video loads before
+ * the viewer reveals it. An age-restricted thumbnail is skipped too, because a
+ * plain `<img>` cannot send the auth header it needs.
+ */
+export function getContentWarningBackdropUrl(
+  video: Pick<ParsedVideoData, 'thumbnailUrl' | 'videoUrl' | 'ageRestricted'>,
+): string | undefined {
+  const { thumbnailUrl } = video;
+  if (!thumbnailUrl || video.ageRestricted) return undefined;
+  return isVideoThumbnailUrl(thumbnailUrl, video.videoUrl) ? undefined : thumbnailUrl;
 }
 
 /**

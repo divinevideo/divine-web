@@ -255,6 +255,12 @@ describe('FullscreenVideoItem content warnings', () => {
     expect(screen.queryByTestId('content-warning-overlay')).not.toBeInTheDocument();
   });
 
+  it('requests nothing behind the warning when the thumbnail is the video itself', () => {
+    renderItem(undefined, { contentWarnings: ['spoiler'], thumbnailUrl: 'https://example.com/v.mp4' });
+
+    expect(screen.getByTestId('content-warning-overlay').querySelector('img')).toBeNull();
+  });
+
   it('asks a viewer who has not confirmed their age before a gambling video', () => {
     renderItem(undefined, { contentWarnings: ['gambling'] });
 

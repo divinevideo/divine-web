@@ -772,6 +772,15 @@ describe('VideoCard', () => {
     expect(screen.queryByRole('button', { name: 'Enter fullscreen' })).not.toBeInTheDocument();
   });
 
+  it('requests nothing behind a card’s content warning when its thumbnail is the video itself', () => {
+    render(<VideoCard
+      video={makeVideo({ contentWarnings: ['spoiler'], thumbnailUrl: 'https://media.divine.video/video-1' })}
+      mode="thumbnail"
+    />);
+
+    expect(screen.getByTestId('content-warning-overlay').querySelector('img')).toBeNull();
+  });
+
   it('age-gates a card its creator labeled gambling', () => {
     render(<VideoCard video={makeVideo({ contentWarnings: ['gambling'] })} mode="thumbnail" />);
 

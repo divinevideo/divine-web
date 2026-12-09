@@ -26,7 +26,7 @@ import { useMuteItem } from '@/hooks/useModeration';
 import { useDeleteVideo } from '@/hooks/useDeleteVideo';
 import { useIsOwnVideo } from '@/hooks/useIsOwnVideo';
 import { useAdultVerification } from '@/hooks/useAdultVerification';
-import { requiresAgeVerification } from '@/lib/contentWarnings';
+import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useToast } from '@/hooks/useToast';
 import { enhanceAuthorData } from '@/lib/generateProfile';
 import { genUserName } from '@/lib/genUserName';
@@ -338,7 +338,7 @@ export function FullscreenVideoItem({
             ) : (
               <ContentWarningOverlay
                 labels={video.contentWarnings ?? []}
-                thumbnailUrl={video.thumbnailUrl}
+                thumbnailUrl={getContentWarningBackdropUrl(video)}
                 onReveal={() => setRevealedWarningsFor(video.id)}
               />
             )}

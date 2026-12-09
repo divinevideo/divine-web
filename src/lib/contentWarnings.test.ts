@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   contentWarningsRequireAge,
+  getContentWarningBackdropUrl,
   getContentWarningFields,
   normalizeContentWarningLabel,
   parseContentWarningLabels,
@@ -85,5 +86,34 @@ describe('requiresAgeVerification', () => {
     expect(requiresAgeVerification({ ageRestricted: true })).toBe(true);
     expect(requiresAgeVerification({ contentWarnings: ['gambling'] })).toBe(true);
     expect(requiresAgeVerification({ ageRestricted: false, contentWarnings: ['flashing-lights'] })).toBe(false);
+  });
+});
+
+describe('getContentWarningBackdropUrl', () => {
+  const videoUrl = 'https://media.divine.video/abc';
+
+  it('uses an image thumbnail', () => {
+    expect(getContentWarningBackdropUrl({ videoUrl, thumbnailUrl: 'https://media.divine.video/abc.jpg' }))
+      .toBe('https://media.divine.video/abc.jpg');
+  });
+
+  it.each([
+    ['the video URL itself', videoUrl],
+    ['a video file', 'https://cdn.example.com/clip.mp4?x=1'],
+    ['a manifest with no file extension', 'https://cdn.divine.video/abc/manifest/video'],
+  ])('skips a thumbnail that is %s, so none of the video loads before the reveal', (_name, thumbnailUrl) => {
+    expect(getContentWarningBackdropUrl({ videoUrl, thumbnailUrl })).toBeUndefined();
+  });
+
+  it('skips an age-restricted thumbnail, which a plain <img> cannot authenticate', () => {
+    expect(getContentWarningBackdropUrl({
+      videoUrl,
+      thumbnailUrl: 'https://media.divine.video/abc.jpg',
+      ageRestricted: true,
+    })).toBeUndefined();
+  });
+
+  it('has nothing to show without a thumbnail', () => {
+    expect(getContentWarningBackdropUrl({ videoUrl })).toBeUndefined();
   });
 });

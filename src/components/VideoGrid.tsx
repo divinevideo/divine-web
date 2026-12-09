@@ -17,8 +17,9 @@ import { checkMediaAuth, useAdultVerification } from '@/hooks/useAdultVerificati
 import { useAgeConfirmationFeedback } from '@/hooks/useAgeConfirmationFeedback';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
-import { contentWarningsRequireAge } from '@/lib/contentWarnings';
+import { contentWarningsRequireAge, getContentWarningBackdropUrl } from '@/lib/contentWarnings';
 import { cn } from '@/lib/utils';
+import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import type { ParsedVideoData } from '@/types/video';
 import { buildVideoNavigationUrl, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
@@ -109,9 +110,8 @@ function VideoGridMedia({
   }
 
   if (authenticatedMediaUrl) {
-    const isVideoThumbnail = (video.thumbnailUrl === video.videoUrl) ||
-      !!video.thumbnailUrl?.match(/\.(mp4|webm|mov|m3u8|mpd|avi|mkv|ogv|ogg)($|\?|#)/i) ||
-      !!video.thumbnailUrl?.includes('/manifest/');
+    // shouldShowVideo returned above when there is no thumbnail URL.
+    const isVideoThumbnail = !!video.thumbnailUrl && isVideoThumbnailUrl(video.thumbnailUrl, video.videoUrl);
 
     if (isVideoThumbnail) {
       return (
@@ -327,7 +327,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
                   title={video.title || video.content}
                 />
               ) : hasContentWarning ? (
-                <ContentWarningOverlay labels={video.contentWarnings ?? []} thumbnailUrl={video.thumbnailUrl} />
+                <ContentWarningOverlay labels={video.contentWarnings ?? []} thumbnailUrl={getContentWarningBackdropUrl(video)} />
               ) : (
                 <VideoGridMedia
                   video={gridVideo}

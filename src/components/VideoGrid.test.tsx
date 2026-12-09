@@ -274,6 +274,24 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.getByRole('link')).toHaveAttribute('href', '/video/flashing');
   });
 
+  it('blurs an image thumbnail behind a tile’s content warning and loads it lazily', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights'] })]} />);
+
+    const backdrop = screen.getByTestId('content-warning-overlay').querySelector('img');
+    expect(backdrop).toHaveAttribute('src', 'https://media.divine.video/video-1.jpg');
+    expect(backdrop).toHaveAttribute('loading', 'lazy');
+  });
+
+  it('requests nothing behind a tile’s content warning when its thumbnail is the video itself', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({
+      id: 'flashing',
+      contentWarnings: ['flashing-lights'],
+      thumbnailUrl: 'https://media.divine.video/video-1',
+    })]} />);
+
+    expect(screen.getByTestId('content-warning-overlay').querySelector('img')).toBeNull();
+  });
+
   it('keeps the loop count off a tile covered by a content warning', () => {
     renderGrid(<VideoGrid videos={[
       makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights'], loopCount: 1200, isVineMigrated: true }),
