@@ -38,6 +38,7 @@ import { InlineBadges } from '@/components/InlineBadges';
 import { cn } from '@/lib/utils';
 import { MuteType } from '@/types/moderation';
 import { getInitialHlsUrl } from '@/lib/divineMediaUrls';
+import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { SmartLink } from '@/components/SmartLink';
 import type { ViewTrafficSource } from '@/hooks/useViewEventPublisher';
@@ -188,6 +189,12 @@ export function FullscreenVideoItem({
       setActiveVideo(playbackId ?? video.id);
     }
   }, [isActive, playbackId, video.id, setActiveVideo]);
+
+  useEffect(() => {
+    if (isActive && (isMediaCovered || videoError)) {
+      notifyActiveVideoBuffering(playbackId ?? video.id, false);
+    }
+  }, [isActive, isMediaCovered, videoError, playbackId, video.id]);
 
   // Handle tap on video area to toggle play/pause
   const handleOverlayClick = useCallback(() => {
