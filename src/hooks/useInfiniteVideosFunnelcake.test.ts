@@ -3,6 +3,7 @@ import { renderHook, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 
+import { clearFunnelcakeApiModeOverride, setFunnelcakeApiModeOverride } from '@/config/api';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 
 const mockFetchVideos = vi.fn();
@@ -10,6 +11,7 @@ const mockFetchVideosV2 = vi.fn();
 const mockSearchVideos = vi.fn();
 const mockFetchRecommendations = vi.fn();
 const mockTransformToVideoPage = vi.fn();
+const mockGetPreburnedIconicClassics = vi.fn<(apiBaseUrl: string) => FunnelcakeVideoRaw[]>(() => []);
 
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({
@@ -37,6 +39,10 @@ vi.mock('@/lib/funnelcakeClient', () => ({
 
 vi.mock('@/lib/funnelcakeTransform', () => ({
   transformToVideoPage: mockTransformToVideoPage,
+}));
+
+vi.mock('@/data/iconicClassics', () => ({
+  getPreburnedIconicClassics: (apiBaseUrl: string) => mockGetPreburnedIconicClassics(apiBaseUrl),
 }));
 
 vi.mock('@/lib/debug', () => ({
@@ -82,6 +88,9 @@ function makeRawVideo(overrides: Partial<FunnelcakeVideoRaw> = {}): FunnelcakeVi
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  // clearAllMocks keeps implementations; the iconic tests install the real transform.
+  mockTransformToVideoPage.mockReset();
+  mockGetPreburnedIconicClassics.mockReturnValue([]);
   ({ useInfiniteVideosFunnelcake } = await import('./useInfiniteVideosFunnelcake'));
 });
 
@@ -482,5 +491,218 @@ describe('useInfiniteVideosFunnelcake', () => {
     );
 
     expect(result.current.data?.pages[1]?.videos).toEqual(popularVideos);
+  });
+});
+
+describe('pre-burned iconic classics feed', () => {
+  afterEach(() => {
+    delete window.__DIVINE_FEED__;
+    delete window.__DIVINE_FEED_TYPE__;
+    delete window.__DIVINE_FEED_API__;
+    clearFunnelcakeApiModeOverride();
+  });
+
+  it('fetches staging Classics when both opening feeds came from production', async () => {
+    const productionApi = 'https://api.divine.video';
+    const stagingApi = 'https://api.staging.divine.video';
+    const productionVideo = makeRawVideo({ d_tag: 'production-video' });
+    mockGetPreburnedIconicClassics.mockImplementation(
+      (apiBaseUrl) => apiBaseUrl === productionApi ? [productionVideo] : [],
+    );
+    window.__DIVINE_FEED__ = [productionVideo];
+    window.__DIVINE_FEED_TYPE__ = 'classics';
+    window.__DIVINE_FEED_API__ = productionApi;
+    setFunnelcakeApiModeOverride('staging');
+
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementation(transformToVideoPage);
+    mockFetchVideos.mockResolvedValueOnce({ videos: [makeRawVideo({ d_tag: 'staging-video' })] });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'classics' }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockGetPreburnedIconicClassics).toHaveBeenCalledWith(stagingApi);
+    expect(mockFetchVideos).toHaveBeenCalledWith(stagingApi, expect.anything());
+    expect(result.current.data?.pages[0].videos.map((video) => video.vineId)).toEqual(['staging-video']);
+  });
+
+  it('serves pre-burned iconic classics across pages in curated order without calling fetchVideos and clears edge globals', async () => {
+    const iconicRaw = [
+      makeRawVideo({ id: 'a1'.repeat(32), pubkey: 'b1'.repeat(32), d_tag: 'iconic-1', title: 'First Iconic' }),
+      makeRawVideo({ id: 'a2'.repeat(32), pubkey: 'b2'.repeat(32), d_tag: 'iconic-2', title: 'Second Iconic' }),
+      makeRawVideo({ id: 'a3'.repeat(32), pubkey: 'b3'.repeat(32), d_tag: 'iconic-3', title: 'Third Iconic' }),
+    ];
+    mockGetPreburnedIconicClassics.mockReturnValue(iconicRaw);
+
+    window.__DIVINE_FEED__ = [iconicRaw[0]] as never;
+    window.__DIVINE_FEED_TYPE__ = 'classics';
+
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementation(transformToVideoPage);
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'classics', pageSize: 2 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockFetchVideos).not.toHaveBeenCalled();
+    expect(window.__DIVINE_FEED__).toBeUndefined();
+    expect(window.__DIVINE_FEED_TYPE__).toBeUndefined();
+    expect(result.current.data?.pages[0].videos.map((v) => v.vineId)).toEqual(['iconic-1', 'iconic-2']);
+    expect(result.current.hasNextPage).toBe(true);
+
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+
+    await waitFor(() => {
+      expect(result.current.data?.pages).toHaveLength(2);
+    });
+
+    expect(mockFetchVideos).not.toHaveBeenCalled();
+    expect(result.current.data?.pages[1].videos.map((v) => v.vineId)).toEqual(['iconic-3']);
+    expect(result.current.hasNextPage).toBe(true);
+  });
+
+  it('rolls into the archive classics feed after pre-burned items and deduplicates repeats', async () => {
+    const iconicRaw = [
+      makeRawVideo({ id: 'a1'.repeat(32), pubkey: 'b1'.repeat(32), d_tag: 'iconic-1', title: 'Iconic 1' }),
+      makeRawVideo({ id: 'a2'.repeat(32), pubkey: 'b2'.repeat(32), d_tag: 'iconic-2', title: 'Iconic 2' }),
+    ];
+    const archiveRaw = [
+      makeRawVideo({ id: 'a2'.repeat(32), pubkey: 'b2'.repeat(32), d_tag: 'iconic-2', title: 'Iconic 2' }),
+      makeRawVideo({ id: 'a4'.repeat(32), pubkey: 'b4'.repeat(32), d_tag: 'archive-1', title: 'Archive 1' }),
+    ];
+    mockGetPreburnedIconicClassics.mockReturnValue(iconicRaw);
+
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementation(transformToVideoPage);
+    mockFetchVideos.mockResolvedValueOnce({
+      videos: archiveRaw,
+      has_more: true,
+      next_cursor: '2',
+    });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'classics', pageSize: 2 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(result.current.data?.pages[0].videos.map((v) => v.vineId)).toEqual(['iconic-1', 'iconic-2']);
+    expect(result.current.hasNextPage).toBe(true);
+
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+
+    await waitFor(() => {
+      expect(result.current.data?.pages).toHaveLength(2);
+    });
+
+    expect(mockFetchVideos).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        classic: true,
+        platform: 'vine',
+        sort: 'loops',
+        limit: 2,
+        offset: 0,
+        signal: expect.any(AbortSignal),
+      })
+    );
+    expect(result.current.data?.pages[1].videos.map((v) => v.vineId)).toEqual(['archive-1']);
+    expect(result.current.data?.pages[1].fetchedRows).toBe(2);
+    expect(result.current.hasNextPage).toBe(true);
+  });
+
+  it('skips an archive page of repeats in one load while counting all fetched rows', async () => {
+    const iconicRaw = [
+      makeRawVideo({ id: 'a1'.repeat(32), pubkey: 'b1'.repeat(32), d_tag: 'iconic-1' }),
+      makeRawVideo({ id: 'a2'.repeat(32), pubkey: 'b2'.repeat(32), d_tag: 'iconic-2' }),
+    ];
+    const nextArchiveRaw = [
+      makeRawVideo({ id: 'a5'.repeat(32), pubkey: 'b5'.repeat(32), d_tag: 'archive-2' }),
+    ];
+    mockGetPreburnedIconicClassics.mockReturnValue(iconicRaw);
+
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementation(transformToVideoPage);
+    mockFetchVideos
+      .mockResolvedValueOnce({
+        videos: iconicRaw,
+        has_more: true,
+        next_cursor: '2',
+      })
+      .mockResolvedValueOnce({
+        videos: nextArchiveRaw,
+        has_more: false,
+        next_cursor: undefined,
+      });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'classics', pageSize: 2 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data?.pages).toHaveLength(1);
+
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+    await waitFor(() => expect(result.current.data?.pages).toHaveLength(2));
+
+    expect(mockFetchVideos).toHaveBeenNthCalledWith(
+      2,
+      expect.any(String),
+      expect.objectContaining({ offset: 2 })
+    );
+    expect(result.current.data?.pages[1].videos.map((v) => v.vineId)).toEqual(['archive-2']);
+    expect(result.current.data?.pages[1].fetchedRows).toBe(3);
+    expect(result.current.hasNextPage).toBe(false);
+  });
+
+  it('falls back to fetchVideos when pre-burned snapshot parses to zero valid videos', async () => {
+    mockGetPreburnedIconicClassics.mockReturnValue([
+      makeRawVideo({ id: 'a1'.repeat(32), pubkey: 'b1'.repeat(32), d_tag: 'bad-1' }),
+    ]);
+    mockTransformToVideoPage
+      .mockReturnValueOnce({ videos: [], fetchedRows: 1, nextCursor: undefined, hasMore: false })
+      .mockReturnValueOnce({
+        videos: [{ id: 'a9'.repeat(32), pubkey: 'b9'.repeat(32), kind: 34236, createdAt: 101, vineId: 'archive-fallback' }],
+        fetchedRows: 1,
+        nextCursor: undefined,
+        hasMore: false,
+      });
+    mockFetchVideos.mockResolvedValueOnce({ videos: [{}], has_more: false, next_cursor: undefined });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'classics', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(mockFetchVideos).toHaveBeenCalledTimes(1);
+    expect(result.current.data?.pages[0].videos[0].vineId).toBe('archive-fallback');
   });
 });

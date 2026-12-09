@@ -92,7 +92,7 @@ describe('videoPreloader', () => {
     const warming = warmVideoUrls([url], controller.signal);
 
     expect(capturedSignal?.aborted).toBe(false);
-    notifyActiveVideoBuffering(true);
+    notifyActiveVideoBuffering('some-other-video', true);
     await warming;
 
     expect(capturedSignal?.aborted).toBe(true);
@@ -112,7 +112,7 @@ describe('videoPreloader', () => {
     const first = warmVideoUrls(['https://media.example/one.mp4'], inline.signal);
     const second = warmVideoUrls(['https://media.example/two.mp4'], fullscreen.signal);
     const countWhileBothMounted = fetchMock.mock.calls.length;
-    notifyActiveVideoBuffering(true);
+    notifyActiveVideoBuffering('some-other-video', true);
     inline.abort();
     fullscreen.abort();
     await Promise.all([first, second]);

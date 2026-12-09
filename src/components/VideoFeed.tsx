@@ -88,7 +88,6 @@ export function VideoFeed({
   const { t } = useTranslation();
   const location = useLocation();
   const [showCommentsForVideo, setShowCommentsForVideo] = useState<string | null>(null);
-  const [lastPlayedVideoId, setLastPlayedVideoId] = useState<string | null>(null);
   const [firstPlayedVideoId, setFirstPlayedVideoId] = useState<string | null>(null);
   const mountTimeRef = useRef<number | null>(null);
   // The impression effect re-runs on every appended page; this keeps the
@@ -267,13 +266,10 @@ export function VideoFeed({
   // Prefetch all authors in a single query
   useBatchedAuthors(authorPubkeys);
 
-  // Prefetch upcoming media after the first video is actually playing.
   // FullscreenFeed runs its own prefetcher while open, so skip duplicate work here.
   const { activeVideoId } = useVideoPlayback();
   const feedActiveVideoId = activeVideoId?.startsWith('fullscreen:') ? null : activeVideoId;
-  useVideoPrefetch(feedActiveVideoId, filteredVideos, {
-    prefetchVideos: feedActiveVideoId !== null && lastPlayedVideoId === feedActiveVideoId,
-  });
+  useVideoPrefetch(feedActiveVideoId, filteredVideos);
 
   // Auto-navigate to discovery if home feed is empty
   useEffect(() => {
@@ -378,7 +374,6 @@ export function VideoFeed({
   }, [filteredVideos, enterFullscreen]);
 
   const handlePlaybackStarted = useCallback((video: ParsedVideoData) => {
-    setLastPlayedVideoId(video.id);
     setFirstPlayedVideoId((current) =>
       current && filteredVideos.some((visibleVideo) => visibleVideo.id === current) ? current : video.id
     );

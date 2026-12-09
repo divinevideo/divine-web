@@ -42,6 +42,7 @@ import { useToast } from '@/hooks/useToast';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
 import { getInitialHlsUrl, isClassicVineVideo } from '@/lib/divineMediaUrls';
+import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
 import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
@@ -382,6 +383,12 @@ export function VideoCard({
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
   const isMediaCovered = isAgeGated || showContentWarning;
+
+  useEffect(() => {
+    if (activeVideoId === video.id && (isMediaCovered || videoError)) {
+      notifyActiveVideoBuffering(video.id, false);
+    }
+  }, [activeVideoId, isMediaCovered, videoError, video.id]);
 
   // The Unmute label shows only while it fits on one row beside captions. A
   // wrapped row climbs over the subtitles, and a squeezed pill spills its label,

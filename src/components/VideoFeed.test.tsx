@@ -566,7 +566,7 @@ describe('VideoFeed', () => {
     expect(mockTrackEvent).toHaveBeenCalledTimes(1);
   });
 
-  it('does not prefetch full video files before first playback', () => {
+  it('passes no active video to the prefetcher before feed activation', () => {
     render(
       <MemoryRouter initialEntries={['/popular']}>
         <VideoFeed feedType="popular" />
@@ -576,7 +576,6 @@ describe('VideoFeed', () => {
     expect(mockUseVideoPrefetch).toHaveBeenCalledWith(
       null,
       [expect.objectContaining({ id: 'video-1' })],
-      { prefetchVideos: false },
     );
   });
 

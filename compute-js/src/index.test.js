@@ -36,6 +36,8 @@ function seedKv() {
     html: '<html>feed</html>',
     timestamp: Math.floor(Date.now() / 1000),
     assetMainJs: '/assets/index-abc.js',
+    classicsSnapshotKey: null,
+    feedApiBaseUrl: 'https://api.divine.video',
   }));
   kv.set('user:alice', JSON.stringify({ status: 'active', pubkey: ALICE_PUBKEY }));
   kv.set('user:gone', JSON.stringify({ status: 'reserved', pubkey: ALICE_PUBKEY }));
@@ -220,5 +222,97 @@ describe('cacheable responses vary by host', () => {
     expect(response.status).toBe(301);
     expect(response.headers.get('Location')).toBe('https://about.divine.video/');
     expectHostVary(response);
+  });
+});
+
+describe('pre-burned iconic classics on edge feed routes', () => {
+  function publishClassics(version, title, apiBaseUrl = 'https://api.divine.video') {
+    kv.set('default_index_live', JSON.stringify({
+      '/index.html': { key: `sha256:${version}` },
+      '/iconic-classics.json': { key: `sha256:iconic-${version}` },
+    }));
+    kv.set(`default_files_sha256_${version}`, INDEX_HTML.replaceAll('abc', version));
+    kv.set(`default_files_sha256_iconic-${version}`, JSON.stringify({
+      apiBaseUrl,
+      videos: [{
+        id: '11'.repeat(32),
+        pubkey: ALICE_PUBKEY,
+        kind: 34236,
+        d_tag: 'iconic-edge-1',
+        created_at: 1371871069,
+        title,
+        thumbnail: 'https://media.divine.video/iconic-edge-1.jpg',
+        video_url: 'https://media.divine.video/iconic-edge-1.mp4',
+        platform: 'vine',
+        loops: 99000000,
+        author_name: 'Classic Creator',
+      }],
+    }));
+  }
+
+  it.each(['/', '/discovery/classics'])(
+    'renders %s from published /iconic-classics.json without calling Funnelcake',
+    async (path) => {
+      publishClassics('release-a', 'Iconic Edge Classic');
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      try {
+        const response = await dispatch(path, 'divine.video');
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        expect(html).toContain('Iconic Edge Classic');
+        expect(html).toContain('window.__DIVINE_FEED_TYPE__="classics"');
+        expect(html).toContain('window.__DIVINE_FEED_API__="https://api.divine.video"');
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    },
+  );
+
+  it('uses the newly published HTML and snapshot together on a warm worker', async () => {
+    publishClassics('release-a', 'First release classic');
+    const first = await (await dispatch('/', 'divine.video')).text();
+    expect(first).toContain('/assets/index-release-a.js');
+    expect(first).toContain('First release classic');
+
+    publishClassics('release-b', 'Second release classic');
+    const second = await (await dispatch('/', 'divine.video')).text();
+    expect(second).toContain('/assets/index-release-b.js');
+    expect(second).toContain('Second release classic');
+    expect(second).not.toContain('First release classic');
+  });
+
+  it('falls back to the archive when the current release has no snapshot', async () => {
+    kv.delete('page:feed:/');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([{
+      id: '22'.repeat(32),
+      title: 'Archive fallback classic',
+    }]));
+    try {
+      const response = await dispatch('/', 'divine.video');
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('Archive fallback classic');
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/api/videos?sort=loops'), expect.anything());
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('caches archive HTML when the published snapshot belongs to another API', async () => {
+    publishClassics('release-staging', 'Staging curated classic', 'https://api.staging.divine.video');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([{
+      id: '22'.repeat(32),
+      title: 'Production archive classic',
+    }]));
+    try {
+      const first = await (await dispatch('/', 'divine.video')).text();
+      const second = await (await dispatch('/', 'divine.video')).text();
+      expect(first).toContain('Production archive classic');
+      expect(first).not.toContain('Staging curated classic');
+      expect(second).toBe(first);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });
