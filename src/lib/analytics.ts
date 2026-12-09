@@ -56,6 +56,61 @@ let loadingFirebasePromise: Promise<void> | null = null;
 let pendingUserId: string | null | undefined = undefined;
 const pendingEvents: Array<{ eventName: string; params?: Record<string, unknown> }> = [];
 
+type FirebaseModules = [
+  typeof import('firebase/app'),
+  typeof import('firebase/analytics'),
+  typeof import('firebase/performance'),
+];
+
+/** Initialize the app, analytics and performance from the loaded SDK modules and turn collection on. */
+function startFirebase([firebaseAppMod, firebaseAnalyticsMod, firebasePerfMod]: FirebaseModules): void {
+  if (!app) {
+    app = firebaseAppMod.initializeApp(firebaseConfig);
+    console.log('[Analytics] Firebase App initialized');
+  }
+
+  runtime = {
+    logEvent: firebaseAnalyticsMod.logEvent,
+    setUserId: firebaseAnalyticsMod.setUserId,
+    setAnalyticsCollectionEnabled: firebaseAnalyticsMod.setAnalyticsCollectionEnabled,
+    trace: firebasePerfMod.trace,
+  };
+
+  if (!analytics) {
+    analytics = firebaseAnalyticsMod.getAnalytics(app);
+  }
+  runtime.setAnalyticsCollectionEnabled(analytics, true);
+  if (!firebasePerf) {
+    firebasePerf = firebasePerfMod.getPerformance(app);
+  }
+  analyticsEnabled = true;
+
+  console.log('[Analytics] Firebase Analytics enabled (consent granted)');
+  console.log('[Performance] Firebase Performance Monitoring enabled');
+
+  if (!errorHandlersRegistered) {
+    errorHandlersRegistered = true;
+    setupErrorHandlers();
+  }
+}
+
+/** Send the user id and the events tracked while the SDKs were loading. */
+function replayPendingAnalytics(): void {
+  if (pendingUserId !== undefined) {
+    const queuedUserId = pendingUserId;
+    pendingUserId = undefined;
+    setAnalyticsUserId(queuedUserId);
+  }
+
+  while (pendingEvents.length > 0 && analytics && runtime && analyticsEnabled) {
+    const next = pendingEvents.shift();
+    if (next) {
+      runtime.logEvent(analytics, next.eventName, next.params);
+    }
+  }
+}
+
+/** Load the Firebase SDKs once consent is granted, then start them and replay the queue. */
 function loadFirebaseAndEnable(): Promise<void> {
   if (loadingFirebasePromise) return loadingFirebasePromise;
 
@@ -64,50 +119,10 @@ function loadFirebaseAndEnable(): Promise<void> {
     import('firebase/analytics'),
     import('firebase/performance'),
   ])
-    .then(([firebaseAppMod, firebaseAnalyticsMod, firebasePerfMod]) => {
+    .then((modules) => {
       if (isSuppressed() || !consentGranted) return;
-
-      if (!app) {
-        app = firebaseAppMod.initializeApp(firebaseConfig);
-        console.log('[Analytics] Firebase App initialized');
-      }
-
-      runtime = {
-        logEvent: firebaseAnalyticsMod.logEvent,
-        setUserId: firebaseAnalyticsMod.setUserId,
-        setAnalyticsCollectionEnabled: firebaseAnalyticsMod.setAnalyticsCollectionEnabled,
-        trace: firebasePerfMod.trace,
-      };
-
-      if (!analytics) {
-        analytics = firebaseAnalyticsMod.getAnalytics(app);
-      }
-      runtime.setAnalyticsCollectionEnabled(analytics, true);
-      if (!firebasePerf) {
-        firebasePerf = firebasePerfMod.getPerformance(app);
-      }
-      analyticsEnabled = true;
-
-      console.log('[Analytics] Firebase Analytics enabled (consent granted)');
-      console.log('[Performance] Firebase Performance Monitoring enabled');
-
-      if (!errorHandlersRegistered) {
-        errorHandlersRegistered = true;
-        setupErrorHandlers();
-      }
-
-      if (pendingUserId !== undefined) {
-        const queuedUserId = pendingUserId;
-        pendingUserId = undefined;
-        setAnalyticsUserId(queuedUserId);
-      }
-
-      while (pendingEvents.length > 0 && analytics && runtime && analyticsEnabled) {
-        const next = pendingEvents.shift();
-        if (next) {
-          runtime.logEvent(analytics, next.eventName, next.params);
-        }
-      }
+      startFirebase(modules);
+      replayPendingAnalytics();
     })
     .catch((error) => {
       console.error('[Analytics] Failed to enable analytics:', error);
