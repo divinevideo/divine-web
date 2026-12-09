@@ -38,6 +38,10 @@ dist-ssr
 .private-journal
 
 # Obsolete local agent acknowledgement files
+
+# Build-time pre-burned iconic classics snapshots
+src/data/iconicClassics.generated.json
+public/iconic-classics.json
 .ai-ack
 
 # Git worktrees
