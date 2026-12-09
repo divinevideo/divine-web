@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ArrowLeft, CircleNotch } from '@phosphor-icons/react';
 import { AppHeader } from '@/components/AppHeader';
 import { BottomNav } from '@/components/BottomNav';
@@ -21,29 +22,36 @@ const FullscreenFeed = lazy(() =>
 );
 
 /**
- * Stands in for the fullscreen feed while its chunk downloads. It covers the page the
- * way the feed will and takes focus, and it can be closed like the feed.
+ * Stands in for the fullscreen feed while its chunk downloads. It is a modal, like the
+ * feed it stands in for: the page underneath is inert and focus stays inside, so the
+ * viewer can't change the page out from under a pending request. Escape or the back
+ * button closes it, as they close the feed.
  */
 function FullscreenFeedLoading({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black"
-      data-testid="fullscreen-feed-loading"
-    >
-      <CircleNotch className="h-8 w-8 animate-spin text-white" aria-hidden="true" />
-      <Button
-        variant="ghost"
-        size="icon"
-        className="absolute top-safe-offset-4 left-safe-offset-4 bg-black/50 hover:bg-black/70 text-white backdrop-blur-sm rounded-full w-10 h-10"
-        aria-label={t('uiDialog.close')}
-        autoFocus
-        onClick={onClose}
-        data-testid="fullscreen-feed-loading-close"
-      >
-        <ArrowLeft className="h-5 w-5" />
-      </Button>
-    </div>
+    <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Content
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black outline-none"
+          aria-describedby={undefined}
+          data-testid="fullscreen-feed-loading"
+        >
+          <DialogPrimitive.Title className="sr-only">{t('lazyOverlay.loading')}</DialogPrimitive.Title>
+          <CircleNotch className="h-8 w-8 animate-spin text-white" aria-hidden="true" />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute top-safe-offset-4 left-safe-offset-4 bg-black/50 hover:bg-black/70 text-white backdrop-blur-sm rounded-full w-10 h-10"
+            aria-label={t('uiDialog.close')}
+            onClick={onClose}
+            data-testid="fullscreen-feed-loading-close"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 

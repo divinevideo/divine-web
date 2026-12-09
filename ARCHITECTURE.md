@@ -31,7 +31,8 @@ Lazily loaded video card dialogs show a loading dialog while their chunks
 arrive. Their error boundaries run the same recovery and offer a dismissible
 reload prompt if the dialog cannot open. The fullscreen feed's error boundary
 closes its request. While the fullscreen chunk downloads, a closable black
-placeholder covers the page and takes focus. Leaving the history entry the
+modal placeholder covers the page, makes it inert, and takes focus; Escape
+or its back button closes it. Leaving the history entry the
 request was opened on before the feed first shows, or leaving the layout,
 cancels that request, so it cannot open late or close a new fullscreen request
 from the destination. A page rewriting its own URL in place (a replace on the

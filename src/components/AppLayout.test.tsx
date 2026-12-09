@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
@@ -107,6 +107,15 @@ function MockFullscreenFeed({ videos, onClose, onVideoChange }: MockFullscreenFe
   );
 }
 
+/**
+ * Navigate from a link on the page under a pending fullscreen request. The loading
+ * modal makes that page inert to the viewer, so this stands in for the navigations
+ * that still happen: the browser's Back button, or the page changing its own URL.
+ */
+function navigateUnderneath(name: string) {
+  fireEvent.click(screen.getByRole('link', { name, hidden: true }));
+}
+
 function renderLayout(path: string) {
   window.history.pushState(null, '', path);
 
@@ -189,6 +198,27 @@ describe('AppLayout', () => {
     expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
   });
 
+  it('makes the page inert while the fullscreen chunk loads', () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+
+    // Hidden from assistive tech and out of reach for the keyboard, so the viewer can't
+    // change the page (say, a Search filter) out from under the pending request.
+    expect(screen.queryByRole('link', { name: 'go elsewhere' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('closes the fullscreen placeholder on Escape', async () => {
+    const user = userEvent.setup();
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+    await user.keyboard('{Escape}');
+
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
   it('moves focus into the fullscreen placeholder while the chunk loads', () => {
     fullscreenChunk.pending = new Promise<void>(() => {});
 
@@ -198,57 +228,52 @@ describe('AppLayout', () => {
   });
 
   it('cancels a pending fullscreen request when the route changes before the chunk arrives', async () => {
-    const user = userEvent.setup();
     fullscreenChunk.pending = new Promise<void>(() => {});
 
     renderLayout('/');
     expect(mockExitFullscreen).not.toHaveBeenCalled();
 
     // Keyboard users and the browser's Back button can still leave the page underneath.
-    await user.click(screen.getByRole('link', { name: 'go elsewhere' }));
+    navigateUnderneath('go elsewhere');
 
     await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
   });
 
   it('cancels a pending fullscreen request on a navigation that only changes the query', async () => {
-    const user = userEvent.setup();
     fullscreenChunk.pending = new Promise<void>(() => {});
 
     renderLayout('/search?q=first&play=compilation');
-    await user.click(screen.getByRole('link', { name: 'search other' }));
+    navigateUnderneath('search other');
 
     await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
   });
 
   it('keeps a pending fullscreen request when the page rewrites its own url in place', async () => {
     // Search normalizes its query string with a replace navigation shortly after it loads.
-    const user = userEvent.setup();
     fullscreenChunk.pending = new Promise<void>(() => {});
 
     renderLayout('/search?play=compilation&q=first&filter=videos');
-    await user.click(screen.getByRole('link', { name: 'normalize search url' }));
+    navigateUnderneath('normalize search url');
 
     expect(screen.getByTestId('fullscreen-feed-loading')).toBeInTheDocument();
     expect(mockExitFullscreen).not.toHaveBeenCalled();
   });
 
   it('cancels a pending fullscreen request when a replace navigation moves to another page', async () => {
-    const user = userEvent.setup();
     fullscreenChunk.pending = new Promise<void>(() => {});
 
     renderLayout('/search?q=first&play=compilation');
-    await user.click(screen.getByRole('link', { name: 'replace elsewhere' }));
+    navigateUnderneath('replace elsewhere');
 
     await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
   });
 
   it('never shows an abandoned fullscreen feed when its chunk arrives after the viewer left', async () => {
-    const user = userEvent.setup();
     let resolveChunk!: () => void;
     fullscreenChunk.pending = new Promise<void>((resolve) => { resolveChunk = resolve; });
 
     renderLayout('/');
-    await user.click(screen.getByRole('link', { name: 'go elsewhere' }));
+    navigateUnderneath('go elsewhere');
 
     // The mocked context keeps the request open, so only the layout's own check can
     // keep the feed hidden once its chunk arrives.
@@ -262,7 +287,6 @@ describe('AppLayout', () => {
   });
 
   it('keeps the new compilation request when it replaces a pending fullscreen request', async () => {
-    const user = userEvent.setup();
     const firstVideos = [mockVideos[0]];
     const destinationVideos = [mockVideos[1]];
     let resolveChunk!: () => void;
@@ -290,7 +314,7 @@ describe('AppLayout', () => {
     );
 
     await screen.findByTestId('fullscreen-feed-loading');
-    await user.click(screen.getByRole('link', { name: 'Open destination compilation' }));
+    navigateUnderneath('Open destination compilation');
     await act(async () => {
       fullscreenChunk.pending = null;
       resolveChunk();
