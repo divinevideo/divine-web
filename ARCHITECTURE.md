@@ -28,8 +28,10 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
 Lazily loaded dialogs and the fullscreen feed sit in their own
-`<ErrorBoundary fallback={null}>`, which runs the same recovery but renders
-nothing in their place, so a dialog whose chunk is missing leaves the page up.
+`ErrorBoundary`, which runs the same recovery but leaves the page up when
+their chunk is missing: a dialog renders nothing, and the fullscreen feed
+closes its request. While the fullscreen chunk downloads, a closable black
+placeholder covers the page in its place.
 [`src/App.tsx`](./src/App.tsx) assembles multiple provider layers and UI
 primitives (toast, tooltip). Add new providers there. [`src/AppRouter.tsx`](./src/AppRouter.tsx) defines all routes using
 react-router-dom `BrowserRouter`. Primary feed routes (`Index`, `DiscoveryPage`,

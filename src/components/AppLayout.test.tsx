@@ -52,6 +52,8 @@ vi.mock('@/contexts/FullscreenFeedContext', () => ({
 
 const fullscreenChunk = vi.hoisted(() => ({
   fails: false,
+  // While set, rendering the feed suspends the way React.lazy does before its chunk arrives.
+  pending: null as Promise<void> | null,
   reloadAfterModuleLoadFailure: vi.fn(),
   prefetchWhenIdle: vi.fn(),
 }));
@@ -72,6 +74,9 @@ interface MockFullscreenFeedProps {
 
 vi.mock('@/components/FullscreenFeed', () => ({
   FullscreenFeed: (props: MockFullscreenFeedProps) => {
+    if (fullscreenChunk.pending) {
+      throw fullscreenChunk.pending;
+    }
     if (fullscreenChunk.fails) {
       // What React.lazy throws when a deploy has replaced the chunk's hashed file.
       throw new TypeError('Failed to fetch dynamically imported module: https://divine.video/assets/FullscreenFeed-abc123.js');
@@ -128,6 +133,7 @@ describe('AppLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fullscreenChunk.fails = false;
+    fullscreenChunk.pending = null;
   });
 
   it('asks for the fullscreen feed chunk to be fetched once the page is idle', async () => {
@@ -151,6 +157,32 @@ describe('AppLayout', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it('closes the fullscreen request when its chunk fails, so it can be opened again', async () => {
+    fullscreenChunk.fails = true;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderLayout('/');
+
+      await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('covers the page with a closable fullscreen placeholder while the chunk loads', async () => {
+    const user = userEvent.setup();
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+
+    // The page underneath can't be used to navigate away while fullscreen is opening.
+    const placeholder = screen.getByTestId('fullscreen-feed-loading');
+    expect(placeholder).toHaveClass('fixed', 'inset-0');
+
+    await user.click(screen.getByTestId('fullscreen-feed-loading-close'));
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
   });
 
   afterEach(() => {
