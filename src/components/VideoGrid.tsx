@@ -351,7 +351,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
               )}
 
               {/* Loop Count Badge */}
-              {!isAgeGated && visiblePlaybackCount > 0 && (
+              {!isMediaCovered && visiblePlaybackCount > 0 && (
                 <div className="absolute bottom-2 right-2">
                   <Badge variant="secondary" className="text-xs bg-black/80 text-white">
                     <Repeat className="w-3 h-3 mr-1" />

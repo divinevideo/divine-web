@@ -274,6 +274,15 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.getByRole('link')).toHaveAttribute('href', '/video/flashing');
   });
 
+  it('keeps the loop count off a tile covered by a content warning', () => {
+    renderGrid(<VideoGrid videos={[
+      makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights'], loopCount: 1200, isVineMigrated: true }),
+    ]} />);
+
+    expect(screen.getByText('Flashing lights')).toBeInTheDocument();
+    expect(screen.queryByText('1.2K loops')).not.toBeInTheDocument();
+  });
+
   it('age-gates a tile its creator labeled alcohol', () => {
     renderGrid(<VideoGrid videos={[makeVideo({ id: 'drinks', contentWarnings: ['alcohol'] })]} />);
 
