@@ -147,12 +147,20 @@ vi.mock('@/components/ThumbnailPlayer', () => ({
   ),
 }));
 
-const dialogMocks = vi.hoisted(() => ({
-  commentsChunkFails: false,
-  reportChunkFails: false,
-  reloadAfterModuleLoadFailure: vi.fn(),
-  prefetchWhenIdle: vi.fn(),
-}));
+const dialogMocks = vi.hoisted(() => {
+  const failingChunks = new Set<string>();
+  return {
+    failingChunks,
+    /** Throw what React.lazy throws when a deploy has replaced the chunk's hashed file. */
+    throwIfChunkFails(name: string) {
+      if (failingChunks.has(name)) {
+        throw new TypeError(`Failed to fetch dynamically imported module: https://divine.video/assets/${name}-abc123.js`);
+      }
+    },
+    reloadAfterModuleLoadFailure: vi.fn(),
+    prefetchWhenIdle: vi.fn(),
+  };
+});
 
 vi.mock('@/lib/prefetchWhenIdle', () => ({
   prefetchWhenIdle: dialogMocks.prefetchWhenIdle,
@@ -164,10 +172,7 @@ vi.mock('@/lib/moduleLoadRecovery', () => ({
 
 vi.mock('@/components/VideoCommentsModal', () => ({
   VideoCommentsModal: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
-    if (dialogMocks.commentsChunkFails) {
-      // What React.lazy throws when a deploy has replaced the chunk's hashed file.
-      throw new TypeError('Failed to fetch dynamically imported module: https://divine.video/assets/VideoCommentsModal-abc123.js');
-    }
+    dialogMocks.throwIfChunkFails('VideoCommentsModal');
     return (
       <div data-testid="comments-modal" data-open={String(open)}>
         <button type="button" onClick={() => onOpenChange(false)}>Close comments</button>
@@ -181,11 +186,14 @@ vi.mock('@/components/VideoReactionsModal', () => ({
     open: boolean;
     onOpenChange: (open: boolean) => void;
     type: string;
-  }) => (
-    <div data-testid="reactions-modal" data-open={String(open)} data-type={type}>
-      <button type="button" onClick={() => onOpenChange(false)}>Close reactions</button>
-    </div>
-  ),
+  }) => {
+    dialogMocks.throwIfChunkFails('VideoReactionsModal');
+    return (
+      <div data-testid="reactions-modal" data-open={String(open)} data-type={type}>
+        <button type="button" onClick={() => onOpenChange(false)}>Close reactions</button>
+      </div>
+    );
+  },
 }));
 
 vi.mock('@/components/NoteContent', () => ({
@@ -199,24 +207,31 @@ vi.mock('@/components/InlineNostrText', () => ({
 }));
 
 vi.mock('@/components/AddToListDialog', () => ({
-  AddToListDialog: () => null,
+  AddToListDialog: () => {
+    dialogMocks.throwIfChunkFails('AddToListDialog');
+    return null;
+  },
 }));
 
 vi.mock('@/components/ReportContentDialog', () => ({
   ReportContentDialog: () => {
-    if (dialogMocks.reportChunkFails) {
-      throw new TypeError('Failed to fetch dynamically imported module: https://divine.video/assets/ReportContentDialog-abc123.js');
-    }
+    dialogMocks.throwIfChunkFails('ReportContentDialog');
     return null;
   },
 }));
 
 vi.mock('@/components/DeleteVideoDialog', () => ({
-  DeleteVideoDialog: () => null,
+  DeleteVideoDialog: () => {
+    dialogMocks.throwIfChunkFails('DeleteVideoDialog');
+    return null;
+  },
 }));
 
 vi.mock('@/components/ViewSourceDialog', () => ({
-  ViewSourceDialog: () => null,
+  ViewSourceDialog: () => {
+    dialogMocks.throwIfChunkFails('ViewSourceDialog');
+    return null;
+  },
 }));
 
 vi.mock('@/components/VideoVerificationBadgeRow', () => ({
@@ -961,13 +976,12 @@ describe('VideoCard', () => {
 
   describe('lazy dialogs', () => {
     beforeEach(() => {
-      dialogMocks.commentsChunkFails = false;
-      dialogMocks.reportChunkFails = false;
+      dialogMocks.failingChunks.clear();
       dialogMocks.reloadAfterModuleLoadFailure.mockClear();
     });
 
     it('keeps the card up when a dialog chunk fails to load, and still tries the reload recovery', async () => {
-      dialogMocks.commentsChunkFails = true;
+      dialogMocks.failingChunks.add('VideoCommentsModal');
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         render(<VideoCard video={baseVideo} likeCount={3} showComments />);
@@ -982,7 +996,7 @@ describe('VideoCard', () => {
 
     it('keeps the card and its other dialogs working when one dialog chunk fails to load', async () => {
       authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
-      dialogMocks.reportChunkFails = true;
+      dialogMocks.failingChunks.add('ReportContentDialog');
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         render(<VideoCard video={baseVideo} likeCount={3} />);
@@ -992,6 +1006,29 @@ describe('VideoCard', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
         expect(await screen.findByTestId('reactions-modal')).toHaveAttribute('data-open', 'true');
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    // Every lazy dialog site needs its own boundary; one row per site not covered above.
+    it.each([
+      { chunk: 'AddToListDialog', viewer: 'a', open: () => screen.getByRole('button', { name: 'Lists' }) },
+      { chunk: 'ReportContentDialog', viewer: 'a', open: () => screen.getByText('Report user') },
+      { chunk: 'DeleteVideoDialog', viewer: 'f', open: () => screen.getByText('Delete video') },
+      { chunk: 'ViewSourceDialog', viewer: 'a', open: () => screen.getByText('View source') },
+      { chunk: 'VideoReactionsModal', viewer: 'a', open: () => screen.getByRole('button', { name: 'View who liked this video' }) },
+    ])('keeps the card up when the $chunk chunk fails to load', async ({ chunk, viewer, open }) => {
+      authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: viewer.repeat(64) } });
+      dialogMocks.failingChunks.add(chunk);
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        render(<VideoCard video={baseVideo} likeCount={3} />);
+
+        fireEvent.click(open());
+        await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'View who liked this video' })).toBeInTheDocument();
         expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
       } finally {
         consoleError.mockRestore();
