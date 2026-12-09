@@ -15,7 +15,7 @@ import { initializeI18n } from '@/lib/i18n';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import type { ParsedVideoData } from '@/types/video';
 
-const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockQuery } = vi.hoisted(() => ({
+const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockSearchVideos, mockQuery } = vi.hoisted(() => ({
   AUTHOR: 'a'.repeat(64),
   SQUATTER: 'b'.repeat(64),
   // Divine's d tag is the sha256 of the uploaded file, so two accounts that
@@ -23,6 +23,7 @@ const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockQue
   SHARED_D_TAG: 'c'.repeat(64),
   relayEvents: [] as NostrEvent[],
   mockFetchVideoById: vi.fn(),
+  mockSearchVideos: vi.fn(),
   mockQuery: vi.fn(),
 }));
 
@@ -57,7 +58,7 @@ vi.mock('@/lib/funnelcakeClient', () => ({
   // The author's newest videos do not include this one, so after REST
   // answers with another account's video only the relay can find it.
   fetchUserVideos: vi.fn(async () => ({ videos: [] })),
-  searchVideos: vi.fn(async () => ({ videos: [] })),
+  searchVideos: mockSearchVideos,
 }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
 vi.mock('@/hooks/useFeaturedTab', () => ({ useFeaturedTab: () => ({ tab: null, isResolved: true }) }));
@@ -121,6 +122,7 @@ describe('VideoPage author-named video links', () => {
     Element.prototype.scrollIntoView = vi.fn();
     relayEvents.length = 0;
     mockFetchVideoById.mockReset();
+    mockSearchVideos.mockReset().mockResolvedValue({ videos: [] });
     mockQuery.mockReset();
     mockQuery.mockImplementation(async (filters: NostrFilter[]) =>
       relayEvents.filter(event => filters.some(filter => matchesFilter(event, filter))));
@@ -136,21 +138,33 @@ describe('VideoPage author-named video links', () => {
     client?.clear();
   });
 
-  it('loads a classic clip by its original ID and keeps its URL', async () => {
-    mockFetchVideoById.mockResolvedValue({
-      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+  it('keeps the resolved archive event when search contains a clip with a matching d tag', async () => {
+    const archiveEventId = 'd'.repeat(64);
+    const archiveVideo = {
+      id: archiveEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: 'restored-d-tag', video_url: 'https://media.example/classic.mp4',
       classic: true, platform: 'vine',
+    };
+    mockFetchVideoById.mockImplementation(async (_url: string, id: string) =>
+      id === 'legacy12345' || id === archiveEventId ? archiveVideo : null);
+    mockSearchVideos.mockResolvedValue({
+      videos: [{
+        id: 'e'.repeat(64), pubkey: SQUATTER, kind: 34236, created_at: 1_700_000_000,
+        d_tag: archiveEventId, video_url: 'https://media.example/search-result.mp4',
+      }],
     });
 
     const path = `/v/legacy12345?source=search&q=loops&author=${SQUATTER}#comments`;
     client = renderAt(path);
 
-    expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveTextContent(archiveEventId);
+    expect(card).toHaveAttribute('data-pubkey', AUTHOR);
     expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
-    const shareUrl = new URL(screen.getByTestId('video-card').getAttribute('data-effective-share-url')!);
+    const shareUrl = new URL(card.getAttribute('data-effective-share-url')!);
     expect(nip19.decode(shareUrl.pathname.slice('/video/'.length)))
-      .toMatchObject({ type: 'nevent', data: { id: 'd'.repeat(64) } });
+      .toMatchObject({ type: 'nevent', data: { id: archiveEventId } });
+    expect(mockSearchVideos).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ query: 'loops' }));
     expect(mockFetchVideoById).toHaveBeenCalledWith(
       expect.any(String), 'legacy12345', undefined, expect.any(AbortSignal),
     );
