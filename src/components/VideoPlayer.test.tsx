@@ -1584,17 +1584,20 @@ describe('VideoPlayer', () => {
 
     // Pause events are ignored until the mount-time mute sync settles
     // (two frames for the active player, 100ms for an inactive one).
-    const settleMuteSync = () => act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
-    });
+    const settleMuteSync = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      vi.useRealTimers();
+    };
 
     afterEach(async () => {
+      vi.useRealTimers();
       const { resetVideoPreloader } = await import('@/lib/videoPreloader');
       resetVideoPreloader();
     });
 
     it('reopens the gate when the active video is paused while buffering', async () => {
       const changes = await watchBufferingGate();
+      vi.useFakeTimers();
       const video = await renderActivePlayer('paused-mid-stall');
 
       await settleMuteSync();
@@ -1622,6 +1625,7 @@ describe('VideoPlayer', () => {
       vi.spyOn(HTMLMediaElement.prototype, 'play')
         .mockRejectedValue(new DOMException('Autoplay blocked', 'NotAllowedError'));
       const changes = await watchBufferingGate();
+      vi.useFakeTimers();
       const video = await renderActivePlayer('autoplay-refused-after-load');
       // Let the mount-time play() retries (including the mute sync's) be refused first.
       await settleMuteSync();
@@ -1806,6 +1810,7 @@ describe('VideoPlayer', () => {
     it('keeps the gate closed when an inactive video fails to load', async () => {
       const { notifyActiveVideoBuffering } = await import('@/lib/videoPreloader');
       const changes = await watchBufferingGate();
+      vi.useFakeTimers();
       const video = await renderActivePlayer('inactive-load-failure', false);
 
       notifyActiveVideoBuffering('some-other-video', true);
@@ -1818,6 +1823,7 @@ describe('VideoPlayer', () => {
     it('keeps the gate closed when an inactive video pauses', async () => {
       const { notifyActiveVideoBuffering } = await import('@/lib/videoPreloader');
       const changes = await watchBufferingGate();
+      vi.useFakeTimers();
       const video = await renderActivePlayer('inactive-neighbor', false);
       await settleMuteSync();
 
