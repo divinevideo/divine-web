@@ -104,9 +104,14 @@ describe('fixed restoration page metadata', () => {
 describe('original classic video paths', () => {
   const eventId = 'a'.repeat(64);
 
-  it.each(['Mozilla/5.0', 'Googlebot/2.1', 'Twitterbot/1.0'])(
-    'looks up the original clip ID and serves video metadata for %s',
-    async (userAgent) => {
+  it.each([
+    ['Mozilla/5.0', 'legacy12345', ''],
+    ['Googlebot/2.1', 'legacy12345', ''],
+    ['Twitterbot/1.0', 'legacy12345', ''],
+    ['Mozilla/5.0', '%6Cegacy12345', '/?utm_source=archive'],
+  ])(
+    'looks up the original clip ID and serves video metadata for %s at %s%s',
+    async (userAgent, encodedId, suffix) => {
       const fetchVideo = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
         event: {
           id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
@@ -119,14 +124,14 @@ describe('original classic video paths', () => {
         stats: {},
       }), { headers: { 'Content-Type': 'application/json' } }));
       try {
-        const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': userAgent });
+        const response = await dispatch(`/v/${encodedId}${suffix}`, 'divine.video', { 'User-Agent': userAgent });
         const html = await response.text();
 
         expect(response.status).toBe(200);
         expect(response.headers.get('Location')).toBeNull();
         expect(html).toContain('Classic clip');
-        expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
-        expect(html).toContain('property="og:url" content="https://divine.video/v/legacy12345"');
+        expect(html).toContain(`rel="canonical" href="https://divine.video/v/${encodedId}"`);
+        expect(html).toContain(`property="og:url" content="https://divine.video/v/${encodedId}"`);
         expect(html).not.toContain('https://media.example/classic.mp4');
         expect(html).not.toContain('https://media.example/classic.jpg');
         expect(html).not.toContain('/embed/legacy12345');
@@ -137,7 +142,7 @@ describe('original classic video paths', () => {
           expect(html).toContain('property="og:image:height" content="630"');
         }
         expect(fetchVideo).toHaveBeenCalledWith(
-          expect.stringContaining('/api/videos/legacy12345'), expect.anything(),
+          expect.stringContaining(`/api/videos/${encodedId}`), expect.anything(),
         );
       } finally {
         fetchVideo.mockRestore();

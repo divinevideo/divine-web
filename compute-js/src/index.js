@@ -234,38 +234,31 @@ async function routeRequest(event) {
     }
   }
 
-  // 5. Handle video pages — serve full edge-templated HTML (with VideoObject JSON-LD)
-  // for browsers and search engines; keep compact OG player cards for social unfurlers.
-  const isSearchEngineForVideo = isSearchCrawler(request.headers.get('User-Agent') || '');
+  // Serve full video pages to browsers and search crawlers.
+  const isCrawler = isSocialMediaCrawler(request);
+  const useVideoPageTemplate = !isCrawler || isSearchCrawler(request.headers.get('User-Agent') || '');
   const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
   const isLegacyAlias = url.pathname.startsWith('/v/');
-  let attemptedEdgeVideoPage = false;
-  if ((!isSocialMediaCrawler(request) || isSearchEngineForVideo) && videoId) {
-    if (videoId) {
-      attemptedEdgeVideoPage = true;
-      console.log('Handling video page, id:', videoId);
-      try {
-        const videoPageResponse = await handleVideoPage(event, videoId, isLegacyAlias, funnelcakeTarget);
-        if (videoPageResponse) {
-          return videoPageResponse;
-        }
-      } catch (err) {
-        console.error('Video page handler error:', err.message, err.stack);
+  if (videoId && useVideoPageTemplate) {
+    console.log('Handling video page, id:', videoId);
+    try {
+      const videoPageResponse = await handleVideoPage(event, videoId, isLegacyAlias, funnelcakeTarget);
+      if (videoPageResponse) {
+        return videoPageResponse;
       }
+    } catch (err) {
+      console.error('Video page handler error:', err.message, err.stack);
     }
     console.log('Video page fallthrough to SPA handler');
   }
 
   // 6. Handle dynamic OG meta tags for crawler requests
-  if (isSocialMediaCrawler(request) && !serveSearchFeed) {
-    if (videoId && !attemptedEdgeVideoPage) {
+  if (isCrawler && !serveSearchFeed) {
+    if (videoId && !useVideoPageTemplate) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
-      console.log('Video ID:', videoId);
-      if (videoId) {
-        const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
-        if (ogResponse) {
-          return ogResponse;
-        }
+      const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
+      if (ogResponse) {
+        return ogResponse;
       }
       console.log('Falling through to SPA handler');
     }
