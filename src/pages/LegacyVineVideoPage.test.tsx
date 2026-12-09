@@ -17,7 +17,9 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     mockUseVideoByIdFunnelcake(options),
 }));
 vi.mock('@/pages/VideoPage', () => ({
-  VideoPage: ({ videoId }: { videoId: string }) => <output aria-label="Rendered video">{videoId}</output>,
+  VideoPage: ({ videoId, archiveEventId }: { videoId?: string; archiveEventId?: string }) => (
+    <output aria-label="Rendered video">{archiveEventId ?? videoId}</output>
+  ),
 }));
 
 function CurrentLocation() {
@@ -72,7 +74,7 @@ describe('LegacyVineVideoPage', () => {
 
       renderWithRoute(path);
 
-      expect(screen.getByLabelText('Rendered video')).toHaveTextContent(nip19.neventEncode({ id: EVENT_ID }));
+      expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
       expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
       expect(screen.queryByText('Unexpected redirect')).not.toBeInTheDocument();
     },

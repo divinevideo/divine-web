@@ -11,6 +11,8 @@ import { VideoPage } from './VideoPage';
 import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 import { NIP19Page } from './NIP19Page';
 import { initializeI18n } from '@/lib/i18n';
+import { getVideoShareUrl } from '@/lib/shareUtils';
+import type { ParsedVideoData } from '@/types/video';
 
 const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockQuery } = vi.hoisted(() => ({
   AUTHOR: 'a'.repeat(64),
@@ -79,8 +81,9 @@ vi.mock('@/hooks/useVideoSocialMetrics', () => ({ useVideoSocialMetrics: () => (
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/LoginDialogContext', () => ({ useLoginDialog: () => ({ openLoginDialog: vi.fn() }) }));
 vi.mock('@/components/VideoCard', () => ({
-  VideoCard: ({ video, shareUrl }: { video: { id: string; pubkey: string }; shareUrl?: string }) => (
-    <div data-testid="video-card" data-pubkey={video.pubkey} data-share-url={shareUrl}>{video.id}</div>
+  VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
+    <div data-testid="video-card" data-pubkey={video.pubkey} data-share-url={shareUrl}
+      data-effective-share-url={shareUrl ?? getVideoShareUrl(video)}>{video.id}</div>
   ),
 }));
 
@@ -142,9 +145,28 @@ describe('VideoPage author-named video links', () => {
 
     expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
     expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
+    const shareUrl = new URL(screen.getByTestId('video-card').getAttribute('data-effective-share-url')!);
+    expect(nip19.decode(shareUrl.pathname.slice('/video/'.length)))
+      .toMatchObject({ type: 'nevent', data: { id: 'd'.repeat(64) } });
     expect(mockFetchVideoById).toHaveBeenCalledWith(
       expect.any(String), 'legacy12345', undefined, expect.any(AbortSignal),
     );
+  });
+
+  it('shares a plain archive link by its stable video address', async () => {
+    mockFetchVideoById.mockResolvedValue({
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+      classic: true, platform: 'vine',
+    });
+
+    client = renderAt('/v/legacy12345?utm_source=archive#comments');
+
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveTextContent('d'.repeat(64));
+    const shareUrl = new URL(card.getAttribute('data-effective-share-url')!);
+    expect(nip19.decode(shareUrl.pathname.slice('/video/'.length)))
+      .toMatchObject({ type: 'naddr', data: { kind: 34236, pubkey: AUTHOR, identifier: SHARED_D_TAG } });
   });
 
   it('keeps a missing classic clip on its original URL', async () => {

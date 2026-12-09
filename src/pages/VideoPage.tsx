@@ -28,8 +28,8 @@ import { useToast } from '@/hooks/useToast';
 import { genUserName } from '@/lib/genUserName';
 import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
-import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
-import { matchesVideoTarget, parseVideoRouteId } from '@/lib/videoRoute';
+import { decodeRouteIdentifier, isHex64 } from '@/lib/nostrCoordinates';
+import { matchesVideoTarget, parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
@@ -91,18 +91,22 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
   );
 }
 
-export function VideoPage({ videoId }: { videoId?: string } = {}) {
+type VideoPageProps =
+  | { videoId?: string; archiveEventId?: never }
+  | { videoId?: never; archiveEventId: string };
+
+export function VideoPage(props: VideoPageProps = {}) {
   const [searchParams] = useSearchParams();
   const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
   if (context?.source === 'restorations') {
     return isPopularRestorationsEnabled()
-      ? <RestorationsVideoPage context={context} videoId={videoId} />
-      : <VideoPageContent context={null} videoId={videoId} />;
+      ? <RestorationsVideoPage context={context} {...props} />
+      : <VideoPageContent context={null} {...props} />;
   }
-  return <VideoPageContent context={context} videoId={videoId} />;
+  return <VideoPageContent context={context} {...props} />;
 }
 
-function RestorationsVideoPage({ context, videoId }: { context: VideoNavigationContext; videoId?: string }) {
+function RestorationsVideoPage({ context, ...props }: VideoPageProps & { context: VideoNavigationContext }) {
   const restorations = useRecentRestorations({
     enabled: Boolean(context.restorationBatch),
     visitKey: context.restorationVisitKey,
@@ -112,23 +116,24 @@ function RestorationsVideoPage({ context, videoId }: { context: VideoNavigationC
     () => context.restorationVisitKey ? context : { ...context, restorationVisitKey: restorations.visitKey },
     [context, restorations.visitKey],
   );
-  return <VideoPageContent context={playbackContext} restorations={restorations} videoId={videoId} />;
+  return <VideoPageContent context={playbackContext} restorations={restorations} {...props} />;
 }
 
-function VideoPageContent({ context, restorations, videoId }: {
+function VideoPageContent({ context, restorations, videoId, archiveEventId }: VideoPageProps & {
   context: VideoNavigationContext | null;
   restorations?: ReturnType<typeof useRecentRestorations>;
-  videoId?: string;
 }) {
   const { t } = useTranslation();
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
   const { id: routeId } = useParams<{ id: string }>();
   const { pathname, state } = useLocation();
-  const id = videoId ?? decodeRouteIdentifier(pathname, routeId);
+  const id = archiveEventId ?? videoId ?? decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
   const legacyAuthor = searchParams.get('author');
-  const routeTarget = useMemo(() => parseVideoRouteId(id || '', legacyAuthor), [id, legacyAuthor]);
+  const routeTarget = useMemo<VideoRouteTarget>(() => archiveEventId
+    ? { lookupId: archiveEventId, eventId: archiveEventId, address: null }
+    : parseVideoRouteId(id || '', legacyAuthor), [archiveEventId, id, legacyAuthor]);
   const { lookupId, address: routeAddress } = routeTarget;
   const routeAuthor = routeAddress?.pubkey ?? routeTarget.legacyAuthor;
   const isRouteVideo = useCallback(
@@ -244,7 +249,9 @@ function VideoPageContent({ context, restorations, videoId }: {
   // Loop counts are parsed from content field by funnelcakeTransform
   // WebSocket is only used as fallback when Funnelcake fails
   const currentVideo = funnelcakeVideo || wsVideo;
-  const routeShareUrl = currentVideo && (routeTarget.eventId || routeTarget.relayHints?.length)
+  const hasLookupContext = searchParams.get('source') || (legacyAuthor && isHex64(legacyAuthor));
+  const routeShareUrl = currentVideo && (!archiveEventId || hasLookupContext)
+    && (routeTarget.eventId || routeTarget.relayHints?.length)
     ? getVideoShareUrl(currentVideo, routeTarget)
     : undefined;
   const videos = funnelcakeVideos || wsVideos;

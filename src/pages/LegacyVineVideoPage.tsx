@@ -1,4 +1,4 @@
-import { decode, neventEncode } from 'nostr-tools/nip19';
+import { decode } from 'nostr-tools/nip19';
 import { useLocation, useParams } from 'react-router-dom';
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
@@ -51,5 +51,5 @@ export function LegacyVineVideoPage() {
     return <NotFound />;
   }
 
-  return <VideoPage videoId={neventEncode({ id: video.id })} />;
+  return <VideoPage archiveEventId={video.id} />;
 }

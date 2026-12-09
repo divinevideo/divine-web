@@ -79,12 +79,8 @@ function upsertLinkTag(html: string, rel: string, type: string, href: string): s
   return html.replace('</head>', () => `${linkTag}</head>`);
 }
 
-function isVideoPage(path: string): boolean {
-  return /^\/(?:video|v)\/([^/]+)$/.test(path);
-}
-
 function extractVideoId(path: string): string | null {
-  const match = path.match(/^\/(?:video|v)\/([^/]+)$/);
+  const match = path.match(/^\/(?:video|v)\/([^/]+)\/?$/);
   return match ? match[1] : null;
 }
 
@@ -139,25 +135,18 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
     );
   }
 
-  if (isVideoPage(path)) {
-    const videoId = extractVideoId(path);
-    if (videoId && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
-      const videoUrl = `https://divine.video/video/${videoId}`;
-      const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
-      updatedHtml = upsertLinkTag(updatedHtml, 'alternate', 'application/json+oembed', oembedUrl);
-    }
+  const videoId = extractVideoId(path);
+  if (videoId && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
+    const videoUrl = `https://divine.video/video/${videoId}`;
+    const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
+    updatedHtml = upsertLinkTag(updatedHtml, 'alternate', 'application/json+oembed', oembedUrl);
   }
 
   return updatedHtml;
 }
 
-async function fetchVideoMeta(url: URL): Promise<PageMeta | null> {
-  const match = url.pathname.match(/^\/(?:video|v|embed)\/([^/]+)$/);
-  if (!match) {
-    return null;
-  }
-
-  const identifier = safeDecodeURIComponent(match[1]);
+async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
+  const identifier = safeDecodeURIComponent(encodedId);
   if (isAddressableVideoRoute(identifier)) {
     return null;
   }
@@ -315,8 +304,9 @@ async function fetchCategoryMeta(url: URL): Promise<PageMeta | null> {
 }
 
 async function fetchRouteMeta(url: URL): Promise<PageMeta | null> {
-  if (isVideoPage(url.pathname)) {
-    return fetchVideoMeta(url);
+  const videoId = extractVideoId(url.pathname);
+  if (videoId) {
+    return fetchVideoMeta(url, videoId);
   }
 
   if (url.pathname === '/category' || url.pathname.startsWith('/category/')) {
@@ -374,8 +364,9 @@ export async function onRequest(context: {
     return context.next();
   }
 
-  if (/^\/embed\/[^/]+$/.test(path)) {
-    const meta = await fetchVideoMeta(url);
+  const embedMatch = path.match(/^\/embed\/([^/]+)$/);
+  if (embedMatch) {
+    const meta = await fetchVideoMeta(url, embedMatch[1]);
     if (!meta?.videoUrl) {
       return new Response('Video not found', { status: 404 });
     }

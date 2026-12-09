@@ -129,7 +129,7 @@ describe('functions/[[path]]', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each(['/video/abc123', '/v/abc123'])('injects video-specific social metadata for %s', async (path) => {
+  it.each(['/video/abc123', '/video/abc123/', '/v/abc123', '/v/abc123/'])('injects video-specific social metadata for %s', async (path) => {
     const response = await onRequest({
       request: new Request(`https://divine.video${path}`),
       next: async () => new Response('not found', { status: 404 }),

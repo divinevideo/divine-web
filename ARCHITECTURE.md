@@ -172,7 +172,9 @@ the original path with its query string and fragment intact. Explicit Nostr
 video references (`naddr1`, `nevent1`, `note1`, and video coordinates) go
 straight to `VideoPage`. Both video routes decode the raw path segment once,
 preserving literal percent escapes in a `d` tag. An archive lookup pins the
-exact event ID for playback, even when the URL carries an author or feed context.
+exact event ID for playback. Sharing a plain archive link still uses the video
+address so it follows later versions. Sharing from an author or feed context
+uses the resolved event ID.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
 Legacy auth hashes and retired invite links queue the registration dialog in
@@ -306,8 +308,8 @@ On Fastly, some routes are not served from
 [`compute-js/`](./compute-js) renders its own HTML document from
 [`compute-js/src/templates/shell.js`](./compute-js/src/templates/shell.js) —
 identifiable by the `x-divine-edge: template` response header — and that shell
-boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`, `/video/:id`, `/@username`,
-and vanity subdomains go through it today;
+boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`,
+`/video/:id`, `/v/:id`, `/@username`, and vanity subdomains go through it today;
 [`compute-js/src/index.js`](./compute-js/src/index.js) can route more.
 Feed HTML is cached by path so the homepage and discovery pages keep
 their own titles and canonical URLs (`/` and `/discovery/classics` inject the
@@ -318,7 +320,7 @@ while `event.waitUntil()` refreshes them in the background (stale-while-revalida
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
 Search crawlers receive full edge-rendered HTML at `/`, `/discovery/hot`,
-`/video/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
+`/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
 preview bots continue to receive compact OG responses, with the hot route's own
 canonical URL. When the hot route's feed page can't render, search crawlers get
 its OG response too, rather than the SPA shell's homepage metadata.
