@@ -320,4 +320,37 @@ describe('preburnIconicClassics', () => {
     expect(warn).toHaveBeenCalled();
     expect(existsSync(spaPath)).toBe(false);
   });
+
+  it('annotates the GitHub Actions run when a CI build falls back to the archive feed', async () => {
+    const annotations = (log) => log.mock.calls.map(([line]) => line).filter((line) => line.startsWith('::warning'));
+
+    const ciLog = vi.fn();
+    await preburnIconicClassics({
+      rootDir: createTempProject(),
+      env: { GITHUB_ACTIONS: 'true' },
+      fetchImpl: vi.fn().mockRejectedValue(new Error('HTTP 503\nupstream')),
+      logger: { log: ciLog, warn: vi.fn() },
+    });
+    expect(annotations(ciLog)).toEqual([
+      expect.stringMatching(/^::warning title=Iconic classics not pre-burned::HTTP 503%0Aupstream/),
+    ]);
+
+    const emptyListLog = vi.fn();
+    await preburnIconicClassics({
+      rootDir: createTempProject(),
+      env: { GITHUB_ACTIONS: 'true' },
+      fetchImpl: vi.fn().mockResolvedValueOnce(jsonResponse({ data: [], pagination: { has_more: false } })),
+      logger: { log: emptyListLog, warn: vi.fn() },
+    });
+    expect(annotations(emptyListLog)).toHaveLength(1);
+
+    const localLog = vi.fn();
+    await preburnIconicClassics({
+      rootDir: createTempProject(),
+      env: {},
+      fetchImpl: vi.fn().mockRejectedValue(new Error('offline')),
+      logger: { log: localLog, warn: vi.fn() },
+    });
+    expect(annotations(localLog)).toEqual([]);
+  });
 });

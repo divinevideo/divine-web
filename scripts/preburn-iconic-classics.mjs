@@ -226,6 +226,14 @@ function writeJsonFile(filePath, data) {
   writeFileSync(filePath, `${JSON.stringify(data)}\n`, 'utf8');
 }
 
+// A CI build that falls back still passes, so the build log alone hides it.
+// A workflow-command warning shows on the run's summary page as well.
+function annotateFallbackInCi(env, logger, reason) {
+  if (env.GITHUB_ACTIONS !== 'true') return;
+  const data = reason.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+  logger.log(`::warning title=Iconic classics not pre-burned::${data}; this build leads the classics feed with the archive instead`);
+}
+
 function resolveListCoordinate(env) {
   const rawPubkey = env.VITE_ICONIC_CLASSICS_PUBKEY?.trim();
   const rawDTag = env.VITE_ICONIC_CLASSICS_DTAG?.trim();
@@ -283,6 +291,7 @@ export async function preburnIconicClassics({
       removeIfExists(spaOutputPath);
       removeIfExists(publicOutputPath);
       logger.warn('[preburn-iconic-classics] Curated classics list returned 0 videos; falling back to runtime archive feed');
+      annotateFallbackInCi(env, logger, 'Curated classics list returned 0 videos');
       return { count: 0, skipped: false };
     }
 
@@ -299,6 +308,7 @@ export async function preburnIconicClassics({
     }
     const message = error instanceof Error ? error.message : String(error);
     logger.warn(`[preburn-iconic-classics] Failed to fetch iconic classics (${message}); build will fall back to runtime archive feed`);
+    annotateFallbackInCi(env, logger, message);
     return { count: 0, skipped: false, failed: true };
   }
 }
