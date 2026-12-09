@@ -327,6 +327,27 @@ describe('edge page templates', () => {
     expect(profileHtml).not.toContain('<video');
   });
 
+  it.each([
+    [['content-warning']],
+    [['l', 'flashing-lights', 'content-warning']],
+  ])('does not preview a creator-labeled clip before the viewer reveals it (%j)', (tag) => {
+    const warnedVideo = 'https://media.divine.video/warned.mp4';
+    const warnedPoster = 'https://media.divine.video/warned.jpg';
+    const publicVideo = 'https://media.divine.video/public.mp4';
+    const html = renderFeedPage({
+      videos: [
+        { id: 'warned', video_url: warnedVideo, thumbnail: warnedPoster, tags: [tag] },
+        { id: 'public', video_url: publicVideo },
+      ],
+      feedType: 'trending',
+      pathname: '/discovery/hot',
+    });
+
+    expect(html).not.toContain(warnedVideo);
+    expect(html).not.toContain(warnedPoster);
+    expect(html).toContain(`data-src="${publicVideo}"`);
+  });
+
   it('executes the inline #divine-ssr-video script for anonymous visitors, falls back on error, and skips logged-in users', () => {
     const hash = '4'.repeat(64);
     const html = renderFeedPage({
