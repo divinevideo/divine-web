@@ -38,6 +38,7 @@ export function useLocalStorage<T>(
     try {
       const valueToStore = value instanceof Function ? value(stateRef.current) : value;
       const serializedValue = serialize(valueToStore);
+      stateRef.current = valueToStore;
       setState(valueToStore);
       localStorage.setItem(key, serializedValue);
       window.dispatchEvent(new CustomEvent<LocalStorageChangeDetail>(LOCAL_STORAGE_CHANGE_EVENT, {
@@ -54,13 +55,10 @@ export function useLocalStorage<T>(
   // Sync with localStorage changes from other tabs
   useEffect(() => {
     const syncFromSerializedValue = (serializedValue: string | null) => {
-      if (serializedValue === null) {
-        setState(defaultValue);
-        return;
-      }
-
       try {
-        setState(deserialize(serializedValue));
+        const nextValue = serializedValue === null ? defaultValue : deserialize(serializedValue);
+        stateRef.current = nextValue;
+        setState(nextValue);
       } catch (error) {
         console.warn(`Failed to sync ${key} from localStorage:`, error);
       }

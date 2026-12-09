@@ -74,13 +74,13 @@ export function useNWCInternal() {
       return false;
     }
 
-    const existingConnection = connections.find(c => c.connectionString === parsed.connectionString);
-    if (existingConnection) {
-      toast({
-        title: 'Already plugged in.',
-        description: 'This wallet is already connected.',
-        variant: 'destructive',
-      });
+    const showAlreadyConnected = () => toast({
+      title: 'Already plugged in.',
+      description: 'This wallet is already connected.',
+      variant: 'destructive',
+    });
+    if (connections.some(c => c.connectionString === parsed.connectionString)) {
+      showAlreadyConnected();
       return false;
     }
 
@@ -124,19 +124,29 @@ export function useNWCInternal() {
         isConnected: true,
       };
 
+      let added = false;
+      let isFirstConnection = false;
+      setConnections(current => {
+        if (current.some(c => c.connectionString === connection.connectionString)) return current;
+
+        added = true;
+        isFirstConnection = current.length === 0;
+        return [...current, connection];
+      });
+      if (!added) {
+        showAlreadyConnected();
+        return false;
+      }
+
       setConnectionInfo(prev => ({
         ...prev,
-        [parsed.connectionString]: {
+        [connection.connectionString]: {
           alias: connection.alias,
           methods: ['pay_invoice'],
         },
       }));
 
-      const newConnections = [...connections, connection];
-      setConnections(newConnections);
-
-      if (connections.length === 0 || !activeConnection)
-        setActiveConnection(parsed.connectionString);
+      setActiveConnection(current => isFirstConnection || !current ? connection.connectionString : current);
 
       toast({
         title: 'Wallet connected.',

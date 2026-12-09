@@ -16,6 +16,15 @@ async function loadHook() {
   return renderHook(() => useNWCInternal()).result;
 }
 
+function mockPendingSdk() {
+  let finishLoad!: () => void;
+  const pending = new Promise((resolve) => {
+    finishLoad = () => resolve({ LN: class {} });
+  });
+  vi.doMock('@getalby/sdk', () => pending);
+  return finishLoad;
+}
+
 describe('useNWC wallet SDK loading', () => {
   beforeEach(() => {
     vi.resetModules();
@@ -72,6 +81,46 @@ describe('useNWC wallet SDK loading', () => {
 
     expect(connected).toBe(false);
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Wallet tools didn\'t load.' }));
+  });
+
+  it('keeps a wallet removed during SDK loading out of the persisted list', async () => {
+    const existingUri = URI.replace(/2$/, '3');
+    localStorage.setItem('nwc-connections', JSON.stringify([
+      { connectionString: existingUri, isConnected: true },
+    ]));
+    localStorage.setItem('nwc-active-connection', JSON.stringify(existingUri));
+    const finishLoad = mockPendingSdk();
+    const result = await loadHook();
+
+    let pending!: Promise<boolean>;
+    act(() => { pending = result.current.addConnection(URI); });
+    act(() => result.current.removeConnection(existingUri));
+
+    await act(async () => {
+      finishLoad();
+      expect(await pending).toBe(true);
+    });
+
+    expect(result.current.connections.map((wallet) => wallet.connectionString)).toEqual([URI]);
+    expect(JSON.parse(localStorage.getItem('nwc-connections') ?? '[]')).toEqual(result.current.connections);
+    expect(result.current.activeConnection).toBe(URI);
+  });
+
+  it('preserves concurrent additions and only connects a given wallet once', async () => {
+    const secondUri = URI.replace(/2$/, '3');
+    const finishLoad = mockPendingSdk();
+    const result = await loadHook();
+
+    await act(async () => {
+      const first = result.current.addConnection(URI);
+      const second = result.current.addConnection(secondUri);
+      const duplicate = result.current.addConnection(URI);
+      finishLoad();
+      expect(await Promise.all([first, second, duplicate])).toEqual([true, true, false]);
+    });
+
+    expect(result.current.connections.map((wallet) => wallet.connectionString)).toEqual([URI, secondUri]);
+    expect(result.current.activeConnection).toBe(URI);
   });
 
   it('fails a payment with a load message the zap toast can show as is', async () => {
