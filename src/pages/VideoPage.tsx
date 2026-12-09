@@ -94,6 +94,22 @@ function VideoCardWithMetrics({ video, shareUrl, isPriority, userInteractions, a
   );
 }
 
+/**
+ * Warms the clips after the playing one. It reads playback state itself so the
+ * page doesn't re-render on every activation, pause or mute change.
+ */
+function NavigationPrefetcher({ videos, lastPlayedVideoId }: {
+  videos: ParsedVideoData[];
+  lastPlayedVideoId: string | null;
+}) {
+  const activePlaybackId = useContext(VideoPlaybackContext)?.activeVideoId;
+  const inlineActiveVideoId = activePlaybackId?.startsWith('fullscreen:') ? null : (activePlaybackId ?? null);
+  useVideoPrefetch(inlineActiveVideoId, videos, {
+    prefetchVideos: inlineActiveVideoId !== null && lastPlayedVideoId === inlineActiveVideoId,
+  });
+  return null;
+}
+
 export function VideoPage() {
   const [searchParams] = useSearchParams();
   const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
@@ -384,12 +400,7 @@ function VideoPageContent({ context, restorations }: {
   }, [visibleVideos]);
 
   // Warm the next videos in the navigation context once playback begins
-  const activePlaybackId = useContext(VideoPlaybackContext)?.activeVideoId;
-  const inlineActiveVideoId = activePlaybackId?.startsWith('fullscreen:') ? null : (activePlaybackId ?? null);
   const prefetchVideos = useMemo(() => videos?.filter(isVideoVisible) ?? [], [videos, isVideoVisible]);
-  useVideoPrefetch(inlineActiveVideoId, prefetchVideos, {
-    prefetchVideos: inlineActiveVideoId !== null && lastPlayedVideoId === inlineActiveVideoId,
-  });
 
   const hasMoreToShow = maxRendered < (videos?.length || 0);
   const hiddenRowsInWindow = visibleVideos.length < Math.min(maxRendered, videos?.length || 0);
@@ -894,6 +905,7 @@ function VideoPageContent({ context, restorations }: {
   if (showFeedMode) {
     return (
       <div className="container py-6">
+        <NavigationPrefetcher videos={prefetchVideos} lastPlayedVideoId={lastPlayedVideoId} />
         {/* Header with close button */}
         <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b pb-3 mb-4 -mx-4 px-4">
           <div className="flex items-center justify-between max-w-xl mx-auto">
@@ -1033,6 +1045,7 @@ function VideoPageContent({ context, restorations }: {
   // Single video mode: show just the current video with navigation
   return (
     <div className="container py-6">
+      <NavigationPrefetcher videos={prefetchVideos} lastPlayedVideoId={lastPlayedVideoId} />
       {/* Subtle Navigation Context Info */}
       {context && (
         <div className="mb-4">

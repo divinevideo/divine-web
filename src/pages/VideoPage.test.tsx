@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { ContextType, HTMLAttributes, ReactNode } from 'react';
 import { nip19 } from 'nostr-tools';
 import VideoPage from './VideoPage';
 import { initializeI18n } from '@/lib/i18n';
@@ -457,6 +457,8 @@ vi.mock('@/components/VideoCard', () => ({
 
 vi.mock('@/components/MobileAppLink', () => ({ MobileAppLink: () => <a href="/download">Get Divine</a> }));
 
+vi.mock('@/hooks/useVideoPrefetch', () => ({ useVideoPrefetch: vi.fn() }));
+
 vi.mock('@/components/ui/card', () => ({
   Card: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
   CardContent: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
@@ -675,6 +677,30 @@ describe('VideoPage', () => {
     renderPage('/video/video-2');
 
     expect(screen.getByTestId('video-card')).toHaveTextContent('video-2');
+  });
+
+  it('warms the clips after the active one once it starts playing', async () => {
+    const { VideoPlaybackContext } = await import('@/contexts/VideoPlaybackContext');
+    const { useVideoPrefetch } = await import('@/hooks/useVideoPrefetch');
+    const playback = { activeVideoId: 'video-1' } as ContextType<typeof VideoPlaybackContext>;
+    render(
+      <VideoPlaybackContext.Provider value={playback}>
+        <MemoryRouter initialEntries={['/video/video-1?source=search&q=twerking&sort=top&index=0']}>
+          <Routes>
+            <Route path="/video/:id" element={<VideoPage />} />
+          </Routes>
+        </MemoryRouter>
+      </VideoPlaybackContext.Provider>
+    );
+    await waitFor(() => expect(screen.getByText('video-3')).toBeInTheDocument());
+    const feedIds = expect.arrayContaining(['video-1', 'video-2', 'video-3'].map((id) => expect.objectContaining({ id })));
+    expect(useVideoPrefetch).toHaveBeenLastCalledWith('video-1', feedIds, { prefetchVideos: false });
+
+    const firstCard = screen.getAllByTestId('video-card').find((card) => card.textContent === 'video-1');
+    if (!firstCard) throw new Error('expected the video-1 card');
+    fireEvent.click(within(firstCard).getByRole('button', { name: 'Start video' }));
+
+    expect(useVideoPrefetch).toHaveBeenLastCalledWith('video-1', feedIds, { prefetchVideos: true });
   });
 
   it('omits hidden neighbors from the context scrolling feed', async () => {
