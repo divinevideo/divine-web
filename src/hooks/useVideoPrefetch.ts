@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react';
 import type { ParsedVideoData } from '@/types/video';
 import { debugLog } from '@/lib/debug';
-import { buildPlaybackUrls } from '@/lib/divineMediaUrls';
+import { buildPlaybackUrls, getInitialHlsUrl } from '@/lib/divineMediaUrls';
 import { getContentWarningBackdropUrl } from '@/lib/contentWarnings';
 import { subscribeActiveVideoBuffering, warmVideoUrls } from '@/lib/videoPreloader';
 
@@ -47,7 +47,7 @@ function collectPrefetchUrls(
     const isCovered = !!video.contentWarnings?.length;
     const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
 
-    if (prefetchVideos && !isCovered && video.videoUrl) {
+    if (prefetchVideos && !isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
       // Prefetch the URL the player will request first, not the original blob.
       const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
       videoUrls.push(playbackUrl);

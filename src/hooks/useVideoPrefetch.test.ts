@@ -120,6 +120,22 @@ describe('useVideoPrefetch', () => {
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${original}/480p.mp4`, expect.anything());
   });
 
+  it.each([
+    { videoUrl: 'https://media.example/playlist.m3u8' },
+    { videoUrl: `https://media.divine.video/${'d'.repeat(64)}`, duration: 90 },
+    { videoUrl: 'https://media.example/long.mp4', hlsUrl: 'https://media.example/long.m3u8', duration: 90 },
+  ])('hints the thumbnail without fetching an HLS clip or its MP4 fallback ($videoUrl)', (media) => {
+    const thumbnailUrl = 'https://media.example/poster.jpg';
+    renderHook(() => useVideoPrefetch('video-1', [
+      makeVideo({ id: 'video-1' }),
+      makeVideo({ id: 'hls-video', thumbnailUrl, ...media }),
+    ]));
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    const thumbnail = document.head.querySelector<HTMLLinkElement>('link[rel="prefetch"]');
+    expect(thumbnail?.href).toBe(thumbnailUrl);
+  });
+
   it('prefetches thumbnails but not video files when video prefetching is disabled', () => {
     renderHook(() =>
       useVideoPrefetch('video-1', [
