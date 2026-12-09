@@ -134,12 +134,10 @@ function bindDocumentLocale(instance: I18nInstance): void {
 function buildInitConfig(
   locale: SupportedLocale,
   resources: Partial<Record<SupportedLocale, LocaleResourceSet>>,
-  initImmediate?: boolean,
 ) {
   return {
     defaultNS: 'common',
     fallbackLng: DEFAULT_LOCALE,
-    ...(initImmediate === false ? { initImmediate: false } : {}),
     interpolation: {
       escapeValue: false,
     },
@@ -198,7 +196,7 @@ export function initializeI18nSync(
 
   const instance = i18next.createInstance();
   void instance.use(initReactI18next).init(
-    buildInitConfig(DEFAULT_LOCALE, { [DEFAULT_LOCALE]: englishResources }, false),
+    buildInitConfig(DEFAULT_LOCALE, { [DEFAULT_LOCALE]: englishResources }),
   );
   bindDocumentLocale(instance);
 
