@@ -6,6 +6,7 @@ import { buildCrawlerHtml, cleanText, truncateText } from './ogTags.js';
 import { hexToNpub, decodeNpubToHex } from './bech32.js';
 import { transformVideoApiResponse } from './videoMetadata.js';
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION, HOT_TITLE } from './siteCopy.js';
+import { CRAWLER_VARY_HEADERS } from './templateCachePolicy.js';
 
 const FUNNELCAKE_API_URL = 'https://relay.divine.video';
 const DEFAULT_OG_IMAGE = 'https://divine.video/og.png';
@@ -157,7 +158,7 @@ export async function handleVideoOgTags(request, videoId, url) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent', // Cache different versions for crawlers vs browsers
+        'Vary': CRAWLER_VARY_HEADERS, // Cache different versions for crawlers vs browsers
       },
     });
   } catch (err) {
@@ -200,7 +201,7 @@ export async function handleProfileOgTags(request, url) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -246,7 +247,7 @@ export async function handleCategoryOgTags(request, url) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -280,7 +281,7 @@ export async function handleHashtagOgTags(tag) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': STATIC_OG_CACHE_CONTROL,
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -310,7 +311,7 @@ export function handleSearchOgTags(query) {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': STATIC_OG_CACHE_CONTROL,
-      'Vary': 'User-Agent',
+      'Vary': CRAWLER_VARY_HEADERS,
     },
   });
 }
@@ -355,7 +356,7 @@ export async function handleDiscoveryOgTags(feedType) {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
-      'Vary': 'User-Agent',
+      'Vary': CRAWLER_VARY_HEADERS,
     },
   });
 }
@@ -390,7 +391,7 @@ export async function handleApexOgTags() {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
-      'Vary': 'User-Agent',
+      'Vary': CRAWLER_VARY_HEADERS,
     },
   });
 }
@@ -443,7 +444,7 @@ export async function handleAtUsernameOg(username, url) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {

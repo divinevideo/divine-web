@@ -14,7 +14,7 @@ import { buildCrawlerHtml, cleanText } from './ogTags.js';
 import { hexToNpub, decodeNpubToHex } from './bech32.js';
 import { buildAccountPortabilityRedirectResponse, buildWwwRedirectResponse } from './hostRedirect.js';
 import { applyStaticResponseHeaders } from './staticResponseHeaders.js';
-import { extractStaticAssetsFromHtml, readPublishedStaticFile, readPublishedStaticIndex } from './staticContent.js';
+import { extractStaticAssetsFromHtml, getStaticAssetCacheKey, readPublishedStaticFile, readPublishedStaticIndex } from './staticContent.js';
 import {
   handleAtUsernameOg,
   handleHashtagOgTags,
@@ -33,7 +33,12 @@ import {
   applyEmbedWidgetHeaders,
   isEmbedWidgetPath,
 } from './embedWidget.js';
-import { createEdgeTemplateHeaders } from './templateCachePolicy.js';
+import {
+  compressHtmlResponse,
+  createEdgeTemplateHeaders,
+  getClientClass,
+  CRAWLER_VARY_HEADERS,
+} from './templateCachePolicy.js';
 import {
   mergeVary,
   profileNotFoundResponse,
@@ -42,7 +47,7 @@ import {
   withNoStoreOnError,
 } from './hostCachePolicy.js';
 import { feedPagePath, renderFeedPage, renderVideoPage, renderProfilePage, renderSearchPage } from './templates/pages.js';
-import { isSearchCrawler, searchFeedFallbackTab, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
+import { isSearchCrawler, isSearchFeedPath, searchFeedFallbackTab, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
 
 const publisherServer = PublisherServer.fromStaticPublishRc(rc);
 const DEFAULT_OG_IMAGE = 'https://divine.video/og.png';
@@ -126,7 +131,12 @@ async function routeRequest(event) {
   const hostnameToUse = originalHost || forwardedHost || url.hostname;
   const funnelcakeTarget = getFunnelcakeOriginForApiHost(hostnameToUse);
   const isApexDomain = APEX_DOMAINS.includes(hostnameToUse) || hostnameToUse.endsWith('.edgecompute.app');
-  const serveSearchFeed = isApexDomain && shouldServeFeedToSearchCrawler(url.pathname, request.headers.get('User-Agent') || '');
+  const isSearchEngine = isSearchRequest(request);
+  const serveSearchFeed = isApexDomain && (
+    getClientClass(request) !== null
+      ? isSearchEngine && isSearchFeedPath(url.pathname)
+      : shouldServeFeedToSearchCrawler(url.pathname, request.headers.get('User-Agent') || '')
+  );
 
   console.log('Request hostname:', url.hostname, 'original:', originalHost, 'path:', url.pathname);
 
@@ -168,7 +178,6 @@ async function routeRequest(event) {
   const atUsernameMatch = url.pathname.match(/^\/@([a-zA-Z0-9_-]+)$/);
   if (atUsernameMatch) {
     const username = atUsernameMatch[1].toLowerCase();
-    const isSearchEngine = isSearchCrawler(request.headers.get('User-Agent') || '');
     console.log('Handling @username profile for:', username);
     // Social unfurlers get compact OG cards; search engines get the full
     // edge-rendered profile HTML with video links for crawling.
@@ -242,9 +251,8 @@ async function routeRequest(event) {
 
   // 5. Handle video pages — serve full edge-templated HTML (with VideoObject JSON-LD)
   // for browsers and search engines; keep compact OG player cards for social unfurlers.
-  const isSearchEngineForVideo = isSearchCrawler(request.headers.get('User-Agent') || '');
   let attemptedEdgeVideoPage = false;
-  if ((!isSocialMediaCrawler(request) || isSearchEngineForVideo) && url.pathname.startsWith('/video/')) {
+  if ((!isSocialMediaCrawler(request) || isSearchEngine) && url.pathname.startsWith('/video/')) {
     const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
     if (videoId) {
       attemptedEdgeVideoPage = true;
@@ -395,7 +403,7 @@ async function routeRequest(event) {
   // Edge-templated search page
   if (isSearchPage && url.searchParams.get('q')) {
     try {
-      const searchResponse = await handleSearchPage(url.searchParams.get('q'), funnelcakeTarget);
+      const searchResponse = await handleSearchPage(url.searchParams.get('q'), funnelcakeTarget, request);
       if (searchResponse) {
         return searchResponse;
       }
@@ -1067,20 +1075,31 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
     canonicalUrl,
   });
 
-  return new Response(profileHtml, {
-    status: 200,
-    headers: createEdgeTemplateHeaders({
+  return compressHtmlResponse(
+    profileHtml,
+    request,
+    createEdgeTemplateHeaders({
       cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
       subdomain,
       varyByUserAgent: !isVanitySubdomain,
     }),
-  });
+  );
+}
+
+function isSearchRequest(request) {
+  const clientClass = getClientClass(request);
+  if (clientClass !== null) return clientClass === 'search';
+  return isSearchCrawler(request.headers.get('User-Agent') || '');
 }
 
 /**
  * Detect if request is from a social media crawler (for OG tag injection)
  */
 function isSocialMediaCrawler(request) {
+  const clientClass = getClientClass(request);
+  if (clientClass !== null) {
+    return clientClass === 'social' || clientClass === 'search';
+  }
   const userAgent = (request.headers.get('User-Agent') || '').toLowerCase();
 
   // Search engine crawlers come from searchCrawler.js, which also decides which
@@ -1238,7 +1257,7 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -1262,6 +1281,7 @@ async function handleVideoPage(event, request, videoId, url, funnelcakeTarget) {
     fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget),
     renderVideoPage,
     createHeaders: createEdgeTemplateHeaders,
+    createResponse: (html, headers) => compressHtmlResponse(html, request, headers),
     waitUntil: typeof event?.waitUntil === 'function' ? (p) => event.waitUntil(p) : undefined,
   });
 }
@@ -1287,6 +1307,7 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
   const staticAssets = await getStaticAssets(classicsOptions);
   if (!staticAssets) return null;
 
+  const assetKey = getStaticAssetCacheKey(staticAssets);
   let staleHtml = null;
 
   // 1. Check KV page cache
@@ -1296,18 +1317,19 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
       const parsed = JSON.parse(await cached.text());
       const age = Math.floor(Date.now() / 1000) - parsed.timestamp;
       if (
-        parsed.assetMainJs === staticAssets.mainJs
+        parsed.assetKey === assetKey
         && parsed.classicsSnapshotKey === classicsSnapshotKey
         && parsed.feedApiBaseUrl === feedApiBaseUrl
       ) {
         if (age < CACHE_TTL) {
           console.log(`Feed page cache hit, type: ${feedType}, age: ${age}s`);
-          return new Response(parsed.html, {
-            status: 200,
-            headers: createEdgeTemplateHeaders({
+          return compressHtmlResponse(
+            parsed.html,
+            event?.request,
+            createEdgeTemplateHeaders({
               cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
             }),
-          });
+          );
         }
         if (age < STALE_MAX_AGE && parsed.html) {
           staleHtml = parsed.html;
@@ -1339,7 +1361,7 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     const putPromise = contentStore.put(CACHE_KEY, JSON.stringify({
       html,
       timestamp: Math.floor(Date.now() / 1000),
-      assetMainJs: staticAssets.mainJs,
+      assetKey,
       feedApiBaseUrl,
       classicsSnapshotKey,
     })).catch((e) => {
@@ -1360,12 +1382,13 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     event.waitUntil(refreshFeedPage(true).catch((e) => {
       console.error(`Background feed page refresh failed for ${pathname}:`, e.message);
     }));
-    return new Response(staleHtml, {
-      status: 200,
-      headers: createEdgeTemplateHeaders({
+    return compressHtmlResponse(
+      staleHtml,
+      event?.request,
+      createEdgeTemplateHeaders({
         cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
       }),
-    });
+    );
   }
 
   const html = (await refreshFeedPage(false)) ?? staleHtml;
@@ -1373,18 +1396,19 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     return null;
   }
 
-  return new Response(html, {
-    status: 200,
-    headers: createEdgeTemplateHeaders({
+  return compressHtmlResponse(
+    html,
+    event?.request,
+    createEdgeTemplateHeaders({
       cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
     }),
-  });
+  );
 }
 
 /**
  * Handle search page with query — render edge-templated HTML with results.
  */
-async function handleSearchPage(query, funnelcakeTarget) {
+async function handleSearchPage(query, funnelcakeTarget, request) {
   if (!query || !query.trim()) return null;
 
   try {
@@ -1404,12 +1428,13 @@ async function handleSearchPage(query, funnelcakeTarget) {
     const html = renderSearchPage({ query, results, staticAssets });
     console.log('Rendered search page, query:', query, 'results:', results.length);
 
-    return new Response(html, {
-      status: 200,
-      headers: createEdgeTemplateHeaders({
+    return compressHtmlResponse(
+      html,
+      request,
+      createEdgeTemplateHeaders({
         cacheControl: 'public, s-maxage=30, stale-while-revalidate=60',
       }),
-    });
+    );
   } catch (e) {
     console.error('Search page error:', e.message);
     return null;
@@ -1450,7 +1475,7 @@ async function handleProfileOgTags(request, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -1496,7 +1521,7 @@ async function handleCategoryOgTags(request, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {

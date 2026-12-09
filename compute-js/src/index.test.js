@@ -1,6 +1,8 @@
 // ABOUTME: Dispatches requests through the real Fastly entry point with stubbed runtime modules.
 // ABOUTME: Pins the host-dependent cache headers divine-router relies on (issue #811).
+import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { extractStaticAssetsFromHtml, getStaticAssetCacheKey } from './staticContent.js';
 
 const kv = vi.hoisted(() => new Map());
 const publisher = vi.hoisted(() => ({ serveRequest: async () => null }));
@@ -35,7 +37,7 @@ function seedKv() {
   kv.set('page:feed:/', JSON.stringify({
     html: '<html>feed</html>',
     timestamp: Math.floor(Date.now() / 1000),
-    assetMainJs: '/assets/index-abc.js',
+    assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
     classicsSnapshotKey: null,
     feedApiBaseUrl: 'https://api.divine.video',
   }));
@@ -182,13 +184,26 @@ describe('errors outside the subdomain branch are uncacheable too', () => {
 });
 
 describe('cacheable responses vary by host', () => {
-  it('keeps the apex feed page cacheable and adds the host headers next to User-Agent', async () => {
+  it('keeps the unclassified apex feed cacheable and varies by host, client and encoding', async () => {
     const response = await dispatch('/', 'divine.video');
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('<html>feed</html>');
     expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=60, stale-while-revalidate=300');
-    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'User-Agent']);
+    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'X-Divine-Client-Class', 'User-Agent', 'Accept-Encoding']);
+  });
+
+  it('gzip-compresses a router-classified request and keeps User-Agent in Vary for downstream caches', async () => {
+    const response = await dispatch('/', 'divine.video', {
+      'X-Divine-Client-Class': 'browser',
+      'Accept-Encoding': 'br, gzip',
+    });
+    const bytes = Buffer.from(await response.arrayBuffer());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Encoding')).toBe('gzip');
+    expect(gunzipSync(bytes).toString('utf8')).toBe('<html>feed</html>');
+    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'X-Divine-Client-Class', 'User-Agent', 'Accept-Encoding']);
   });
 
   it('keeps an active subdomain profile cacheable and varied by host', async () => {
@@ -197,7 +212,7 @@ describe('cacheable responses vary by host', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=60, stale-while-revalidate=300');
     expect(response.headers.get('X-Divine-Subdomain')).toBe('alice');
-    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host']);
+    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'Accept-Encoding']);
   });
 
   it('keeps existing Vary tokens on static content', async () => {

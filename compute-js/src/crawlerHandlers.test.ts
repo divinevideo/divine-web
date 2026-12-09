@@ -164,7 +164,7 @@ describe('handleHashtagOgTags', () => {
     expect(html).toContain('og:image:height');
     expect(html).toContain('content="630"');
     expect(result!.headers.get('Cache-Control')).toBe(STATIC_CARD_CACHE_CONTROL);
-    expect(result!.headers.get('Vary')).toBe('User-Agent');
+    expect(result!.headers.get('Vary')).toBe('X-Divine-Client-Class, User-Agent');
   });
 });
 
@@ -239,7 +239,7 @@ describe('handleSearchOgTags', () => {
     expect(html).toContain('&quot;skateboarding&quot; on Divine');
     expect(html).toContain('https://divine.video/search?q=skateboarding');
     expect(result!.headers.get('Cache-Control')).toBe(STATIC_CARD_CACHE_CONTROL);
-    expect(result!.headers.get('Vary')).toBe('User-Agent');
+    expect(result!.headers.get('Vary')).toBe('X-Divine-Client-Class, User-Agent');
   });
 
   it('escapes HTML in the query', async () => {

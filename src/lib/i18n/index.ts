@@ -131,6 +131,24 @@ function bindDocumentLocale(instance: I18nInstance): void {
   instance.on('languageChanged', apply);
 }
 
+function buildInitConfig(
+  locale: SupportedLocale,
+  resources: Partial<Record<SupportedLocale, LocaleResourceSet>>,
+) {
+  return {
+    defaultNS: 'common',
+    fallbackLng: DEFAULT_LOCALE,
+    interpolation: {
+      escapeValue: false,
+    },
+    lng: locale,
+    ns: namespaces,
+    resources,
+    returnNull: false,
+    supportedLngs: [...SUPPORTED_LOCALES],
+  };
+}
+
 export async function createI18nInstance(
   options: InitializeI18nOptions = {},
 ): Promise<I18nInstance> {
@@ -147,31 +165,55 @@ export async function createI18nInstance(
     resources[locale] = await loadLocaleResources(locale);
   }
 
-  await instance.use(initReactI18next).init({
-    defaultNS: 'common',
-    fallbackLng: DEFAULT_LOCALE,
-    interpolation: {
-      escapeValue: false,
-    },
-    lng: locale,
-    ns: namespaces,
-    resources,
-    returnNull: false,
-    supportedLngs: [...SUPPORTED_LOCALES],
-  });
+  await instance.use(initReactI18next).init(buildInitConfig(locale, resources));
 
   bindDocumentLocale(instance);
 
   return instance;
 }
 
+let singletonInstance: I18nInstance | null = null;
 let singletonPromise: Promise<I18nInstance> | null = null;
+
+/**
+ * Synchronously initializes i18n when the resolved locale is the eagerly bundled
+ * default English locale. Returns null for non-English locales so callers can
+ * fall back to async lazy loading via `initializeI18n()`.
+ */
+export function initializeI18nSync(
+  options: InitializeI18nOptions = {},
+): I18nInstance | null {
+  if (singletonInstance && !options.force) {
+    return singletonInstance;
+  }
+
+  const detectedLanguages =
+    options.languages ?? (typeof navigator === 'undefined' ? undefined : navigator.languages);
+  const requestedLocale = resolveInitialLocale(detectedLanguages);
+  if (requestedLocale !== DEFAULT_LOCALE) {
+    return null;
+  }
+
+  const instance = i18next.createInstance();
+  void instance.use(initReactI18next).init(
+    buildInitConfig(DEFAULT_LOCALE, { [DEFAULT_LOCALE]: englishResources }),
+  );
+  bindDocumentLocale(instance);
+
+  singletonInstance = instance;
+  singletonPromise = Promise.resolve(instance);
+  return instance;
+}
 
 export async function initializeI18n(
   options: InitializeI18nOptions = {},
 ): Promise<I18nInstance> {
   if (!singletonPromise || options.force) {
-    singletonPromise = createI18nInstance(options);
+    singletonInstance = null;
+    singletonPromise = createI18nInstance(options).then((instance) => {
+      singletonInstance = instance;
+      return instance;
+    });
   }
 
   return singletonPromise;

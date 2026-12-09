@@ -91,6 +91,16 @@ export function renderShell({
 
   const mainScript = staticAssets?.mainJs || '';
   const mainCss = staticAssets?.mainCss || '';
+  const modulePreloads = Array.isArray(staticAssets?.modulePreloads) ? staticAssets.modulePreloads : [];
+  const extraScripts = Array.isArray(staticAssets?.extraScripts) ? staticAssets.extraScripts : [];
+  const modulePreloadTags = modulePreloads
+    .filter(Boolean)
+    .map(href => `<link rel="modulepreload" href="${escapeHtml(href)}" crossorigin />`)
+    .join('\n  ');
+  const extraScriptTags = extraScripts
+    .filter(Boolean)
+    .map(src => `<script type="module" src="${escapeHtml(src)}"></script>`)
+    .join('\n  ');
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -148,6 +158,7 @@ export function renderShell({
   <link rel="preconnect" href="https://relay.divine.video" crossorigin />
 
   ${mainScript ? `<link rel="modulepreload" href="${escapeHtml(mainScript)}" />` : ''}
+  ${modulePreloadTags}
   ${preloadLinks}
 
   <!-- Critical CSS for edge-rendered content -->
@@ -160,6 +171,7 @@ export function renderShell({
 <body>
   <div id="root" data-divine-ssr="true">${body}</div>
 
+  ${extraScriptTags}
   ${mainScript ? `<script type="module" src="${escapeHtml(mainScript)}"></script>` : ''}
 </body>
 </html>`;

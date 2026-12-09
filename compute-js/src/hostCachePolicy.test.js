@@ -51,7 +51,7 @@ describe('host cache policy', () => {
         }),
       }));
 
-      expect(response.headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, User-Agent');
+      expect(response.headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, X-Divine-Client-Class, User-Agent');
       expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=60, stale-while-revalidate=300');
     });
 

@@ -2,7 +2,7 @@
 // ABOUTME: Uses video provider hook with automatic Funnelcake/WebSocket selection
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { performanceMonitor } from '@/lib/performanceMonitoring';
@@ -10,7 +10,9 @@ import { VideoCamera as Video, CircleNotch as Loader2, Play } from '@phosphor-ic
 import { VideoCardWithMetrics } from '@/components/VideoCardWithMetrics';
 import { MobileAppLink } from '@/components/MobileAppLink';
 import { VideoGrid } from '@/components/VideoGrid';
-import { AddToListDialog } from '@/components/AddToListDialog';
+const AddToListDialog = lazy(() =>
+  import('@/components/AddToListDialog').then((m) => ({ default: m.AddToListDialog }))
+);
 import { useVideoProvider } from '@/hooks/useVideoProvider';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
@@ -600,12 +602,14 @@ export function VideoFeed({
 
         {/* Add to List Dialog */}
         {showListDialog && (
-          <AddToListDialog
-            videoId={showListDialog.videoId}
-            videoPubkey={showListDialog.videoPubkey}
-            open={true}
-            onClose={() => setShowListDialog(null)}
-          />
+          <Suspense fallback={null}>
+            <AddToListDialog
+              videoId={showListDialog.videoId}
+              videoPubkey={showListDialog.videoPubkey}
+              open={true}
+              onClose={() => setShowListDialog(null)}
+            />
+          </Suspense>
         )}
       </div>
     );
@@ -674,12 +678,14 @@ export function VideoFeed({
 
       {/* Add to List Dialog */}
       {showListDialog && (
-        <AddToListDialog
-          videoId={showListDialog.videoId}
-          videoPubkey={showListDialog.videoPubkey}
-          open={true}
-          onClose={() => setShowListDialog(null)}
-        />
+        <Suspense fallback={null}>
+          <AddToListDialog
+            videoId={showListDialog.videoId}
+            videoPubkey={showListDialog.videoPubkey}
+            open={true}
+            onClose={() => setShowListDialog(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

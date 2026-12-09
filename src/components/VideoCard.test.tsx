@@ -148,11 +148,19 @@ vi.mock('@/components/ThumbnailPlayer', () => ({
 }));
 
 vi.mock('@/components/VideoCommentsModal', () => ({
-  VideoCommentsModal: () => null,
+  VideoCommentsModal: ({ open }: { open: boolean }) => (
+    <div data-testid="video-comments-modal" data-open={open} />
+  ),
 }));
 
 vi.mock('@/components/VideoReactionsModal', () => ({
-  VideoReactionsModal: () => null,
+  VideoReactionsModal: ({
+    type, open, onOpenChange,
+  }: { type: string; open: boolean; onOpenChange: (open: boolean) => void }) => (
+    <div data-testid="video-reactions-modal" data-type={type} data-open={open}>
+      {open && <button onClick={() => onOpenChange(false)}>Close reactions</button>}
+    </div>
+  ),
 }));
 
 vi.mock('@/components/NoteContent', () => ({
@@ -166,19 +174,21 @@ vi.mock('@/components/InlineNostrText', () => ({
 }));
 
 vi.mock('@/components/AddToListDialog', () => ({
-  AddToListDialog: () => null,
+  AddToListDialog: () => <div data-testid="add-to-list-dialog" />,
 }));
 
 vi.mock('@/components/ReportContentDialog', () => ({
-  ReportContentDialog: () => null,
+  ReportContentDialog: ({ contentType }: { contentType: string }) => (
+    <div data-testid={`report-content-dialog-${contentType}`} />
+  ),
 }));
 
 vi.mock('@/components/DeleteVideoDialog', () => ({
-  DeleteVideoDialog: () => null,
+  DeleteVideoDialog: () => <div data-testid="delete-video-dialog" />,
 }));
 
 vi.mock('@/components/ViewSourceDialog', () => ({
-  ViewSourceDialog: () => null,
+  ViewSourceDialog: () => <div data-testid="view-source-dialog" />,
 }));
 
 vi.mock('@/components/VideoVerificationBadgeRow', () => ({
@@ -918,6 +928,32 @@ describe('VideoCard', () => {
       expect(screen.getByText('Report video')).toBeInTheDocument();
       expect(screen.getByText('Report user')).toBeInTheDocument();
       expect(screen.getByText(/^Mute /)).toBeInTheDocument();
+    });
+  });
+
+  describe('lazy-loaded modals and dialogs', () => {
+    it('does not mount modals on initial render and loads them lazily when opened', async () => {
+      const { rerender } = render(<VideoCard video={baseVideo} likeCount={5} />);
+
+      expect(screen.queryByTestId('video-comments-modal')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('video-reactions-modal')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('add-to-list-dialog')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('report-content-dialog-video')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('delete-video-dialog')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('view-source-dialog')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
+      expect(await screen.findByTestId('video-reactions-modal')).toHaveAttribute('data-type', 'likes');
+      fireEvent.click(screen.getByRole('button', { name: 'Close reactions' }));
+      expect(screen.getByTestId('video-reactions-modal')).toHaveAttribute('data-open', 'false');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Lists' }));
+      expect(await screen.findByTestId('add-to-list-dialog')).toBeInTheDocument();
+
+      rerender(<VideoCard video={baseVideo} likeCount={5} showComments />);
+      expect(await screen.findByTestId('video-comments-modal')).toHaveAttribute('data-open', 'true');
+      rerender(<VideoCard video={baseVideo} likeCount={5} />);
+      expect(screen.getByTestId('video-comments-modal')).toHaveAttribute('data-open', 'false');
     });
   });
 });

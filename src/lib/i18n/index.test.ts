@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { LOCALE_STORAGE_KEY } from './config';
-import { changeLanguage, createI18nInstance, initializeI18n } from './index';
+import { changeLanguage, createI18nInstance, initializeI18n, initializeI18nSync } from './index';
 
 describe('i18n bootstrap', () => {
   beforeEach(() => {
@@ -108,5 +108,29 @@ describe('i18n bootstrap', () => {
 
     expect(i18n.language).toBe('vi');
     expect(i18n.t('nav.home')).toBe('Trang chủ');
+  });
+
+  it('synchronously initializes english via initializeI18nSync and reuses the singleton', async () => {
+    const syncInstance = initializeI18nSync({ force: true, languages: ['en-US'] });
+
+    expect(syncInstance).not.toBeNull();
+    expect(syncInstance?.isInitialized).toBe(true);
+    expect(syncInstance?.language).toBe('en');
+    expect(syncInstance?.t('nav.home')).toBe('Home');
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.documentElement.dir).toBe('ltr');
+
+    const asyncInstance = await initializeI18n();
+    expect(asyncInstance).toBe(syncInstance);
+
+    await changeLanguage('ja');
+    expect(syncInstance?.language).toBe('ja');
+    expect(syncInstance?.t('nav.home')).toBe('ホーム');
+  });
+
+  it('returns null from initializeI18nSync for non-english locales', () => {
+    const syncInstance = initializeI18nSync({ force: true, languages: ['de-DE'] });
+    expect(syncInstance).toBeNull();
+    expect(document.documentElement.lang).toBe('');
   });
 });

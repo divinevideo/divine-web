@@ -128,11 +128,12 @@ describe('AppLayout', () => {
     window.history.replaceState = replaceStateSpy;
 
     renderLayout('/search?q=x&play=compilation&video=video-1');
+    const reportButton = await screen.findByRole('button', { name: 'report video 1' });
     replaceStateSpy.mockClear();
 
     // Re-report the already-current video: the handler must no-op rather than
     // rewrite the identical URL (the replaceState loop this fix prevents).
-    await user.click(screen.getByRole('button', { name: 'report video 1' }));
+    await user.click(reportButton);
 
     expect(replaceStateSpy).not.toHaveBeenCalled();
   });
@@ -143,9 +144,10 @@ describe('AppLayout', () => {
     window.history.replaceState = replaceStateSpy;
 
     renderLayout('/search?q=x&play=compilation&video=video-1');
+    const reportButton = await screen.findByRole('button', { name: 'report video 2' });
     replaceStateSpy.mockClear();
 
-    await user.click(screen.getByRole('button', { name: 'report video 2' }));
+    await user.click(reportButton);
 
     expect(replaceStateSpy).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('?q=x&play=compilation&video=video-2');
@@ -157,9 +159,10 @@ describe('AppLayout', () => {
     window.history.replaceState = replaceStateSpy;
 
     renderLayout('/search?q=x&play=compilation&video=video-1');
+    const closeButton = await screen.findByRole('button', { name: 'close fullscreen' });
     replaceStateSpy.mockClear();
 
-    await user.click(screen.getByRole('button', { name: 'close fullscreen' }));
+    await user.click(closeButton);
 
     expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
     expect(replaceStateSpy).toHaveBeenCalledTimes(1);
