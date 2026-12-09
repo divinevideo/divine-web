@@ -1267,8 +1267,11 @@ describe('VideoPlayer', () => {
       });
     });
 
-    it('falls back to the original without hiding a rendition the server refused for auth', async () => {
-      const original = `https://media.divine.video/${'4'.repeat(64)}`;
+    it.each([
+      { hashDigit: '4', authorized: false, status: 401 },
+      { hashDigit: '0', authorized: true, status: 0 },
+    ])('keeps the rendition when the auth probe cannot rule out a refusal ($status)', async ({ hashDigit, ...authResult }) => {
+      const original = `https://media.divine.video/${hashDigit.repeat(64)}`;
       const rendition = `${original}/720p.mp4`;
       const { useAdultVerification, checkMediaAuth } = await import('@/hooks/useAdultVerification');
       (useAdultVerification as ReturnType<typeof vi.fn>).mockReturnValue({
@@ -1277,9 +1280,9 @@ describe('VideoPlayer', () => {
         hasSigner: true,
         getAuthHeader: vi.fn().mockResolvedValue(null),
       });
-      (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue({ authorized: false, status: 401 });
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue(authResult);
 
-      const first = renderPlayer('rendition-auth-refused', original);
+      const first = renderPlayer('rendition-auth-unconfirmed', original);
       await waitFor(() => {
         expect(first.video.src).toBe(rendition);
       });
@@ -1294,7 +1297,7 @@ describe('VideoPlayer', () => {
       });
       first.unmount();
 
-      const second = renderPlayer('rendition-auth-refused', original);
+      const second = renderPlayer('rendition-auth-unconfirmed', original);
       await waitFor(() => {
         expect(second.video.src).toBe(rendition);
       });
