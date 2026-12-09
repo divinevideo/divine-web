@@ -222,3 +222,39 @@ describe('cacheable responses vary by host', () => {
     expectHostVary(response);
   });
 });
+
+describe('pre-burned iconic classics on edge feed routes', () => {
+  it.each(['/', '/discovery/classics'])(
+    'renders %s from published /iconic-classics.json without calling Funnelcake',
+    async (path) => {
+      kv.delete('page:feed:/');
+      kv.delete('page:feed:/discovery/classics');
+      const iconicVideos = [
+        {
+          id: '11'.repeat(32),
+          pubkey: ALICE_PUBKEY,
+          kind: 34236,
+          d_tag: 'iconic-edge-1',
+          title: 'Iconic Edge Classic',
+          thumbnail: 'https://media.divine.video/iconic-edge-1.jpg',
+          video_url: 'https://media.divine.video/iconic-edge-1.mp4',
+          platform: 'vine',
+          loops: 99000000,
+          author_name: 'Classic Creator',
+        },
+      ];
+      kv.set('default_index_live', JSON.stringify({
+        '/index.html': { key: 'sha256:abc' },
+        '/iconic-classics.json': { key: 'sha256:iconic' },
+      }));
+      kv.set('default_files_sha256_iconic', JSON.stringify(iconicVideos));
+
+      const response = await dispatch(path, 'divine.video');
+
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain('Iconic Edge Classic');
+      expect(html).toContain('window.__DIVINE_FEED_TYPE__="classics"');
+    },
+  );
+});

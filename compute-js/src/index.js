@@ -25,6 +25,7 @@ import {
 import { isAddressableVideoRouteId, transformVideoApiResponse } from './videoMetadata.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 import { compactVideoForHydration, normalizeFeedResponse } from './feedHydration.js';
+import { loadPreburnedIconicClassics } from './iconicClassics.js';
 import { renderEmbedPage } from './embedPage.js';
 import {
   EMBED_WIDGET_ASSET,
@@ -568,6 +569,16 @@ async function fetchFeedData(
   event = null,
   { forceRefresh = false } = {}
 ) {
+  if (feedType === 'classics') {
+    const preburned = await loadPreburnedIconicClassics({
+      readStaticFile: readPublishedStaticFile,
+    });
+    if (preburned) {
+      console.log('Feed classics served from pre-burned static snapshot, videos:', preburned.length);
+      return preburned;
+    }
+  }
+
   const CACHE_KEY = `cache:feed:${feedType}`;
   const CACHE_TTL_SECONDS = 60;
   const STALE_MAX_AGE_SECONDS = 3600;
