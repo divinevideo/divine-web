@@ -111,6 +111,49 @@ describe('analytics consent gate', () => {
     expect(sdk.setUserId).toHaveBeenCalledWith(expect.anything(), 'user-1');
   });
 
+  it('drops events queued under an earlier account when the user id changes during the load', async () => {
+    // Firebase applies a user id to whatever it sends next, not per event, so an event
+    // queued under one account can't be replayed safely once another account signs in.
+    const calls: string[] = [];
+    sdk.logEvent.mockImplementation((_analytics: unknown, name: string) => { calls.push(`event:${name}`); });
+    sdk.setUserId.mockImplementation((_analytics: unknown, id: string | null) => { calls.push(`user:${id}`); });
+    const mod = await loadAnalytics();
+    setConsent(true);
+    mod.setAnalyticsUserId('user-a');
+    mod.trackEvent('tracked_as_a');
+    mod.setAnalyticsUserId('user-b');
+    mod.trackEvent('tracked_as_b');
+    await settle();
+
+    expect(calls).toEqual(['user:user-b', 'event:tracked_as_b']);
+  });
+
+  it('drops events queued for an account identified before consent when another signs in mid-load', async () => {
+    const mod = await loadAnalytics();
+    mod.setAnalyticsUserId('user-a');
+    setConsent(true);
+    mod.trackEvent('tracked_as_a');
+    mod.setAnalyticsUserId('user-b');
+    mod.trackEvent('tracked_as_b');
+    await settle();
+
+    expect(loggedEventNames()).toEqual(['tracked_as_b']);
+    expect(sdk.setUserId).toHaveBeenCalledWith(expect.anything(), 'user-b');
+  });
+
+  it('drops events queued under an account that signs out during the load', async () => {
+    const mod = await loadAnalytics();
+    setConsent(true);
+    mod.setAnalyticsUserId('user-a');
+    mod.trackEvent('tracked_as_a');
+    mod.setAnalyticsUserId(null);
+    mod.trackEvent('tracked_signed_out');
+    await settle();
+
+    expect(loggedEventNames()).toEqual(['tracked_signed_out']);
+    expect(sdk.setUserId).toHaveBeenCalledWith(expect.anything(), null);
+  });
+
   it('keeps at most 50 events queued during the load', async () => {
     const mod = await loadAnalytics();
     setConsent(true);

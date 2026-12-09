@@ -53,8 +53,18 @@ let analyticsEnabled = false;
 let consentGranted = false;
 let errorHandlersRegistered = false;
 let loadingFirebasePromise: Promise<void> | null = null;
+// What was tracked while the SDKs load. Firebase applies a user id to whatever it sends
+// next, not to each event, so the queue only ever holds events for one account: a user id
+// change during the load drops the events queued before it (see setAnalyticsUserId).
 let pendingUserId: string | null | undefined = undefined;
+// The user id most recently reported by the app, whatever the consent or load state.
+let knownUserId: string | null | undefined = undefined;
 const pendingEvents: Array<{ eventName: string; params?: Record<string, unknown> }> = [];
+
+function clearPending(): void {
+  pendingEvents.length = 0;
+  pendingUserId = undefined;
+}
 
 type FirebaseModules = [
   typeof import('firebase/app'),
@@ -94,7 +104,7 @@ function startFirebase([firebaseAppMod, firebaseAnalyticsMod, firebasePerfMod]: 
   }
 }
 
-/** Send the user id and the events tracked while the SDKs were loading. */
+/** Send the user id, then the events tracked for it while the SDKs were loading. */
 function replayPendingAnalytics(): void {
   if (pendingUserId !== undefined) {
     const queuedUserId = pendingUserId;
@@ -134,8 +144,7 @@ function loadFirebaseAndEnable(): Promise<void> {
     })
     .catch((error) => {
       // Nothing will send what was queued for this load; a later consent grant loads afresh.
-      pendingEvents.length = 0;
-      pendingUserId = undefined;
+      clearPending();
       console.error('[Analytics] Failed to enable analytics:', error);
     })
     .finally(() => {
@@ -193,8 +202,7 @@ function enableAnalytics() {
 }
 
 function disableAnalytics() {
-  pendingEvents.length = 0;
-  pendingUserId = undefined;
+  clearPending();
   if (analytics && runtime) {
     runtime.setAnalyticsCollectionEnabled(analytics, false);
   }
@@ -282,8 +290,16 @@ export function trackNonFatalError(error: Error, context?: Record<string, unknow
  */
 export function setAnalyticsUserId(userId: string | null) {
   if (isSuppressed()) return;
+  const previousUserId = knownUserId;
+  knownUserId = userId;
   if (!analytics || !runtime) {
     if (isLoadPending()) {
+      // Another account (or a sign-out) replaces the one the queued events were tracked
+      // under: they must not be sent under the new user id, and Firebase can't attach the
+      // old id to them.
+      if (previousUserId !== undefined && previousUserId !== userId) {
+        pendingEvents.length = 0;
+      }
       pendingUserId = userId;
     }
     return;
