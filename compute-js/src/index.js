@@ -14,7 +14,7 @@ import { buildCrawlerHtml, cleanText } from './ogTags.js';
 import { hexToNpub, decodeNpubToHex } from './bech32.js';
 import { buildAccountPortabilityRedirectResponse, buildWwwRedirectResponse } from './hostRedirect.js';
 import { applyStaticResponseHeaders } from './staticResponseHeaders.js';
-import { extractStaticAssetsFromHtml, readPublishedStaticFile } from './staticContent.js';
+import { extractStaticAssetsFromHtml, readPublishedStaticFile, readPublishedStaticIndex } from './staticContent.js';
 import {
   handleAtUsernameOg,
   handleHashtagOgTags,
@@ -25,7 +25,7 @@ import {
 import { isAddressableVideoRouteId, transformVideoApiResponse } from './videoMetadata.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 import { compactVideoForHydration, normalizeFeedResponse } from './feedHydration.js';
-import { loadPreburnedIconicClassics } from './iconicClassics.js';
+import { loadPreburnedIconicClassics, PREBURNED_ICONIC_CLASSICS_PATH } from './iconicClassics.js';
 import { renderEmbedPage } from './embedPage.js';
 import {
   EMBED_WIDGET_ASSET,
@@ -50,17 +50,22 @@ const DEFAULT_SITE_DESCRIPTION = 'Watch and share 6-second looping videos on the
 
 // Cached static asset paths (extracted from built index.html)
 let _staticAssets = null;
+let _staticShellKey = null;
 
 /**
  * Extract JS/CSS asset paths from the built index.html in KV store.
- * Caches the result for the lifetime of the worker instance.
+ * Reuses the parsed shell when the caller specifies the same published version.
  */
-async function getStaticAssets() {
-  if (_staticAssets) return _staticAssets;
+async function getStaticAssets(options) {
+  const shellKey = options?.index?.['/index.html']?.key;
+  if (_staticAssets && (!options || (shellKey && shellKey === _staticShellKey))) {
+    return _staticAssets;
+  }
 
   try {
-    const { body, sha256 } = await readPublishedStaticFile('/index.html');
+    const { body, sha256 } = await readPublishedStaticFile('/index.html', options);
     _staticAssets = extractStaticAssetsFromHtml(body);
+    _staticShellKey = `sha256:${sha256}`;
     if (!_staticAssets) {
       console.error('Published index.html is missing the Vite app entry script, sha256:', sha256.slice(0, 16) + '...');
       return null;
@@ -569,16 +574,6 @@ async function fetchFeedData(
   event = null,
   { forceRefresh = false } = {}
 ) {
-  if (feedType === 'classics') {
-    const preburned = await loadPreburnedIconicClassics({
-      readStaticFile: readPublishedStaticFile,
-    });
-    if (preburned) {
-      console.log('Feed classics served from pre-burned static snapshot, videos:', preburned.length);
-      return preburned;
-    }
-  }
-
   const CACHE_KEY = `cache:feed:${feedType}`;
   const CACHE_TTL_SECONDS = 60;
   const STALE_MAX_AGE_SECONDS = 3600;
@@ -1277,7 +1272,16 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
   const CACHE_TTL = 60;
   const STALE_MAX_AGE = 3600;
   const contentStore = new KVStore('divine-web-content');
-  const staticAssets = await getStaticAssets();
+  // Fastly publishes the worker before its static assets. Read both Classics
+  // assets from one index so a warm worker can follow the live release.
+  const classicsIndex = feedType === 'classics'
+    ? await readPublishedStaticIndex({ store: contentStore }).catch(() => null)
+    : null;
+  const classicsOptions = classicsIndex ? { store: contentStore, index: classicsIndex } : undefined;
+  const classicsSnapshotKey = feedType === 'classics'
+    ? classicsIndex?.[PREBURNED_ICONIC_CLASSICS_PATH]?.key ?? null
+    : undefined;
+  const staticAssets = await getStaticAssets(classicsOptions);
   if (!staticAssets) return null;
 
   let staleHtml = null;
@@ -1288,7 +1292,7 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     if (cached) {
       const parsed = JSON.parse(await cached.text());
       const age = Math.floor(Date.now() / 1000) - parsed.timestamp;
-      if (parsed.assetMainJs === staticAssets.mainJs) {
+      if (parsed.assetMainJs === staticAssets.mainJs && parsed.classicsSnapshotKey === classicsSnapshotKey) {
         if (age < CACHE_TTL) {
           console.log(`Feed page cache hit, type: ${feedType}, age: ${age}s`);
           return new Response(parsed.html, {
@@ -1308,9 +1312,12 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
   }
 
   const refreshFeedPage = async (isBackground = false) => {
+    const preburned = classicsSnapshotKey && await loadPreburnedIconicClassics({
+      readStaticFile: (path) => readPublishedStaticFile(path, classicsOptions),
+    });
     // Always fetch fresh feed data when rebuilding the HTML cache entry so a
     // cold page:feed:* miss cannot stamp up-to-1h-stale cache:feed:* data as fresh.
-    const feedData = await fetchFeedData(feedType, funnelcakeTarget, event, {
+    const feedData = preburned || await fetchFeedData(feedType, funnelcakeTarget, event, {
       forceRefresh: true,
     });
     if (!feedData) return null;
@@ -1325,6 +1332,9 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
       html,
       timestamp: Math.floor(Date.now() / 1000),
       assetMainJs: staticAssets.mainJs,
+      // If the new file is still propagating, retry the snapshot rather than
+      // caching the archive fallback as that release's curated feed.
+      classicsSnapshotKey: preburned ? classicsSnapshotKey : (feedType === 'classics' ? null : undefined),
     })).catch((e) => {
       console.error('Feed page cache write error:', e.message);
     });

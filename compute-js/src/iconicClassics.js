@@ -1,4 +1,4 @@
-const PREBURNED_ICONIC_CLASSICS_PATH = '/iconic-classics.json';
+export const PREBURNED_ICONIC_CLASSICS_PATH = '/iconic-classics.json';
 const DEFAULT_EDGE_CLASSICS_LIMIT = 12;
 
 function isValidPreburnedVideo(item) {
