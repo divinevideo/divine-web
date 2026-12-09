@@ -167,15 +167,12 @@ The retired `/discovery/new` chronological feed redirects to
 Hashtag RSS channel links at `/tag/:tag` redirect to `/hashtag/:tag`,
 preserving the encoded tag, query string, and fragment.
 Incoming `/privacy-policy` links redirect to `/privacy`. The legacy
-`/v/:legacyVineId` route looks up Vine archive IDs, but an explicit Nostr video
-reference there (an `naddr1`, `nevent1` or `note1`, or a `kind:pubkey:d`
-coordinate) skips that lookup and redirects to `/video/`, so the video page
-resolves it as it would any other video link. These redirects keep the query
-string and fragment. The legacy and current video routes decode the raw path
-segment once so a literal percent escape in a `d` tag stays distinct from the
-character it could encode. An archive lookup uses an exact event reference
-when the incoming query carries an author or feed context, so the context does
-not change the video the archive ID resolved to.
+`/v/:legacyVineId` route looks up Vine archive IDs and renders `VideoPage` at
+the original path with its query string and fragment intact. Explicit Nostr
+video references (`naddr1`, `nevent1`, `note1`, and video coordinates) go
+straight to `VideoPage`. Both video routes decode the raw path segment once,
+preserving literal percent escapes in a `d` tag. An archive lookup pins the
+exact event ID for playback, even when the URL carries an author or feed context.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
 Legacy auth hashes and retired invite links queue the registration dialog in
@@ -259,11 +256,9 @@ function) skip their per-video metadata lookup for coordinate and NIP-19 routes,
 Cloudflare function also omits its oEmbed link. They fall back to generic
 metadata: the shell's, or for crawlers on Fastly its "Video on Divine" card.
 
-Original Vine clip paths `/v/:id` render `VideoPage` directly, using the
-original clip ID for lookup while preserving the path, query string, and
-fragment. Fastly serves the same edge-rendered video HTML for `/v/:id` and
-`/video/:id`; Cloudflare Pages injects video metadata for either path. The
-existing `/video/:id` canonical metadata remains unchanged.
+Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
+`/video/:id`. Cloudflare Pages injects video metadata for both paths. The
+canonical video metadata still uses `/video/:id`.
 
 ## Styling
 
