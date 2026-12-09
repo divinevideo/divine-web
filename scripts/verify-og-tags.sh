@@ -12,6 +12,8 @@
 #   BASE_URL  - Base URL to test (default: https://divine.video)
 #   UA_ONLY   - Restrict to a single User-Agent label (default: all)
 #   QUIET     - Suppress per-route success output (default: unset)
+#   VITE_POPULAR_RESTORATIONS_ENABLED - The target build's flag (default: true,
+#               as in .env.production); any other value skips its page
 
 set -uo pipefail
 
@@ -443,7 +445,9 @@ main() {
 
   local table_path
   for table_path in "${TABLE_ROUTES[@]}"; do
-    if [[ "$table_path" == "/discovery/classics/restored" && "${VITE_POPULAR_RESTORATIONS_ENABLED:-}" != "true" ]]; then
+    # Mirror the build: unset falls back to .env.production (on), while any
+    # value that is set, a blank one included, overrides it.
+    if [[ "$table_path" == "/discovery/classics/restored" && "${VITE_POPULAR_RESTORATIONS_ENABLED-true}" != "true" ]]; then
       continue
     fi
     if [[ "$table_path" == "/faq" ]] && is_cloudflare_target; then

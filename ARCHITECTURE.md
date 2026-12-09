@@ -150,10 +150,17 @@ focus or visibility. A newer batch replaces its pages from rank one, while
 playback remains pinned to the batch selected when the clip was opened.
 A failed freshness check keeps loaded clips visible with retry feedback.
 Production builds expose the grid, playback context, navigation links and
-sitemap entry when `VITE_POPULAR_RESTORATIONS_ENABLED=true`. While disabled,
-grid links return to Classics and playback links open the individual video.
-Verify the hourly exporter and public API before setting the repository
-variable and running the production web build.
+sitemap entry by default through `.env.production`, including Cloudflare Git
+previews. A `VITE_POPULAR_RESTORATIONS_ENABLED` build variable set to anything
+other than `true` disables them, an empty value included: Vite lets an
+environment variable override `.env.production` even when it is blank. The
+deploy and OG-audit workflows pass the repository variable through, so keep it
+set to `true`; deleting or clearing it turns the feed off in production. While
+disabled, grid links return to Classics and playback links open the individual
+video. The hourly exporter and public API are enabled in production. The dev
+server (`npm run dev`) runs in development mode and never reads
+`.env.production`, so it keeps the feed off unless `.env.local` sets the
+variable to `true`.
 
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
