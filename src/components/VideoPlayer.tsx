@@ -756,7 +756,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           debugError(`[VideoPlayer ${videoId}] Media auth required after load failure (${authResult.status})`);
 
           setHasError(false);
-          if (isAdultVerified) {
+          if (isAdultVerified && nativeHlsFailed) {
+            // Native HLS cannot attach an auth header, so a retry would reload the
+            // same unsigned manifest. Stop here, as the hls.js auth handler does.
+            setAuthDeniedAfterVerification(true);
+            setIsLoading(false);
+          } else if (isAdultVerified) {
             setDiscoveredAgeRestricted(true);
             setIsLoading(true);
             setAuthDeniedAfterVerification(false);

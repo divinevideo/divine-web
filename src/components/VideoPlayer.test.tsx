@@ -657,6 +657,56 @@ describe('VideoPlayer', () => {
       }
     });
 
+    it('stops on a denied native HLS manifest for verified viewers instead of retrying it unsigned', async () => {
+      const hash = 'd'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const manifestUrl = `https://media.divine.video/${hash}/hls/master.m3u8`;
+      const { useAdultVerification, checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockReturnValue({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue('Nostr test-auth-header'),
+      });
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => (
+        url === manifestUrl
+          ? { authorized: false, status: 401 }
+          : { authorized: true, status: 200 }
+      ));
+      const canPlayType = vi
+        .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+        .mockImplementation((type: string) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+
+      try {
+        const { container } = render(
+          <VideoPlayer
+            videoId="native-hls-verified-denied"
+            src={originalUrl}
+            hlsUrl={manifestUrl}
+          />
+        );
+
+        const video = container.querySelector('video');
+        if (!video) {
+          throw new Error('expected rendered video element');
+        }
+        await waitFor(() => {
+          expect(video.getAttribute('src')).toBe(manifestUrl);
+        });
+
+        fireEvent.error(video);
+
+        await waitFor(() => {
+          expect(screen.getByTestId('age-restricted-media-placeholder')).toBeInTheDocument();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(checkMediaAuth).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
+      } finally {
+        canPlayType.mockRestore();
+      }
+    });
+
     it('retries unknown age-restricted media with auth for verified viewers after a 401 probe', async () => {
       const getAuthHeader = vi.fn().mockResolvedValue('Nostr discovered-auth-header');
       const fetchSpy = vi.fn().mockResolvedValue({
