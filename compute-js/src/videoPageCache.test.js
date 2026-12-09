@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { getStaticAssetCacheKey } from './staticContent.js';
 import { createEdgeTemplateHeaders } from './templateCachePolicy.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 
@@ -23,12 +24,38 @@ function createMemoryStore(initial = {}) {
 const STATIC_ASSETS = { mainJs: '/assets/index-abc.js', mainCss: '/assets/index-abc.css' };
 
 describe('resolveCachedVideoPage', () => {
+  it.each([
+    { mainCss: '/assets/index-new.css' },
+    { modulePreloads: ['/assets/vendor-new.js'] },
+    { extraScripts: ['/assets/stripSignInCode-new.js'] },
+  ])('regenerates cached HTML when a secondary shell asset changes (%j)', async (changedAssets) => {
+    const store = createMemoryStore({
+      'page:video:vid-assets': JSON.stringify({
+        html: '<html>previous build</html>',
+        timestamp: 1000,
+        assetKey: getStaticAssetCacheKey(STATIC_ASSETS),
+      }),
+    });
+
+    const response = await resolveCachedVideoPage({
+      videoId: 'vid-assets',
+      staticAssets: { ...STATIC_ASSETS, ...changedAssets },
+      contentStore: store,
+      fetchVideoMetadataWithStatus: async () => ({ status: 'ok', meta: { title: 'Example' } }),
+      renderVideoPage: () => '<html>current build</html>',
+      createHeaders: createEdgeTemplateHeaders,
+      nowSeconds: () => 1001,
+    });
+
+    expect(await response?.text()).toBe('<html>current build</html>');
+  });
+
   it('deletes the KV cache entry on a definite 404 during background SWR so removed videos are not served for an hour', async () => {
     const store = createMemoryStore({
       'page:video:vid-404': JSON.stringify({
         html: '<html>stale taken-down video</html>',
         timestamp: 1000,
-        assetMainJs: STATIC_ASSETS.mainJs,
+        assetKey: getStaticAssetCacheKey(STATIC_ASSETS),
         ageRestricted: false,
       }),
     });
@@ -71,7 +98,7 @@ describe('resolveCachedVideoPage', () => {
       'page:video:vid-500': JSON.stringify({
         html: '<html>stale during outage</html>',
         timestamp: 1000,
-        assetMainJs: STATIC_ASSETS.mainJs,
+        assetKey: getStaticAssetCacheKey(STATIC_ASSETS),
         ageRestricted: false,
       }),
     });
@@ -101,7 +128,7 @@ describe('resolveCachedVideoPage', () => {
       'page:video:vid-fg-404': JSON.stringify({
         html: '<html>stale taken-down video</html>',
         timestamp: 1000,
-        assetMainJs: STATIC_ASSETS.mainJs,
+        assetKey: getStaticAssetCacheKey(STATIC_ASSETS),
         ageRestricted: false,
       }),
     });

@@ -56,14 +56,8 @@ export function extractStaticAssetsFromHtml(html) {
   };
 }
 
-export function matchesCachedStaticAssets(cachedEntry, staticAssets) {
-  if (!cachedEntry || !staticAssets) return false;
-  if (cachedEntry.assetMainJs !== staticAssets.mainJs) return false;
-
-  const expectedPreloads = Array.isArray(staticAssets.modulePreloads) ? staticAssets.modulePreloads : [];
-  const cachedPreloads = Array.isArray(cachedEntry.assetModulePreloads) ? cachedEntry.assetModulePreloads : [];
-  if (expectedPreloads.length !== cachedPreloads.length) return false;
-  return expectedPreloads.every((href, index) => cachedPreloads[index] === href);
+export function getStaticAssetCacheKey({ mainJs, mainCss = '', modulePreloads = [], extraScripts = [] }) {
+  return JSON.stringify([mainJs, mainCss, modulePreloads, extraScripts]);
 }
 
 export async function readPublishedStaticFile(pathname, options = {}) {

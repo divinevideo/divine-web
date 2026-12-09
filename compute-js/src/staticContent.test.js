@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   extractStaticAssetsFromHtml,
   hasViteEntryScript,
-  matchesCachedStaticAssets,
   readPublishedStaticFile,
 } from './staticContent.js';
 
@@ -65,34 +64,6 @@ describe('extractStaticAssetsFromHtml', () => {
     const html = '<script type="module" src="/assets/stripSignInCode-AbCd.js"></script>';
 
     expect(extractStaticAssetsFromHtml(html)).toBeNull();
-  });
-});
-
-describe('matchesCachedStaticAssets', () => {
-  it('matches when mainJs and modulePreloads match', () => {
-    expect(matchesCachedStaticAssets(
-      { assetMainJs: '/assets/index-a.js', assetModulePreloads: ['/assets/vendor-1.js'] },
-      { mainJs: '/assets/index-a.js', modulePreloads: ['/assets/vendor-1.js'] },
-    )).toBe(true);
-  });
-
-  it('invalidates when modulePreloads changed or were previously absent for a build that has them', () => {
-    expect(matchesCachedStaticAssets(
-      { assetMainJs: '/assets/index-a.js' },
-      { mainJs: '/assets/index-a.js', modulePreloads: ['/assets/vendor-1.js'] },
-    )).toBe(false);
-
-    expect(matchesCachedStaticAssets(
-      { assetMainJs: '/assets/index-a.js', assetModulePreloads: ['/assets/vendor-1.js'] },
-      { mainJs: '/assets/index-a.js', modulePreloads: ['/assets/vendor-2.js'] },
-    )).toBe(false);
-  });
-
-  it('stays compatible with legacy KV entries when a build has no modulePreloads', () => {
-    expect(matchesCachedStaticAssets(
-      { assetMainJs: '/assets/index-a.js' },
-      { mainJs: '/assets/index-a.js', modulePreloads: [] },
-    )).toBe(true);
   });
 });
 

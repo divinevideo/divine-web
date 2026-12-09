@@ -14,7 +14,7 @@ import { buildCrawlerHtml, cleanText } from './ogTags.js';
 import { hexToNpub, decodeNpubToHex } from './bech32.js';
 import { buildAccountPortabilityRedirectResponse, buildWwwRedirectResponse } from './hostRedirect.js';
 import { applyStaticResponseHeaders } from './staticResponseHeaders.js';
-import { extractStaticAssetsFromHtml, matchesCachedStaticAssets, readPublishedStaticFile } from './staticContent.js';
+import { extractStaticAssetsFromHtml, getStaticAssetCacheKey, readPublishedStaticFile } from './staticContent.js';
 import {
   handleAtUsernameOg,
   handleHashtagOgTags,
@@ -1289,6 +1289,7 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
   const staticAssets = await getStaticAssets();
   if (!staticAssets) return null;
 
+  const assetKey = getStaticAssetCacheKey(staticAssets);
   let staleHtml = null;
 
   // 1. Check KV page cache
@@ -1297,7 +1298,7 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     if (cached) {
       const parsed = JSON.parse(await cached.text());
       const age = Math.floor(Date.now() / 1000) - parsed.timestamp;
-      if (matchesCachedStaticAssets(parsed, staticAssets)) {
+      if (parsed.assetKey === assetKey) {
         if (age < CACHE_TTL) {
           console.log(`Feed page cache hit, type: ${feedType}, age: ${age}s`);
           return compressHtmlResponse(
@@ -1334,8 +1335,7 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     const putPromise = contentStore.put(CACHE_KEY, JSON.stringify({
       html,
       timestamp: Math.floor(Date.now() / 1000),
-      assetMainJs: staticAssets.mainJs,
-      assetModulePreloads: staticAssets.modulePreloads || [],
+      assetKey,
     })).catch((e) => {
       console.error('Feed page cache write error:', e.message);
     });

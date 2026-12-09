@@ -1,7 +1,7 @@
 // ABOUTME: KV stale-while-revalidate handler for edge-rendered video pages
 // ABOUTME: Purges cached entries on definite 404/410 takedowns while serving stale only on transient errors
 
-import { matchesCachedStaticAssets } from './staticContent.js';
+import { getStaticAssetCacheKey } from './staticContent.js';
 
 const VIDEO_PAGE_CACHE_TTL_SECONDS = 300;
 const VIDEO_PAGE_STALE_MAX_AGE_SECONDS = 3600;
@@ -26,6 +26,7 @@ export async function resolveCachedVideoPage({
   nowSeconds = () => Math.floor(Date.now() / 1000),
 }) {
   const CACHE_KEY = `page:video:${videoId}`;
+  const assetKey = getStaticAssetCacheKey(staticAssets);
 
   let staleEntry = null;
 
@@ -35,7 +36,7 @@ export async function resolveCachedVideoPage({
     if (cached) {
       const parsed = JSON.parse(await cached.text());
       const age = nowSeconds() - parsed.timestamp;
-      if (matchesCachedStaticAssets(parsed, staticAssets)) {
+      if (parsed.assetKey === assetKey) {
         if (age < VIDEO_PAGE_CACHE_TTL_SECONDS) {
           return createResponse(parsed.html, createHeaders({
             cacheControl: VIDEO_PAGE_CACHE_CONTROL,
@@ -89,8 +90,7 @@ export async function resolveCachedVideoPage({
     const putPromise = contentStore.put(CACHE_KEY, JSON.stringify({
       html,
       timestamp: nowSeconds(),
-      assetMainJs: staticAssets.mainJs,
-      assetModulePreloads: staticAssets.modulePreloads || [],
+      assetKey,
       ageRestricted,
     })).catch((e) => {
       console.error('Video page cache write error:', e.message);

@@ -2,6 +2,7 @@
 // ABOUTME: Pins the host-dependent cache headers divine-router relies on (issue #811).
 import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { extractStaticAssetsFromHtml, getStaticAssetCacheKey } from './staticContent.js';
 
 const kv = vi.hoisted(() => new Map());
 const publisher = vi.hoisted(() => ({ serveRequest: async () => null }));
@@ -36,7 +37,7 @@ function seedKv() {
   kv.set('page:feed:/', JSON.stringify({
     html: '<html>feed</html>',
     timestamp: Math.floor(Date.now() / 1000),
-    assetMainJs: '/assets/index-abc.js',
+    assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
   }));
   kv.set('user:alice', JSON.stringify({ status: 'active', pubkey: ALICE_PUBKEY }));
   kv.set('user:gone', JSON.stringify({ status: 'reserved', pubkey: ALICE_PUBKEY }));
