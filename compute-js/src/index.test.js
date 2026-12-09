@@ -113,7 +113,7 @@ describe('original classic video paths', () => {
           content: '',
           tags: [
             ['d', 'nostr-address'], ['title', 'Classic clip'], ['origin', 'vine', 'legacy12345'],
-            ['imeta', 'url https://media.example/classic.mp4', 'm video/mp4', 'image https://media.example/classic.jpg'],
+            ['imeta', 'url https://media.example/classic.mp4', 'm video/mp4', 'image https://media.example/classic.jpg', 'dim 1080x1920'],
           ],
         },
         stats: {},
@@ -131,6 +131,11 @@ describe('original classic video paths', () => {
         expect(html).not.toContain('https://media.example/classic.jpg');
         expect(html).not.toContain('/embed/legacy12345');
         expect(html).not.toContain('VideoObject');
+        if (userAgent.startsWith('Twitterbot')) {
+          expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+          expect(html).toContain('property="og:image:width" content="1200"');
+          expect(html).toContain('property="og:image:height" content="630"');
+        }
         expect(fetchVideo).toHaveBeenCalledWith(
           expect.stringContaining('/api/videos/legacy12345'), expect.anything(),
         );

@@ -1201,8 +1201,8 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       ogType: 'video.other',
       twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
       twitterCreator: authorName,
-      imageWidth: videoMeta?.imageWidth || 1200,
-      imageHeight: videoMeta?.imageHeight || 630,
+      imageWidth: (!isLegacyAlias && videoMeta?.imageWidth) || 1200,
+      imageHeight: (!isLegacyAlias && videoMeta?.imageHeight) || 630,
       video: videoBlock,
       alternate: videoMeta?.originExternalId ? [{
         rel: 'alternate',
