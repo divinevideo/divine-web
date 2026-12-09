@@ -74,8 +74,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuContent: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
-  DropdownMenuItem: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
+  DropdownMenuItem: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
+    <div onClick={onClick}>{children}</div>
   ),
   DropdownMenuSeparator: () => <div />,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => (
@@ -149,6 +149,7 @@ vi.mock('@/components/ThumbnailPlayer', () => ({
 
 const dialogMocks = vi.hoisted(() => ({
   commentsChunkFails: false,
+  reportChunkFails: false,
   reloadAfterModuleLoadFailure: vi.fn(),
   prefetchWhenIdle: vi.fn(),
 }));
@@ -202,7 +203,12 @@ vi.mock('@/components/AddToListDialog', () => ({
 }));
 
 vi.mock('@/components/ReportContentDialog', () => ({
-  ReportContentDialog: () => null,
+  ReportContentDialog: () => {
+    if (dialogMocks.reportChunkFails) {
+      throw new TypeError('Failed to fetch dynamically imported module: https://divine.video/assets/ReportContentDialog-abc123.js');
+    }
+    return null;
+  },
 }));
 
 vi.mock('@/components/DeleteVideoDialog', () => ({
@@ -956,6 +962,7 @@ describe('VideoCard', () => {
   describe('lazy dialogs', () => {
     beforeEach(() => {
       dialogMocks.commentsChunkFails = false;
+      dialogMocks.reportChunkFails = false;
       dialogMocks.reloadAfterModuleLoadFailure.mockClear();
     });
 
@@ -967,6 +974,24 @@ describe('VideoCard', () => {
 
         await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
         expect(screen.getByRole('button', { name: 'View who liked this video' })).toBeInTheDocument();
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it('keeps the card and its other dialogs working when one dialog chunk fails to load', async () => {
+      authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+      dialogMocks.reportChunkFails = true;
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        render(<VideoCard video={baseVideo} likeCount={3} />);
+
+        fireEvent.click(screen.getByText('Report video'));
+        await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+
+        fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
+        expect(await screen.findByTestId('reactions-modal')).toHaveAttribute('data-open', 'true');
         expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
       } finally {
         consoleError.mockRestore();
