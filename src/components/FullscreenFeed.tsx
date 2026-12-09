@@ -38,7 +38,6 @@ function FullscreenVideoWithMetrics({
   isActive,
   onBack,
   onEnded,
-  onPlaybackStarted,
   loopPlayback = true,
 }: {
   video: ParsedVideoData;
@@ -46,7 +45,6 @@ function FullscreenVideoWithMetrics({
   isActive: boolean;
   onBack: () => void;
   onEnded?: () => void;
-  onPlaybackStarted?: () => void;
   loopPlayback?: boolean;
 }) {
   const { t } = useTranslation();
@@ -177,11 +175,14 @@ function FullscreenVideoWithMetrics({
       commentCount={(video.commentCount ?? 0) + (socialMetrics.data?.commentCount ?? 0)}
       viewCount={displayCount}
       onEnded={onEnded}
-      onPlaybackStarted={onPlaybackStarted}
       loopPlayback={loopPlayback}
-      playbackId={`fullscreen:${video.id}`}
+      playbackId={getFullscreenPlaybackId(video.id)}
     />
   );
+}
+
+function getFullscreenPlaybackId(videoId: string): string {
+  return `fullscreen:${videoId}`;
 }
 
 export function FullscreenFeed({
@@ -196,7 +197,6 @@ export function FullscreenFeed({
   const containerRef = useRef<HTMLDivElement>(null);
   const [currentIndex, setCurrentIndex] = useState(startIndex);
   const [mounted, setMounted] = useState(false);
-  const [lastPlayedVideoId, setLastPlayedVideoId] = useState<string | null>(null);
   const [awaitingNextPage, setAwaitingNextPage] = useState(false);
   const { setGlobalMuted, globalMuted, setVisibilitySuspended } = useVideoPlayback();
   const previousMutedState = useRef(globalMuted);
@@ -219,9 +219,8 @@ export function FullscreenFeed({
     };
   }, [setVisibilitySuspended]);
 
-  // Warm the next upcoming fullscreen videos into the HTTP cache once playback begins
   const activeVideoId = videos[currentIndex]?.id ?? null;
-  useVideoPrefetch(activeVideoId, videos, { prefetchVideos: activeVideoId !== null && lastPlayedVideoId === activeVideoId });
+  useVideoPrefetch(activeVideoId, videos, activeVideoId ? getFullscreenPlaybackId(activeVideoId) : null);
 
   // Unmute when entering fullscreen, restore on exit
   useEffect(() => {
@@ -378,7 +377,6 @@ export function FullscreenFeed({
               isActive={index === currentIndex}
               onBack={onClose}
               onEnded={handleAdvance}
-              onPlaybackStarted={() => setLastPlayedVideoId(video.id)}
               loopPlayback={!autoAdvance}
             />
           ) : (

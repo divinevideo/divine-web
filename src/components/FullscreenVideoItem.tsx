@@ -53,7 +53,6 @@ interface FullscreenVideoItemProps {
   trafficSource?: ViewTrafficSource;
   onBack: () => void;
   onEnded?: () => void;
-  onPlaybackStarted?: () => void;
   loopPlayback?: boolean;
   onLike: () => void;
   onRepost: () => void;
@@ -77,7 +76,6 @@ export function FullscreenVideoItem({
   playbackId,
   onBack,
   onEnded,
-  onPlaybackStarted,
   loopPlayback = true,
   onLike,
   onRepost,
@@ -285,7 +283,6 @@ export function FullscreenVideoItem({
             className="w-full h-full object-contain"
             onError={() => setVideoError(true)}
             onEnded={onEnded}
-            onPlaybackStarted={onPlaybackStarted}
             loopPlayback={loopPlayback}
             onSwipeRight={handleSwipeRight}
             onDoubleTap={handleDoubleTap}

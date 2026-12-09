@@ -2,7 +2,7 @@
 // ABOUTME: Verifies video loading, auth handling, and URL management
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { VideoPlayer } from './VideoPlayer';
 
 const mockRegisterVideo = vi.fn();
@@ -72,6 +72,7 @@ vi.mock('@/hooks/useVideoMetricsTracker', () => ({
 
 vi.mock('@/lib/debug', () => ({
   debugError: vi.fn(),
+  debugLog: vi.fn(),
   verboseLog: vi.fn(),
 }));
 
@@ -1633,6 +1634,26 @@ describe('VideoPlayer', () => {
       });
     });
 
+    it('warms neighbors after a startup failure without waiting for a playing event', async () => {
+      const { useVideoPrefetch } = await import('@/hooks/useVideoPrefetch');
+      const { resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const video = await renderActivePlayer('startup-failure');
+      const nextUrl = 'https://example.com/upcoming.mp4';
+      const next = {
+        id: 'upcoming', videoUrl: nextUrl, pubkey: 'pub', kind: 34236, createdAt: 0,
+        content: '', hashtags: [], vineId: null, reposts: [], isVineMigrated: false,
+      };
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+      renderHook(() => useVideoPrefetch('startup-failure', [{ ...next, id: 'startup-failure' }, next]));
+
+      fireEvent.waiting(video);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      fireEvent.error(video);
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(nextUrl, expect.anything()));
+    });
+
     it('reopens the gate when the active clip fails to load', async () => {
       const changes = await watchBufferingGate();
       const video = await renderActivePlayer('active-load-failure');
@@ -1746,7 +1767,7 @@ describe('VideoPlayer', () => {
       const changes = await watchBufferingGate();
       const video = await renderActivePlayer('inactive-load-failure', false);
 
-      notifyActiveVideoBuffering(true);
+      notifyActiveVideoBuffering('some-other-video', true);
       fireEvent.error(video);
       await settleMuteSync();
 
@@ -1759,7 +1780,7 @@ describe('VideoPlayer', () => {
       const video = await renderActivePlayer('inactive-neighbor', false);
       await settleMuteSync();
 
-      notifyActiveVideoBuffering(true);
+      notifyActiveVideoBuffering('some-other-video', true);
       fireEvent.pause(video);
 
       expect(changes).toEqual([true]);

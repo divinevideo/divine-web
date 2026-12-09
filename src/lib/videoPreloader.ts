@@ -5,7 +5,7 @@ const MAX_WARMED_URLS = 40;
 const warmedUrls = new Set<string>();
 const bufferingListeners = new Set<(buffering: boolean) => void>();
 
-let activeVideoBuffering = false;
+let activePlayback: { id: string; buffering: boolean } | null = null;
 let inFlightController: AbortController | null = null;
 
 interface NavigatorWithConnection extends Navigator {
@@ -45,14 +45,22 @@ export function isVideoUrlWarmed(url: string): boolean {
   return warmedUrls.has(url);
 }
 
-export function notifyActiveVideoBuffering(buffering: boolean): void {
+export function notifyActiveVideoBuffering(id: string, buffering: boolean): void {
   if (buffering && inFlightController) {
     inFlightController.abort();
     inFlightController = null;
   }
-  if (activeVideoBuffering === buffering) return;
-  activeVideoBuffering = buffering;
+  if (activePlayback?.id === id && activePlayback.buffering === buffering) return;
+  activePlayback = { id, buffering };
   bufferingListeners.forEach((listener) => listener(buffering));
+}
+
+export function canWarmAfterPlayback(id: string): boolean {
+  return activePlayback?.id === id && !activePlayback.buffering;
+}
+
+export function clearActiveVideoBuffering(id: string): void {
+  if (activePlayback?.id === id && activePlayback.buffering) activePlayback = null;
 }
 
 export function subscribeActiveVideoBuffering(
@@ -71,13 +79,13 @@ export function resetVideoPreloader(): void {
   }
   warmedUrls.clear();
   bufferingListeners.clear();
-  activeVideoBuffering = false;
+  activePlayback = null;
 }
 
 function shouldSkipWarm(url: string, parentSignal: AbortSignal): boolean {
   return (
     parentSignal.aborted ||
-    activeVideoBuffering ||
+    activePlayback?.buffering ||
     (inFlightController !== null && !inFlightController.signal.aborted) ||
     isDocumentHidden() ||
     isSaveDataEnabled() ||
@@ -167,7 +175,7 @@ export async function warmVideoUrls(
   signal: AbortSignal,
 ): Promise<void> {
   for (const url of urls) {
-    if (signal.aborted || activeVideoBuffering || isDocumentHidden() || isSaveDataEnabled()) {
+    if (signal.aborted || activePlayback?.buffering || isDocumentHidden() || isSaveDataEnabled()) {
       return;
     }
     await warmSingleVideoUrl(url, signal);

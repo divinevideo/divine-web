@@ -23,7 +23,7 @@ import { VideoStickerOverlay } from '@/components/VideoStickerOverlay';
 import { isInteractiveVideoSticker } from '@/lib/videoStickerActions';
 import { bandwidthTracker } from '@/lib/bandwidthTracker';
 import { buildPlaybackUrls, isProgressiveRenditionOf, markProgressiveUnavailable } from '@/lib/divineMediaUrls';
-import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
+import { clearActiveVideoBuffering, notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { isProtectedDivineMediaUrl, useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
 import type Hls from 'hls.js';
 
@@ -50,10 +50,10 @@ function loadHlsModule(): Promise<typeof Hls> {
  * playback never fires `playing`, so an active player reopens next-video warming.
  * AbortError is left alone: the new load or pause that caused it owns the gate.
  */
-function handlePlayRejection(error: unknown, isStillActive: boolean, onUnsupportedSource: () => void): void {
+function handlePlayRejection(error: unknown, onBlocked: () => void, onUnsupportedSource: () => void): void {
   const name = (error as { name?: string } | null | undefined)?.name;
   if (name === 'NotSupportedError') onUnsupportedSource();
-  if (name === 'NotAllowedError' && isStillActive) notifyActiveVideoBuffering(false);
+  if (name === 'NotAllowedError') onBlocked();
 }
 
 /** True when the media auth probe says the server refused the request (401/403). */
@@ -248,6 +248,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     manageVisibilityRef.current = manageVisibility;
     isActiveRef.current = isActive;
 
+    const allowWarming = useCallback(() => {
+      if (isActiveRef.current) notifyActiveVideoBuffering(resolvedPlaybackIdRef.current, false);
+    }, []);
+
     // Get responsive layout class
     const getLayoutClass = useCallback(() => {
       if (typeof window === 'undefined') return 'desktop-layout';
@@ -403,10 +407,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           verboseLog(`[VideoPlayer ${videoId}] Starting playback`);
           // Ensure video is not already playing before calling play()
           if (videoRef.current.paused) {
-            notifyActiveVideoBuffering(true);
+            notifyActiveVideoBuffering(resolvedPlaybackId, true);
             videoRef.current.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start playback:`, error);
-              handlePlayRejection(error, isActiveRef.current, handleError);
+              handlePlayRejection(error, allowWarming, handleError);
             });
           }
         } else if (!isActive) {
@@ -419,12 +423,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       }
     }, [isActive, isUserPaused, videoId, hasError]);
 
-    // A failed or age-gated active clip never fires `playing`; let next-video warming resume.
+    // Paused, failed, and gated clips can warm their neighbors without firing `playing`.
     useEffect(() => {
-      if (isActive && (hasError || requiresAuth || authDeniedAfterVerification)) {
-        notifyActiveVideoBuffering(false);
+      if (isActive && (isUserPaused || hasError || requiresAuth || authDeniedAfterVerification)) {
+        allowWarming();
       }
-    }, [isActive, hasError, requiresAuth, authDeniedAfterVerification]);
+    }, [isActive, isUserPaused, hasError, requiresAuth, authDeniedAfterVerification, allowWarming]);
 
     // Sync video muted state with global muted state
     useEffect(() => {
@@ -457,7 +461,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                 verboseLog(`[VideoPlayer ${videoId}] Video paused after mute change, resuming...`);
                 video.play().catch(error => {
                   verboseLog(`[VideoPlayer ${videoId}] Failed to resume after mute change:`, error);
-                  handlePlayRejection(error, isActiveRef.current, handleError);
+                  handlePlayRejection(error, allowWarming, handleError);
                 });
               }
               // Clear flag after we've handled playback
@@ -497,7 +501,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setUserPaused(resolvedPlaybackId, false);
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Play failed:`, error);
-          handlePlayRejection(error, isActiveRef.current, handleError);
+          handlePlayRejection(error, allowWarming, handleError);
           setIsPlaying(false);
         });
       }
@@ -653,7 +657,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Handle video events
     const handleLoadStart = () => {
       loadStartTime.current = performance.now();
-      if (shouldBePlayingRef.current) notifyActiveVideoBuffering(true);
+      if (shouldBePlayingRef.current) notifyActiveVideoBuffering(resolvedPlaybackId, true);
       verboseLog(`[VideoPlayer ${videoId}] Load started at ${loadStartTime.current.toFixed(2)}ms`);
       // Only show loading state if video hasn't loaded once yet
       if (!hasLoadedOnce) {
@@ -714,7 +718,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       if (isActive && !isUserPaused && !hasError && videoRef.current?.paused) {
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Failed to resume after load:`, error);
-          handlePlayRejection(error, isActiveRef.current, handleError);
+          handlePlayRejection(error, allowWarming, handleError);
         });
       }
 
@@ -788,9 +792,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         debugError(`[VideoPlayer ${videoId}] All URLs failed, no more fallbacks`);
         setIsLoading(false);
         setHasError(true);
+        allowWarming();
         onError?.();
       }
-    }, [videoId, currentUrlIndex, allUrls, hlsUrl, src, triedHls, isAdultVerified, onError]);
+    }, [videoId, currentUrlIndex, allUrls, hlsUrl, src, triedHls, isAdultVerified, onError, allowWarming]);
 
     const handleEnded = () => {
       verboseLog(
@@ -802,7 +807,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         videoRef.current.currentTime = 0;
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Failed to loop video:`, error);
-          handlePlayRejection(error, isActiveRef.current, handleError);
+          handlePlayRejection(error, allowWarming, handleError);
           setIsPlaying(false);
         });
       }
@@ -861,15 +866,15 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       setIsPlaying(true);
       setIsLoading(false);
       setHasLoadedOnce(true);
-      notifyActiveVideoBuffering(false);
+      allowWarming();
       if (!playbackStartedRef.current) {
         playbackStartedRef.current = true;
         onPlaybackStarted?.();
       }
     };
     const handleWaiting = () => {
-      if (isActiveRef.current) {
-        notifyActiveVideoBuffering(true);
+      if (shouldBePlayingRef.current) {
+        notifyActiveVideoBuffering(resolvedPlaybackId, true);
       }
     };
     const handlePause = () => {
@@ -881,9 +886,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       verboseLog(`[VideoPlayer ${videoId}] Pause event fired`);
       setIsPlaying(false);
       // A paused active video no longer needs the bandwidth; let the warmer resume.
-      if (isActiveRef.current) {
-        notifyActiveVideoBuffering(false);
-      }
+      allowWarming();
     };
 
     // Handle orientation changes
@@ -999,7 +1002,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           if (shouldBePlayingRef.current && videoRef.current === video && video.paused) {
             video.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start HLS playback:`, error);
-              handlePlayRejection(error, isActiveRef.current, handleError);
+              handlePlayRejection(error, allowWarming, handleError);
             });
           }
         };
@@ -1136,7 +1139,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             verboseLog(`[VideoPlayer ${videoId}] Fetching MP4 with NIP-98 auth`);
             // The whole clip downloads before the element gets a src, so no `loadstart`
             // holds off next-video warming meanwhile (it may have reopened at the age gate).
-            if (shouldBePlayingRef.current) notifyActiveVideoBuffering(true);
+            if (shouldBePlayingRef.current) notifyActiveVideoBuffering(resolvedPlaybackId, true);
             (async () => {
               try {
                 // NIP-98 (not BUD-01): Blossom's viewer auth path only accepts
@@ -1238,9 +1241,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           videoRef.current.currentTime = 0;
         }
 
-        if (isActiveRef.current) {
-          notifyActiveVideoBuffering(false);
-        }
+        clearActiveVideoBuffering(resolvedPlaybackIdRef.current);
 
         // Clear visibility and unregister
         if (manageVisibilityRef.current) {

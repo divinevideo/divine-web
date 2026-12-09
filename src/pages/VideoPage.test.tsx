@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ContextType, HTMLAttributes, ReactNode } from 'react';
 import { nip19 } from 'nostr-tools';
 import VideoPage from './VideoPage';
 import { initializeI18n } from '@/lib/i18n';
+import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
 
 const { VIDEO_1_AUTHOR_PK, VIDEO_2_AUTHOR_PK, VIDEO_3_AUTHOR_PK, VIEWER_PK } = vi.hoisted(() => ({
   VIDEO_1_AUTHOR_PK: 'a'.repeat(64),
@@ -457,8 +458,6 @@ vi.mock('@/components/VideoCard', () => ({
 
 vi.mock('@/components/MobileAppLink', () => ({ MobileAppLink: () => <a href="/download">Get Divine</a> }));
 
-vi.mock('@/hooks/useVideoPrefetch', () => ({ useVideoPrefetch: vi.fn() }));
-
 vi.mock('@/components/ui/card', () => ({
   Card: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
   CardContent: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
@@ -507,6 +506,11 @@ function renderPage(path: string) {
 }
 
 describe('VideoPage', () => {
+  afterEach(() => {
+    resetVideoPreloader();
+    vi.restoreAllMocks();
+  });
+
   beforeEach(async () => {
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
@@ -679,9 +683,10 @@ describe('VideoPage', () => {
     expect(screen.getByTestId('video-card')).toHaveTextContent('video-2');
   });
 
-  it('warms the clips after the active one once it starts playing', async () => {
+  it('warms neighbors when the active clip can no longer play', async () => {
     const { VideoPlaybackContext } = await import('@/contexts/VideoPlaybackContext');
-    const { useVideoPrefetch } = await import('@/hooks/useVideoPrefetch');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    notifyActiveVideoBuffering('video-1', true);
     const playback = { activeVideoId: 'video-1' } as ContextType<typeof VideoPlaybackContext>;
     render(
       <VideoPlaybackContext.Provider value={playback}>
@@ -693,14 +698,11 @@ describe('VideoPage', () => {
       </VideoPlaybackContext.Provider>
     );
     await waitFor(() => expect(screen.getByText('video-3')).toBeInTheDocument());
-    const feedIds = expect.arrayContaining(['video-1', 'video-2', 'video-3'].map((id) => expect.objectContaining({ id })));
-    expect(useVideoPrefetch).toHaveBeenLastCalledWith('video-1', feedIds, { prefetchVideos: false });
+    expect(fetchSpy).not.toHaveBeenCalledWith('https://example.com/2.mp4', expect.anything());
 
-    const firstCard = screen.getAllByTestId('video-card').find((card) => card.textContent === 'video-1');
-    if (!firstCard) throw new Error('expected the video-1 card');
-    fireEvent.click(within(firstCard).getByRole('button', { name: 'Start video' }));
+    notifyActiveVideoBuffering('video-1', false);
 
-    expect(useVideoPrefetch).toHaveBeenLastCalledWith('video-1', feedIds, { prefetchVideos: true });
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith('https://example.com/2.mp4', expect.anything()));
   });
 
   it('omits hidden neighbors from the context scrolling feed', async () => {

@@ -6,13 +6,9 @@ import type { ParsedVideoData } from '@/types/video';
 import { debugLog } from '@/lib/debug';
 import { buildPlaybackUrls, getInitialHlsUrl } from '@/lib/divineMediaUrls';
 import { getContentWarningBackdropUrl } from '@/lib/contentWarnings';
-import { subscribeActiveVideoBuffering, warmVideoUrls } from '@/lib/videoPreloader';
+import { canWarmAfterPlayback, subscribeActiveVideoBuffering, warmVideoUrls } from '@/lib/videoPreloader';
 
 const PREFETCH_COUNT = 2;
-
-interface VideoPrefetchOptions {
-  prefetchVideos?: boolean;
-}
 
 function preconnectToMediaDomains() {
   const existingPreconnect = document.querySelector('link[href="https://media.divine.video"]');
@@ -26,10 +22,7 @@ function preconnectToMediaDomains() {
 }
 
 /** The video and thumbnail URLs to prefetch for these upcoming videos. */
-function collectPrefetchUrls(
-  nextVideos: ParsedVideoData[],
-  prefetchVideos: boolean,
-) {
+function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
   const imageUrls: string[] = [];
   const videoUrls: string[] = [];
   for (const video of nextVideos) {
@@ -39,7 +32,7 @@ function collectPrefetchUrls(
     const isCovered = !!video.contentWarnings?.length;
     const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
 
-    if (prefetchVideos && !isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
+    if (!isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
       // Prefetch the URL the player will request first, not the original blob.
       const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
       videoUrls.push(playbackUrl);
@@ -63,22 +56,21 @@ function appendImagePrefetchLinks(urls: string[]): HTMLLinkElement[] {
 /**
  * Prefetch upcoming video URLs when the active video changes.
  * Warms the next two videos through cancellable CORS requests and hints their images.
- * The effects depend on the upcoming URLs, not on the array, so a feed that hands
- * over a new array with the same next clips keeps its in-flight warm request.
+ * A feed update that preserves the upcoming URLs keeps its in-flight warm request.
  */
 export function useVideoPrefetch(
   activeVideoId: string | null,
   videos: ParsedVideoData[],
-  { prefetchVideos = true }: VideoPrefetchOptions = {}
+  playbackId = activeVideoId,
 ) {
   const { imageKey, videoKey } = useMemo(() => {
     const activeIndex = activeVideoId ? videos.findIndex(v => v.id === activeVideoId) : -1;
     const nextVideos = activeIndex === -1
       ? []
       : videos.slice(activeIndex + 1, activeIndex + 1 + PREFETCH_COUNT);
-    const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos, prefetchVideos);
+    const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos);
     return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoUrls) };
-  }, [activeVideoId, prefetchVideos, videos]);
+  }, [activeVideoId, videos]);
 
   useEffect(() => {
     preconnectToMediaDomains();
@@ -93,7 +85,7 @@ export function useVideoPrefetch(
 
   useEffect(() => {
     const videoUrls: string[] = JSON.parse(videoKey);
-    if (videoUrls.length === 0) return;
+    if (!playbackId || videoUrls.length === 0) return;
 
     let warmController: AbortController | null = null;
     const stopWarming = () => {
@@ -102,6 +94,7 @@ export function useVideoPrefetch(
     };
     const startWarming = () => {
       stopWarming();
+      if (!canWarmAfterPlayback(playbackId)) return;
       warmController = new AbortController();
       void warmVideoUrls(videoUrls, warmController.signal);
     };
@@ -131,5 +124,5 @@ export function useVideoPrefetch(
       unsubscribeBuffering();
       stopWarming();
     };
-  }, [videoKey]);
+  }, [videoKey, playbackId]);
 }
