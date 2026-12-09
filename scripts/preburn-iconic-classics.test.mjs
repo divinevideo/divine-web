@@ -1,0 +1,223 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  enrichIconicClassicsAvatars,
+  fetchIconicClassicsFromApi,
+  preburnIconicClassics,
+} from './preburn-iconic-classics.mjs';
+
+const LIST_PUBKEY = 'a1'.repeat(32);
+const AUTHOR_A = 'b1'.repeat(32);
+const AUTHOR_B = 'b2'.repeat(32);
+const VIDEO_ID_1 = 'c1'.repeat(32);
+const VIDEO_ID_2 = 'c2'.repeat(32);
+
+function makeItem(overrides = {}) {
+  return {
+    id: VIDEO_ID_1,
+    pubkey: AUTHOR_A,
+    created_at: 1371871069,
+    kind: 34236,
+    d_tag: 'vine-classic-1',
+    title: 'Iconic Vine 1',
+    content: 'Iconic Vine 1',
+    thumbnail: 'https://media.divine.video/thumb-1.jpg',
+    video_url: 'https://media.divine.video/video-1.mp4',
+    sha256: 'd1'.repeat(32),
+    dimensions: '480x480',
+    platform: 'vine',
+    author_name: 'Creator A',
+    loops: 42000000,
+    tags: [
+      ['d', 'vine-classic-1'],
+      ['loops', '42000000'],
+      ['platform', 'vine'],
+      ['proofmode', '{"huge":"blob"}'],
+      ['device_attestation', 'attestation-blob'],
+    ],
+    ...overrides,
+  };
+}
+
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+const tempDirs = [];
+
+function createTempProject() {
+  const dir = mkdtempSync(join(tmpdir(), 'preburn-classics-'));
+  tempDirs.push(dir);
+  mkdirSync(join(dir, 'src/data'), { recursive: true });
+  mkdirSync(join(dir, 'public'), { recursive: true });
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    rmSync(tempDirs.pop(), { recursive: true, force: true });
+  }
+});
+
+describe('fetchIconicClassicsFromApi', () => {
+  it('paginates across multiple cursor pages and deduplicates repeated items', async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        data: [makeItem({ id: VIDEO_ID_1, d_tag: 'v1' })],
+        pagination: { next_cursor: 'o:1', has_more: true },
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        data: [
+          makeItem({ id: VIDEO_ID_1, d_tag: 'v1' }),
+          makeItem({ id: VIDEO_ID_2, pubkey: AUTHOR_B, d_tag: 'v2', title: 'Iconic Vine 2' }),
+        ],
+        pagination: { next_cursor: null, has_more: false },
+      }));
+
+    const videos = await fetchIconicClassicsFromApi({
+      apiBaseUrl: 'https://api.divine.video',
+      pubkey: LIST_PUBKEY,
+      dTag: 'list_test',
+      kind: 30005,
+      fetchImpl,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl.mock.calls[0][0]).toContain(`/api/v2/lists/${LIST_PUBKEY}/list_test/items`);
+    expect(fetchImpl.mock.calls[0][0]).toContain('include=details');
+    expect(fetchImpl.mock.calls[0][0]).toContain('kind=30005');
+    expect(fetchImpl.mock.calls[1][0]).toContain('cursor=o%3A1');
+    expect(videos.map((v) => v.d_tag)).toEqual(['v1', 'v2']);
+  });
+
+  it('stops if the server repeats the same cursor instead of looping forever', async () => {
+    const fetchImpl = vi.fn().mockImplementation(async () => jsonResponse({
+      data: [makeItem()],
+      pagination: { next_cursor: 'stuck', has_more: true },
+    }));
+
+    const videos = await fetchIconicClassicsFromApi({
+      apiBaseUrl: 'https://api.divine.video',
+      pubkey: LIST_PUBKEY,
+      dTag: 'list_test',
+      kind: 30005,
+      fetchImpl,
+      maxPages: 10,
+    });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(videos).toHaveLength(1);
+  });
+});
+
+describe('enrichIconicClassicsAvatars', () => {
+  it('fills missing author_avatar via /api/users/bulk and tolerates bulk errors', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse({
+      users: [
+        { pubkey: AUTHOR_A, profile: { picture: 'https://media.divine.video/avatar-a.jpg' } },
+      ],
+      missing: [AUTHOR_B],
+    }));
+
+    const enriched = await enrichIconicClassicsAvatars({
+      apiBaseUrl: 'https://api.divine.video',
+      videos: [
+        makeItem({ pubkey: AUTHOR_A }),
+        makeItem({ id: VIDEO_ID_2, pubkey: AUTHOR_B, d_tag: 'v2' }),
+      ],
+      fetchImpl,
+    });
+
+    expect(enriched[0].author_avatar).toBe('https://media.divine.video/avatar-a.jpg');
+    expect(enriched[1].author_avatar).toBeUndefined();
+
+    const failingFetch = vi.fn().mockRejectedValueOnce(new Error('network down'));
+    const fallback = await enrichIconicClassicsAvatars({
+      apiBaseUrl: 'https://api.divine.video',
+      videos: [makeItem({ pubkey: AUTHOR_A })],
+      fetchImpl: failingFetch,
+    });
+    expect(fallback).toHaveLength(1);
+  });
+});
+
+describe('preburnIconicClassics', () => {
+  it('writes compacted snapshots to both SPA and public paths', async () => {
+    const rootDir = createTempProject();
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        data: [makeItem()],
+        pagination: { next_cursor: null, has_more: false },
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        users: [{ pubkey: AUTHOR_A, profile: { picture: 'https://media.divine.video/avatar-a.jpg' } }],
+        missing: [],
+      }));
+
+    const result = await preburnIconicClassics({
+      rootDir,
+      env: {
+        VITE_ICONIC_CLASSICS_PUBKEY: LIST_PUBKEY,
+        VITE_ICONIC_CLASSICS_DTAG: 'list_test',
+      },
+      fetchImpl,
+      logger: { log: vi.fn(), warn: vi.fn() },
+    });
+
+    expect(result).toEqual({ count: 1, skipped: false });
+
+    const spaJson = JSON.parse(readFileSync(join(rootDir, 'src/data/iconicClassics.generated.json'), 'utf8'));
+    const publicJson = JSON.parse(readFileSync(join(rootDir, 'public/iconic-classics.json'), 'utf8'));
+
+    expect(spaJson).toEqual(publicJson);
+    expect(spaJson).toHaveLength(1);
+    expect(spaJson[0].author_avatar).toBe('https://media.divine.video/avatar-a.jpg');
+    expect(spaJson[0].tags.some((t) => t[0] === 'proofmode' || t[0] === 'device_attestation')).toBe(false);
+    expect(spaJson[0].tags.some((t) => t[0] === 'loops')).toBe(true);
+  });
+
+  it('removes stale generated files when SKIP_ICONIC_CLASSICS_PREBURN=1', async () => {
+    const rootDir = createTempProject();
+    const spaPath = join(rootDir, 'src/data/iconicClassics.generated.json');
+    const publicPath = join(rootDir, 'public/iconic-classics.json');
+    writeFileSync(spaPath, '[{"stale":true}]');
+    writeFileSync(publicPath, '[{"stale":true}]');
+
+    const fetchImpl = vi.fn();
+    const result = await preburnIconicClassics({
+      rootDir,
+      env: { SKIP_ICONIC_CLASSICS_PREBURN: '1' },
+      fetchImpl,
+      logger: { log: vi.fn(), warn: vi.fn() },
+    });
+
+    expect(result).toEqual({ count: 0, skipped: true });
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(existsSync(spaPath)).toBe(false);
+    expect(existsSync(publicPath)).toBe(false);
+  });
+
+  it('warns and clears stale files when API fetch fails without REQUIRE flag', async () => {
+    const rootDir = createTempProject();
+    const spaPath = join(rootDir, 'src/data/iconicClassics.generated.json');
+    writeFileSync(spaPath, '[{"stale":true}]');
+    const warn = vi.fn();
+
+    const result = await preburnIconicClassics({
+      rootDir,
+      env: {},
+      fetchImpl: vi.fn().mockRejectedValue(new Error('offline')),
+      logger: { log: vi.fn(), warn },
+    });
+
+    expect(result).toEqual({ count: 0, skipped: false, failed: true });
+    expect(warn).toHaveBeenCalled();
+    expect(existsSync(spaPath)).toBe(false);
+  });
+});

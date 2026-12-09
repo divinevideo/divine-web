@@ -1,0 +1,243 @@
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { compactVideoForHydration } from '../compute-js/src/feedHydration.js';
+
+const DEFAULT_API_BASE_URL = 'https://api.divine.video';
+const DEFAULT_LIST_PUBKEY = 'c4a39f1291291d452405cd8ddd798c4a29a3858c52cd0d843f1f6852cf17682e';
+const DEFAULT_LIST_DTAG = 'list_1786035330778';
+const DEFAULT_LIST_KIND = 30005;
+const HEX_PUBKEY_PATTERN = /^[0-9a-f]{64}$/i;
+const DETAILS_PAGE_LIMIT = 25;
+const BULK_USERS_CHUNK_SIZE = 50;
+const REQUEST_TIMEOUT_MS = 15_000;
+
+const SPA_OUTPUT_RELATIVE_PATH = 'src/data/iconicClassics.generated.json';
+const PUBLIC_OUTPUT_RELATIVE_PATH = 'public/iconic-classics.json';
+
+function stripUndefinedFields(obj) {
+  return Object.fromEntries(
+    Object.entries(obj).filter(([, value]) => value !== undefined)
+  );
+}
+
+function getVideoKey(video) {
+  if (video.pubkey && video.kind && video.d_tag) {
+    return `${video.pubkey}:${video.kind}:${video.d_tag}`;
+  }
+  return video.id || '';
+}
+
+function isValidRawVideo(item) {
+  return Boolean(
+    item &&
+    typeof item === 'object' &&
+    typeof item.id === 'string' &&
+    item.id.length > 0 &&
+    typeof item.pubkey === 'string' &&
+    item.pubkey.length > 0 &&
+    typeof item.video_url === 'string' &&
+    item.video_url.length > 0
+  );
+}
+
+function resolveFetchOptions(extra = {}) {
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+    : undefined;
+  return signal ? { ...extra, signal } : extra;
+}
+
+export async function fetchIconicClassicsFromApi({
+  apiBaseUrl = DEFAULT_API_BASE_URL,
+  pubkey = DEFAULT_LIST_PUBKEY,
+  dTag = DEFAULT_LIST_DTAG,
+  kind = DEFAULT_LIST_KIND,
+  fetchImpl = fetch,
+  maxPages = 20,
+} = {}) {
+  const normalizedBaseUrl = apiBaseUrl.replace(/\/+$/, '');
+  const videos = [];
+  const seenKeys = new Set();
+  const seenCursors = new Set();
+  let cursor;
+
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
+    const params = new URLSearchParams({
+      include: 'details',
+      kind: String(kind),
+      limit: String(DETAILS_PAGE_LIMIT),
+    });
+    if (cursor) {
+      params.set('cursor', cursor);
+    }
+
+    const url = `${normalizedBaseUrl}/api/v2/lists/${encodeURIComponent(pubkey)}/${encodeURIComponent(dTag)}/items?${params.toString()}`;
+    const response = await fetchImpl(url, resolveFetchOptions({
+      headers: { Accept: 'application/json' },
+    }));
+    if (!response.ok) {
+      throw new Error(`Funnelcake list request failed with HTTP ${response.status}`);
+    }
+
+    const payload = await response.json();
+    const rows = Array.isArray(payload?.data) ? payload.data : [];
+
+    for (const row of rows) {
+      if (!isValidRawVideo(row)) continue;
+      const key = getVideoKey(row);
+      if (key && seenKeys.has(key)) continue;
+      if (key) seenKeys.add(key);
+      videos.push(row);
+    }
+
+    const nextCursor = payload?.pagination?.next_cursor;
+    const hasMore = Boolean(payload?.pagination?.has_more && nextCursor);
+    if (!hasMore || seenCursors.has(nextCursor)) {
+      break;
+    }
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+  }
+
+  return videos;
+}
+
+export async function enrichIconicClassicsAvatars({
+  apiBaseUrl = DEFAULT_API_BASE_URL,
+  videos,
+  fetchImpl = fetch,
+} = {}) {
+  if (!Array.isArray(videos) || videos.length === 0) {
+    return [];
+  }
+
+  const missingPubkeys = Array.from(new Set(
+    videos
+      .filter((video) => !video.author_avatar && typeof video.pubkey === 'string' && HEX_PUBKEY_PATTERN.test(video.pubkey))
+      .map((video) => video.pubkey)
+  ));
+
+  if (missingPubkeys.length === 0) {
+    return videos;
+  }
+
+  const normalizedBaseUrl = apiBaseUrl.replace(/\/+$/, '');
+  const avatarByPubkey = new Map();
+
+  for (let start = 0; start < missingPubkeys.length; start += BULK_USERS_CHUNK_SIZE) {
+    const chunk = missingPubkeys.slice(start, start + BULK_USERS_CHUNK_SIZE);
+    try {
+      const response = await fetchImpl(`${normalizedBaseUrl}/api/users/bulk`, resolveFetchOptions({
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ pubkeys: chunk }),
+      }));
+      if (!response.ok) continue;
+
+      const payload = await response.json();
+      const users = Array.isArray(payload?.users) ? payload.users : [];
+      for (const user of users) {
+        const picture = user?.profile?.picture;
+        if (typeof user?.pubkey === 'string' && typeof picture === 'string' && picture.length > 0) {
+          avatarByPubkey.set(user.pubkey, picture);
+        }
+      }
+    } catch {
+      // Avatar enrichment is best-effort; VideoCard hydrates avatars on demand.
+    }
+  }
+
+  return videos.map((video) => {
+    if (video.author_avatar) return video;
+    const avatar = avatarByPubkey.get(video.pubkey);
+    return avatar ? { ...video, author_avatar: avatar } : video;
+  });
+}
+
+function removeIfExists(filePath) {
+  rmSync(filePath, { force: true });
+}
+
+function writeJsonFile(filePath, data) {
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, `${JSON.stringify(data)}\n`, 'utf8');
+}
+
+function resolveListCoordinate(env) {
+  const rawPubkey = env.VITE_ICONIC_CLASSICS_PUBKEY?.trim();
+  const rawDTag = env.VITE_ICONIC_CLASSICS_DTAG?.trim();
+  return {
+    apiBaseUrl: env.VITE_FUNNELCAKE_API_URL?.trim() || DEFAULT_API_BASE_URL,
+    pubkey: rawPubkey && HEX_PUBKEY_PATTERN.test(rawPubkey)
+      ? rawPubkey.toLowerCase()
+      : DEFAULT_LIST_PUBKEY,
+    dTag: rawDTag || DEFAULT_LIST_DTAG,
+    kind: DEFAULT_LIST_KIND,
+  };
+}
+
+export async function preburnIconicClassics({
+  rootDir = process.cwd(),
+  env = process.env,
+  fetchImpl = fetch,
+  logger = console,
+} = {}) {
+  const spaOutputPath = resolve(rootDir, SPA_OUTPUT_RELATIVE_PATH);
+  const publicOutputPath = resolve(rootDir, PUBLIC_OUTPUT_RELATIVE_PATH);
+
+  if (env.SKIP_ICONIC_CLASSICS_PREBURN === '1' || env.SKIP_ICONIC_CLASSICS_PREBURN === 'true') {
+    removeIfExists(spaOutputPath);
+    removeIfExists(publicOutputPath);
+    logger.log('[preburn-iconic-classics] Skipped via SKIP_ICONIC_CLASSICS_PREBURN');
+    return { count: 0, skipped: true };
+  }
+
+  const { apiBaseUrl, pubkey, dTag, kind } = resolveListCoordinate(env);
+
+  try {
+    const rawVideos = await fetchIconicClassicsFromApi({
+      apiBaseUrl,
+      pubkey,
+      dTag,
+      kind,
+      fetchImpl,
+    });
+    const enriched = await enrichIconicClassicsAvatars({
+      apiBaseUrl,
+      videos: rawVideos,
+      fetchImpl,
+    });
+    const compacted = enriched.map((video) => stripUndefinedFields(compactVideoForHydration(video)));
+
+    if (compacted.length === 0) {
+      removeIfExists(spaOutputPath);
+      removeIfExists(publicOutputPath);
+      logger.warn('[preburn-iconic-classics] Curated classics list returned 0 videos; falling back to runtime archive feed');
+      return { count: 0, skipped: false };
+    }
+
+    writeJsonFile(spaOutputPath, compacted);
+    writeJsonFile(publicOutputPath, compacted);
+    logger.log(`[preburn-iconic-classics] Pre-burned ${compacted.length} iconic classic videos`);
+    return { count: compacted.length, skipped: false };
+  } catch (error) {
+    removeIfExists(spaOutputPath);
+    removeIfExists(publicOutputPath);
+    if (env.REQUIRE_ICONIC_CLASSICS_PREBURN === '1' || env.REQUIRE_ICONIC_CLASSICS_PREBURN === 'true') {
+      throw error;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn(`[preburn-iconic-classics] Failed to fetch iconic classics (${message}); build will fall back to runtime archive feed`);
+    return { count: 0, skipped: false, failed: true };
+  }
+}
+
+const isMainModule = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMainModule) {
+  await preburnIconicClassics();
+}
