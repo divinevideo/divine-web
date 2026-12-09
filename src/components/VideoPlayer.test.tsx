@@ -483,7 +483,49 @@ describe('VideoPlayer', () => {
     });
   });
 
+  it('keeps the poster visible until HLS has frame data', async () => {
+    hlsTestState.isSupported.mockReturnValue(true);
+    const posterUrl = 'https://example.com/hls-poster.jpg';
+    const { container } = render(<VideoPlayer videoId="hls-poster" src="https://example.com/video.mp4"
+      hlsUrl="https://example.com/video.m3u8" poster={posterUrl} isPriority />);
+
+    await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected rendered video element');
+    const poster = container.querySelector(`img[src="${posterUrl}"]`);
+    expect(poster).toHaveClass('opacity-100');
+
+    act(() => hlsTestState.instances[0].handlers.hlsManifestParsed[0]('hlsManifestParsed', {}));
+    expect(poster).toHaveClass('opacity-100');
+
+    fireEvent.loadedData(video);
+    expect(poster).toHaveClass('opacity-0');
+  });
+
   describe('protected media auth failures', () => {
+    it('removes both posters when verified HLS playback needs a retry', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const verification = useAdultVerification();
+      hlsTestState.isSupported.mockReturnValue(true);
+      const posterUrl = 'https://example.com/hls-auth-poster.jpg';
+      await vi.mocked(useAdultVerification).withImplementation(() => ({ ...verification, isVerified: true }), async () => {
+        const { container } = render(<VideoPlayer videoId="hls-auth-poster" src="https://example.com/video.mp4"
+          hlsUrl="https://example.com/video.m3u8" poster={posterUrl} isPriority />);
+
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        const video = container.querySelector('video');
+        const posterSelector = `img[src="${posterUrl}"]`;
+        expect(video).toHaveAttribute('poster', posterUrl);
+        expect(container.querySelector(posterSelector)).toBeInTheDocument();
+
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { response: { code: 403 } }));
+
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(video).not.toHaveAttribute('poster');
+        expect(container.querySelector(posterSelector)).not.toBeInTheDocument();
+      });
+    });
+
     it('continues direct playback when auth preflight returns no result', async () => {
       const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
       (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);

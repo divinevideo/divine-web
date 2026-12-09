@@ -269,6 +269,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     });
     const overlayPosterUrl = authenticatedPosterUrl ||
       (poster && !isProtectedDivineMediaUrl(poster) ? poster : undefined);
+    const canShowPoster = shouldPrepareMedia && !requiresAuth && !authCheckPending && !authDeniedAfterVerification && !hasError;
 
     useEffect(() => {
       setPosterLoadFailed(false);
@@ -1285,7 +1286,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           // Don't set src directly if using HLS.js - it will handle the source
           // HLS.js is used when hlsUrl is provided and Hls.isSupported()
           // Only attach poster for prepared (in-view/priority) cards after auth check passes
-          poster={(!shouldPrepareMedia || requiresAuth || authCheckPending) ? undefined : authenticatedPosterUrl}
+          poster={canShowPoster ? authenticatedPosterUrl : undefined}
           muted // Start muted, will be controlled via effect
           autoPlay={false} // Never autoplay, we control playback programmatically
           loop={loopPlayback}
@@ -1318,7 +1319,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         />
 
         {/* Crisp poster overlay above <video> that crossfades out once playback renders */}
-        {shouldPrepareMedia && !requiresAuth && !authCheckPending && !hasError && overlayPosterUrl && !posterLoadFailed && (
+        {canShowPoster && overlayPosterUrl && !posterLoadFailed && (
           <img
             src={overlayPosterUrl}
             alt=""
@@ -1328,7 +1329,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             className={cn(
               'pointer-events-none absolute inset-0 z-[15] w-full h-full transition-opacity duration-100',
               objectFit === 'cover' ? 'object-cover' : 'object-contain',
-              hasLoadedOnce || !isLoading ? 'opacity-0' : 'opacity-100'
+              hasLoadedOnce ? 'opacity-0' : 'opacity-100'
             )}
           />
         )}
@@ -1372,6 +1373,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         {/* Auth denied after verification */}
         {authDeniedAfterVerification && (
           <AgeRestrictedMediaPlaceholder
+            className="z-30"
             title={t('videoPlayer.ageRestrictedTitle')}
             actionLabel={t('videoPlayer.retry')}
             onAction={handleAgeVerified}
