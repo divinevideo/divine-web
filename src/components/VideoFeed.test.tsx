@@ -112,10 +112,6 @@ vi.mock('@/components/VideoGrid', () => ({
   },
 }));
 
-vi.mock('@/components/AddToListDialog', () => ({
-  AddToListDialog: () => null,
-}));
-
 vi.mock('@/components/ui/button', () => ({
   Button: ({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...props}>{children}</button>

@@ -2,8 +2,7 @@
 // ABOUTME: Uses video provider hook with automatic Funnelcake/WebSocket selection
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
-import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { performanceMonitor } from '@/lib/performanceMonitoring';
@@ -11,10 +10,6 @@ import { VideoCamera as Video, CircleNotch as Loader2, Play } from '@phosphor-ic
 import { VideoCardWithMetrics } from '@/components/VideoCardWithMetrics';
 import { MobileAppLink } from '@/components/MobileAppLink';
 import { VideoGrid } from '@/components/VideoGrid';
-
-const AddToListDialog = lazy(() =>
-  import('@/components/AddToListDialog').then((m) => ({ default: m.AddToListDialog }))
-);
 import { useVideoProvider } from '@/hooks/useVideoProvider';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
@@ -93,7 +88,6 @@ export function VideoFeed({
   const { t } = useTranslation();
   const location = useLocation();
   const [showCommentsForVideo, setShowCommentsForVideo] = useState<string | null>(null);
-  const [showListDialog, setShowListDialog] = useState<{ videoId: string; videoPubkey: string } | null>(null);
   const [hasFirstPlayback, setHasFirstPlayback] = useState(false);
   const [firstPlayedVideoId, setFirstPlayedVideoId] = useState<string | null>(null);
   const mountTimeRef = useRef<number | null>(null);
@@ -602,20 +596,6 @@ export function VideoFeed({
           />
         </InfiniteScroll>
         {recoveryPagingControl}
-
-        {/* Add to List Dialog */}
-        {showListDialog && (
-          <ErrorBoundary fallback={null}>
-            <Suspense fallback={null}>
-              <AddToListDialog
-                videoId={showListDialog.videoId}
-                videoPubkey={showListDialog.videoPubkey}
-                open={true}
-                onClose={() => setShowListDialog(null)}
-              />
-            </Suspense>
-          </ErrorBoundary>
-        )}
       </div>
     );
   }
@@ -680,20 +660,6 @@ export function VideoFeed({
         </div>
       </InfiniteScroll>
       {recoveryPagingControl}
-
-      {/* Add to List Dialog */}
-      {showListDialog && (
-        <ErrorBoundary fallback={null}>
-          <Suspense fallback={null}>
-            <AddToListDialog
-              videoId={showListDialog.videoId}
-              videoPubkey={showListDialog.videoPubkey}
-              open={true}
-              onClose={() => setShowListDialog(null)}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      )}
     </div>
   );
 }
