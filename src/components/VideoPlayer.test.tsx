@@ -1551,4 +1551,98 @@ describe('VideoPlayer', () => {
       });
     });
   });
+
+  describe('next-video warming gate', () => {
+    const renderActivePlayer = async (videoId: string, isActive = true) => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: isActive ? videoId : 'some-other-video',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+      const { container } = render(<VideoPlayer videoId={videoId} src={`https://example.com/${videoId}.mp4`} />);
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+      return video;
+    };
+
+    const watchBufferingGate = async () => {
+      const { resetVideoPreloader, subscribeActiveVideoBuffering } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const changes: boolean[] = [];
+      subscribeActiveVideoBuffering((buffering) => changes.push(buffering));
+      return changes;
+    };
+
+    // Pause events are ignored until the mount-time mute sync settles
+    // (two frames for the active player, 100ms for an inactive one).
+    const settleMuteSync = () => act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    });
+
+    afterEach(async () => {
+      const { resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+    });
+
+    it('reopens the gate when the active video is paused while buffering', async () => {
+      const changes = await watchBufferingGate();
+      const video = await renderActivePlayer('paused-mid-stall');
+
+      await settleMuteSync();
+      fireEvent.waiting(video);
+      expect(changes.at(-1)).toBe(true);
+
+      fireEvent.pause(video);
+      expect(changes.at(-1)).toBe(false);
+    });
+
+    it('reopens the gate when the browser refuses to start the active video', async () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'play')
+        .mockRejectedValue(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      const changes = await watchBufferingGate();
+
+      await renderActivePlayer('autoplay-refused');
+
+      expect(changes).toContain(true);
+      await waitFor(() => {
+        expect(changes.at(-1)).toBe(false);
+      });
+    });
+
+    it('reopens the gate when a refused clip loads and is refused again', async () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'play')
+        .mockRejectedValue(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      const changes = await watchBufferingGate();
+      const video = await renderActivePlayer('autoplay-refused-after-load');
+      // Let the mount-time play() retries (including the mute sync's) be refused first.
+      await settleMuteSync();
+      expect(changes.at(-1)).toBe(false);
+
+      // A real browser starts loading after the first refusal and retries play() once data arrives.
+      fireEvent.loadStart(video);
+      expect(changes.at(-1)).toBe(true);
+      fireEvent.loadedData(video);
+
+      await waitFor(() => {
+        expect(changes.at(-1)).toBe(false);
+      });
+    });
+
+    it('keeps the gate closed when an inactive video pauses', async () => {
+      const { notifyActiveVideoBuffering } = await import('@/lib/videoPreloader');
+      const changes = await watchBufferingGate();
+      const video = await renderActivePlayer('inactive-neighbor', false);
+      await settleMuteSync();
+
+      notifyActiveVideoBuffering(true);
+      fireEvent.pause(video);
+
+      expect(changes).toEqual([true]);
+    });
+  });
 });

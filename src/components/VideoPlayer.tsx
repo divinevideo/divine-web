@@ -45,6 +45,17 @@ function loadHlsModule(): Promise<typeof Hls> {
   return cachedHlsModulePromise;
 }
 
+/**
+ * Handles a rejected play(). An unsupported source moves on to the next URL. Blocked
+ * playback never fires `playing`, so an active player reopens next-video warming.
+ * AbortError is left alone: the new load or pause that caused it owns the gate.
+ */
+function handlePlayRejection(error: unknown, isStillActive: boolean, onUnsupportedSource: () => void): void {
+  const name = (error as { name?: string } | null | undefined)?.name;
+  if (name === 'NotSupportedError') onUnsupportedSource();
+  if (name === 'NotAllowedError' && isStillActive) notifyActiveVideoBuffering(false);
+}
+
 /** True when the media auth probe says the server refused the request (401/403). */
 function isAuthRefusal(
   authResult: { authorized: boolean; status: number } | undefined,
@@ -395,9 +406,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             notifyActiveVideoBuffering(true);
             videoRef.current.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start playback:`, error);
-              if (error.name === 'NotSupportedError') {
-                handleError();
-              }
+              handlePlayRejection(error, isActiveRef.current, handleError);
             });
           }
         } else if (!isActive) {
@@ -441,9 +450,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                 verboseLog(`[VideoPlayer ${videoId}] Video paused after mute change, resuming...`);
                 video.play().catch(error => {
                   verboseLog(`[VideoPlayer ${videoId}] Failed to resume after mute change:`, error);
-                  if (error.name === 'NotSupportedError') {
-                    handleError();
-                  }
+                  handlePlayRejection(error, isActiveRef.current, handleError);
                 });
               }
               // Clear flag after we've handled playback
@@ -483,9 +490,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setUserPaused(resolvedPlaybackId, false);
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Play failed:`, error);
-          if (error.name === 'NotSupportedError') {
-            handleError();
-          }
+          handlePlayRejection(error, isActiveRef.current, handleError);
           setIsPlaying(false);
         });
       }
@@ -702,9 +707,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       if (isActive && !isUserPaused && !hasError && videoRef.current?.paused) {
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Failed to resume after load:`, error);
-          if (error.name === 'NotSupportedError') {
-            handleError();
-          }
+          handlePlayRejection(error, isActiveRef.current, handleError);
         });
       }
 
@@ -792,9 +795,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         videoRef.current.currentTime = 0;
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Failed to loop video:`, error);
-          if (error.name === 'NotSupportedError') {
-            handleError();
-          }
+          handlePlayRejection(error, isActiveRef.current, handleError);
           setIsPlaying(false);
         });
       }
@@ -872,6 +873,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       }
       verboseLog(`[VideoPlayer ${videoId}] Pause event fired`);
       setIsPlaying(false);
+      // A paused active video no longer needs the bandwidth; let the warmer resume.
+      if (isActiveRef.current) {
+        notifyActiveVideoBuffering(false);
+      }
     };
 
     // Handle orientation changes
@@ -987,9 +992,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           if (shouldBePlayingRef.current && videoRef.current === video && video.paused) {
             video.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start HLS playback:`, error);
-              if (error.name === 'NotSupportedError') {
-                handleError();
-              }
+              handlePlayRejection(error, isActiveRef.current, handleError);
             });
           }
         };
