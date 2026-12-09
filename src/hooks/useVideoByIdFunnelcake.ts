@@ -236,16 +236,18 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   const searchQueryKey = ['funnelcake-search-videos', searchValue, sortMode, funnelcakeUrl];
   const contextQueryKey = pubkey ? userQueryKey : hashtag ? hashtagQueryKey : searchQueryKey;
   const contextKey = JSON.stringify(contextQueryKey);
+  const targetKey = JSON.stringify([videoId, routeTarget ?? author, currentIndex]);
+  const hasIndex = currentIndex !== undefined && currentIndex >= 0;
   const initialOffset = getNavigationWindowOffset(currentIndex);
-  const anchoredWindowRef = useRef({ contextKey, offset: initialOffset, videoId });
+  const anchoredWindowRef = useRef({ contextKey, offset: initialOffset, targetKey });
   const queryClient = useQueryClient();
 
   // Reuse the loaded pages for adjacent navigation, and recenter when an
   // in-app link asks for a target outside those pages.
   const previous = anchoredWindowRef.current;
   if (previous.contextKey !== contextKey) {
-    anchoredWindowRef.current = { contextKey, offset: initialOffset, videoId };
-  } else if (previous.videoId !== videoId && currentIndex !== undefined && currentIndex >= 0) {
+    anchoredWindowRef.current = { contextKey, offset: initialOffset, targetKey };
+  } else if (previous.targetKey !== targetKey) {
     const cachedData = queryClient.getQueryData<InfiniteData<VideoNavigationPage>>(
       [...contextQueryKey, previous.offset],
     );
@@ -253,10 +255,10 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     const cachedIndex = cachedVideos?.findIndex(isTarget) ?? -1;
     const hasEarlierVideo = cachedIndex > 0
       && cachedVideos?.slice(0, cachedIndex).some(isVideoVisible ?? ALL_VIDEOS_VISIBLE);
-    const offset = cachedIndex >= 0 && (previous.offset === 0 || hasEarlierVideo)
+    const offset = cachedIndex >= 0 && (!hasIndex || previous.offset === 0 || hasEarlierVideo)
       ? previous.offset
       : initialOffset;
-    anchoredWindowRef.current = { contextKey, offset, videoId };
+    anchoredWindowRef.current = { contextKey, offset, targetKey };
   }
 
   const windowOffset = anchoredWindowRef.current.offset;

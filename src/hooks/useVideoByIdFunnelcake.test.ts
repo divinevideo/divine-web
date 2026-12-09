@@ -1112,4 +1112,46 @@ describe('useVideoByIdFunnelcake', () => {
     expect(result.current.windowOffset).toBe(firstVisible - 8);
     expect(result.current.videos?.map((video) => video.id)).toContain('video-7');
   });
+
+  it('recenters when a different uploader has a video with the same d tag', async () => {
+    const firstAuthor = 'a'.repeat(64);
+    const secondAuthor = 'b'.repeat(64);
+    mockSearchVideos.mockImplementation(async (_url, { offset }) => ({
+      videos: offset === 0
+        ? [{ id: 'video-a', d_tag: 'shared', pubkey: firstAuthor }]
+        : [{ id: 'video-b', d_tag: 'shared', pubkey: secondAuthor }],
+      has_more: false,
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ author, currentIndex }) => useVideoByIdFunnelcake({ videoId: 'shared', author, query: 'clips', currentIndex }),
+      { initialProps: { author: firstAuthor, currentIndex: 0 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('video-a'));
+    rerender({ author: secondAuthor, currentIndex: 24 });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-b'));
+    expect(result.current.windowOffset).toBe(16);
+  });
+
+  it('uses the default window for a new contextual link without an index when its video is not cached', async () => {
+    const pubkey = 'a'.repeat(64);
+    mockFetchUserVideos.mockImplementation(async (_url, _pubkey, { offset }) => ({
+      videos: offset === 0
+        ? [{ id: 'earlier-video', pubkey }]
+        : [{ id: 'later-video', pubkey }],
+      has_more: false,
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ videoId, currentIndex }: { videoId: string; currentIndex?: number }) =>
+        useVideoByIdFunnelcake({ videoId, pubkey, currentIndex }),
+      { initialProps: { videoId: 'later-video', currentIndex: 24 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('later-video'));
+    rerender({ videoId: 'earlier-video' });
+    await waitFor(() => expect(result.current.video?.id).toBe('earlier-video'));
+    expect(result.current.windowOffset).toBe(0);
+  });
 });
