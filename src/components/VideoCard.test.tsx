@@ -148,11 +148,23 @@ vi.mock('@/components/ThumbnailPlayer', () => ({
 }));
 
 vi.mock('@/components/VideoCommentsModal', () => ({
-  VideoCommentsModal: () => null,
+  VideoCommentsModal: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => (
+    <div data-testid="comments-modal" data-open={String(open)}>
+      <button type="button" onClick={() => onOpenChange(false)}>Close comments</button>
+    </div>
+  ),
 }));
 
 vi.mock('@/components/VideoReactionsModal', () => ({
-  VideoReactionsModal: () => null,
+  VideoReactionsModal: ({ open, onOpenChange, type }: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    type: string;
+  }) => (
+    <div data-testid="reactions-modal" data-open={String(open)} data-type={type}>
+      <button type="button" onClick={() => onOpenChange(false)}>Close reactions</button>
+    </div>
+  ),
 }));
 
 vi.mock('@/components/NoteContent', () => ({
@@ -918,6 +930,62 @@ describe('VideoCard', () => {
       expect(screen.getByText('Report video')).toBeInTheDocument();
       expect(screen.getByText('Report user')).toBeInTheDocument();
       expect(screen.getByText(/^Mute /)).toBeInTheDocument();
+    });
+  });
+
+  describe('lazy dialogs', () => {
+    it('mounts the comments modal only once comments open, after its chunk loads', async () => {
+      const { rerender } = render(<VideoCard video={baseVideo} />);
+      expect(screen.queryByTestId('comments-modal')).not.toBeInTheDocument();
+
+      rerender(<VideoCard video={baseVideo} showComments />);
+
+      expect(await screen.findByTestId('comments-modal')).toHaveAttribute('data-open', 'true');
+    });
+
+    it('asks the parent to close comments when the modal closes', async () => {
+      const onCloseComments = vi.fn();
+      render(<VideoCard video={baseVideo} showComments onCloseComments={onCloseComments} />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Close comments' }));
+
+      expect(onCloseComments).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the likes and reposts lists from their counts', async () => {
+      render(<VideoCard video={baseVideo} likeCount={3} repostCount={2} />);
+      expect(screen.queryByTestId('reactions-modal')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
+      const modal = await screen.findByTestId('reactions-modal');
+      expect(modal).toHaveAttribute('data-open', 'true');
+      expect(modal).toHaveAttribute('data-type', 'likes');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close reactions' }));
+      fireEvent.click(screen.getByRole('button', { name: 'View who reposted this video' }));
+      expect(await screen.findByTestId('reactions-modal')).toHaveAttribute('data-type', 'reposts');
+    });
+
+    // Radix plays a dialog's exit animation only while the Dialog stays mounted with
+    // open={false}; unmounting on close would make it vanish in a single frame.
+    it('keeps the reactions list mounted and closed after it closes, so it can animate out', async () => {
+      render(<VideoCard video={baseVideo} repostCount={2} />);
+      fireEvent.click(screen.getByRole('button', { name: 'View who reposted this video' }));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Close reactions' }));
+
+      const modal = screen.getByTestId('reactions-modal');
+      expect(modal).toHaveAttribute('data-open', 'false');
+      expect(modal).toHaveAttribute('data-type', 'reposts');
+    });
+
+    it('keeps the comments modal mounted and closed after comments close, so it can animate out', async () => {
+      const { rerender } = render(<VideoCard video={baseVideo} showComments />);
+      await screen.findByTestId('comments-modal');
+
+      rerender(<VideoCard video={baseVideo} showComments={false} />);
+
+      expect(screen.getByTestId('comments-modal')).toHaveAttribute('data-open', 'false');
     });
   });
 });
