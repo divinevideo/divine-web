@@ -1,7 +1,7 @@
 // ABOUTME: Prefetches the next 2-3 video URLs while the current video plays
 // ABOUTME: Separates browser image hints from cancellable video cache warming
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { ParsedVideoData } from '@/types/video';
 import { debugLog } from '@/lib/debug';
 import { buildPlaybackUrls, getInitialHlsUrl } from '@/lib/divineMediaUrls';
@@ -60,59 +60,62 @@ function appendImagePrefetchLinks(urls: string[]): HTMLLinkElement[] {
   });
 }
 
+/** Joins URLs into a stable effect dependency; the effects split it back. */
+function toUrlKey(urls: string[]): string {
+  return urls.join('\n');
+}
+
+function fromUrlKey(key: string): string[] {
+  return key ? key.split('\n') : [];
+}
+
 /**
  * Prefetch upcoming video URLs when the active video changes.
  * Warms the next two videos through cancellable CORS requests and hints their images.
+ * The effects depend on the upcoming URLs, not on the array, so a feed that hands
+ * over a new array with the same next clips keeps its in-flight warm request.
  */
 export function useVideoPrefetch(
   activeVideoId: string | null,
   videos: ParsedVideoData[],
   { prefetchVideos = true }: VideoPrefetchOptions = {}
 ) {
-  const prefetchLinksRef = useRef<HTMLLinkElement[]>([]);
+  const { imageKey, videoKey } = useMemo(() => {
+    const activeIndex = activeVideoId ? videos.findIndex(v => v.id === activeVideoId) : -1;
+    const nextVideos = activeIndex === -1
+      ? []
+      : videos.slice(activeIndex + 1, activeIndex + 1 + PREFETCH_COUNT);
+    const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos, prefetchVideos);
+    return { imageKey: toUrlKey(imageUrls), videoKey: toUrlKey(videoUrls) };
+  }, [activeVideoId, prefetchVideos, videos]);
 
   useEffect(() => {
     preconnectToMediaDomains();
+    const links = appendImagePrefetchLinks(fromUrlKey(imageKey));
+    if (links.length > 0) {
+      debugLog(`[VideoPrefetch] Hinting ${links.length} upcoming thumbnails`);
+    }
+    return () => {
+      for (const link of links) link.remove();
+    };
+  }, [imageKey]);
+
+  useEffect(() => {
+    const videoUrls = fromUrlKey(videoKey);
+    if (videoUrls.length === 0) return;
 
     let warmController: AbortController | null = null;
     const stopWarming = () => {
       warmController?.abort();
       warmController = null;
     };
-
-    const cleanupLinks = () => {
-      for (const link of prefetchLinksRef.current) {
-        link.remove();
-      }
-      prefetchLinksRef.current = [];
-    };
-
-    const activeIndex = activeVideoId ? videos.findIndex(v => v.id === activeVideoId) : -1;
-    if (activeIndex === -1) {
-      cleanupLinks();
-      return cleanupLinks;
-    }
-
-    const nextVideos = videos.slice(activeIndex + 1, activeIndex + 1 + PREFETCH_COUNT);
-    if (nextVideos.length === 0) {
-      cleanupLinks();
-      return cleanupLinks;
-    }
-
-    const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos, prefetchVideos);
-
-    cleanupLinks();
-
-    const newLinks = appendImagePrefetchLinks(imageUrls);
-    prefetchLinksRef.current = newLinks;
-
     const startWarming = () => {
-      if (!prefetchVideos || videoUrls.length === 0) return;
       stopWarming();
       warmController = new AbortController();
       void warmVideoUrls(videoUrls, warmController.signal);
     };
 
+    debugLog(`[VideoPrefetch] Warming ${videoUrls.length} upcoming videos`);
     startWarming();
 
     const unsubscribeBuffering = subscribeActiveVideoBuffering((buffering) => {
@@ -132,15 +135,10 @@ export function useVideoPrefetch(
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
-    debugLog(
-      `[VideoPrefetch] Prefetching ${nextVideos.length} upcoming videos (${newLinks.length} resources) from index ${activeIndex + 1}`
-    );
-
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       unsubscribeBuffering();
       stopWarming();
-      cleanupLinks();
     };
-  }, [activeVideoId, prefetchVideos, videos]);
+  }, [videoKey]);
 }

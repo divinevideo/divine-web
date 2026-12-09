@@ -209,6 +209,28 @@ describe('useVideoPrefetch', () => {
     });
   });
 
+  it('keeps an in-flight warm request when the feed array is replaced with the same upcoming clips', async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    const videos = [
+      makeVideo({ id: 'video-1' }),
+      makeVideo({ id: 'next-video', videoUrl: 'https://media.divine.video/next-video' }),
+      makeVideo({ id: 'second-video', videoUrl: 'https://media.divine.video/second-video' }),
+    ];
+
+    const { rerender } = renderHook(({ feed }) => useVideoPrefetch('video-1', feed), {
+      initialProps: { feed: videos },
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const { signal } = fetchMock.mock.calls[0][1] as RequestInit;
+
+    // A page load hands the hook a new array; the next two clips are unchanged.
+    rerender({ feed: [...videos, makeVideo({ id: 'later-video', videoUrl: 'https://media.divine.video/later-video' })] });
+
+    expect(signal?.aborted).toBe(false);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(document.head.querySelectorAll('link[rel="prefetch"]')).toHaveLength(2);
+  });
+
   it('does not warm video cache via fetch when video prefetching is disabled', () => {
     renderHook(() =>
       useVideoPrefetch('video-1', [
