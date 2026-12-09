@@ -1,6 +1,10 @@
 // ABOUTME: Picks the playback URL for videos hosted on media.divine.video
 // ABOUTME: Plays faststart progressive renditions (480p for classic Vines, 720p for modern videos) with original fallback
 
+import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
+import { getPrimaryHlsUrl } from '@/lib/videoParser';
+import type { ParsedVideoData } from '@/types/video';
+
 const DIVINE_MEDIA_HOSTNAME = 'media.divine.video';
 const ORIGINAL_BLOB_PATH = /^\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
 const PROGRESSIVE_RENDITION_PATH = /^\/([0-9a-f]{64})\/(480p|720p)\.mp4$/i;
@@ -63,6 +67,20 @@ function isMarkedUnavailable(hash: string, rendition: ProgressiveRendition, now:
   return false;
 }
 
+export function isClassicVineVideo(video: Pick<ParsedVideoData, 'isVineMigrated' | 'originalVineTimestamp'>): boolean {
+  return video.isVineMigrated ||
+    (video.originalVineTimestamp !== undefined && video.originalVineTimestamp < 1484611200);
+}
+
+export function getInitialHlsUrl(video: ParsedVideoData): string | undefined {
+  const primaryHlsUrl = getPrimaryHlsUrl(video);
+  if (primaryHlsUrl) return primaryHlsUrl;
+  if (!video.duration || video.duration <= 60 || isClassicVineVideo(video)) return undefined;
+
+  const optimalHlsUrl = getOptimalVideoUrl(video.videoUrl);
+  return video.hlsUrl || (optimalHlsUrl !== video.videoUrl ? optimalHlsUrl : undefined);
+}
+
 /**
  * Returns the progressive 720p MP4 rendition of an original Divine blob URL
  * (`https://media.divine.video/{sha256}`, with or without an extension).
@@ -85,6 +103,13 @@ export function getProgressive720pUrl(url: string): string | undefined {
 export function getProgressive480pUrl(url: string): string | undefined {
   const match = matchDivineMediaPath(url, ORIGINAL_BLOB_PATH);
   return match ? toProgressiveUrl(match, '480p') : undefined;
+}
+
+/**
+ * Returns true if the rendition is a generated progressive MP4 of this original blob.
+ */
+export function isProgressiveRenditionOf(renditionUrl: string, originalUrl: string): boolean {
+  return renditionUrl === getProgressive480pUrl(originalUrl) || renditionUrl === getProgressive720pUrl(originalUrl);
 }
 
 /**

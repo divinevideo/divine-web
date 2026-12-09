@@ -1,24 +1,25 @@
 // ABOUTME: Prefetches the next 2-3 video URLs while the current video plays
-// ABOUTME: Uses <link rel="prefetch"> elements in the document head for browser-native preloading
+// ABOUTME: Separates browser image hints from cancellable video cache warming
 
 import { useEffect, useRef } from 'react';
 import type { ParsedVideoData } from '@/types/video';
 import { debugLog } from '@/lib/debug';
-import { buildPlaybackUrls } from '@/lib/divineMediaUrls';
+import { buildPlaybackUrls, getInitialHlsUrl } from '@/lib/divineMediaUrls';
 import { getContentWarningBackdropUrl } from '@/lib/contentWarnings';
+import { subscribeActiveVideoBuffering, warmVideoUrls } from '@/lib/videoPreloader';
 
 const PREFETCH_COUNT = 2;
+const FULLSCREEN_PREFIX = 'fullscreen:';
 
 interface VideoPrefetchOptions {
   prefetchVideos?: boolean;
 }
 
-function isProtectedDivineMediaUrl(url: string): boolean {
-  try {
-    return new URL(url).hostname === 'media.divine.video';
-  } catch {
-    return false;
-  }
+function normalizeActiveVideoId(activeVideoId: string | null): string | null {
+  if (!activeVideoId) return null;
+  return activeVideoId.startsWith(FULLSCREEN_PREFIX)
+    ? activeVideoId.slice(FULLSCREEN_PREFIX.length)
+    : activeVideoId;
 }
 
 function preconnectToMediaDomains() {
@@ -36,34 +37,32 @@ function preconnectToMediaDomains() {
 function collectPrefetchUrls(
   nextVideos: ParsedVideoData[],
   prefetchVideos: boolean,
-): { url: string; as: string }[] {
-  const urlsToPrefetch: { url: string; as: string }[] = [];
+) {
+  const imageUrls: string[] = [];
+  const videoUrls: string[] = [];
   for (const video of nextVideos) {
-    const shouldSkipProtectedMediaPrefetch = !!video.ageRestricted;
+    if (video.ageRestricted) continue;
     // A video behind a content warning loads nothing until the viewer reveals it,
     // apart from the backdrop image its overlay shows.
     const isCovered = !!video.contentWarnings?.length;
     const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
 
-    if (prefetchVideos && !isCovered && video.videoUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(video.videoUrl))) {
+    if (prefetchVideos && !isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
       // Prefetch the URL the player will request first, not the original blob.
       const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
-      urlsToPrefetch.push({ url: playbackUrl, as: 'video' });
+      videoUrls.push(playbackUrl);
     }
-    if (thumbnailUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(thumbnailUrl))) {
-      urlsToPrefetch.push({ url: thumbnailUrl, as: 'image' });
-    }
+    if (thumbnailUrl) imageUrls.push(thumbnailUrl);
   }
-  return urlsToPrefetch;
+  return { imageUrls, videoUrls };
 }
 
-/** Adds a `<link rel="prefetch">` to `<head>` for each URL and returns the links. */
-function appendPrefetchLinks(urls: { url: string; as: string }[]): HTMLLinkElement[] {
-  return urls.map(({ url, as }) => {
+function appendImagePrefetchLinks(urls: string[]): HTMLLinkElement[] {
+  return urls.map((url) => {
     const link = document.createElement('link');
     link.rel = 'prefetch';
     link.href = url;
-    link.as = as;
+    link.as = 'image';
     document.head.appendChild(link);
     return link;
   });
@@ -71,9 +70,7 @@ function appendPrefetchLinks(urls: { url: string; as: string }[]): HTMLLinkEleme
 
 /**
  * Prefetch upcoming video URLs when the active video changes.
- * Inserts <link rel="prefetch"> elements into <head> for the next
- * 2-3 videos in the list, allowing the browser to load them in idle time.
- * Cleans up old prefetch links when the active video changes.
+ * Warms the next two videos through cancellable CORS requests and hints their images.
  */
 export function useVideoPrefetch(
   activeVideoId: string | null,
@@ -85,40 +82,74 @@ export function useVideoPrefetch(
   useEffect(() => {
     preconnectToMediaDomains();
 
-    // Clean up previous prefetch links
-    const cleanup = () => {
+    let warmController: AbortController | null = null;
+    const stopWarming = () => {
+      warmController?.abort();
+      warmController = null;
+    };
+
+    const cleanupLinks = () => {
       for (const link of prefetchLinksRef.current) {
         link.remove();
       }
       prefetchLinksRef.current = [];
     };
 
-    // Also -1 for an empty list.
-    const activeIndex = activeVideoId ? videos.findIndex(v => v.id === activeVideoId) : -1;
+    const normalizedId = normalizeActiveVideoId(activeVideoId);
+    const activeIndex = normalizedId ? videos.findIndex(v => v.id === normalizedId) : -1;
     if (activeIndex === -1) {
-      cleanup();
-      return cleanup;
+      cleanupLinks();
+      return cleanupLinks;
     }
 
-    // Get next videos to prefetch
     const nextVideos = videos.slice(activeIndex + 1, activeIndex + 1 + PREFETCH_COUNT);
     if (nextVideos.length === 0) {
-      cleanup();
-      return cleanup;
+      cleanupLinks();
+      return cleanupLinks;
     }
 
-    const urlsToPrefetch = collectPrefetchUrls(nextVideos, prefetchVideos);
+    const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos, prefetchVideos);
 
-    // Remove old links before adding new ones
-    cleanup();
+    cleanupLinks();
 
-    const newLinks = appendPrefetchLinks(urlsToPrefetch);
+    const newLinks = appendImagePrefetchLinks(imageUrls);
     prefetchLinksRef.current = newLinks;
+
+    const startWarming = () => {
+      if (!prefetchVideos || videoUrls.length === 0) return;
+      stopWarming();
+      warmController = new AbortController();
+      void warmVideoUrls(videoUrls, warmController.signal);
+    };
+
+    startWarming();
+
+    const unsubscribeBuffering = subscribeActiveVideoBuffering((buffering) => {
+      if (buffering) {
+        stopWarming();
+      } else {
+        startWarming();
+      }
+    });
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        stopWarming();
+      } else {
+        startWarming();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     debugLog(
       `[VideoPrefetch] Prefetching ${nextVideos.length} upcoming videos (${newLinks.length} resources) from index ${activeIndex + 1}`
     );
 
-    return cleanup;
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      unsubscribeBuffering();
+      stopWarming();
+      cleanupLinks();
+    };
   }, [activeVideoId, prefetchVideos, videos]);
 }
