@@ -1037,4 +1037,45 @@ describe('useVideoByIdFunnelcake', () => {
       expect(result.current.featuredNavigationState).toBe('ok');
     });
   });
+
+  it('keeps the anchored window offset stable when stepping forward past index 8', async () => {
+    const videos = Array.from({ length: 16 }, (_, idx) => ({
+      id: `video-${idx + 1}`,
+      pubkey: 'p'.repeat(64),
+      d_tag: `video-${idx + 1}`,
+    }));
+    mockFetchUserVideos.mockResolvedValue({
+      videos,
+      has_more: true,
+      next_cursor: '17',
+    });
+
+    const { result, rerender } = renderHook(
+      ({ videoId, currentIndex }) =>
+        useVideoByIdFunnelcake({
+          videoId,
+          pubkey: 'p'.repeat(64),
+          currentIndex,
+        }),
+      {
+        initialProps: { videoId: 'video-9', currentIndex: 9 },
+        wrapper: createWrapper(),
+      }
+    );
+
+    await waitFor(() => {
+      expect(result.current.video?.id).toBe('video-9');
+    });
+    expect(mockFetchUserVideos).toHaveBeenCalledTimes(1);
+    expect(result.current.windowOffset).toBe(1);
+
+    rerender({ videoId: 'video-10', currentIndex: 10 });
+    rerender({ videoId: 'video-11', currentIndex: 11 });
+
+    await waitFor(() => {
+      expect(result.current.video?.id).toBe('video-11');
+    });
+    expect(mockFetchUserVideos).toHaveBeenCalledTimes(1);
+    expect(result.current.windowOffset).toBe(1);
+  });
 });

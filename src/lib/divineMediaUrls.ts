@@ -88,6 +88,14 @@ export function getProgressive480pUrl(url: string): string | undefined {
 }
 
 /**
+ * Returns true if the URL is a generated progressive MP4 rendition
+ * (`/480p.mp4` or `/720p.mp4`) hosted on media.divine.video.
+ */
+export function isProgressiveRenditionUrl(url: string): boolean {
+  return matchProgressiveRendition(url) !== undefined;
+}
+
+/**
  * Remembers that a progressive rendition failed to load, so the next playback
  * of the same video goes straight to the original for a while. URLs that are
  * not progressive renditions are ignored.

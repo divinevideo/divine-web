@@ -4,10 +4,14 @@ import { FullscreenFeed } from './FullscreenFeed';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 import { initializeI18n } from '@/lib/i18n';
 
+const mockSetGlobalMuted = vi.fn();
+const mockSetVisibilitySuspended = vi.fn();
+
 vi.mock('@/hooks/useVideoPlayback', () => ({
   useVideoPlayback: () => ({
     globalMuted: true,
-    setGlobalMuted: vi.fn(),
+    setGlobalMuted: mockSetGlobalMuted,
+    setVisibilitySuspended: mockSetVisibilitySuspended,
   }),
 }));
 
@@ -182,5 +186,34 @@ describe('FullscreenFeed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'end-video-a' }));
 
     expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('virtualizes mounted video items to the active window and suspends background visibility switching', () => {
+    const videos = ['video-1', 'video-2', 'video-3', 'video-4', 'video-5'].map(makeVideo);
+    const { unmount } = render(
+      <FullscreenFeed
+        videos={videos}
+        startIndex={0}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(mockSetVisibilitySuspended).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId('fullscreen-item-video-1')).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('fullscreen-item-video-2')).toHaveAttribute('data-active', 'false');
+    expect(screen.queryByTestId('fullscreen-item-video-3')).not.toBeInTheDocument();
+    expect(screen.getByTestId('fullscreen-placeholder-video-3')).toBeInTheDocument();
+    expect(screen.getByTestId('fullscreen-placeholder-video-5')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+
+    expect(screen.getByTestId('fullscreen-item-video-3')).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('fullscreen-item-video-2')).toBeInTheDocument();
+    expect(screen.getByTestId('fullscreen-item-video-4')).toBeInTheDocument();
+    expect(screen.queryByTestId('fullscreen-item-video-1')).not.toBeInTheDocument();
+
+    unmount();
+    expect(mockSetVisibilitySuspended).toHaveBeenLastCalledWith(false);
   });
 });

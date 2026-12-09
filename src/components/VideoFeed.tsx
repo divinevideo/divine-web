@@ -270,8 +270,10 @@ export function VideoFeed({
   useBatchedAuthors(authorPubkeys);
 
   // Prefetch upcoming media after the first video is actually playing.
+  // FullscreenFeed runs its own prefetcher while open, so skip duplicate work here.
   const { activeVideoId } = useVideoPlayback();
-  useVideoPrefetch(activeVideoId, filteredVideos, { prefetchVideos: hasFirstPlayback });
+  const feedActiveVideoId = activeVideoId?.startsWith('fullscreen:') ? null : activeVideoId;
+  useVideoPrefetch(feedActiveVideoId, filteredVideos, { prefetchVideos: hasFirstPlayback });
 
   // Auto-navigate to discovery if home feed is empty
   useEffect(() => {

@@ -1,0 +1,171 @@
+const MAX_PRELOAD_BYTES = 8 * 1024 * 1024;
+const PRELOAD_TIMEOUT_MS = 6500;
+const MAX_WARMED_URLS = 40;
+
+const warmedUrls = new Set<string>();
+const bufferingListeners = new Set<(buffering: boolean) => void>();
+
+let activeVideoBuffering = false;
+let inFlightController: AbortController | null = null;
+
+interface NavigatorWithConnection extends Navigator {
+  connection?: {
+    saveData?: boolean;
+  };
+}
+
+function isSaveDataEnabled(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return Boolean((navigator as NavigatorWithConnection).connection?.saveData);
+}
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden;
+}
+
+function isSupportedVideoContentType(contentType: string | null): boolean {
+  if (!contentType) return true;
+  const mime = contentType.split(';')[0].trim().toLowerCase();
+  return mime === '' || mime.startsWith('video/') || mime === 'application/octet-stream';
+}
+
+function markWarmed(url: string): void {
+  if (warmedUrls.has(url)) {
+    warmedUrls.delete(url);
+  }
+  warmedUrls.add(url);
+  while (warmedUrls.size > MAX_WARMED_URLS) {
+    const oldest = warmedUrls.values().next().value;
+    if (oldest === undefined) break;
+    warmedUrls.delete(oldest);
+  }
+}
+
+export function isVideoUrlWarmed(url: string): boolean {
+  return warmedUrls.has(url);
+}
+
+export function isActiveVideoBuffering(): boolean {
+  return activeVideoBuffering;
+}
+
+export function notifyActiveVideoBuffering(buffering: boolean): void {
+  if (buffering && inFlightController) {
+    inFlightController.abort();
+    inFlightController = null;
+  }
+  if (activeVideoBuffering === buffering) return;
+  activeVideoBuffering = buffering;
+  bufferingListeners.forEach((listener) => listener(buffering));
+}
+
+export function subscribeActiveVideoBuffering(
+  listener: (buffering: boolean) => void,
+): () => void {
+  bufferingListeners.add(listener);
+  return () => {
+    bufferingListeners.delete(listener);
+  };
+}
+
+export function resetVideoPreloader(): void {
+  if (inFlightController) {
+    inFlightController.abort();
+    inFlightController = null;
+  }
+  warmedUrls.clear();
+  bufferingListeners.clear();
+  activeVideoBuffering = false;
+}
+
+async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promise<void> {
+  if (
+    parentSignal.aborted ||
+    activeVideoBuffering ||
+    isDocumentHidden() ||
+    isSaveDataEnabled() ||
+    warmedUrls.has(url) ||
+    typeof fetch !== 'function'
+  ) {
+    return;
+  }
+
+  const controller = new AbortController();
+  inFlightController = controller;
+
+  const onParentAbort = () => controller.abort();
+  parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  const timeoutId = setTimeout(() => controller.abort(), PRELOAD_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(url, {
+      cache: 'force-cache',
+      mode: 'cors',
+      credentials: 'same-origin',
+      signal: controller.signal,
+    });
+
+    if (!response.ok || response.status === 202) {
+      controller.abort();
+      return;
+    }
+
+    const contentType = response.headers?.get?.('content-type') ?? null;
+    if (!isSupportedVideoContentType(contentType)) {
+      controller.abort();
+      return;
+    }
+
+    const contentLengthHeader = response.headers?.get?.('content-length');
+    const declaredLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_PRELOAD_BYTES) {
+      controller.abort();
+      return;
+    }
+
+    const reader = response.body?.getReader?.();
+    if (!reader) {
+      return;
+    }
+
+    let totalBytes = 0;
+    while (true) {
+      if (controller.signal.aborted) {
+        await reader.cancel().catch(() => {});
+        return;
+      }
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value?.byteLength ?? 0;
+      if (totalBytes > MAX_PRELOAD_BYTES) {
+        controller.abort();
+        await reader.cancel().catch(() => {});
+        return;
+      }
+    }
+
+    if (totalBytes > 0 && !controller.signal.aborted) {
+      markWarmed(url);
+    }
+  } catch {
+    // Best-effort cache warming; playback falls back to direct network load.
+  } finally {
+    clearTimeout(timeoutId);
+    parentSignal.removeEventListener('abort', onParentAbort);
+    if (inFlightController === controller) {
+      inFlightController = null;
+    }
+  }
+}
+
+export async function warmVideoUrls(
+  urls: readonly string[],
+  signal: AbortSignal,
+): Promise<void> {
+  for (const url of urls) {
+    if (signal.aborted || activeVideoBuffering || isDocumentHidden() || isSaveDataEnabled()) {
+      return;
+    }
+    await warmSingleVideoUrl(url, signal);
+  }
+}

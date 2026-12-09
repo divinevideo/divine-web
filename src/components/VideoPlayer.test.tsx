@@ -1329,5 +1329,66 @@ describe('VideoPlayer', () => {
       });
       expect(priorityVideo.getAttribute('poster')).toBe('https://media.divine.video/priority.jpg');
     });
+
+    it('skips IntersectionObserver visibility reporting when manageVisibility is false', () => {
+      render(
+        <VideoPlayer
+          videoId="controlled-fullscreen"
+          src="https://example.com/controlled.mp4"
+          manageVisibility={false}
+          isPriority
+        />
+      );
+
+      expect(mockUpdateVideoVisibility).not.toHaveBeenCalled();
+    });
+
+    it('falls back from a failing progressive rendition to the original without blocking on checkMediaAuth', async () => {
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const original = `https://media.divine.video/${'8'.repeat(64)}`;
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockClear();
+      // Never resolve checkMediaAuth to prove rendition fallback does not wait on it.
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+
+      const { container } = render(
+        <VideoPlayer videoId="fast-fallback" src={original} />
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+
+      await waitFor(() => {
+        expect(video.src).toBe(`${original}/720p.mp4`);
+      });
+
+      fireEvent.error(video);
+
+      await waitFor(() => {
+        expect(video.src).toBe(original);
+      });
+    });
+
+    it('shows the poster overlay above the video while loading and crossfades it out once loaded', async () => {
+      const { container } = render(
+        <VideoPlayer
+          videoId="poster-reveal"
+          src="https://example.com/poster-reveal.mp4"
+          poster="https://example.com/poster-reveal.jpg"
+          isPriority
+        />
+      );
+
+      const video = container.querySelector('video');
+      const posterOverlay = container.querySelector('img[src="https://example.com/poster-reveal.jpg"]');
+      expect(video).not.toBeNull();
+      expect(posterOverlay).not.toBeNull();
+      expect(posterOverlay?.className).toContain('opacity-100');
+
+      if (!video) throw new Error('expected rendered video element');
+      fireEvent.loadedData(video);
+
+      await waitFor(() => {
+        expect(posterOverlay?.className).toContain('opacity-0');
+      });
+    });
   });
 });

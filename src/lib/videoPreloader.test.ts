@@ -1,0 +1,126 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  isVideoUrlWarmed,
+  notifyActiveVideoBuffering,
+  resetVideoPreloader,
+  warmVideoUrls,
+} from './videoPreloader';
+
+function makeStreamResponse(chunks: Uint8Array[], headers: Record<string, string> = {}) {
+  let index = 0;
+  const headerMap = new Map(
+    Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]),
+  );
+
+  return {
+    ok: true,
+    status: 200,
+    headers: {
+      get: (name: string) => headerMap.get(name.toLowerCase()) ?? null,
+    },
+    body: {
+      getReader: () => ({
+        read: vi.fn(async () => {
+          if (index >= chunks.length) {
+            return { done: true, value: undefined };
+          }
+          const value = chunks[index++];
+          return { done: false, value };
+        }),
+        cancel: vi.fn(async () => undefined),
+      }),
+    },
+  };
+}
+
+describe('videoPreloader', () => {
+  beforeEach(() => {
+    resetVideoPreloader();
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    resetVideoPreloader();
+    vi.unstubAllGlobals();
+  });
+
+  it('warms video URLs into the CORS HTTP cache sequentially and skips already-warmed URLs', async () => {
+    const urlA = 'https://media.divine.video/aaaa/720p.mp4';
+    const urlB = 'https://media.divine.video/bbbb/720p.mp4';
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      makeStreamResponse([new Uint8Array(1024)], { 'content-type': 'video/mp4' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const controller = new AbortController();
+    await warmVideoUrls([urlA, urlB], controller.signal);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      urlA,
+      expect.objectContaining({
+        cache: 'force-cache',
+        mode: 'cors',
+        credentials: 'same-origin',
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(isVideoUrlWarmed(urlA)).toBe(true);
+    expect(isVideoUrlWarmed(urlB)).toBe(true);
+
+    fetchMock.mockClear();
+    await warmVideoUrls([urlA, urlB], controller.signal);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('aborts an in-flight preload immediately when the active video starts buffering', async () => {
+    const url = 'https://media.divine.video/stalling/720p.mp4';
+    let capturedSignal: AbortSignal | null | undefined;
+    const fetchMock = vi.fn().mockImplementation(
+      (_target: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          capturedSignal = init?.signal;
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const controller = new AbortController();
+    const warming = warmVideoUrls([url], controller.signal);
+
+    expect(capturedSignal?.aborted).toBe(false);
+    notifyActiveVideoBuffering(true);
+    await warming;
+
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(isVideoUrlWarmed(url)).toBe(false);
+  });
+
+  it('rejects oversized or non-video responses without marking them warmed', async () => {
+    const oversizedUrl = 'https://media.divine.video/huge/720p.mp4';
+    const htmlUrl = 'https://media.divine.video/not-video/720p.mp4';
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        makeStreamResponse([new Uint8Array(16)], {
+          'content-type': 'video/mp4',
+          'content-length': String(12 * 1024 * 1024),
+        }),
+      )
+      .mockResolvedValueOnce(
+        makeStreamResponse([new Uint8Array(16)], {
+          'content-type': 'text/html',
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const controller = new AbortController();
+    await warmVideoUrls([oversizedUrl, htmlUrl], controller.signal);
+
+    expect(isVideoUrlWarmed(oversizedUrl)).toBe(false);
+    expect(isVideoUrlWarmed(htmlUrl)).toBe(false);
+  });
+});

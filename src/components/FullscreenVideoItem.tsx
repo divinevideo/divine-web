@@ -54,6 +54,7 @@ interface FullscreenVideoItemProps {
   trafficSource?: ViewTrafficSource;
   onBack: () => void;
   onEnded?: () => void;
+  onPlaybackStarted?: () => void;
   loopPlayback?: boolean;
   onLike: () => void;
   onRepost: () => void;
@@ -77,6 +78,7 @@ export function FullscreenVideoItem({
   playbackId,
   onBack,
   onEnded,
+  onPlaybackStarted,
   loopPlayback = true,
   onLike,
   onRepost,
@@ -144,10 +146,10 @@ export function FullscreenVideoItem({
   const { mutate: deleteVideo, isPending: isDeleting } = useDeleteVideo();
   const isOwnVideo = useIsOwnVideo(video);
   const supportsDivineInteractions = supportsDivineVideoInteractions(video);
-  const { data: reactions } = useVideoReactions(video.id, video.pubkey, video.vineId, { enabled: supportsDivineInteractions });
+  const { data: reactions } = useVideoReactions(video.id, video.pubkey, video.vineId, { enabled: isActive && supportsDivineInteractions });
   const { data: lists } = useVideosInLists(
-    supportsDivineInteractions ? video.vineId ?? undefined : undefined,
-    supportsDivineInteractions ? video.id : undefined,
+    isActive && supportsDivineInteractions ? video.vineId ?? undefined : undefined,
+    isActive && supportsDivineInteractions ? video.id : undefined,
   );
   const playbackCountLabel = video.isVineMigrated
     ? formatClassicVineViewBreakdown(viewCount, video.loopCount ?? 0)
@@ -159,7 +161,7 @@ export function FullscreenVideoItem({
     initialAvatar: video.authorAvatar,
   });
   const author = enhanceAuthorData(authorData.data, video.pubkey);
-  const badgesQuery = useBadges(video.pubkey);
+  const badgesQuery = useBadges(isActive ? video.pubkey : undefined);
   const metadata = author.metadata;
 
   // Use raw author data to detect real vs generated names
@@ -291,9 +293,13 @@ export function FullscreenVideoItem({
             fallbackUrls={video.fallbackVideoUrls}
             poster={video.thumbnailUrl}
             blurhash={video.blurhash}
+            isPriority={isActive}
+            manageVisibility={false}
+            preload={isActive ? 'auto' : 'metadata'}
             className="w-full h-full object-contain"
             onError={() => setVideoError(true)}
             onEnded={onEnded}
+            onPlaybackStarted={onPlaybackStarted}
             loopPlayback={loopPlayback}
             onSwipeRight={handleSwipeRight}
             onDoubleTap={handleDoubleTap}

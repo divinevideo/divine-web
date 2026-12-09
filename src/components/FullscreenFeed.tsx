@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { FullscreenVideoItem } from '@/components/FullscreenVideoItem';
 import { useVideoPlayback } from '@/hooks/useVideoPlayback';
+import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
 import { useDeferredVideoMetrics } from '@/hooks/useDeferredVideoMetrics';
 import { useOptimisticLike } from '@/hooks/useOptimisticLike';
 import { useOptimisticRepost } from '@/hooks/useOptimisticRepost';
@@ -28,6 +29,8 @@ interface FullscreenFeedProps {
   onVideoChange?: (videoId: string) => void;
 }
 
+const FULLSCREEN_RENDER_WINDOW = 1;
+
 // Wrapper component to provide metrics for each video
 function FullscreenVideoWithMetrics({
   video,
@@ -35,6 +38,7 @@ function FullscreenVideoWithMetrics({
   isActive,
   onBack,
   onEnded,
+  onPlaybackStarted,
   loopPlayback = true,
 }: {
   video: ParsedVideoData;
@@ -42,6 +46,7 @@ function FullscreenVideoWithMetrics({
   isActive: boolean;
   onBack: () => void;
   onEnded?: () => void;
+  onPlaybackStarted?: () => void;
   loopPlayback?: boolean;
 }) {
   const { t } = useTranslation();
@@ -52,15 +57,16 @@ function FullscreenVideoWithMetrics({
   const { toggleRepost } = useOptimisticRepost();
   const { openLoginDialog } = useLoginDialog();
 
-  // Load metrics for this video
+  // Only load per-video metrics and interactions for the active fullscreen video
   const { socialMetrics, userInteractions } = useDeferredVideoMetrics({
-    enabled: supportsDivineVideoInteractions(video),
+    enabled: isActive && supportsDivineVideoInteractions(video),
     videoId: video.id,
     videoPubkey: video.pubkey,
     vineId: video.vineId,
     userPubkey: user?.pubkey,
     delay: 0,
     immediate: true,
+    skipStatsFetch: video.divineViewCount !== undefined,
   });
 
   const handleLike = async () => {
@@ -172,6 +178,7 @@ function FullscreenVideoWithMetrics({
       commentCount={(video.commentCount ?? 0) + (socialMetrics.data?.commentCount ?? 0)}
       viewCount={displayCount}
       onEnded={onEnded}
+      onPlaybackStarted={onPlaybackStarted}
       loopPlayback={loopPlayback}
       playbackId={`fullscreen:${video.id}`}
     />
@@ -190,12 +197,13 @@ export function FullscreenFeed({
   const containerRef = useRef<HTMLDivElement>(null);
   const [currentIndex, setCurrentIndex] = useState(startIndex);
   const [mounted, setMounted] = useState(false);
+  const [hasStartedPlayback, setHasStartedPlayback] = useState(false);
   const [awaitingNextPage, setAwaitingNextPage] = useState(false);
-  const { setGlobalMuted, globalMuted } = useVideoPlayback();
+  const { setGlobalMuted, globalMuted, setVisibilitySuspended } = useVideoPlayback();
   const previousMutedState = useRef(globalMuted);
   const onVideoChangeRef = useRef(onVideoChange);
   const lastReportedVideoIdRef = useRef<string>();
-  const scrollToIndex = useCallback((index: number, behavior: ScrollBehavior = 'smooth') => {
+  const scrollToIndex = useCallback((index: number, behavior: ScrollBehavior = 'instant') => {
     const targetElement = containerRef.current?.children[index] as HTMLElement | undefined;
     targetElement?.scrollIntoView({ behavior });
   }, []);
@@ -203,6 +211,22 @@ export function FullscreenFeed({
   useEffect(() => {
     onVideoChangeRef.current = onVideoChange;
   }, [onVideoChange]);
+
+  // Suspend background feed IntersectionObserver switching while fullscreen owns playback
+  useEffect(() => {
+    setVisibilitySuspended?.(true);
+    return () => {
+      setVisibilitySuspended?.(false);
+    };
+  }, [setVisibilitySuspended]);
+
+  // Warm the next upcoming fullscreen videos into the HTTP cache once playback begins
+  const activeVideoId = videos[currentIndex]?.id ?? null;
+  useVideoPrefetch(activeVideoId, videos, { prefetchVideos: hasStartedPlayback });
+
+  const handlePlaybackStarted = useCallback(() => {
+    setHasStartedPlayback(true);
+  }, []);
 
   // Unmute when entering fullscreen, restore on exit
   useEffect(() => {
@@ -303,19 +327,28 @@ export function FullscreenFeed({
       } else if (e.key === 'ArrowDown' || e.key === 'j') {
         // Next video
         if (currentIndex < videos.length - 1) {
-          scrollToIndex(currentIndex + 1);
+          e.preventDefault();
+          const nextIndex = currentIndex + 1;
+          setCurrentIndex(nextIndex);
+          scrollToIndex(nextIndex, 'instant');
+          if (!awaitingNextPage && hasMore && onLoadMore && nextIndex >= videos.length - 3) {
+            onLoadMore();
+          }
         }
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
         // Previous video
         if (currentIndex > 0) {
-          scrollToIndex(currentIndex - 1);
+          e.preventDefault();
+          const prevIndex = currentIndex - 1;
+          setCurrentIndex(prevIndex);
+          scrollToIndex(prevIndex, 'instant');
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, onClose, scrollToIndex, videos.length]);
+  }, [awaitingNextPage, currentIndex, hasMore, onClose, onLoadMore, scrollToIndex, videos.length]);
 
   // Portal content
   const content = (
@@ -334,15 +367,24 @@ export function FullscreenFeed({
         }}
       >
         {videos.map((video, index) => (
-          <FullscreenVideoWithMetrics
-            key={video.id}
-            video={video}
-            index={index}
-            isActive={index === currentIndex}
-            onBack={onClose}
-            onEnded={handleAdvance}
-            loopPlayback={!autoAdvance}
-          />
+          Math.abs(index - currentIndex) <= FULLSCREEN_RENDER_WINDOW ? (
+            <FullscreenVideoWithMetrics
+              key={video.id}
+              video={video}
+              index={index}
+              isActive={index === currentIndex}
+              onBack={onClose}
+              onEnded={handleAdvance}
+              onPlaybackStarted={handlePlaybackStarted}
+              loopPlayback={!autoAdvance}
+            />
+          ) : (
+            <div
+              key={video.id}
+              className="h-screen w-full snap-start snap-always relative bg-black flex items-center justify-center"
+              data-testid={`fullscreen-placeholder-${video.id}`}
+            />
+          )
         ))}
       </div>
     </div>

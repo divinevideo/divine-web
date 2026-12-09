@@ -1,7 +1,7 @@
 // ABOUTME: Hook to fetch a single video by ID via Funnelcake REST API
 // ABOUTME: Provides fast video lookup for VideoPage with profile and hashtag context support
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
@@ -223,7 +223,6 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     : matchesVideoRoute(video, videoId, author);
   const { config } = useAppContext();
   const blockedPubkeys = useFeedBlocklist();
-  const windowOffset = getNavigationWindowOffset(currentIndex);
   const featuredPageBudget = getFeaturedNavigationPageBudget(currentIndex);
   const trimmedQuery = query?.trim();
   const isHashtagSearch = !!trimmedQuery && trimmedQuery.startsWith('#');
@@ -231,6 +230,41 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
   // Determine API URL from current relay
   const funnelcakeUrl = getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl();
+
+  // Anchor the initial window offset per navigation context so stepping through
+  // already-loaded neighbors past index 8 doesn't bust the React Query key and
+  // trigger a full refetch on every Next/Previous transition.
+  const contextKey = `${pubkey ?? ''}|${hashtag ?? ''}|${searchValue ?? ''}|${sortMode}|${funnelcakeUrl}`;
+  const anchoredWindowRef = useRef<{
+    contextKey: string;
+    offset: number;
+    lastIndex: number | undefined;
+  }>({
+    contextKey,
+    offset: getNavigationWindowOffset(currentIndex),
+    lastIndex: currentIndex,
+  });
+
+  const jumpedFar =
+    currentIndex !== undefined &&
+    anchoredWindowRef.current.lastIndex !== undefined &&
+    Math.abs(currentIndex - anchoredWindowRef.current.lastIndex) > NAVIGATION_WINDOW_SIZE;
+
+  if (
+    anchoredWindowRef.current.contextKey !== contextKey ||
+    (currentIndex !== undefined && currentIndex >= 0 && currentIndex < anchoredWindowRef.current.offset) ||
+    jumpedFar
+  ) {
+    anchoredWindowRef.current = {
+      contextKey,
+      offset: getNavigationWindowOffset(currentIndex),
+      lastIndex: currentIndex,
+    };
+  } else {
+    anchoredWindowRef.current.lastIndex = currentIndex;
+  }
+
+  const windowOffset = anchoredWindowRef.current.offset;
   const featuredTabState = useFeaturedTab({
     apiUrl: funnelcakeUrl,
     enabled: enabled && !!featuredTabId,

@@ -22,6 +22,7 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useRepostVideo } from '@/hooks/usePublishVideo';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useVideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
+import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/useToast';
@@ -54,9 +55,10 @@ interface VideoPageCardActions {
   handleCloseComments: () => void;
 }
 
-function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, maxPlaybackDuration }: {
+function VideoCardWithMetrics({ video, shareUrl, isPriority, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, maxPlaybackDuration }: {
   video: ParsedVideoData;
   shareUrl?: string;
+  isPriority?: boolean;
   userInteractions?: UserInteractions;
   actions: VideoPageCardActions;
   showComments: boolean;
@@ -81,7 +83,7 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
     } else await actions.handleRepost(video);
   };
   return (
-    <VideoCard video={videoForCard} shareUrl={shareUrl} className="max-w-xl mx-auto" layout="vertical"
+    <VideoCard video={videoForCard} shareUrl={shareUrl} isPriority={isPriority} className="max-w-xl mx-auto" layout="vertical"
       onLike={handleVideoLike} onRepost={handleVideoRepost}
       onOpenComments={() => actions.handleOpenComments(video)} onCloseComments={actions.handleCloseComments}
       isLiked={userInteractions?.hasLiked || false} isReposted={userInteractions?.hasReposted || false}
@@ -372,10 +374,16 @@ function VideoPageContent({ context, restorations }: {
   // Like VideoFeed: the app link stays under the first video that played, so
   // later autoplays don't pull it out from above the viewport and shift the page.
   const handleScrollPlaybackStarted = useCallback((videoId: string) => {
+    setPrimaryVideoLoaded(true);
     setPlayedVideoId((current) =>
       current && visibleVideos.some((visibleVideo) => visibleVideo.id === current) ? current : videoId
     );
   }, [visibleVideos]);
+
+  // Warm the next videos in the navigation context once playback begins
+  useVideoPrefetch(currentVideo?.id ?? null, videos ?? [], {
+    prefetchVideos: playedVideoId !== null,
+  });
 
   const hasMoreToShow = maxRendered < (videos?.length || 0);
   const hiddenRowsInWindow = visibleVideos.length < Math.min(maxRendered, videos?.length || 0);
@@ -980,6 +988,7 @@ function VideoPageContent({ context, restorations }: {
                   <VideoCardWithMetrics
                     video={video}
                     shareUrl={isCurrentVideo ? routeShareUrl : undefined}
+                    isPriority={isCurrentVideo}
                     onPlaybackStarted={() => handleScrollPlaybackStarted(video.id)}
                     actions={videoCardActions}
                     showComments={showCommentsForVideo === video.id}
@@ -1148,6 +1157,7 @@ function VideoPageContent({ context, restorations }: {
           <VideoCardWithMetrics
             video={currentVideo}
             shareUrl={routeShareUrl}
+            isPriority
             maxPlaybackDuration={isRecapPermalink(currentVideo) ? YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS : undefined}
             onPlaybackStarted={() => setPlayedVideoId(currentVideo.id)}
             actions={videoCardActions}

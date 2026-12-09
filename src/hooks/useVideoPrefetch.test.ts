@@ -1,6 +1,7 @@
-import { renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVideoPrefetch } from './useVideoPrefetch';
+import { resetVideoPreloader } from '@/lib/videoPreloader';
 import type { ParsedVideoData } from '@/types/video';
 
 function makeVideo(overrides: Partial<ParsedVideoData> = {}): ParsedVideoData {
@@ -21,11 +22,35 @@ function makeVideo(overrides: Partial<ParsedVideoData> = {}): ParsedVideoData {
 }
 
 describe('useVideoPrefetch', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
+    resetVideoPreloader();
     document.head.querySelectorAll('link[rel="prefetch"]').forEach((link) => link.remove());
+    fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'video/mp4' },
+      body: {
+        getReader: () => {
+          let readOnce = false;
+          return {
+            read: vi.fn(async () => {
+              if (readOnce) return { done: true, value: undefined };
+              readOnce = true;
+              return { done: false, value: new Uint8Array(64) };
+            }),
+            cancel: vi.fn(async () => undefined),
+          };
+        },
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock);
   });
 
   afterEach(() => {
+    resetVideoPreloader();
+    vi.unstubAllGlobals();
     document.head.querySelectorAll('link[rel="prefetch"]').forEach((link) => link.remove());
   });
 
@@ -147,5 +172,44 @@ describe('useVideoPrefetch', () => {
 
     expect(prefetchLinks.filter((link) => link.as === 'video')).toEqual([]);
     expect(prefetchLinks.map((link) => link.href)).toEqual(['https://media.divine.video/labeled-video.jpg']);
+  });
+
+  it('matches anonymous CORS mode on video prefetch links and warms the HTTP cache', async () => {
+    const original = `https://media.divine.video/${'c'.repeat(64)}`;
+
+    renderHook(() =>
+      useVideoPrefetch('fullscreen:video-1', [
+        makeVideo({ id: 'video-1' }),
+        makeVideo({ id: 'next-video', videoUrl: original }),
+      ]),
+    );
+
+    const videoLinks = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="prefetch"]'))
+      .filter((link) => link.as === 'video');
+    expect(videoLinks).toHaveLength(1);
+    expect(videoLinks[0].href).toBe(`${original}/720p.mp4`);
+    expect(videoLinks[0].crossOrigin).toBe('anonymous');
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${original}/720p.mp4`,
+        expect.objectContaining({
+          cache: 'force-cache',
+          mode: 'cors',
+          credentials: 'same-origin',
+        }),
+      );
+    });
+  });
+
+  it('does not warm video cache via fetch when video prefetching is disabled', () => {
+    renderHook(() =>
+      useVideoPrefetch('video-1', [
+        makeVideo({ id: 'video-1' }),
+        makeVideo({ id: 'next-video', videoUrl: 'https://media.divine.video/next-video' }),
+      ], { prefetchVideos: false }),
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
