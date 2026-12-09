@@ -37,13 +37,13 @@ describe('parseIconicClassicsSnapshot', () => {
     expect(parsed).toEqual({ apiBaseUrl, videos: [validRow] });
   });
 
-  it('returns an empty array for non-array inputs', () => {
+  it('returns null for inputs without a valid snapshot envelope', () => {
     expect(parseIconicClassicsSnapshot(null)).toBeNull();
     expect(parseIconicClassicsSnapshot(undefined)).toBeNull();
     expect(parseIconicClassicsSnapshot('{"videos":[]}')).toBeNull();
   });
 
-  it('returns an empty array for malformed generated JSON', () => {
+  it('returns null for malformed JSON and accepts a d coordinate from tags', () => {
     expect(parseIconicClassicsSnapshot('[{invalid json}]')).toBeNull();
     const validRow = {
       id: SYNTHETIC_VIDEO_ID,
