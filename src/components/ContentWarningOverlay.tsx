@@ -4,33 +4,8 @@
 import { useTranslation } from 'react-i18next';
 import { Warning } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
-import type { ContentWarningLabel } from '@/lib/contentWarnings';
+import { contentWarningLabelKey, type ContentWarningLabel } from '@/lib/contentWarnings';
 import { cn } from '@/lib/utils';
-
-/** The `contentWarningOverlay.labels` key of each label. */
-const LABEL_KEYS: Readonly<Record<ContentWarningLabel, string>> = {
-  nudity: 'nudity',
-  sexual: 'sexual',
-  porn: 'porn',
-  'graphic-media': 'graphicMedia',
-  violence: 'violence',
-  'self-harm': 'selfHarm',
-  drugs: 'drugs',
-  alcohol: 'alcohol',
-  tobacco: 'tobacco',
-  gambling: 'gambling',
-  profanity: 'profanity',
-  hate: 'hate',
-  harassment: 'harassment',
-  'flashing-lights': 'flashingLights',
-  'ai-generated': 'aiGenerated',
-  deepfake: 'deepfake',
-  spam: 'spam',
-  scam: 'scam',
-  spoiler: 'spoiler',
-  misleading: 'misleading',
-  'content-warning': 'sensitive',
-};
 
 interface ContentWarningOverlayProps {
   labels: readonly ContentWarningLabel[];
@@ -77,7 +52,7 @@ export function ContentWarningOverlay({
         <ul className="flex flex-wrap justify-center gap-1.5">
           {labels.map((label) => (
             <li key={label} className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs">
-              {t(`contentWarningOverlay.labels.${LABEL_KEYS[label]}`)}
+              {t(contentWarningLabelKey(label))}
             </li>
           ))}
         </ul>

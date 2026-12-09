@@ -292,6 +292,12 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.getByTestId('content-warning-overlay').querySelector('img')).toBeNull();
   });
 
+  it('names a tile’s content warnings in its link, whose label replaces the overlay text', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights', 'spoiler'] })]} />);
+
+    expect(screen.getByRole('link')).toHaveAccessibleName('Test video, Content warning, Flashing lights, Spoiler');
+  });
+
   it('keeps the loop count off a tile covered by a content warning', () => {
     renderGrid(<VideoGrid videos={[
       makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights'], loopCount: 1200, isVineMigrated: true }),

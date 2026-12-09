@@ -17,7 +17,7 @@ import { checkMediaAuth, useAdultVerification } from '@/hooks/useAdultVerificati
 import { useAgeConfirmationFeedback } from '@/hooks/useAgeConfirmationFeedback';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
-import { contentWarningsRequireAge, getContentWarningBackdropUrl } from '@/lib/contentWarnings';
+import { contentWarningLabelKey, contentWarningsRequireAge, getContentWarningBackdropUrl } from '@/lib/contentWarnings';
 import { cn } from '@/lib/utils';
 import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import type { ParsedVideoData } from '@/types/video';
@@ -306,6 +306,10 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
         // The tile only names the warnings; the video page asks before it plays.
         const hasContentWarning = !isAgeGated && !!video.contentWarnings?.length;
         const isMediaCovered = isAgeGated || hasContentWarning;
+        // The link's aria-label replaces the overlay's text as its name, so it names the warnings too.
+        const warningNames = hasContentWarning
+          ? [t('contentWarningOverlay.heading'), ...(video.contentWarnings ?? []).map((label) => t(contentWarningLabelKey(label)))]
+          : [];
         const visiblePlaybackCount = getVisiblePlaybackCount({
           isVineMigrated: video.isVineMigrated,
           loopCount: video.loopCount,
@@ -411,7 +415,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
                 state={navigationState}
                 ownerPubkey={video.pubkey}
                 className="block"
-                aria-label={video.title || video.content || 'Open video'}
+                aria-label={[video.title || video.content || 'Open video', ...warningNames].join(', ')}
               >
                 {tile}
               </SmartLink>

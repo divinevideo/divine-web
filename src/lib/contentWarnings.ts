@@ -119,6 +119,36 @@ export function contentWarningsRequireAge(labels: readonly ContentWarningLabel[]
   return !!labels?.some((label) => !WARN_ONLY_LABELS.has(label));
 }
 
+/** The `contentWarningOverlay.labels` key of each label. */
+const LABEL_KEYS: Readonly<Record<ContentWarningLabel, string>> = {
+  nudity: 'nudity',
+  sexual: 'sexual',
+  porn: 'porn',
+  'graphic-media': 'graphicMedia',
+  violence: 'violence',
+  'self-harm': 'selfHarm',
+  drugs: 'drugs',
+  alcohol: 'alcohol',
+  tobacco: 'tobacco',
+  gambling: 'gambling',
+  profanity: 'profanity',
+  hate: 'hate',
+  harassment: 'harassment',
+  'flashing-lights': 'flashingLights',
+  'ai-generated': 'aiGenerated',
+  deepfake: 'deepfake',
+  spam: 'spam',
+  scam: 'scam',
+  spoiler: 'spoiler',
+  misleading: 'misleading',
+  'content-warning': 'sensitive',
+};
+
+/** The i18n key of a label's display name, for the overlay and for text that stands in for it. */
+export function contentWarningLabelKey(label: ContentWarningLabel): string {
+  return `contentWarningOverlay.labels.${LABEL_KEYS[label]}`;
+}
+
 /**
  * The image a content-warning overlay may blur behind itself, if any.
  *
