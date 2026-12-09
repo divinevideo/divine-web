@@ -35,7 +35,8 @@ import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
-import { supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
+import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
+import { hasYearInReviewVideoTag, YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS } from '@/lib/videoParser';
 
 const RESTORATIONS_PATH = '/discovery/classics/restored';
 
@@ -53,7 +54,7 @@ interface VideoPageCardActions {
   handleCloseComments: () => void;
 }
 
-function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, showComments, navigationContext, onPlaybackStarted }: {
+function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, maxPlaybackDuration }: {
   video: ParsedVideoData;
   shareUrl?: string;
   userInteractions?: UserInteractions;
@@ -61,6 +62,7 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
   showComments: boolean;
   navigationContext: VideoNavigationContext | null;
   onPlaybackStarted?: () => void;
+  maxPlaybackDuration?: number;
 }) {
   const supportsDivineInteractions = supportsDivineVideoInteractions(video);
   const socialMetrics = useVideoSocialMetrics(video.id, video.pubkey, video.vineId, { enabled: supportsDivineInteractions });
@@ -85,7 +87,7 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
       isLiked={userInteractions?.hasLiked || false} isReposted={userInteractions?.hasReposted || false}
       likeCount={video.likeCount ?? 0} repostCount={video.repostCount ?? 0} commentCount={video.commentCount ?? 0}
       viewCount={displayCount} showComments={showComments} navigationContext={navigationContext || undefined}
-      onPlaybackStarted={onPlaybackStarted} />
+      onPlaybackStarted={onPlaybackStarted} maxPlaybackDuration={maxPlaybackDuration} />
   );
 }
 
@@ -136,6 +138,13 @@ function VideoPageContent({ context, restorations }: {
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const isVideoVisible = useCallback((video: ParsedVideoData) => isRouteVideo(video) || !shouldHideVideo(video), [isRouteVideo, shouldHideVideo]);
 
+  // Read the URL, not `context`: with the restorations feed off, a `?source=restorations`
+  // link reaches here with a null context but is still not a direct permalink.
+  const isDirectPermalink = !searchParams.get('source');
+  const isRecapPermalink = (video: ParsedVideoData) =>
+    isDirectPermalink && isRouteVideo(video) &&
+    video.kind === NORMAL_VIDEO_KIND &&
+    (video.hasYearInReviewTag === true || hasYearInReviewVideoTag(video.originalEvent?.tags));
   const profileContextPubkey = context?.source === 'profile' ? context.pubkey : undefined;
 
   const isRestorations = restorations !== undefined;
@@ -1139,6 +1148,7 @@ function VideoPageContent({ context, restorations }: {
           <VideoCardWithMetrics
             video={currentVideo}
             shareUrl={routeShareUrl}
+            maxPlaybackDuration={isRecapPermalink(currentVideo) ? YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS : undefined}
             onPlaybackStarted={() => setPlayedVideoId(currentVideo.id)}
             actions={videoCardActions}
             showComments={showCommentsForVideo === currentVideo.id}

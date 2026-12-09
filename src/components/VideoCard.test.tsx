@@ -89,13 +89,19 @@ vi.mock('@/components/VideoPlayer', () => ({
     hlsUrl,
     onError,
     onPlaybackStarted,
+    maxPlaybackDuration,
   }: {
     videoId: string;
     hlsUrl?: string;
     onError?: () => void;
     onPlaybackStarted?: () => void;
+    maxPlaybackDuration?: number;
   }) => (
-    <div data-testid={`video-player-${videoId}`} data-hls-url={hlsUrl ?? ''}>
+    <div
+      data-testid={`video-player-${videoId}`}
+      data-hls-url={hlsUrl ?? ''}
+      data-max-playback={String(maxPlaybackDuration ?? 'default')}
+    >
       Video Player
       <button
         aria-label={`fail-video-${videoId}`}
@@ -582,6 +588,14 @@ describe('VideoCard', () => {
     render(<VideoCard video={baseVideo} mode="thumbnail"
       navigationContext={{ source: 'search', query: 'cats' }} videoIndex={0} navigationIndex={12} />);
     expect(screen.getByTestId('thumbnail-link').getAttribute('href')).toContain('index=12');
+  });
+
+  it('passes a raised playback limit through to the player', () => {
+    const { rerender } = render(<VideoCard video={baseVideo} />);
+    expect(screen.getByTestId(`video-player-${baseVideo.id}`)).toHaveAttribute('data-max-playback', 'default');
+
+    rerender(<VideoCard video={baseVideo} maxPlaybackDuration={89} />);
+    expect(screen.getByTestId(`video-player-${baseVideo.id}`)).toHaveAttribute('data-max-playback', '89');
   });
 
   it('marks a thumbnail-mode video active when inline playback starts', () => {

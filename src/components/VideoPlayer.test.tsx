@@ -719,6 +719,29 @@ describe('VideoPlayer', () => {
   });
 
   describe('loop playback control', () => {
+    it.each([
+      { cap: 6.3, maxPlaybackDuration: undefined },
+      { cap: 89, maxPlaybackDuration: 89 },
+    ])('plays up to $cap seconds and loops at the limit', ({ cap, maxPlaybackDuration }) => {
+      const { container } = render(
+        <VideoPlayer
+          videoId="test-loop-video"
+          src="https://example.com/loop.mp4"
+          maxPlaybackDuration={maxPlaybackDuration}
+        />,
+      );
+      const video = container.querySelector('video')!;
+      expect(video.loop).toBe(true);
+
+      video.currentTime = cap - 0.01;
+      fireEvent.timeUpdate(video);
+      expect(video.currentTime).toBe(cap - 0.01);
+
+      video.currentTime = cap;
+      fireEvent.timeUpdate(video);
+      expect(video.currentTime).toBe(0);
+    });
+
     it('disables native and manual looping when loopPlayback is false', async () => {
       const onEnded = vi.fn();
       const playSpy = vi.fn().mockResolvedValue(undefined);
@@ -804,6 +827,9 @@ describe('VideoPlayer', () => {
         },
         configurable: true,
       });
+
+      fireEvent.timeUpdate(video);
+      expect(currentTimeValue).toBe(0);
 
       fireEvent.ended(video);
 

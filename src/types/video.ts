@@ -153,6 +153,7 @@ export interface ParsedVideoData {
   // The creator's own content-warning labels (absent when none); see src/lib/contentWarnings.ts
   contentWarnings?: ContentWarningLabel[];
   hashtags: string[];
+  hasYearInReviewTag?: boolean; // From the original event tags
   vineId: string | null;
   loopCount?: number;
   divineViewCount?: number;

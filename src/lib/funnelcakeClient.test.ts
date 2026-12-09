@@ -537,6 +537,29 @@ describe('funnelcakeClient', () => {
       });
     });
 
+    it.each([
+      { title: 'My 2026 in Loops', tags: [['t', 'yearinreview']], expected: true },
+      { title: 'A post about #yearinreview', tags: [], expected: false },
+    ])('uses the event tag to recognize a recap titled $title', async ({ title, tags, expected }) => {
+      const id = 'c'.repeat(64);
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34235, created_at: 1, content: '',
+          tags: [
+            ['d', 'recap'],
+            ['title', title],
+            ['imeta', 'url https://media.example/recap.mp4', 'duration 30'],
+            ...tags,
+          ],
+        },
+        stats: {},
+      }));
+      const raw = await fetchVideoById(API_URL, 'recap');
+      if (!raw) throw new Error('expected the direct lookup to succeed');
+      const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      expect(transformFunnelcakeVideo(raw)?.hasYearInReviewTag).toBe(expected);
+    });
+
     it('allows the route lookup to use the mobile-parity timeout', async () => {
       const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
       const videoId = 'ab0b34b53e29564eda8943385844de3dd164cd883d469675c14689a8e8772188';

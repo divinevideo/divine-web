@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { HTMLAttributes, ReactNode } from 'react';
+import { nip19 } from 'nostr-tools';
 import VideoPage from './VideoPage';
 import { initializeI18n } from '@/lib/i18n';
 
@@ -90,7 +91,14 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
       },
     ];
 
-    const video = videos.find((v) => v.id === options.videoId) ?? videos[1];
+    const recapFixture = [
+      { id: 'normal-recap', kind: 34235, hashtags: [], hasYearInReviewTag: true },
+      { id: 'short-recap', kind: 34236, hashtags: [], hasYearInReviewTag: true },
+      { id: 'normal-post', kind: 34235, hashtags: ['yearinreview'] },
+    ].find((candidate) => candidate.id === options.videoId);
+    const video = recapFixture
+      ? { ...videos[0], ...recapFixture, vineId: recapFixture.id }
+      : (videos.find((v) => v.id === options.videoId) ?? videos[1]);
 
     if (options.query === 'twerking') {
       return {
@@ -351,7 +359,7 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     }
 
     return {
-      video,
+      video: options.videoId === 'relay-recap' ? null : video,
       videos: null,
       featuredNavigationState: 'not-featured',
       featuredTab: null,
@@ -437,8 +445,8 @@ vi.mock('@/contexts/LoginDialogContext', () => ({
 }));
 
 vi.mock('@/components/VideoCard', () => ({
-  VideoCard: ({ video, onLike, onRepost, onPlaybackStarted }: { video: { id: string }; onLike?: () => void; onRepost?: () => void; onPlaybackStarted?: () => void }) => (
-    <div data-testid="video-card">
+  VideoCard: ({ video, onLike, onRepost, onPlaybackStarted, maxPlaybackDuration }: { video: { id: string }; onLike?: () => void; onRepost?: () => void; onPlaybackStarted?: () => void; maxPlaybackDuration?: number }) => (
+    <div data-testid="video-card" data-max-playback={String(maxPlaybackDuration ?? 'default')}>
       {video.id}
       <button aria-label="Like video" onClick={onLike} />
       <button aria-label="Repost video" onClick={onRepost} />
@@ -525,6 +533,65 @@ describe('VideoPage', () => {
       } satisfies Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'clear'>,
     });
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it.each([
+    { kind: 34235, id: 'normal-recap', expected: '89' },
+    { kind: 34236, id: 'short-recap', expected: 'default' },
+    { kind: 34235, id: 'normal-post', expected: 'default' },
+  ])('raises the playback limit to the recap maximum only for qualifying direct video $id', ({ kind, id, expected }) => {
+    const reference = nip19.naddrEncode({ kind, identifier: id, pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent(id);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', expected);
+  });
+
+  it('keeps the feed limit for a recap opened from a feed', () => {
+    const reference = nip19.naddrEncode({ kind: 34235, identifier: 'normal-recap', pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}?source=profile&pubkey=${VIDEO_1_AUTHOR_PK}&index=0`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent('normal-recap');
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', 'default');
+  });
+
+  it('keeps the feed limit for a recap opened from restorations while that feed is off', ({ onTestFinished }) => {
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'false');
+    const reference = nip19.naddrEncode({ kind: 34235, identifier: 'normal-recap', pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}?source=restorations`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent('normal-recap');
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', 'default');
+  });
+
+  it('raises the playback limit for a tagged relay recap when the detail API misses', () => {
+    const identifier = 'relay-recap';
+    const event = {
+      id: 'd'.repeat(64),
+      kind: 34235,
+      pubkey: VIDEO_1_AUTHOR_PK,
+      content: '',
+      tags: [['d', identifier], ['t', 'yearinreview']],
+    };
+    mockUseVideoNavigation.mockReturnValue({
+      currentVideo: {
+        ...event,
+        vineId: identifier,
+        createdAt: 1,
+        videoUrl: 'https://example.com/recap.mp4',
+        hashtags: [],
+        reposts: [],
+        originalEvent: event,
+      },
+      videos: null,
+      isLoading: false,
+    });
+    const reference = nip19.naddrEncode({ kind: event.kind, identifier, pubkey: event.pubkey });
+    renderPage(`/video/${reference}`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent(event.id);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', '89');
   });
 
   it.each(['literal%2Fid', 'folder/clip'])('looks up the exact coordinate d tag %s', (identifier) => {
