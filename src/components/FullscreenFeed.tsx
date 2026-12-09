@@ -213,9 +213,9 @@ export function FullscreenFeed({
 
   // Suspend background feed IntersectionObserver switching while fullscreen owns playback
   useEffect(() => {
-    setVisibilitySuspended?.(true);
+    setVisibilitySuspended(true);
     return () => {
-      setVisibilitySuspended?.(false);
+      setVisibilitySuspended(false);
     };
   }, [setVisibilitySuspended]);
 

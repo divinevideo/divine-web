@@ -13,13 +13,13 @@ function Harness() {
       <div data-testid="user-paused-video-id">{userPausedVideoId ?? ''}</div>
       <button
         type="button"
-        onClick={() => setVisibilitySuspended?.(true)}
+        onClick={() => setVisibilitySuspended(true)}
       >
         suspend-visibility
       </button>
       <button
         type="button"
-        onClick={() => setVisibilitySuspended?.(false)}
+        onClick={() => setVisibilitySuspended(false)}
       >
         resume-visibility
       </button>
