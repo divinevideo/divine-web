@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -120,7 +120,7 @@ function renderLayout(path: string) {
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
-          <Route path="*" element={<main>page content</main>} />
+          <Route path="*" element={<main>page content <Link to="/elsewhere">go elsewhere</Link> <Link to="/search?q=other">search other</Link></main>} />
         </Route>
       </Routes>
     </BrowserRouter>
@@ -183,6 +183,83 @@ describe('AppLayout', () => {
 
     await user.click(screen.getByTestId('fullscreen-feed-loading-close'));
     expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus into the fullscreen placeholder while the chunk loads', () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+
+    expect(screen.getByTestId('fullscreen-feed-loading-close')).toHaveFocus();
+  });
+
+  it('cancels a pending fullscreen request when the route changes before the chunk arrives', async () => {
+    const user = userEvent.setup();
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+    expect(mockExitFullscreen).not.toHaveBeenCalled();
+
+    // Keyboard users and the browser's Back button can still leave the page underneath.
+    await user.click(screen.getByRole('link', { name: 'go elsewhere' }));
+
+    await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
+  });
+
+  it('cancels a pending fullscreen request on a navigation that only changes the query', async () => {
+    const user = userEvent.setup();
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/search?q=first&play=compilation');
+    await user.click(screen.getByRole('link', { name: 'search other' }));
+
+    await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
+  });
+
+  it('never shows an abandoned fullscreen feed when its chunk arrives after the viewer left', async () => {
+    const user = userEvent.setup();
+    let resolveChunk!: () => void;
+    fullscreenChunk.pending = new Promise<void>((resolve) => { resolveChunk = resolve; });
+
+    renderLayout('/');
+    await user.click(screen.getByRole('link', { name: 'go elsewhere' }));
+
+    // The mocked context keeps the request open, so only the layout's own check can
+    // keep the feed hidden once its chunk arrives.
+    await act(async () => {
+      fullscreenChunk.pending = null;
+      resolveChunk();
+    });
+
+    expect(screen.queryByRole('button', { name: 'close fullscreen' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fullscreen-feed-loading')).not.toBeInTheDocument();
+  });
+
+  it('keeps a shown fullscreen feed open when it rewrites the url itself', async () => {
+    const user = userEvent.setup();
+
+    renderLayout('/search?q=x&play=compilation&video=video-1');
+    await user.click(await screen.findByRole('button', { name: 'report video 2' }));
+
+    expect(screen.getByRole('button', { name: 'close fullscreen' })).toBeInTheDocument();
+    expect(mockExitFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending fullscreen request when the layout itself unmounts', () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    const { unmount } = renderLayout('/');
+    unmount();
+
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a shown fullscreen request alone when the layout unmounts', async () => {
+    const { unmount } = renderLayout('/');
+    await screen.findByRole('button', { name: 'close fullscreen' });
+    unmount();
+
+    expect(mockExitFullscreen).not.toHaveBeenCalled();
   });
 
   afterEach(() => {

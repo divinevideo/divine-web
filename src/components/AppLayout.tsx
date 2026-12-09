@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect } from 'react';
-import { Outlet, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Outlet, useLocation, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, CircleNotch } from '@phosphor-icons/react';
 import { AppHeader } from '@/components/AppHeader';
@@ -22,8 +22,7 @@ const FullscreenFeed = lazy(() =>
 
 /**
  * Stands in for the fullscreen feed while its chunk downloads. It covers the page the
- * way the feed will, so the viewer can't navigate away and have the feed appear late
- * over another page, and it can be closed like the feed.
+ * way the feed will and takes focus, and it can be closed like the feed.
  */
 function FullscreenFeedLoading({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation();
@@ -38,6 +37,7 @@ function FullscreenFeedLoading({ onClose }: { onClose: () => void }) {
         size="icon"
         className="absolute top-safe-offset-4 left-safe-offset-4 bg-black/50 hover:bg-black/70 text-white backdrop-blur-sm rounded-full w-10 h-10"
         aria-label={t('uiDialog.close')}
+        autoFocus
         onClick={onClose}
         data-testid="fullscreen-feed-loading-close"
       >
@@ -47,11 +47,11 @@ function FullscreenFeedLoading({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Closes the fullscreen request when its chunk failed, so the page stays usable. */
-function CloseOnMount({ onClose }: { onClose: () => void }) {
+/** Runs a callback once mounted: closes a failed fullscreen request, or marks the feed shown. */
+function RunOnMount({ onMount }: { onMount: () => void }) {
   useEffect(() => {
-    onClose();
-  }, [onClose]);
+    onMount();
+  }, [onMount]);
   return null;
 }
 
@@ -60,6 +60,45 @@ export function AppLayout() {
   const { isRecording } = useAppContext();
   const { state: fullscreenState, exitFullscreen, onLoadMore, hasMore } = useFullscreenFeed();
   const compilationRequest = parseCompilationPlaybackParams(searchParams);
+  const location = useLocation();
+
+  // A fullscreen request belongs to the history entry it was opened on. If the viewer
+  // leaves that entry (Back button, keyboard) before the lazy feed first shows, the
+  // request is abandoned: the feed must not appear late over another page. This is
+  // decided while rendering, so it also holds when the chunk arrives in the same update
+  // as the navigation.
+  const [fullscreenOriginKey, setFullscreenOriginKey] = useState<string | null>(null);
+  const fullscreenShownRef = useRef(false);
+  if (!fullscreenState.isOpen && fullscreenOriginKey !== null) {
+    setFullscreenOriginKey(null);
+  } else if (fullscreenState.isOpen && fullscreenOriginKey === null) {
+    fullscreenShownRef.current = false;
+    setFullscreenOriginKey(location.key);
+  }
+  const fullscreenAbandoned = fullscreenState.isOpen
+    && fullscreenOriginKey !== null
+    && fullscreenOriginKey !== location.key
+    && !fullscreenShownRef.current;
+  const markFullscreenShown = useCallback(() => {
+    fullscreenShownRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (fullscreenAbandoned) {
+      exitFullscreen();
+    }
+  }, [fullscreenAbandoned, exitFullscreen]);
+
+  // The request lives in a provider above the router, so it outlives this layout. If a
+  // navigation to a page outside the layout unmounts it before the feed first shows, a
+  // later remount must not adopt the request as its own: cancel it on the way out.
+  const fullscreenOpenRef = useRef(fullscreenState.isOpen);
+  fullscreenOpenRef.current = fullscreenState.isOpen;
+  useEffect(() => () => {
+    if (fullscreenOpenRef.current && !fullscreenShownRef.current) {
+      exitFullscreen();
+    }
+  }, [exitFullscreen]);
 
   // The fullscreen feed is kept out of the entry chunk; fetch it once the page is idle
   // so opening fullscreen is instant and survives a deploy that replaces its file.
@@ -118,8 +157,8 @@ export function AppLayout() {
       </div>
 
       {/* Fullscreen video feed overlay */}
-      {fullscreenState.isOpen && (
-        <ErrorBoundary fallback={<CloseOnMount onClose={handleCloseFullscreen} />}>
+      {fullscreenState.isOpen && !fullscreenAbandoned && (
+        <ErrorBoundary fallback={<RunOnMount onMount={handleCloseFullscreen} />}>
           <Suspense fallback={<FullscreenFeedLoading onClose={handleCloseFullscreen} />}>
             <FullscreenFeed
               videos={fullscreenState.videos}
@@ -130,6 +169,7 @@ export function AppLayout() {
               autoAdvance={compilationRequest.play}
               onVideoChange={handleCompilationVideoChange}
             />
+            <RunOnMount onMount={markFullscreenShown} />
           </Suspense>
         </ErrorBoundary>
       )}

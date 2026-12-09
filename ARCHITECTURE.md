@@ -31,7 +31,9 @@ Lazily loaded dialogs and the fullscreen feed sit in their own
 `ErrorBoundary`, which runs the same recovery but leaves the page up when
 their chunk is missing: a dialog renders nothing, and the fullscreen feed
 closes its request. While the fullscreen chunk downloads, a closable black
-placeholder covers the page in its place.
+placeholder covers the page and takes focus. Leaving the history entry the
+request was opened on before the feed first shows, or leaving the layout,
+cancels the request, so the feed cannot open late over another page.
 [`src/App.tsx`](./src/App.tsx) assembles multiple provider layers and UI
 primitives (toast, tooltip). Add new providers there. [`src/AppRouter.tsx`](./src/AppRouter.tsx) defines all routes using
 react-router-dom `BrowserRouter`. Primary feed routes (`Index`, `DiscoveryPage`,
