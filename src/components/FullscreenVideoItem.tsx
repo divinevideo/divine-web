@@ -193,8 +193,8 @@ export function FullscreenVideoItem({
 
   // Handle tap on video area to toggle play/pause
   const handleOverlayClick = useCallback(() => {
-    // Toggle this item's own video element. The fullscreen feed mounts every
-    // item, so multiple <video> elements are in the document at once;
+    // Toggle this item's own video element. The fullscreen feed keeps its
+    // immediate neighbors mounted, so multiple <video> elements can coexist;
     // document.querySelector('video') would grab the first one, not the one the
     // user tapped. Use the ref VideoPlayer forwards to its <video>.
     const videoEl = videoElementRef.current;

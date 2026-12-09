@@ -199,6 +199,17 @@ describe('FullscreenFeed', () => {
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 
+  it('loads the next page before compilation playback reaches the loaded tail', () => {
+    const videos = ['video-a', 'video-b', 'video-c', 'video-d'].map(makeVideo);
+    const onLoadMore = vi.fn();
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance hasMore onLoadMore={onLoadMore} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'end-video-a' }));
+
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+
   it('virtualizes mounted video items to the active window and suspends background visibility switching', () => {
     const videos = ['video-1', 'video-2', 'video-3', 'video-4', 'video-5'].map(makeVideo);
     const { unmount } = render(

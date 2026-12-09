@@ -202,9 +202,9 @@ export function FullscreenFeed({
   const previousMutedState = useRef(globalMuted);
   const onVideoChangeRef = useRef(onVideoChange);
   const lastReportedVideoIdRef = useRef<string>();
-  const scrollToIndex = useCallback((index: number, behavior: ScrollBehavior = 'instant') => {
+  const scrollToIndex = useCallback((index: number) => {
     const targetElement = containerRef.current?.children[index] as HTMLElement | undefined;
-    targetElement?.scrollIntoView({ behavior });
+    targetElement?.scrollIntoView({ behavior: 'instant' });
   }, []);
 
   useEffect(() => {
@@ -222,7 +222,6 @@ export function FullscreenFeed({
   // Warm the next upcoming fullscreen videos into the HTTP cache once playback begins
   const activeVideoId = videos[currentIndex]?.id ?? null;
   useVideoPrefetch(activeVideoId, videos, { prefetchVideos: activeVideoId !== null && lastPlayedVideoId === activeVideoId });
-
 
   // Unmute when entering fullscreen, restore on exit
   useEffect(() => {
@@ -249,7 +248,7 @@ export function FullscreenFeed({
   // Scroll to start index on mount
   useEffect(() => {
     if (containerRef.current && mounted) {
-      scrollToIndex(startIndex, 'instant');
+      scrollToIndex(startIndex);
     }
   }, [mounted, scrollToIndex, startIndex]);
 
@@ -267,6 +266,13 @@ export function FullscreenFeed({
     onVideoChangeRef.current?.(activeVideo.id);
   }, [currentIndex, videos]);
 
+  const selectIndex = useCallback((index: number) => {
+    setCurrentIndex(index);
+    if (!awaitingNextPage && hasMore && onLoadMore && index >= videos.length - 3) {
+      onLoadMore();
+    }
+  }, [awaitingNextPage, hasMore, onLoadMore, videos.length]);
+
   // Handle scroll to detect current video
   const handleScroll = useCallback(() => {
     if (!containerRef.current) return;
@@ -279,14 +285,9 @@ export function FullscreenFeed({
     const newIndex = Math.round(scrollTop / viewportHeight);
 
     if (newIndex !== currentIndex && newIndex >= 0 && newIndex < videos.length) {
-      setCurrentIndex(newIndex);
-
-      // Load more videos when near the end
-      if (!awaitingNextPage && hasMore && onLoadMore && newIndex >= videos.length - 3) {
-        onLoadMore();
-      }
+      selectIndex(newIndex);
     }
-  }, [awaitingNextPage, currentIndex, videos.length, hasMore, onLoadMore]);
+  }, [currentIndex, selectIndex, videos.length]);
 
   useEffect(() => {
     if (!awaitingNextPage || currentIndex >= videos.length - 1) {
@@ -304,8 +305,9 @@ export function FullscreenFeed({
     }
 
     if (currentIndex < videos.length - 1) {
-      setCurrentIndex(index => Math.min(index + 1, videos.length - 1));
-      scrollToIndex(currentIndex + 1);
+      const nextIndex = currentIndex + 1;
+      selectIndex(nextIndex);
+      scrollToIndex(nextIndex);
       return;
     }
 
@@ -313,7 +315,7 @@ export function FullscreenFeed({
       setAwaitingNextPage(true);
       onLoadMore();
     }
-  }, [autoAdvance, awaitingNextPage, currentIndex, hasMore, onLoadMore, scrollToIndex, videos.length]);
+  }, [autoAdvance, awaitingNextPage, currentIndex, hasMore, onLoadMore, scrollToIndex, selectIndex, videos.length]);
 
   // Handle keyboard navigation
   useEffect(() => {
@@ -333,11 +335,8 @@ export function FullscreenFeed({
         if (currentIndex < videos.length - 1) {
           e.preventDefault();
           const nextIndex = currentIndex + 1;
-          setCurrentIndex(nextIndex);
-          scrollToIndex(nextIndex, 'instant');
-          if (!awaitingNextPage && hasMore && onLoadMore && nextIndex >= videos.length - 3) {
-            onLoadMore();
-          }
+          selectIndex(nextIndex);
+          scrollToIndex(nextIndex);
         }
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
         // Previous video
@@ -345,14 +344,14 @@ export function FullscreenFeed({
           e.preventDefault();
           const prevIndex = currentIndex - 1;
           setCurrentIndex(prevIndex);
-          scrollToIndex(prevIndex, 'instant');
+          scrollToIndex(prevIndex);
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [awaitingNextPage, currentIndex, hasMore, onClose, onLoadMore, scrollToIndex, videos.length]);
+  }, [currentIndex, onClose, scrollToIndex, selectIndex, videos.length]);
 
   // Portal content
   const content = (
