@@ -106,11 +106,10 @@ export function getProgressive480pUrl(url: string): string | undefined {
 }
 
 /**
- * Returns true if the URL is a generated progressive MP4 rendition
- * (`/480p.mp4` or `/720p.mp4`) hosted on media.divine.video.
+ * Returns true if the rendition is a generated progressive MP4 of this original blob.
  */
-export function isProgressiveRenditionUrl(url: string): boolean {
-  return matchProgressiveRendition(url) !== undefined;
+export function isProgressiveRenditionOf(renditionUrl: string, originalUrl: string): boolean {
+  return renditionUrl === getProgressive480pUrl(originalUrl) || renditionUrl === getProgressive720pUrl(originalUrl);
 }
 
 /**

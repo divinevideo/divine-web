@@ -1434,6 +1434,24 @@ describe('VideoPlayer', () => {
       });
     });
 
+    it('checks media auth before moving from a rendition to a separate fallback file', async () => {
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const rendition = `https://media.divine.video/${'9'.repeat(64)}/720p.mp4`;
+      const { container } = render(
+        <VideoPlayer videoId="rendition-auth" src={rendition} fallbackUrls={['https://example.com/fallback.mp4']} />
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+      await act(async () => { expect(video.src).toBe(rendition); });
+
+      vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
+      fireEvent.error(video);
+
+      expect(checkMediaAuth).toHaveBeenNthCalledWith(2, rendition);
+      expect(await screen.findByText(/age-restricted content/i)).toBeInTheDocument();
+      expect(video.src).toBe(rendition);
+    });
+
     it('shows the poster overlay above the video while loading and crossfades it out once loaded', async () => {
       const { container } = render(
         <VideoPlayer

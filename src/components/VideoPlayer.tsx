@@ -22,7 +22,7 @@ import { SubtitleOverlay } from '@/components/SubtitleOverlay';
 import { VideoStickerOverlay } from '@/components/VideoStickerOverlay';
 import { isInteractiveVideoSticker } from '@/lib/videoStickerActions';
 import { bandwidthTracker } from '@/lib/bandwidthTracker';
-import { buildPlaybackUrls, isProgressiveRenditionUrl, markProgressiveUnavailable } from '@/lib/divineMediaUrls';
+import { buildPlaybackUrls, isProgressiveRenditionOf, markProgressiveUnavailable } from '@/lib/divineMediaUrls';
 import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { isProtectedDivineMediaUrl, useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
 import type Hls from 'hls.js';
@@ -718,10 +718,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       debugError(`[VideoPlayer ${videoId}] Error loading video from URL index ${currentUrlIndex}: ${allUrls[currentUrlIndex]}`);
 
       const failedUrl = allUrls[currentUrlIndex] || hlsUrl || src;
+      const nextUrl = allUrls[currentUrlIndex + 1];
       const hasImmediateOriginalFallback =
-        !!failedUrl &&
-        isProgressiveRenditionUrl(failedUrl) &&
-        currentUrlIndex < allUrls.length - 1;
+        !!failedUrl && !!nextUrl && isProgressiveRenditionOf(failedUrl, nextUrl);
 
       if (failedUrl && isProtectedDivineMediaUrl(failedUrl) && !hasImmediateOriginalFallback) {
         const authResult = await checkMediaAuth(failedUrl);
