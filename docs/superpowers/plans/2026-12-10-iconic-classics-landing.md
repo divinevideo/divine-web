@@ -29,6 +29,8 @@ Historical implementation plan. The design spec records the shipped approach.
 
 ### Task 1: Iconic Classics Config, Loader, and Gitignore
 
+> **Changed in review:** `src/config/iconicClassics.ts` was removed. Only the pre-burn script reads the list coordinate, so the coordinate and its `VITE_ICONIC_CLASSICS_*` overrides live in `scripts/preburn-iconic-classics.mjs`. The config steps below record the original plan.
+
 **Files:**
 - Create: `src/config/iconicClassics.ts`
 - Create: `src/data/iconicClassics.ts`
