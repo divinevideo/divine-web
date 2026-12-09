@@ -1,5 +1,7 @@
 # Iconic Classics Landing Feed Implementation Plan
 
+Historical implementation plan. The design spec records the shipped approach.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Pre-burn Divine HQ's curated iconic classic Vines list at build time into both the SPA bundle and Fastly edge static store so `/` (signed-out) and `/discovery/classics` open with iconic all-time Vines immediately and seamlessly continue into the archive feed on scroll.
@@ -8,7 +10,7 @@
 
 **Tech Stack:** TypeScript, React 18, TanStack Query, Vite (`import.meta.glob`), Vitest, Fastly Compute JS (`compute-js`), Node.js ESM build scripts.
 
-**Spec:** [2026-12-10-iconic-classics-landing-design.md](file:///Users/rabble/.paseo/worktrees/27k734ys/rough-mule/docs/superpowers/specs/2026-12-10-iconic-classics-landing-design.md)
+**Spec:** [2026-12-10-iconic-classics-landing-design.md](../specs/2026-12-10-iconic-classics-landing-design.md)
 
 ## Global Constraints
 - Never commit real end-user or creator pubkeys/identifiers to git; only Divine HQ's official operational list coordinate (`pubkey` + `d_tag`) is tracked in source control, and pre-burned snapshots are gitignored.

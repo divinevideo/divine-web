@@ -31,18 +31,18 @@ Leading the `classics` feed with Divine HQ's curated **"The Classics - Divine HQ
 4. **Build-time pre-burn of Divine HQ's list into `divine-web` (Selected):** A build script fetches Divine HQ's curated list (all pages, compact hydration shape + optional avatar enrichment) into gitignored generated artifacts consumed by both Vite (SPA) and Fastly's static-publish store (`compute-js`). Combines zero runtime list-fetch latency with clean git history and automatic freshness on every deploy.
 
 ## Decided Design
-- **Config (`src/config/iconicClassics.ts` + shared constants):** Holds Divine HQ's official curated Classics list coordinate (`pubkey`, `d_tag`, `kind: 30005`) with optional env overrides.
+- **Config:** The pre-burn script owns the curated list coordinate and its optional environment overrides.
 - **Build-time pre-burn (`scripts/preburn-iconic-classics.mjs`):**
   - Runs at the start of `npm run build` (which also backs `fastly:deploy`, `fastly:publish`, and `deploy:cloudflare`), and can be skipped in offline builds via `SKIP_ICONIC_CLASSICS_PREBURN=1`.
   - Paginates `GET /api/v2/lists/{pubkey}/{d_tag}/items?include=details&kind=30005` until `has_more` is false, optionally enriches missing `author_avatar` via `POST /api/users/bulk`, compacts items with the same hydration fields (`platform`, `tags`, `loops`, `video_url`, `thumbnail`, `dimensions`, `sha256`, etc.), and writes two gitignored outputs:
-    - `src/data/iconicClassics.generated.json` (eagerly imported by the SPA via `import.meta.glob(..., { eager: true })` so fresh clones without the file still type-check, lint, and pass Vitest).
+    - `src/data/iconicClassics.generated.json` (imported as text and validated by the SPA, with an optional glob for builds without the file).
     - `public/iconic-classics.json` (copied into `dist/` and read by Fastly `compute-js` via `readPublishedStaticFile('/iconic-classics.json')`).
 - **SPA Classics feed (`src/hooks/useInfiniteVideosFunnelcake.ts`):**
   - When pre-burned iconic Classics are present and `feedType === 'classics'`, serve them in page-sized chunks (`FEED_PAGE_SIZE`, preserving Divine HQ's curated order) synchronously with zero network call.
   - Once the pre-burned pages finish, seamlessly transition pagination to `GET /api/videos?classic=true&platform=vine&sort=loops` starting at offset `0`, filtering out any videos already shown (deduped by `videoAddress`) so scrolling never repeats an iconic video.
   - If the pre-burned list is empty (e.g. offline build or test without fixture), behave identically to today's archive query.
 - **Fastly edge worker (`compute-js/src/index.js`):**
-  - For `feedType === 'classics'` (which serves `/` and `/discovery/classics`), read `/iconic-classics.json` via `readPublishedStaticFile` (cached in worker memory) and render the first page immediately without calling Funnelcake.
+  - For `feedType === 'classics'` (which serves `/` and `/discovery/classics`), resolve the HTML shell and `/iconic-classics.json` from the same Fastly publish index. Cache rendered HTML by the bundle and snapshot versions.
   - If `/iconic-classics.json` is missing or empty, fall back to the existing Funnelcake fetch (`getFeedApiUrl('classics')`).
 
 ## Left to the Builder
