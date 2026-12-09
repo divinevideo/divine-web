@@ -188,7 +188,11 @@ describe('VideoPage author-named video links', () => {
 
   it.each([
     ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://divine.video/og.png', 'https://divine.video/v/%6Cegacy12345'],
+    // The router matches /V/ too, but the edges only serve video pages at /v/.
+    ['/V/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345'],
     [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null],
+    // A direct reference at /v/ resolves like /video/, so it keeps that metadata.
+    [`/v/${authorNaddr()}`, 'https://media.example/classic.jpg', null],
   ])('applies the route metadata at %s after loading the clip', async (path, previewImage, canonicalUrl) => {
     mockFetchVideoById.mockResolvedValue({
       id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
