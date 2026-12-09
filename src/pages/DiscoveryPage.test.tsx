@@ -1,5 +1,4 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { Tag } from '@phosphor-icons/react';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/config';
@@ -255,7 +254,6 @@ describe('DiscoveryPage', () => {
       name: 'music',
       video_count: 42,
       config: {
-        icon: Tag,
         label: 'Music',
         emoji: '🎵',
       },

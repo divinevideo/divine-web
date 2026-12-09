@@ -1,5 +1,4 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { Tag } from '@phosphor-icons/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupportDmConversationPath } from '@/lib/dmAccessPolicy';
@@ -277,7 +276,6 @@ describe('AppSidebar', () => {
       name: 'music',
       video_count: 42,
       config: {
-        icon: Tag,
         label: 'Music',
         emoji: '🎵',
       },
