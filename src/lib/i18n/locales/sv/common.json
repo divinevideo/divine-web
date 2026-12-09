@@ -544,6 +544,34 @@
     "signInBody": "Det här innehållet är åldersbegränsat. Logga in så vi kan bekräfta din ålder och ladda videon.",
     "signInButton": "Logga in"
   },
+  "contentWarningOverlay": {
+    "heading": "Innehållsvarning",
+    "flashingLightsNotice": "Innehåller blinkande ljus (varning för ljuskänslighet)",
+    "viewAnyway": "Visa ändå",
+    "labels": {
+      "nudity": "Nakenhet",
+      "sexual": "Sexuellt innehåll",
+      "porn": "Pornografi",
+      "graphicMedia": "Grafiskt material",
+      "violence": "Våld",
+      "selfHarm": "Självskada",
+      "drugs": "Drogbruk",
+      "alcohol": "Alkohol",
+      "tobacco": "Tobak",
+      "gambling": "Spel om pengar",
+      "profanity": "Grovt språk",
+      "hate": "Hatretorik",
+      "harassment": "Trakasserier",
+      "flashingLights": "Blinkande ljus",
+      "aiGenerated": "AI-genererat",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Bedrägeri",
+      "spoiler": "Spoiler",
+      "misleading": "Vilseledande",
+      "sensitive": "Känsligt innehåll"
+    }
+  },
   "badgeDetailModal": {
     "description": "Hela historien om det här märket — vem som delade ut det och när.",
     "title": "Märkesinformation",

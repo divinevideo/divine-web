@@ -8,6 +8,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
 import { AgeRestrictedPreferenceCard } from '@/components/AgeRestrictedPreferenceCard';
+import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
 import { Button } from '@/components/ui/button';
 import { SmartLink } from '@/components/SmartLink';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
@@ -16,6 +17,7 @@ import { checkMediaAuth, useAdultVerification } from '@/hooks/useAdultVerificati
 import { useAgeConfirmationFeedback } from '@/hooks/useAgeConfirmationFeedback';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
+import { contentWarningsRequireAge } from '@/lib/contentWarnings';
 import { cn } from '@/lib/utils';
 import type { ParsedVideoData } from '@/types/video';
 import { buildVideoNavigationUrl, type VideoNavigationContext } from '@/hooks/useVideoNavigation';
@@ -203,8 +205,8 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
     openLoginDialog();
   };
 
-  const handleMouseEnter = (videoId: string, isAgeGated: boolean) => {
-    if (isAgeGated) return;
+  const handleMouseEnter = (videoId: string, isMediaCovered: boolean) => {
+    if (isMediaCovered) return;
     setHoveredVideo(videoId);
     // Auto-play video on hover if thumbnail failed
     if (failedThumbnails.has(videoId)) {
@@ -217,8 +219,8 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
     }
   };
 
-  const handleMouseLeave = (videoId: string, isAgeGated: boolean) => {
-    if (isAgeGated) return;
+  const handleMouseLeave = (videoId: string, isMediaCovered: boolean) => {
+    if (isMediaCovered) return;
     setHoveredVideo(null);
     // Pause video when not hovering if thumbnail failed
     if (failedThumbnails.has(videoId)) {
@@ -233,13 +235,13 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
   const isKnownAgeRestrictedVideo = (video: ParsedVideoData) =>
     video.ageRestricted === true || discoveredAgeRestrictedVideos.has(video.id);
   const isAgeGatedVideo = (video: ParsedVideoData) =>
-    isKnownAgeRestrictedVideo(video) && (!user || !isAdultVerified);
+    (isKnownAgeRestrictedVideo(video) || contentWarningsRequireAge(video.contentWarnings)) && (!user || !isAdultVerified);
 
   const visibleVideos = videos
     .map((video, index) => ({ video, index }))
     .filter(({ video }) => !shouldHideVideo(video));
   const priorityVideoId = prioritizeFirstThumbnail
-    ? visibleVideos.find(({ video }) => !isAgeGatedVideo(video))?.video.id
+    ? visibleVideos.find(({ video }) => !isAgeGatedVideo(video) && !video.contentWarnings?.length)?.video.id
     : undefined;
   const pagingControl = onLoadMore && visibleVideos.length < videos.length ? (
     <Button type="button" variant="outline" disabled={isLoadingMore} aria-busy={isLoadingMore} onClick={onLoadMore}>
@@ -301,6 +303,9 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
         const thumbnailFailed = failedThumbnails.has(video.id);
         const gridVideo = isKnownAgeRestrictedVideo(video) ? { ...video, ageRestricted: true } : video;
         const isAgeGated = isAgeGatedVideo(video);
+        // The tile only names the warnings; the video page asks before it plays.
+        const hasContentWarning = !isAgeGated && !!video.contentWarnings?.length;
+        const isMediaCovered = isAgeGated || hasContentWarning;
         const visiblePlaybackCount = getVisiblePlaybackCount({
           isVineMigrated: video.isVineMigrated,
           loopCount: video.loopCount,
@@ -321,6 +326,8 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
                   hideLabel={hideAgeRestricted ? t('moderationSettings.showAgeRestrictedVideos') : undefined}
                   title={video.title || video.content}
                 />
+              ) : hasContentWarning ? (
+                <ContentWarningOverlay labels={video.contentWarnings ?? []} thumbnailUrl={video.thumbnailUrl} />
               ) : (
                 <VideoGridMedia
                   video={gridVideo}
@@ -332,7 +339,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
               )}
 
               {/* Play Overlay */}
-              {!isAgeGated && (
+              {!isMediaCovered && (
                 <div
                   className="absolute inset-0 bg-black/20 flex items-center justify-center transition-opacity group-hover:bg-black/40"
                   data-testid={`play-overlay-${video.id}`}
@@ -354,7 +361,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
               )}
 
               {/* Metadata Overlay */}
-              {!isAgeGated && isHovered && (video.content || video.hashtags.length > 0) && (
+              {!isMediaCovered && isHovered && (video.content || video.hashtags.length > 0) && (
                 <div
                   className="absolute inset-x-0 bottom-0 bg-brand-dark-green/85 p-4 text-brand-off-white"
                   data-testid={`metadata-overlay-${video.id}`}
@@ -383,8 +390,8 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
             key={video.id}
             className="overflow-hidden cursor-pointer transition-transform hover:scale-105 group"
             data-testid="video-grid-item"
-            onMouseEnter={() => handleMouseEnter(video.id, isAgeGated)}
-            onMouseLeave={() => handleMouseLeave(video.id, isAgeGated)}
+            onMouseEnter={() => handleMouseEnter(video.id, isMediaCovered)}
+            onMouseLeave={() => handleMouseLeave(video.id, isMediaCovered)}
             data-video-id={video.id}
             {...(isAgeGated
               ? {

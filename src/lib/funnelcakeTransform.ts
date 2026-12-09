@@ -10,6 +10,7 @@ import { extractSha256FromVideoUrl, normalizeSha256 } from './videoVerification'
 import { extractHashtagsFromTags } from '@/lib/hashtag';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
+import { getContentWarningFields } from '@/lib/contentWarnings';
 import type { NostrEvent } from '@nostrify/nostrify';
 
 /**
@@ -257,6 +258,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
 
     // Clickable stickers and the video a reply answers, from the event's tags
     ...getVideoStickerFields(fullEvent?.tags),
+    ...getContentWarningFields(fullEvent?.tags),
 
     // ProofMode data - merge parsed event tags with compact proof summary fallbacks
     proofMode: mergedProofMode,

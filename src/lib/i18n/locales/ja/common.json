@@ -544,6 +544,34 @@
     "signInBody": "このコンテンツは年齢制限があります。年齢を確認して動画を読み込むためサインインしてください。",
     "signInButton": "サインイン"
   },
+  "contentWarningOverlay": {
+    "heading": "コンテンツ警告",
+    "flashingLightsNotice": "点滅する光が含まれてるよ (光過敏症注意)",
+    "viewAnyway": "それでも見る",
+    "labels": {
+      "nudity": "ヌード",
+      "sexual": "性的コンテンツ",
+      "porn": "ポルノ",
+      "graphicMedia": "刺激的なメディア",
+      "violence": "暴力",
+      "selfHarm": "自傷行為",
+      "drugs": "薬物使用",
+      "alcohol": "アルコール",
+      "tobacco": "タバコ",
+      "gambling": "ギャンブル",
+      "profanity": "汚い言葉",
+      "hate": "ヘイトスピーチ",
+      "harassment": "ハラスメント",
+      "flashingLights": "点滅する光",
+      "aiGenerated": "AI 生成",
+      "deepfake": "ディープフェイク",
+      "spam": "スパム",
+      "scam": "詐欺",
+      "spoiler": "ネタバレ",
+      "misleading": "誤解を招く内容",
+      "sensitive": "センシティブなコンテンツ"
+    }
+  },
   "badgeDetailModal": {
     "description": "このバッジの詳細 — 発行者と授与日。",
     "title": "バッジ詳細",

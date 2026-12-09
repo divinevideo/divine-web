@@ -544,6 +544,34 @@
     "signInBody": "Nội dung này bị giới hạn độ tuổi. Đăng nhập để tụi mình xác nhận tuổi của bạn và tải video.",
     "signInButton": "Đăng nhập"
   },
+  "contentWarningOverlay": {
+    "heading": "Cảnh báo nội dung",
+    "flashingLightsNotice": "Chứa ánh sáng nhấp nháy (cảnh báo cho người nhạy cảm với ánh sáng)",
+    "viewAnyway": "Vẫn xem",
+    "labels": {
+      "nudity": "Khỏa thân",
+      "sexual": "Nội dung tình dục",
+      "porn": "Nội dung khiêu dâm",
+      "graphicMedia": "Hình ảnh rùng rợn",
+      "violence": "Bạo lực",
+      "selfHarm": "Tự gây hại",
+      "drugs": "Sử dụng ma túy",
+      "alcohol": "Rượu bia",
+      "tobacco": "Thuốc lá",
+      "gambling": "Cờ bạc",
+      "profanity": "Ngôn từ thô tục",
+      "hate": "Ngôn từ thù ghét",
+      "harassment": "Quấy rối",
+      "flashingLights": "Ánh sáng nhấp nháy",
+      "aiGenerated": "Do AI tạo ra",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Lừa đảo/Gian lận",
+      "spoiler": "Tiết lộ nội dung",
+      "misleading": "Gây hiểu lầm",
+      "sensitive": "Nội dung nhạy cảm"
+    }
+  },
   "badgeDetailModal": {
     "description": "Câu chuyện đầy đủ về huy hiệu này — ai cấp và khi nào.",
     "title": "Chi tiết huy hiệu",

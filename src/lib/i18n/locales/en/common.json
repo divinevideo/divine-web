@@ -544,6 +544,34 @@
     "signInBody": "This content is age-restricted. Sign in so we can confirm your age and load the video.",
     "signInButton": "Sign in"
   },
+  "contentWarningOverlay": {
+    "heading": "Content warning",
+    "flashingLightsNotice": "Contains flashing lights (photosensitivity warning)",
+    "viewAnyway": "View anyway",
+    "labels": {
+      "nudity": "Nudity",
+      "sexual": "Sexual content",
+      "porn": "Pornography",
+      "graphicMedia": "Graphic media",
+      "violence": "Violence",
+      "selfHarm": "Self-harm",
+      "drugs": "Drug use",
+      "alcohol": "Alcohol",
+      "tobacco": "Tobacco",
+      "gambling": "Gambling",
+      "profanity": "Profanity",
+      "hate": "Hate speech",
+      "harassment": "Harassment",
+      "flashingLights": "Flashing lights",
+      "aiGenerated": "AI-generated",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Scam",
+      "spoiler": "Spoiler",
+      "misleading": "Misleading",
+      "sensitive": "Sensitive content"
+    }
+  },
   "badgeDetailModal": {
     "description": "The full story on this badge — who issued it and when.",
     "title": "Badge Details",

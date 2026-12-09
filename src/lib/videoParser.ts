@@ -5,6 +5,7 @@ import type { NostrEvent } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND, VIDEO_KINDS, type ParsedVideoData, type RepostMetadata } from '@/types/video';
 import type { VideoMetadata, VideoEvent, ProofModeData, ProofModeLevel } from '@/types/video';
 import { getVideoStickerFields } from '@/lib/videoStickers';
+import { getContentWarningFields } from '@/lib/contentWarnings';
 
 // Common video file extensions - used only as hints, not requirements
 const _VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.gif', '.m3u8', '.mpd', '.avi', '.mkv', '.ogv', '.ogg'];
@@ -756,6 +757,7 @@ export function parseVideoEvents(events: NostrEvent[]): ParsedVideoData[] {
       textTrackRef: textTrack?.ref,
       textTrackLanguage: textTrack?.language,
       ...getVideoStickerFields(event.tags),
+      ...getContentWarningFields(event.tags),
       reposts: [],
       originalEvent: event
     });

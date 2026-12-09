@@ -544,6 +544,34 @@
     "signInBody": "Dieser Inhalt ist altersbeschränkt. Melde dich an, damit wir dein Alter bestätigen und das Video laden können.",
     "signInButton": "Anmelden"
   },
+  "contentWarningOverlay": {
+    "heading": "Inhaltswarnung",
+    "flashingLightsNotice": "Enthält blinkende Lichter (Warnung bei Photosensibilität)",
+    "viewAnyway": "Trotzdem ansehen",
+    "labels": {
+      "nudity": "Nacktheit",
+      "sexual": "Sexuelle Inhalte",
+      "porn": "Pornografie",
+      "graphicMedia": "Explizite Inhalte",
+      "violence": "Gewalt",
+      "selfHarm": "Selbstverletzung",
+      "drugs": "Drogenkonsum",
+      "alcohol": "Alkohol",
+      "tobacco": "Tabak",
+      "gambling": "Glücksspiel",
+      "profanity": "Vulgäre Sprache",
+      "hate": "Hassrede",
+      "harassment": "Belästigung",
+      "flashingLights": "Blinkende Lichter",
+      "aiGenerated": "KI-generiert",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Betrug",
+      "spoiler": "Spoiler",
+      "misleading": "Irreführend",
+      "sensitive": "Sensible Inhalte"
+    }
+  },
   "badgeDetailModal": {
     "description": "Alles zu diesem Abzeichen — wer es vergeben hat und wann.",
     "title": "Badge-Details",

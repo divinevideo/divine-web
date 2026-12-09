@@ -544,6 +544,34 @@
     "signInBody": "Este contenido tiene restricción de edad. Inicia sesión para que podamos confirmar tu edad y cargar el video.",
     "signInButton": "Iniciar sesión"
   },
+  "contentWarningOverlay": {
+    "heading": "Advertencia de contenido",
+    "flashingLightsNotice": "Contiene luces intermitentes (advertencia de fotosensibilidad)",
+    "viewAnyway": "Ver igual",
+    "labels": {
+      "nudity": "Desnudez",
+      "sexual": "Contenido sexual",
+      "porn": "Pornografía",
+      "graphicMedia": "Contenido gráfico",
+      "violence": "Violencia",
+      "selfHarm": "Autolesiones",
+      "drugs": "Uso de drogas",
+      "alcohol": "Alcohol",
+      "tobacco": "Tabaco",
+      "gambling": "Apuestas",
+      "profanity": "Lenguaje fuerte",
+      "hate": "Discurso de odio",
+      "harassment": "Acoso",
+      "flashingLights": "Luces intermitentes",
+      "aiGenerated": "Generado por IA",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Estafa/Fraude",
+      "spoiler": "Spoiler",
+      "misleading": "Engañoso",
+      "sensitive": "Contenido sensible"
+    }
+  },
   "badgeDetailModal": {
     "description": "Toda la historia de esta insignia: quién la emitió y cuándo.",
     "title": "Detalles de la insignia",

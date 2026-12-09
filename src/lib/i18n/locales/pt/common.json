@@ -544,6 +544,34 @@
     "signInBody": "Este conteúdo tem restrição de idade. Faça login pra confirmarmos sua idade e carregar o vídeo.",
     "signInButton": "Entrar"
   },
+  "contentWarningOverlay": {
+    "heading": "Aviso de conteúdo",
+    "flashingLightsNotice": "Contém luzes piscantes (aviso de fotossensibilidade)",
+    "viewAnyway": "Ver mesmo assim",
+    "labels": {
+      "nudity": "Nudez",
+      "sexual": "Conteúdo sexual",
+      "porn": "Pornografia",
+      "graphicMedia": "Mídia gráfica",
+      "violence": "Violência",
+      "selfHarm": "Automutilação",
+      "drugs": "Uso de drogas",
+      "alcohol": "Álcool",
+      "tobacco": "Tabaco",
+      "gambling": "Jogos de azar",
+      "profanity": "Palavrões",
+      "hate": "Discurso de ódio",
+      "harassment": "Assédio",
+      "flashingLights": "Luzes piscantes",
+      "aiGenerated": "Gerado por IA",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Golpe/Fraude",
+      "spoiler": "Spoiler",
+      "misleading": "Enganoso",
+      "sensitive": "Conteúdo sensível"
+    }
+  },
   "badgeDetailModal": {
     "description": "A história completa deste selo — quem o emitiu e quando.",
     "title": "Detalhes do badge",

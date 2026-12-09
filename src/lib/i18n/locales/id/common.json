@@ -544,6 +544,34 @@
     "signInBody": "Konten ini dibatasi usia. Masuk supaya kami bisa mengonfirmasi usia kamu dan memuat video.",
     "signInButton": "Masuk"
   },
+  "contentWarningOverlay": {
+    "heading": "Peringatan Konten",
+    "flashingLightsNotice": "Mengandung lampu berkedip (peringatan fotosensitivitas)",
+    "viewAnyway": "Tetap Lihat",
+    "labels": {
+      "nudity": "Ketelanjangan",
+      "sexual": "Konten Seksual",
+      "porn": "Pornografi",
+      "graphicMedia": "Media Grafis",
+      "violence": "Kekerasan",
+      "selfHarm": "Menyakiti Diri",
+      "drugs": "Penggunaan Narkoba",
+      "alcohol": "Alkohol",
+      "tobacco": "Tembakau",
+      "gambling": "Judi",
+      "profanity": "Kata Kasar",
+      "hate": "Ujaran Kebencian",
+      "harassment": "Pelecehan",
+      "flashingLights": "Lampu Berkedip",
+      "aiGenerated": "Dihasilkan AI",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Penipuan",
+      "spoiler": "Spoiler",
+      "misleading": "Menyesatkan",
+      "sensitive": "Konten Sensitif"
+    }
+  },
   "badgeDetailModal": {
     "description": "Cerita lengkap lencana ini — siapa yang memberikannya dan kapan.",
     "title": "Detail Badge",

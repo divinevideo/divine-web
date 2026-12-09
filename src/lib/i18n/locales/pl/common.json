@@ -544,6 +544,34 @@
     "signInBody": "Ta treść ma ograniczenie wiekowe. Zaloguj się, żebyśmy mogli potwierdzić twój wiek i załadować wideo.",
     "signInButton": "Zaloguj się"
   },
+  "contentWarningOverlay": {
+    "heading": "Ostrzeżenie o treści",
+    "flashingLightsNotice": "Zawiera migające światła (ostrzeżenie o fotowrażliwości)",
+    "viewAnyway": "Zobacz mimo to",
+    "labels": {
+      "nudity": "Nagość",
+      "sexual": "Treści seksualne",
+      "porn": "Pornografia",
+      "graphicMedia": "Drastyczne media",
+      "violence": "Przemoc",
+      "selfHarm": "Samookaleczenie",
+      "drugs": "Narkotyki",
+      "alcohol": "Alkohol",
+      "tobacco": "Tytoń",
+      "gambling": "Hazard",
+      "profanity": "Wulgarny język",
+      "hate": "Mowa nienawiści",
+      "harassment": "Nękanie",
+      "flashingLights": "Migające światła",
+      "aiGenerated": "Wygenerowane przez AI",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Oszustwo",
+      "spoiler": "Spoiler",
+      "misleading": "Wprowadzające w błąd",
+      "sensitive": "Wrażliwe treści"
+    }
+  },
   "badgeDetailModal": {
     "description": "Cała historia tej odznaki — kto ją przyznał i kiedy.",
     "title": "Szczegóły odznaki",

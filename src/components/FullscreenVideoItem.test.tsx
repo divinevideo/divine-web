@@ -12,6 +12,15 @@ const playbackMocks = vi.hoisted(() => ({
 
 const authMocks = vi.hoisted(() => ({
   useCurrentUser: vi.fn(() => ({ user: null as { pubkey: string } | null })),
+  useAdultVerification: vi.fn(() => ({ isVerified: false })),
+}));
+
+vi.mock('@/hooks/useAdultVerification', () => ({
+  useAdultVerification: () => authMocks.useAdultVerification(),
+}));
+
+vi.mock('@/components/AgeVerificationOverlay', () => ({
+  AgeVerificationOverlay: () => <div data-testid="age-verification-overlay" />,
 }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
@@ -145,6 +154,7 @@ function setPaused(el: HTMLMediaElement, paused: boolean) {
 
 beforeEach(() => {
   authMocks.useCurrentUser.mockReturnValue({ user: null });
+  authMocks.useAdultVerification.mockReturnValue({ isVerified: false });
 });
 
 describe('FullscreenVideoItem self-moderation affordances', () => {
@@ -228,5 +238,36 @@ describe('FullscreenVideoItem tap-to-pause', () => {
 
     expect(itemPause).toHaveBeenCalled();
     expect(decoyPause).not.toHaveBeenCalled();
+  });
+});
+
+describe('FullscreenVideoItem content warnings', () => {
+  it('keeps a flashing-lights video from loading until the viewer chooses to see it', () => {
+    renderItem(undefined, { contentWarnings: ['flashing-lights'] });
+
+    expect(screen.queryByTestId('vp-video-1')).not.toBeInTheDocument();
+    expect(screen.getByText('contentWarningOverlay.labels.flashingLights')).toBeInTheDocument();
+    expect(screen.getByText('contentWarningOverlay.flashingLightsNotice')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('contentWarningOverlay.viewAnyway'));
+
+    expect(screen.getByTestId('vp-video-1')).toBeInTheDocument();
+    expect(screen.queryByTestId('content-warning-overlay')).not.toBeInTheDocument();
+  });
+
+  it('asks a viewer who has not confirmed their age before a gambling video', () => {
+    renderItem(undefined, { contentWarnings: ['gambling'] });
+
+    expect(screen.getByTestId('age-verification-overlay')).toBeInTheDocument();
+    expect(screen.queryByTestId('content-warning-overlay')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('vp-video-1')).not.toBeInTheDocument();
+  });
+
+  it('shows a confirmed adult the warning on a gambling video instead of the age gate', () => {
+    authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+    renderItem(undefined, { contentWarnings: ['gambling'] });
+
+    expect(screen.queryByTestId('age-verification-overlay')).not.toBeInTheDocument();
+    expect(screen.getByText('contentWarningOverlay.labels.gambling')).toBeInTheDocument();
   });
 });

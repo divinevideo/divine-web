@@ -544,6 +544,34 @@
     "signInBody": "这是年龄限制内容。登录后我们可以确认你的年龄并加载视频。",
     "signInButton": "登录"
   },
+  "contentWarningOverlay": {
+    "heading": "内容警告",
+    "flashingLightsNotice": "包含闪烁灯光（光敏性警告）",
+    "viewAnyway": "仍然查看",
+    "labels": {
+      "nudity": "裸露",
+      "sexual": "性内容",
+      "porn": "色情内容",
+      "graphicMedia": "引人不适画面",
+      "violence": "暴力",
+      "selfHarm": "自残",
+      "drugs": "药物滥用",
+      "alcohol": "酒精",
+      "tobacco": "烟草",
+      "gambling": "赌博",
+      "profanity": "粗口",
+      "hate": "仇恨言论",
+      "harassment": "骚扰",
+      "flashingLights": "闪烁灯光",
+      "aiGenerated": "AI 生成",
+      "deepfake": "深度伪造",
+      "spam": "垃圾信息",
+      "scam": "诈骗/欺诈",
+      "spoiler": "剧透",
+      "misleading": "误导性内容",
+      "sensitive": "敏感内容"
+    }
+  },
   "badgeDetailModal": {
     "description": "这个徽章的完整来历——谁颁发的、什么时候发的。",
     "title": "徽章详情",

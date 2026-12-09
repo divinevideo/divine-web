@@ -737,6 +737,31 @@ describe('VideoCard', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  it('covers a flashing-lights card until the viewer chooses to view it', () => {
+    render(<VideoCard video={makeVideo({ contentWarnings: ['flashing-lights'] })} mode="thumbnail" />);
+
+    expect(screen.getByText('Flashing lights')).toBeInTheDocument();
+    expect(screen.queryByTestId('thumbnail-player')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+
+    expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
+  });
+
+  it('keeps the sound controls off an auto-play card behind a content warning', () => {
+    render(<VideoCard video={makeVideo({ contentWarnings: ['spoiler'] })} />);
+
+    expect(screen.getByRole('button', { name: 'View anyway' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unmute' })).not.toBeInTheDocument();
+  });
+
+  it('age-gates a card its creator labeled gambling', () => {
+    render(<VideoCard video={makeVideo({ contentWarnings: ['gambling'] })} mode="thumbnail" />);
+
+    expect(screen.getByText('Log in to view')).toBeInTheDocument();
+    expect(screen.queryByTestId('thumbnail-player')).not.toBeInTheDocument();
+  });
+
   it('lets the title break mid-word so a long unbroken run wraps instead of overflowing', () => {
     // break-words keeps the title inside its box; the feed grid's grid-cols-1 is what
     // keeps the card from widening. tests/visual/video-card-layout.spec.ts measures both.
