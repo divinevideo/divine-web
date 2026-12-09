@@ -189,6 +189,18 @@ describe('functions/[[path]]', () => {
     },
   );
 
+  it('keeps an encoded video identifier intact when the path has a trailing slash', async () => {
+    const response = await onRequest({
+      request: new Request('https://divine.video/video/legacy%3Ftitle/'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    const html = await response.text();
+    expect(html).toContain('property="og:title" content="Bangkok rooftop"');
+    expect(html).toContain('property="og:url" content="https://divine.video/video/legacy%3Ftitle"');
+  });
+
   it('keeps direct unfurls on the original when rendition availability is unknown', async () => {
     const response = await onRequest({
       request: new Request('https://divine.video/video/old-blob'),
