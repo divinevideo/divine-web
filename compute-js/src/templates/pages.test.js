@@ -384,6 +384,8 @@ describe('edge page templates', () => {
     // Anonymous visitor: starts faststart 480p.mp4 immediately and falls back to original on error
     document.cookie = 'nostr_login=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
     document.cookie = 'divine_jwt=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    localStorage.setItem('nostr:login', '[]');
+    localStorage.setItem('keycast_jwt_token', 'null');
     const anon = mountThumb();
     new Function(bootstrapCode)();
     expect(anon.video.src).toBe(`https://media.divine.video/${hash}/480p.mp4`);
@@ -400,8 +402,23 @@ describe('edge page templates', () => {
     expect(loggedIn.video.getAttribute('src')).toBeNull();
     expect(loggedIn.getPlayCalls()).toBe(0);
 
-    // Clean up cookies and DOM
+    // A stored session also suppresses playback if the browser dropped its cookie.
     document.cookie = 'nostr_login=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    for (const [key, value] of [
+      ['nostr:login', '[{"type":"extension"}]'],
+      ['keycast_jwt_token', '"test-session"'],
+    ]) {
+      localStorage.setItem(key, value);
+      try {
+        const storedSession = mountThumb();
+        new Function(bootstrapCode)();
+        expect(storedSession.video.getAttribute('src')).toBeNull();
+        expect(storedSession.getPlayCalls()).toBe(0);
+      } finally {
+        localStorage.removeItem(key);
+      }
+    }
+
     document.body.innerHTML = '';
   });
 });

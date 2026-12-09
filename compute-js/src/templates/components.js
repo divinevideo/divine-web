@@ -11,7 +11,36 @@ const PLAY_ICON_SVG = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/sv
 // logged-in visitors (who will see their Home feed), and falls back to the
 // original blob if the transcoded rendition is not ready yet. Keeps edge HTML
 // 100% cacheable without Vary: Cookie.
-const SSR_VIDEO_BOOTSTRAP_SCRIPT = `<script>(function(){var v=document.getElementById('divine-ssr-video');if(!v||/\\b(nostr_login|divine_jwt)=/.test(document.cookie))return;var s=v.getAttribute('data-src'),fb=v.getAttribute('data-fallback-src');if(!s)return;var play=function(){var p=v.play();if(p&&p.catch)p.catch(function(){});};v.addEventListener('error',function(){if(fb&&v.src!==fb){v.src=fb;play();}},{once:true});v.src=s;play();})();</script>`;
+const SSR_VIDEO_BOOTSTRAP_SCRIPT = `<script>(() => {
+  const video = document.getElementById('divine-ssr-video');
+  if (!video) return;
+
+  try {
+    if (/(?:^|;\\s*)(nostr_login|divine_jwt)=/.test(document.cookie)) return;
+    const logins = localStorage.getItem('nostr:login');
+    const jwt = localStorage.getItem('keycast_jwt_token');
+    if ((logins && logins !== '[]') || (jwt && jwt !== 'null')) return;
+  } catch {
+    return;
+  }
+
+  const source = video.getAttribute('data-src');
+  const fallback = video.getAttribute('data-fallback-src');
+  if (!source) return;
+
+  function play() {
+    video.play()?.catch(() => {});
+  }
+
+  video.addEventListener('error', () => {
+    if (fallback && video.src !== fallback) {
+      video.src = fallback;
+      play();
+    }
+  }, { once: true });
+  video.src = source;
+  play();
+})();</script>`;
 
 export function canPreviewFeedVideo(video) {
   if (!video || video.age_restricted === true || video.moderation_status === 'age_restricted') {
