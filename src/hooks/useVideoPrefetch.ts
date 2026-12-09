@@ -32,6 +32,43 @@ function preconnectToMediaDomains() {
   }
 }
 
+/** The video and thumbnail URLs to prefetch for these upcoming videos. */
+function collectPrefetchUrls(
+  nextVideos: ParsedVideoData[],
+  prefetchVideos: boolean,
+): { url: string; as: string }[] {
+  const urlsToPrefetch: { url: string; as: string }[] = [];
+  for (const video of nextVideos) {
+    const shouldSkipProtectedMediaPrefetch = !!video.ageRestricted;
+    // A video behind a content warning loads nothing until the viewer reveals it,
+    // apart from the backdrop image its overlay shows.
+    const isCovered = !!video.contentWarnings?.length;
+    const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
+
+    if (prefetchVideos && !isCovered && video.videoUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(video.videoUrl))) {
+      // Prefetch the URL the player will request first, not the original blob.
+      const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
+      urlsToPrefetch.push({ url: playbackUrl, as: 'video' });
+    }
+    if (thumbnailUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(thumbnailUrl))) {
+      urlsToPrefetch.push({ url: thumbnailUrl, as: 'image' });
+    }
+  }
+  return urlsToPrefetch;
+}
+
+/** Adds a `<link rel="prefetch">` to `<head>` for each URL and returns the links. */
+function appendPrefetchLinks(urls: { url: string; as: string }[]): HTMLLinkElement[] {
+  return urls.map(({ url, as }) => {
+    const link = document.createElement('link');
+    link.rel = 'prefetch';
+    link.href = url;
+    link.as = as;
+    document.head.appendChild(link);
+    return link;
+  });
+}
+
 /**
  * Prefetch upcoming video URLs when the active video changes.
  * Inserts <link rel="prefetch"> elements into <head> for the next
@@ -56,12 +93,8 @@ export function useVideoPrefetch(
       prefetchLinksRef.current = [];
     };
 
-    if (!activeVideoId || videos.length === 0) {
-      cleanup();
-      return cleanup;
-    }
-
-    const activeIndex = videos.findIndex(v => v.id === activeVideoId);
+    // Also -1 for an empty list.
+    const activeIndex = activeVideoId ? videos.findIndex(v => v.id === activeVideoId) : -1;
     if (activeIndex === -1) {
       cleanup();
       return cleanup;
@@ -74,38 +107,12 @@ export function useVideoPrefetch(
       return cleanup;
     }
 
-    // Collect unique URLs to prefetch (video URL + thumbnail)
-    const urlsToPrefetch: { url: string; as: string }[] = [];
-    for (const video of nextVideos) {
-      const shouldSkipProtectedMediaPrefetch = !!video.ageRestricted;
-      // A video behind a content warning loads nothing until the viewer reveals it,
-      // apart from the backdrop image its overlay shows.
-      const isCovered = !!video.contentWarnings?.length;
-      const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
-
-      if (prefetchVideos && !isCovered && video.videoUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(video.videoUrl))) {
-        // Prefetch the URL the player will request first, not the original blob.
-        const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
-        urlsToPrefetch.push({ url: playbackUrl, as: 'video' });
-      }
-      if (thumbnailUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(thumbnailUrl))) {
-        urlsToPrefetch.push({ url: thumbnailUrl, as: 'image' });
-      }
-    }
+    const urlsToPrefetch = collectPrefetchUrls(nextVideos, prefetchVideos);
 
     // Remove old links before adding new ones
     cleanup();
 
-    // Create prefetch link elements
-    const newLinks: HTMLLinkElement[] = [];
-    for (const { url, as } of urlsToPrefetch) {
-      const link = document.createElement('link');
-      link.rel = 'prefetch';
-      link.href = url;
-      link.as = as;
-      document.head.appendChild(link);
-      newLinks.push(link);
-    }
+    const newLinks = appendPrefetchLinks(urlsToPrefetch);
     prefetchLinksRef.current = newLinks;
 
     debugLog(
