@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { act } from 'react';
 import { nip19 } from 'nostr-tools';
 
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
@@ -22,8 +23,11 @@ vi.mock('@/pages/VideoPage', () => ({
   ),
 }));
 
+let navigateTo: ReturnType<typeof useNavigate> = () => {};
+
 function CurrentLocation() {
   const { pathname, search, hash } = useLocation();
+  navigateTo = useNavigate();
   return <output aria-label="Current URL">{pathname}{search}{hash}</output>;
 }
 
@@ -98,6 +102,20 @@ describe('LegacyVineVideoPage', () => {
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
     expect(screen.queryByText('404')).not.toBeInTheDocument();
     expect(report).not.toHaveBeenCalledWith('error');
+  });
+
+  it('shows NotFound when returning to an alias whose lookup settled empty after leaving it', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false });
+    renderWithRoute('/v/legacyAAAAA');
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+
+    setLookupResult({ video: null, isLoading: false });
+    act(() => navigateTo('/v/legacyBBBBB'));
+    expect(screen.getByText('404')).toBeInTheDocument();
+
+    act(() => navigateTo('/v/legacyAAAAA'));
+    expect(screen.getByText('404')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Rendered video')).not.toBeInTheDocument();
   });
 
   it.each([

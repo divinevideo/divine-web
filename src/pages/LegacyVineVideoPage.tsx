@@ -33,11 +33,15 @@ export function LegacyVineVideoPage() {
   // Once the archive ID has resolved, keep that event on screen. The lookup
   // stays mounted under the player, and a failed background refetch comes
   // back as null, which must not swap a playing clip for NotFound.
+  // Leaving the route ID drops it, so a later visit sees its own lookup result.
   const [resolved, setResolved] = useState<{ routeId: string; eventId: string } | null>(null);
-  if (video && (resolved?.routeId !== legacyVineId || resolved.eventId !== video.id)) {
-    setResolved({ routeId: legacyVineId, eventId: video.id });
+  const current = video
+    ? { routeId: legacyVineId, eventId: video.id }
+    : resolved?.routeId === legacyVineId ? resolved : null;
+  if (current?.routeId !== resolved?.routeId || current?.eventId !== resolved?.eventId) {
+    setResolved(current);
   }
-  const archiveEventId = video?.id ?? (resolved?.routeId === legacyVineId ? resolved.eventId : undefined);
+  const archiveEventId = current?.eventId;
 
   usePageContentReady(!legacyVineId || (needsLookup && !isLoading && !archiveEventId) ? 'error' : null);
 
