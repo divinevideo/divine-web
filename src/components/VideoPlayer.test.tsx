@@ -1633,6 +1633,126 @@ describe('VideoPlayer', () => {
       });
     });
 
+    it('reopens the gate when the active clip fails to load', async () => {
+      const changes = await watchBufferingGate();
+      const video = await renderActivePlayer('active-load-failure');
+      fireEvent.waiting(video);
+      expect(changes.at(-1)).toBe(true);
+
+      fireEvent.error(video);
+
+      await waitFor(() => {
+        expect(changes.at(-1)).toBe(false);
+      });
+    });
+
+    it('reopens the gate when the active clip turns out to need age verification', async () => {
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const changes = await watchBufferingGate();
+      let resolveProbe: (result: { authorized: boolean; status: number }) => void = () => {};
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockReturnValue(
+        new Promise((resolve) => { resolveProbe = resolve; }),
+      );
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: 'active-age-gated',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+      const { container } = render(
+        <VideoPlayer videoId="active-age-gated" src="https://media.divine.video/age-gated-video" />
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+      fireEvent.waiting(video);
+      expect(changes.at(-1)).toBe(true);
+
+      await act(async () => { resolveProbe({ authorized: false, status: 401 }); });
+
+      await waitFor(() => {
+        expect(changes.at(-1)).toBe(false);
+      });
+    });
+
+    it('closes the gate again while a newly verified viewer downloads the clip', async () => {
+      const { useAdultVerification, checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue({ authorized: false, status: 401 });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+      const changes = await watchBufferingGate();
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: 'verified-download',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+      const src = 'https://media.divine.video/verified-download';
+      const videoData = {
+        id: 'verified-download', pubkey: 'pub', kind: 34236, createdAt: 0, content: '',
+        videoUrl: src, hashtags: [], vineId: null, reposts: [], isVineMigrated: false, ageRestricted: true,
+      };
+      const view = render(<VideoPlayer videoId="verified-download" src={src} videoData={videoData} />);
+      // The age gate is up, so warming may run.
+      await waitFor(() => expect(changes.at(-1)).toBe(false));
+
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue('Nostr verified-download'),
+      }));
+      view.rerender(<VideoPlayer videoId="verified-download" src={src} videoData={videoData} />);
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(src, expect.anything()));
+
+      // The download runs before the element has a src, so no loadstart closes the gate.
+      expect(changes.at(-1)).toBe(true);
+    });
+
+    it('leaves the gate alone while an inactive card downloads an age-restricted clip', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue('Nostr inactive-download'),
+      }));
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+      const changes = await watchBufferingGate();
+      const src = 'https://media.divine.video/inactive-download';
+      render(
+        <VideoPlayer
+          videoId="inactive-download"
+          src={src}
+          videoData={{
+            id: 'inactive-download', pubkey: 'pub', kind: 34236, createdAt: 0, content: '',
+            videoUrl: src, hashtags: [], vineId: null, reposts: [], isVineMigrated: false, ageRestricted: true,
+          }}
+        />
+      );
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(src, expect.anything()));
+      expect(changes).toEqual([]);
+    });
+
+    it('keeps the gate closed when an inactive video fails to load', async () => {
+      const { notifyActiveVideoBuffering } = await import('@/lib/videoPreloader');
+      const changes = await watchBufferingGate();
+      const video = await renderActivePlayer('inactive-load-failure', false);
+
+      notifyActiveVideoBuffering(true);
+      fireEvent.error(video);
+      await settleMuteSync();
+
+      expect(changes).toEqual([true]);
+    });
+
     it('keeps the gate closed when an inactive video pauses', async () => {
       const { notifyActiveVideoBuffering } = await import('@/lib/videoPreloader');
       const changes = await watchBufferingGate();

@@ -419,6 +419,13 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       }
     }, [isActive, isUserPaused, videoId, hasError]);
 
+    // A failed or age-gated active clip never fires `playing`; let next-video warming resume.
+    useEffect(() => {
+      if (isActive && (hasError || requiresAuth || authDeniedAfterVerification)) {
+        notifyActiveVideoBuffering(false);
+      }
+    }, [isActive, hasError, requiresAuth, authDeniedAfterVerification]);
+
     // Sync video muted state with global muted state
     useEffect(() => {
       if (videoRef.current) {
@@ -1127,6 +1134,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           // whenever their signer produces an invalid event (e.g., JWT signer bugs).
           if (isAdultVerified && isKnownAgeRestricted) {
             verboseLog(`[VideoPlayer ${videoId}] Fetching MP4 with NIP-98 auth`);
+            // The whole clip downloads before the element gets a src, so no `loadstart`
+            // holds off next-video warming meanwhile (it may have reopened at the age gate).
+            if (shouldBePlayingRef.current) notifyActiveVideoBuffering(true);
             (async () => {
               try {
                 // NIP-98 (not BUD-01): Blossom's viewer auth path only accepts
