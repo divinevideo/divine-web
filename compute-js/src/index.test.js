@@ -113,7 +113,7 @@ describe('original classic video paths', () => {
           content: '',
           tags: [
             ['d', 'nostr-address'], ['title', 'Classic clip'], ['origin', 'vine', 'legacy12345'],
-            ['imeta', 'url https://media.example/classic.mp4', 'm video/mp4'],
+            ['imeta', 'url https://media.example/classic.mp4', 'm video/mp4', 'image https://media.example/classic.jpg'],
           ],
         },
         stats: {},
@@ -125,9 +125,12 @@ describe('original classic video paths', () => {
         expect(response.status).toBe(200);
         expect(response.headers.get('Location')).toBeNull();
         expect(html).toContain('Classic clip');
-        expect(html).toContain('https://media.example/classic.mp4');
         expect(html).toContain(`rel="canonical" href="https://divine.video/video/${eventId}"`);
         expect(html).toContain(`property="og:url" content="https://divine.video/video/${eventId}"`);
+        expect(html).not.toContain('https://media.example/classic.mp4');
+        expect(html).not.toContain('https://media.example/classic.jpg');
+        expect(html).not.toContain('/embed/legacy12345');
+        expect(html).not.toContain('VideoObject');
         expect(fetchVideo).toHaveBeenCalledWith(
           expect.stringContaining('/api/videos/legacy12345'), expect.anything(),
         );
@@ -140,7 +143,7 @@ describe('original classic video paths', () => {
   it.each(['Mozilla/5.0', 'Googlebot/2.1'])(
     'serves the cached video HTML without redirecting for %s',
     async (userAgent) => {
-      const html = '<html><body><video src="https://media.example/classic.mp4"></video></body></html>';
+      const html = '<html><body><h1>Classic clip</h1></body></html>';
       kv.set('page:v:legacy12345', JSON.stringify({
         html,
         timestamp: Math.floor(Date.now() / 1000),

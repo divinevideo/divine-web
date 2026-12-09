@@ -1178,11 +1178,12 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     // Default meta values if video not found
     const title = videoMeta?.title || 'Video on Divine';
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
-    const thumbnail = videoMeta?.thumbnail || DEFAULT_OG_IMAGE;
+    // Archive lookups return raw event tags without a reliable moderation result.
+    const thumbnail = (!isLegacyAlias && videoMeta?.thumbnail) || DEFAULT_OG_IMAGE;
     const authorName = videoMeta?.authorName || '';
     const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias, videoMeta?.eventId);
 
-    const hasPlayableVideo = Boolean(videoMeta?.videoUrl);
+    const hasPlayableVideo = !isLegacyAlias && Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
       url: videoMeta.videoUrl,
       type: videoMeta.videoMime || 'video/mp4',

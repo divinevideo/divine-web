@@ -26,10 +26,10 @@ describe('functions/[[path]]', () => {
         });
       }
 
-      if (url.includes('/api/videos/abc123') || url.includes('/api/videos/legacy12345')) {
+      if (url.includes('/api/videos/abc123') || url.endsWith('/api/videos/legacy12345') || url.endsWith('/api/videos/legacy%3Ftitle')) {
         return new Response(JSON.stringify({
           event: {
-            id: url.includes('/api/videos/legacy12345') ? ARCHIVE_EVENT_ID : 'abc123',
+            id: url.includes('/api/videos/abc123') ? 'abc123' : ARCHIVE_EVENT_ID,
             content: '',
             tags: [
               ['d', 'nostr-address'],
@@ -132,12 +132,7 @@ describe('functions/[[path]]', () => {
     vi.unstubAllGlobals();
   });
 
-  it.each([
-    ['/video/abc123', 'abc123'],
-    ['/video/abc123/', 'abc123'],
-    ['/v/legacy12345', ARCHIVE_EVENT_ID],
-    ['/v/legacy12345/', ARCHIVE_EVENT_ID],
-  ])('injects video-specific social metadata for %s', async (path, linkedVideoId) => {
+  it.each(['/video/abc123', '/video/abc123/'])('injects playable social metadata for %s', async (path) => {
     const response = await onRequest({
       request: new Request(`https://divine.video${path}`),
       next: async () => new Response('not found', { status: 404 }),
@@ -149,7 +144,7 @@ describe('functions/[[path]]', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('Location')).toBeNull();
     expect(html).toContain('<title>Bangkok rooftop</title>');
-    expect(html).toContain(`property="og:url" content="https://divine.video/video/${linkedVideoId}"`);
+    expect(html).toContain('property="og:url" content="https://divine.video/video/abc123"');
     expect(html).toContain('property="og:type" content="video.other"');
     expect(html).toContain('property="og:title" content="Bangkok rooftop"');
     expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
@@ -157,15 +152,39 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('property="og:video" content="https://media.divine.video/abc123.mp4"');
     expect(html).toContain('property="og:video:type" content="video/mp4"');
     expect(html).toContain('name="twitter:card" content="player"');
-    expect(html).toContain(`name="twitter:player" content="https://divine.video/embed/${linkedVideoId}"`);
+    expect(html).toContain('name="twitter:player" content="https://divine.video/embed/abc123"');
     expect(html).toContain('property="og:video:width" content="1080"');
     expect(html).toContain('property="og:video:height" content="1080"');
     expect(html).toContain('name="twitter:player:width" content="1080"');
     expect(html).toContain('name="twitter:player:height" content="1080"');
     expect(html).toContain('name="twitter:title" content="Bangkok rooftop"');
     expect(html).toContain('rel="alternate" type="application/json+oembed"');
-    expect(html).toContain(`href="https://relay.divine.video/api/oembed?url=https%3A%2F%2Fdivine.video%2Fvideo%2F${linkedVideoId}"`);
+    expect(html).toContain('href="https://relay.divine.video/api/oembed?url=https%3A%2F%2Fdivine.video%2Fvideo%2Fabc123"');
   });
+
+  it.each(['/v/legacy12345', '/v/legacy12345/', '/v/legacy%3Ftitle'])(
+    'injects text and a canonical event link without media at %s',
+    async (path) => {
+      const response = await onRequest({
+        request: new Request(`https://divine.video${path}`),
+        next: async () => new Response('not found', { status: 404 }),
+        env: {},
+      });
+
+      const html = await response.text();
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Location')).toBeNull();
+      expect(html).toContain('<title>Bangkok rooftop</title>');
+      expect(html).toContain(`property="og:url" content="https://divine.video/video/${ARCHIVE_EVENT_ID}"`);
+      expect(html).toContain('property="og:type" content="video.other"');
+      expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
+      expect(html).toContain('name="twitter:card" content="summary_large_image"');
+      expect(html).not.toContain('property="og:video');
+      expect(html).not.toContain('name="twitter:player');
+      expect(html).not.toContain('https://media.divine.video/abc123.');
+      expect(html).not.toContain('application/json+oembed');
+    },
+  );
 
   it('keeps direct unfurls on the original when rendition availability is unknown', async () => {
     const response = await onRequest({

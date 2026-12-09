@@ -262,7 +262,8 @@ Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths. For
 original Vine URLs, both edges advertise `/video/<event-id>` after lookup.
 That path identifies the clip even when the Vine archive ID differs from
-the Nostr event ID and the `d` tag.
+the Nostr event ID and the `d` tag. The original URL has text metadata and
+uses the app's playback policy to load media.
 
 ## Styling
 
@@ -321,8 +322,8 @@ classics feed matching the anonymous default without redirecting `/`, while
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
-Search crawlers receive full edge-rendered HTML at `/`, `/discovery/hot`,
-`/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
+Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
+`/video/:id` (with `VideoObject` JSON-LD), `/v/:id`, and `/@username`; social link
 preview bots continue to receive compact OG responses, with the hot route's own
 canonical URL. When the hot route's feed page can't render, search crawlers get
 its OG response too, rather than the SPA shell's homepage metadata.

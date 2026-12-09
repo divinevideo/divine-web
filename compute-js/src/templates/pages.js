@@ -109,31 +109,35 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
   const title = video.title || 'Video on Divine';
   const description = video.description || video.content || 'Watch this short video on Divine';
   const isAgeRestricted = video.age_restricted === true || video.moderation_status === 'age_restricted';
-  const thumbnail = isAgeRestricted ? 'https://divine.video/og.png' : (video.thumbnail || 'https://divine.video/og.png');
+  // Leave archive media to the app, which can apply the playback policy.
+  const includeMedia = !isLegacyAlias && !isAgeRestricted;
+  const publicVideo = includeMedia
+    ? video
+    : { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined };
+  const thumbnail = publicVideo.thumbnail || 'https://divine.video/og.png';
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
   const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias, video.eventId);
-  const videoUrl = isAgeRestricted ? '' : (video.video_url || video.videoUrl || '');
 
   const body = `<div class="divine-shell">
   ${navbar({ currentPath: '/video' })}
   <div class="divine-content">
     <main class="divine-main">
-      ${videoDetail(video)}
+      ${videoDetail(publicVideo)}
     </main>
     ${footer()}
   </div>
 </div>`;
 
-  // Preload poster image (skip for age-restricted videos)
+  // Preload the poster only when it can be published in the shell.
   let preloadLinks = '';
-  if (!isAgeRestricted && video.thumbnail) {
-    preloadLinks = `<link rel="preload" href="${escapeHtml(video.thumbnail)}" as="image" fetchpriority="high">`;
+  if (publicVideo.thumbnail) {
+    preloadLinks = `<link rel="preload" href="${escapeHtml(publicVideo.thumbnail)}" as="image" fetchpriority="high">`;
   }
 
-  // VideoObject structured data for search engine video rich results (omit for
-  // age-restricted videos so search engines do not index restricted metadata).
+  // Rich results include an embeddable player, so they follow the media policy.
   let headExtra = '';
-  if (!isAgeRestricted) {
+  if (includeMedia) {
+    const videoUrl = video.video_url || video.videoUrl || '';
     const videoLd = {
       '@context': 'https://schema.org',
       '@type': 'VideoObject',
@@ -153,11 +157,8 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
   // Inject feed data for hydration (single video). The feed type must be set:
   // useInfiniteVideosFunnelcake treats an undefined __DIVINE_FEED_TYPE__ as a
   // trending match and would consume this single-video payload as a feed page.
-  const hydrationVideo = isAgeRestricted
-    ? { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
-    : video;
   const feedJson = serializeJsonForScript({
-    videos: [hydrationVideo],
+    videos: [publicVideo],
     type: 'single',
   });
   const jsonInjection = `<script>window.__DIVINE_FEED__=${feedJson};window.__DIVINE_FEED_TYPE__="single";</script>`;

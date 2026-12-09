@@ -234,7 +234,11 @@ export function extractCategoryName(pathname: string): string | null {
   return safeDecodeURIComponent(match[1]);
 }
 
-export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMeta {
+export function buildVideoPageMeta(
+  url: URL,
+  payload: VideoApiResponse,
+  { includeMedia = true }: { includeMedia?: boolean } = {},
+): PageMeta {
   const authorName = cleanText(payload.stats?.author_name);
   const title = pickFirstNonEmpty(
     getTagValue(payload.event.tags, 'title'),
@@ -256,7 +260,7 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
     200
   );
 
-  const media = parseImeta(payload.event.tags);
+  const media = parseImeta(includeMedia ? payload.event.tags : []);
 
   const hasPlayableVideo = Boolean(media.url);
 
