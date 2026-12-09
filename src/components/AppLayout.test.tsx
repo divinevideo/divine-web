@@ -114,7 +114,7 @@ function renderLayout(path: string) {
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
-          <Route path="*" element={<main>page content <Link to="/elsewhere">go elsewhere</Link> <Link to="/search?q=other">search other</Link></main>} />
+          <Route path="*" element={<main>page content <Link to="/elsewhere">go elsewhere</Link> <Link to="/search?q=other">search other</Link> <Link to="/search?q=first&filter=videos&play=compilation" replace>normalize search url</Link> <Link to="/elsewhere" replace>replace elsewhere</Link></main>} />
         </Route>
       </Routes>
     </BrowserRouter>
@@ -216,6 +216,28 @@ describe('AppLayout', () => {
 
     renderLayout('/search?q=first&play=compilation');
     await user.click(screen.getByRole('link', { name: 'search other' }));
+
+    await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps a pending fullscreen request when the page rewrites its own url in place', async () => {
+    // Search normalizes its query string with a replace navigation shortly after it loads.
+    const user = userEvent.setup();
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/search?play=compilation&q=first&filter=videos');
+    await user.click(screen.getByRole('link', { name: 'normalize search url' }));
+
+    expect(screen.getByTestId('fullscreen-feed-loading')).toBeInTheDocument();
+    expect(mockExitFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending fullscreen request when a replace navigation moves to another page', async () => {
+    const user = userEvent.setup();
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/search?q=first&play=compilation');
+    await user.click(screen.getByRole('link', { name: 'replace elsewhere' }));
 
     await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
   });

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation, useSearchParams } from 'react-router-dom';
+import { Outlet, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft, CircleNotch } from '@phosphor-icons/react';
 import { AppHeader } from '@/components/AppHeader';
@@ -61,19 +61,32 @@ export function AppLayout() {
   const { state: fullscreenState, exitFullscreen, onLoadMore, hasMore } = useFullscreenFeed();
   const compilationRequest = parseCompilationPlaybackParams(searchParams);
   const location = useLocation();
+  const navigationType = useNavigationType();
 
   // A fullscreen request belongs to the history entry it was opened on. If the viewer
   // leaves that entry (Back button, keyboard) before the lazy feed first shows, the
   // request is abandoned: the feed must not appear late over another page. This is
   // decided while rendering, so it also holds when the chunk arrives in the same update
-  // as the navigation.
+  // as the navigation. A page rewriting its own URL in place (a replace on the same path,
+  // as Search does to normalize its query) keeps the request.
   const { isOpen, requestId } = fullscreenState;
-  const [fullscreenOrigin, setFullscreenOrigin] = useState<{ requestId: number; locationKey: string } | null>(null);
+  const [fullscreenOrigin, setFullscreenOrigin] = useState<{
+    requestId: number;
+    locationKey: string;
+    pathname: string;
+  } | null>(null);
   const fullscreenShownRef = useRef<number | null>(null);
   if (!isOpen && fullscreenOrigin !== null) {
     setFullscreenOrigin(null);
   } else if (isOpen && fullscreenOrigin?.requestId !== requestId) {
-    setFullscreenOrigin({ requestId, locationKey: location.key });
+    setFullscreenOrigin({ requestId, locationKey: location.key, pathname: location.pathname });
+  } else if (
+    fullscreenOrigin !== null
+    && fullscreenOrigin.locationKey !== location.key
+    && navigationType === 'REPLACE'
+    && fullscreenOrigin.pathname === location.pathname
+  ) {
+    setFullscreenOrigin({ ...fullscreenOrigin, locationKey: location.key });
   }
   const fullscreenAbandoned = isOpen
     && fullscreenOrigin?.requestId === requestId
