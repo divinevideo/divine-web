@@ -45,6 +45,13 @@ function loadHlsModule(): Promise<typeof Hls> {
   return cachedHlsModulePromise;
 }
 
+/** True when the media auth probe says the server refused the request (401/403). */
+function isAuthRefusal(
+  authResult: { authorized: boolean; status: number } | undefined,
+): authResult is { authorized: boolean; status: number } {
+  return !!authResult && !authResult.authorized && (authResult.status === 401 || authResult.status === 403);
+}
+
 interface VideoPlayerProps {
   videoId: string;
   playbackId?: string;
@@ -725,7 +732,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
       if (failedUrl && isProtectedDivineMediaUrl(failedUrl) && !hasImmediateOriginalFallback) {
         const authResult = await checkMediaAuth(failedUrl);
-        if (authResult && !authResult.authorized && (authResult.status === 401 || authResult.status === 403)) {
+        if (isAuthRefusal(authResult)) {
           debugError(`[VideoPlayer ${videoId}] Media auth required after load failure (${authResult.status})`);
 
           setHasError(false);
@@ -743,7 +750,15 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
       }
 
-      if (failedUrl) {
+      if (hasImmediateOriginalFallback) {
+        // The fallback doesn't wait for this probe, but the rendition is only hidden
+        // for later mounts once the probe rules out an auth refusal.
+        void checkMediaAuth(failedUrl).then((authResult) => {
+          if (!isAuthRefusal(authResult)) {
+            markProgressiveUnavailable(failedUrl);
+          }
+        });
+      } else if (failedUrl) {
         markProgressiveUnavailable(failedUrl);
       }
 
@@ -927,7 +942,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       const handleProbeResult = (authResult: Awaited<ReturnType<typeof checkMediaAuth>> | undefined) => {
         if (abortController.signal.aborted) return;
         setAuthCheckPending(false);
-        if (authResult && !authResult.authorized && (authResult.status === 401 || authResult.status === 403)) {
+        if (isAuthRefusal(authResult)) {
           verboseLog(`[VideoPlayer ${videoId}] Auth required (${authResult.status})`);
           setRequiresAuth(true);
           setIsLoading(false);
@@ -940,7 +955,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         checkMediaAuth(urlToCheck).then((authResult) => {
           if (abortController.signal.aborted) return;
           handleProbeResult(authResult);
-          if (!(authResult && !authResult.authorized && (authResult.status === 401 || authResult.status === 403))) {
+          if (!isAuthRefusal(authResult)) {
             loadVideoSource();
           }
         });

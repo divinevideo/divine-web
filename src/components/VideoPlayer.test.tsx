@@ -1266,6 +1266,39 @@ describe('VideoPlayer', () => {
       });
     });
 
+    it('falls back to the original without hiding a rendition the server refused for auth', async () => {
+      const original = `https://media.divine.video/${'4'.repeat(64)}`;
+      const rendition = `${original}/720p.mp4`;
+      const { useAdultVerification, checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockReturnValue({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue(null),
+      });
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue({ authorized: false, status: 401 });
+
+      const first = renderPlayer('rendition-auth-refused', original);
+      await waitFor(() => {
+        expect(first.video.src).toBe(rendition);
+      });
+
+      fireEvent.error(first.video);
+
+      await waitFor(() => {
+        expect(first.video.src).toBe(original);
+      });
+      await waitFor(() => {
+        expect(checkMediaAuth).toHaveBeenCalledWith(rendition);
+      });
+      first.unmount();
+
+      const second = renderPlayer('rendition-auth-refused', original);
+      await waitFor(() => {
+        expect(second.video.src).toBe(rendition);
+      });
+    });
+
     it('plays the faststart 480p MP4 for migrated classic Vines and falls back to original on error', async () => {
       const original = `https://media.divine.video/${'7'.repeat(64)}`;
       const { container } = render(
