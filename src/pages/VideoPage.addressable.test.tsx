@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { useSeoMeta } from '@unhead/react';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { VideoPage } from './VideoPage';
@@ -167,6 +168,25 @@ describe('VideoPage author-named video links', () => {
     const shareUrl = new URL(card.getAttribute('data-effective-share-url')!);
     expect(nip19.decode(shareUrl.pathname.slice('/video/'.length)))
       .toMatchObject({ type: 'naddr', data: { kind: 34236, pubkey: AUTHOR, identifier: SHARED_D_TAG } });
+  });
+
+  it.each([
+    ['/v/legacy12345', '/og.avif'],
+    [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg'],
+  ])('applies the route preview policy at %s after loading the clip', async (path, previewImage) => {
+    mockFetchVideoById.mockResolvedValue({
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+      thumbnail: 'https://media.example/classic.jpg', title: 'Restored classic',
+      classic: true, platform: 'vine',
+    });
+
+    client = renderAt(path);
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+    expect(useSeoMeta).toHaveBeenLastCalledWith(expect.objectContaining({
+      ogTitle: 'Restored classic', ogImage: previewImage, twitterImage: previewImage,
+    }));
   });
 
   it('keeps a missing classic clip on its original URL', async () => {

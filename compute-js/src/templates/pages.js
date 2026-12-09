@@ -116,7 +116,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
     : { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined };
   const thumbnail = publicVideo.thumbnail || 'https://divine.video/og.png';
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
-  const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias, video.eventId);
+  const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
 
   const body = `<div class="divine-shell">
   ${navbar({ currentPath: '/video' })}

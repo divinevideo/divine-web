@@ -163,10 +163,10 @@ describe('functions/[[path]]', () => {
   });
 
   it.each(['/v/legacy12345', '/v/legacy12345/', '/v/legacy%3Ftitle'])(
-    'injects text and a canonical event link without media at %s',
+    'injects text and a canonical archive link without media at %s',
     async (path) => {
       const response = await onRequest({
-        request: new Request(`https://divine.video${path}`),
+        request: new Request(`https://divine.video${path}?utm_source=archive`),
         next: async () => new Response('not found', { status: 404 }),
         env: {},
       });
@@ -175,7 +175,9 @@ describe('functions/[[path]]', () => {
       expect(response.status).toBe(200);
       expect(response.headers.get('Location')).toBeNull();
       expect(html).toContain('<title>Bangkok rooftop</title>');
-      expect(html).toContain(`property="og:url" content="https://divine.video/video/${ARCHIVE_EVENT_ID}"`);
+      const canonicalUrl = `https://divine.video${path.replace(/\/$/, '')}`;
+      expect(html).toContain(`property="og:url" content="${canonicalUrl}"`);
+      expect(html).toContain(`rel="canonical" href="${canonicalUrl}"`);
       expect(html).toContain('property="og:type" content="video.other"');
       expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
       expect(html).toContain('name="twitter:card" content="summary_large_image"');

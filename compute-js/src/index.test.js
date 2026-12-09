@@ -125,8 +125,8 @@ describe('original classic video paths', () => {
         expect(response.status).toBe(200);
         expect(response.headers.get('Location')).toBeNull();
         expect(html).toContain('Classic clip');
-        expect(html).toContain(`rel="canonical" href="https://divine.video/video/${eventId}"`);
-        expect(html).toContain(`property="og:url" content="https://divine.video/video/${eventId}"`);
+        expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
+        expect(html).toContain('property="og:url" content="https://divine.video/v/legacy12345"');
         expect(html).not.toContain('https://media.example/classic.mp4');
         expect(html).not.toContain('https://media.example/classic.jpg');
         expect(html).not.toContain('/embed/legacy12345');

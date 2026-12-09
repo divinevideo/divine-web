@@ -510,17 +510,18 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   }, [handleKeyDown]);
 
   // Dynamic SEO meta tags for social sharing
+  const previewImage = (!/^\/v\//i.test(pathname) && currentVideo?.thumbnailUrl) || '/og.avif';
   useSeoMeta({
     title: currentVideo?.title || t('videoPage.seoTitle'),
     description: currentVideo?.content || (authorName ? t('videoPage.seoDescriptionWithAuthor', { name: authorName }) : t('videoPage.seoDescription')),
     ogTitle: currentVideo?.title || t('videoPage.seoTitle'),
     ogDescription: currentVideo?.content || t('videoPage.seoDescription'),
-    ogImage: currentVideo?.thumbnailUrl || '/og.avif',
+    ogImage: previewImage,
     ogType: 'video.other',
     twitterCard: 'summary_large_image',
     twitterTitle: currentVideo?.title || t('videoPage.seoTitle'),
     twitterDescription: currentVideo?.content || t('videoPage.seoDescription'),
-    twitterImage: currentVideo?.thumbnailUrl || '/og.avif',
+    twitterImage: previewImage,
   });
 
   useHead({

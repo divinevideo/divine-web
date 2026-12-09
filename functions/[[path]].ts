@@ -68,8 +68,9 @@ function upsertMetaTag(html: string, attribute: 'name' | 'property', key: string
   );
 }
 
-function upsertLinkTag(html: string, rel: string, type: string, href: string): string {
-  const linkTag = `<link rel="${rel}" type="${type}" href="${href}">`;
+function upsertLinkTag(html: string, rel: string, href: string, type?: string): string {
+  const typeAttribute = type ? ` type="${type}"` : '';
+  const linkTag = `<link rel="${rel}"${typeAttribute} href="${escapeHtml(href)}">`;
   const pattern = new RegExp(`<link[^>]+rel="${rel}"[^>]*>`, 'i');
 
   if (pattern.test(html)) {
@@ -136,10 +137,12 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
   }
 
   const videoId = extractVideoId(path);
-  if (videoId && path.startsWith('/video/') && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
+  if (path.startsWith('/v/') && meta.ogType === 'video.other') {
+    updatedHtml = upsertLinkTag(updatedHtml, 'canonical', meta.url);
+  } else if (videoId && path.startsWith('/video/') && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
     const videoUrl = `https://divine.video/video/${videoId}`;
     const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
-    updatedHtml = upsertLinkTag(updatedHtml, 'alternate', 'application/json+oembed', oembedUrl);
+    updatedHtml = upsertLinkTag(updatedHtml, 'alternate', oembedUrl, 'application/json+oembed');
   }
 
   return updatedHtml;
@@ -165,11 +168,7 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     }
 
     // Funnelcake can resolve origin IDs that /video/ would not recognize.
-    if (isLegacyAlias && !/^[a-f0-9]{64}$/i.test(payload.event.id)) {
-      return null;
-    }
-    const canonicalId = isLegacyAlias ? payload.event.id : identifier;
-    const pageUrl = new URL(`/video/${encodeURIComponent(canonicalId)}`, url);
+    const pageUrl = new URL(`/${isLegacyAlias ? 'v' : 'video'}/${encodeURIComponent(identifier)}`, url);
     // Archive lookups return raw event tags without a reliable moderation result.
     return buildVideoPageMeta(pageUrl, payload, { includeMedia: !isLegacyAlias });
   } catch {

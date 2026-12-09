@@ -260,10 +260,10 @@ metadata: the shell's, or for crawlers on Fastly its "Video on Divine" card.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths. For
-original Vine URLs, both edges advertise `/video/<event-id>` after lookup.
-That path identifies the clip even when the Vine archive ID differs from
-the Nostr event ID and the `d` tag. The original URL has text metadata and
-uses the app's playback policy to load media.
+original Vine URLs, both edges use the original path as the canonical link.
+The app resolves the exact Nostr event even when the Vine archive ID differs
+from the event ID and the `d` tag. Archive pages have text previews and use
+the app's playback policy to load media.
 
 ## Styling
 

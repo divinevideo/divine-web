@@ -1181,7 +1181,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     // Archive lookups return raw event tags without a reliable moderation result.
     const thumbnail = (!isLegacyAlias && videoMeta?.thumbnail) || DEFAULT_OG_IMAGE;
     const authorName = videoMeta?.authorName || '';
-    const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias, videoMeta?.eventId);
+    const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
 
     const hasPlayableVideo = !isLegacyAlias && Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
