@@ -150,6 +150,11 @@ vi.mock('@/components/ThumbnailPlayer', () => ({
 const dialogMocks = vi.hoisted(() => ({
   commentsChunkFails: false,
   reloadAfterModuleLoadFailure: vi.fn(),
+  prefetchWhenIdle: vi.fn(),
+}));
+
+vi.mock('@/lib/prefetchWhenIdle', () => ({
+  prefetchWhenIdle: dialogMocks.prefetchWhenIdle,
 }));
 
 vi.mock('@/lib/moduleLoadRecovery', () => ({
@@ -966,6 +971,22 @@ describe('VideoCard', () => {
       } finally {
         consoleError.mockRestore();
       }
+    });
+
+    it('asks for every dialog chunk to be fetched once the page is idle', async () => {
+      render(<VideoCard video={baseVideo} />);
+
+      expect(dialogMocks.prefetchWhenIdle).toHaveBeenCalled();
+      const [loaders] = dialogMocks.prefetchWhenIdle.mock.calls[0] as [Array<() => Promise<object>>];
+      const exported = (await Promise.all(loaders.map((load) => load()))).flatMap((mod) => Object.keys(mod));
+      expect(exported).toEqual(expect.arrayContaining([
+        'VideoCommentsModal',
+        'VideoReactionsModal',
+        'AddToListDialog',
+        'ReportContentDialog',
+        'DeleteVideoDialog',
+        'ViewSourceDialog',
+      ]));
     });
 
     it('mounts the comments modal only once comments open, after its chunk loads', async () => {

@@ -1,9 +1,10 @@
-import { lazy, Suspense, useCallback } from 'react';
+import { lazy, Suspense, useCallback, useEffect } from 'react';
 import { Outlet, useSearchParams } from 'react-router-dom';
 import { AppHeader } from '@/components/AppHeader';
 import { BottomNav } from '@/components/BottomNav';
 import { AppSidebar } from '@/components/AppSidebar';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import {
@@ -11,8 +12,9 @@ import {
   parseCompilationPlaybackParams,
 } from '@/lib/compilationPlayback';
 
+const loadFullscreenFeed = () => import('@/components/FullscreenFeed');
 const FullscreenFeed = lazy(() =>
-  import('@/components/FullscreenFeed').then((m) => ({ default: m.FullscreenFeed }))
+  loadFullscreenFeed().then((m) => ({ default: m.FullscreenFeed }))
 );
 
 export function AppLayout() {
@@ -20,6 +22,12 @@ export function AppLayout() {
   const { isRecording } = useAppContext();
   const { state: fullscreenState, exitFullscreen, onLoadMore, hasMore } = useFullscreenFeed();
   const compilationRequest = parseCompilationPlaybackParams(searchParams);
+
+  // The fullscreen feed is kept out of the entry chunk; fetch it once the page is idle
+  // so opening fullscreen is instant and survives a deploy that replaces its file.
+  useEffect(() => {
+    prefetchWhenIdle([loadFullscreenFeed]);
+  }, []);
 
   const handleCloseFullscreen = useCallback(() => {
     exitFullscreen();

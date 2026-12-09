@@ -53,6 +53,11 @@ vi.mock('@/contexts/FullscreenFeedContext', () => ({
 const fullscreenChunk = vi.hoisted(() => ({
   fails: false,
   reloadAfterModuleLoadFailure: vi.fn(),
+  prefetchWhenIdle: vi.fn(),
+}));
+
+vi.mock('@/lib/prefetchWhenIdle', () => ({
+  prefetchWhenIdle: fullscreenChunk.prefetchWhenIdle,
 }));
 
 vi.mock('@/lib/moduleLoadRecovery', () => ({
@@ -123,6 +128,15 @@ describe('AppLayout', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fullscreenChunk.fails = false;
+  });
+
+  it('asks for the fullscreen feed chunk to be fetched once the page is idle', async () => {
+    renderLayout('/');
+
+    expect(fullscreenChunk.prefetchWhenIdle).toHaveBeenCalledTimes(1);
+    const [loaders] = fullscreenChunk.prefetchWhenIdle.mock.calls[0] as [Array<() => Promise<object>>];
+    const exported = (await Promise.all(loaders.map((load) => load()))).flatMap((mod) => Object.keys(mod));
+    expect(exported).toContain('FullscreenFeed');
   });
 
   it('keeps the page up when the fullscreen feed chunk fails to load, and still tries the reload recovery', async () => {

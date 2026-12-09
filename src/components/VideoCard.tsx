@@ -54,24 +54,43 @@ import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
 import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
+
+const loadVideoCommentsModal = () => import('@/components/VideoCommentsModal');
+const loadVideoReactionsModal = () => import('@/components/VideoReactionsModal');
+const loadAddToListDialog = () => import('@/components/AddToListDialog');
+const loadReportContentDialog = () => import('@/components/ReportContentDialog');
+const loadDeleteVideoDialog = () => import('@/components/DeleteVideoDialog');
+const loadViewSourceDialog = () => import('@/components/ViewSourceDialog');
+
+// Kept out of the entry chunk, then fetched once the page is idle (see the effect in
+// VideoCard) so a first tap opens them at once.
+const DIALOG_LOADERS = [
+  loadVideoCommentsModal,
+  loadVideoReactionsModal,
+  loadAddToListDialog,
+  loadReportContentDialog,
+  loadDeleteVideoDialog,
+  loadViewSourceDialog,
+];
 
 const VideoCommentsModal = lazy(() =>
-  import('@/components/VideoCommentsModal').then((m) => ({ default: m.VideoCommentsModal }))
+  loadVideoCommentsModal().then((m) => ({ default: m.VideoCommentsModal }))
 );
 const VideoReactionsModal = lazy(() =>
-  import('@/components/VideoReactionsModal').then((m) => ({ default: m.VideoReactionsModal }))
+  loadVideoReactionsModal().then((m) => ({ default: m.VideoReactionsModal }))
 );
 const AddToListDialog = lazy(() =>
-  import('@/components/AddToListDialog').then((m) => ({ default: m.AddToListDialog }))
+  loadAddToListDialog().then((m) => ({ default: m.AddToListDialog }))
 );
 const ReportContentDialog = lazy(() =>
-  import('@/components/ReportContentDialog').then((m) => ({ default: m.ReportContentDialog }))
+  loadReportContentDialog().then((m) => ({ default: m.ReportContentDialog }))
 );
 const DeleteVideoDialog = lazy(() =>
-  import('@/components/DeleteVideoDialog').then((m) => ({ default: m.DeleteVideoDialog }))
+  loadDeleteVideoDialog().then((m) => ({ default: m.DeleteVideoDialog }))
 );
 const ViewSourceDialog = lazy(() =>
-  import('@/components/ViewSourceDialog').then((m) => ({ default: m.ViewSourceDialog }))
+  loadViewSourceDialog().then((m) => ({ default: m.ViewSourceDialog }))
 );
 
 // Shared by the controls laid over a playing video. The ghost button's base
@@ -221,6 +240,11 @@ export function VideoCard({
       setLastReactionsModalType(showReactionsModal);
     }
   }, [showReactionsModal]);
+
+  useEffect(() => {
+    prefetchWhenIdle(DIALOG_LOADERS);
+  }, []);
+
   // Keyed by video so a card reused for another video covers it again.
   const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
   // Calculate initial aspect ratio from video dimensions, or use sensible defaults
