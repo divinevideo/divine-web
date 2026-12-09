@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { ContextType, HTMLAttributes, ReactNode } from 'react';
 import { nip19 } from 'nostr-tools';
 import VideoPage from './VideoPage';
 import { initializeI18n } from '@/lib/i18n';
+import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
 
 const { VIDEO_1_AUTHOR_PK, VIDEO_2_AUTHOR_PK, VIDEO_3_AUTHOR_PK, VIEWER_PK } = vi.hoisted(() => ({
   VIDEO_1_AUTHOR_PK: 'a'.repeat(64),
@@ -505,6 +506,11 @@ function renderPage(path: string) {
 }
 
 describe('VideoPage', () => {
+  afterEach(() => {
+    resetVideoPreloader();
+    vi.restoreAllMocks();
+  });
+
   beforeEach(async () => {
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
@@ -675,6 +681,28 @@ describe('VideoPage', () => {
     renderPage('/video/video-2');
 
     expect(screen.getByTestId('video-card')).toHaveTextContent('video-2');
+  });
+
+  it('warms neighbors when the active clip can no longer play', async () => {
+    const { VideoPlaybackContext } = await import('@/contexts/VideoPlaybackContext');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    notifyActiveVideoBuffering('video-1', true);
+    const playback = { activeVideoId: 'video-1' } as ContextType<typeof VideoPlaybackContext>;
+    render(
+      <VideoPlaybackContext.Provider value={playback}>
+        <MemoryRouter initialEntries={['/video/video-1?source=search&q=twerking&sort=top&index=0']}>
+          <Routes>
+            <Route path="/video/:id" element={<VideoPage />} />
+          </Routes>
+        </MemoryRouter>
+      </VideoPlaybackContext.Provider>
+    );
+    await waitFor(() => expect(screen.getByText('video-3')).toBeInTheDocument());
+    expect(fetchSpy).not.toHaveBeenCalledWith('https://example.com/2.mp4', expect.anything());
+
+    notifyActiveVideoBuffering('video-1', false);
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith('https://example.com/2.mp4', expect.anything()));
   });
 
   it('omits hidden neighbors from the context scrolling feed', async () => {

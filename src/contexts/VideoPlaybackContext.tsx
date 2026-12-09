@@ -7,6 +7,7 @@ import { verboseLog } from '@/lib/debug';
 // Maximum number of video references to keep in memory
 // Older entries are pruned when this limit is exceeded
 const MAX_VIDEO_REFS = 30;
+const VISIBILITY_DEBOUNCE_MS = 40;
 
 export interface VideoPlaybackContextType {
   activeVideoId: string | null;
@@ -16,6 +17,7 @@ export interface VideoPlaybackContextType {
   registerVideo: (videoId: string, element: HTMLVideoElement) => void;
   unregisterVideo: (videoId: string) => void;
   updateVideoVisibility: (videoId: string, visibilityRatio: number) => void;
+  setVisibilitySuspended: (suspended: boolean) => void;
   globalMuted: boolean;
   setGlobalMuted: (muted: boolean) => void;
 }
@@ -31,14 +33,50 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
   // Track registration order for LRU-style pruning
   const registrationOrder = useRef<string[]>([]);
   const visibilityUpdateTimer = useRef<NodeJS.Timeout | null>(null);
+  const visibilitySuspendedRef = useRef(false);
   // Track activeVideoId in a ref to avoid stale closure issues in debounced callbacks
   const activeVideoIdRef = useRef<string | null>(null);
   activeVideoIdRef.current = activeVideoId;
 
   const activateVideo = useCallback((videoId: string | null) => {
+    if (visibilityUpdateTimer.current) {
+      clearTimeout(visibilityUpdateTimer.current);
+      visibilityUpdateTimer.current = null;
+    }
     setUserPausedVideoId((pausedVideoId) => pausedVideoId === videoId ? pausedVideoId : null);
     setActiveVideoId(videoId);
   }, []);
+
+  const pickMostVisibleVideo = useCallback(() => {
+    let mostVisibleId: string | null = null;
+    let maxVisibility = 0;
+
+    videoVisibility.current.forEach((ratio, id) => {
+      if (
+        ratio > maxVisibility ||
+        (ratio === maxVisibility && id === activeVideoIdRef.current)
+      ) {
+        maxVisibility = ratio;
+        mostVisibleId = id;
+      }
+    });
+
+    if (mostVisibleId !== activeVideoIdRef.current) {
+      verboseLog(`Switching to most visible video: ${mostVisibleId} (${(maxVisibility * 100).toFixed(1)}% visible)`);
+      activateVideo(mostVisibleId);
+    }
+  }, [activateVideo]);
+
+  const setVisibilitySuspended = useCallback((suspended: boolean) => {
+    visibilitySuspendedRef.current = suspended;
+    if (visibilityUpdateTimer.current) {
+      clearTimeout(visibilityUpdateTimer.current);
+      visibilityUpdateTimer.current = null;
+    }
+    if (!suspended) {
+      pickMostVisibleVideo();
+    }
+  }, [pickMostVisibleVideo]);
 
   const setActiveVideo = useCallback((videoId: string | null) => {
     verboseLog(`setActiveVideo called with: ${videoId}, current: ${activeVideoIdRef.current}`);
@@ -97,6 +135,10 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
       videoVisibility.current.delete(videoId);
     }
 
+    if (visibilitySuspendedRef.current) {
+      return;
+    }
+
     // If no video is active yet and this one is fully visible, activate immediately
     // This skips the debounce for the first video on page load (priority video)
     if (activeVideoIdRef.current === null && visibilityRatio >= 0.5) {
@@ -111,28 +153,11 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
     }
 
     visibilityUpdateTimer.current = setTimeout(() => {
-      // Find the most visible video
-      let mostVisibleId: string | null = null;
-      let maxVisibility = 0;
-
-      videoVisibility.current.forEach((ratio, id) => {
-        if (
-          ratio > maxVisibility ||
-          (ratio === maxVisibility && id === activeVideoIdRef.current)
-        ) {
-          maxVisibility = ratio;
-          mostVisibleId = id;
-        }
-      });
-
-      // Only update if there's a visible video and it's different from current
-      // Use ref to get current value and avoid stale closure
-      if (mostVisibleId !== activeVideoIdRef.current) {
-        verboseLog(`Switching to most visible video: ${mostVisibleId} (${(maxVisibility * 100).toFixed(1)}% visible)`);
-        activateVideo(mostVisibleId);
-      }
-    }, 100); // Small debounce to avoid rapid switching
-  }, [activateVideo]);
+      visibilityUpdateTimer.current = null;
+      if (visibilitySuspendedRef.current) return;
+      pickMostVisibleVideo();
+    }, VISIBILITY_DEBOUNCE_MS);
+  }, [activateVideo, pickMostVisibleVideo]);
 
   useEffect(() => () => {
     if (visibilityUpdateTimer.current) clearTimeout(visibilityUpdateTimer.current);
@@ -146,6 +171,7 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
     registerVideo,
     unregisterVideo,
     updateVideoVisibility,
+    setVisibilitySuspended,
     globalMuted,
     setGlobalMuted,
   }), [
@@ -154,6 +180,7 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
     registerVideo,
     setActiveVideo,
     setUserPaused,
+    setVisibilitySuspended,
     unregisterVideo,
     updateVideoVisibility,
     userPausedVideoId,

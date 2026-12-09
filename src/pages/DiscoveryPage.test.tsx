@@ -163,6 +163,7 @@ describe('DiscoveryPage', () => {
     expect(within(header).getByRole('switch', { name: 'Hecho por humanos' })).toBeInTheDocument();
     expect(within(header).getByRole('switch', { name: 'Solo sin ver' }))
       .toHaveAccessibleDescription(/El historial se guarda en este navegador/);
+    expect(within(header).getByText(/El historial se guarda en este navegador/)).toBeVisible();
   });
 
   it('offers the unwatched switch on Classics only', () => {

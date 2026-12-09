@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { forwardRef, type HTMLAttributes, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
+import { resetVideoPreloader } from '@/lib/videoPreloader';
 import type { ParsedVideoData } from '@/types/video';
 import { FullscreenVideoItem } from './FullscreenVideoItem';
 
@@ -155,6 +157,27 @@ function setPaused(el: HTMLMediaElement, paused: boolean) {
 beforeEach(() => {
   authMocks.useCurrentUser.mockReturnValue({ user: null });
   authMocks.useAdultVerification.mockReturnValue({ isVerified: false });
+});
+
+describe('FullscreenVideoItem warming while covered', () => {
+  afterEach(() => {
+    resetVideoPreloader();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    { ageRestricted: true },
+    { contentWarnings: ['flashing-lights'] },
+  ] satisfies Partial<ParsedVideoData>[])('warms the next public clip while the selected clip is covered (%j)', (overrides) => {
+    const next = { ...video, id: 'video-2', videoUrl: 'https://example.com/next.mp4' };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    renderHook(() => useVideoPrefetch(video.id, [video, next], 'fs:video-1'));
+
+    renderItem(undefined, overrides);
+
+    expect(screen.queryByTestId('vp-video-1')).not.toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(next.videoUrl, expect.anything());
+  });
 });
 
 describe('FullscreenVideoItem self-moderation affordances', () => {

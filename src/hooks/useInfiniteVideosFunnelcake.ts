@@ -5,9 +5,11 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { FEED_PAGE_SIZE } from '@/config/feed';
+import { getPreburnedIconicClassics } from '@/data/iconicClassics';
+import { normalizeIconicClassicsApiUrl } from '../../compute-js/src/iconicClassics.js';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import type { ParsedVideoData } from '@/types/video';
-import type { FunnelcakeFetchOptions } from '@/types/funnelcake';
+import type { FunnelcakeFetchOptions, FunnelcakeVideoRaw } from '@/types/funnelcake';
 import { fetchVideos, fetchVideosV2, searchVideos, fetchUserVideos, fetchUserFeed, fetchRecommendations, normalizeVideoArrayResponse } from '@/lib/funnelcakeClient';
 import { enrichAgeRestrictedVideos } from '@/lib/ageRestrictedVideos';
 import { transformToVideoPage } from '@/lib/funnelcakeTransform';
@@ -51,7 +53,8 @@ interface FunnelcakeVideoPage {
   recommendationsCursor?: string;
   /** Opaque cursor string for v2 endpoints (trending) */
   v2Cursor?: string;
-  mode?: 'recommendations' | 'popular';
+  iconicNextOffset?: number;
+  mode?: 'recommendations' | 'popular' | 'iconic' | 'archive';
 }
 
 function getUniqueVideoCount(pages: FunnelcakeVideoPage[]): number {
@@ -75,6 +78,100 @@ function isPopularFallbackPageParam(
     && (pageParam as { mode?: string }).mode === 'popular'
     && 'offset' in pageParam
     && typeof (pageParam as { offset?: unknown }).offset === 'number';
+}
+
+function isIconicClassicsPageParam(
+  pageParam: unknown
+): pageParam is { mode: 'iconic'; offset: number } {
+  return typeof pageParam === 'object'
+    && pageParam !== null
+    && 'mode' in pageParam
+    && (pageParam as { mode?: string }).mode === 'iconic'
+    && 'offset' in pageParam
+    && typeof (pageParam as { offset?: unknown }).offset === 'number';
+}
+
+function isArchiveClassicsPageParam(
+  pageParam: unknown
+): pageParam is { mode: 'archive'; offset: number; seenVideoKeys: string[] } {
+  return typeof pageParam === 'object'
+    && pageParam !== null
+    && 'mode' in pageParam
+    && (pageParam as { mode?: string }).mode === 'archive'
+    && 'offset' in pageParam
+    && typeof (pageParam as { offset?: unknown }).offset === 'number'
+    && 'seenVideoKeys' in pageParam
+    && Array.isArray((pageParam as { seenVideoKeys?: unknown }).seenVideoKeys);
+}
+
+type TransformedVideoPage = ReturnType<typeof transformToVideoPage>;
+
+/**
+ * The page of pre-burned iconic Vines starting at `offset`. Undefined when the
+ * first page parses empty, so the caller falls back to the network archive.
+ */
+function buildIconicClassicsPage(
+  iconicClassics: FunnelcakeVideoRaw[],
+  offset: number,
+  pageSize: number,
+): FunnelcakeVideoPage | undefined {
+  const rawSlice = iconicClassics.slice(offset, offset + pageSize);
+  const page = transformToVideoPage(rawSlice);
+  if (page.videos.length === 0 && offset === 0) return undefined;
+
+  const nextOffset = offset + rawSlice.length;
+  return {
+    videos: page.videos,
+    fetchedRows: rawSlice.length,
+    nextCursor: undefined,
+    iconicNextOffset: nextOffset < iconicClassics.length ? nextOffset : undefined,
+    mode: 'iconic',
+  };
+}
+
+/** The bundle's iconic Vines replace the edge-injected classics page; drop it so nothing reads it later. */
+function discardEdgeInjectedClassics(): void {
+  if (typeof window !== 'undefined' && window.__DIVINE_FEED_TYPE__ === 'classics') {
+    delete window.__DIVINE_FEED__;
+    delete window.__DIVINE_FEED_TYPE__;
+    delete window.__DIVINE_FEED_API__;
+  }
+}
+
+function collectIconicVideoKeys(pages: FunnelcakeVideoPage[]): string[] {
+  return pages
+    .filter((page) => page.mode === 'iconic')
+    .flatMap((page) => page.videos.map(videoAddress));
+}
+
+/**
+ * Drops archive Vines the iconic pages already showed. Fullscreen auto-advance
+ * waits for another clip, so keep loading while a whole archive page repeats
+ * curated clips and the offset advances.
+ */
+async function dropSeenArchiveClassics(
+  firstPage: TransformedVideoPage,
+  { apiUrl, options, offset, seenVideoKeys }: {
+    apiUrl: string;
+    options: FunnelcakeFetchOptions;
+    offset: number;
+    seenVideoKeys: string[];
+  },
+): Promise<TransformedVideoPage> {
+  const seenKeys = new Set(seenVideoKeys);
+  const unseen = (video: ParsedVideoData) => !seenKeys.has(videoAddress(video));
+  let page = firstPage;
+  let videos = page.videos.filter(unseen);
+  let fetchedRows = page.fetchedRows;
+  let archiveOffset = offset;
+  while (videos.length === 0 && page.offset !== undefined && page.offset > archiveOffset) {
+    archiveOffset = page.offset;
+    const next = await fetchVideos(apiUrl, { ...options, offset: archiveOffset });
+    page = transformToVideoPage(next, 'offset');
+    fetchedRows += page.fetchedRows;
+    videos = page.videos.filter(unseen);
+  }
+  return { ...page, videos, fetchedRows };
 }
 
 function isRecommendationsCursorPageParam(
@@ -231,14 +328,41 @@ export function useInfiniteVideosFunnelcake({
     queryFn: async ({ pageParam, signal }) => {
       const totalStart = performance.now();
 
+      const iconicClassics = feedType === 'classics' && !randomizeWithinTop
+        ? getPreburnedIconicClassics(effectiveApiUrl)
+        : [];
+      const isIconicClassicsParam = isIconicClassicsPageParam(pageParam);
+      if (iconicClassics.length > 0 && (!pageParam || isIconicClassicsParam)) {
+        const iconicPage = buildIconicClassicsPage(
+          iconicClassics,
+          isIconicClassicsParam ? pageParam.offset : 0,
+          pageSize
+        );
+        if (iconicPage) {
+          if (!pageParam) discardEdgeInjectedClassics();
+          performanceMonitor.recordFeedLoad({
+            feedType: 'funnelcake-classics-iconic',
+            queryTime: 0,
+            parseTime: performance.now() - totalStart,
+            totalTime: performance.now() - totalStart,
+            videoCount: iconicPage.videos.length,
+            sortMode,
+          });
+          return iconicPage;
+        }
+        debugLog('[useInfiniteVideosFunnelcake] Pre-burned iconic classics parsed empty; falling back to network');
+      }
+
       // On the first page, check for edge-injected data matching this feed type
       // The Fastly edge worker injects window.__DIVINE_FEED__ to avoid a client round-trip
       const edgeFeedType = typeof window !== 'undefined' ? window.__DIVINE_FEED_TYPE__ : undefined;
       const edgeMatchesFeed = edgeFeedType === feedType || (edgeFeedType === undefined && feedType === 'trending');
       if (!pageParam && edgeMatchesFeed && typeof window !== 'undefined' && window.__DIVINE_FEED__) {
         const edgeData = window.__DIVINE_FEED__;
+        const edgeApi = window.__DIVINE_FEED_API__;
         delete window.__DIVINE_FEED__; // Consume once
         delete window.__DIVINE_FEED_TYPE__;
+        delete window.__DIVINE_FEED_API__;
 
         // Injected trending/popular pages paginate with the v2 opaque cursor,
         // matching the cursorType used for network fetches of the same feed.
@@ -252,14 +376,17 @@ export function useInfiniteVideosFunnelcake({
         // continues past the injected page. Opaque-cursor (v2) feeds can't
         // synthesize a valid cursor from an array, so those render as a single
         // page — the worker injects a v2 envelope for them instead.
-        const edgePayload =
-          Array.isArray(edgeData) && edgeCursorType === 'timestamp'
-            ? normalizeVideoArrayResponse(edgeData, {
+        const edgeApiMatches = !edgeApi || normalizeIconicClassicsApiUrl(effectiveApiUrl) === edgeApi;
+        const edgePayload = edgeApiMatches ? edgeData : [];
+        const page = transformToVideoPage(
+          Array.isArray(edgePayload) && edgeCursorType === 'timestamp'
+            ? normalizeVideoArrayResponse(edgePayload, {
                 sort: feedType === 'classics' ? 'loops' : 'recent',
                 limit: EDGE_INJECTED_FEED_LIMIT,
               })
-            : edgeData;
-        const page = transformToVideoPage(edgePayload, edgeCursorType);
+            : edgePayload,
+          edgeCursorType
+        );
 
         // An empty or unparseable injected payload must never become the first
         // page (it would render the empty state and stop pagination) — fall
@@ -289,22 +416,26 @@ export function useInfiniteVideosFunnelcake({
       // Handle pagination cursor
       const isPopularFallback = isPopularFallbackPageParam(pageParam);
       const isRecommendationsCursorParam = isRecommendationsCursorPageParam(pageParam);
+      const isArchiveClassicsParam = isArchiveClassicsPageParam(pageParam);
       const isOffsetParam = typeof pageParam === 'object'
         && pageParam !== null
         && 'offset' in pageParam
         && !isPopularFallback
-        && !isRecommendationsCursorParam;
+        && !isRecommendationsCursorParam
+        && !isArchiveClassicsParam;
       const before = isOffsetParam
         ? String((pageParam as { offset: number }).offset)
-        : pageParam
+        : !isArchiveClassicsParam && pageParam
           ? String(pageParam)
           : undefined;
 
       const options = getFetchOptions(feedType, sortMode, pageSize, popularSource, popularPeriod);
       options.signal = signal;
 
-      // For randomized feeds, use offset directly instead of before cursor
-      if (randomizeWithinTop && isOffsetParam) {
+      // For randomized feeds or archive classics continuation, use offset directly
+      if (isArchiveClassicsParam) {
+        options.offset = pageParam.offset;
+      } else if (randomizeWithinTop && isOffsetParam) {
         options.offset = (pageParam as { offset: number }).offset;
       } else {
         options.before = before;
@@ -320,9 +451,13 @@ export function useInfiniteVideosFunnelcake({
 
       const queryStart = performance.now();
       let response;
-      let responseMode: FunnelcakeVideoPage['mode'];
+      let responseMode: FunnelcakeVideoPage['mode'] = isArchiveClassicsParam ? 'archive' : undefined;
       let cursorType: 'timestamp' | 'offset' | 'cursor' =
-        feedType === 'recommendations' || feedType === 'trending' || feedType === 'popular' ? 'cursor' : 'timestamp';
+        isArchiveClassicsParam
+          ? 'offset'
+          : feedType === 'recommendations' || feedType === 'trending' || feedType === 'popular'
+            ? 'cursor'
+            : 'timestamp';
 
       try {
         switch (feedType) {
@@ -423,6 +558,15 @@ export function useInfiniteVideosFunnelcake({
       const parseStart = performance.now();
       let page = transformToVideoPage(response, cursorType);
 
+      if (isArchiveClassicsParam && pageParam.seenVideoKeys.length > 0) {
+        page = await dropSeenArchiveClassics(page, {
+          apiUrl: effectiveApiUrl,
+          options,
+          offset: pageParam.offset,
+          seenVideoKeys: pageParam.seenVideoKeys,
+        });
+      }
+
       if (feedType === 'recommendations' && responseMode === 'recommendations' && isRecommendationsCursorParam) {
         const seenKeys = new Set(pageParam.seenVideoKeys);
         const hasNewVideos = page.videos.some(video => !seenKeys.has(videoAddress(video)));
@@ -487,6 +631,23 @@ export function useInfiniteVideosFunnelcake({
         if (allPages.length >= totalPages) return undefined; // All pages fetched
         const nextOffset = (randomStartOffset + allPages.length * pageSize) % randomizeWithinTop;
         return { offset: nextOffset };
+      }
+      if (feedType === 'classics' && (lastPage.mode === 'iconic' || lastPage.mode === 'archive')) {
+        if (lastPage.mode === 'iconic' && lastPage.iconicNextOffset !== undefined) {
+          return {
+            mode: 'iconic' as const,
+            offset: lastPage.iconicNextOffset,
+          };
+        }
+
+        const offset = lastPage.mode === 'iconic' ? 0 : lastPage.offset;
+        return offset !== undefined
+          ? {
+              mode: 'archive' as const,
+              offset,
+              seenVideoKeys: collectIconicVideoKeys(allPages),
+            }
+          : undefined;
       }
       if (feedType === 'recommendations') {
         if (lastPage.mode === 'popular') {

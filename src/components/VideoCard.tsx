@@ -47,7 +47,8 @@ import { buildVideoNavigationUrl, type VideoNavigationContext } from '@/hooks/us
 import { useToast } from '@/hooks/useToast';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
-import { getPrimaryHlsUrl } from '@/lib/videoParser';
+import { getInitialHlsUrl, isClassicVineVideo } from '@/lib/divineMediaUrls';
+import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
 import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
@@ -140,27 +141,14 @@ export function VideoCard({
   // The tier itself is used internally by getOptimalVideoUrl
   const _bandwidthTier = useBandwidthTier();
 
-  // Compute optimal HLS URL based on current bandwidth tier
-  // This dynamically selects 480p/720p/adaptive based on observed load performance
-  const optimalHlsUrl = getOptimalVideoUrl(video.videoUrl);
-  // Classic Vine detection — used for HLS skip and forced square aspect ratio
-  // Vine shut down Jan 17, 2017 (unix 1484611200) — videos with originalVineTimestamp
-  // before that date are almost certainly classic Vines even without origin/platform tags
-  const isClassicVine = video.isVineMigrated ||
-    (video.originalVineTimestamp !== undefined && video.originalVineTimestamp < 1484611200);
-  // Skip optional HLS for short-form videos — HLS adds 2 extra round-trips (manifest + segment)
-  // that are unnecessary for small ~6-second videos (~2-4MB). Direct MP4 loads in a single request.
-  // Classic Vines also skip HLS because the transcoder distorts square 480x480 aspect ratio.
-  // Only use HLS for longer content (>60s) if divine ever supports it.
-  const isShortForm = !video.duration || video.duration <= 60;
+  const isClassicVine = isClassicVineVideo(video);
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
   const [mp4Failed, setMp4Failed] = useState(false);
   // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
   const hlsFallbackUrl = mp4Failed && video.videoUrl?.includes('media.divine.video')
-    ? video.hlsUrl || optimalHlsUrl
+    ? video.hlsUrl || getOptimalVideoUrl(video.videoUrl)
     : undefined;
-  const effectiveHlsUrl = getPrimaryHlsUrl(video) || hlsFallbackUrl
-    || ((isClassicVine || isShortForm) ? undefined : (video.hlsUrl || (optimalHlsUrl !== video.videoUrl ? optimalHlsUrl : undefined)));
+  const effectiveHlsUrl = getInitialHlsUrl(video) || hlsFallbackUrl;
   const { user: currentUser } = useCurrentUser();
   // Determine layout: use prop if provided, otherwise always vertical (text below video)
   const effectiveLayout = layout ?? 'vertical';
@@ -343,6 +331,12 @@ export function VideoCard({
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
   const isMediaCovered = isAgeGated || showContentWarning;
+
+  useEffect(() => {
+    if (activeVideoId === video.id && (isMediaCovered || videoError)) {
+      notifyActiveVideoBuffering(video.id, false);
+    }
+  }, [activeVideoId, isMediaCovered, videoError, video.id]);
 
   // The Unmute label shows only while it fits on one row beside captions. A
   // wrapped row climbs over the subtitles, and a squeezed pill spills its label,

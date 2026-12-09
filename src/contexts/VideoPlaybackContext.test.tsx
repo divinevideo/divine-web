@@ -5,12 +5,24 @@ import { useVideoPlayback } from '@/hooks/useVideoPlayback';
 import { VideoPlaybackProvider } from './VideoPlaybackContext';
 
 function Harness() {
-  const { activeVideoId, setActiveVideo, setUserPaused, unregisterVideo, updateVideoVisibility, userPausedVideoId } = useVideoPlayback();
+  const { activeVideoId, setActiveVideo, setUserPaused, setVisibilitySuspended, unregisterVideo, updateVideoVisibility, userPausedVideoId } = useVideoPlayback();
 
   return (
     <div>
       <div data-testid="active-video-id">{activeVideoId ?? ''}</div>
       <div data-testid="user-paused-video-id">{userPausedVideoId ?? ''}</div>
+      <button
+        type="button"
+        onClick={() => setVisibilitySuspended(true)}
+      >
+        suspend-visibility
+      </button>
+      <button
+        type="button"
+        onClick={() => setVisibilitySuspended(false)}
+      >
+        resume-visibility
+      </button>
       <button
         type="button"
         onClick={() => setUserPaused('fullscreen:video-1', true)}
@@ -157,5 +169,42 @@ describe('VideoPlaybackContext', () => {
 
     expect(screen.getByTestId('active-video-id')).toHaveTextContent('video-1');
     expect(screen.getByTestId('user-paused-video-id')).toBeEmptyDOMElement();
+  });
+
+  it('prevents background visibility updates from stealing playback while suspended and resumes on exit', () => {
+    render(
+      <VideoPlaybackProvider>
+        <Harness />
+      </VideoPlaybackProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'inline-visible' }));
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('video-1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'suspend-visibility' }));
+    fireEvent.click(screen.getByRole('button', { name: 'activate-fullscreen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'inline-visible' }));
+    act(() => vi.advanceTimersByTime(150));
+
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'resume-visibility' }));
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('video-1');
+  });
+
+  it('cancels a pending visibility switch when setActiveVideo is called explicitly', () => {
+    render(
+      <VideoPlaybackProvider>
+        <Harness />
+      </VideoPlaybackProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'activate-fullscreen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'inline-visible' }));
+    // Explicit activation before the debounce timer fires must win.
+    fireEvent.click(screen.getByRole('button', { name: 'reactivate-fullscreen' }));
+    act(() => vi.advanceTimersByTime(150));
+
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-1');
   });
 });

@@ -2,7 +2,7 @@
 // ABOUTME: Verifies video loading, auth handling, and URL management
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { VideoPlayer } from './VideoPlayer';
 
 const mockRegisterVideo = vi.fn();
@@ -72,6 +72,7 @@ vi.mock('@/hooks/useVideoMetricsTracker', () => ({
 
 vi.mock('@/lib/debug', () => ({
   debugError: vi.fn(),
+  debugLog: vi.fn(),
   verboseLog: vi.fn(),
 }));
 
@@ -211,6 +212,18 @@ describe('VideoPlayer', () => {
       view.unmount();
       await act(async () => { await vi.dynamicImportSettled(); });
       expect(hlsTestState.instances).toHaveLength(0);
+    });
+
+    it('does not attach an inactive fullscreen HLS neighbor even near the viewport', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const { container } = render(
+        <VideoPlayer videoId="inactive-neighbor" src="https://example.com/video.mp4"
+          hlsUrl="https://example.com/video.m3u8" manageVisibility={false} />,
+      );
+      await act(async () => { await vi.dynamicImportSettled(); });
+
+      expect(hlsTestState.instances).toHaveLength(0);
+      expect(container.querySelector('video')).not.toHaveAttribute('src');
     });
   });
 
@@ -471,7 +484,49 @@ describe('VideoPlayer', () => {
     });
   });
 
+  it('keeps the poster visible until HLS has frame data', async () => {
+    hlsTestState.isSupported.mockReturnValue(true);
+    const posterUrl = 'https://example.com/hls-poster.jpg';
+    const { container } = render(<VideoPlayer videoId="hls-poster" src="https://example.com/video.mp4"
+      hlsUrl="https://example.com/video.m3u8" poster={posterUrl} isPriority />);
+
+    await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected rendered video element');
+    const poster = container.querySelector(`img[src="${posterUrl}"]`);
+    expect(poster).toHaveClass('opacity-100');
+
+    act(() => hlsTestState.instances[0].handlers.hlsManifestParsed[0]('hlsManifestParsed', {}));
+    expect(poster).toHaveClass('opacity-100');
+
+    fireEvent.loadedData(video);
+    expect(poster).toHaveClass('opacity-0');
+  });
+
   describe('protected media auth failures', () => {
+    it('removes both posters when verified HLS playback needs a retry', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const verification = useAdultVerification();
+      hlsTestState.isSupported.mockReturnValue(true);
+      const posterUrl = 'https://example.com/hls-auth-poster.jpg';
+      await vi.mocked(useAdultVerification).withImplementation(() => ({ ...verification, isVerified: true }), async () => {
+        const { container } = render(<VideoPlayer videoId="hls-auth-poster" src="https://example.com/video.mp4"
+          hlsUrl="https://example.com/video.m3u8" poster={posterUrl} isPriority />);
+
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        const video = container.querySelector('video');
+        const posterSelector = `img[src="${posterUrl}"]`;
+        expect(video).toHaveAttribute('poster', posterUrl);
+        expect(container.querySelector(posterSelector)).toBeInTheDocument();
+
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { response: { code: 403 } }));
+
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(video).not.toHaveAttribute('poster');
+        expect(container.querySelector(posterSelector)).not.toBeInTheDocument();
+      });
+    });
+
     it('continues direct playback when auth preflight returns no result', async () => {
       const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
       (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
@@ -1212,6 +1267,42 @@ describe('VideoPlayer', () => {
       });
     });
 
+    it.each([
+      { hashDigit: '4', authorized: false, status: 401 },
+      { hashDigit: '0', authorized: true, status: 0 },
+    ])('keeps the rendition when the auth probe cannot rule out a refusal ($status)', async ({ hashDigit, ...authResult }) => {
+      const original = `https://media.divine.video/${hashDigit.repeat(64)}`;
+      const rendition = `${original}/720p.mp4`;
+      const { useAdultVerification, checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockReturnValue({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue(null),
+      });
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue(authResult);
+
+      const first = renderPlayer('rendition-auth-unconfirmed', original);
+      await waitFor(() => {
+        expect(first.video.src).toBe(rendition);
+      });
+
+      fireEvent.error(first.video);
+
+      await waitFor(() => {
+        expect(first.video.src).toBe(original);
+      });
+      await waitFor(() => {
+        expect(checkMediaAuth).toHaveBeenCalledWith(rendition);
+      });
+      first.unmount();
+
+      const second = renderPlayer('rendition-auth-unconfirmed', original);
+      await waitFor(() => {
+        expect(second.video.src).toBe(rendition);
+      });
+    });
+
     it('plays the faststart 480p MP4 for migrated classic Vines and falls back to original on error', async () => {
       const original = `https://media.divine.video/${'7'.repeat(64)}`;
       const { container } = render(
@@ -1328,6 +1419,418 @@ describe('VideoPlayer', () => {
         expect(priorityVideo.src).toBe('https://media.divine.video/priority.mp4');
       });
       expect(priorityVideo.getAttribute('poster')).toBe('https://media.divine.video/priority.jpg');
+    });
+
+    it('skips IntersectionObserver visibility reporting when manageVisibility is false', () => {
+      render(
+        <VideoPlayer
+          videoId="controlled-fullscreen"
+          src="https://example.com/controlled.mp4"
+          manageVisibility={false}
+          isPriority
+        />
+      );
+
+      expect(mockUpdateVideoVisibility).not.toHaveBeenCalled();
+    });
+
+    it('gives a deferred fullscreen neighbor the full spinner delay after activation', async () => {
+      vi.useFakeTimers();
+      try {
+        const props = {
+          videoId: 'fullscreen-neighbor',
+          src: 'https://example.com/neighbor.mp4',
+          manageVisibility: false,
+        };
+        const { rerender } = render(<VideoPlayer {...props} />);
+        await act(async () => { vi.advanceTimersByTime(1000); });
+
+        rerender(<VideoPlayer {...props} isPriority />);
+        await act(async () => { vi.advanceTimersByTime(249); });
+        expect(screen.queryByRole('img', { name: 'Loading...' })).not.toBeInTheDocument();
+
+        await act(async () => { vi.advanceTimersByTime(1); });
+        expect(screen.getByRole('img', { name: 'Loading...' })).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('measures visibility for the active fullscreen player without changing playback ownership', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const { useInView } = await import('react-intersection-observer');
+      const { useVideoMetricsTracker } = await import('@/hooks/useVideoMetricsTracker');
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(), activeVideoId: 'fullscreen:controlled',
+      });
+      const observedEntry = { intersectionRatio: 0.75 } as IntersectionObserverEntry;
+      const observation = (entry?: IntersectionObserverEntry): ReturnType<typeof useInView> => {
+        const ref = hlsTestState.inViewRef;
+        const inView = Boolean(entry);
+        const tuple: [typeof ref, boolean, IntersectionObserverEntry | undefined] = [ref, inView, entry];
+        return Object.assign(tuple, { ref, inView, entry });
+      };
+      vi.mocked(useInView).mockImplementation(({ skip } = {}) => observation(skip ? undefined : observedEntry));
+      vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+
+      const player = <VideoPlayer videoId="controlled" playbackId="fullscreen:controlled"
+        src="https://example.com/controlled.mp4" manageVisibility={false} />;
+      const { rerender } = render(player);
+
+      expect(useVideoMetricsTracker).toHaveBeenLastCalledWith(expect.objectContaining({ visibilityRatio: 0.75 }));
+      expect(mockUpdateVideoVisibility).not.toHaveBeenCalled();
+
+      // Skipping observation on deactivation can leave its previous entry intact.
+      vi.mocked(useInView).mockReturnValue(observation(observedEntry));
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(), activeVideoId: 'fullscreen:other',
+      });
+      rerender(<VideoPlayer {...player.props} />);
+      expect(useVideoMetricsTracker).toHaveBeenLastCalledWith(expect.objectContaining({ visibilityRatio: 0 }));
+    });
+
+    it('falls back from a failing progressive rendition to the original without blocking on checkMediaAuth', async () => {
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const original = `https://media.divine.video/${'8'.repeat(64)}`;
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockClear();
+      // Never resolve checkMediaAuth to prove rendition fallback does not wait on it.
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
+
+      const { container } = render(
+        <VideoPlayer videoId="fast-fallback" src={original} />
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+
+      await waitFor(() => {
+        expect(video.src).toBe(`${original}/720p.mp4`);
+      });
+
+      fireEvent.error(video);
+
+      await waitFor(() => {
+        expect(video.src).toBe(original);
+      });
+    });
+
+    it('checks media auth before moving from a rendition to a separate fallback file', async () => {
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const rendition = `https://media.divine.video/${'9'.repeat(64)}/720p.mp4`;
+      const { container } = render(
+        <VideoPlayer videoId="rendition-auth" src={rendition} fallbackUrls={['https://example.com/fallback.mp4']} />
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+      await act(async () => { expect(video.src).toBe(rendition); });
+
+      vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
+      fireEvent.error(video);
+
+      expect(checkMediaAuth).toHaveBeenNthCalledWith(2, rendition);
+      expect(await screen.findByText(/age-restricted content/i)).toBeInTheDocument();
+      expect(video.src).toBe(rendition);
+    });
+
+    it('shows the poster overlay above the video while loading and crossfades it out once loaded', async () => {
+      const { container } = render(
+        <VideoPlayer
+          videoId="poster-reveal"
+          src="https://example.com/poster-reveal.mp4"
+          poster="https://example.com/poster-reveal.jpg"
+          isPriority
+        />
+      );
+
+      const video = container.querySelector('video');
+      const posterOverlay = container.querySelector('img[src="https://example.com/poster-reveal.jpg"]');
+      expect(video).not.toBeNull();
+      expect(posterOverlay).not.toBeNull();
+      expect(posterOverlay?.className).toContain('opacity-100');
+
+      if (!video) throw new Error('expected rendered video element');
+      fireEvent.loadedData(video);
+
+      await waitFor(() => {
+        expect(posterOverlay?.className).toContain('opacity-0');
+      });
+    });
+  });
+
+  describe('next-video warming gate', () => {
+    const renderActivePlayer = async (videoId: string, isActive = true) => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: isActive ? videoId : 'some-other-video',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+      const { container } = render(<VideoPlayer videoId={videoId} src={`https://example.com/${videoId}.mp4`} />);
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+      return video;
+    };
+
+    const watchBufferingGate = async () => {
+      const { resetVideoPreloader, subscribeActiveVideoBuffering } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const changes: boolean[] = [];
+      subscribeActiveVideoBuffering((buffering) => changes.push(buffering));
+      return changes;
+    };
+
+    // Pause events are ignored until the mount-time mute sync settles
+    // (two frames for the active player, 100ms for an inactive one).
+    const settleMuteSync = async () => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      vi.useRealTimers();
+    };
+
+    afterEach(async () => {
+      vi.useRealTimers();
+      const { resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+    });
+
+    it('reopens the gate when the active video is paused while buffering', async () => {
+      const changes = await watchBufferingGate();
+      vi.useFakeTimers();
+      const video = await renderActivePlayer('paused-mid-stall');
+
+      await settleMuteSync();
+      fireEvent.waiting(video);
+      expect(changes.at(-1)).toBe(true);
+
+      fireEvent.pause(video);
+      expect(changes.at(-1)).toBe(false);
+    });
+
+    it('reopens the gate when the browser refuses to start the active video', async () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'play')
+        .mockRejectedValue(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      const changes = await watchBufferingGate();
+
+      await renderActivePlayer('autoplay-refused');
+
+      expect(changes).toContain(true);
+      await waitFor(() => {
+        expect(changes.at(-1)).toBe(false);
+      });
+    });
+
+    it('reopens the gate when a refused clip loads and is refused again', async () => {
+      vi.spyOn(HTMLMediaElement.prototype, 'play')
+        .mockRejectedValue(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      const changes = await watchBufferingGate();
+      vi.useFakeTimers();
+      const video = await renderActivePlayer('autoplay-refused-after-load');
+      // Let the mount-time play() retries (including the mute sync's) be refused first.
+      await settleMuteSync();
+      expect(changes.at(-1)).toBe(false);
+
+      // A real browser starts loading after the first refusal and retries play() once data arrives.
+      fireEvent.loadStart(video);
+      expect(changes.at(-1)).toBe(true);
+      fireEvent.loadedData(video);
+
+      await waitFor(() => {
+        expect(changes.at(-1)).toBe(false);
+      });
+    });
+
+    it('warms neighbors after a startup failure without waiting for a playing event', async () => {
+      const { useVideoPrefetch } = await import('@/hooks/useVideoPrefetch');
+      const { resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const video = await renderActivePlayer('startup-failure');
+      const nextUrl = 'https://example.com/upcoming.mp4';
+      const next = {
+        id: 'upcoming', videoUrl: nextUrl, pubkey: 'pub', kind: 34236, createdAt: 0,
+        content: '', hashtags: [], vineId: null, reposts: [], isVineMigrated: false,
+      };
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+      renderHook(() => useVideoPrefetch('startup-failure', [{ ...next, id: 'startup-failure' }, next]));
+
+      fireEvent.waiting(video);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      fireEvent.error(video);
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(nextUrl, expect.anything()));
+    });
+
+    it('reopens the gate when the active clip fails to load', async () => {
+      const changes = await watchBufferingGate();
+      const video = await renderActivePlayer('active-load-failure');
+      fireEvent.waiting(video);
+      expect(changes.at(-1)).toBe(true);
+
+      fireEvent.error(video);
+
+      await waitFor(() => {
+        expect(changes.at(-1)).toBe(false);
+      });
+    });
+
+    it('reopens the gate when the active clip turns out to need age verification', async () => {
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const changes = await watchBufferingGate();
+      let resolveProbe: (result: { authorized: boolean; status: number }) => void = () => {};
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockReturnValue(
+        new Promise((resolve) => { resolveProbe = resolve; }),
+      );
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: 'active-age-gated',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+      const { container } = render(
+        <VideoPlayer videoId="active-age-gated" src="https://media.divine.video/age-gated-video" />
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+      fireEvent.waiting(video);
+      expect(changes.at(-1)).toBe(true);
+
+      await act(async () => { resolveProbe({ authorized: false, status: 401 }); });
+
+      await waitFor(() => {
+        expect(changes.at(-1)).toBe(false);
+      });
+    });
+
+    it('closes the gate again while a newly verified viewer downloads the clip', async () => {
+      const { useAdultVerification, checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue({ authorized: false, status: 401 });
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+      const changes = await watchBufferingGate();
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: 'verified-download',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+      const src = 'https://media.divine.video/verified-download';
+      const videoData = {
+        id: 'verified-download', pubkey: 'pub', kind: 34236, createdAt: 0, content: '',
+        videoUrl: src, hashtags: [], vineId: null, reposts: [], isVineMigrated: false, ageRestricted: true,
+      };
+      const view = render(<VideoPlayer videoId="verified-download" src={src} videoData={videoData} />);
+      // The age gate is up, so warming may run.
+      await waitFor(() => expect(changes.at(-1)).toBe(false));
+
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue('Nostr verified-download'),
+      }));
+      view.rerender(<VideoPlayer videoId="verified-download" src={src} videoData={videoData} />);
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(src, expect.anything()));
+
+      // The download runs before the element has a src, so no loadstart closes the gate.
+      expect(changes.at(-1)).toBe(true);
+    });
+
+    it('keeps warming paused while a verified download is pending after autoplay is refused', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockReturnValue({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue('Nostr verified-download'),
+      });
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: 'verified-autoplay-refused',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+      vi.spyOn(HTMLMediaElement.prototype, 'play')
+        .mockRejectedValue(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+      const changes = await watchBufferingGate();
+      const src = 'https://media.divine.video/verified-autoplay-refused';
+      render(
+        <VideoPlayer
+          videoId="verified-autoplay-refused"
+          src={src}
+          videoData={{
+            id: 'verified-autoplay-refused', pubkey: 'pub', kind: 34236, createdAt: 0, content: '',
+            videoUrl: src, hashtags: [], vineId: null, reposts: [], isVineMigrated: false, ageRestricted: true,
+          }}
+        />
+      );
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(src, expect.anything()));
+      expect(changes.at(-1)).toBe(true);
+    });
+
+    it('leaves the gate alone while an inactive card downloads an age-restricted clip', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue('Nostr inactive-download'),
+      }));
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+      const changes = await watchBufferingGate();
+      const src = 'https://media.divine.video/inactive-download';
+      render(
+        <VideoPlayer
+          videoId="inactive-download"
+          src={src}
+          videoData={{
+            id: 'inactive-download', pubkey: 'pub', kind: 34236, createdAt: 0, content: '',
+            videoUrl: src, hashtags: [], vineId: null, reposts: [], isVineMigrated: false, ageRestricted: true,
+          }}
+        />
+      );
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(src, expect.anything()));
+      expect(changes).toEqual([]);
+    });
+
+    it('keeps the gate closed when an inactive video fails to load', async () => {
+      const { notifyActiveVideoBuffering } = await import('@/lib/videoPreloader');
+      const changes = await watchBufferingGate();
+      vi.useFakeTimers();
+      const video = await renderActivePlayer('inactive-load-failure', false);
+
+      notifyActiveVideoBuffering('some-other-video', true);
+      fireEvent.error(video);
+      await settleMuteSync();
+
+      expect(changes).toEqual([true]);
+    });
+
+    it('keeps the gate closed when an inactive video pauses', async () => {
+      const { notifyActiveVideoBuffering } = await import('@/lib/videoPreloader');
+      const changes = await watchBufferingGate();
+      vi.useFakeTimers();
+      const video = await renderActivePlayer('inactive-neighbor', false);
+      await settleMuteSync();
+
+      notifyActiveVideoBuffering('some-other-video', true);
+      fireEvent.pause(video);
+
+      expect(changes).toEqual([true]);
     });
   });
 });

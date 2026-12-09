@@ -37,8 +37,8 @@ import { useBadges } from '@/hooks/useBadges';
 import { InlineBadges } from '@/components/InlineBadges';
 import { cn } from '@/lib/utils';
 import { MuteType } from '@/types/moderation';
-import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
-import { getPrimaryHlsUrl } from '@/lib/videoParser';
+import { getInitialHlsUrl } from '@/lib/divineMediaUrls';
+import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { SmartLink } from '@/components/SmartLink';
 import type { ViewTrafficSource } from '@/hooks/useViewEventPublisher';
@@ -102,19 +102,7 @@ export function FullscreenVideoItem({
   // Subscribe to bandwidth tier changes for adaptive HLS quality
   const _bandwidthTier = useBandwidthTier();
 
-  // Compute optimal HLS URL based on current bandwidth tier
-  const optimalHlsUrl = getOptimalVideoUrl(video.videoUrl);
-  // Classic Vine detection — used for HLS skip and forced square aspect ratio
-  // Vine shut down Jan 17, 2017 (unix 1484611200) — videos with originalVineTimestamp
-  // before that date are almost certainly classic Vines even without origin/platform tags
-  const isClassicVine = video.isVineMigrated ||
-    (video.originalVineTimestamp !== undefined && video.originalVineTimestamp < 1484611200);
-  // SKIP HLS for short-form videos — HLS adds 2 extra round-trips (manifest + segment)
-  // that are unnecessary for small ~6-second videos (~2-4MB). Direct MP4 loads in a single request.
-  // Classic Vines also skip HLS because the transcoder distorts square 480x480 aspect ratio.
-  const isShortForm = !video.duration || video.duration <= 60;
-  const effectiveHlsUrl = getPrimaryHlsUrl(video)
-    || ((isClassicVine || isShortForm) ? undefined : (video.hlsUrl || (optimalHlsUrl !== video.videoUrl ? optimalHlsUrl : undefined)));
+  const effectiveHlsUrl = getInitialHlsUrl(video);
 
   const [showComments, setShowComments] = useState(false);
   const [videoError, setVideoError] = useState(false);
@@ -144,10 +132,10 @@ export function FullscreenVideoItem({
   const { mutate: deleteVideo, isPending: isDeleting } = useDeleteVideo();
   const isOwnVideo = useIsOwnVideo(video);
   const supportsDivineInteractions = supportsDivineVideoInteractions(video);
-  const { data: reactions } = useVideoReactions(video.id, video.pubkey, video.vineId, { enabled: supportsDivineInteractions });
+  const { data: reactions } = useVideoReactions(video.id, video.pubkey, video.vineId, { enabled: isActive && supportsDivineInteractions });
   const { data: lists } = useVideosInLists(
-    supportsDivineInteractions ? video.vineId ?? undefined : undefined,
-    supportsDivineInteractions ? video.id : undefined,
+    isActive && supportsDivineInteractions ? video.vineId ?? undefined : undefined,
+    isActive && supportsDivineInteractions ? video.id : undefined,
   );
   const playbackCountLabel = video.isVineMigrated
     ? formatClassicVineViewBreakdown(viewCount, video.loopCount ?? 0)
@@ -159,7 +147,7 @@ export function FullscreenVideoItem({
     initialAvatar: video.authorAvatar,
   });
   const author = enhanceAuthorData(authorData.data, video.pubkey);
-  const badgesQuery = useBadges(video.pubkey);
+  const badgesQuery = useBadges(isActive ? video.pubkey : undefined);
   const metadata = author.metadata;
 
   // Use raw author data to detect real vs generated names
@@ -202,10 +190,16 @@ export function FullscreenVideoItem({
     }
   }, [isActive, playbackId, video.id, setActiveVideo]);
 
+  useEffect(() => {
+    if (isActive && (isMediaCovered || videoError)) {
+      notifyActiveVideoBuffering(playbackId ?? video.id, false);
+    }
+  }, [isActive, isMediaCovered, videoError, playbackId, video.id]);
+
   // Handle tap on video area to toggle play/pause
   const handleOverlayClick = useCallback(() => {
-    // Toggle this item's own video element. The fullscreen feed mounts every
-    // item, so multiple <video> elements are in the document at once;
+    // Toggle this item's own video element. The fullscreen feed keeps its
+    // immediate neighbors mounted, so multiple <video> elements can coexist;
     // document.querySelector('video') would grab the first one, not the one the
     // user tapped. Use the ref VideoPlayer forwards to its <video>.
     const videoEl = videoElementRef.current;
@@ -291,6 +285,8 @@ export function FullscreenVideoItem({
             fallbackUrls={video.fallbackVideoUrls}
             poster={video.thumbnailUrl}
             blurhash={video.blurhash}
+            isPriority={isActive}
+            manageVisibility={false}
             className="w-full h-full object-contain"
             onError={() => setVideoError(true)}
             onEnded={onEnded}

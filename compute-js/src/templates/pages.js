@@ -30,9 +30,10 @@ export function feedPagePath(pathname) {
  * @param {string} options.feedType - Feed type (trending, recent, classics)
  * @param {string} options.pathname - Request path; it alone decides whether this is the homepage
  * @param {string} options.feedJson - Stringified feed data for window.__DIVINE_FEED__
+ * @param {string} [options.feedApiBaseUrl] - API used to render a Classics feed
  * @param {Object} [options.staticAssets] - Build manifest asset paths
  */
-export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJson = '', staticAssets = null }) {
+export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJson = '', staticAssets = null, feedApiBaseUrl }) {
   // No default: a discovery feed rendered without its path would silently get
   // the homepage's title, description and canonical.
   if (typeof pathname !== 'string') {
@@ -81,8 +82,9 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
   }
 
   // Inject a compact version of feed data for React (strip bulky Nostr event tags)
+  const apiInjection = feedApiBaseUrl ? `window.__DIVINE_FEED_API__=${serializeJsonForScript(feedApiBaseUrl)};` : '';
   const jsonInjection = feedJson
-    ? `<script>window.__DIVINE_FEED__=${escapeJsonForScript(feedJson)};window.__DIVINE_FEED_TYPE__=${serializeJsonForScript(feedType)};</script>`
+    ? `<script>window.__DIVINE_FEED__=${escapeJsonForScript(feedJson)};window.__DIVINE_FEED_TYPE__=${serializeJsonForScript(feedType)};${apiInjection}</script>`
     : '';
 
   return renderShell({

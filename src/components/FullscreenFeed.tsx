@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { FullscreenVideoItem } from '@/components/FullscreenVideoItem';
 import { useVideoPlayback } from '@/hooks/useVideoPlayback';
+import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
 import { useDeferredVideoMetrics } from '@/hooks/useDeferredVideoMetrics';
 import { useOptimisticLike } from '@/hooks/useOptimisticLike';
 import { useOptimisticRepost } from '@/hooks/useOptimisticRepost';
@@ -27,6 +28,8 @@ interface FullscreenFeedProps {
   autoAdvance?: boolean;
   onVideoChange?: (videoId: string) => void;
 }
+
+const FULLSCREEN_RENDER_WINDOW = 1;
 
 // Wrapper component to provide metrics for each video
 function FullscreenVideoWithMetrics({
@@ -52,9 +55,9 @@ function FullscreenVideoWithMetrics({
   const { toggleRepost } = useOptimisticRepost();
   const { openLoginDialog } = useLoginDialog();
 
-  // Load metrics for this video
+  // Only load per-video metrics and interactions for the active fullscreen video
   const { socialMetrics, userInteractions } = useDeferredVideoMetrics({
-    enabled: supportsDivineVideoInteractions(video),
+    enabled: isActive && supportsDivineVideoInteractions(video),
     videoId: video.id,
     videoPubkey: video.pubkey,
     vineId: video.vineId,
@@ -173,9 +176,13 @@ function FullscreenVideoWithMetrics({
       viewCount={displayCount}
       onEnded={onEnded}
       loopPlayback={loopPlayback}
-      playbackId={`fullscreen:${video.id}`}
+      playbackId={getFullscreenPlaybackId(video.id)}
     />
   );
+}
+
+function getFullscreenPlaybackId(videoId: string): string {
+  return `fullscreen:${videoId}`;
 }
 
 export function FullscreenFeed({
@@ -191,18 +198,29 @@ export function FullscreenFeed({
   const [currentIndex, setCurrentIndex] = useState(startIndex);
   const [mounted, setMounted] = useState(false);
   const [awaitingNextPage, setAwaitingNextPage] = useState(false);
-  const { setGlobalMuted, globalMuted } = useVideoPlayback();
+  const { setGlobalMuted, globalMuted, setVisibilitySuspended } = useVideoPlayback();
   const previousMutedState = useRef(globalMuted);
   const onVideoChangeRef = useRef(onVideoChange);
   const lastReportedVideoIdRef = useRef<string>();
-  const scrollToIndex = useCallback((index: number, behavior: ScrollBehavior = 'smooth') => {
+  const scrollToIndex = useCallback((index: number) => {
     const targetElement = containerRef.current?.children[index] as HTMLElement | undefined;
-    targetElement?.scrollIntoView({ behavior });
+    targetElement?.scrollIntoView({ behavior: 'instant' });
   }, []);
 
   useEffect(() => {
     onVideoChangeRef.current = onVideoChange;
   }, [onVideoChange]);
+
+  // Suspend background feed IntersectionObserver switching while fullscreen owns playback
+  useEffect(() => {
+    setVisibilitySuspended(true);
+    return () => {
+      setVisibilitySuspended(false);
+    };
+  }, [setVisibilitySuspended]);
+
+  const activeVideoId = videos[currentIndex]?.id ?? null;
+  useVideoPrefetch(activeVideoId, videos, activeVideoId ? getFullscreenPlaybackId(activeVideoId) : null);
 
   // Unmute when entering fullscreen, restore on exit
   useEffect(() => {
@@ -229,7 +247,7 @@ export function FullscreenFeed({
   // Scroll to start index on mount
   useEffect(() => {
     if (containerRef.current && mounted) {
-      scrollToIndex(startIndex, 'instant');
+      scrollToIndex(startIndex);
     }
   }, [mounted, scrollToIndex, startIndex]);
 
@@ -247,6 +265,13 @@ export function FullscreenFeed({
     onVideoChangeRef.current?.(activeVideo.id);
   }, [currentIndex, videos]);
 
+  const selectIndex = useCallback((index: number) => {
+    setCurrentIndex(index);
+    if (!awaitingNextPage && hasMore && onLoadMore && index >= videos.length - 3) {
+      onLoadMore();
+    }
+  }, [awaitingNextPage, hasMore, onLoadMore, videos.length]);
+
   // Handle scroll to detect current video
   const handleScroll = useCallback(() => {
     if (!containerRef.current) return;
@@ -259,14 +284,9 @@ export function FullscreenFeed({
     const newIndex = Math.round(scrollTop / viewportHeight);
 
     if (newIndex !== currentIndex && newIndex >= 0 && newIndex < videos.length) {
-      setCurrentIndex(newIndex);
-
-      // Load more videos when near the end
-      if (!awaitingNextPage && hasMore && onLoadMore && newIndex >= videos.length - 3) {
-        onLoadMore();
-      }
+      selectIndex(newIndex);
     }
-  }, [awaitingNextPage, currentIndex, videos.length, hasMore, onLoadMore]);
+  }, [currentIndex, selectIndex, videos.length]);
 
   useEffect(() => {
     if (!awaitingNextPage || currentIndex >= videos.length - 1) {
@@ -284,8 +304,9 @@ export function FullscreenFeed({
     }
 
     if (currentIndex < videos.length - 1) {
-      setCurrentIndex(index => Math.min(index + 1, videos.length - 1));
-      scrollToIndex(currentIndex + 1);
+      const nextIndex = currentIndex + 1;
+      selectIndex(nextIndex);
+      scrollToIndex(nextIndex);
       return;
     }
 
@@ -293,29 +314,43 @@ export function FullscreenFeed({
       setAwaitingNextPage(true);
       onLoadMore();
     }
-  }, [autoAdvance, awaitingNextPage, currentIndex, hasMore, onLoadMore, scrollToIndex, videos.length]);
+  }, [autoAdvance, awaitingNextPage, currentIndex, hasMore, onLoadMore, scrollToIndex, selectIndex, videos.length]);
 
   // Handle keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented || e.isComposing ||
+        (e.target instanceof HTMLElement && (
+          e.target.isContentEditable || e.target.closest('input, textarea, select, [role="dialog"], [role="textbox"]')
+        ))
+      ) {
+        return;
+      }
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowDown' || e.key === 'j') {
         // Next video
         if (currentIndex < videos.length - 1) {
-          scrollToIndex(currentIndex + 1);
+          e.preventDefault();
+          const nextIndex = currentIndex + 1;
+          selectIndex(nextIndex);
+          scrollToIndex(nextIndex);
         }
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
         // Previous video
         if (currentIndex > 0) {
-          scrollToIndex(currentIndex - 1);
+          e.preventDefault();
+          const prevIndex = currentIndex - 1;
+          setCurrentIndex(prevIndex);
+          scrollToIndex(prevIndex);
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, onClose, scrollToIndex, videos.length]);
+  }, [currentIndex, onClose, scrollToIndex, selectIndex, videos.length]);
 
   // Portal content
   const content = (
@@ -334,15 +369,23 @@ export function FullscreenFeed({
         }}
       >
         {videos.map((video, index) => (
-          <FullscreenVideoWithMetrics
-            key={video.id}
-            video={video}
-            index={index}
-            isActive={index === currentIndex}
-            onBack={onClose}
-            onEnded={handleAdvance}
-            loopPlayback={!autoAdvance}
-          />
+          Math.abs(index - currentIndex) <= FULLSCREEN_RENDER_WINDOW ? (
+            <FullscreenVideoWithMetrics
+              key={video.id}
+              video={video}
+              index={index}
+              isActive={index === currentIndex}
+              onBack={onClose}
+              onEnded={handleAdvance}
+              loopPlayback={!autoAdvance}
+            />
+          ) : (
+            <div
+              key={video.id}
+              className="h-screen w-full snap-start snap-always relative bg-black flex items-center justify-center"
+              data-testid={`fullscreen-placeholder-${video.id}`}
+            />
+          )
         ))}
       </div>
     </div>

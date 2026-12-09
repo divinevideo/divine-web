@@ -1,7 +1,7 @@
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
-import { useEffect, useCallback, useState, useMemo, useRef } from 'react';
+import { useContext, useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSeoMeta, useHead } from '@unhead/react';
 import { Hash, User, X, CircleNotch as Loader2 } from '@phosphor-icons/react';
@@ -22,6 +22,8 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useRepostVideo } from '@/hooks/usePublishVideo';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useVideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
+import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
+import { VideoPlaybackContext } from '@/contexts/VideoPlaybackContext';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/useToast';
@@ -55,9 +57,10 @@ interface VideoPageCardActions {
   handleCloseComments: () => void;
 }
 
-function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, maxPlaybackDuration }: {
+function VideoCardWithMetrics({ video, shareUrl, isPriority, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, maxPlaybackDuration }: {
   video: ParsedVideoData;
   shareUrl?: string;
+  isPriority?: boolean;
   userInteractions?: UserInteractions;
   actions: VideoPageCardActions;
   showComments: boolean;
@@ -82,7 +85,7 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
     } else await actions.handleRepost(video);
   };
   return (
-    <VideoCard video={videoForCard} shareUrl={shareUrl} className="max-w-xl mx-auto" layout="vertical"
+    <VideoCard video={videoForCard} shareUrl={shareUrl} isPriority={isPriority} className="max-w-xl mx-auto" layout="vertical"
       onLike={handleVideoLike} onRepost={handleVideoRepost}
       onOpenComments={() => actions.handleOpenComments(video)} onCloseComments={actions.handleCloseComments}
       isLiked={userInteractions?.hasLiked || false} isReposted={userInteractions?.hasReposted || false}
@@ -90,6 +93,17 @@ function VideoCardWithMetrics({ video, shareUrl, userInteractions, actions, show
       viewCount={displayCount} showComments={showComments} navigationContext={navigationContext || undefined}
       onPlaybackStarted={onPlaybackStarted} maxPlaybackDuration={maxPlaybackDuration} />
   );
+}
+
+/**
+ * Warms the clips after the active one. It reads playback state itself so the
+ * page doesn't re-render on every activation, pause or mute change.
+ */
+function NavigationPrefetcher({ videos }: { videos: ParsedVideoData[] }) {
+  const activePlaybackId = useContext(VideoPlaybackContext)?.activeVideoId;
+  const inlineActiveVideoId = activePlaybackId?.startsWith('fullscreen:') ? null : (activePlaybackId ?? null);
+  useVideoPrefetch(inlineActiveVideoId, videos);
+  return null;
 }
 
 type VideoPageProps =
@@ -381,10 +395,13 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   // Like VideoFeed: the app link stays under the first video that played, so
   // later autoplays don't pull it out from above the viewport and shift the page.
   const handleScrollPlaybackStarted = useCallback((videoId: string) => {
+    setPrimaryVideoLoaded(true);
     setPlayedVideoId((current) =>
       current && visibleVideos.some((visibleVideo) => visibleVideo.id === current) ? current : videoId
     );
   }, [visibleVideos]);
+
+  const prefetchVideos = useMemo(() => videos?.filter(isVideoVisible) ?? [], [videos, isVideoVisible]);
 
   const hasMoreToShow = maxRendered < (videos?.length || 0);
   const hiddenRowsInWindow = visibleVideos.length < Math.min(maxRendered, videos?.length || 0);
@@ -904,6 +921,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   if (showFeedMode) {
     return (
       <div className="container py-6">
+        <NavigationPrefetcher videos={prefetchVideos} />
         {/* Header with close button */}
         <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b pb-3 mb-4 -mx-4 px-4">
           <div className="flex items-center justify-between max-w-xl mx-auto">
@@ -1004,6 +1022,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
                   <VideoCardWithMetrics
                     video={video}
                     shareUrl={isCurrentVideo ? routeShareUrl : undefined}
+                    isPriority={isCurrentVideo}
                     onPlaybackStarted={() => handleScrollPlaybackStarted(video.id)}
                     actions={videoCardActions}
                     showComments={showCommentsForVideo === video.id}
@@ -1042,6 +1061,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   // Single video mode: show just the current video with navigation
   return (
     <div className="container py-6">
+      <NavigationPrefetcher videos={prefetchVideos} />
       {/* Subtle Navigation Context Info */}
       {context && (
         <div className="mb-4">
@@ -1172,8 +1192,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
           <VideoCardWithMetrics
             video={currentVideo}
             shareUrl={routeShareUrl}
+            isPriority
             maxPlaybackDuration={isRecapPermalink(currentVideo) ? YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS : undefined}
-            onPlaybackStarted={() => setPlayedVideoId(currentVideo.id)}
+            onPlaybackStarted={() => handleScrollPlaybackStarted(currentVideo.id)}
             actions={videoCardActions}
             showComments={showCommentsForVideo === currentVideo.id}
             navigationContext={effectiveNavigationContext}
