@@ -2,6 +2,7 @@
 // ABOUTME: Uses video provider hook with automatic Funnelcake/WebSocket selection
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
@@ -604,14 +605,16 @@ export function VideoFeed({
 
         {/* Add to List Dialog */}
         {showListDialog && (
-          <Suspense fallback={null}>
-            <AddToListDialog
-              videoId={showListDialog.videoId}
-              videoPubkey={showListDialog.videoPubkey}
-              open={true}
-              onClose={() => setShowListDialog(null)}
-            />
-          </Suspense>
+          <ErrorBoundary fallback={null}>
+            <Suspense fallback={null}>
+              <AddToListDialog
+                videoId={showListDialog.videoId}
+                videoPubkey={showListDialog.videoPubkey}
+                open={true}
+                onClose={() => setShowListDialog(null)}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
       </div>
     );
@@ -680,14 +683,16 @@ export function VideoFeed({
 
       {/* Add to List Dialog */}
       {showListDialog && (
-        <Suspense fallback={null}>
-          <AddToListDialog
-            videoId={showListDialog.videoId}
-            videoPubkey={showListDialog.videoPubkey}
-            open={true}
-            onClose={() => setShowListDialog(null)}
-          />
-        </Suspense>
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <AddToListDialog
+              videoId={showListDialog.videoId}
+              videoPubkey={showListDialog.videoPubkey}
+              open={true}
+              onClose={() => setShowListDialog(null)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

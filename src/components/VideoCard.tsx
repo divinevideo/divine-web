@@ -53,6 +53,7 @@ import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPl
 import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
 import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 const VideoCommentsModal = lazy(() =>
   import('@/components/VideoCommentsModal').then((m) => ({ default: m.VideoCommentsModal }))
@@ -605,6 +606,9 @@ export function VideoCard({
 
   return (
     <>
+      {/* Lazy dialogs sit in their own boundary: if a chunk fails to load (offline, or a
+          deploy replaced its hashed file), the card stays up instead of the whole app. */}
+      <ErrorBoundary fallback={null}>
       {/* Comments Modal */}
       {supportsDivineInteractions && (showComments || hasOpenedComments) && (
         <Suspense fallback={null}>
@@ -628,6 +632,7 @@ export function VideoCard({
           />
         </Suspense>
       )}
+      </ErrorBoundary>
 
     <Card variant="brand" accent={accent} className={cn('overflow-hidden', className)}>
       {/* Repost indicator - NEW: Show repost count */}
@@ -1167,7 +1172,8 @@ export function VideoCard({
       </div>
     </Card>
 
-    {/* Dialogs */}
+    {/* Dialogs (lazy; see the boundary note above the comments modal) */}
+    <ErrorBoundary fallback={null}>
     {showReportDialog && (
       <Suspense fallback={null}>
         <ReportContentDialog
@@ -1225,6 +1231,7 @@ export function VideoCard({
         />
       </Suspense>
     )}
+    </ErrorBoundary>
     </>
   );
 }

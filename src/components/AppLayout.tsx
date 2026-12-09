@@ -3,6 +3,7 @@ import { Outlet, useSearchParams } from 'react-router-dom';
 import { AppHeader } from '@/components/AppHeader';
 import { BottomNav } from '@/components/BottomNav';
 import { AppSidebar } from '@/components/AppSidebar';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import {
@@ -72,17 +73,19 @@ export function AppLayout() {
 
       {/* Fullscreen video feed overlay */}
       {fullscreenState.isOpen && (
-        <Suspense fallback={null}>
-          <FullscreenFeed
-            videos={fullscreenState.videos}
-            startIndex={fullscreenState.startIndex}
-            onClose={handleCloseFullscreen}
-            onLoadMore={onLoadMore}
-            hasMore={hasMore}
-            autoAdvance={compilationRequest.play}
-            onVideoChange={handleCompilationVideoChange}
-          />
-        </Suspense>
+        <ErrorBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <FullscreenFeed
+              videos={fullscreenState.videos}
+              startIndex={fullscreenState.startIndex}
+              onClose={handleCloseFullscreen}
+              onLoadMore={onLoadMore}
+              hasMore={hasMore}
+              autoAdvance={compilationRequest.play}
+              onVideoChange={handleCompilationVideoChange}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   );

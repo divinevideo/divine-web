@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './AppLayout';
@@ -50,43 +50,58 @@ vi.mock('@/contexts/FullscreenFeedContext', () => ({
   }),
 }));
 
+const fullscreenChunk = vi.hoisted(() => ({
+  fails: false,
+  reloadAfterModuleLoadFailure: vi.fn(),
+}));
+
+vi.mock('@/lib/moduleLoadRecovery', () => ({
+  reloadAfterModuleLoadFailure: fullscreenChunk.reloadAfterModuleLoadFailure,
+}));
+
+interface MockFullscreenFeedProps {
+  videos: ParsedVideoData[];
+  onClose: () => void;
+  onVideoChange?: (videoId: string) => void;
+}
+
 vi.mock('@/components/FullscreenFeed', () => ({
-  FullscreenFeed: ({
-    videos,
-    onClose,
-    onVideoChange,
-  }: {
-    videos: ParsedVideoData[];
-    onClose: () => void;
-    onVideoChange?: (videoId: string) => void;
-  }) => {
-    const lastReportedVideoIdRef = useRef<string>();
-
-    useEffect(() => {
-      const activeVideoId = videos[0]?.id;
-      if (!activeVideoId || lastReportedVideoIdRef.current === activeVideoId) {
-        return;
-      }
-
-      lastReportedVideoIdRef.current = activeVideoId;
-      onVideoChange?.(activeVideoId);
-    }, [onVideoChange, videos]);
-
-    return (
-      <div>
-        <button type="button" onClick={onClose}>
-          close fullscreen
-        </button>
-        <button type="button" onClick={() => onVideoChange?.('video-1')}>
-          report video 1
-        </button>
-        <button type="button" onClick={() => onVideoChange?.('video-2')}>
-          report video 2
-        </button>
-      </div>
-    );
+  FullscreenFeed: (props: MockFullscreenFeedProps) => {
+    if (fullscreenChunk.fails) {
+      // What React.lazy throws when a deploy has replaced the chunk's hashed file.
+      throw new TypeError('Failed to fetch dynamically imported module: https://divine.video/assets/FullscreenFeed-abc123.js');
+    }
+    return <MockFullscreenFeed {...props} />;
   },
 }));
+
+function MockFullscreenFeed({ videos, onClose, onVideoChange }: MockFullscreenFeedProps) {
+  const lastReportedVideoIdRef = useRef<string>();
+
+  useEffect(() => {
+    const activeVideoId = videos[0]?.id;
+    if (!activeVideoId || lastReportedVideoIdRef.current === activeVideoId) {
+      return;
+    }
+
+    lastReportedVideoIdRef.current = activeVideoId;
+    onVideoChange?.(activeVideoId);
+  }, [onVideoChange, videos]);
+
+  return (
+    <div>
+      <button type="button" onClick={onClose}>
+        close fullscreen
+      </button>
+      <button type="button" onClick={() => onVideoChange?.('video-1')}>
+        report video 1
+      </button>
+      <button type="button" onClick={() => onVideoChange?.('video-2')}>
+        report video 2
+      </button>
+    </div>
+  );
+}
 
 function renderLayout(path: string) {
   window.history.pushState(null, '', path);
@@ -107,6 +122,21 @@ describe('AppLayout', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    fullscreenChunk.fails = false;
+  });
+
+  it('keeps the page up when the fullscreen feed chunk fails to load, and still tries the reload recovery', async () => {
+    fullscreenChunk.fails = true;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderLayout('/');
+
+      await waitFor(() => expect(fullscreenChunk.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('page content')).toBeInTheDocument();
+      expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 
   afterEach(() => {

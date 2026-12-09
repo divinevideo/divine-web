@@ -66,7 +66,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render() {
     if (this.state.hasError) {
-      if (this.props.fallback) {
+      // `fallback={null}` is a real choice: render nothing in place of a broken
+      // lazy dialog instead of the full-page error screen.
+      if (this.props.fallback !== undefined) {
         return this.props.fallback;
       }
 

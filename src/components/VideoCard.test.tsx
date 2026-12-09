@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
@@ -147,12 +147,27 @@ vi.mock('@/components/ThumbnailPlayer', () => ({
   ),
 }));
 
+const dialogMocks = vi.hoisted(() => ({
+  commentsChunkFails: false,
+  reloadAfterModuleLoadFailure: vi.fn(),
+}));
+
+vi.mock('@/lib/moduleLoadRecovery', () => ({
+  reloadAfterModuleLoadFailure: dialogMocks.reloadAfterModuleLoadFailure,
+}));
+
 vi.mock('@/components/VideoCommentsModal', () => ({
-  VideoCommentsModal: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => (
-    <div data-testid="comments-modal" data-open={String(open)}>
-      <button type="button" onClick={() => onOpenChange(false)}>Close comments</button>
-    </div>
-  ),
+  VideoCommentsModal: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
+    if (dialogMocks.commentsChunkFails) {
+      // What React.lazy throws when a deploy has replaced the chunk's hashed file.
+      throw new TypeError('Failed to fetch dynamically imported module: https://divine.video/assets/VideoCommentsModal-abc123.js');
+    }
+    return (
+      <div data-testid="comments-modal" data-open={String(open)}>
+        <button type="button" onClick={() => onOpenChange(false)}>Close comments</button>
+      </div>
+    );
+  },
 }));
 
 vi.mock('@/components/VideoReactionsModal', () => ({
@@ -934,6 +949,25 @@ describe('VideoCard', () => {
   });
 
   describe('lazy dialogs', () => {
+    beforeEach(() => {
+      dialogMocks.commentsChunkFails = false;
+      dialogMocks.reloadAfterModuleLoadFailure.mockClear();
+    });
+
+    it('keeps the card up when a dialog chunk fails to load, and still tries the reload recovery', async () => {
+      dialogMocks.commentsChunkFails = true;
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        render(<VideoCard video={baseVideo} likeCount={3} showComments />);
+
+        await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'View who liked this video' })).toBeInTheDocument();
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
     it('mounts the comments modal only once comments open, after its chunk loads', async () => {
       const { rerender } = render(<VideoCard video={baseVideo} />);
       expect(screen.queryByTestId('comments-modal')).not.toBeInTheDocument();
