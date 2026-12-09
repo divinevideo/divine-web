@@ -262,19 +262,15 @@ export function useInfiniteVideosFunnelcake({
         : [];
       const isIconicClassicsParam = isIconicClassicsPageParam(pageParam);
       if (iconicClassics.length > 0 && (!pageParam || isIconicClassicsParam)) {
-        if (!pageParam && typeof window !== 'undefined' && window.__DIVINE_FEED_TYPE__ === 'classics' && window.__DIVINE_FEED__) {
-          delete window.__DIVINE_FEED__;
-          delete window.__DIVINE_FEED_TYPE__;
-        }
-
         const startOffset = isIconicClassicsParam ? pageParam.offset : 0;
         const rawSlice = iconicClassics.slice(startOffset, startOffset + pageSize);
-        const page = transformToVideoPage(
-          { videos: rawSlice, has_more: true, next_cursor: undefined },
-          'timestamp'
-        );
+        const page = transformToVideoPage(rawSlice);
 
         if (page.videos.length > 0 || startOffset > 0) {
+          if (!pageParam && typeof window !== 'undefined' && window.__DIVINE_FEED_TYPE__ === 'classics') {
+            delete window.__DIVINE_FEED__;
+            delete window.__DIVINE_FEED_TYPE__;
+          }
           const nextOffset = startOffset + rawSlice.length;
           performanceMonitor.recordFeedLoad({
             feedType: 'funnelcake-classics-iconic',
@@ -497,10 +493,20 @@ export function useInfiniteVideosFunnelcake({
 
       if (isArchiveClassicsParam && pageParam.seenVideoKeys.length > 0) {
         const seenKeys = new Set(pageParam.seenVideoKeys);
-        page = {
-          ...page,
-          videos: page.videos.filter((video) => !seenKeys.has(videoAddress(video))),
-        };
+        const unseen = (video: ParsedVideoData) => !seenKeys.has(videoAddress(video));
+        let videos = page.videos.filter(unseen);
+        let fetchedRows = page.fetchedRows;
+        let archiveOffset = pageParam.offset;
+        // Fullscreen auto-advance waits for another clip. Keep loading if a
+        // whole archive page repeats curated clips and advances the offset.
+        while (videos.length === 0 && page.offset !== undefined && page.offset > archiveOffset) {
+          archiveOffset = page.offset;
+          const next = await fetchVideos(effectiveApiUrl, { ...options, offset: archiveOffset });
+          page = transformToVideoPage(next, 'offset');
+          fetchedRows += page.fetchedRows;
+          videos = page.videos.filter(unseen);
+        }
+        page = { ...page, videos, fetchedRows };
       }
 
       if (feedType === 'recommendations' && responseMode === 'recommendations' && isRecommendationsCursorParam) {
@@ -568,27 +574,19 @@ export function useInfiniteVideosFunnelcake({
         const nextOffset = (randomStartOffset + allPages.length * pageSize) % randomizeWithinTop;
         return { offset: nextOffset };
       }
-      if (feedType === 'classics' && lastPage.mode === 'iconic') {
-        if (lastPage.iconicNextOffset !== undefined) {
+      if (feedType === 'classics' && (lastPage.mode === 'iconic' || lastPage.mode === 'archive')) {
+        if (lastPage.mode === 'iconic' && lastPage.iconicNextOffset !== undefined) {
           return {
             mode: 'iconic' as const,
             offset: lastPage.iconicNextOffset,
           };
         }
 
-        return {
-          mode: 'archive' as const,
-          offset: 0,
-          seenVideoKeys: allPages
-            .filter((page) => page.mode === 'iconic')
-            .flatMap((page) => page.videos.map(videoAddress)),
-        };
-      }
-      if (feedType === 'classics' && lastPage.mode === 'archive') {
-        return lastPage.offset !== undefined
+        const offset = lastPage.mode === 'iconic' ? 0 : lastPage.offset;
+        return offset !== undefined
           ? {
               mode: 'archive' as const,
-              offset: lastPage.offset,
+              offset,
               seenVideoKeys: allPages
                 .filter((page) => page.mode === 'iconic')
                 .flatMap((page) => page.videos.map(videoAddress)),

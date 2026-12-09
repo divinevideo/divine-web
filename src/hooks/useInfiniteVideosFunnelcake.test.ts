@@ -598,7 +598,7 @@ describe('pre-burned iconic classics feed', () => {
     expect(result.current.hasNextPage).toBe(true);
   });
 
-  it('preserves raw fetchedRows and advances offset even when an entire archive page is deduplicated', async () => {
+  it('skips an archive page of repeats in one load while counting all fetched rows', async () => {
     const iconicRaw = [
       makeRawVideo({ id: 'a1'.repeat(32), pubkey: 'b1'.repeat(32), d_tag: 'iconic-1' }),
       makeRawVideo({ id: 'a2'.repeat(32), pubkey: 'b2'.repeat(32), d_tag: 'iconic-2' }),
@@ -637,21 +637,13 @@ describe('pre-burned iconic classics feed', () => {
     });
     await waitFor(() => expect(result.current.data?.pages).toHaveLength(2));
 
-    expect(result.current.data?.pages[1].videos).toEqual([]);
-    expect(result.current.data?.pages[1].fetchedRows).toBe(2);
-    expect(result.current.hasNextPage).toBe(true);
-
-    await act(async () => {
-      await result.current.fetchNextPage();
-    });
-    await waitFor(() => expect(result.current.data?.pages).toHaveLength(3));
-
     expect(mockFetchVideos).toHaveBeenNthCalledWith(
       2,
       expect.any(String),
       expect.objectContaining({ offset: 2 })
     );
-    expect(result.current.data?.pages[2].videos.map((v) => v.vineId)).toEqual(['archive-2']);
+    expect(result.current.data?.pages[1].videos.map((v) => v.vineId)).toEqual(['archive-2']);
+    expect(result.current.data?.pages[1].fetchedRows).toBe(3);
     expect(result.current.hasNextPage).toBe(false);
   });
 
