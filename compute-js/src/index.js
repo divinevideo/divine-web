@@ -1341,9 +1341,7 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
       timestamp: Math.floor(Date.now() / 1000),
       assetMainJs: staticAssets.mainJs,
       feedApiBaseUrl,
-      // If the new file is still propagating, retry the snapshot rather than
-      // caching the archive fallback as that release's curated feed.
-      classicsSnapshotKey: preburned ? classicsSnapshotKey : (feedType === 'classics' ? null : undefined),
+      classicsSnapshotKey,
     })).catch((e) => {
       console.error('Feed page cache write error:', e.message);
     });

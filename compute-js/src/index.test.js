@@ -226,14 +226,14 @@ describe('cacheable responses vary by host', () => {
 });
 
 describe('pre-burned iconic classics on edge feed routes', () => {
-  function publishClassics(version, title) {
+  function publishClassics(version, title, apiBaseUrl = 'https://api.divine.video') {
     kv.set('default_index_live', JSON.stringify({
       '/index.html': { key: `sha256:${version}` },
       '/iconic-classics.json': { key: `sha256:iconic-${version}` },
     }));
     kv.set(`default_files_sha256_${version}`, INDEX_HTML.replaceAll('abc', version));
     kv.set(`default_files_sha256_iconic-${version}`, JSON.stringify({
-      apiBaseUrl: 'https://api.divine.video',
+      apiBaseUrl,
       videos: [{
         id: '11'.repeat(32),
         pubkey: ALICE_PUBKEY,
@@ -293,6 +293,24 @@ describe('pre-burned iconic classics on edge feed routes', () => {
       expect(response.status).toBe(200);
       expect(await response.text()).toContain('Archive fallback classic');
       expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/api/videos?sort=loops'), expect.anything());
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('caches archive HTML when the published snapshot belongs to another API', async () => {
+    publishClassics('release-staging', 'Staging curated classic', 'https://api.staging.divine.video');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([{
+      id: '22'.repeat(32),
+      title: 'Production archive classic',
+    }]));
+    try {
+      const first = await (await dispatch('/', 'divine.video')).text();
+      const second = await (await dispatch('/', 'divine.video')).text();
+      expect(first).toContain('Production archive classic');
+      expect(first).not.toContain('Staging curated classic');
+      expect(second).toBe(first);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     } finally {
       fetchSpy.mockRestore();
     }
