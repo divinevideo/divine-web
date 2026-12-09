@@ -4,7 +4,6 @@
 import { decodeFragment, encodeFragment, STOCK_RELAYS } from './concord-core/invite';
 import { classifyInvitePath } from './invitePath';
 import { bytesToHex, hexToBytes } from './protocol';
-export { classifyInvitePath };
 export const PENDING_INVITE_KEY = 'chat:pendingInvite';
 export interface Invite { communityId?: string; code?: string; tokenHex?: string; relays?: string[]; naddr?: string; fragment?: string }
 /** Legacy POC fragment (#community=&invite=) kept for old local links. */
