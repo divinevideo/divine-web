@@ -17,7 +17,7 @@ export interface VideoPlaybackContextType {
   registerVideo: (videoId: string, element: HTMLVideoElement) => void;
   unregisterVideo: (videoId: string) => void;
   updateVideoVisibility: (videoId: string, visibilityRatio: number) => void;
-  setVisibilitySuspended?: (suspended: boolean) => void;
+  setVisibilitySuspended: (suspended: boolean) => void;
   globalMuted: boolean;
   setGlobalMuted: (muted: boolean) => void;
 }

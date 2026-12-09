@@ -60,20 +60,23 @@ export function getStaticAssetCacheKey({ mainJs, mainCss = '', modulePreloads = 
   return JSON.stringify([mainJs, mainCss, modulePreloads, extraScripts]);
 }
 
-export async function readPublishedStaticFile(pathname, options = {}) {
+export async function readPublishedStaticIndex(options = {}) {
   const {
     store = new KVStore(DEFAULT_CONTENT_STORE),
     publishId = DEFAULT_PUBLISH_ID,
     collection = DEFAULT_COLLECTION,
   } = options;
-
-  const normalizedPathname = normalizeStaticPath(pathname);
   const indexEntry = await store.get(`${publishId}_index_${collection}`);
   if (!indexEntry) {
     throw new Error(`Content index not found: ${publishId}_index_${collection}`);
   }
+  return JSON.parse(await indexEntry.text());
+}
 
-  const kvIndex = JSON.parse(await indexEntry.text());
+export async function readPublishedStaticFile(pathname, options = {}) {
+  const { store = new KVStore(DEFAULT_CONTENT_STORE), publishId = DEFAULT_PUBLISH_ID, index } = options;
+  const normalizedPathname = normalizeStaticPath(pathname);
+  const kvIndex = index ?? await readPublishedStaticIndex({ ...options, store });
   const asset = kvIndex[normalizedPathname];
   if (!asset?.key) {
     throw new Error(`${normalizedPathname} not in content index`);

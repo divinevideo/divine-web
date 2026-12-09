@@ -312,7 +312,17 @@ Feed HTML is cached by path so the homepage and discovery pages keep
 their own titles and canonical URLs (`/` and `/discovery/classics` inject the
 classics feed matching the anonymous default without redirecting `/`, while
 `/discovery/hot` injects the trending feed);
-`/index.html` shares the `/` entry. Stale KV entries are served immediately
+`/index.html` shares the `/` entry. During `npm run build`,
+[`scripts/preburn-iconic-classics.mjs`](./scripts/preburn-iconic-classics.mjs)
+fetches Divine HQ's curated iconic Classics list (`kind: 30005`) into gitignored
+`src/data/iconicClassics.generated.json` (bundled into the SPA via
+[`src/data/iconicClassics.ts`](./src/data/iconicClassics.ts)) and
+`public/iconic-classics.json` (read by [`compute-js/src/iconicClassics.js`](./compute-js/src/iconicClassics.js)
+from Fastly's static store). The edge reads the shell and snapshot from the
+same published index. Both readers use the snapshot only when its API matches
+the feed's API. Both edge HTML and SPA open with iconic classic Vines
+without a runtime list fetch and continue into the Funnelcake archive query
+once scrolled past (or if pre-burn data is absent). Stale KV entries are served immediately
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
@@ -328,8 +338,10 @@ its rendition is ready.
 The feed player and its prefetch try the faststart 480p MP4 first for migrated
 Vine archive clips (720p for modern Divine uploads), falling back to the
 original blob and remembering unavailable renditions for ten minutes.
-Once the active clip is playing, the feed warms upcoming progressive videos one request
-at a time. Clips that start with HLS only receive an image hint. Video
+The feed warms upcoming progressive videos one request at a time once its active
+player has started, paused, or reached a playback error or age gate. The warmer
+tracks the active playback ID so inline and fullscreen players cannot release each
+other’s requests. Clips that start with HLS only receive an image hint. Video
 warming stops during buffering and respects Save-Data.
 Fullscreen mounts only the active clip and its immediate neighbors and
 defers media setup for neighbors until they first become active.

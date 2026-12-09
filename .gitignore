@@ -40,6 +40,10 @@ dist-ssr
 # Obsolete local agent acknowledgement files
 .ai-ack
 
+# Build-time pre-burned iconic classics snapshots
+src/data/iconicClassics.generated.json
+public/iconic-classics.json
+
 # Git worktrees
 .worktrees/
 .claude/worktrees/
