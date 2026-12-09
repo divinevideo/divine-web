@@ -1,9 +1,9 @@
 // ABOUTME: Firebase Analytics and Performance Monitoring integration
 // ABOUTME: Provides functions for logging analytics events, errors, and performance metrics
 
-import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAnalytics, logEvent, setUserId, setAnalyticsCollectionEnabled, type Analytics } from 'firebase/analytics';
-import { getPerformance, trace, type FirebasePerformance } from 'firebase/performance';
+import type { FirebaseApp } from 'firebase/app';
+import type { Analytics } from 'firebase/analytics';
+import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance';
 
 import { debugLog } from '@/lib/debug';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
@@ -36,34 +36,41 @@ const firebaseConfig = {
   measurementId: "G-FTDHC8JHYF"
 };
 
+type FirebaseAnalyticsModule = typeof import('firebase/analytics');
+type FirebasePerformanceModule = typeof import('firebase/performance');
+
 let app: FirebaseApp | null = null;
 let analytics: Analytics | null = null;
+let analyticsMod: FirebaseAnalyticsModule | null = null;
 let firebasePerf: FirebasePerformance | null = null;
+let performanceMod: FirebasePerformanceModule | null = null;
 let analyticsEnabled = false;
+let consentGranted = false;
+let enablePromise: Promise<void> | null = null;
+let errorHandlersSetUp = false;
 
 /**
- * Initialize Firebase App and register consent listener.
- * Analytics and Performance only activate after GDPR consent is granted.
+ * Register the GDPR consent listener for Firebase Analytics and Performance.
+ * Firebase modules are dynamically imported only after consent is granted.
  */
 export function initializeAnalytics() {
   try {
     if (typeof window === 'undefined') return;
 
-    // Hard block — never even call initializeApp under the suppression
-    // flag. Firebase's auto-tracking + GTM bootstrap (page_view,
-    // installations, remoteconfig) fire from initializeApp regardless
-    // of consent state, so blocking only enableAnalytics is too late.
+    // Hard block — never initialize Firebase or listen for consent under the
+    // suppression flag. Firebase's auto-tracking + GTM bootstrap (page_view,
+    // installations, remoteconfig) fire from initializeApp regardless of
+    // consent state, so blocking only enableAnalytics is too late.
     if (isSuppressed()) {
       console.log('[Analytics] Suppressed by __DIVINE_ANALYTICS_DISABLED__');
       return;
     }
 
-    app = initializeApp(firebaseConfig);
-    console.log('[Analytics] Firebase App initialized (analytics pending consent)');
+    console.log('[Analytics] Consent listener registered (Firebase deferred until consent)');
 
     onAnalyticsConsentChanged((consented) => {
       if (consented) {
-        enableAnalytics();
+        void enableAnalytics();
       } else {
         disableAnalytics();
       }
@@ -73,27 +80,67 @@ export function initializeAnalytics() {
   }
 }
 
-function enableAnalytics() {
-  if (!app || analyticsEnabled) return;
+async function enableAnalytics(): Promise<void> {
+  if (isSuppressed() || analyticsEnabled) return;
+  consentGranted = true;
 
-  try {
-    analytics = getAnalytics(app);
-    setAnalyticsCollectionEnabled(analytics, true);
-    firebasePerf = getPerformance(app);
+  if (analytics && analyticsMod) {
+    analyticsMod.setAnalyticsCollectionEnabled(analytics, true);
     analyticsEnabled = true;
-
     console.log('[Analytics] Firebase Analytics enabled (consent granted)');
-    console.log('[Performance] Firebase Performance Monitoring enabled');
-
-    setupErrorHandlers();
-  } catch (error) {
-    console.error('[Analytics] Failed to enable analytics:', error);
+    return;
   }
+
+  if (enablePromise) {
+    return enablePromise;
+  }
+
+  enablePromise = (async () => {
+    try {
+      const [appMod, nextAnalyticsMod, nextPerfMod] = await Promise.all([
+        import('firebase/app'),
+        import('firebase/analytics'),
+        import('firebase/performance'),
+      ]);
+
+      // Consent may have been revoked or analytics suppressed while modules loaded.
+      if (!consentGranted || isSuppressed()) {
+        return;
+      }
+
+      if (!app) {
+        app = appMod.initializeApp(firebaseConfig);
+        console.log('[Analytics] Firebase App initialized');
+      }
+
+      analyticsMod = nextAnalyticsMod;
+      performanceMod = nextPerfMod;
+      analytics = analyticsMod.getAnalytics(app);
+      analyticsMod.setAnalyticsCollectionEnabled(analytics, true);
+      firebasePerf = performanceMod.getPerformance(app);
+      analyticsEnabled = true;
+
+      console.log('[Analytics] Firebase Analytics enabled (consent granted)');
+      console.log('[Performance] Firebase Performance Monitoring enabled');
+
+      if (!errorHandlersSetUp) {
+        setupErrorHandlers();
+        errorHandlersSetUp = true;
+      }
+    } catch (error) {
+      console.error('[Analytics] Failed to enable analytics:', error);
+    } finally {
+      enablePromise = null;
+    }
+  })();
+
+  return enablePromise;
 }
 
 function disableAnalytics() {
-  if (analytics) {
-    setAnalyticsCollectionEnabled(analytics, false);
+  consentGranted = false;
+  if (analytics && analyticsMod) {
+    analyticsMod.setAnalyticsCollectionEnabled(analytics, false);
   }
   analyticsEnabled = false;
   console.log('[Analytics] Firebase Analytics disabled (consent revoked)');
@@ -103,10 +150,10 @@ function disableAnalytics() {
  * Log a custom analytics event
  */
 export function trackEvent(eventName: string, params?: Record<string, unknown>) {
-  if (isSuppressed() || !analytics) return;
+  if (isSuppressed() || !analytics || !analyticsMod || !analyticsEnabled) return;
 
   try {
-    logEvent(analytics, eventName, params);
+    analyticsMod.logEvent(analytics, eventName, params);
     console.log('[Analytics] Event tracked:', eventName, params);
   } catch (error) {
     console.error('[Analytics] Failed to track event:', error);
@@ -131,10 +178,10 @@ function serializeContext(context?: Record<string, unknown>): string {
  * Log an error event
  */
 export function trackError(error: Error, context?: Record<string, unknown>) {
-  if (!analytics) return;
+  if (isSuppressed() || !analytics || !analyticsMod || !analyticsEnabled) return;
 
   try {
-    logEvent(analytics, 'error', {
+    analyticsMod.logEvent(analytics, 'error', {
       error_message: error.message,
       error_stack: error.stack,
       error_name: error.name,
@@ -152,10 +199,10 @@ export function trackError(error: Error, context?: Record<string, unknown>) {
  * and this echo must not become a second Sentry event for the same incident (#459).
  */
 export function trackNonFatalError(error: Error, context?: Record<string, unknown>) {
-  if (!analytics) return;
+  if (isSuppressed() || !analytics || !analyticsMod || !analyticsEnabled) return;
 
   try {
-    logEvent(analytics, 'exception', {
+    analyticsMod.logEvent(analytics, 'exception', {
       description: error.message,
       fatal: false,
       error_name: error.name,
@@ -172,14 +219,14 @@ export function trackNonFatalError(error: Error, context?: Record<string, unknow
  * Set the current user ID for analytics
  */
 export function setAnalyticsUserId(userId: string | null) {
-  if (!analytics) return;
+  if (isSuppressed() || !analytics || !analyticsMod || !analyticsEnabled) return;
 
   try {
     if (userId) {
-      setUserId(analytics, userId);
+      analyticsMod.setUserId(analytics, userId);
       debugLog('[Analytics] User ID set:', userId);
     } else {
-      setUserId(analytics, null);
+      analyticsMod.setUserId(analytics, null);
       console.log('[Analytics] User ID cleared');
     }
   } catch (error) {
@@ -287,11 +334,11 @@ export function trackFirstVideoPlayback() {
  * Start a custom performance trace
  * @returns A trace object with stop() method, or null if performance not initialized
  */
-export function startTrace(traceName: string) {
-  if (!firebasePerf) return null;
+export function startTrace(traceName: string): PerformanceTrace | null {
+  if (isSuppressed() || !firebasePerf || !performanceMod || !analyticsEnabled) return null;
 
   try {
-    const customTrace = trace(firebasePerf, traceName);
+    const customTrace = performanceMod.trace(firebasePerf, traceName);
     customTrace.start();
     return customTrace;
   } catch (error) {
@@ -340,7 +387,7 @@ export async function measureAsync<T>(
 /**
  * Track a metric within a trace
  */
-export function incrementMetric(customTrace: ReturnType<typeof trace> | null, metricName: string, value = 1) {
+export function incrementMetric(customTrace: PerformanceTrace | null, metricName: string, value = 1) {
   if (!customTrace) return;
 
   try {

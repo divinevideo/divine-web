@@ -526,7 +526,7 @@ describe('VideoPlayer', () => {
       });
     });
 
-    it('continues direct playback when auth preflight returns no result', async () => {
+    it('continues direct playback when blocking auth preflight returns no result for known age-restricted media', async () => {
       const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
       (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
 
@@ -545,7 +545,7 @@ describe('VideoPlayer', () => {
             vineId: null,
             reposts: [],
             isVineMigrated: false,
-            ageRestricted: false,
+            ageRestricted: true,
           }}
         />
       );
@@ -1165,17 +1165,11 @@ describe('VideoPlayer', () => {
       });
     };
 
-    it('sets src for a public video even when the auth preflight never resolves', async () => {
-      // Regression: checkMediaAuth ran *before* loadVideoSource, so a slow or hanging
-      // HEAD preflight delayed (or fully blocked) playback for every non-verified viewer.
-      // Public playback must never wait on the auth probe.
+    it('sets src for a public video immediately without issuing an eager HEAD auth probe', async () => {
+      // Unmarked public videos must not double-request media.divine.video with
+      // an eager HEAD auth probe on startup. If a video turns out to be protected,
+      // handleError() probes checkMediaAuth() on the playback error and shows the gate.
       const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
-      let resolveProbe: ((value: { authorized: boolean; status: number }) => void) | undefined;
-      (checkMediaAuth as ReturnType<typeof vi.fn>).mockReturnValue(
-        new Promise((resolve) => {
-          resolveProbe = resolve;
-        }),
-      );
 
       const src = 'https://example.com/public-no-auth.mp4';
       const srcValues: string[] = [];
@@ -1183,13 +1177,11 @@ describe('VideoPlayer', () => {
 
       render(<VideoPlayer videoId="public-no-auth" src={src} />);
 
-      // src must be set without the probe ever resolving.
       await waitFor(() => {
         expect(srcValues).toContain(src);
       }, { timeout: 1000 });
 
-      // Sanity: the probe really was still pending when src was set.
-      expect(resolveProbe).toBeDefined();
+      expect(checkMediaAuth).not.toHaveBeenCalled();
     });
 
     it('does not restart a public video load when getAuthHeader changes reference', async () => {
@@ -1489,7 +1481,8 @@ describe('VideoPlayer', () => {
       vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
       fireEvent.error(video);
 
-      expect(checkMediaAuth).toHaveBeenNthCalledWith(2, rendition);
+      expect(checkMediaAuth).toHaveBeenCalledTimes(1);
+      expect(checkMediaAuth).toHaveBeenCalledWith(rendition);
       expect(await screen.findByText(/age-restricted content/i)).toBeInTheDocument();
       expect(video.src).toBe(rendition);
     });
@@ -1516,6 +1509,56 @@ describe('VideoPlayer', () => {
       await waitFor(() => {
         expect(posterOverlay?.className).toContain('opacity-0');
       });
+    });
+
+    it('starts priority direct MP4 playback immediately without waiting for activeVideoId round-trip and resumes SSR handoff time', async () => {
+      const playSpy = vi.fn().mockResolvedValue(undefined);
+      const pauseSpy = vi.fn();
+      HTMLMediaElement.prototype.play = playSpy;
+      HTMLMediaElement.prototype.pause = pauseSpy;
+      vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(true);
+
+      const ssrUrl = 'https://media.divine.video/ssr-handoff.mp4';
+      (window as Window & {
+        __DIVINE_SSR_VIDEO_HANDOFF__?: { src: string; currentTime: number; paused: boolean };
+      }).__DIVINE_SSR_VIDEO_HANDOFF__ = {
+        src: ssrUrl,
+        currentTime: 2.35,
+        paused: false,
+      };
+
+      try {
+        const { container } = render(
+          <VideoPlayer
+            videoId="priority-ssr-handoff"
+            src={ssrUrl}
+            isPriority={true}
+          />
+        );
+        const video = container.querySelector('video');
+        expect(video).not.toBeNull();
+        if (!video) throw new Error('expected rendered video element');
+
+        // Immediately set src and called play() even while activeVideoId is still null.
+        expect(video.src).toBe(ssrUrl);
+        expect(playSpy).toHaveBeenCalledTimes(1);
+
+        // Handoff is consumed once and seeks on loadedmetadata.
+        expect(
+          (window as Window & { __DIVINE_SSR_VIDEO_HANDOFF__?: unknown }).__DIVINE_SSR_VIDEO_HANDOFF__
+        ).toBeUndefined();
+
+        fireEvent.loadedMetadata(video);
+        expect(video.currentTime).toBe(2.35);
+
+        // Firing play/playing before activeVideoId updates must not pause the priority video.
+        pauseSpy.mockClear();
+        fireEvent.play(video);
+        fireEvent.playing(video);
+        expect(pauseSpy).not.toHaveBeenCalled();
+      } finally {
+        delete (window as Window & { __DIVINE_SSR_VIDEO_HANDOFF__?: unknown }).__DIVINE_SSR_VIDEO_HANDOFF__;
+      }
     });
   });
 });

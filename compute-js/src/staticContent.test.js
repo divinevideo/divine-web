@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { extractStaticAssetsFromHtml, hasViteEntryScript, readPublishedStaticFile } from './staticContent.js';
+import {
+  extractStaticAssetsFromHtml,
+  hasViteEntryScript,
+  matchesCachedStaticAssets,
+  readPublishedStaticFile,
+} from './staticContent.js';
 
 function createStore(entries) {
   return {
@@ -22,7 +27,7 @@ describe('hasViteEntryScript', () => {
 });
 
 describe('extractStaticAssetsFromHtml', () => {
-  it('selects the Vite app entry instead of the first module script', () => {
+  it('selects the Vite app entry instead of the first module script and preserves secondary module scripts', () => {
     const html = `
       <script type="module" src="/assets/stripSignInCode-AbCd.js"></script>
       <link rel="stylesheet" href="/assets/index-EfGh.css">
@@ -32,6 +37,27 @@ describe('extractStaticAssetsFromHtml', () => {
     expect(extractStaticAssetsFromHtml(html)).toEqual({
       mainJs: '/assets/index-IjKl.js',
       mainCss: '/assets/index-EfGh.css',
+      modulePreloads: [],
+      extraScripts: ['/assets/stripSignInCode-AbCd.js'],
+    });
+  });
+
+  it('extracts deduped modulepreload chunk hrefs regardless of attribute order and excludes mainJs', () => {
+    const html = `
+      <link rel="modulepreload" crossorigin href="/assets/react-vendor-111.js">
+      <link href="/assets/nostr-tools-222.js" rel="modulepreload" crossorigin>
+      <link rel="modulepreload" href="/assets/react-vendor-111.js" crossorigin>
+      <link rel="modulepreload" href="/assets/index-IjKl.js" crossorigin>
+      <link rel="stylesheet" crossorigin href="/assets/index-EfGh.css">
+      <script type="module" crossorigin src="/assets/stripSignInCode-AbCd.js"></script>
+      <script type="module" crossorigin src="/assets/index-IjKl.js"></script>
+    `;
+
+    expect(extractStaticAssetsFromHtml(html)).toEqual({
+      mainJs: '/assets/index-IjKl.js',
+      mainCss: '/assets/index-EfGh.css',
+      modulePreloads: ['/assets/react-vendor-111.js', '/assets/nostr-tools-222.js'],
+      extraScripts: ['/assets/stripSignInCode-AbCd.js'],
     });
   });
 
@@ -39,6 +65,34 @@ describe('extractStaticAssetsFromHtml', () => {
     const html = '<script type="module" src="/assets/stripSignInCode-AbCd.js"></script>';
 
     expect(extractStaticAssetsFromHtml(html)).toBeNull();
+  });
+});
+
+describe('matchesCachedStaticAssets', () => {
+  it('matches when mainJs and modulePreloads match', () => {
+    expect(matchesCachedStaticAssets(
+      { assetMainJs: '/assets/index-a.js', assetModulePreloads: ['/assets/vendor-1.js'] },
+      { mainJs: '/assets/index-a.js', modulePreloads: ['/assets/vendor-1.js'] },
+    )).toBe(true);
+  });
+
+  it('invalidates when modulePreloads changed or were previously absent for a build that has them', () => {
+    expect(matchesCachedStaticAssets(
+      { assetMainJs: '/assets/index-a.js' },
+      { mainJs: '/assets/index-a.js', modulePreloads: ['/assets/vendor-1.js'] },
+    )).toBe(false);
+
+    expect(matchesCachedStaticAssets(
+      { assetMainJs: '/assets/index-a.js', assetModulePreloads: ['/assets/vendor-1.js'] },
+      { mainJs: '/assets/index-a.js', modulePreloads: ['/assets/vendor-2.js'] },
+    )).toBe(false);
+  });
+
+  it('stays compatible with legacy KV entries when a build has no modulePreloads', () => {
+    expect(matchesCachedStaticAssets(
+      { assetMainJs: '/assets/index-a.js' },
+      { mainJs: '/assets/index-a.js', modulePreloads: [] },
+    )).toBe(true);
   });
 });
 

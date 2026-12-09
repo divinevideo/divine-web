@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useToast } from '@/hooks/useToast';
-import { LN } from '@getalby/sdk';
+import type { LN } from '@getalby/sdk';
 
 export interface NWCConnection {
   connectionString: string;
@@ -62,14 +62,10 @@ export function useNWCInternal() {
 
     try {
       let timeoutId: NodeJS.Timeout | undefined;
-      const testPromise = new Promise((resolve, reject) => {
-        try {
-          const client = new LN(parsed.connectionString);
-          resolve(client);
-        } catch (error) {
-          reject(error);
-        }
-      });
+      const testPromise = (async () => {
+        const { LN } = await import('@getalby/sdk');
+        return new LN(parsed.connectionString);
+      })();
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => reject(new Error('Connection test timeout')), 10000);
       });
@@ -167,6 +163,7 @@ export function useNWCInternal() {
 
     let client: LN;
     try {
+      const { LN } = await import('@getalby/sdk');
       client = new LN(connection.connectionString);
     } catch (error) {
       console.error('Failed to create NWC client:', error);

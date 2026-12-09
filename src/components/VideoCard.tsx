@@ -1,7 +1,7 @@
 // ABOUTME: Video card component for displaying individual videos in feeds
 // ABOUTME: Shows video player, metadata, author info, and social interactions
 
-import { useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
+import { lazy, Suspense, useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Heart, Repeat as Repeat2, ChatCircle as MessageCircle, Share, Eye, DotsThreeVertical as MoreVertical, Flag, UserMinus as UserX, Trash as Trash2, SpeakerHigh as Volume2, SpeakerX as VolumeX, Code, Users, ListPlus, DownloadSimple as Download, ArrowsOutSimple as Maximize2, ClosedCaptioning as Captions, PushPin as Pin, PushPinSlash as PinOff, ArrowClockwise } from '@phosphor-icons/react';
 import { Card, CardContent, type CardAccent } from '@/components/ui/card';
@@ -9,16 +9,10 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { VideoPlayer } from '@/components/VideoPlayer';
-import { VideoCommentsModal } from '@/components/VideoCommentsModal';
-import { VideoReactionsModal } from '@/components/VideoReactionsModal';
 import { useVideoReactions } from '@/hooks/useVideoReactions';
 import { ThumbnailPlayer } from '@/components/ThumbnailPlayer';
 import { NoteContent } from '@/components/NoteContent';
 import { InlineNostrText } from '@/components/InlineNostrText';
-import { AddToListDialog } from '@/components/AddToListDialog';
-import { ReportContentDialog } from '@/components/ReportContentDialog';
-import { DeleteVideoDialog } from '@/components/DeleteVideoDialog';
-import { ViewSourceDialog } from '@/components/ViewSourceDialog';
 import { VideoVerificationBadgeRow } from '@/components/VideoVerificationBadgeRow';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -59,6 +53,26 @@ import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPl
 import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
 import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
+
+// Lazy-loaded modals and dialogs so they stay out of the initial feed bundle
+const VideoCommentsModal = lazy(() =>
+  import('@/components/VideoCommentsModal').then((m) => ({ default: m.VideoCommentsModal }))
+);
+const VideoReactionsModal = lazy(() =>
+  import('@/components/VideoReactionsModal').then((m) => ({ default: m.VideoReactionsModal }))
+);
+const AddToListDialog = lazy(() =>
+  import('@/components/AddToListDialog').then((m) => ({ default: m.AddToListDialog }))
+);
+const ReportContentDialog = lazy(() =>
+  import('@/components/ReportContentDialog').then((m) => ({ default: m.ReportContentDialog }))
+);
+const DeleteVideoDialog = lazy(() =>
+  import('@/components/DeleteVideoDialog').then((m) => ({ default: m.DeleteVideoDialog }))
+);
+const ViewSourceDialog = lazy(() =>
+  import('@/components/ViewSourceDialog').then((m) => ({ default: m.ViewSourceDialog }))
+);
 
 // Shared by the controls laid over a playing video. The ghost button's base
 // classes already round and center them and size their icons. Only colors and the
@@ -566,21 +580,27 @@ export function VideoCard({
   return (
     <>
       {/* Comments Modal */}
-      {supportsDivineInteractions && <VideoCommentsModal
-        video={video}
-        open={showComments}
-        onOpenChange={handleCloseCommentsModal}
-      />}
+      {supportsDivineInteractions && showComments && (
+        <Suspense fallback={null}>
+          <VideoCommentsModal
+            video={video}
+            open={showComments}
+            onOpenChange={handleCloseCommentsModal}
+          />
+        </Suspense>
+      )}
 
       {/* Add to List Dialog */}
       {supportsDivineInteractions && video.vineId && showAddToListDialog && (
-        <AddToListDialog
-          videoId={video.vineId}
-          videoEventId={video.id}
-          videoPubkey={video.pubkey}
-          open={showAddToListDialog}
-          onClose={() => setShowAddToListDialog(false)}
-        />
+        <Suspense fallback={null}>
+          <AddToListDialog
+            videoId={video.vineId}
+            videoEventId={video.id}
+            videoPubkey={video.pubkey}
+            open={showAddToListDialog}
+            onClose={() => setShowAddToListDialog(false)}
+          />
+        </Suspense>
       )}
 
     <Card variant="brand" accent={accent} className={cn('overflow-hidden', className)}>
@@ -1123,50 +1143,62 @@ export function VideoCard({
 
     {/* Dialogs */}
     {showReportDialog && (
-      <ReportContentDialog
-        open={showReportDialog}
-        onClose={() => setShowReportDialog(false)}
-        eventId={video.id}
-        pubkey={video.pubkey}
-        contentType="video"
-      />
+      <Suspense fallback={null}>
+        <ReportContentDialog
+          open={showReportDialog}
+          onClose={() => setShowReportDialog(false)}
+          eventId={video.id}
+          pubkey={video.pubkey}
+          contentType="video"
+        />
+      </Suspense>
     )}
 
     {showReportUserDialog && (
-      <ReportContentDialog
-        open={showReportUserDialog}
-        onClose={() => setShowReportUserDialog(false)}
-        pubkey={video.pubkey}
-        contentType="user"
-      />
+      <Suspense fallback={null}>
+        <ReportContentDialog
+          open={showReportUserDialog}
+          onClose={() => setShowReportUserDialog(false)}
+          pubkey={video.pubkey}
+          contentType="user"
+        />
+      </Suspense>
     )}
 
     {supportsDivineInteractions && showDeleteDialog && (
-      <DeleteVideoDialog
-        open={showDeleteDialog}
-        onClose={() => setShowDeleteDialog(false)}
-        onConfirm={handleDeleteVideo}
-        video={video}
-        isDeleting={isDeleting}
-      />
+      <Suspense fallback={null}>
+        <DeleteVideoDialog
+          open={showDeleteDialog}
+          onClose={() => setShowDeleteDialog(false)}
+          onConfirm={handleDeleteVideo}
+          video={video}
+          isDeleting={isDeleting}
+        />
+      </Suspense>
     )}
 
     {showViewSourceDialog && (
-      <ViewSourceDialog
-        open={showViewSourceDialog}
-        onClose={() => setShowViewSourceDialog(false)}
-        video={video}
-        title={t('videoCard.viewSourceDialogTitle')}
-      />
+      <Suspense fallback={null}>
+        <ViewSourceDialog
+          open={showViewSourceDialog}
+          onClose={() => setShowViewSourceDialog(false)}
+          video={video}
+          title={t('videoCard.viewSourceDialogTitle')}
+        />
+      </Suspense>
     )}
 
     {/* Reactions Modal - shows who liked/reposted */}
-    <VideoReactionsModal
-      open={showReactionsModal !== null}
-      onOpenChange={(open) => !open && setShowReactionsModal(null)}
-      reactions={reactions}
-      type={showReactionsModal || 'likes'}
-    />
+    {showReactionsModal !== null && (
+      <Suspense fallback={null}>
+        <VideoReactionsModal
+          open={true}
+          onOpenChange={(open) => !open && setShowReactionsModal(null)}
+          reactions={reactions}
+          type={showReactionsModal}
+        />
+      </Suspense>
+    )}
     </>
   );
 }

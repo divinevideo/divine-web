@@ -1,6 +1,8 @@
 // ABOUTME: KV stale-while-revalidate handler for edge-rendered video pages
 // ABOUTME: Purges cached entries on definite 404/410 takedowns while serving stale only on transient errors
 
+import { matchesCachedStaticAssets } from './staticContent.js';
+
 const VIDEO_PAGE_CACHE_TTL_SECONDS = 300;
 const VIDEO_PAGE_STALE_MAX_AGE_SECONDS = 3600;
 const VIDEO_PAGE_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=300';
@@ -19,6 +21,7 @@ export async function resolveCachedVideoPage({
   fetchVideoMetadataWithStatus,
   renderVideoPage,
   createHeaders,
+  createResponse = (html, headers) => new Response(html, { status: 200, headers }),
   waitUntil,
   nowSeconds = () => Math.floor(Date.now() / 1000),
 }) {
@@ -32,15 +35,12 @@ export async function resolveCachedVideoPage({
     if (cached) {
       const parsed = JSON.parse(await cached.text());
       const age = nowSeconds() - parsed.timestamp;
-      if (parsed.assetMainJs === staticAssets.mainJs) {
+      if (matchesCachedStaticAssets(parsed, staticAssets)) {
         if (age < VIDEO_PAGE_CACHE_TTL_SECONDS) {
-          return new Response(parsed.html, {
-            status: 200,
-            headers: createHeaders({
-              cacheControl: VIDEO_PAGE_CACHE_CONTROL,
-              noindex: Boolean(parsed.ageRestricted),
-            }),
-          });
+          return createResponse(parsed.html, createHeaders({
+            cacheControl: VIDEO_PAGE_CACHE_CONTROL,
+            noindex: Boolean(parsed.ageRestricted),
+          }));
         }
         if (age < VIDEO_PAGE_STALE_MAX_AGE_SECONDS && parsed.html) {
           staleEntry = {
@@ -90,6 +90,7 @@ export async function resolveCachedVideoPage({
       html,
       timestamp: nowSeconds(),
       assetMainJs: staticAssets.mainJs,
+      assetModulePreloads: staticAssets.modulePreloads || [],
       ageRestricted,
     })).catch((e) => {
       console.error('Video page cache write error:', e.message);
@@ -108,34 +109,25 @@ export async function resolveCachedVideoPage({
     waitUntil(refreshVideoPage(true).catch((e) => {
       console.error(`Background video page refresh failed for ${videoId}:`, e.message);
     }));
-    return new Response(staleEntry.html, {
-      status: 200,
-      headers: createHeaders({
-        cacheControl: VIDEO_PAGE_CACHE_CONTROL,
-        noindex: staleEntry.ageRestricted,
-      }),
-    });
+    return createResponse(staleEntry.html, createHeaders({
+      cacheControl: VIDEO_PAGE_CACHE_CONTROL,
+      noindex: staleEntry.ageRestricted,
+    }));
   }
 
   const refreshed = await refreshVideoPage(false);
   if (refreshed.status === 'ok') {
-    return new Response(refreshed.html, {
-      status: 200,
-      headers: createHeaders({
-        cacheControl: VIDEO_PAGE_CACHE_CONTROL,
-        noindex: refreshed.ageRestricted,
-      }),
-    });
+    return createResponse(refreshed.html, createHeaders({
+      cacheControl: VIDEO_PAGE_CACHE_CONTROL,
+      noindex: refreshed.ageRestricted,
+    }));
   }
 
   if (refreshed.status === 'error' && staleEntry) {
-    return new Response(staleEntry.html, {
-      status: 200,
-      headers: createHeaders({
-        cacheControl: VIDEO_PAGE_CACHE_CONTROL,
-        noindex: staleEntry.ageRestricted,
-      }),
-    });
+    return createResponse(staleEntry.html, createHeaders({
+      cacheControl: VIDEO_PAGE_CACHE_CONTROL,
+      noindex: staleEntry.ageRestricted,
+    }));
   }
 
   return null;

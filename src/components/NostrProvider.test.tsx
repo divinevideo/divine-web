@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render } from '@testing-library/react';
 import * as relayHealth from '@/lib/relayHealth';
 import NostrProvider from './NostrProvider';
 
@@ -89,6 +89,11 @@ describe('NostrProvider', () => {
     };
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
   it('renders without error when relayHealth is wired up', () => {
     const { getByTestId } = render(
       <NostrProvider>
@@ -98,12 +103,86 @@ describe('NostrProvider', () => {
     expect(getByTestId('child')).toBeInTheDocument();
   });
 
+  it('defers WebSocket pre-warming until idle and cleans up on unmount', () => {
+    vi.useFakeTimers();
+
+    const { unmount } = render(
+      <NostrProvider>
+        <div />
+      </NostrProvider>,
+    );
+
+    // Must not open sockets synchronously during initial render
+    expect(mocks.relayInstances.size).toBe(0);
+
+    // Unmounting before idle cancels pre-warming
+    unmount();
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(mocks.relayInstances.size).toBe(0);
+
+    // Mounted instance pre-warms after idle timeout
+    render(
+      <NostrProvider>
+        <div />
+      </NostrProvider>,
+    );
+    expect(mocks.relayInstances.size).toBe(0);
+
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(mocks.relayInstances.has('wss://relay.divine.video')).toBe(true);
+    expect(mocks.relayInstances.has('wss://relay.damus.io')).toBe(true);
+    expect(mocks.relayInstances.has('wss://custom.example')).toBe(true);
+  });
+
+  it('uses requestIdleCallback when available and cancels it on unmount', () => {
+    let scheduledCb: IdleRequestCallback | null = null;
+    const requestIdleCallbackMock = vi.fn((cb: IdleRequestCallback) => {
+      scheduledCb = cb;
+      return 42;
+    });
+    const cancelIdleCallbackMock = vi.fn();
+    vi.stubGlobal('requestIdleCallback', requestIdleCallbackMock);
+    vi.stubGlobal('cancelIdleCallback', cancelIdleCallbackMock);
+
+    const { unmount } = render(
+      <NostrProvider>
+        <div />
+      </NostrProvider>,
+    );
+
+    expect(requestIdleCallbackMock).toHaveBeenCalledTimes(1);
+    expect(mocks.relayInstances.size).toBe(0);
+
+    unmount();
+    expect(cancelIdleCallbackMock).toHaveBeenCalledWith(42);
+
+    // Now render again and run the idle callback
+    render(
+      <NostrProvider>
+        <div />
+      </NostrProvider>,
+    );
+    expect(mocks.relayInstances.size).toBe(0);
+    act(() => {
+      scheduledCb?.({ didTimeout: false, timeRemaining: () => 50 });
+    });
+    expect(mocks.relayInstances.has('wss://relay.divine.video')).toBe(true);
+  });
+
   it('closes newly disabled preset relay sockets and resets cached queries', () => {
+    vi.useFakeTimers();
     const { rerender } = render(
       <NostrProvider>
         <div />
       </NostrProvider>,
     );
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
     const damusRelay = mocks.relayInstances.get('wss://relay.damus.io');
     expect(damusRelay).toBeDefined();
 
@@ -133,11 +212,15 @@ describe('NostrProvider', () => {
   });
 
   it('scores a first-message EOSE as a healthy empty result, not an error', async () => {
+    vi.useFakeTimers();
     render(
       <NostrProvider>
         <div />
       </NostrProvider>,
     );
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
     const relay = mocks.relayInstances.get('wss://relay.divine.video');
     expect(relay).toBeDefined();
 
@@ -158,6 +241,7 @@ describe('NostrProvider', () => {
   });
 
   it('scores a first-message CLOSED as an error', async () => {
+    vi.useFakeTimers();
     mocks.reqScript.length = 0;
     mocks.reqScript.push(['CLOSED', 'sub-id', 'error: rejected']);
     render(
@@ -165,6 +249,9 @@ describe('NostrProvider', () => {
         <div />
       </NostrProvider>,
     );
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
     const relay = mocks.relayInstances.get('wss://relay.divine.video');
     const instrumented = relay as unknown as {
       req: (filters: unknown[]) => AsyncGenerator<unknown[]>;

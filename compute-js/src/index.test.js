@@ -1,5 +1,6 @@
 // ABOUTME: Dispatches requests through the real Fastly entry point with stubbed runtime modules.
 // ABOUTME: Pins the host-dependent cache headers divine-router relies on (issue #811).
+import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const kv = vi.hoisted(() => new Map());
@@ -187,6 +188,16 @@ describe('cacheable responses vary by host', () => {
     expect(await response.text()).toBe('<html>feed</html>');
     expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=60, stale-while-revalidate=300');
     expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'User-Agent']);
+  });
+
+  it('gzip-compresses edge-templated HTML when Accept-Encoding includes gzip', async () => {
+    const response = await dispatch('/', 'divine.video', { 'Accept-Encoding': 'br, gzip' });
+    const bytes = Buffer.from(await response.arrayBuffer());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Encoding')).toBe('gzip');
+    expect(gunzipSync(bytes).toString('utf8')).toBe('<html>feed</html>');
+    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'User-Agent', 'Accept-Encoding']);
   });
 
   it('keeps an active subdomain profile cacheable and varied by host', async () => {

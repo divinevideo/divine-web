@@ -2,7 +2,7 @@
 // ABOUTME: Provides pre-computed trending scores and efficient cursor-based pagination
 
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -184,6 +184,68 @@ function getFetchOptions(
   }
 }
 
+function consumeEdgeInjectedFeed(
+  feedType: FunnelcakeFeedType,
+): { page: FunnelcakeVideoPage; parseTime: number } | null {
+  if (typeof window === 'undefined' || !window.__DIVINE_FEED__) {
+    return null;
+  }
+
+  const edgeFeedType = window.__DIVINE_FEED_TYPE__;
+  const edgeMatchesFeed = edgeFeedType === feedType || (edgeFeedType === undefined && feedType === 'trending');
+  if (!edgeMatchesFeed) {
+    return null;
+  }
+
+  const totalStart = performance.now();
+  const edgeData = window.__DIVINE_FEED__;
+  delete window.__DIVINE_FEED__; // Consume once
+  delete window.__DIVINE_FEED_TYPE__;
+
+  // Injected trending/popular pages paginate with the v2 opaque cursor,
+  // matching the cursorType used for network fetches of the same feed.
+  const edgeCursorType =
+    feedType === 'recommendations' || feedType === 'trending' || feedType === 'popular'
+      ? 'cursor'
+      : 'timestamp';
+
+  // The worker may inject a bare v1 array. For v1-paginated feeds, wrap it
+  // with a synthesized cursor (same rules as fetchVideos) so scrolling
+  // continues past the injected page. Opaque-cursor (v2) feeds can't
+  // synthesize a valid cursor from an array, so those render as a single
+  // page — the worker injects a v2 envelope for them instead.
+  const edgePayload =
+    Array.isArray(edgeData) && edgeCursorType === 'timestamp'
+      ? normalizeVideoArrayResponse(edgeData, {
+          sort: feedType === 'classics' ? 'loops' : 'recent',
+          limit: EDGE_INJECTED_FEED_LIMIT,
+        })
+      : edgeData;
+  const page = transformToVideoPage(edgePayload, edgeCursorType);
+
+  // An empty or unparseable injected payload must never become the first
+  // page (it would render the empty state and stop pagination) — fall
+  // through to a normal network fetch instead.
+  if (page.videos.length > 0) {
+    const parseTime = performance.now() - totalStart;
+    debugLog(`[useInfiniteVideosFunnelcake] Using edge-injected ${feedType} feed data`);
+    return {
+      page: {
+        videos: page.videos,
+        fetchedRows: page.fetchedRows,
+        nextCursor: page.nextCursor,
+        offset: page.offset,
+        recommendationsCursor: feedType === 'recommendations' ? page.rawCursor : undefined,
+        v2Cursor: feedType === 'trending' || feedType === 'popular' ? page.rawCursor : undefined,
+      },
+      parseTime,
+    };
+  }
+
+  debugLog(`[useInfiniteVideosFunnelcake] Edge-injected ${feedType} feed empty or unparseable; fetching from network`);
+  return null;
+}
+
 /**
  * Infinite scroll hook for Funnelcake-powered video feeds
  *
@@ -225,65 +287,86 @@ export function useInfiniteVideosFunnelcake({
     ? getFunnelcakeBaseUrl()
     : (apiUrl || getFunnelcakeBaseUrl());
 
+  const queryKey = [
+    'funnelcake-videos',
+    feedType,
+    effectiveApiUrl,
+    sortMode,
+    popularSource,
+    popularPeriod,
+    hashtag,
+    category,
+    pubkey,
+    pageSize,
+    randomStartOffset,
+  ] as const;
+  const queryKeyJson = JSON.stringify(queryKey);
+  const isQueryEnabled = enabled && ((feedType !== 'home' && feedType !== 'recommendations') || !!user?.pubkey);
+
+  // Synchronously consume matching edge-injected feed data (window.__DIVINE_FEED__)
+  // so the very first render has isLoading: false and populated videos — avoiding a
+  // skeleton flash that would wipe out the edge-rendered first video before hydrating.
+  const [initialEdge] = useState(() => {
+    if (!isQueryEnabled || randomizeWithinTop) {
+      return null;
+    }
+    const consumed = consumeEdgeInjectedFeed(feedType);
+    if (!consumed) {
+      return null;
+    }
+    return {
+      page: consumed.page,
+      parseTime: consumed.parseTime,
+      updatedAt: Date.now(),
+      queryKeyJson,
+      feedType,
+      sortMode,
+    };
+  });
+
+  useEffect(() => {
+    if (!initialEdge) return;
+    performanceMonitor.recordFeedLoad({
+      feedType: `funnelcake-${initialEdge.feedType}`,
+      queryTime: 0,
+      parseTime: initialEdge.parseTime,
+      totalTime: initialEdge.parseTime,
+      videoCount: initialEdge.page.videos.length,
+      sortMode: initialEdge.sortMode,
+    });
+  }, [initialEdge]);
+
+  const matchesInitialEdge = initialEdge !== null && initialEdge.queryKeyJson === queryKeyJson;
+
   return useInfiniteQuery<FunnelcakeVideoPage, Error>({
-    queryKey: ['funnelcake-videos', feedType, effectiveApiUrl, sortMode, popularSource, popularPeriod, hashtag, category, pubkey, pageSize, randomStartOffset],
+    queryKey,
+
+    initialData: matchesInitialEdge
+      ? {
+          pages: [initialEdge.page],
+          pageParams: [undefined],
+        }
+      : undefined,
+    initialDataUpdatedAt: matchesInitialEdge ? initialEdge.updatedAt : undefined,
 
     queryFn: async ({ pageParam, signal }) => {
       const totalStart = performance.now();
 
-      // On the first page, check for edge-injected data matching this feed type
-      // The Fastly edge worker injects window.__DIVINE_FEED__ to avoid a client round-trip
-      const edgeFeedType = typeof window !== 'undefined' ? window.__DIVINE_FEED_TYPE__ : undefined;
-      const edgeMatchesFeed = edgeFeedType === feedType || (edgeFeedType === undefined && feedType === 'trending');
-      if (!pageParam && edgeMatchesFeed && typeof window !== 'undefined' && window.__DIVINE_FEED__) {
-        const edgeData = window.__DIVINE_FEED__;
-        delete window.__DIVINE_FEED__; // Consume once
-        delete window.__DIVINE_FEED_TYPE__;
-
-        // Injected trending/popular pages paginate with the v2 opaque cursor,
-        // matching the cursorType used for network fetches of the same feed.
-        const edgeCursorType =
-          feedType === 'recommendations' || feedType === 'trending' || feedType === 'popular'
-            ? 'cursor'
-            : 'timestamp';
-
-        // The worker may inject a bare v1 array. For v1-paginated feeds, wrap it
-        // with a synthesized cursor (same rules as fetchVideos) so scrolling
-        // continues past the injected page. Opaque-cursor (v2) feeds can't
-        // synthesize a valid cursor from an array, so those render as a single
-        // page — the worker injects a v2 envelope for them instead.
-        const edgePayload =
-          Array.isArray(edgeData) && edgeCursorType === 'timestamp'
-            ? normalizeVideoArrayResponse(edgeData, {
-                sort: feedType === 'classics' ? 'loops' : 'recent',
-                limit: EDGE_INJECTED_FEED_LIMIT,
-              })
-            : edgeData;
-        const page = transformToVideoPage(edgePayload, edgeCursorType);
-
-        // An empty or unparseable injected payload must never become the first
-        // page (it would render the empty state and stop pagination) — fall
-        // through to a normal network fetch instead.
-        if (page.videos.length > 0) {
-          debugLog(`[useInfiniteVideosFunnelcake] Using edge-injected ${feedType} feed data`);
+      // Fallback edge check if the hook mounted disabled and became enabled later
+      // while window.__DIVINE_FEED__ was still waiting to be consumed.
+      if (!pageParam && !randomizeWithinTop) {
+        const consumed = consumeEdgeInjectedFeed(feedType);
+        if (consumed) {
           performanceMonitor.recordFeedLoad({
             feedType: `funnelcake-${feedType}`,
             queryTime: 0,
-            parseTime: performance.now() - totalStart,
-            totalTime: performance.now() - totalStart,
-            videoCount: page.videos.length,
+            parseTime: consumed.parseTime,
+            totalTime: consumed.parseTime,
+            videoCount: consumed.page.videos.length,
             sortMode,
           });
-          return {
-            videos: page.videos,
-            fetchedRows: page.fetchedRows,
-            nextCursor: page.nextCursor,
-            offset: page.offset,
-            recommendationsCursor: feedType === 'recommendations' ? page.rawCursor : undefined,
-            v2Cursor: feedType === 'trending' || feedType === 'popular' ? page.rawCursor : undefined,
-          };
+          return consumed.page;
         }
-        debugLog(`[useInfiniteVideosFunnelcake] Edge-injected ${feedType} feed empty or unparseable; fetching from network`);
       }
 
       // Handle pagination cursor
@@ -524,7 +607,7 @@ export function useInfiniteVideosFunnelcake({
       ? { offset: randomStartOffset }
       : undefined,
 
-    enabled: enabled && ((feedType !== 'home' && feedType !== 'recommendations') || !!user?.pubkey),
+    enabled: isQueryEnabled,
 
     staleTime: 60000,  // 1 minute
     gcTime: 600000,    // 10 minutes

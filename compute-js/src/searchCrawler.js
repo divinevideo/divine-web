@@ -8,6 +8,10 @@ export function isSearchCrawler(userAgent = '') {
   return SEARCH_CRAWLERS.some((crawler) => normalized.includes(crawler));
 }
 
+export function isSearchFeedPath(pathname) {
+  return FEED_PATHS.has(pathname);
+}
+
 export function shouldServeFeedToSearchCrawler(pathname, userAgent = '') {
   return FEED_PATHS.has(pathname) && isSearchCrawler(userAgent);
 }

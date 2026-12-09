@@ -62,7 +62,7 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
           <p class="divine-page-subtitle">Explore videos from the network</p>
         </header>
         ${discoveryTabs({ activeTab })}
-        ${videoFeed(videos || [], { accent })}
+        ${videoFeed(videos || [], { accent, feedType })}
       </div>
     </main>
     ${footer()}

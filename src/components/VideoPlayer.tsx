@@ -100,6 +100,16 @@ interface TouchState {
   identifier: number;
 }
 
+interface DivineSsrVideoHandoff {
+  src: string;
+  currentTime: number;
+  paused: boolean;
+}
+
+type WindowWithSsrVideoHandoff = Window & {
+  __DIVINE_SSR_VIDEO_HANDOFF__?: DivineSsrVideoHandoff;
+};
+
 export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
   (
     {
@@ -162,7 +172,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [hasError, setHasError] = useState(false);
     const [requiresAuth, setRequiresAuth] = useState(false);
     const [authDeniedAfterVerification, setAuthDeniedAfterVerification] = useState(false);
-    const [authCheckPending, setAuthCheckPending] = useState(true); // Start true, set false after check completes
+    const [authCheckPending, setAuthCheckPending] = useState(() => videoData?.ageRestricted === true); // Only block poster while probing known age-restricted media
     const [authRetryCount, setAuthRetryCount] = useState(0);
     const [currentUrlIndex, setCurrentUrlIndex] = useState(0);
     const [triedHls, setTriedHls] = useState(false); // Track if we've fallen back to HLS
@@ -208,8 +218,20 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     } = useVideoPlayback();
     const isActive = activeVideoId === resolvedPlaybackId;
     const isUserPaused = userPausedVideoId === resolvedPlaybackId;
+    const isEffectivelyActive =
+      isActive || (Boolean(isPriority) && activeVideoId === null && !isUserPaused && !hasError);
     const shouldBePlayingRef = useRef(isActive && !isUserPaused && !hasError);
     shouldBePlayingRef.current = isActive && !isUserPaused && !hasError;
+    const isPriorityRef = useRef(Boolean(isPriority));
+    isPriorityRef.current = Boolean(isPriority);
+    const isActiveRef = useRef(isActive);
+    isActiveRef.current = isActive;
+    const activeVideoIdRef = useRef(activeVideoId);
+    activeVideoIdRef.current = activeVideoId;
+    const isUserPausedRef = useRef(isUserPaused);
+    isUserPausedRef.current = isUserPaused;
+    const hasErrorRef = useRef(hasError);
+    hasErrorRef.current = hasError;
 
     // Store context functions in refs to avoid unstable dependencies in setRefs callback
     // This prevents infinite loops when context functions change reference
@@ -219,7 +241,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const resolvedPlaybackIdRef = useRef(resolvedPlaybackId);
     const globalMutedRef = useRef(globalMuted);
     const manageVisibilityRef = useRef(manageVisibility);
-    const isActiveRef = useRef(isActive);
 
     // Keep refs updated with latest values
     registerVideoRef.current = registerVideo;
@@ -228,7 +249,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     resolvedPlaybackIdRef.current = resolvedPlaybackId;
     globalMutedRef.current = globalMuted;
     manageVisibilityRef.current = manageVisibility;
-    isActiveRef.current = isActive;
 
     // Get responsive layout class
     const getLayoutClass = useCallback(() => {
@@ -818,7 +838,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       verboseLog(`[VideoPlayer ${videoId}] Play event fired, isActive: ${isActive}`);
       // If this video started playing but it's not the active video, pause it immediately
       // This prevents multiple videos from playing simultaneously
-      if (!isActive && videoRef.current) {
+      if (!isEffectivelyActive && videoRef.current) {
         verboseLog(`[VideoPlayer ${videoId}] Not active, pausing immediately`);
         videoRef.current.pause();
         return;
@@ -831,7 +851,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // and would kick off next-video prefetches while video #1 is still loading).
     const handlePlaying = () => {
       verboseLog(`[VideoPlayer ${videoId}] Playing event fired, isActive: ${isActive}`);
-      if (!isActive) {
+      if (!isEffectivelyActive) {
+        verboseLog(`[VideoPlayer ${videoId}] Not active on playing, pausing immediately`);
         videoRef.current?.pause();
         return;
       }
@@ -946,14 +967,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         });
       } else {
         // Fast path: start playback immediately and allow poster display without
-        // waiting on the auth HEAD probe. For unmarked media we still probe in
-        // the background — if it's actually protected, the probe (or the element's
-        // own error handler) flips requiresAuth and swaps in the age gate.
+        // sending a redundant HEAD auth probe on unmarked public media. If an
+        // unmarked blob turns out to be protected, handleError() runs
+        // checkMediaAuth() on playback failure and swaps in the age gate.
         setAuthCheckPending(false);
         loadVideoSource();
-        if (urlToCheck && !isAdultVerified) {
-          checkMediaAuth(urlToCheck).then(handleProbeResult);
-        }
       }
 
       function loadVideoSource() {
@@ -1177,6 +1195,51 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             })();
           } else {
             video.src = currentUrl;
+
+            // Priority direct MP4 fast-path: resume from edge SSR video handoff
+            // if present and start playback immediately without waiting for an
+            // extra React render round-trip from VideoPlaybackContext.
+            if (
+              isPriorityRef.current &&
+              !isKnownAgeRestricted &&
+              !requiresAuth &&
+              !isUserPausedRef.current &&
+              !hasErrorRef.current &&
+              (isActiveRef.current || activeVideoIdRef.current === null)
+            ) {
+              const ssrWindow = typeof window !== 'undefined'
+                ? (window as WindowWithSsrVideoHandoff)
+                : undefined;
+              const handoff = ssrWindow?.__DIVINE_SSR_VIDEO_HANDOFF__;
+              if (handoff && handoff.src === currentUrl) {
+                delete ssrWindow.__DIVINE_SSR_VIDEO_HANDOFF__;
+                if (Number.isFinite(handoff.currentTime) && handoff.currentTime > 0.1) {
+                  const resumeTime = handoff.currentTime;
+                  const applyHandoffTime = () => {
+                    if (videoRef.current === video) {
+                      video.currentTime = resumeTime;
+                    }
+                  };
+                  if (video.readyState >= 1) {
+                    applyHandoffTime();
+                  } else {
+                    video.addEventListener('loadedmetadata', applyHandoffTime, {
+                      once: true,
+                      signal: abortController.signal,
+                    });
+                  }
+                }
+              }
+
+              if (video.paused) {
+                video.play().catch((error) => {
+                  debugError(`[VideoPlayer ${videoId}] Failed to start priority playback:`, error);
+                  if (error.name === 'NotSupportedError') {
+                    handleError();
+                  }
+                });
+              }
+            }
           }
           setIsLoading(true);
           setHasError(false);

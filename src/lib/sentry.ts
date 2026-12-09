@@ -229,14 +229,18 @@ export function initializeSentry() {
           return { ...options, name: getPerformanceRoute(options.name ?? window.location.pathname) };
         },
       }),
-      Sentry.replayIntegration({
-        maskAllText: true,
-        blockAllMedia: true,
-        beforeAddRecordingEvent(event) {
-          if (shouldDropKeyExportReplayEvent(event)) return null;
-          return event.type === REPLAY_CUSTOM_EVENT_TYPE ? scrubSignInCode(event) : event;
-        },
-      }),
+      ...(import.meta.env.DEV
+        ? [
+            Sentry.replayIntegration({
+              maskAllText: true,
+              blockAllMedia: true,
+              beforeAddRecordingEvent(event) {
+                if (shouldDropKeyExportReplayEvent(event)) return null;
+                return event.type === REPLAY_CUSTOM_EVENT_TYPE ? scrubSignInCode(event) : event;
+              },
+            }),
+          ]
+        : []),
       Sentry.httpClientIntegration({ failedRequestStatusCodes: [[400, 599]] }),
       Sentry.captureConsoleIntegration({ levels: ['error', 'warn'] }),
     ],

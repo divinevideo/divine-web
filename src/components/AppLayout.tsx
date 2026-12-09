@@ -1,8 +1,7 @@
-import { Suspense, useCallback } from 'react';
+import { lazy, Suspense, useCallback } from 'react';
 import { Outlet, useSearchParams } from 'react-router-dom';
 import { AppHeader } from '@/components/AppHeader';
 import { BottomNav } from '@/components/BottomNav';
-import { FullscreenFeed } from '@/components/FullscreenFeed';
 import { AppSidebar } from '@/components/AppSidebar';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
@@ -10,6 +9,10 @@ import {
   clearCompilationPlaybackParams,
   parseCompilationPlaybackParams,
 } from '@/lib/compilationPlayback';
+
+const FullscreenFeed = lazy(() =>
+  import('@/components/FullscreenFeed').then((m) => ({ default: m.FullscreenFeed }))
+);
 
 export function AppLayout() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -69,15 +72,17 @@ export function AppLayout() {
 
       {/* Fullscreen video feed overlay */}
       {fullscreenState.isOpen && (
-        <FullscreenFeed
-          videos={fullscreenState.videos}
-          startIndex={fullscreenState.startIndex}
-          onClose={handleCloseFullscreen}
-          onLoadMore={onLoadMore}
-          hasMore={hasMore}
-          autoAdvance={compilationRequest.play}
-          onVideoChange={handleCompilationVideoChange}
-        />
+        <Suspense fallback={null}>
+          <FullscreenFeed
+            videos={fullscreenState.videos}
+            startIndex={fullscreenState.startIndex}
+            onClose={handleCloseFullscreen}
+            onLoadMore={onLoadMore}
+            hasMore={hasMore}
+            autoAdvance={compilationRequest.play}
+            onVideoChange={handleCompilationVideoChange}
+          />
+        </Suspense>
       )}
     </>
   );

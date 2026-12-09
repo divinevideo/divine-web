@@ -13,16 +13,25 @@ import {
 } from '@/lib/relayCapabilities';
 import type { SortMode } from '@/types/nostr';
 
+export interface UseRelayCapabilitiesOptions {
+  enabled?: boolean;
+}
+
 /**
  * Hook to detect relay capabilities
  */
-export function useRelayCapabilities(relayUrl?: string) {
+export function useRelayCapabilities(
+  relayUrl?: string,
+  options?: UseRelayCapabilitiesOptions
+) {
   const { config } = useAppContext();
   const effectiveRelayUrl = relayUrl || config.relayUrl;
+  const enabled = options?.enabled ?? true;
 
   return useQuery<RelayCapabilities>({
     queryKey: ['relay-capabilities', effectiveRelayUrl],
     queryFn: () => detectRelayCapabilities(effectiveRelayUrl),
+    enabled,
     staleTime: 5 * 60 * 1000, // 5 minutes
     gcTime: 30 * 60 * 1000, // 30 minutes
     retry: 1,
@@ -54,10 +63,13 @@ export function useVideoSortSupport(relayUrl?: string): boolean {
 /**
  * Hook to access relay capabilities with optimistic defaults while detection is in flight.
  */
-export function useResolvedRelayCapabilities(relayUrl?: string): RelayCapabilities {
+export function useResolvedRelayCapabilities(
+  relayUrl?: string,
+  options?: UseRelayCapabilitiesOptions
+): RelayCapabilities {
   const { config } = useAppContext();
   const effectiveRelayUrl = relayUrl || config.relayUrl;
-  const { data } = useRelayCapabilities(effectiveRelayUrl);
+  const { data } = useRelayCapabilities(effectiveRelayUrl, options);
 
   return data ?? getOptimisticRelayCapabilities(effectiveRelayUrl);
 }

@@ -12,19 +12,58 @@ export function hasViteEntryScript(html) {
   return /\/assets\/index-[^"']+\.js/.test(html);
 }
 
+function extractHtmlAttribute(tag, attributeName) {
+  const match = tag.match(new RegExp(`\\b${attributeName}=(["'])([^"']+)\\1`, 'i'));
+  return match ? match[2] : null;
+}
+
 export function extractStaticAssetsFromHtml(html) {
-  const scriptSources = [...String(html).matchAll(/<script\b[^>]*\bsrc=(["'])([^"']+\.js)\1[^>]*>/gi)]
-    .map(match => match[2]);
-  const mainJs = scriptSources.find(src => /\/assets\/index-[^/"']+\.js$/.test(src)) || null;
+  const source = String(html);
+  const scriptTags = [...source.matchAll(/<script\b[^>]*>/gi)].map(match => match[0]);
+  const scriptEntries = scriptTags
+    .map(tag => ({
+      src: extractHtmlAttribute(tag, 'src'),
+      isModule: /\btype=(["'])module\1/i.test(tag),
+    }))
+    .filter(({ src }) => src && /\.js$/i.test(src));
+
+  const mainJs = scriptEntries.find(({ src }) => /\/assets\/index-[^/"']+\.js$/.test(src))?.src || null;
   if (!mainJs) return null;
 
-  const cssSources = [...String(html).matchAll(/<link\b[^>]*\bhref=(["'])([^"']+\.css)\1[^>]*>/gi)]
-    .map(match => match[2]);
+  const extraScripts = [...new Set(
+    scriptEntries
+      .filter(({ isModule, src }) => isModule && src !== mainJs)
+      .map(({ src }) => src),
+  )];
+
+  const linkTags = [...source.matchAll(/<link\b[^>]*>/gi)].map(match => match[0]);
+  const cssSources = linkTags
+    .map(tag => extractHtmlAttribute(tag, 'href'))
+    .filter(href => href && /\.css$/i.test(href));
+
+  const modulePreloads = [...new Set(
+    linkTags
+      .filter(tag => /\brel=(["'])modulepreload\1/i.test(tag))
+      .map(tag => extractHtmlAttribute(tag, 'href'))
+      .filter(href => href && /\.js$/i.test(href) && href !== mainJs),
+  )];
 
   return {
     mainJs,
     mainCss: cssSources[0] || '',
+    modulePreloads,
+    extraScripts,
   };
+}
+
+export function matchesCachedStaticAssets(cachedEntry, staticAssets) {
+  if (!cachedEntry || !staticAssets) return false;
+  if (cachedEntry.assetMainJs !== staticAssets.mainJs) return false;
+
+  const expectedPreloads = Array.isArray(staticAssets.modulePreloads) ? staticAssets.modulePreloads : [];
+  const cachedPreloads = Array.isArray(cachedEntry.assetModulePreloads) ? cachedEntry.assetModulePreloads : [];
+  if (expectedPreloads.length !== cachedPreloads.length) return false;
+  return expectedPreloads.every((href, index) => cachedPreloads[index] === href);
 }
 
 export async function readPublishedStaticFile(pathname, options = {}) {

@@ -2,8 +2,16 @@
 // ABOUTME: Mirrors AppSidebar, AppHeader, DiscoveryPage tabs, and brand VideoCard
 
 import { escapeHtml, formatCount } from './shell.js';
+import { getPreferredEdgeVideoUrl } from '../mediaUrls.js';
 
 const PLAY_ICON_SVG = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`;
+
+// Synchronous bootstrap right after #divine-ssr-video: starts fetching and
+// playing the faststart MP4 while HTML is still parsing, skips playback for
+// logged-in visitors (who will see their Home feed), and falls back to the
+// original blob if the transcoded rendition is not ready yet. Keeps edge HTML
+// 100% cacheable without Vary: Cookie.
+const SSR_VIDEO_BOOTSTRAP_SCRIPT = `<script>(function(){var v=document.getElementById('divine-ssr-video');if(!v||/\\b(nostr_login|divine_jwt)=/.test(document.cookie))return;var s=v.getAttribute('data-src'),fb=v.getAttribute('data-fallback-src');if(!s)return;var play=function(){var p=v.play();if(p&&p.catch)p.catch(function(){});};v.addEventListener('error',function(){if(fb&&v.src!==fb){v.src=fb;play();}},{once:true});v.src=s;play();})();</script>`;
 
 /**
  * Navigation shell matching AppSidebar (desktop) + AppHeader (mobile).
@@ -58,8 +66,10 @@ export function discoveryTabs({ activeTab = 'hot' } = {}) {
  * @param {Object} [options]
  * @param {string} [options.accent] - Brand shadow accent ('green' | 'pink' | 'violet')
  * @param {boolean} [options.isPriority] - First visible card (eager high-priority poster)
+ * @param {boolean} [options.enableInstantVideo] - Render instant autoplaying faststart <video> for Card #1
+ * @param {string} [options.feedType] - Feed type ('classics' | 'trending' | ...) for rendition choice
  */
-export function videoCard(video, { accent = 'green', isPriority = false } = {}) {
+export function videoCard(video, { accent = 'green', isPriority = false, enableInstantVideo = false, feedType = '' } = {}) {
   const isAgeRestricted = video.age_restricted === true || video.moderation_status === 'age_restricted';
   const title = escapeHtml(video.title || 'Untitled');
   const thumbnail = isAgeRestricted ? '' : escapeHtml(video.thumbnail || '');
@@ -88,6 +98,15 @@ export function videoCard(video, { accent = 'green', isPriority = false } = {}) 
     ? `<img src="${thumbnail}" alt="${title}" ${imgAttrs} />`
     : `<div style="width:100%;height:100%;background:#07241B;"></div>`;
 
+  const { preferredUrl, fallbackUrl } = (!isAgeRestricted && enableInstantVideo)
+    ? getPreferredEdgeVideoUrl(video, { feedType })
+    : { preferredUrl: '', fallbackUrl: '' };
+
+  const thumbContent = preferredUrl
+    ? `<video id="divine-ssr-video" class="divine-ssr-video" data-src="${escapeHtml(preferredUrl)}" data-fallback-src="${escapeHtml(fallbackUrl)}"${thumbnail ? ` poster="${thumbnail}"` : ''} autoplay muted playsinline loop preload="auto" crossorigin="anonymous"></video>${thumbnail ? `<noscript>${thumbImg}</noscript>` : ''}${SSR_VIDEO_BOOTSTRAP_SCRIPT}`
+    : `${thumbImg}
+      <div class="divine-card-play">${PLAY_ICON_SVG}</div>`;
+
   const accentClass = accent === 'pink'
     ? ' divine-card--pink'
     : accent === 'violet'
@@ -101,8 +120,7 @@ export function videoCard(video, { accent = 'green', isPriority = false } = {}) 
       <span class="divine-card-author-name">${authorName}</span>
     </div>` : ''}
     <div class="divine-card-thumb">
-      ${thumbImg}
-      <div class="divine-card-play">${PLAY_ICON_SVG}</div>
+      ${thumbContent}
     </div>
     <div class="divine-card-body">
       <div class="divine-card-title">${title}</div>
@@ -115,11 +133,19 @@ export function videoCard(video, { accent = 'green', isPriority = false } = {}) 
 /**
  * Single-column vertical video feed (matches DiscoveryPage / VideoFeed).
  */
-export function videoFeed(videos, { accent = 'green' } = {}) {
+export function videoFeed(videos, { accent = 'green', feedType = '' } = {}) {
   if (!videos || !videos.length) {
     return `<div class="divine-feed"><p style="text-align:center;color:var(--dv-fg-muted);padding:48px 0;">No videos found</p></div>`;
   }
-  return `<div class="divine-feed">\n${videos.map((v, i) => videoCard(v, { accent, isPriority: i === 0 })).join('\n')}\n</div>`;
+  const firstPublicIndex = videos.findIndex(
+    (v) => v && v.age_restricted !== true && v.moderation_status !== 'age_restricted',
+  );
+  return `<div class="divine-feed">\n${videos.map((v, i) => videoCard(v, {
+    accent,
+    isPriority: i === firstPublicIndex,
+    enableInstantVideo: i === firstPublicIndex,
+    feedType,
+  })).join('\n')}\n</div>`;
 }
 
 /**
