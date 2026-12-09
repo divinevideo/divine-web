@@ -186,7 +186,7 @@ describe('useVideoPrefetch', () => {
     const original = `https://media.divine.video/${'c'.repeat(64)}`;
 
     renderHook(() =>
-      useVideoPrefetch('fullscreen:video-1', [
+      useVideoPrefetch('video-1', [
         makeVideo({ id: 'video-1' }),
         makeVideo({ id: 'next-video', videoUrl: original }),
       ]),

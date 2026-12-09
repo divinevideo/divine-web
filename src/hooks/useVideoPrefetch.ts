@@ -9,17 +9,9 @@ import { getContentWarningBackdropUrl } from '@/lib/contentWarnings';
 import { subscribeActiveVideoBuffering, warmVideoUrls } from '@/lib/videoPreloader';
 
 const PREFETCH_COUNT = 2;
-const FULLSCREEN_PREFIX = 'fullscreen:';
 
 interface VideoPrefetchOptions {
   prefetchVideos?: boolean;
-}
-
-function normalizeActiveVideoId(activeVideoId: string | null): string | null {
-  if (!activeVideoId) return null;
-  return activeVideoId.startsWith(FULLSCREEN_PREFIX)
-    ? activeVideoId.slice(FULLSCREEN_PREFIX.length)
-    : activeVideoId;
 }
 
 function preconnectToMediaDomains() {
@@ -95,8 +87,7 @@ export function useVideoPrefetch(
       prefetchLinksRef.current = [];
     };
 
-    const normalizedId = normalizeActiveVideoId(activeVideoId);
-    const activeIndex = normalizedId ? videos.findIndex(v => v.id === normalizedId) : -1;
+    const activeIndex = activeVideoId ? videos.findIndex(v => v.id === activeVideoId) : -1;
     if (activeIndex === -1) {
       cleanupLinks();
       return cleanupLinks;

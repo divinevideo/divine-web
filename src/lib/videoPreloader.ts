@@ -45,10 +45,6 @@ export function isVideoUrlWarmed(url: string): boolean {
   return warmedUrls.has(url);
 }
 
-export function isActiveVideoBuffering(): boolean {
-  return activeVideoBuffering;
-}
-
 export function notifyActiveVideoBuffering(buffering: boolean): void {
   if (buffering && inFlightController) {
     inFlightController.abort();
