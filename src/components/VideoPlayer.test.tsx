@@ -1355,6 +1355,28 @@ describe('VideoPlayer', () => {
       expect(mockUpdateVideoVisibility).not.toHaveBeenCalled();
     });
 
+    it('gives a deferred fullscreen neighbor the full spinner delay after activation', async () => {
+      vi.useFakeTimers();
+      try {
+        const props = {
+          videoId: 'fullscreen-neighbor',
+          src: 'https://example.com/neighbor.mp4',
+          manageVisibility: false,
+        };
+        const { rerender } = render(<VideoPlayer {...props} />);
+        await act(async () => { vi.advanceTimersByTime(1000); });
+
+        rerender(<VideoPlayer {...props} isPriority />);
+        await act(async () => { vi.advanceTimersByTime(249); });
+        expect(screen.queryByRole('img', { name: 'Loading...' })).not.toBeInTheDocument();
+
+        await act(async () => { vi.advanceTimersByTime(1); });
+        expect(screen.getByRole('img', { name: 'Loading...' })).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('measures visibility for the active fullscreen player without changing playback ownership', async () => {
       const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
       const { useInView } = await import('react-intersection-observer');

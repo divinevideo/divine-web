@@ -261,6 +261,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       skip: !manageVisibility,
     });
     const shouldPrepareMedia = Boolean(isPriority || isActive || hasLoadedOnce || (manageVisibility && (inView || isNearView)));
+    const isVisibleForLoading = isPriority || isActive || (manageVisibility && inView);
 
     const { mediaUrl: authenticatedPosterUrl } = useAuthenticatedMediaUrl(poster, {
       enabled: shouldPrepareMedia && !!poster && !requiresAuth && !authCheckPending,
@@ -274,7 +275,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     }, [overlayPosterUrl]);
 
     useEffect(() => {
-      if (!isLoading || hasLoadedOnce || hasError || requiresAuth || authDeniedAfterVerification) {
+      if (!isVisibleForLoading || !isLoading || hasLoadedOnce || hasError || requiresAuth || authDeniedAfterVerification) {
         setShowSlowSpinner(false);
         return;
       }
@@ -282,7 +283,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setShowSlowSpinner(true);
       }, 250);
       return () => clearTimeout(timer);
-    }, [isLoading, hasLoadedOnce, hasError, requiresAuth, authDeniedAfterVerification]);
+    }, [isVisibleForLoading, isLoading, hasLoadedOnce, hasError, requiresAuth, authDeniedAfterVerification]);
 
     // View event tracking state (throttled to 1 update/sec)
     const [playbackSecond, setPlaybackSecond] = useState(0);
@@ -1353,7 +1354,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         )}
 
         {/* Loading state - only shown after a brief delay so cached clips transition cleanly */}
-        {isLoading && !hasLoadedOnce && showSlowSpinner && (
+        {isVisibleForLoading && isLoading && !hasLoadedOnce && showSlowSpinner && (
           <div
             className="absolute inset-0 flex items-center justify-center z-20 pointer-events-none"
             data-testid={isMobile ? "mobile-loading" : undefined}
