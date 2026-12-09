@@ -38,6 +38,7 @@ import { InlineBadges } from '@/components/InlineBadges';
 import { cn } from '@/lib/utils';
 import { MuteType } from '@/types/moderation';
 import { getInitialHlsUrl } from '@/lib/divineMediaUrls';
+import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { SmartLink } from '@/components/SmartLink';
 import type { ViewTrafficSource } from '@/hooks/useViewEventPublisher';
@@ -53,7 +54,6 @@ interface FullscreenVideoItemProps {
   trafficSource?: ViewTrafficSource;
   onBack: () => void;
   onEnded?: () => void;
-  onPlaybackStarted?: () => void;
   loopPlayback?: boolean;
   onLike: () => void;
   onRepost: () => void;
@@ -77,7 +77,6 @@ export function FullscreenVideoItem({
   playbackId,
   onBack,
   onEnded,
-  onPlaybackStarted,
   loopPlayback = true,
   onLike,
   onRepost,
@@ -191,6 +190,12 @@ export function FullscreenVideoItem({
     }
   }, [isActive, playbackId, video.id, setActiveVideo]);
 
+  useEffect(() => {
+    if (isActive && (isMediaCovered || videoError)) {
+      notifyActiveVideoBuffering(playbackId ?? video.id, false);
+    }
+  }, [isActive, isMediaCovered, videoError, playbackId, video.id]);
+
   // Handle tap on video area to toggle play/pause
   const handleOverlayClick = useCallback(() => {
     // Toggle this item's own video element. The fullscreen feed keeps its
@@ -285,7 +290,6 @@ export function FullscreenVideoItem({
             className="w-full h-full object-contain"
             onError={() => setVideoError(true)}
             onEnded={onEnded}
-            onPlaybackStarted={onPlaybackStarted}
             loopPlayback={loopPlayback}
             onSwipeRight={handleSwipeRight}
             onDoubleTap={handleDoubleTap}

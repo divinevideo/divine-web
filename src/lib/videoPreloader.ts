@@ -5,7 +5,7 @@ const MAX_WARMED_URLS = 40;
 const warmedUrls = new Set<string>();
 const bufferingListeners = new Set<(buffering: boolean) => void>();
 
-let activeVideoBuffering = false;
+let activePlayback: { id: string; buffering: boolean } | null = null;
 let inFlightController: AbortController | null = null;
 
 interface NavigatorWithConnection extends Navigator {
@@ -45,18 +45,22 @@ export function isVideoUrlWarmed(url: string): boolean {
   return warmedUrls.has(url);
 }
 
-export function isActiveVideoBuffering(): boolean {
-  return activeVideoBuffering;
-}
-
-export function notifyActiveVideoBuffering(buffering: boolean): void {
+export function notifyActiveVideoBuffering(id: string, buffering: boolean): void {
   if (buffering && inFlightController) {
     inFlightController.abort();
     inFlightController = null;
   }
-  if (activeVideoBuffering === buffering) return;
-  activeVideoBuffering = buffering;
+  if (activePlayback?.id === id && activePlayback.buffering === buffering) return;
+  activePlayback = { id, buffering };
   bufferingListeners.forEach((listener) => listener(buffering));
+}
+
+export function canWarmAfterPlayback(id: string): boolean {
+  return activePlayback?.id === id && !activePlayback.buffering;
+}
+
+export function clearActiveVideoBuffering(id: string): void {
+  if (activePlayback?.id === id && activePlayback.buffering) activePlayback = null;
 }
 
 export function subscribeActiveVideoBuffering(
@@ -75,21 +79,57 @@ export function resetVideoPreloader(): void {
   }
   warmedUrls.clear();
   bufferingListeners.clear();
-  activeVideoBuffering = false;
+  activePlayback = null;
 }
 
-async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promise<void> {
-  if (
+function shouldSkipWarm(url: string, parentSignal: AbortSignal): boolean {
+  return (
     parentSignal.aborted ||
-    activeVideoBuffering ||
-    (inFlightController && !inFlightController.signal.aborted) ||
+    activePlayback?.buffering ||
+    (inFlightController !== null && !inFlightController.signal.aborted) ||
     isDocumentHidden() ||
     isSaveDataEnabled() ||
     warmedUrls.has(url) ||
     typeof fetch !== 'function'
-  ) {
-    return;
+  );
+}
+
+/** A finished video response small enough to cache (202 means still processing). */
+function isWarmableResponse(response: Response): boolean {
+  if (!response.ok || response.status === 202) return false;
+
+  const contentType = response.headers?.get?.('content-type') ?? null;
+  if (!isSupportedVideoContentType(contentType)) return false;
+
+  const contentLengthHeader = response.headers?.get?.('content-length');
+  const declaredLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
+  return !(Number.isFinite(declaredLength) && declaredLength > MAX_PRELOAD_BYTES);
+}
+
+/** Reads the whole body within the byte budget; returns 0 when it stopped early. */
+async function drainWithinBudget(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  controller: AbortController,
+): Promise<number> {
+  let totalBytes = 0;
+  while (true) {
+    if (controller.signal.aborted) {
+      await reader.cancel().catch(() => {});
+      return 0;
+    }
+    const { done, value } = await reader.read();
+    if (done) return totalBytes;
+    totalBytes += value?.byteLength ?? 0;
+    if (totalBytes > MAX_PRELOAD_BYTES) {
+      controller.abort();
+      await reader.cancel().catch(() => {});
+      return 0;
+    }
   }
+}
+
+async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promise<void> {
+  if (shouldSkipWarm(url, parentSignal)) return;
 
   const controller = new AbortController();
   inFlightController = controller;
@@ -107,45 +147,15 @@ async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promi
       signal: controller.signal,
     });
 
-    if (!response.ok || response.status === 202) {
-      controller.abort();
-      return;
-    }
-
-    const contentType = response.headers?.get?.('content-type') ?? null;
-    if (!isSupportedVideoContentType(contentType)) {
-      controller.abort();
-      return;
-    }
-
-    const contentLengthHeader = response.headers?.get?.('content-length');
-    const declaredLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
-    if (Number.isFinite(declaredLength) && declaredLength > MAX_PRELOAD_BYTES) {
+    if (!isWarmableResponse(response)) {
       controller.abort();
       return;
     }
 
     const reader = response.body?.getReader?.();
-    if (!reader) {
-      return;
-    }
+    if (!reader) return;
 
-    let totalBytes = 0;
-    while (true) {
-      if (controller.signal.aborted) {
-        await reader.cancel().catch(() => {});
-        return;
-      }
-      const { done, value } = await reader.read();
-      if (done) break;
-      totalBytes += value?.byteLength ?? 0;
-      if (totalBytes > MAX_PRELOAD_BYTES) {
-        controller.abort();
-        await reader.cancel().catch(() => {});
-        return;
-      }
-    }
-
+    const totalBytes = await drainWithinBudget(reader, controller);
     if (totalBytes > 0 && !controller.signal.aborted) {
       markWarmed(url);
     }
@@ -165,7 +175,7 @@ export async function warmVideoUrls(
   signal: AbortSignal,
 ): Promise<void> {
   for (const url of urls) {
-    if (signal.aborted || activeVideoBuffering || isDocumentHidden() || isSaveDataEnabled()) {
+    if (signal.aborted || activePlayback?.buffering || isDocumentHidden() || isSaveDataEnabled()) {
       return;
     }
     await warmSingleVideoUrl(url, signal);

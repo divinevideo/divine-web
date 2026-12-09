@@ -338,8 +338,10 @@ its rendition is ready.
 The feed player and its prefetch try the faststart 480p MP4 first for migrated
 Vine archive clips (720p for modern Divine uploads), falling back to the
 original blob and remembering unavailable renditions for ten minutes.
-Once the active clip is playing, the feed warms upcoming progressive videos one request
-at a time. Clips that start with HLS only receive an image hint. Video
+The feed warms upcoming progressive videos one request at a time once its active
+player has started, paused, or reached a playback error or age gate. The warmer
+tracks the active playback ID so inline and fullscreen players cannot release each
+other’s requests. Clips that start with HLS only receive an image hint. Video
 warming stops during buffering and respects Save-Data.
 Fullscreen mounts only the active clip and its immediate neighbors and
 defers media setup for neighbors until they first become active.
