@@ -14,7 +14,19 @@ interface ErrorBoundaryProps {
   fallback?: ReactNode;
 }
 
+// React.lazy caches a failed import and rethrows the same rejection whenever the lazy
+// component renders again, so each reopen of a dialog whose chunk failed reaches a fresh
+// boundary with the same error. Report each error object once.
+const reportedErrors = new WeakSet<object>();
 
+/** Primitive throws can't go in a WeakSet, so they always count as unreported. */
+function wasReported(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && reportedErrors.has(error);
+}
+
+function markReported(error: unknown): void {
+  if (typeof error === 'object' && error !== null) reportedErrors.add(error);
+}
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
@@ -38,17 +50,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     console.error('Error caught by ErrorBoundary:', error, errorInfo);
 
-    // Report to Sentry (primary crash reporting)
-    captureException(error, {
-      source: 'ErrorBoundary',
-      componentStack: errorInfo.componentStack,
-    });
+    if (!wasReported(error)) {
+      // Report to Sentry (primary crash reporting)
+      captureException(error, {
+        source: 'ErrorBoundary',
+        componentStack: errorInfo.componentStack,
+      });
 
-    // Also track in Firebase Analytics for correlation
-    trackError(error, {
-      source: 'ErrorBoundary',
-      componentStack: errorInfo.componentStack,
-    });
+      // Also track in Firebase Analytics for correlation
+      trackError(error, {
+        source: 'ErrorBoundary',
+        componentStack: errorInfo.componentStack,
+      });
+      markReported(error);
+    }
 
     this.setState({
       error,
