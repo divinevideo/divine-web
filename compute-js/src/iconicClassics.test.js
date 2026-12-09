@@ -55,7 +55,12 @@ describe('loadPreburnedIconicClassics', () => {
     })).toBeNull();
     expect(await loadPreburnedIconicClassics({
       readStaticFile: vi.fn().mockResolvedValue({
-        body: JSON.stringify([makeVideo({ d_tag: '', tags: [] }), makeVideo({ title: 123 })]),
+        body: JSON.stringify([
+          makeVideo({ d_tag: '', tags: [] }),
+          makeVideo({ title: 123 }),
+          makeVideo({ author_avatar: {} }),
+          makeVideo({ video_url: 'https://?' }),
+        ]),
       }),
     })).toBeNull();
   });
