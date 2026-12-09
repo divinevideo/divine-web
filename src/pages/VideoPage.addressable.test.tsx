@@ -187,6 +187,7 @@ describe('VideoPage author-named video links', () => {
   });
 
   it.each([
+    ['/v/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345'],
     ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://divine.video/og.png', 'https://divine.video/v/%6Cegacy12345'],
     // The router matches /V/ too, but the edges only serve video pages at /v/.
     ['/V/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345'],
@@ -199,6 +200,7 @@ describe('VideoPage author-named video links', () => {
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
       thumbnail: 'https://media.example/classic.jpg', title: 'Restored classic',
       classic: true, platform: 'vine',
+      tags: [['d', SHARED_D_TAG], ['origin', 'vine', 'legacy12345']],
     });
 
     client = renderAt(path);
@@ -208,6 +210,9 @@ describe('VideoPage author-named video links', () => {
     expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', previewImage);
     expect(document.querySelector('meta[name="twitter:image"]')).toHaveAttribute('content', previewImage);
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null).toBe(canonicalUrl);
+    const legacyUrl = 'https://divine.video/v/legacy12345';
+    expect(document.querySelector('link[rel="alternate"]')?.getAttribute('href') ?? null)
+      .toBe(canonicalUrl === legacyUrl ? null : legacyUrl);
     if (canonicalUrl) {
       expect(document.querySelector('meta[property="og:url"]')).toHaveAttribute('content', canonicalUrl);
       expect(document.querySelector('meta[property="og:image:alt"]')).toHaveAttribute('content', 'Divine');

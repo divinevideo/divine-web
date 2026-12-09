@@ -516,6 +516,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   const archiveCanonicalUrl = archiveEventId
     ? `${SITE_ORIGIN}${pathname.replace(/^\/v\//i, '/v/').replace(/\/+$/, '')}`
     : undefined;
+  const archiveAlternateUrl = currentVideo?.origin?.platform === 'vine' && currentVideo.origin.externalId
+    ? `${SITE_ORIGIN}/v/${currentVideo.origin.externalId}`
+    : undefined;
   const previewImage = archiveCanonicalUrl
     ? `${SITE_ORIGIN}${DEFAULT_IMAGE}`
     : currentVideo?.thumbnailUrl || '/og.avif';
@@ -536,11 +539,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   useHead({
     link: [
       ...(archiveCanonicalUrl ? [{ rel: 'canonical', href: archiveCanonicalUrl }] : []),
-      ...(currentVideo?.origin?.platform === 'vine' && currentVideo.origin.externalId
+      ...(archiveAlternateUrl && archiveAlternateUrl !== archiveCanonicalUrl
         ? [{
             rel: 'alternate',
             type: 'text/html',
-            href: `${SITE_ORIGIN}/v/${currentVideo.origin.externalId}`,
+          href: archiveAlternateUrl,
             title: 'Legacy Vine URL',
           }]
         : []),

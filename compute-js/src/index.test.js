@@ -169,6 +169,7 @@ describe('original classic video paths', () => {
         expect(html).not.toContain('/embed/legacy12345');
         expect(html).not.toContain('VideoObject');
         if (userAgent.startsWith('Twitterbot')) {
+          expect(html).not.toContain('rel="alternate"');
           expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
           expect(html).toContain('property="og:image:width" content="1200"');
           expect(html).toContain('property="og:image:height" content="630"');

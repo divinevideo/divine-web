@@ -1178,6 +1178,9 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     const thumbnail = (!isLegacyAlias && videoMeta?.thumbnail) || DEFAULT_OG_IMAGE;
     const authorName = videoMeta?.authorName || '';
     const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
+    const archiveUrl = videoMeta?.originExternalId
+      ? videoPageCanonicalUrl(videoMeta.originExternalId, true)
+      : null;
 
     const hasPlayableVideo = !isLegacyAlias && Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
@@ -1200,10 +1203,10 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       imageWidth: (!isLegacyAlias && videoMeta?.imageWidth) || 1200,
       imageHeight: (!isLegacyAlias && videoMeta?.imageHeight) || 630,
       video: videoBlock,
-      alternate: videoMeta?.originExternalId ? [{
+      alternate: archiveUrl && archiveUrl !== pageUrl ? [{
         rel: 'alternate',
         type: 'text/html',
-        href: `https://divine.video/v/${videoMeta.originExternalId}`,
+        href: archiveUrl,
         title: 'Legacy Vine URL',
       }] : undefined,
     });
