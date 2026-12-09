@@ -59,8 +59,20 @@ export const CATEGORY_META: Record<string, CategoryMeta> = {
 
 const DEFAULT_EMOJI = '\u{1F3F7}\uFE0F';
 
+/**
+ * Look a category name up in a table, exactly and then lowercased. Category
+ * names come from the API, so only the table's own keys may match: a name such
+ * as `constructor` must not resolve to an Object.prototype member.
+ */
+export function lookupCategory<T>(table: Record<string, T>, name: string): T | undefined {
+  const hasOwn = (key: string) => Object.prototype.hasOwnProperty.call(table, key);
+  if (hasOwn(name)) return table[name];
+  const lowercased = name.toLowerCase();
+  return hasOwn(lowercased) ? table[lowercased] : undefined;
+}
+
 export function getCategoryMeta(name: string): CategoryMeta {
-  const existing = CATEGORY_META[name] || CATEGORY_META[name.toLowerCase()];
+  const existing = lookupCategory(CATEGORY_META, name);
   if (existing) return existing;
 
   const label = name

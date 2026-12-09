@@ -3,7 +3,7 @@
 
 import { SmileyWink as Laugh, MusicNote as Music, Confetti as PartyPopper, PawPrint, Cat, Trophy, ForkKnife as UtensilsCrossed, ChefHat, TShirt as Shirt, Sparkle as Sparkles, GameController as Gamepad2, TreeEvergreen as TreePine, AirplaneTilt as Plane, Palette, Barbell as Dumbbell, Cpu, GraduationCap, Wrench, Newspaper, FilmSlate as Clapperboard, Heart, Baby, VideoCamera as Video, House as Home, Users, Car, FilmStrip as Film, ShoppingBag, Bank as Landmark, SmileyMelting as Drama, Smiley as Smile, CurrencyDollar as DollarSign, Scissors, Buildings as Building2, Plant as Sprout, MapPin, Couch as Sofa, ShareNetwork as Share2, Record as CircleDot, Television as Tv, Coffee, Bus, CurrencyBtc as Bitcoin, Tag } from '@phosphor-icons/react';
 import type { Icon as LucideIcon } from '@phosphor-icons/react';
-import { getCategoryMeta, getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
+import { getCategoryMeta, getTranslatedCategoryLabel, lookupCategory } from '@/lib/constants/categoryLabels';
 
 export { getTranslatedCategoryLabel };
 
@@ -76,7 +76,7 @@ const DEFAULT_CONFIG: CategoryConfig = { icon: Tag, label: '', emoji: '\u{1F3F7}
  * Always returns a config — uses a generic fallback for unknown categories.
  */
 export function getCategoryConfig(name: string): CategoryConfig {
-  const config = CATEGORY_ICONS[name] || CATEGORY_ICONS[name.toLowerCase()];
+  const config = lookupCategory(CATEGORY_ICONS, name);
   if (config) return config;
 
   const meta = getCategoryMeta(name);
