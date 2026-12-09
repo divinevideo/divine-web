@@ -544,6 +544,34 @@
     "signInBody": "Ang content na ito ay age-restricted. Mag-log in para ma-confirm namin ang edad mo at ma-load ang video.",
     "signInButton": "Mag-log in"
   },
+  "contentWarningOverlay": {
+    "heading": "Babala sa nilalaman",
+    "flashingLightsNotice": "Naglalaman ng kumikislap na ilaw (photosensitivity warning)",
+    "viewAnyway": "Tingnan pa rin",
+    "labels": {
+      "nudity": "Kahubaran",
+      "sexual": "Sekswal na nilalaman",
+      "porn": "Pornograpiya",
+      "graphicMedia": "Nakakabahalang media",
+      "violence": "Karahasan",
+      "selfHarm": "Pananakit sa sarili",
+      "drugs": "Paggamit ng Droga",
+      "alcohol": "Alak",
+      "tobacco": "Tabako",
+      "gambling": "Sugal",
+      "profanity": "Mura",
+      "hate": "Mapoot na pananalita",
+      "harassment": "Panliligalig",
+      "flashingLights": "Mga Kumikislap na Ilaw",
+      "aiGenerated": "Gawa ng AI",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Scam/Pandaraya",
+      "spoiler": "Spoiler",
+      "misleading": "Nakakapagligaw",
+      "sensitive": "Sensitibong Content"
+    }
+  },
   "badgeDetailModal": {
     "description": "Ang buong kuwento ng badge na ito — kung sino ang nagbigay at kailan.",
     "title": "Mga Detalye ng Badge",

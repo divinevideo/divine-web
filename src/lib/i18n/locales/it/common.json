@@ -544,6 +544,34 @@
     "signInBody": "Questo contenuto ha restrizioni d'età. Accedi così possiamo confermare la tua età e caricare il video.",
     "signInButton": "Accedi"
   },
+  "contentWarningOverlay": {
+    "heading": "Avviso sui contenuti",
+    "flashingLightsNotice": "Contiene luci lampeggianti (avviso per fotosensibilità)",
+    "viewAnyway": "Guarda comunque",
+    "labels": {
+      "nudity": "Nudità",
+      "sexual": "Contenuto sessuale",
+      "porn": "Pornografia",
+      "graphicMedia": "Immagini esplicite",
+      "violence": "Violenza",
+      "selfHarm": "Autolesionismo",
+      "drugs": "Uso di droghe",
+      "alcohol": "Alcol",
+      "tobacco": "Tabacco",
+      "gambling": "Gioco d'azzardo",
+      "profanity": "Volgarità",
+      "hate": "Incitamento all'odio",
+      "harassment": "Molestie",
+      "flashingLights": "Luci lampeggianti",
+      "aiGenerated": "Generato da IA",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Truffa/Frode",
+      "spoiler": "Spoiler",
+      "misleading": "Fuorviante",
+      "sensitive": "Contenuto sensibile"
+    }
+  },
   "badgeDetailModal": {
     "description": "Tutta la storia di questo badge: chi l'ha assegnato e quando.",
     "title": "Dettagli badge",

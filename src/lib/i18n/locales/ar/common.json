@@ -564,6 +564,34 @@
     "signInBody": "هذا المحتوى مقيد بالعمر. سجّل الدخول حتى نتحقق من عمرك ونحمّل الفيديو.",
     "signInButton": "تسجيل الدخول"
   },
+  "contentWarningOverlay": {
+    "heading": "تحذير محتوى",
+    "flashingLightsNotice": "يحتوي على أضواء وامضة (تحذير للحساسية الضوئية)",
+    "viewAnyway": "العرض على أي حال",
+    "labels": {
+      "nudity": "عري",
+      "sexual": "محتوى جنسي",
+      "porn": "إباحية",
+      "graphicMedia": "محتوى مصور صادم",
+      "violence": "عنف",
+      "selfHarm": "إيذاء النفس",
+      "drugs": "تعاطي المخدرات",
+      "alcohol": "كحول",
+      "tobacco": "تبغ",
+      "gambling": "قمار",
+      "profanity": "ألفاظ نابية",
+      "hate": "خطاب كراهية",
+      "harassment": "تحرّش",
+      "flashingLights": "أضواء وامضة",
+      "aiGenerated": "مُنشأ بالذكاء الاصطناعي",
+      "deepfake": "Deepfake",
+      "spam": "بريد مزعج",
+      "scam": "احتيال",
+      "spoiler": "حرق أحداث",
+      "misleading": "مُضلِّل",
+      "sensitive": "محتوى حساس"
+    }
+  },
   "badgeDetailModal": {
     "description": "القصة الكاملة لهذه الشارة — من أصدرها ومتى.",
     "title": "تفاصيل الشارة",

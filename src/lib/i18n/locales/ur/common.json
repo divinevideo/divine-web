@@ -544,6 +544,34 @@
     "signInBody": "اس مواد پر عمر کی پابندی ہے۔ سائن اِن کریں تاکہ ہم آپ کی عمر کی تصدیق کر کے ویڈیو لوڈ کر سکیں۔",
     "signInButton": "سائن اِن"
   },
+  "contentWarningOverlay": {
+    "heading": "مواد انتباہ",
+    "flashingLightsNotice": "چمکتی روشنیوں پر مشتمل (روشنی سے حساسیت کا انتباہ)",
+    "viewAnyway": "پھر بھی دیکھیں",
+    "labels": {
+      "nudity": "عریانیت",
+      "sexual": "جنسی مواد",
+      "porn": "فحش مواد",
+      "graphicMedia": "گرافک میڈیا",
+      "violence": "تشدد",
+      "selfHarm": "خود کو نقصان",
+      "drugs": "منشیات کا استعمال",
+      "alcohol": "شراب",
+      "tobacco": "تمباکو",
+      "gambling": "جوا",
+      "profanity": "گالم گلوچ",
+      "hate": "نفرت انگیز تقریر",
+      "harassment": "ہراسانی",
+      "flashingLights": "چمکتی روشنیاں",
+      "aiGenerated": "AI تیار کردہ",
+      "deepfake": "ڈیپ فیک",
+      "spam": "اسپیم",
+      "scam": "فراڈ/دھوکہ",
+      "spoiler": "اسپوائلر",
+      "misleading": "گمراہ کن",
+      "sensitive": "حساس مواد"
+    }
+  },
   "badgeDetailModal": {
     "description": "اس بیج کی پوری کہانی — کس نے اور کب جاری کیا۔",
     "title": "بیج کی تفصیلات",

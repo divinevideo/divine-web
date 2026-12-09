@@ -544,6 +544,34 @@
     "signInBody": "Ce contenu est réservé aux adultes. Connecte-toi pour qu'on puisse confirmer ton âge et charger la vidéo.",
     "signInButton": "Se connecter"
   },
+  "contentWarningOverlay": {
+    "heading": "Avertissement de contenu",
+    "flashingLightsNotice": "Contient des lumières clignotantes (avertissement photosensibilité)",
+    "viewAnyway": "Voir quand même",
+    "labels": {
+      "nudity": "Nudité",
+      "sexual": "Contenu sexuel",
+      "porn": "Pornographie",
+      "graphicMedia": "Médias choquants",
+      "violence": "Violence",
+      "selfHarm": "Automutilation",
+      "drugs": "Usage de drogues",
+      "alcohol": "Alcool",
+      "tobacco": "Tabac",
+      "gambling": "Jeux d'argent",
+      "profanity": "Langage grossier",
+      "hate": "Discours haineux",
+      "harassment": "Harcèlement",
+      "flashingLights": "Lumières clignotantes",
+      "aiGenerated": "Généré par IA",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Arnaque/Fraude",
+      "spoiler": "Spoiler",
+      "misleading": "Trompeur",
+      "sensitive": "Contenu sensible"
+    }
+  },
   "badgeDetailModal": {
     "description": "Toute l'histoire de ce badge — qui l'a décerné et quand.",
     "title": "Détails du badge",

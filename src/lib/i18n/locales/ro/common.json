@@ -544,6 +544,34 @@
     "signInBody": "Acest conținut are restricție de vârstă. Conectează-te ca să-ți putem confirma vârsta și să încărcăm videoclipul.",
     "signInButton": "Conectează-te"
   },
+  "contentWarningOverlay": {
+    "heading": "Atenționare de conținut",
+    "flashingLightsNotice": "Conține lumini care clipesc (avertisment de fotosensibilitate)",
+    "viewAnyway": "Vezi oricum",
+    "labels": {
+      "nudity": "Nuditate",
+      "sexual": "Conținut sexual",
+      "porn": "Pornografie",
+      "graphicMedia": "Imagini explicite",
+      "violence": "Violență",
+      "selfHarm": "Auto-vătămare",
+      "drugs": "Consum de droguri",
+      "alcohol": "Alcool",
+      "tobacco": "Tutun",
+      "gambling": "Jocuri de noroc",
+      "profanity": "Limbaj vulgar",
+      "hate": "Discurs instigator la ură",
+      "harassment": "Hărțuire",
+      "flashingLights": "Lumini care clipesc",
+      "aiGenerated": "Generat de AI",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Înșelăciune/Fraudă",
+      "spoiler": "Spoiler",
+      "misleading": "Înșelător",
+      "sensitive": "Conținut sensibil"
+    }
+  },
   "badgeDetailModal": {
     "description": "Povestea completă a acestei insigne — cine a acordat-o și când.",
     "title": "Detalii insignă",

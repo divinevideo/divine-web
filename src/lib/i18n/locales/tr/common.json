@@ -544,6 +544,34 @@
     "signInBody": "Bu içerik yaş kısıtlamalı. Yaşını doğrulayıp videoyu yükleyebilmemiz için giriş yap.",
     "signInButton": "Giriş yap"
   },
+  "contentWarningOverlay": {
+    "heading": "İçerik Uyarısı",
+    "flashingLightsNotice": "Yanıp sönen ışıklar içerir (fotosensitivite uyarısı)",
+    "viewAnyway": "Yine de Görüntüle",
+    "labels": {
+      "nudity": "Çıplaklık",
+      "sexual": "Cinsel İçerik",
+      "porn": "Pornografi",
+      "graphicMedia": "Açık Görüntüler",
+      "violence": "Şiddet",
+      "selfHarm": "Kendine Zarar Verme",
+      "drugs": "Uyuşturucu Kullanımı",
+      "alcohol": "Alkol",
+      "tobacco": "Tütün",
+      "gambling": "Kumar",
+      "profanity": "Küfür",
+      "hate": "Nefret Söylemi",
+      "harassment": "Taciz",
+      "flashingLights": "Yanıp Sönen Işıklar",
+      "aiGenerated": "Yapay Zeka Üretimi",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Dolandırıcılık",
+      "spoiler": "Spoiler",
+      "misleading": "Yanıltıcı",
+      "sensitive": "Hassas İçerik"
+    }
+  },
   "badgeDetailModal": {
     "description": "Bu rozetin tüm hikâyesi — kim, ne zaman verdi.",
     "title": "Rozet Detayları",

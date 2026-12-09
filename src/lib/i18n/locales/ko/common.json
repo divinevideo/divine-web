@@ -544,6 +544,34 @@
     "signInBody": "이 콘텐츠는 연령 제한이 있어요. 로그인하면 나이를 확인하고 비디오를 불러올 수 있어요.",
     "signInButton": "로그인"
   },
+  "contentWarningOverlay": {
+    "heading": "콘텐츠 경고",
+    "flashingLightsNotice": "번쩍이는 불빛을 포함해요 (광과민 주의)",
+    "viewAnyway": "그래도 보기",
+    "labels": {
+      "nudity": "노출",
+      "sexual": "성적 콘텐츠",
+      "porn": "음란물",
+      "graphicMedia": "자극적 매체",
+      "violence": "폭력",
+      "selfHarm": "자해",
+      "drugs": "약물 사용",
+      "alcohol": "알코올",
+      "tobacco": "담배",
+      "gambling": "도박",
+      "profanity": "욕설",
+      "hate": "혐오 발언",
+      "harassment": "괴롭힘",
+      "flashingLights": "번쩍이는 불빛",
+      "aiGenerated": "AI 생성",
+      "deepfake": "딥페이크",
+      "spam": "스팸",
+      "scam": "사기",
+      "spoiler": "스포일러",
+      "misleading": "오해의 소지",
+      "sensitive": "민감한 콘텐츠"
+    }
+  },
   "badgeDetailModal": {
     "description": "이 배지의 전체 이야기 — 누가 언제 발급했는지.",
     "title": "배지 정보",

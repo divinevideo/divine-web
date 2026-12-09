@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { VideoPlayer } from '@/components/VideoPlayer';
+import { AgeVerificationOverlay } from '@/components/AgeVerificationOverlay';
+import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
 import { VideoStickerOverlay } from '@/components/VideoStickerOverlay';
 import { VideoCommentsModal } from '@/components/VideoCommentsModal';
 import { VideoReactionsModal } from '@/components/VideoReactionsModal';
@@ -23,6 +25,8 @@ import { useVideosInLists } from '@/hooks/useVideoLists';
 import { useMuteItem } from '@/hooks/useModeration';
 import { useDeleteVideo } from '@/hooks/useDeleteVideo';
 import { useIsOwnVideo } from '@/hooks/useIsOwnVideo';
+import { useAdultVerification } from '@/hooks/useAdultVerification';
+import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useToast } from '@/hooks/useToast';
 import { enhanceAuthorData } from '@/lib/generateProfile';
 import { genUserName } from '@/lib/genUserName';
@@ -64,6 +68,9 @@ interface FullscreenVideoItemProps {
   viewCount?: number;
 }
 
+// The age gate unmounts once the viewer is verified, which brings the player in.
+const noop = () => {};
+
 export function FullscreenVideoItem({
   video,
   isActive,
@@ -85,6 +92,13 @@ export function FullscreenVideoItem({
   trafficSource,
 }: FullscreenVideoItemProps) {
   const { t } = useTranslation();
+  const { isVerified: isAdultVerified } = useAdultVerification();
+  // Keyed by video so an item reused for another video covers it again.
+  const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
+  const isAgeGated = requiresAgeVerification(video) && !isAdultVerified;
+  // Nothing behind a content warning loads or plays until the viewer reveals it.
+  const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
+  const isMediaCovered = isAgeGated || showContentWarning;
   // Subscribe to bandwidth tier changes for adaptive HLS quality
   const _bandwidthTier = useBandwidthTier();
 
@@ -267,7 +281,7 @@ export function FullscreenVideoItem({
     >
       {/* Video player - full screen, behind overlay */}
       <div className="absolute inset-0 z-0 flex items-center justify-center">
-        {!videoError ? (
+        {isMediaCovered ? null : !videoError ? (
           <VideoPlayer
             ref={setVideoElementRef}
             videoId={video.id}
@@ -316,8 +330,23 @@ export function FullscreenVideoItem({
           onClick={handleOverlayClick}
         />
 
+        {/* Above the tap area so its buttons take clicks; the controls below stay on top */}
+        {isMediaCovered && (
+          <div className="absolute inset-0 z-0 pointer-events-auto">
+            {isAgeGated ? (
+              <AgeVerificationOverlay onVerified={noop} thumbnailUrl={video.thumbnailUrl} />
+            ) : (
+              <ContentWarningOverlay
+                labels={video.contentWarnings ?? []}
+                thumbnailUrl={getContentWarningBackdropUrl(video)}
+                onReveal={() => setRevealedWarningsFor(video.id)}
+              />
+            )}
+          </div>
+        )}
+
         {/* Buttons over the stickers in the frames, above the tap area */}
-        {!videoError && (
+        {!videoError && !isMediaCovered && (
           <VideoStickerOverlay
             videoElement={videoElement}
             video={video}

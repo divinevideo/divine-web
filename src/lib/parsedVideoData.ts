@@ -15,6 +15,7 @@ import {
   isVineMigrated,
   parseVideoEvent,
 } from '@/lib/videoParser';
+import { getContentWarningFields } from '@/lib/contentWarnings';
 
 /**
  * Parse a video event into the ParsedVideoData shape used by list and pinned
@@ -49,6 +50,7 @@ export function parseVideoDataFromEvent(event: NostrEvent): ParsedVideoData | nu
     proofMode: getProofModeData(event),
     origin: getOriginPlatform(event),
     isVineMigrated: isVineMigrated(event),
+    ...getContentWarningFields(event.tags),
     reposts: [],
   };
 }

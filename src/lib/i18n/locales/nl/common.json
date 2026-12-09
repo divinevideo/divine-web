@@ -544,6 +544,34 @@
     "signInBody": "Deze content heeft een leeftijdsbeperking. Log in zodat we je leeftijd kunnen bevestigen en de video kunnen laden.",
     "signInButton": "Inloggen"
   },
+  "contentWarningOverlay": {
+    "heading": "Inhoudswaarschuwing",
+    "flashingLightsNotice": "Bevat flitslichten (waarschuwing voor lichtgevoeligheid)",
+    "viewAnyway": "Toch bekijken",
+    "labels": {
+      "nudity": "Naaktheid",
+      "sexual": "Seksuele inhoud",
+      "porn": "Pornografie",
+      "graphicMedia": "Expliciete media",
+      "violence": "Geweld",
+      "selfHarm": "Zelfbeschadiging",
+      "drugs": "Drugsgebruik",
+      "alcohol": "Alcohol",
+      "tobacco": "Tabak",
+      "gambling": "Gokken",
+      "profanity": "Grof taalgebruik",
+      "hate": "Haatspraak",
+      "harassment": "Intimidatie",
+      "flashingLights": "Flitslichten",
+      "aiGenerated": "AI-gegenereerd",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Oplichting/Fraude",
+      "spoiler": "Spoiler",
+      "misleading": "Misleidend",
+      "sensitive": "Gevoelige inhoud"
+    }
+  },
   "badgeDetailModal": {
     "description": "Het hele verhaal achter deze badge — wie hem uitgaf en wanneer.",
     "title": "Badge-details",

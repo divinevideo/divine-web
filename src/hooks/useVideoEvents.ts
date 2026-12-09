@@ -13,6 +13,7 @@ import type { NIP50Filter } from '@/types/nostr';
 import { parseVideoEvent, getVineId, getThumbnailUrl, getLoopCount, getOriginalVineTimestamp, getProofModeData, getOriginalLikeCount, getOriginalRepostCount, getOriginalCommentCount, getOriginPlatform, isVineMigrated, getLatestRepostTime, validateVideoEvent, getTextTrackRef } from '@/lib/videoParser';
 import { debugLog, debugError, verboseLog } from '@/lib/debug';
 import { getVideoStickerFields } from '@/lib/videoStickers';
+import { getContentWarningFields } from '@/lib/contentWarnings';
 import { videoAddress } from '@/lib/videoAddress';
 import type { SortMode } from '@/types/nostr';
 
@@ -148,6 +149,7 @@ async function parseVideoEvents(
       textTrackRef: textTrack?.ref,
       textTrackLanguage: textTrack?.language,
       ...getVideoStickerFields(event.tags),
+      ...getContentWarningFields(event.tags),
       reposts: [], // Initialize empty reposts array
       originalEvent: event // Store original event for source viewing
     });
@@ -255,6 +257,7 @@ async function parseVideoEvents(
         textTrackRef: repostTextTrack?.ref,
         textTrackLanguage: repostTextTrack?.language,
         ...getVideoStickerFields(originalVideo.tags),
+        ...getContentWarningFields(originalVideo.tags),
         reposts: [],
         originalEvent: originalVideo // Store original event for source viewing
       };

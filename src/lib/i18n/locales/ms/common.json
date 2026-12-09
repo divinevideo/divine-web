@@ -544,6 +544,34 @@
     "signInBody": "Kandungan ini dihadkan mengikut umur. Log masuk supaya kami dapat mengesahkan umur anda dan memuatkan video.",
     "signInButton": "Log masuk"
   },
+  "contentWarningOverlay": {
+    "heading": "Amaran Kandungan",
+    "flashingLightsNotice": "Mengandungi cahaya berkelip (amaran fotosensitiviti)",
+    "viewAnyway": "Lihat Juga",
+    "labels": {
+      "nudity": "Kebogelan",
+      "sexual": "Kandungan Seksual",
+      "porn": "Pornografi",
+      "graphicMedia": "Media Grafik",
+      "violence": "Keganasan",
+      "selfHarm": "Mencederakan Diri",
+      "drugs": "Penggunaan Dadah",
+      "alcohol": "Alkohol",
+      "tobacco": "Tembakau",
+      "gambling": "Perjudian",
+      "profanity": "Bahasa Kasar",
+      "hate": "Ucapan Kebencian",
+      "harassment": "Gangguan",
+      "flashingLights": "Cahaya Berkelip",
+      "aiGenerated": "Dijana AI",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Penipuan/Scam",
+      "spoiler": "Spoiler",
+      "misleading": "Mengelirukan",
+      "sensitive": "Kandungan Sensitif"
+    }
+  },
   "badgeDetailModal": {
     "description": "Kisah penuh lencana ini — siapa yang mengeluarkannya dan bila.",
     "title": "Butiran Lencana",

@@ -445,6 +445,23 @@ describe('transformFunnelcakeVideo stickers', () => {
   });
 });
 
+describe('transformFunnelcakeVideo content warnings', () => {
+  it('reads the creator labels of the row without marking it server age-restricted', () => {
+    const video = transformOk(makeRawVideo({
+      tags: [
+        ['d', 'vine-id'],
+        ['content-warning', 'gambling'],
+        ['L', 'content-warning'],
+        ['l', 'gambling', 'content-warning'],
+        ['l', 'flashing-lights', 'content-warning'],
+      ],
+    }));
+
+    expect(video.contentWarnings).toEqual(['gambling', 'flashing-lights']);
+    expect(video.ageRestricted).toBe(false);
+  });
+});
+
 describe('transformFunnelcakeVideo addressable coordinate guard', () => {
   it('drops a row with no d tag, matching the relay parse path', () => {
     // videoParser skips kind-34236 events with no d tag; every row here becomes

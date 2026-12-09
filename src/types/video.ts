@@ -2,6 +2,7 @@
 // ABOUTME: Defines the structure of NIP-71 video events and related metadata
 
 import type { NostrEvent } from '@nostrify/nostrify';
+import type { ContentWarningLabel } from '@/lib/contentWarnings';
 
 // Video Event Kinds
 export const NORMAL_VIDEO_KIND = 34235;
@@ -149,6 +150,8 @@ export interface ParsedVideoData {
   dimensions?: string; // Video dimensions from imeta dim tag (e.g., "1080x1920")
   sha256?: string; // Content hash from imeta x or Divine-hosted media URL
   ageRestricted?: boolean;
+  // The creator's own content-warning labels (absent when none); see src/lib/contentWarnings.ts
+  contentWarnings?: ContentWarningLabel[];
   hashtags: string[];
   vineId: string | null;
   loopCount?: number;

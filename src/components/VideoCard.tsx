@@ -56,6 +56,8 @@ import { useSubtitles } from '@/hooks/useSubtitles';
 import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
+import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
+import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
 
 // Shared by the controls laid over a playing video. The ghost button's base
@@ -189,6 +191,8 @@ export function VideoCard({
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showViewSourceDialog, setShowViewSourceDialog] = useState(false);
   const [showReactionsModal, setShowReactionsModal] = useState<'likes' | 'reposts' | null>(null);
+  // Keyed by video so a card reused for another video covers it again.
+  const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
   // Calculate initial aspect ratio from video dimensions, or use sensible defaults
   // Classic Vine videos were ALWAYS 1:1 square — ignore any dim tag or transcoder dimensions
   const hasDeclaredDimensions = !!video.dimensions;
@@ -333,7 +337,10 @@ export function VideoCard({
   const timestamp = video.originalVineTimestamp || video.createdAt;
 
   const date = new Date(timestamp * 1000);
-  const isAgeGated = video.ageRestricted === true && (!currentUser || !isAdultVerified);
+  const isAgeGated = requiresAgeVerification(video) && (!currentUser || !isAdultVerified);
+  // Nothing behind a content warning loads or plays until the viewer reveals it.
+  const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
+  const isMediaCovered = isAgeGated || showContentWarning;
 
   // The Unmute label shows only while it fits on one row beside captions. A
   // wrapped row climbs over the subtitles, and a squeezed pill spills its label,
@@ -356,7 +363,7 @@ export function VideoCard({
     const observer = new ResizeObserver(fitLabel);
     observer.observe(group.parentElement ?? group);
     return () => observer.disconnect();
-  }, [globalMuted, hasSubtitles, unmuteLabel, isPlaying, videoError, isAgeGated]);
+  }, [globalMuted, hasSubtitles, unmuteLabel, isPlaying, videoError, isMediaCovered]);
 
   // Calculate timeAgo only for pre-2025 videos
   const isFrom2025 = date.getFullYear() >= 2025;
@@ -659,6 +666,12 @@ export function VideoCard({
                   hideLabel={hideAgeRestricted ? t('moderationSettings.showAgeRestrictedVideos') : undefined}
                   title={video.title || video.content}
                 />
+              ) : showContentWarning ? (
+                <ContentWarningOverlay
+                  labels={video.contentWarnings ?? []}
+                  thumbnailUrl={getContentWarningBackdropUrl(video)}
+                  onReveal={() => setRevealedWarningsFor(video.id)}
+                />
               ) : !isPlaying ? (
                 <ThumbnailPlayer
                   videoData={video}
@@ -733,7 +746,7 @@ export function VideoCard({
                 </div>
               )}
 
-              {isPlaying && !videoError && !isAgeGated && (
+              {isPlaying && !videoError && !isMediaCovered && (
                 <div
                   ref={soundControlsRef}
                   className={cn(
@@ -795,7 +808,7 @@ export function VideoCard({
               )}
 
               {/* Fullscreen button overlay - bottom left corner */}
-              {isPlaying && !videoError && onEnterFullscreen && (
+              {isPlaying && !videoError && !isMediaCovered && onEnterFullscreen && (
                 <Button
                   variant="ghost"
                   size="sm"
