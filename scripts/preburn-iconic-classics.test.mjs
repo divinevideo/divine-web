@@ -69,7 +69,7 @@ describe('fetchIconicClassicsFromApi', () => {
   it('paginates across multiple cursor pages and deduplicates repeated items', async () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(jsonResponse({
-        data: [makeItem({ id: VIDEO_ID_1, d_tag: 'v1' })],
+        data: [makeItem({ id: VIDEO_ID_1, d_tag: 'v1' }), makeItem({ video_url: '', d_tag: 'broken' })],
         pagination: { next_cursor: 'o:1', has_more: true },
       }))
       .mockResolvedValueOnce(jsonResponse({
@@ -163,14 +163,19 @@ describe('preburnIconicClassics', () => {
     const result = await preburnIconicClassics({
       rootDir,
       env: {
-        VITE_ICONIC_CLASSICS_PUBKEY: LIST_PUBKEY,
-        VITE_ICONIC_CLASSICS_DTAG: 'list_test',
+        VITE_ICONIC_CLASSICS_PUBKEY: LIST_PUBKEY.toUpperCase(),
+        VITE_ICONIC_CLASSICS_DTAG: ' list_test ',
       },
       fetchImpl,
       logger: { log: vi.fn(), warn: vi.fn() },
     });
 
     expect(result).toEqual({ count: 1, skipped: false });
+    expect(fetchImpl).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining(`/api/v2/lists/${LIST_PUBKEY}/list_test/items`),
+      expect.anything(),
+    );
 
     const spaJson = JSON.parse(readFileSync(join(rootDir, 'src/data/iconicClassics.generated.json'), 'utf8'));
     const publicJson = JSON.parse(readFileSync(join(rootDir, 'public/iconic-classics.json'), 'utf8'));

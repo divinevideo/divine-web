@@ -12,6 +12,7 @@ function makeVideo(overrides = {}) {
     pubkey: PUBKEY_1,
     kind: 34236,
     d_tag: 'iconic-1',
+    created_at: 1371871069,
     title: 'Iconic Vine 1',
     video_url: 'https://media.divine.video/iconic-1.mp4',
     platform: 'vine',
@@ -51,6 +52,11 @@ describe('loadPreburnedIconicClassics', () => {
 
     expect(await loadPreburnedIconicClassics({
       readStaticFile: vi.fn().mockResolvedValue({ body: JSON.stringify([{ bad: true }]) }),
+    })).toBeNull();
+    expect(await loadPreburnedIconicClassics({
+      readStaticFile: vi.fn().mockResolvedValue({
+        body: JSON.stringify([makeVideo({ d_tag: '', tags: [] }), makeVideo({ title: 123 })]),
+      }),
     })).toBeNull();
   });
 });

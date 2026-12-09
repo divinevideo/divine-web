@@ -3,6 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { compactVideoForHydration } from '../compute-js/src/feedHydration.js';
+import { getIconicClassicsDTag, isIconicClassicsVideo } from '../compute-js/src/iconicClassics.js';
 
 const DEFAULT_API_BASE_URL = 'https://api.divine.video';
 const DEFAULT_LIST_PUBKEY = 'c4a39f1291291d452405cd8ddd798c4a29a3858c52cd0d843f1f6852cf17682e';
@@ -19,26 +20,6 @@ const PUBLIC_OUTPUT_RELATIVE_PATH = 'public/iconic-classics.json';
 function stripUndefinedFields(obj) {
   return Object.fromEntries(
     Object.entries(obj).filter(([, value]) => value !== undefined)
-  );
-}
-
-function getVideoKey(video) {
-  if (video.pubkey && video.kind && video.d_tag) {
-    return `${video.pubkey}:${video.kind}:${video.d_tag}`;
-  }
-  return video.id || '';
-}
-
-function isValidRawVideo(item) {
-  return Boolean(
-    item &&
-    typeof item === 'object' &&
-    typeof item.id === 'string' &&
-    item.id.length > 0 &&
-    typeof item.pubkey === 'string' &&
-    item.pubkey.length > 0 &&
-    typeof item.video_url === 'string' &&
-    item.video_url.length > 0
   );
 }
 
@@ -85,10 +66,10 @@ export async function fetchIconicClassicsFromApi({
     const rows = Array.isArray(payload?.data) ? payload.data : [];
 
     for (const row of rows) {
-      if (!isValidRawVideo(row)) continue;
-      const key = getVideoKey(row);
-      if (key && seenKeys.has(key)) continue;
-      if (key) seenKeys.add(key);
+      if (!isIconicClassicsVideo(row)) continue;
+      const key = `${row.pubkey}:${row.kind}:${getIconicClassicsDTag(row)}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
       videos.push(row);
     }
 
