@@ -24,7 +24,7 @@ import { useCategories } from '@/hooks/useCategories';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
 import { useWatchHistoryScope } from '@/hooks/useWatchHistoryScope';
-import { getTranslatedCategoryLabel } from '@/lib/constants/categories';
+import { getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
 import { cn } from '@/lib/utils';
 import { trackEvent } from '@/lib/analytics';
 import { DEFAULT_FEATURED_TAB_EMOJI } from '@/lib/featuredTabsTransform';

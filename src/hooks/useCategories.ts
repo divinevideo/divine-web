@@ -4,7 +4,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchCategories } from '@/lib/funnelcakeClient';
-import { getCategoryConfig } from '@/lib/constants/categories';
 import type { FunnelcakeCategory } from '@/types/funnelcake';
 import type { CategoryConfig } from '@/lib/constants/categories';
 
@@ -16,7 +15,10 @@ export function useCategories() {
   return useQuery<CategoryWithConfig[]>({
     queryKey: ['categories'],
     queryFn: async ({ signal }) => {
-      const categories = await fetchCategories(getFunnelcakeBaseUrl(), signal);
+      const [categories, { getCategoryConfig }] = await Promise.all([
+        fetchCategories(getFunnelcakeBaseUrl(), signal),
+        import('@/lib/constants/categories'),
+      ]);
       // Only show categories with enough videos to be meaningful
       const MIN_VIDEO_COUNT = 5;
       return categories

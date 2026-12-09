@@ -1,9 +1,9 @@
 // ABOUTME: Firebase Analytics and Performance Monitoring integration
 // ABOUTME: Provides functions for logging analytics events, errors, and performance metrics
 
-import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAnalytics, logEvent, setUserId, setAnalyticsCollectionEnabled, type Analytics } from 'firebase/analytics';
-import { getPerformance, trace, type FirebasePerformance } from 'firebase/performance';
+import type { FirebaseApp } from 'firebase/app';
+import type { Analytics } from 'firebase/analytics';
+import type { FirebasePerformance, PerformanceTrace } from 'firebase/performance';
 
 import { debugLog } from '@/lib/debug';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
@@ -36,20 +36,98 @@ const firebaseConfig = {
   measurementId: "G-FTDHC8JHYF"
 };
 
+interface FirebaseAnalyticsRuntime {
+  logEvent: typeof import('firebase/analytics').logEvent;
+  setUserId: typeof import('firebase/analytics').setUserId;
+  setAnalyticsCollectionEnabled: typeof import('firebase/analytics').setAnalyticsCollectionEnabled;
+  trace: typeof import('firebase/performance').trace;
+}
+
+const MAX_PENDING_EVENTS = 50;
+
 let app: FirebaseApp | null = null;
 let analytics: Analytics | null = null;
 let firebasePerf: FirebasePerformance | null = null;
+let runtime: FirebaseAnalyticsRuntime | null = null;
 let analyticsEnabled = false;
+let consentGranted = false;
+let errorHandlersRegistered = false;
+let loadingFirebasePromise: Promise<void> | null = null;
+let pendingUserId: string | null | undefined = undefined;
+const pendingEvents: Array<{ eventName: string; params?: Record<string, unknown> }> = [];
+
+function loadFirebaseAndEnable(): Promise<void> {
+  if (loadingFirebasePromise) return loadingFirebasePromise;
+
+  loadingFirebasePromise = Promise.all([
+    import('firebase/app'),
+    import('firebase/analytics'),
+    import('firebase/performance'),
+  ])
+    .then(([firebaseAppMod, firebaseAnalyticsMod, firebasePerfMod]) => {
+      if (isSuppressed() || !consentGranted) return;
+
+      if (!app) {
+        app = firebaseAppMod.initializeApp(firebaseConfig);
+        console.log('[Analytics] Firebase App initialized');
+      }
+
+      runtime = {
+        logEvent: firebaseAnalyticsMod.logEvent,
+        setUserId: firebaseAnalyticsMod.setUserId,
+        setAnalyticsCollectionEnabled: firebaseAnalyticsMod.setAnalyticsCollectionEnabled,
+        trace: firebasePerfMod.trace,
+      };
+
+      if (!analytics) {
+        analytics = firebaseAnalyticsMod.getAnalytics(app);
+      }
+      runtime.setAnalyticsCollectionEnabled(analytics, true);
+      if (!firebasePerf) {
+        firebasePerf = firebasePerfMod.getPerformance(app);
+      }
+      analyticsEnabled = true;
+
+      console.log('[Analytics] Firebase Analytics enabled (consent granted)');
+      console.log('[Performance] Firebase Performance Monitoring enabled');
+
+      if (!errorHandlersRegistered) {
+        errorHandlersRegistered = true;
+        setupErrorHandlers();
+      }
+
+      if (pendingUserId !== undefined) {
+        const queuedUserId = pendingUserId;
+        pendingUserId = undefined;
+        setAnalyticsUserId(queuedUserId);
+      }
+
+      while (pendingEvents.length > 0 && analytics && runtime && analyticsEnabled) {
+        const next = pendingEvents.shift();
+        if (next) {
+          runtime.logEvent(analytics, next.eventName, next.params);
+        }
+      }
+    })
+    .catch((error) => {
+      console.error('[Analytics] Failed to enable analytics:', error);
+    })
+    .finally(() => {
+      loadingFirebasePromise = null;
+    });
+
+  return loadingFirebasePromise;
+}
 
 /**
- * Initialize Firebase App and register consent listener.
- * Analytics and Performance only activate after GDPR consent is granted.
+ * Register analytics consent listener.
+ * Firebase SDKs are dynamically imported only after GDPR consent is granted.
  */
 export function initializeAnalytics() {
   try {
     if (typeof window === 'undefined') return;
 
-    // Hard block — never even call initializeApp under the suppression
+    // Hard block — never even load or initialize Firebase under the suppression
     // flag. Firebase's auto-tracking + GTM bootstrap (page_view,
     // installations, remoteconfig) fire from initializeApp regardless
     // of consent state, so blocking only enableAnalytics is too late.
@@ -58,10 +136,8 @@ export function initializeAnalytics() {
       return;
     }
 
-    app = initializeApp(firebaseConfig);
-    console.log('[Analytics] Firebase App initialized (analytics pending consent)');
-
     onAnalyticsConsentChanged((consented) => {
+      consentGranted = consented;
       if (consented) {
         enableAnalytics();
       } else {
@@ -74,26 +150,27 @@ export function initializeAnalytics() {
 }
 
 function enableAnalytics() {
-  if (!app || analyticsEnabled) return;
+  if (isSuppressed() || analyticsEnabled) return;
 
-  try {
-    analytics = getAnalytics(app);
-    setAnalyticsCollectionEnabled(analytics, true);
-    firebasePerf = getPerformance(app);
-    analyticsEnabled = true;
-
-    console.log('[Analytics] Firebase Analytics enabled (consent granted)');
-    console.log('[Performance] Firebase Performance Monitoring enabled');
-
-    setupErrorHandlers();
-  } catch (error) {
-    console.error('[Analytics] Failed to enable analytics:', error);
+  if (analytics && runtime) {
+    try {
+      runtime.setAnalyticsCollectionEnabled(analytics, true);
+      analyticsEnabled = true;
+      console.log('[Analytics] Firebase Analytics enabled (consent granted)');
+    } catch (error) {
+      console.error('[Analytics] Failed to enable analytics:', error);
+    }
+    return;
   }
+
+  void loadFirebaseAndEnable();
 }
 
 function disableAnalytics() {
-  if (analytics) {
-    setAnalyticsCollectionEnabled(analytics, false);
+  pendingEvents.length = 0;
+  pendingUserId = undefined;
+  if (analytics && runtime) {
+    runtime.setAnalyticsCollectionEnabled(analytics, false);
   }
   analyticsEnabled = false;
   console.log('[Analytics] Firebase Analytics disabled (consent revoked)');
@@ -103,10 +180,16 @@ function disableAnalytics() {
  * Log a custom analytics event
  */
 export function trackEvent(eventName: string, params?: Record<string, unknown>) {
-  if (isSuppressed() || !analytics) return;
+  if (isSuppressed()) return;
+  if (!analytics || !runtime) {
+    if (consentGranted && pendingEvents.length < MAX_PENDING_EVENTS) {
+      pendingEvents.push({ eventName, params });
+    }
+    return;
+  }
 
   try {
-    logEvent(analytics, eventName, params);
+    runtime.logEvent(analytics, eventName, params);
     console.log('[Analytics] Event tracked:', eventName, params);
   } catch (error) {
     console.error('[Analytics] Failed to track event:', error);
@@ -131,10 +214,10 @@ function serializeContext(context?: Record<string, unknown>): string {
  * Log an error event
  */
 export function trackError(error: Error, context?: Record<string, unknown>) {
-  if (!analytics) return;
+  if (!analytics || !runtime) return;
 
   try {
-    logEvent(analytics, 'error', {
+    runtime.logEvent(analytics, 'error', {
       error_message: error.message,
       error_stack: error.stack,
       error_name: error.name,
@@ -152,10 +235,10 @@ export function trackError(error: Error, context?: Record<string, unknown>) {
  * and this echo must not become a second Sentry event for the same incident (#459).
  */
 export function trackNonFatalError(error: Error, context?: Record<string, unknown>) {
-  if (!analytics) return;
+  if (!analytics || !runtime) return;
 
   try {
-    logEvent(analytics, 'exception', {
+    runtime.logEvent(analytics, 'exception', {
       description: error.message,
       fatal: false,
       error_name: error.name,
@@ -172,14 +255,20 @@ export function trackNonFatalError(error: Error, context?: Record<string, unknow
  * Set the current user ID for analytics
  */
 export function setAnalyticsUserId(userId: string | null) {
-  if (!analytics) return;
+  if (isSuppressed()) return;
+  if (!analytics || !runtime) {
+    if (consentGranted) {
+      pendingUserId = userId;
+    }
+    return;
+  }
 
   try {
     if (userId) {
-      setUserId(analytics, userId);
+      runtime.setUserId(analytics, userId);
       debugLog('[Analytics] User ID set:', userId);
     } else {
-      setUserId(analytics, null);
+      runtime.setUserId(analytics, null);
       console.log('[Analytics] User ID cleared');
     }
   } catch (error) {
@@ -287,11 +376,11 @@ export function trackFirstVideoPlayback() {
  * Start a custom performance trace
  * @returns A trace object with stop() method, or null if performance not initialized
  */
-export function startTrace(traceName: string) {
-  if (!firebasePerf) return null;
+export function startTrace(traceName: string): PerformanceTrace | null {
+  if (!firebasePerf || !runtime) return null;
 
   try {
-    const customTrace = trace(firebasePerf, traceName);
+    const customTrace = runtime.trace(firebasePerf, traceName);
     customTrace.start();
     return customTrace;
   } catch (error) {
@@ -340,7 +429,7 @@ export async function measureAsync<T>(
 /**
  * Track a metric within a trace
  */
-export function incrementMetric(customTrace: ReturnType<typeof trace> | null, metricName: string, value = 1) {
+export function incrementMetric(customTrace: PerformanceTrace | null, metricName: string, value = 1) {
   if (!customTrace) return;
 
   try {

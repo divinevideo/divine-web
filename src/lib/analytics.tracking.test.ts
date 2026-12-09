@@ -30,6 +30,7 @@ vi.mock('./cookieConsent', () => ({
 async function loadEnabledAnalytics() {
   const mod = await import('./analytics');
   mod.initializeAnalytics();
+  await vi.dynamicImportSettled();
   return mod;
 }
 

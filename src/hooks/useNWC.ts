@@ -1,7 +1,18 @@
 import { useState, useCallback } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useToast } from '@/hooks/useToast';
-import { LN } from '@getalby/sdk';
+import type { LN } from '@getalby/sdk';
+
+let albySdkPromise: Promise<typeof import('@getalby/sdk')> | null = null;
+function loadAlbySdk(): Promise<typeof import('@getalby/sdk')> {
+  if (!albySdkPromise) {
+    albySdkPromise = import('@getalby/sdk').catch((error) => {
+      albySdkPromise = null;
+      throw error;
+    });
+  }
+  return albySdkPromise;
+}
 
 export interface NWCConnection {
   connectionString: string;
@@ -61,6 +72,7 @@ export function useNWCInternal() {
     }
 
     try {
+      const { LN } = await loadAlbySdk();
       let timeoutId: NodeJS.Timeout | undefined;
       const testPromise = new Promise((resolve, reject) => {
         try {
@@ -167,6 +179,7 @@ export function useNWCInternal() {
 
     let client: LN;
     try {
+      const { LN } = await loadAlbySdk();
       client = new LN(connection.connectionString);
     } catch (error) {
       console.error('Failed to create NWC client:', error);

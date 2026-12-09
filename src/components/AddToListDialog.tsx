@@ -23,7 +23,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Plus, List, Check, CircleNotch as Loader2, ArrowSquareOut as ExternalLink } from '@phosphor-icons/react';
 import { Link } from 'react-router-dom';
-import { format } from 'date-fns';
+import { formatShortDate } from '@/lib/dateFormat';
 import { useToast } from '@/hooks/useToast';
 import { buildListPath } from '@/lib/eventRouting';
 import { SHORT_VIDEO_KIND } from '@/types/video';
@@ -186,7 +186,7 @@ export function AddToListDialog({
                     <div className="min-w-0">
                       <div className="text-sm font-medium truncate">{list.name}</div>
                       <div className="text-xs text-muted-foreground truncate">
-                        {t('addToListDialog.videoCount', { count: list.memberCount })} • {format(new Date(list.createdAt * 1000), 'MMM d, yyyy')}
+                        {t('addToListDialog.videoCount', { count: list.memberCount })} • {formatShortDate(new Date(list.createdAt * 1000))}
                       </div>
                     </div>
                     <ExternalLink className="h-4 w-4 text-muted-foreground shrink-0" />
