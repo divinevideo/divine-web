@@ -234,6 +234,54 @@ describe('preburnIconicClassics', () => {
     expect(second).not.toHaveProperty('embedded_reposts');
   });
 
+  it('adds current Divine engagement from /api/videos/stats/bulk on top of the archived counts', async () => {
+    // Archive cards show embedded_* plus reactions/comments/reposts; list rows
+    // carry neither the current counts nor views, and cards skip the stats fetch.
+    const rootDir = createTempProject();
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        data: [
+          makeItem({ author_avatar: 'https://media.divine.video/avatar-a.jpg' }),
+          makeItem({ id: VIDEO_ID_2, d_tag: 'v2', author_avatar: 'https://media.divine.video/avatar-a.jpg', reactions: 3 }),
+        ],
+        pagination: { next_cursor: null, has_more: false },
+      }))
+      .mockResolvedValueOnce(jsonResponse({
+        stats: {
+          [VIDEO_ID_1]: { reactions: 14, comments: 2, reposts: 4, views: 223, loops: 236.29 },
+          [VIDEO_ID_2]: { reactions: 99, comments: null, reposts: -1, views: 'many' },
+        },
+        missing: [],
+      }));
+
+    await preburnIconicClassics({ rootDir, env: {}, fetchImpl, logger: { log: vi.fn(), warn: vi.fn() } });
+
+    expect(fetchImpl.mock.calls[1][0]).toBe('https://api.divine.video/api/videos/stats/bulk');
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toEqual({ event_ids: [VIDEO_ID_1, VIDEO_ID_2] });
+    const { videos: [first, second] } = JSON.parse(readFileSync(join(rootDir, 'src/data/iconicClassics.generated.json'), 'utf8'));
+    expect(first).toMatchObject({ reactions: 14, comments: 2, reposts: 4, views: 223, loops: 42000000 });
+    expect(second.reactions).toBe(3);
+    expect(second).not.toHaveProperty('comments');
+    expect(second).not.toHaveProperty('reposts');
+    expect(second).not.toHaveProperty('views');
+  });
+
+  it('still writes the snapshot when the stats request fails', async () => {
+    const rootDir = createTempProject();
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        data: [makeItem({ author_avatar: 'https://media.divine.video/avatar-a.jpg' })],
+        pagination: { next_cursor: null, has_more: false },
+      }))
+      .mockRejectedValueOnce(new Error('stats down'));
+
+    const result = await preburnIconicClassics({ rootDir, env: {}, fetchImpl, logger: { log: vi.fn(), warn: vi.fn() } });
+
+    expect(result).toEqual({ count: 1, skipped: false });
+    const { videos: [row] } = JSON.parse(readFileSync(join(rootDir, 'src/data/iconicClassics.generated.json'), 'utf8'));
+    expect(row).not.toHaveProperty('reactions');
+  });
+
   it('removes stale generated files when SKIP_ICONIC_CLASSICS_PREBURN=1', async () => {
     const rootDir = createTempProject();
     const spaPath = join(rootDir, 'src/data/iconicClassics.generated.json');

@@ -12,6 +12,8 @@ const DEFAULT_LIST_KIND = 30005;
 const HEX_PUBKEY_PATTERN = /^[0-9a-f]{64}$/i;
 const DETAILS_PAGE_LIMIT = 25;
 const BULK_USERS_CHUNK_SIZE = 50;
+// /api/videos/stats/bulk accepts at most 100 event_ids per request.
+const BULK_STATS_CHUNK_SIZE = 100;
 const REQUEST_TIMEOUT_MS = 15_000;
 
 const SPA_OUTPUT_RELATIVE_PATH = 'src/data/iconicClassics.generated.json';
@@ -162,6 +164,59 @@ export async function enrichIconicClassicsAvatars({
   });
 }
 
+const CURRENT_STATS_FIELDS = ['reactions', 'comments', 'reposts', 'views'];
+
+// Archive cards add current Divine engagement (reactions/comments/reposts) on
+// top of the archived embedded_* counts, and list rows carry none of it.
+// Best-effort like the avatars: a failed chunk leaves those rows without it.
+async function enrichIconicClassicsStats({
+  apiBaseUrl = DEFAULT_API_BASE_URL,
+  videos,
+  fetchImpl = fetch,
+} = {}) {
+  if (!Array.isArray(videos) || videos.length === 0) {
+    return [];
+  }
+
+  const normalizedBaseUrl = apiBaseUrl.replace(/\/+$/, '');
+  const statsById = new Map();
+  const ids = videos.map((video) => video.id);
+
+  for (let start = 0; start < ids.length; start += BULK_STATS_CHUNK_SIZE) {
+    try {
+      const response = await fetchImpl(`${normalizedBaseUrl}/api/videos/stats/bulk`, resolveFetchOptions({
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ event_ids: ids.slice(start, start + BULK_STATS_CHUNK_SIZE) }),
+      }));
+      if (!response.ok) continue;
+
+      const payload = await response.json();
+      for (const [id, stats] of Object.entries(payload?.stats ?? {})) {
+        if (stats && typeof stats === 'object') statsById.set(id, stats);
+      }
+    } catch {
+      // Stats are best-effort; the archived embedded_* counts still render.
+    }
+  }
+
+  return videos.map((video) => {
+    const stats = statsById.get(video.id);
+    if (!stats) return video;
+    const filled = { ...video };
+    for (const field of CURRENT_STATS_FIELDS) {
+      const value = stats[field];
+      if (typeof filled[field] !== 'number' && Number.isSafeInteger(value) && value >= 0) {
+        filled[field] = value;
+      }
+    }
+    return filled;
+  });
+}
+
 function removeIfExists(filePath) {
   rmSync(filePath, { force: true });
 }
@@ -215,7 +270,12 @@ export async function preburnIconicClassics({
       videos: rawVideos,
       fetchImpl,
     });
-    const compacted = enriched.map((video) =>
+    const withStats = await enrichIconicClassicsStats({
+      apiBaseUrl,
+      videos: enriched,
+      fetchImpl,
+    });
+    const compacted = withStats.map((video) =>
       stripUndefinedFields(compactVideoForHydration(fillArchivedCountsFromTags(video)))
     );
 
