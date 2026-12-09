@@ -15,6 +15,46 @@ interface ContentWarningOverlayProps {
   className?: string;
 }
 
+/** A chip per label, plus the photosensitivity notice for flashing lights. */
+function WarningLabels({ labels }: { labels: readonly ContentWarningLabel[] }) {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <ul className="flex flex-wrap justify-center gap-1.5">
+        {labels.map((label) => (
+          <li key={label} className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs">
+            {t(contentWarningLabelKey(label))}
+          </li>
+        ))}
+      </ul>
+      {labels.includes('flashing-lights') && (
+        <p className="text-xs text-white/80">{t('contentWarningOverlay.flashingLightsNotice')}</p>
+      )}
+    </>
+  );
+}
+
+/** "View anyway". Its click stops here, so the card or link around the overlay doesn't act on it too. */
+function RevealButton({ onReveal }: { onReveal: () => void }) {
+  const { t } = useTranslation();
+
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      className="bg-white text-black hover:bg-white/90"
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onReveal();
+      }}
+    >
+      {t('contentWarningOverlay.viewAnyway')}
+    </Button>
+  );
+}
+
 export function ContentWarningOverlay({
   labels,
   onReveal,
@@ -49,30 +89,8 @@ export function ContentWarningOverlay({
           <Warning className="h-5 w-5" />
         </div>
         <p className="text-sm font-semibold">{heading}</p>
-        <ul className="flex flex-wrap justify-center gap-1.5">
-          {labels.map((label) => (
-            <li key={label} className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs">
-              {t(contentWarningLabelKey(label))}
-            </li>
-          ))}
-        </ul>
-        {labels.includes('flashing-lights') && (
-          <p className="text-xs text-white/80">{t('contentWarningOverlay.flashingLightsNotice')}</p>
-        )}
-        {onReveal && (
-          <Button
-            type="button"
-            variant="secondary"
-            className="bg-white text-black hover:bg-white/90"
-            onClick={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onReveal();
-            }}
-          >
-            {t('contentWarningOverlay.viewAnyway')}
-          </Button>
-        )}
+        <WarningLabels labels={labels} />
+        {onReveal && <RevealButton onReveal={onReveal} />}
       </div>
     </div>
   );
