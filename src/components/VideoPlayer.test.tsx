@@ -615,6 +615,48 @@ describe('VideoPlayer', () => {
       expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
     });
 
+    it('probes the failed native HLS manifest instead of the direct fallback URL', async () => {
+      const hash = 'c'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const manifestUrl = `https://media.divine.video/${hash}/hls/master.m3u8`;
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => (
+        url === manifestUrl
+          ? { authorized: false, status: 401 }
+          : { authorized: true, status: 200 }
+      ));
+      const canPlayType = vi
+        .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+        .mockImplementation((type: string) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+
+      try {
+        const { container } = render(
+          <VideoPlayer
+            videoId="native-hls-protected"
+            src={originalUrl}
+            hlsUrl={manifestUrl}
+          />
+        );
+
+        const video = container.querySelector('video');
+        if (!video) {
+          throw new Error('expected rendered video element');
+        }
+        await waitFor(() => {
+          expect(video.getAttribute('src')).toBe(manifestUrl);
+        });
+
+        fireEvent.error(video);
+
+        await waitFor(() => {
+          expect(screen.getByText(/age-restricted content/i)).toBeInTheDocument();
+        });
+        expect(checkMediaAuth).toHaveBeenCalledWith(manifestUrl);
+      } finally {
+        canPlayType.mockRestore();
+      }
+    });
+
     it('retries unknown age-restricted media with auth for verified viewers after a 401 probe', async () => {
       const getAuthHeader = vi.fn().mockResolvedValue('Nostr discovered-auth-header');
       const fetchSpy = vi.fn().mockResolvedValue({

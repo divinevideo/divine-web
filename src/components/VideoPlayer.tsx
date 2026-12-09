@@ -739,9 +739,19 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       const nextUrl = allUrls[currentUrlIndex + 1];
       const hasImmediateOriginalFallback =
         !!failedUrl && !!nextUrl && isProgressiveRenditionOf(failedUrl, nextUrl);
+      // Native HLS attaches the manifest to the element directly, so probe the
+      // manifest that actually failed rather than the direct-URL fallback list.
+      const failedElement = videoRef.current;
+      const nativeHlsFailed = !!hlsUrl && !!failedElement &&
+        (failedElement.currentSrc === hlsUrl || failedElement.getAttribute('src') === hlsUrl);
+      const authProbeUrl = nativeHlsFailed ? hlsUrl : failedUrl;
 
-      if (failedUrl && isProtectedDivineMediaUrl(failedUrl) && !hasImmediateOriginalFallback) {
-        const authResult = await checkMediaAuth(failedUrl);
+      if (
+        authProbeUrl &&
+        isProtectedDivineMediaUrl(authProbeUrl) &&
+        (nativeHlsFailed || !hasImmediateOriginalFallback)
+      ) {
+        const authResult = await checkMediaAuth(authProbeUrl);
         if (authResult && !authResult.authorized && (authResult.status === 401 || authResult.status === 403)) {
           debugError(`[VideoPlayer ${videoId}] Media auth required after load failure (${authResult.status})`);
 
