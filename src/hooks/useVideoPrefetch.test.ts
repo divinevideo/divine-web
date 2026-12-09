@@ -123,4 +123,29 @@ describe('useVideoPrefetch', () => {
     expect(prefetchHrefs).not.toContain('https://media.divine.video/public-video');
     expect(prefetchHrefs).toContain('https://media.divine.video/public-video.jpg');
   });
+
+  it('prefetches only the warning backdrop of a video behind a content warning', () => {
+    renderHook(() =>
+      useVideoPrefetch('video-1', [
+        makeVideo({ id: 'video-1' }),
+        makeVideo({
+          id: 'labeled-video',
+          contentWarnings: ['flashing-lights'],
+          videoUrl: 'https://media.divine.video/labeled-video',
+          thumbnailUrl: 'https://media.divine.video/labeled-video.jpg',
+        }),
+        makeVideo({
+          id: 'labeled-no-thumbnail',
+          contentWarnings: ['gambling'],
+          videoUrl: 'https://media.divine.video/labeled-no-thumbnail',
+          thumbnailUrl: 'https://media.divine.video/labeled-no-thumbnail',
+        }),
+      ]),
+    );
+
+    const prefetchLinks = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="prefetch"]'));
+
+    expect(prefetchLinks.filter((link) => link.as === 'video')).toEqual([]);
+    expect(prefetchLinks.map((link) => link.href)).toEqual(['https://media.divine.video/labeled-video.jpg']);
+  });
 });

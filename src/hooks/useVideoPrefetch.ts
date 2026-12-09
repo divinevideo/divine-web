@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import type { ParsedVideoData } from '@/types/video';
 import { debugLog } from '@/lib/debug';
 import { buildPlaybackUrls } from '@/lib/divineMediaUrls';
+import { getContentWarningBackdropUrl } from '@/lib/contentWarnings';
 
 const PREFETCH_COUNT = 2;
 
@@ -77,14 +78,18 @@ export function useVideoPrefetch(
     const urlsToPrefetch: { url: string; as: string }[] = [];
     for (const video of nextVideos) {
       const shouldSkipProtectedMediaPrefetch = !!video.ageRestricted;
+      // A video behind a content warning loads nothing until the viewer reveals it,
+      // apart from the backdrop image its overlay shows.
+      const isCovered = !!video.contentWarnings?.length;
+      const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
 
-      if (prefetchVideos && video.videoUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(video.videoUrl))) {
+      if (prefetchVideos && !isCovered && video.videoUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(video.videoUrl))) {
         // Prefetch the URL the player will request first, not the original blob.
         const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
         urlsToPrefetch.push({ url: playbackUrl, as: 'video' });
       }
-      if (video.thumbnailUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(video.thumbnailUrl))) {
-        urlsToPrefetch.push({ url: video.thumbnailUrl, as: 'image' });
+      if (thumbnailUrl && !(shouldSkipProtectedMediaPrefetch && isProtectedDivineMediaUrl(thumbnailUrl))) {
+        urlsToPrefetch.push({ url: thumbnailUrl, as: 'image' });
       }
     }
 
