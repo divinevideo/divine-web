@@ -86,6 +86,7 @@ async function fetchAuthorVideoByDTag(
 }
 
 const NAVIGATION_WINDOW_SIZE = 16;
+const NAVIGATION_WINDOW_REUSE_LIMIT = 2 * NAVIGATION_WINDOW_SIZE;
 const NAVIGATION_PAGE_BUDGET = 5;
 const ALL_VIDEOS_VISIBLE = () => true;
 
@@ -105,10 +106,10 @@ interface VideoNavigationPage {
  * addressable coordinate (pubkey:kind:d-tag), matching the per-response dedup in
  * transformFunnelcakeResponse.
  */
-function flattenUniqueVideos(pages?: VideoNavigationPage[]): ParsedVideoData[] | null {
+function flattenUniqueVideos(pages?: VideoNavigationPage[]): NavigationVideo[] | null {
   if (!pages) return null;
   const seen = new Set<string>();
-  const videos: ParsedVideoData[] = [];
+  const videos: NavigationVideo[] = [];
   for (const page of pages) {
     for (const video of page.videos) {
       const key = videoAddress(video);
@@ -167,7 +168,7 @@ function withNavigationIndexes(page: VideoNavigationPage, startIndex: number): V
 function visibleVideosFromResult(
   data: { pages: VideoNavigationPage[] } | undefined,
   blockedPubkeys: ReadonlySet<string>
-): ParsedVideoData[] | null {
+): NavigationVideo[] | null {
   return flattenUniqueVideos(filterBlockedVideoPages(data, blockedPubkeys)?.pages);
 }
 
@@ -237,13 +238,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   const contextQueryKey = pubkey ? userQueryKey : hashtag ? hashtagQueryKey : searchQueryKey;
   const contextKey = JSON.stringify(contextQueryKey);
   const targetKey = JSON.stringify([videoId, routeTarget ?? author, currentIndex]);
-  const hasIndex = currentIndex !== undefined && currentIndex >= 0;
   const initialOffset = getNavigationWindowOffset(currentIndex);
   const anchoredWindowRef = useRef({ contextKey, offset: initialOffset, targetKey });
   const queryClient = useQueryClient();
 
-  // Reuse the loaded pages for adjacent navigation, and recenter when an
-  // in-app link asks for a target outside those pages.
+  // Reuse nearby pages but recenter at the edges and on long runs through the list.
   const previous = anchoredWindowRef.current;
   if (previous.contextKey !== contextKey) {
     anchoredWindowRef.current = { contextKey, offset: initialOffset, targetKey };
@@ -253,11 +252,13 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     );
     const cachedVideos = visibleVideosFromResult(cachedData, blockedPubkeys);
     const cachedIndex = cachedVideos?.findIndex(isTarget) ?? -1;
+    const targetIndex = cachedVideos?.[cachedIndex]?.navigationIndex ?? currentIndex;
     const hasEarlierVideo = cachedIndex > 0
       && cachedVideos?.slice(0, cachedIndex).some(isVideoVisible ?? ALL_VIDEOS_VISIBLE);
-    const offset = cachedIndex >= 0 && (!hasIndex || previous.offset === 0 || hasEarlierVideo)
+    const withinReuseLimit = targetIndex === undefined || targetIndex < previous.offset + NAVIGATION_WINDOW_REUSE_LIMIT;
+    const offset = cachedIndex >= 0 && withinReuseLimit && (previous.offset === 0 || hasEarlierVideo)
       ? previous.offset
-      : initialOffset;
+      : getNavigationWindowOffset(targetIndex);
     anchoredWindowRef.current = { contextKey, offset, targetKey };
   }
 

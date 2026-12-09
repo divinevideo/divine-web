@@ -1154,4 +1154,49 @@ describe('useVideoByIdFunnelcake', () => {
     await waitFor(() => expect(result.current.video?.id).toBe('earlier-video'));
     expect(result.current.windowOffset).toBe(0);
   });
+
+  it('finds earlier neighbors for an index-free link at the start of a cached window', async () => {
+    const pubkey = 'a'.repeat(64);
+    mockFetchUserVideos.mockImplementation(async (_url, _pubkey, { offset }) => ({
+      videos: Array.from({ length: 16 }, (_, index) => ({ id: `video-${offset + index}`, pubkey })),
+      has_more: false,
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ videoId, currentIndex }: { videoId: string; currentIndex?: number }) =>
+        useVideoByIdFunnelcake({ videoId, pubkey, currentIndex }),
+      { initialProps: { videoId: 'video-32', currentIndex: 32 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('video-32'));
+    rerender({ videoId: 'video-24' });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-24'));
+    expect(result.current.videos?.map((video) => video.id)).toContain('video-23');
+  });
+
+  it('recenters after advancing two pages beyond the anchor', async () => {
+    const pubkey = 'a'.repeat(64);
+    mockFetchUserVideos.mockImplementation(async (_url, _pubkey, { offset }) => ({
+      videos: Array.from({ length: 16 }, (_, index) => ({ id: `video-${offset + index}`, pubkey })),
+      has_more: true,
+      next_cursor: String(offset + 16),
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ currentIndex }) => useVideoByIdFunnelcake({ videoId: `video-${currentIndex}`, pubkey, currentIndex }),
+      { initialProps: { currentIndex: 0 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.video?.id).toBe('video-0'));
+    await act(async () => { await result.current.fetchNextPage(); });
+    await act(async () => { await result.current.fetchNextPage(); });
+    rerender({ currentIndex: 31 });
+    expect(result.current.video?.id).toBe('video-31');
+    expect(result.current.windowOffset).toBe(0);
+
+    rerender({ currentIndex: 32 });
+    await waitFor(() => expect(result.current.video?.id).toBe('video-32'));
+    expect(result.current.windowOffset).toBe(24);
+    expect(result.current.videos?.map((video) => video.id)).not.toContain('video-0');
+  });
 });
