@@ -1739,6 +1739,44 @@ describe('VideoPlayer', () => {
       expect(changes.at(-1)).toBe(true);
     });
 
+    it('keeps warming paused while a verified download is pending after autoplay is refused', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockReturnValue({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue('Nostr verified-download'),
+      });
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockImplementation(() => ({
+        activeVideoId: 'verified-autoplay-refused',
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+      }));
+      vi.spyOn(HTMLMediaElement.prototype, 'play')
+        .mockRejectedValue(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+      const changes = await watchBufferingGate();
+      const src = 'https://media.divine.video/verified-autoplay-refused';
+      render(
+        <VideoPlayer
+          videoId="verified-autoplay-refused"
+          src={src}
+          videoData={{
+            id: 'verified-autoplay-refused', pubkey: 'pub', kind: 34236, createdAt: 0, content: '',
+            videoUrl: src, hashtags: [], vineId: null, reposts: [], isVineMigrated: false, ageRestricted: true,
+          }}
+        />
+      );
+
+      await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(src, expect.anything()));
+      expect(changes.at(-1)).toBe(true);
+    });
+
     it('leaves the gate alone while an inactive card downloads an age-restricted clip', async () => {
       const { useAdultVerification } = await import('@/hooks/useAdultVerification');
       (useAdultVerification as ReturnType<typeof vi.fn>).mockImplementation(() => ({

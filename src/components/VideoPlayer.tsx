@@ -186,6 +186,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [triedHls, setTriedHls] = useState(false); // Track if we've fallen back to HLS
     const [discoveredAgeRestricted, setDiscoveredAgeRestricted] = useState(false);
     const isChangingMuteState = useRef(false);
+    const authenticatedDownloadRef = useRef<AbortController | null>(null);
     const blobUrlRef = useRef<string | null>(null); // Track blob URL for cleanup to prevent memory leaks
 
     const fallbackUrlsKey = fallbackUrls?.join('\0') ?? '';
@@ -251,6 +252,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const allowWarming = useCallback(() => {
       if (isActiveRef.current) notifyActiveVideoBuffering(resolvedPlaybackIdRef.current, false);
     }, []);
+
+    const allowWarmingAfterPlayRefusal = useCallback(() => {
+      if (videoRef.current && !authenticatedDownloadRef.current) allowWarming();
+    }, [allowWarming]);
 
     // Get responsive layout class
     const getLayoutClass = useCallback(() => {
@@ -410,7 +415,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             notifyActiveVideoBuffering(resolvedPlaybackId, true);
             videoRef.current.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start playback:`, error);
-              handlePlayRejection(error, allowWarming, handleError);
+              handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
             });
           }
         } else if (!isActive) {
@@ -461,7 +466,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                 verboseLog(`[VideoPlayer ${videoId}] Video paused after mute change, resuming...`);
                 video.play().catch(error => {
                   verboseLog(`[VideoPlayer ${videoId}] Failed to resume after mute change:`, error);
-                  handlePlayRejection(error, allowWarming, handleError);
+                  handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
                 });
               }
               // Clear flag after we've handled playback
@@ -501,12 +506,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setUserPaused(resolvedPlaybackId, false);
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Play failed:`, error);
-          handlePlayRejection(error, allowWarming, handleError);
+          handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
           setIsPlaying(false);
         });
       }
       setIsPlaying(!isPlaying);
-    }, [videoId, isPlaying, resolvedPlaybackId, setUserPaused]);
+    }, [videoId, isPlaying, resolvedPlaybackId, setUserPaused, allowWarmingAfterPlayRefusal]);
 
 
 
@@ -718,7 +723,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       if (isActive && !isUserPaused && !hasError && videoRef.current?.paused) {
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Failed to resume after load:`, error);
-          handlePlayRejection(error, allowWarming, handleError);
+          handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
         });
       }
 
@@ -807,7 +812,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         videoRef.current.currentTime = 0;
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Failed to loop video:`, error);
-          handlePlayRejection(error, allowWarming, handleError);
+          handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
           setIsPlaying(false);
         });
       }
@@ -1002,7 +1007,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           if (shouldBePlayingRef.current && videoRef.current === video && video.paused) {
             video.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start HLS playback:`, error);
-              handlePlayRejection(error, allowWarming, handleError);
+              handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
             });
           }
         };
@@ -1140,6 +1145,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             // The whole clip downloads before the element gets a src, so no `loadstart`
             // holds off next-video warming meanwhile (it may have reopened at the age gate).
             if (shouldBePlayingRef.current) notifyActiveVideoBuffering(resolvedPlaybackId, true);
+            authenticatedDownloadRef.current = abortController;
             (async () => {
               try {
                 // NIP-98 (not BUD-01): Blossom's viewer auth path only accepts
@@ -1204,6 +1210,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                 debugError(`[VideoPlayer ${videoId}] Fetch error:`, error);
                 setHasError(true);
                 setIsLoading(false);
+              } finally {
+                if (authenticatedDownloadRef.current === abortController) {
+                  authenticatedDownloadRef.current = null;
+                }
               }
             })();
           } else {
@@ -1220,6 +1230,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       return () => {
         // Abort any in-flight fetch to prevent race conditions with blob URLs
         abortController.abort();
+        if (authenticatedDownloadRef.current === abortController) authenticatedDownloadRef.current = null;
         if (hlsRef.current) {
           verboseLog(`[VideoPlayer ${videoId}] Cleaning up HLS instance`);
           hlsRef.current.destroy();
