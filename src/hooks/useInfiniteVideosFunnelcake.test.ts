@@ -88,6 +88,8 @@ function makeRawVideo(overrides: Partial<FunnelcakeVideoRaw> = {}): FunnelcakeVi
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  // clearAllMocks keeps implementations; the iconic tests install the real transform.
+  mockTransformToVideoPage.mockReset();
   mockGetPreburnedIconicClassics.mockReturnValue([]);
   ({ useInfiniteVideosFunnelcake } = await import('./useInfiniteVideosFunnelcake'));
 });
