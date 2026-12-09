@@ -1,8 +1,8 @@
 // ABOUTME: Hook to fetch a single video by ID via Funnelcake REST API
 // ABOUTME: Provides fast video lookup for VideoPage with profile and hashtag context support
 
-import { useEffect, useMemo } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef } from 'react';
+import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
@@ -86,6 +86,7 @@ async function fetchAuthorVideoByDTag(
 }
 
 const NAVIGATION_WINDOW_SIZE = 16;
+const NAVIGATION_WINDOW_REUSE_LIMIT = 2 * NAVIGATION_WINDOW_SIZE;
 const NAVIGATION_PAGE_BUDGET = 5;
 const ALL_VIDEOS_VISIBLE = () => true;
 
@@ -105,10 +106,10 @@ interface VideoNavigationPage {
  * addressable coordinate (pubkey:kind:d-tag), matching the per-response dedup in
  * transformFunnelcakeResponse.
  */
-function flattenUniqueVideos(pages?: VideoNavigationPage[]): ParsedVideoData[] | null {
+function flattenUniqueVideos(pages?: VideoNavigationPage[]): NavigationVideo[] | null {
   if (!pages) return null;
   const seen = new Set<string>();
-  const videos: ParsedVideoData[] = [];
+  const videos: NavigationVideo[] = [];
   for (const page of pages) {
     for (const video of page.videos) {
       const key = videoAddress(video);
@@ -167,7 +168,7 @@ function withNavigationIndexes(page: VideoNavigationPage, startIndex: number): V
 function visibleVideosFromResult(
   data: { pages: VideoNavigationPage[] } | undefined,
   blockedPubkeys: ReadonlySet<string>
-): ParsedVideoData[] | null {
+): NavigationVideo[] | null {
   return flattenUniqueVideos(filterBlockedVideoPages(data, blockedPubkeys)?.pages);
 }
 
@@ -223,7 +224,6 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     : matchesVideoRoute(video, videoId, author);
   const { config } = useAppContext();
   const blockedPubkeys = useFeedBlocklist();
-  const windowOffset = getNavigationWindowOffset(currentIndex);
   const featuredPageBudget = getFeaturedNavigationPageBudget(currentIndex);
   const trimmedQuery = query?.trim();
   const isHashtagSearch = !!trimmedQuery && trimmedQuery.startsWith('#');
@@ -231,6 +231,38 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
   // Determine API URL from current relay
   const funnelcakeUrl = getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl();
+
+  const userQueryKey = ['funnelcake-user-videos', pubkey, funnelcakeUrl];
+  const hashtagQueryKey = ['funnelcake-hashtag-videos', hashtag, funnelcakeUrl];
+  const searchQueryKey = ['funnelcake-search-videos', searchValue, sortMode, funnelcakeUrl];
+  const contextQueryKey = pubkey ? userQueryKey : hashtag ? hashtagQueryKey : searchQueryKey;
+  const contextKey = JSON.stringify(contextQueryKey);
+  const targetKey = JSON.stringify([videoId, routeTarget ?? author, currentIndex]);
+  const initialOffset = getNavigationWindowOffset(currentIndex);
+  const anchoredWindowRef = useRef({ contextKey, offset: initialOffset, targetKey });
+  const queryClient = useQueryClient();
+
+  // Reuse nearby pages but recenter at the edges and on long runs through the list.
+  const previous = anchoredWindowRef.current;
+  if (previous.contextKey !== contextKey) {
+    anchoredWindowRef.current = { contextKey, offset: initialOffset, targetKey };
+  } else if (previous.targetKey !== targetKey) {
+    const cachedData = queryClient.getQueryData<InfiniteData<VideoNavigationPage>>(
+      [...contextQueryKey, previous.offset],
+    );
+    const cachedVideos = visibleVideosFromResult(cachedData, blockedPubkeys);
+    const cachedIndex = cachedVideos?.findIndex(isTarget) ?? -1;
+    const targetIndex = cachedVideos?.[cachedIndex]?.navigationIndex ?? currentIndex;
+    const hasEarlierVideo = cachedIndex > 0
+      && cachedVideos?.slice(0, cachedIndex).some(isVideoVisible ?? ALL_VIDEOS_VISIBLE);
+    const withinReuseLimit = targetIndex === undefined || targetIndex < previous.offset + NAVIGATION_WINDOW_REUSE_LIMIT;
+    const offset = cachedIndex >= 0 && withinReuseLimit && (previous.offset === 0 || hasEarlierVideo)
+      ? previous.offset
+      : getNavigationWindowOffset(targetIndex);
+    anchoredWindowRef.current = { contextKey, offset, targetKey };
+  }
+
+  const windowOffset = anchoredWindowRef.current.offset;
   const featuredTabState = useFeaturedTab({
     apiUrl: funnelcakeUrl,
     enabled: enabled && !!featuredTabId,
@@ -240,7 +272,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     : undefined;
 
   const userVideosQuery = useInfiniteQuery<VideoNavigationPage, Error>({
-    queryKey: ['funnelcake-user-videos', pubkey, funnelcakeUrl, windowOffset],
+    queryKey: [...userQueryKey, windowOffset],
     queryFn: async ({ pageParam, signal }) => {
       if (!pubkey) {
         throw new Error('User pubkey is required');
@@ -264,7 +296,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   });
 
   const hashtagVideosQuery = useInfiniteQuery<VideoNavigationPage, Error>({
-    queryKey: ['funnelcake-hashtag-videos', hashtag, funnelcakeUrl, windowOffset],
+    queryKey: [...hashtagQueryKey, windowOffset],
     queryFn: async ({ pageParam, signal }) => {
       if (!hashtag) {
         throw new Error('Hashtag is required');
@@ -288,7 +320,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   });
 
   const searchVideosQuery = useInfiniteQuery<VideoNavigationPage, Error>({
-    queryKey: ['funnelcake-search-videos', searchValue, sortMode, funnelcakeUrl, windowOffset],
+    queryKey: [...searchQueryKey, windowOffset],
     queryFn: async ({ pageParam, signal }) => {
       if (!searchValue) {
         throw new Error('Search query is required');
