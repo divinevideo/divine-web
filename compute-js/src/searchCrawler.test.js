@@ -59,7 +59,7 @@ describe('searchFeedFallbackTab', () => {
     const fallbackBlock = [
       '  const searchFallbackTab = serveSearchFeed ? searchFeedFallbackTab(url.pathname) : null;',
       '  if (searchFallbackTab) {',
-      '    const ogResponse = await handleDiscoveryOgTags(searchFallbackTab, request);',
+      '    const ogResponse = await handleDiscoveryOgTags(searchFallbackTab);',
       '    if (ogResponse) return ogResponse;',
       '  }',
     ].join('\n');

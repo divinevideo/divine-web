@@ -6,7 +6,7 @@ import { buildCrawlerHtml, cleanText, truncateText } from './ogTags.js';
 import { hexToNpub, decodeNpubToHex } from './bech32.js';
 import { transformVideoApiResponse } from './videoMetadata.js';
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION, HOT_TITLE } from './siteCopy.js';
-import { getCrawlerVaryHeader } from './templateCachePolicy.js';
+import { CRAWLER_VARY_HEADERS } from './templateCachePolicy.js';
 
 const FUNNELCAKE_API_URL = 'https://relay.divine.video';
 const DEFAULT_OG_IMAGE = 'https://divine.video/og.png';
@@ -158,7 +158,7 @@ export async function handleVideoOgTags(request, videoId, url) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': getCrawlerVaryHeader(request), // Cache different versions for crawlers vs browsers
+        'Vary': CRAWLER_VARY_HEADERS, // Cache different versions for crawlers vs browsers
       },
     });
   } catch (err) {
@@ -201,7 +201,7 @@ export async function handleProfileOgTags(request, url) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': getCrawlerVaryHeader(request),
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -247,7 +247,7 @@ export async function handleCategoryOgTags(request, url) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': getCrawlerVaryHeader(request),
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -256,7 +256,7 @@ export async function handleCategoryOgTags(request, url) {
   }
 }
 
-export async function handleHashtagOgTags(tag, request = null) {
+export async function handleHashtagOgTags(tag) {
   try {
     const cleanTag = (tag || '').trim().replace(/^#/, '');
     if (!cleanTag) return null;
@@ -281,7 +281,7 @@ export async function handleHashtagOgTags(tag, request = null) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': STATIC_OG_CACHE_CONTROL,
-        'Vary': getCrawlerVaryHeader(request),
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -290,7 +290,7 @@ export async function handleHashtagOgTags(tag, request = null) {
   }
 }
 
-export function handleSearchOgTags(query, request = null) {
+export function handleSearchOgTags(query) {
   const trimmed = (query || '').trim();
   if (!trimmed) return null;
   const safe = truncateText(trimmed, 80);
@@ -311,7 +311,7 @@ export function handleSearchOgTags(query, request = null) {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': STATIC_OG_CACHE_CONTROL,
-      'Vary': getCrawlerVaryHeader(request),
+      'Vary': CRAWLER_VARY_HEADERS,
     },
   });
 }
@@ -323,7 +323,7 @@ const FEED_TITLES = {
   loops: 'Top loops',
 };
 
-export async function handleDiscoveryOgTags(feedType, request = null) {
+export async function handleDiscoveryOgTags(feedType) {
   const isHotRoute = feedType === 'hot';
   const type = isHotRoute ? 'trending' : FEED_TITLES[feedType] ? feedType : 'trending';
   let topThumbnail = null;
@@ -356,12 +356,12 @@ export async function handleDiscoveryOgTags(feedType, request = null) {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
-      'Vary': getCrawlerVaryHeader(request),
+      'Vary': CRAWLER_VARY_HEADERS,
     },
   });
 }
 
-export async function handleApexOgTags(request = null) {
+export async function handleApexOgTags() {
   let topThumbnail = null;
   try {
     const r = await fetch(`https://relay.divine.video/api/videos?sort=trending&limit=1`, {
@@ -391,12 +391,12 @@ export async function handleApexOgTags(request = null) {
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'public, max-age=300',
-      'Vary': getCrawlerVaryHeader(request),
+      'Vary': CRAWLER_VARY_HEADERS,
     },
   });
 }
 
-export async function handleAtUsernameOg(username, url, request = null) {
+export async function handleAtUsernameOg(username, url) {
   try {
     const namesStore = new KVStore('divine-names');
     const entry = await namesStore.get(`user:${username}`);
@@ -444,7 +444,7 @@ export async function handleAtUsernameOg(username, url, request = null) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': getCrawlerVaryHeader(request),
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {

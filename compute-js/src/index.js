@@ -36,7 +36,7 @@ import {
   compressHtmlResponse,
   createEdgeTemplateHeaders,
   getClientClass,
-  getCrawlerVaryHeader,
+  CRAWLER_VARY_HEADERS,
 } from './templateCachePolicy.js';
 import {
   mergeVary,
@@ -177,7 +177,7 @@ async function routeRequest(event) {
     // edge-rendered profile HTML with video links for crawling.
     if (isSocialMediaCrawler(request) && !isSearchEngine) {
       try {
-        const ogResponse = await handleAtUsernameOg(username, url, request);
+        const ogResponse = await handleAtUsernameOg(username, url);
         if (ogResponse) return ogResponse;
       } catch (err) {
         console.error('@username crawler OG error:', err.message);
@@ -306,12 +306,12 @@ async function routeRequest(event) {
 
     if (url.pathname.startsWith('/t/')) {
       const tag = decodeURIComponent(url.pathname.slice(3).split('?')[0]);
-      const ogResponse = await handleHashtagOgTags(tag, request);
+      const ogResponse = await handleHashtagOgTags(tag);
       if (ogResponse) return ogResponse;
     }
 
     if (url.pathname === '/search') {
-      const ogResponse = handleSearchOgTags(url.searchParams.get('q'), request);
+      const ogResponse = handleSearchOgTags(url.searchParams.get('q'));
       if (ogResponse) return ogResponse;
     }
 
@@ -320,7 +320,7 @@ async function routeRequest(event) {
       const type = url.pathname === '/discovery'
         ? 'trending'
         : url.pathname.slice('/discovery/'.length).split('?')[0];
-      const ogResponse = await handleDiscoveryOgTags(type, request);
+      const ogResponse = await handleDiscoveryOgTags(type);
       if (ogResponse) return ogResponse;
     }
   }
@@ -368,7 +368,7 @@ async function routeRequest(event) {
   const shouldRenderFeedPage = isApexLanding || discoveryFeedType;
 
   if (isApexLanding && isSocialMediaCrawler(request) && !serveSearchFeed) {
-    const ogResponse = await handleApexOgTags(request);
+    const ogResponse = await handleApexOgTags();
     if (ogResponse) return ogResponse;
   }
 
@@ -390,7 +390,7 @@ async function routeRequest(event) {
   // did not render, the SPA shell would give them the homepage's metadata.
   const searchFallbackTab = serveSearchFeed ? searchFeedFallbackTab(url.pathname) : null;
   if (searchFallbackTab) {
-    const ogResponse = await handleDiscoveryOgTags(searchFallbackTab, request);
+    const ogResponse = await handleDiscoveryOgTags(searchFallbackTab);
     if (ogResponse) return ogResponse;
   }
 
@@ -1074,7 +1074,6 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
       cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
       subdomain,
       varyByUserAgent: !isVanitySubdomain,
-      request,
     }),
   );
 }
@@ -1250,7 +1249,7 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': getCrawlerVaryHeader(request),
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -1273,7 +1272,7 @@ async function handleVideoPage(event, request, videoId, url, funnelcakeTarget) {
     contentStore: new KVStore('divine-web-content'),
     fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget),
     renderVideoPage,
-    createHeaders: (opts) => createEdgeTemplateHeaders({ ...opts, request }),
+    createHeaders: createEdgeTemplateHeaders,
     createResponse: (html, headers) => compressHtmlResponse(html, request, headers),
     waitUntil: typeof event?.waitUntil === 'function' ? (p) => event.waitUntil(p) : undefined,
   });
@@ -1306,7 +1305,6 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
             event?.request,
             createEdgeTemplateHeaders({
               cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
-              request: event?.request,
             }),
           );
         }
@@ -1361,7 +1359,6 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
       event?.request,
       createEdgeTemplateHeaders({
         cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
-        request: event?.request,
       }),
     );
   }
@@ -1376,7 +1373,6 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     event?.request,
     createEdgeTemplateHeaders({
       cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
-      request: event?.request,
     }),
   );
 }
@@ -1409,7 +1405,6 @@ async function handleSearchPage(query, funnelcakeTarget, request) {
       request,
       createEdgeTemplateHeaders({
         cacheControl: 'public, s-maxage=30, stale-while-revalidate=60',
-        request,
       }),
     );
   } catch (e) {
@@ -1452,7 +1447,7 @@ async function handleProfileOgTags(request, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': getCrawlerVaryHeader(request),
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
@@ -1498,7 +1493,7 @@ async function handleCategoryOgTags(request, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': getCrawlerVaryHeader(request),
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {

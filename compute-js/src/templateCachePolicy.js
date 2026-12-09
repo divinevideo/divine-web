@@ -1,17 +1,15 @@
 import { HOST_VARY_HEADERS, mergeVary } from './hostCachePolicy.js';
 
-export const CLIENT_CLASS_HEADER = 'X-Divine-Client-Class';
+const CLIENT_CLASS_HEADER = 'X-Divine-Client-Class';
+export const CRAWLER_VARY_HEADERS = `${CLIENT_CLASS_HEADER}, User-Agent`;
 const VALID_CLIENT_CLASSES = new Set(['browser', 'search', 'social']);
 
 const ORIGINAL_HOST_VARY = HOST_VARY_HEADERS.join(', ');
-const CRAWLER_VARY = `${ORIGINAL_HOST_VARY}, User-Agent`;
-const CLIENT_CLASS_VARY = `${ORIGINAL_HOST_VARY}, ${CLIENT_CLASS_HEADER}`;
 
 /**
  * Read the router-normalized client class when present.
- * divine-router unconditionally overwrites X-Divine-Client-Class with one of
- * browser | search | social so Fastly's edge cache keys on 3 buckets instead of
- * thousands of raw User-Agent strings.
+ * divine-router overwrites this header on its upstream request. Downstream
+ * caches still need User-Agent because visitors do not send the internal class.
  */
 export function getClientClass(request) {
   const raw = request?.headers?.get?.(CLIENT_CLASS_HEADER);
@@ -20,22 +18,15 @@ export function getClientClass(request) {
   return VALID_CLIENT_CLASSES.has(normalized) ? normalized : null;
 }
 
-export function getCrawlerVaryHeader(request) {
-  return getClientClass(request) ? CLIENT_CLASS_HEADER : 'User-Agent';
-}
-
 export function createEdgeTemplateHeaders({
   cacheControl,
   subdomain,
   varyByUserAgent = true,
-  request = null,
   noindex = false,
 }) {
-  const vary = !varyByUserAgent
-    ? ORIGINAL_HOST_VARY
-    : getClientClass(request)
-      ? CLIENT_CLASS_VARY
-      : CRAWLER_VARY;
+  const vary = varyByUserAgent
+    ? `${ORIGINAL_HOST_VARY}, ${CRAWLER_VARY_HEADERS}`
+    : ORIGINAL_HOST_VARY;
   const headers = new Headers({
     'Content-Type': 'text/html; charset=utf-8',
     'Cache-Control': cacheControl,
@@ -81,6 +72,7 @@ export function acceptsGzip(request) {
  */
 export function compressHtmlResponse(html, request, headers, status = 200) {
   const responseHeaders = new Headers(headers);
+  mergeVary(responseHeaders, ['Accept-Encoding']);
   const bodyText = String(html);
 
   if (
@@ -99,7 +91,6 @@ export function compressHtmlResponse(html, request, headers, status = 200) {
 
     responseHeaders.set('Content-Encoding', 'gzip');
     responseHeaders.delete('Content-Length');
-    mergeVary(responseHeaders, ['Accept-Encoding']);
 
     return new Response(stream, { status, headers: responseHeaders });
   }

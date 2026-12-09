@@ -6,39 +6,23 @@ import {
   compressHtmlResponse,
   createEdgeTemplateHeaders,
   getClientClass,
-  getCrawlerVaryHeader,
 } from './templateCachePolicy.js';
 
 describe('edge template cache policy', () => {
   it('separates crawler responses from browser responses by default', () => {
     const headers = createEdgeTemplateHeaders({ cacheControl: 'public, max-age=60' });
 
-    expect(headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, User-Agent');
+    expect(headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, X-Divine-Client-Class, User-Agent');
     expect(headers.get('Cache-Control')).toBe('public, max-age=60');
     expect(headers.get('Content-Type')).toBe('text/html; charset=utf-8');
     expect(headers.get('X-Divine-Edge')).toBe('template');
   });
 
-  it('varies by X-Divine-Client-Class instead of raw User-Agent when router sets it', () => {
+  it.each(['browser', 'search', 'social', 'unknown-bot'])('only recognizes supported router classes (%s)', (clientClass) => {
     const request = new Request('https://divine.video/', {
-      headers: { 'X-Divine-Client-Class': 'browser' },
+      headers: { 'X-Divine-Client-Class': clientClass },
     });
-    const headers = createEdgeTemplateHeaders({ cacheControl: 'public, max-age=60', request });
-
-    expect(headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, X-Divine-Client-Class');
-    expect(getClientClass(request)).toBe('browser');
-    expect(getCrawlerVaryHeader(request)).toBe('X-Divine-Client-Class');
-  });
-
-  it('falls back to User-Agent when X-Divine-Client-Class is absent or invalid', () => {
-    const invalidRequest = new Request('https://divine.video/', {
-      headers: { 'X-Divine-Client-Class': 'unknown-bot' },
-    });
-    const headers = createEdgeTemplateHeaders({ cacheControl: 'public, max-age=60', request: invalidRequest });
-
-    expect(headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, User-Agent');
-    expect(getClientClass(invalidRequest)).toBeNull();
-    expect(getCrawlerVaryHeader(invalidRequest)).toBe('User-Agent');
+    expect(getClientClass(request)).toBe(clientClass === 'unknown-bot' ? null : clientClass);
   });
 
   it('does not vary bare vanity profiles by user agent', () => {
@@ -76,7 +60,7 @@ describe('compressHtmlResponse', () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get('Content-Encoding')).toBe('gzip');
-    expect(response.headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, User-Agent, Accept-Encoding');
+    expect(response.headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, X-Divine-Client-Class, User-Agent, Accept-Encoding');
     expect(compressedBytes.length).toBeLessThan(Buffer.byteLength(html));
     expect(gunzipSync(compressedBytes).toString('utf8')).toBe(html);
   });
@@ -89,7 +73,7 @@ describe('compressHtmlResponse', () => {
     const response = compressHtmlResponse(html, request, headers);
 
     expect(response.headers.get('Content-Encoding')).toBeNull();
-    expect(response.headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, User-Agent');
+    expect(response.headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, X-Divine-Client-Class, User-Agent, Accept-Encoding');
     expect(await response.text()).toBe(html);
   });
 
