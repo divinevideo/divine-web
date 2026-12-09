@@ -148,12 +148,18 @@ vi.mock('@/components/ThumbnailPlayer', () => ({
 }));
 
 vi.mock('@/components/VideoCommentsModal', () => ({
-  VideoCommentsModal: () => <div data-testid="video-comments-modal" />,
+  VideoCommentsModal: ({ open }: { open: boolean }) => (
+    <div data-testid="video-comments-modal" data-open={open} />
+  ),
 }));
 
 vi.mock('@/components/VideoReactionsModal', () => ({
-  VideoReactionsModal: ({ type }: { type: string }) => (
-    <div data-testid="video-reactions-modal" data-type={type} />
+  VideoReactionsModal: ({
+    type, open, onOpenChange,
+  }: { type: string; open: boolean; onOpenChange: (open: boolean) => void }) => (
+    <div data-testid="video-reactions-modal" data-type={type} data-open={open}>
+      {open && <button onClick={() => onOpenChange(false)}>Close reactions</button>}
+    </div>
   ),
 }));
 
@@ -938,12 +944,16 @@ describe('VideoCard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
       expect(await screen.findByTestId('video-reactions-modal')).toHaveAttribute('data-type', 'likes');
+      fireEvent.click(screen.getByRole('button', { name: 'Close reactions' }));
+      expect(screen.getByTestId('video-reactions-modal')).toHaveAttribute('data-open', 'false');
 
       fireEvent.click(screen.getByRole('button', { name: 'Lists' }));
       expect(await screen.findByTestId('add-to-list-dialog')).toBeInTheDocument();
 
       rerender(<VideoCard video={baseVideo} likeCount={5} showComments />);
-      expect(await screen.findByTestId('video-comments-modal')).toBeInTheDocument();
+      expect(await screen.findByTestId('video-comments-modal')).toHaveAttribute('data-open', 'true');
+      rerender(<VideoCard video={baseVideo} likeCount={5} />);
+      expect(screen.getByTestId('video-comments-modal')).toHaveAttribute('data-open', 'false');
     });
   });
 });

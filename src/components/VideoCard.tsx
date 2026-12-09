@@ -193,7 +193,11 @@ export function VideoCard({
   const [showReportUserDialog, setShowReportUserDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showViewSourceDialog, setShowViewSourceDialog] = useState(false);
-  const [showReactionsModal, setShowReactionsModal] = useState<'likes' | 'reposts' | null>(null);
+  const [hasOpenedComments, setHasOpenedComments] = useState(false);
+  const [reactionsDialog, setReactionsDialog] = useState<{ type: 'likes' | 'reposts'; open: boolean } | null>(null);
+  useEffect(() => {
+    if (showComments) setHasOpenedComments(true);
+  }, [showComments]);
   // Keyed by video so a card reused for another video covers it again.
   const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
   // Calculate initial aspect ratio from video dimensions, or use sensible defaults
@@ -580,7 +584,7 @@ export function VideoCard({
   return (
     <>
       {/* Comments Modal */}
-      {supportsDivineInteractions && showComments && (
+      {supportsDivineInteractions && (showComments || hasOpenedComments) && (
         <Suspense fallback={null}>
           <VideoCommentsModal
             video={video}
@@ -970,7 +974,7 @@ export function VideoCard({
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  setShowReactionsModal('likes');
+                  setReactionsDialog({ type: 'likes', open: true });
                 }}
                 className={cn(
                   "text-xs text-muted-foreground hover:text-foreground transition-colors px-1",
@@ -1001,7 +1005,7 @@ export function VideoCard({
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  setShowReactionsModal('reposts');
+                  setReactionsDialog({ type: 'reposts', open: true });
                 }}
                 className={cn(
                   "text-xs text-muted-foreground hover:text-foreground transition-colors px-1",
@@ -1189,13 +1193,13 @@ export function VideoCard({
     )}
 
     {/* Reactions Modal - shows who liked/reposted */}
-    {showReactionsModal !== null && (
+    {reactionsDialog && (
       <Suspense fallback={null}>
         <VideoReactionsModal
-          open={true}
-          onOpenChange={(open) => !open && setShowReactionsModal(null)}
+          open={reactionsDialog.open}
+          onOpenChange={(open) => setReactionsDialog({ ...reactionsDialog, open })}
           reactions={reactions}
-          type={showReactionsModal}
+          type={reactionsDialog.type}
         />
       </Suspense>
     )}
