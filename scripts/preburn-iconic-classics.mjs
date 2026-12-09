@@ -23,6 +23,28 @@ function stripUndefinedFields(obj) {
   );
 }
 
+const ARCHIVED_COUNT_TAGS = [
+  ['likes', 'embedded_likes'],
+  ['comments', 'embedded_comments'],
+  ['reposts', 'embedded_reposts'],
+];
+
+// List rows carry a Vine's archived engagement only as `likes`/`comments`/
+// `reposts` tags, while transformFunnelcakeVideo reads the `embedded_*` fields
+// the archive feed returns. Feed cards skip the stats fetch, so copy them over.
+function fillArchivedCountsFromTags(video) {
+  const tags = Array.isArray(video.tags) ? video.tags : [];
+  const filled = { ...video };
+  for (const [tagName, field] of ARCHIVED_COUNT_TAGS) {
+    if (typeof filled[field] === 'number') continue;
+    const value = Number(tags.find((tag) => Array.isArray(tag) && tag[0] === tagName)?.[1]);
+    if (Number.isSafeInteger(value) && value >= 0) {
+      filled[field] = value;
+    }
+  }
+  return filled;
+}
+
 function resolveFetchOptions(extra = {}) {
   const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
     ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
@@ -193,7 +215,9 @@ export async function preburnIconicClassics({
       videos: rawVideos,
       fetchImpl,
     });
-    const compacted = enriched.map((video) => stripUndefinedFields(compactVideoForHydration(video)));
+    const compacted = enriched.map((video) =>
+      stripUndefinedFields(compactVideoForHydration(fillArchivedCountsFromTags(video)))
+    );
 
     if (compacted.length === 0) {
       removeIfExists(spaOutputPath);

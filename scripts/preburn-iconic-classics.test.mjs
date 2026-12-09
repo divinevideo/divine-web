@@ -188,6 +188,52 @@ describe('preburnIconicClassics', () => {
     expect(spaJson.videos[0].tags.some((t) => t[0] === 'loops')).toBe(true);
   });
 
+  it('carries archived Vine like, comment and repost counts from tags into embedded_* fields', async () => {
+    // List rows carry archive engagement only as tags. The SPA transform reads
+    // embedded_*, and feed cards skip the stats fetch, so a snapshot without
+    // these fields renders every iconic Vine with no counts.
+    const rootDir = createTempProject();
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse({
+      data: [
+        makeItem({
+          author_avatar: 'https://media.divine.video/avatar-a.jpg',
+          tags: [
+            ['d', 'vine-classic-1'],
+            ['loops', '42000000'],
+            ['likes', '696130'],
+            ['comments', '43639'],
+            ['reposts', '345501'],
+          ],
+        }),
+        makeItem({
+          id: VIDEO_ID_2,
+          d_tag: 'v2',
+          author_avatar: 'https://media.divine.video/avatar-a.jpg',
+          embedded_likes: 7,
+          tags: [['d', 'v2'], ['likes', '999'], ['comments', 'not-a-number']],
+        }),
+      ],
+      pagination: { next_cursor: null, has_more: false },
+    }));
+
+    await preburnIconicClassics({
+      rootDir,
+      env: {},
+      fetchImpl,
+      logger: { log: vi.fn(), warn: vi.fn() },
+    });
+
+    const { videos: [first, second] } = JSON.parse(readFileSync(join(rootDir, 'src/data/iconicClassics.generated.json'), 'utf8'));
+    expect(first).toMatchObject({
+      embedded_likes: 696130,
+      embedded_comments: 43639,
+      embedded_reposts: 345501,
+    });
+    expect(second.embedded_likes).toBe(7);
+    expect(second).not.toHaveProperty('embedded_comments');
+    expect(second).not.toHaveProperty('embedded_reposts');
+  });
+
   it('removes stale generated files when SKIP_ICONIC_CLASSICS_PREBURN=1', async () => {
     const rootDir = createTempProject();
     const spaPath = join(rootDir, 'src/data/iconicClassics.generated.json');
