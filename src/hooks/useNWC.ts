@@ -3,13 +3,26 @@ import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useToast } from '@/hooks/useToast';
 import type { LN } from '@getalby/sdk';
 
-let albySdkPromise: Promise<typeof import('@getalby/sdk')> | null = null;
-function loadAlbySdk(): Promise<typeof import('@getalby/sdk')> {
+type AlbySdk = typeof import('@getalby/sdk');
+
+const SDK_LOAD_TIMEOUT_MS = 10000;
+/** Shown when the lazily loaded wallet SDK can't be fetched: a network or deploy problem, not the wallet's. */
+const SDK_LOAD_FAILED = 'Couldn\'t load the wallet tools';
+
+let albySdkPromise: Promise<AlbySdk> | null = null;
+function loadAlbySdk(): Promise<AlbySdk> {
   if (!albySdkPromise) {
-    albySdkPromise = import('@getalby/sdk').catch((error) => {
-      albySdkPromise = null;
-      throw error;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('Wallet SDK load timeout')), SDK_LOAD_TIMEOUT_MS);
     });
+    albySdkPromise = Promise.race([import('@getalby/sdk'), timeout])
+      .catch((error) => {
+        albySdkPromise = null;
+        console.error('Failed to load the NWC SDK:', error);
+        throw new Error(SDK_LOAD_FAILED);
+      })
+      .finally(() => clearTimeout(timeoutId));
   }
   return albySdkPromise;
 }
@@ -71,8 +84,19 @@ export function useNWCInternal() {
       return false;
     }
 
+    let LN: AlbySdk['LN'];
     try {
-      const { LN } = await loadAlbySdk();
+      ({ LN } = await loadAlbySdk());
+    } catch {
+      toast({
+        title: 'Wallet tools didn\'t load.',
+        description: 'Check your connection and try again.',
+        variant: 'destructive',
+      });
+      return false;
+    }
+
+    try {
       let timeoutId: NodeJS.Timeout | undefined;
       const testPromise = new Promise((resolve, reject) => {
         try {
@@ -177,10 +201,13 @@ export function useNWCInternal() {
       throw new Error('Invalid connection: missing connection string');
     }
 
+    // A failed SDK load already carries a message fit for the payment toast; it is
+    // not the wallet's fault, so it skips the "Failed to create NWC client" wrapping.
+    const { LN: LNClient } = await loadAlbySdk();
+
     let client: LN;
     try {
-      const { LN } = await loadAlbySdk();
-      client = new LN(connection.connectionString);
+      client = new LNClient(connection.connectionString);
     } catch (error) {
       console.error('Failed to create NWC client:', error);
       throw new Error(`Failed to create NWC client: ${error instanceof Error ? error.message : 'Unknown error'}`);
