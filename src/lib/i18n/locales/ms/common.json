@@ -1544,6 +1544,11 @@
   "uiSheet": {
     "close": "Tutup"
   },
+  "lazyOverlay": {
+    "loading": "Sedang dimuatkan…",
+    "loadFailed": "Ini tidak dapat dimuatkan.",
+    "reloadPage": "Muat semula halaman"
+  },
   "uiDialog": {
     "close": "Tutup"
   },

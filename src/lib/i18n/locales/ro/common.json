@@ -1553,6 +1553,11 @@
   "uiSheet": {
     "close": "Închide"
   },
+  "lazyOverlay": {
+    "loading": "Se încarcă…",
+    "loadFailed": "Nu s-a putut încărca.",
+    "reloadPage": "Reîncarcă pagina"
+  },
   "uiDialog": {
     "close": "Închide"
   },

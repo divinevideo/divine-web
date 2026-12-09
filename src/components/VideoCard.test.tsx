@@ -984,9 +984,16 @@ describe('VideoCard', () => {
       dialogMocks.failingChunks.add('VideoCommentsModal');
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
-        render(<VideoCard video={baseVideo} likeCount={3} showComments />);
+        const onCloseComments = vi.fn();
+        const { rerender } = render(
+          <VideoCard video={baseVideo} likeCount={3} showComments onCloseComments={onCloseComments} />,
+        );
 
         await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        expect(onCloseComments).toHaveBeenCalledTimes(1);
+        rerender(<VideoCard video={baseVideo} likeCount={3} />);
         expect(screen.getByRole('button', { name: 'View who liked this video' })).toBeInTheDocument();
         expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
       } finally {
@@ -1003,6 +1010,8 @@ describe('VideoCard', () => {
 
         fireEvent.click(screen.getByText('Report video'));
         await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 
         fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
         expect(await screen.findByTestId('reactions-modal')).toHaveAttribute('data-open', 'true');
@@ -1028,6 +1037,8 @@ describe('VideoCard', () => {
 
         fireEvent.click(open());
         await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
         expect(screen.getByRole('button', { name: 'View who liked this video' })).toBeInTheDocument();
         expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
       } finally {

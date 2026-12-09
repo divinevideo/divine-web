@@ -1562,6 +1562,11 @@
   "uiSheet": {
     "close": "Zamknij"
   },
+  "lazyOverlay": {
+    "loading": "Wczytywanie…",
+    "loadFailed": "Nie udało się tego wczytać.",
+    "reloadPage": "Odśwież stronę"
+  },
   "uiDialog": {
     "close": "Zamknij"
   },

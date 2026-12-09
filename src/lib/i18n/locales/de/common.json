@@ -1544,6 +1544,11 @@
   "uiSheet": {
     "close": "Schließen"
   },
+  "lazyOverlay": {
+    "loading": "Wird geladen …",
+    "loadFailed": "Das konnte nicht geladen werden.",
+    "reloadPage": "Seite neu laden"
+  },
   "uiDialog": {
     "close": "Schließen"
   },

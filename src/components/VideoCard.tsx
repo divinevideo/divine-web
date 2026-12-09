@@ -1,7 +1,7 @@
 // ABOUTME: Video card component for displaying individual videos in feeds
 // ABOUTME: Shows video player, metadata, author info, and social interactions
 
-import { lazy, Suspense, type ReactNode, useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
+import { lazy, useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Heart, Repeat as Repeat2, ChatCircle as MessageCircle, Share, Eye, DotsThreeVertical as MoreVertical, Flag, UserMinus as UserX, Trash as Trash2, SpeakerHigh as Volume2, SpeakerX as VolumeX, Code, Users, ListPlus, DownloadSimple as Download, ArrowsOutSimple as Maximize2, ClosedCaptioning as Captions, PushPin as Pin, PushPinSlash as PinOff, ArrowClockwise } from '@phosphor-icons/react';
 import { Card, CardContent, type CardAccent } from '@/components/ui/card';
@@ -53,7 +53,7 @@ import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPl
 import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
 import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
-import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { LazyOverlay } from '@/components/LazyOverlay';
 import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
 
 const loadVideoCommentsModal = () => import('@/components/VideoCommentsModal');
@@ -73,20 +73,6 @@ const DIALOG_LOADERS = [
   loadDeleteVideoDialog,
   loadViewSourceDialog,
 ];
-
-/**
- * Suspense plus an error boundary for one lazily loaded dialog. If its chunk fails to
- * load (offline, or a deploy replaced the hashed file), only that dialog renders nothing:
- * the card and its other dialogs stay usable, and the root boundary's reload-once
- * recovery still runs. The boundary resets whenever the dialog unmounts.
- */
-function LazyDialog({ children }: { children: ReactNode }) {
-  return (
-    <ErrorBoundary fallback={null}>
-      <Suspense fallback={null}>{children}</Suspense>
-    </ErrorBoundary>
-  );
-}
 
 const VideoCommentsModal = lazy(() =>
   loadVideoCommentsModal().then((m) => ({ default: m.VideoCommentsModal }))
@@ -452,9 +438,17 @@ export function VideoCard({
     openLoginDialog();
   };
 
+  const closeComments = () => onCloseComments?.();
+  const closeAddToListDialog = () => setShowAddToListDialog(false);
+  const closeReportDialog = () => setShowReportDialog(false);
+  const closeReportUserDialog = () => setShowReportUserDialog(false);
+  const closeDeleteDialog = () => setShowDeleteDialog(false);
+  const closeViewSourceDialog = () => setShowViewSourceDialog(false);
+  const closeReactions = () => setShowReactionsModal(null);
+
   const handleCloseCommentsModal = (open: boolean) => {
     if (!open) {
-      onCloseComments?.();
+      closeComments();
     }
   };
 
@@ -633,26 +627,26 @@ export function VideoCard({
     <>
       {/* Comments Modal */}
       {supportsDivineInteractions && (showComments || hasOpenedComments) && (
-        <LazyDialog>
+        <LazyOverlay open={showComments} onClose={closeComments}>
           <VideoCommentsModal
             video={video}
             open={showComments}
             onOpenChange={handleCloseCommentsModal}
           />
-        </LazyDialog>
+        </LazyOverlay>
       )}
 
       {/* Add to List Dialog */}
       {supportsDivineInteractions && video.vineId && showAddToListDialog && (
-        <LazyDialog>
+        <LazyOverlay onClose={closeAddToListDialog}>
           <AddToListDialog
             videoId={video.vineId}
             videoEventId={video.id}
             videoPubkey={video.pubkey}
             open={showAddToListDialog}
-            onClose={() => setShowAddToListDialog(false)}
+            onClose={closeAddToListDialog}
           />
-        </LazyDialog>
+        </LazyOverlay>
       )}
 
     <Card variant="brand" accent={accent} className={cn('overflow-hidden', className)}>
@@ -1195,61 +1189,61 @@ export function VideoCard({
 
     {/* Dialogs */}
     {showReportDialog && (
-      <LazyDialog>
+      <LazyOverlay onClose={closeReportDialog}>
         <ReportContentDialog
           open={showReportDialog}
-          onClose={() => setShowReportDialog(false)}
+          onClose={closeReportDialog}
           eventId={video.id}
           pubkey={video.pubkey}
           contentType="video"
         />
-      </LazyDialog>
+      </LazyOverlay>
     )}
 
     {showReportUserDialog && (
-      <LazyDialog>
+      <LazyOverlay onClose={closeReportUserDialog}>
         <ReportContentDialog
           open={showReportUserDialog}
-          onClose={() => setShowReportUserDialog(false)}
+          onClose={closeReportUserDialog}
           pubkey={video.pubkey}
           contentType="user"
         />
-      </LazyDialog>
+      </LazyOverlay>
     )}
 
     {supportsDivineInteractions && showDeleteDialog && (
-      <LazyDialog>
+      <LazyOverlay onClose={closeDeleteDialog}>
         <DeleteVideoDialog
           open={showDeleteDialog}
-          onClose={() => setShowDeleteDialog(false)}
+          onClose={closeDeleteDialog}
           onConfirm={handleDeleteVideo}
           video={video}
           isDeleting={isDeleting}
         />
-      </LazyDialog>
+      </LazyOverlay>
     )}
 
     {showViewSourceDialog && (
-      <LazyDialog>
+      <LazyOverlay onClose={closeViewSourceDialog}>
         <ViewSourceDialog
           open={showViewSourceDialog}
-          onClose={() => setShowViewSourceDialog(false)}
+          onClose={closeViewSourceDialog}
           video={video}
           title={t('videoCard.viewSourceDialogTitle')}
         />
-      </LazyDialog>
+      </LazyOverlay>
     )}
 
     {/* Reactions Modal - shows who liked/reposted */}
     {(showReactionsModal !== null || lastReactionsModalType !== null) && (
-      <LazyDialog>
+      <LazyOverlay open={showReactionsModal !== null} onClose={closeReactions}>
         <VideoReactionsModal
           open={showReactionsModal !== null}
-          onOpenChange={(open) => !open && setShowReactionsModal(null)}
+          onOpenChange={(open) => !open && closeReactions()}
           reactions={reactions}
           type={showReactionsModal ?? lastReactionsModalType ?? 'likes'}
         />
-      </LazyDialog>
+      </LazyOverlay>
     )}
     </>
   );

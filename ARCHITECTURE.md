@@ -27,9 +27,9 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
-Lazily loaded dialogs and the fullscreen feed sit in their own
-`ErrorBoundary`, which runs the same recovery but leaves the page up when
-their chunk is missing: a dialog renders nothing, and the fullscreen feed
+Lazily loaded video card dialogs show a loading dialog while their chunks
+arrive. Their error boundaries run the same recovery and offer a dismissible
+reload prompt if the dialog cannot open. The fullscreen feed's error boundary
 closes its request. While the fullscreen chunk downloads, a closable black
 placeholder covers the page and takes focus. Leaving the history entry the
 request was opened on before the feed first shows, or leaving the layout,

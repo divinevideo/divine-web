@@ -1544,6 +1544,11 @@
   "uiSheet": {
     "close": "Magsara"
   },
+  "lazyOverlay": {
+    "loading": "Naglo-load…",
+    "loadFailed": "Hindi ito na-load.",
+    "reloadPage": "I-reload ang pahina"
+  },
   "uiDialog": {
     "close": "Magsara"
   },

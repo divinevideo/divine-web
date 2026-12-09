@@ -1544,6 +1544,11 @@
   "uiSheet": {
     "close": "Stäng"
   },
+  "lazyOverlay": {
+    "loading": "Laddar…",
+    "loadFailed": "Det gick inte att ladda.",
+    "reloadPage": "Ladda om sidan"
+  },
   "uiDialog": {
     "close": "Stäng"
   },

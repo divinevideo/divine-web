@@ -1544,6 +1544,11 @@
   "uiSheet": {
     "close": "Kapat"
   },
+  "lazyOverlay": {
+    "loading": "Yükleniyor…",
+    "loadFailed": "Bu içerik yüklenemedi.",
+    "reloadPage": "Sayfayı yeniden yükle"
+  },
   "uiDialog": {
     "close": "Kapat"
   },
