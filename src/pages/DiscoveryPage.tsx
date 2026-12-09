@@ -15,6 +15,7 @@ import { HashtagExplorer } from '@/components/HashtagExplorer';
 import { ClassicVinersRow } from '@/components/ClassicVinersRow';
 import { SmartLink } from '@/components/SmartLink';
 import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Star, Hash, Flame, Sparkle as Sparkles } from '@phosphor-icons/react';
@@ -254,16 +255,26 @@ export function DiscoveryPage() {
       {pathname !== '/' && <DiscoverySeo pathname={pathname} />}
       <div className={activeTab === 'hashtags' ? 'max-w-6xl mx-auto' : 'max-w-2xl mx-auto'}>
         <header className="mb-6 space-y-4">
-          <div className="flex items-start justify-between mb-4">
+          <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h1 className="text-2xl font-bold">{t('discovery.title')}</h1>
               <p className="text-muted-foreground">{t('discovery.subtitle')}</p>
             </div>
             {activeTab !== 'hashtags' && (
-              <VerifiedOnlyToggle
-                enabled={verifiedOnly}
-                onToggle={setVerifiedOnly}
-              />
+              <div className="flex flex-wrap items-start gap-x-4 gap-y-3 sm:shrink-0 sm:flex-col">
+                <VerifiedOnlyToggle
+                  enabled={verifiedOnly}
+                  onToggle={setVerifiedOnly}
+                />
+                {activeTab === 'classics' && (
+                  <div className="flex items-center gap-2">
+                    <Switch id="unwatched-classics" checked={unwatchedOnly} onCheckedChange={setUnwatchedOnly} aria-describedby="unwatched-classics-hint" />
+                    <Label htmlFor="unwatched-classics" className="cursor-pointer text-sm text-foreground">
+                      {t('discovery.unwatchedOnly')}
+                    </Label>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </header>
@@ -375,15 +386,9 @@ export function DiscoveryPage() {
               </SmartLink>
             )}
 
-            <div className="space-y-1">
-              <label htmlFor="unwatched-classics" className="flex items-center gap-3 font-medium">
-                <Switch id="unwatched-classics" checked={unwatchedOnly} onCheckedChange={setUnwatchedOnly} aria-describedby="unwatched-classics-hint" />
-                {t('discovery.unwatchedOnly')}
-              </label>
-              <p id="unwatched-classics-hint" className="text-sm text-muted-foreground">
-                {t('discovery.unwatchedClassicsHint')}
-              </p>
-            </div>
+            <p id="unwatched-classics-hint" className="text-sm text-muted-foreground">
+              {t('discovery.unwatchedClassicsHint')}
+            </p>
             <VideoFeed
               feedType="classics"
               verifiedOnly={verifiedOnly}

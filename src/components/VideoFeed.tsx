@@ -387,7 +387,7 @@ export function VideoFeed({
     });
   }, [allVideos.length, filteredVideos, trackFirstPlayback]);
 
-  // With Unwatched only, a failed next page (automatic skip or scroll) must not
+  // With the unwatched filter on, a failed next page (automatic skip or scroll) must not
   // tear down cards already on screen; the next-page control lets the viewer retry.
   const blockingError = unwatchedOnly && filteredVideos.length > 0 ? null : error;
 

@@ -16,7 +16,7 @@ export function VerifiedOnlyToggle({ enabled, onToggle, className }: VerifiedOnl
   const { t } = useTranslation();
   return (
     <div className={className}>
-      <div className="flex items-center space-x-2">
+      <div className="flex items-center gap-2">
         <Switch
           id="verified-only"
           checked={enabled}

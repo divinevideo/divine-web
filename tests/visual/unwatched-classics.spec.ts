@@ -32,8 +32,11 @@ for (const width of [390, 1280]) {
     }, { pubkey: PUBKEY });
     await page.goto('/discovery/classics');
     const feed = page.getByTestId('video-feed-classics');
+    const header = page.locator('header').filter({ has: page.getByRole('heading', { name: 'Discover', level: 1 }) });
     await expect(feed.getByText('Synthetic classic 1', { exact: true })).toBeVisible();
-    const toggle = page.getByRole('switch', { name: 'Unwatched only' });
+    await expect(header.getByRole('switch', { name: 'Human Made' })).toBeVisible();
+    const toggle = header.getByRole('switch', { name: 'Unwatched videos only' });
+    await expect(toggle).toHaveAccessibleDescription(/Watch history stays in this browser/);
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expect(feed.getByText('Synthetic classic 1', { exact: true })).toHaveCount(0);
@@ -49,6 +52,35 @@ for (const width of [390, 1280]) {
     await expect(feed.getByText('No unwatched classics in this batch')).toBeVisible();
   });
 }
+
+test('checked Discover switches move toward the left in Arabic', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.routeWebSocket(/^wss:\/\//, ws => ws.close());
+  await page.route(/^https?:\/\/(?!localhost[:/])/, route => route.fulfill({ json: [] }));
+  await page.addInitScript(() => localStorage.setItem('divine:locale', 'ar'));
+  await page.goto('/discovery/classics');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+
+  for (const label of ['من صنع البشر', 'غير المشاهدة فقط']) {
+    const toggle = page.getByRole('switch', { name: label, exact: true });
+    // In RTL the label sits left of its switch; both pairs need the same gap.
+    const gap = await toggle.evaluate(track => {
+      const text = document.querySelector(`label[for="${track.id}"]`)!.getBoundingClientRect();
+      return track.getBoundingClientRect().left - text.right;
+    });
+    expect(gap).toBe(8);
+    await toggle.press('Space');
+    await expect(toggle).toBeChecked();
+    await expect.poll(() => toggle.evaluate(track => {
+      const thumb = track.querySelector('[data-state="checked"]');
+      if (!thumb) return false;
+      const trackBounds = track.getBoundingClientRect();
+      const thumbBounds = thumb.getBoundingClientRect();
+      return thumbBounds.left >= trackBounds.left && thumbBounds.right <= trackBounds.right
+        && thumbBounds.left + thumbBounds.right < trackBounds.left + trackBounds.right;
+    })).toBe(true);
+  }
+});
 
 test('Play all advances across a page containing only watched classics', async ({ page }) => {
   const watched = Array.from({ length: 23 }, (_, index) => ({
@@ -75,7 +107,7 @@ test('Play all advances across a page containing only watched classics', async (
   }, watched.map(video => `${video.pubkey}:34236:${video.d_tag}`));
   await page.goto('/discovery/classics');
   await expect(page.getByText('Synthetic classic 1', { exact: true })).toBeVisible();
-  await page.getByRole('switch', { name: 'Unwatched only' }).click();
+  await page.getByRole('switch', { name: 'Unwatched videos only' }).click();
   await page.getByRole('button', { name: 'Play all' }).click();
   await expect.poll(() => offsets.includes(24), { timeout: 15000 }).toBe(true);
   await expect(page.getByText('Synthetic classic 2', { exact: true }).last()).toBeInViewport({ timeout: 15000 });
