@@ -239,10 +239,13 @@ async function routeRequest(event) {
   const useVideoPageTemplate = !isCrawler || isSearchCrawler(request.headers.get('User-Agent') || '');
   const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
   const isLegacyAlias = url.pathname.startsWith('/v/');
-  if (videoId && useVideoPageTemplate) {
+  const videoPageAssets = videoId && useVideoPageTemplate ? await getStaticAssets() : null;
+  if (videoId && videoPageAssets) {
     console.log('Handling video page, id:', videoId);
     try {
-      const videoPageResponse = await handleVideoPage(event, videoId, isLegacyAlias, funnelcakeTarget);
+      const videoPageResponse = await handleVideoPage(event, {
+        videoId, isLegacyAlias, staticAssets: videoPageAssets, funnelcakeTarget,
+      });
       if (videoPageResponse) {
         return videoPageResponse;
       }
@@ -254,7 +257,7 @@ async function routeRequest(event) {
 
   // 6. Handle dynamic OG meta tags for crawler requests
   if (isCrawler && !serveSearchFeed) {
-    if (videoId && !useVideoPageTemplate) {
+    if (videoId && (!useVideoPageTemplate || (isLegacyAlias && !videoPageAssets))) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
       const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
       if (ogResponse) {
@@ -1225,10 +1228,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
  * Handle video page requests — serve full edge-templated HTML for all visitors.
  * Falls back to SPA shell on error.
  */
-async function handleVideoPage(event, videoId, isLegacyAlias, funnelcakeTarget) {
-  const staticAssets = await getStaticAssets();
-  if (!staticAssets) return null;
-
+function handleVideoPage(event, { videoId, isLegacyAlias, staticAssets, funnelcakeTarget }) {
   return resolveCachedVideoPage({
     videoId,
     isLegacyAlias,

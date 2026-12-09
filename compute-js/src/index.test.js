@@ -104,6 +104,38 @@ describe('fixed restoration page metadata', () => {
 describe('original classic video paths', () => {
   const eventId = 'a'.repeat(64);
 
+  it('keeps the clip preview for search crawlers when the static asset index is missing', async () => {
+    vi.resetModules();
+    kv.delete('default_index_live');
+    await import('./index.js');
+    publisher.serveRequest = async () => new Response('<html><title>Divine</title></html>', {
+      headers: { 'Content-Type': 'text/html' },
+    });
+    const fetchVideo = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      event: {
+        id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
+        content: '',
+        tags: [
+          ['title', 'Classic clip'],
+          ['imeta', 'url https://media.example/classic.mp4', 'image https://media.example/classic.jpg'],
+        ],
+      },
+      stats: {},
+    })));
+    try {
+      const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': 'Googlebot/2.1' });
+      const html = await response.text();
+
+      expect(response.status).toBe(200);
+      expect(html).toContain('<title>Classic clip</title>');
+      expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
+      expect(html).not.toContain('https://media.example/classic.');
+      expect(fetchVideo).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchVideo.mockRestore();
+    }
+  });
+
   it.each([
     ['Mozilla/5.0', 'legacy12345', ''],
     ['Googlebot/2.1', 'legacy12345', ''],
