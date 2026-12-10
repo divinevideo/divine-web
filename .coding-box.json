@@ -1,0 +1,56 @@
+{
+  "stack": "node",
+  "instance": "standard-4",
+  "setup": [
+    "apt-get update && apt-get install -y --no-install-recommends jq && rm -rf /var/lib/apt/lists/*",
+    "npm ci --ignore-scripts"
+  ],
+  "checks": [
+    {
+      "name": "analytics-contract",
+      "command": "node scripts/check-analytics-contract.mjs",
+      "timeoutMs": 60000
+    },
+    {
+      "name": "typecheck",
+      "command": "tsc -p tsconfig.app.json --noEmit",
+      "timeoutMs": 180000
+    },
+    {
+      "name": "lint",
+      "command": "eslint",
+      "timeoutMs": 180000
+    },
+    {
+      "name": "unit",
+      "command": "vitest run",
+      "kind": "unit",
+      "timeoutMs": 300000
+    }
+  ],
+  "rules": [
+    {
+      "path": ".coding-box/rules.md",
+      "paths": [
+        "src/**",
+        "scripts/**",
+        "compute-js/**"
+      ],
+      "description": "Repo conventions, offline check commands, JSR/workspace setup, and protected config boundaries for divine-web."
+    }
+  ],
+  "protectedTestPaths": [
+    "eslint.config.js",
+    "vite.config.ts",
+    "tsconfig.json",
+    "tsconfig.app.json",
+    "tsconfig.node.json",
+    "playwright.config.ts",
+    "analytics-contract.manifest.json",
+    "analytics-event-id-vectors.json",
+    "scripts/check-analytics-contract.mjs",
+    "package.json",
+    "package-lock.json",
+    ".npmrc"
+  ]
+}
