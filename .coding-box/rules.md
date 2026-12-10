@@ -18,8 +18,8 @@
 - Run the individual offline commands directly from `node_modules/.bin` on `PATH`:
   - `node scripts/check-analytics-contract.mjs`
   - `tsc -p tsconfig.app.json --noEmit`
-  - `eslint`
-  - `vitest run`
+  - `eslint --config eslint.config.js`
+  - `vitest run --config vite.config.ts`
 - Do not run Playwright browser suites (`test:visual`, `test:production:chat`) or deployment commands (`deploy`, `deploy:cloudflare`, `fastly:*`) inside Coding-Box; they require external browsers, network access, or deployment credentials.
 
 ## Verification Order and Fail-Fast Expectations
@@ -28,10 +28,10 @@ Declared checks run in fastest-first order and stop on the first failure:
 
 1. `analytics-contract`: `node scripts/check-analytics-contract.mjs` verifies the manifest, generated TypeScript, and event ID vectors against `analytics-contract.lock`.
 2. `typecheck`: `tsc -p tsconfig.app.json --noEmit` validates TypeScript types across the app.
-3. `lint`: `eslint` enforces ESLint and React Hooks rules without auto-fixing.
-4. `unit`: `vitest run` executes the Vitest test suite in single-run mode under jsdom.
+3. `lint` enforces the repository's ESLint and React Hooks rules without auto-fixing.
+4. `unit` executes the Vitest suite in single-run mode under jsdom using the test settings in `vite.config.ts`.
 
-Run the narrowest relevant Vitest file while iterating (`vitest run path/to/file.test.ts`), then run the full declared check sequence before finishing.
+Run the narrowest relevant Vitest file while iterating (`vitest run --config vite.config.ts path/to/file.test.ts`), then run the full declared check sequence before finishing.
 
 ## Protected Files and Change Boundaries
 

@@ -18,12 +18,12 @@
     },
     {
       "name": "lint",
-      "command": "eslint",
+      "command": "eslint --config eslint.config.js",
       "timeoutMs": 180000
     },
     {
       "name": "unit",
-      "command": "vitest run",
+      "command": "vitest run --config vite.config.ts",
       "kind": "unit",
       "timeoutMs": 300000
     }

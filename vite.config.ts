@@ -72,6 +72,7 @@ export default defineConfig(() => ({
     react(),
   ],
   test: {
+    projects: [path.resolve(__dirname, "vite.config.ts")],
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
