@@ -69,7 +69,7 @@ vi.mock('./pages/VideoPage', () => {
 });
 
 vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
-  useVideoByIdFunnelcake: () => ({ video: { id: 'b'.repeat(64) }, isLoading: false }),
+  useVideoByIdFunnelcake: () => ({ video: { id: 'b'.repeat(64) }, isLookupPending: false }),
 }));
 
 vi.mock('./pages/DiscoveryPage', () => ({

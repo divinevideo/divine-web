@@ -25,7 +25,7 @@ export function LegacyVineVideoPage() {
   const directVideo = Boolean(target.address || (target.eventId && couldNameVideoEvent(legacyVineId)));
   const needsLookup = Boolean(legacyVineId && !directVideo);
 
-  const { video, isLoading, isFetching } = useVideoByIdFunnelcake({
+  const { video, isLookupPending } = useVideoByIdFunnelcake({
     videoId: legacyVineId,
     enabled: needsLookup,
   });
@@ -39,7 +39,7 @@ export function LegacyVineVideoPage() {
   const held = resolved?.routeId === legacyVineId ? resolved : null;
   const eventId = held?.settled ? held.eventId : video?.id ?? held?.eventId;
   const current = eventId
-    ? { routeId: legacyVineId, eventId, settled: Boolean(held?.settled) || !isFetching }
+    ? { routeId: legacyVineId, eventId, settled: Boolean(held?.settled) || !isLookupPending }
     : null;
   if (
     current?.routeId !== resolved?.routeId
@@ -50,7 +50,7 @@ export function LegacyVineVideoPage() {
   }
   const archiveEventId = current?.eventId;
 
-  usePageContentReady(!legacyVineId || (needsLookup && !isLoading && !archiveEventId) ? 'error' : null);
+  usePageContentReady(!legacyVineId || (needsLookup && !isLookupPending && !archiveEventId) ? 'error' : null);
 
   if (directVideo) {
     return <VideoPage videoId={legacyVineId} />;
@@ -60,7 +60,7 @@ export function LegacyVineVideoPage() {
     return <NotFound />;
   }
 
-  if (isLoading && !archiveEventId) {
+  if (isLookupPending && !archiveEventId) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-muted-foreground">Finding this Vine...</div>

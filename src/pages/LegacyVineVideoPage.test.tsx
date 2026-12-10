@@ -48,15 +48,15 @@ function renderWithRoute(path: string, report = vi.fn()) {
   return render(routeTree(path, report));
 }
 
-function setLookupResult(result: { video: unknown; isLoading: boolean; isFetching?: boolean }) {
+function setLookupResult(result: { video: unknown; isLookupPending?: boolean }) {
   mockUseVideoByIdFunnelcake.mockReturnValue({
-    videos: null, windowOffset: 0, error: null, isFetching: false, ...result,
+    videos: null, windowOffset: 0, error: null, isLookupPending: false, ...result,
   });
 }
 
 describe('LegacyVineVideoPage', () => {
   it('renders NotFound and reports an error when the lookup finds no clip', () => {
-    setLookupResult({ video: null, isLoading: false });
+    setLookupResult({ video: null });
     const report = vi.fn();
 
     renderWithRoute('/v/legacy12345', report);
@@ -67,7 +67,7 @@ describe('LegacyVineVideoPage', () => {
   });
 
   it('renders a loading state while the original ID lookup is in flight', () => {
-    setLookupResult({ video: null, isLoading: true });
+    setLookupResult({ video: null, isLookupPending: true });
 
     renderWithRoute('/v/legacy12345');
 
@@ -77,7 +77,7 @@ describe('LegacyVineVideoPage', () => {
 
   it.each(['', `author=${'c'.repeat(64)}`, 'source=hashtag&hashtag=loops'])(
     'renders the resolved archive event without redirecting with query %s', (query) => {
-      setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false });
+      setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
       const path = `/v/legacy12345?${query}&utm_source=archive#details`;
 
       renderWithRoute(path);
@@ -89,14 +89,14 @@ describe('LegacyVineVideoPage', () => {
   );
 
   it('keeps playing the resolved clip when a later archive lookup comes back empty', () => {
-    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false });
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
     const report = vi.fn();
     const view = renderWithRoute('/v/legacy12345', report);
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
 
     // A background refetch (stale query + reconnect) whose request failed:
     // fetchVideoById turns the failure into a null result.
-    setLookupResult({ video: null, isLoading: false });
+    setLookupResult({ video: null });
     view.rerender(routeTree('/v/legacy12345', report));
 
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
@@ -105,33 +105,33 @@ describe('LegacyVineVideoPage', () => {
   });
 
   it('keeps the first resolved clip when a later lookup returns another event', () => {
-    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false });
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
     const view = renderWithRoute('/v/legacy12345');
 
-    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) }, isLoading: false });
+    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) } });
     view.rerender(routeTree('/v/legacy12345', vi.fn()));
 
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
   });
 
   it('keeps a cached clip when the refetch behind it fails', () => {
-    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false, isFetching: true });
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLookupPending: true });
     const view = renderWithRoute('/v/legacy12345');
 
-    setLookupResult({ video: null, isLoading: false });
+    setLookupResult({ video: null });
     view.rerender(routeTree('/v/legacy12345', vi.fn()));
-    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) }, isLoading: false });
+    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) } });
     view.rerender(routeTree('/v/legacy12345', vi.fn()));
 
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
   });
 
   it('shows NotFound when returning to an alias whose lookup settled empty after leaving it', () => {
-    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false });
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
     renderWithRoute('/v/legacyAAAAA');
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
 
-    setLookupResult({ video: null, isLoading: false });
+    setLookupResult({ video: null });
     act(() => navigateTo('/v/legacyBBBBB'));
     expect(screen.getByText('404')).toBeInTheDocument();
 
@@ -151,7 +151,7 @@ describe('LegacyVineVideoPage', () => {
     `34236:${'c'.repeat(64)}:literal%252Fid`,
     `34236:${'c'.repeat(64)}:folder%2Fclip`,
   ])('renders a direct reference in place without an archive lookup: %s', (reference) => {
-    setLookupResult({ video: null, isLoading: false });
+    setLookupResult({ video: null });
     const report = vi.fn();
     const path = `/v/${reference}?hashtag=loops#details`;
 
@@ -171,7 +171,7 @@ describe('LegacyVineVideoPage', () => {
     nip19.neventEncode({ id: 'e'.repeat(64), kind: 1 }),
     nip19.naddrEncode({ kind: 21, pubkey: 'd'.repeat(64), identifier: 'clip' }),
   ])('keeps the legacy lookup for a non-video reference: %s', (reference) => {
-    setLookupResult({ video: null, isLoading: false });
+    setLookupResult({ video: null });
 
     renderWithRoute(`/v/${reference}?utm_source=x#frag`);
 

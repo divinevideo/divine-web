@@ -255,6 +255,26 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
   });
 
+  it('waits for an uncached archive lookup to resume before deciding whether the clip exists', async () => {
+    const archiveEventId = 'd'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id: archiveEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4', classic: true, platform: 'vine',
+    });
+    onlineManager.setOnline(false);
+    try {
+      client = renderAt('/v/legacy12345');
+      expect(screen.getByText('Finding this Vine...')).toBeInTheDocument();
+      expect(screen.queryByText('404')).not.toBeInTheDocument();
+      expect(mockFetchVideoById).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(archiveEventId);
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent('/v/legacy12345');
+  });
+
   it('keeps a missing classic clip on its original URL', async () => {
     mockFetchVideoById.mockResolvedValue(null);
 
