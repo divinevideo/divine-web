@@ -49,6 +49,7 @@ describe('reportFunnelcakeFallback', () => {
         reason: 'REST returned no profile',
         pubkey: 'abc123',
       }),
+      { fingerprint: ['funnelcake-fallback', 'useAuthor'] },
     );
 
     expect(analytics.trackNonFatalError).toHaveBeenCalledWith(
@@ -74,6 +75,33 @@ describe('reportFunnelcakeFallback', () => {
       apiUrl: 'https://api.divine.video',
       reason: 'signal is aborted without reason',
       error: new DOMException('signal is aborted without reason', 'AbortError'),
+    });
+
+    expect(sentry.addBreadcrumb).not.toHaveBeenCalled();
+    expect(sentry.captureNonFatalError).not.toHaveBeenCalled();
+    expect(analytics.trackNonFatalError).not.toHaveBeenCalled();
+  });
+
+  it('silently skips reporting for TimeoutError and browser abort/timeout messages even without an error object', async () => {
+    const { reportFunnelcakeFallback } = await import('./funnelcakeFallbackReporting');
+    const analytics = await import('@/lib/analytics');
+    const sentry = await import('@/lib/sentry');
+
+    reportFunnelcakeFallback({
+      source: 'useSearchUsers',
+      apiUrl: 'https://api.divine.video',
+      reason: 'signal timed out',
+      error: new DOMException('signal timed out', 'TimeoutError'),
+    });
+    reportFunnelcakeFallback({
+      source: 'useSearchUsers',
+      apiUrl: 'https://api.divine.video',
+      reason: 'Fetch is aborted',
+    });
+    reportFunnelcakeFallback({
+      source: 'useAuthor',
+      apiUrl: 'https://api.divine.video',
+      reason: 'The operation timed out',
     });
 
     expect(sentry.addBreadcrumb).not.toHaveBeenCalled();
@@ -128,9 +156,20 @@ describe('isAbortError', () => {
     expect(isAbortError(error)).toBe(true);
   });
 
-  it('does not flag timeouts as aborts', async () => {
+  it('does not flag timeouts as aborts so hooks can still fall back to WebSocket', async () => {
     const { isAbortError } = await import('./funnelcakeFallbackReporting');
     expect(isAbortError(new DOMException('signal timed out', 'TimeoutError'))).toBe(false);
+    expect(isAbortError(new Error('The operation timed out'))).toBe(false);
+  });
+
+  it.each([
+    'Fetch is aborted',
+    'The signal has been aborted',
+    'The operation was aborted',
+  ])('detects browser abort message "%s" on error.message and reason', async (message) => {
+    const { isAbortError } = await import('./funnelcakeFallbackReporting');
+    expect(isAbortError(new TypeError(message))).toBe(true);
+    expect(isAbortError(undefined, message)).toBe(true);
   });
 
   it('does not flag ordinary errors or non-errors', async () => {
@@ -138,5 +177,27 @@ describe('isAbortError', () => {
     expect(isAbortError(new Error('Funnelcake API error: 500'))).toBe(false);
     expect(isAbortError('AbortError')).toBe(false);
     expect(isAbortError(undefined)).toBe(false);
+  });
+});
+
+describe('isTimeoutError', () => {
+  it('detects DOMException TimeoutError', async () => {
+    const { isTimeoutError } = await import('./funnelcakeFallbackReporting');
+    expect(isTimeoutError(new DOMException('signal timed out', 'TimeoutError'))).toBe(true);
+  });
+
+  it.each([
+    'The operation timed out',
+    'signal timed out',
+  ])('detects timeout message "%s" on error.message and reason', async (message) => {
+    const { isTimeoutError } = await import('./funnelcakeFallbackReporting');
+    expect(isTimeoutError(new Error(message))).toBe(true);
+    expect(isTimeoutError(undefined, message)).toBe(true);
+  });
+
+  it('does not flag ordinary errors', async () => {
+    const { isTimeoutError } = await import('./funnelcakeFallbackReporting');
+    expect(isTimeoutError(new Error('Funnelcake API error: 500'))).toBe(false);
+    expect(isTimeoutError(undefined)).toBe(false);
   });
 });

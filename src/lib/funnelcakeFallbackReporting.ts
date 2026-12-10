@@ -15,14 +15,57 @@ interface FunnelcakeFallbackReportOptions {
   error?: unknown;
 }
 
+const ABORT_MESSAGE_RE =
+  /fetch is aborted|the signal has been aborted|signal is aborted|the operation was aborted/i;
+const TIMEOUT_MESSAGE_RE =
+  /the operation timed out|signal timed out/i;
+
 /**
  * Detect cancelled requests (user typed again, navigated away, component
  * unmounted). These are normal cancellations, never backend failures, and
- * must not reach Sentry or analytics (#459).
+ * must neither fall back to WebSocket nor reach Sentry (#459).
+ *
+ * Intentionally returns false for timeouts so hooks that rethrow on
+ * isAbortError still fall back to WebSocket when Funnelcake REST times out.
  */
-export function isAbortError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false;
-  return (error as { name?: unknown }).name === 'AbortError';
+export function isAbortError(error: unknown, reason?: string): boolean {
+  if (error && typeof error === 'object') {
+    const record = error as { name?: unknown; message?: unknown };
+    if (record.name === 'AbortError') {
+      return true;
+    }
+    if (typeof record.message === 'string' && ABORT_MESSAGE_RE.test(record.message)) {
+      return true;
+    }
+  }
+
+  if (typeof reason === 'string' && ABORT_MESSAGE_RE.test(reason)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Detect browser signal/request timeouts. Callers still fall back to WebSocket
+ * on timeouts, while reportFunnelcakeFallback suppresses Sentry alert noise.
+ */
+export function isTimeoutError(error: unknown, reason?: string): boolean {
+  if (error && typeof error === 'object') {
+    const record = error as { name?: unknown; message?: unknown };
+    if (record.name === 'TimeoutError') {
+      return true;
+    }
+    if (typeof record.message === 'string' && TIMEOUT_MESSAGE_RE.test(record.message)) {
+      return true;
+    }
+  }
+
+  if (typeof reason === 'string' && TIMEOUT_MESSAGE_RE.test(reason)) {
+    return true;
+  }
+
+  return false;
 }
 
 const reportedFallbacks = new Map<string, number>();
@@ -57,7 +100,7 @@ export function reportFunnelcakeFallback({
   dedupeKey,
   error: cause,
 }: FunnelcakeFallbackReportOptions) {
-  if (isAbortError(cause)) {
+  if (isAbortError(cause, reason) || isTimeoutError(cause, reason)) {
     return;
   }
 
@@ -78,6 +121,8 @@ export function reportFunnelcakeFallback({
   const error = new Error(`Funnelcake fallback to WebSocket in ${source}: ${reason}`);
   error.name = 'FunnelcakeFallbackError';
 
-  captureNonFatalError(error, metadata);
+  captureNonFatalError(error, metadata, {
+    fingerprint: ['funnelcake-fallback', source],
+  });
   trackNonFatalError(error, metadata);
 }
