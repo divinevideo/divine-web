@@ -141,7 +141,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   const { t } = useTranslation();
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
-  const { id: routeId } = useParams<{ id: string }>();
+  const { id: routeId, legacyVineId } = useParams<{ id: string; legacyVineId: string }>();
   const { pathname, state } = useLocation();
   const id = archiveEventId ?? videoId ?? decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
@@ -533,8 +533,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   const archiveCanonicalUrl = archiveEventId
     ? `${SITE_ORIGIN}${pathname.replace(/^\/v\//i, '/v/').replace(/\/+$/, '')}`
     : undefined;
-  const archiveAlternateUrl = currentVideo?.origin?.platform === 'vine' && currentVideo.origin.externalId
-    ? `${SITE_ORIGIN}/v/${currentVideo.origin.externalId}`
+  // The archive page itself needs no alternate, however its ID is spelled.
+  const originalVineId = currentVideo?.origin?.platform === 'vine' ? currentVideo.origin.externalId : undefined;
+  const archiveAlternateUrl = originalVineId && !(archiveEventId && originalVineId === legacyVineId)
+    ? `${SITE_ORIGIN}/v/${originalVineId}`
     : undefined;
   const previewImage = archiveCanonicalUrl
     ? `${SITE_ORIGIN}${DEFAULT_IMAGE}`
@@ -556,11 +558,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   useHead({
     link: [
       ...(archiveCanonicalUrl ? [{ rel: 'canonical', href: archiveCanonicalUrl }] : []),
-      ...(archiveAlternateUrl && archiveAlternateUrl !== archiveCanonicalUrl
+      ...(archiveAlternateUrl
         ? [{
             rel: 'alternate',
             type: 'text/html',
-          href: archiveAlternateUrl,
+            href: archiveAlternateUrl,
             title: 'Legacy Vine URL',
           }]
         : []),

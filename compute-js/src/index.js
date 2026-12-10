@@ -22,7 +22,7 @@ import {
   handleDiscoveryOgTags,
   handleApexOgTags,
 } from './crawlerHandlers.js';
-import { isAddressableVideoRouteId, transformVideoApiResponse, videoPageCanonicalUrl } from './videoMetadata.js';
+import { decodeRouteId, isAddressableVideoRouteId, transformVideoApiResponse, videoPageCanonicalUrl } from './videoMetadata.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 import { compactVideoForHydration, normalizeFeedResponse } from './feedHydration.js';
 import { loadPreburnedIconicClassics, PREBURNED_ICONIC_CLASSICS_PATH } from './iconicClassics.js';
@@ -1205,7 +1205,9 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     const thumbnail = (!isLegacyAlias && videoMeta?.thumbnail) || DEFAULT_OG_IMAGE;
     const authorName = videoMeta?.authorName || '';
     const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
-    const archiveUrl = videoMeta?.originExternalId
+    // The archive page itself needs no alternate, however its ID is spelled.
+    const isOwnArchivePage = isLegacyAlias && decodeRouteId(videoId) === videoMeta?.originExternalId;
+    const archiveUrl = videoMeta?.originExternalId && !isOwnArchivePage
       ? videoPageCanonicalUrl(videoMeta.originExternalId, true)
       : null;
 
@@ -1230,7 +1232,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       imageWidth: (!isLegacyAlias && videoMeta?.imageWidth) || 1200,
       imageHeight: (!isLegacyAlias && videoMeta?.imageHeight) || 630,
       video: videoBlock,
-      alternate: archiveUrl && archiveUrl !== pageUrl ? [{
+      alternate: archiveUrl ? [{
         rel: 'alternate',
         type: 'text/html',
         href: archiveUrl,

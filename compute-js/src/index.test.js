@@ -145,6 +145,7 @@ describe('original classic video paths', () => {
     ['Googlebot/2.1', 'legacy12345', ''],
     ['Twitterbot/1.0', 'legacy12345', ''],
     ['Mozilla/5.0', '%6Cegacy12345', '/?utm_source=archive'],
+    ['Twitterbot/1.0', '%6Cegacy12345', '/'],
   ])(
     'looks up the original clip ID and serves video metadata for %s at %s%s',
     async (userAgent, encodedId, suffix) => {

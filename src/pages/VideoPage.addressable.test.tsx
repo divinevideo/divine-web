@@ -187,14 +187,14 @@ describe('VideoPage author-named video links', () => {
   });
 
   it.each([
-    ['/v/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345'],
-    ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://divine.video/og.png', 'https://divine.video/v/%6Cegacy12345'],
+    ['/v/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345', null],
+    ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://divine.video/og.png', 'https://divine.video/v/%6Cegacy12345', null],
     // The router matches /V/ too, but the edges only serve video pages at /v/.
-    ['/V/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345'],
-    [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null],
+    ['/V/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345', null],
+    [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
     // A direct reference at /v/ resolves like /video/, so it keeps that metadata.
-    [`/v/${authorNaddr()}`, 'https://media.example/classic.jpg', null],
-  ])('applies the route metadata at %s after loading the clip', async (path, previewImage, canonicalUrl) => {
+    [`/v/${authorNaddr()}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
+  ])('applies the route metadata at %s after loading the clip', async (path, previewImage, canonicalUrl, alternateUrl) => {
     mockFetchVideoById.mockResolvedValue({
       id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
@@ -210,9 +210,7 @@ describe('VideoPage author-named video links', () => {
     expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', previewImage);
     expect(document.querySelector('meta[name="twitter:image"]')).toHaveAttribute('content', previewImage);
     expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null).toBe(canonicalUrl);
-    const legacyUrl = 'https://divine.video/v/legacy12345';
-    expect(document.querySelector('link[rel="alternate"]')?.getAttribute('href') ?? null)
-      .toBe(canonicalUrl === legacyUrl ? null : legacyUrl);
+    expect(document.querySelector('link[rel="alternate"]')?.getAttribute('href') ?? null).toBe(alternateUrl);
     if (canonicalUrl) {
       expect(document.querySelector('meta[property="og:url"]')).toHaveAttribute('content', canonicalUrl);
       expect(document.querySelector('meta[property="og:image:alt"]')).toHaveAttribute('content', 'Divine');
