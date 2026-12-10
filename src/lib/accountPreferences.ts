@@ -2,6 +2,7 @@
 // ABOUTME: Wire-compatible with divine-mobile's AccountStateRepository (divine/preferences/v1)
 
 import type { NostrEvent, NostrSigner } from '@nostrify/nostrify';
+import { PRIMARY_RELAY } from '@/config/relays';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 
 export const ACCOUNT_PREFERENCES_KIND = 30078;
@@ -42,8 +43,14 @@ export interface NostrPreferenceClient {
     }>,
     options?: CachedNostrQueryOptions,
   ) => Promise<NostrEvent[]>;
-  event: (event: NostrEvent, options?: { signal?: AbortSignal }) => Promise<unknown>;
+  event: (event: NostrEvent, options?: { signal?: AbortSignal; relays?: string[] }) => Promise<unknown>;
 }
+
+const RELAY_TIMEOUT_MS = 8000;
+
+// The apps sync through the Divine relay. Default routing can skip it on reads (it
+// ranks relays) and counts any relay's OK as success on writes, so name it both ways.
+const PREFERENCE_RELAYS = [PRIMARY_RELAY.url];
 
 const VALID_FILTER_PREFS = new Set<ContentFilterPreference>(['show', 'warn', 'hide']);
 
@@ -174,7 +181,9 @@ export async function fetchAccountPreferenceSnapshot(
   if (!signer.nip44) {
     throw new Error('Signer does not support NIP-44 encryption');
   }
-  const querySignal = signal ?? AbortSignal.timeout(8000);
+  // React Query's signal has no deadline, and a closed or silent relay never settles.
+  const deadline = AbortSignal.timeout(RELAY_TIMEOUT_MS);
+  const querySignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   const events = await nostr.query(
     [
       {
@@ -184,7 +193,7 @@ export async function fetchAccountPreferenceSnapshot(
         limit: 5,
       },
     ],
-    { signal: querySignal, requireComplete: true },
+    { signal: querySignal, requireComplete: true, relays: PREFERENCE_RELAYS },
   );
   querySignal.throwIfAborted();
 
@@ -234,6 +243,9 @@ export async function publishAccountPreferenceUpdates(
     created_at: createdAt,
   });
 
-  await nostr.event(signed, { signal: AbortSignal.timeout(8000) });
+  await nostr.event(signed, {
+    signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
+    relays: PREFERENCE_RELAYS,
+  });
   return { entries: nextEntries, latestCreatedAt: signed.created_at };
 }

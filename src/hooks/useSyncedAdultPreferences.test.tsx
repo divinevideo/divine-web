@@ -20,6 +20,7 @@ const mockNostrEvent = vi.fn();
 const mockConfirmAdult = vi.fn(() => true);
 const mockRevokeVerification = vi.fn();
 
+let mockPubkey = PUBKEY;
 let mockMinorStatus: ProtectedMinorStatus;
 let mockSigner: NostrSigner;
 
@@ -34,7 +35,7 @@ vi.mock('@nostrify/react', () => ({
 
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({
-    user: { pubkey: PUBKEY },
+    user: { pubkey: mockPubkey },
     signer: mockSigner,
   }),
 }));
@@ -74,6 +75,7 @@ function createWrapper() {
 describe('useSyncedAdultPreferences', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPubkey = PUBKEY;
     mockMinorStatus = { state: 'not_protected', isKnown: true, verifiedMinorAt: null };
     mockSigner = {
       getPublicKey: vi.fn(async () => PUBKEY),
@@ -136,6 +138,55 @@ describe('useSyncedAdultPreferences', () => {
     await expect(result.current.setAdultVerified(true)).rejects.toThrow();
     await expect(result.current.setCategoryPreference('nudity', 'warn')).rejects.toThrow();
     expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['protected', { state: 'protected', isKnown: true, verifiedMinorAt: null }],
+    ['unknown', { state: 'unknown', isKnown: false, isChecking: false, verifiedMinorAt: null }],
+  ] as const)('locks loaded preferences when the minor status becomes %s', async (_name, nextStatus) => {
+    mockNostrQuery.mockResolvedValue([
+      makeStoredEvent({
+        [ADULT_VERIFIED_KEY]: { value: true, updated_at: 1000 },
+        [NUDITY_FILTER_KEY]: { value: 'show', updated_at: 1000 },
+      }),
+    ]);
+    const { result, rerender } = renderHook(() => useSyncedAdultPreferences(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.nudity).toBe('show'));
+
+    mockMinorStatus = nextStatus;
+    rerender();
+
+    expect(result.current.isAdultVerified).toBe(false);
+    expect(result.current.nudity).toBe('hide');
+    await expect(result.current.setAdultVerified(true)).rejects.toThrow();
+    await expect(result.current.setCategoryPreference('nudity', 'hide')).rejects.toThrow();
+    expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
+  it('does not show a finished save on the account switched to mid-save', async () => {
+    let finishPublish!: () => void;
+    mockNostrEvent.mockReturnValue(new Promise<void>((resolve) => { finishPublish = resolve; }));
+    const { result, rerender } = renderHook(() => useSyncedAdultPreferences(), {
+      wrapper: createWrapper(),
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    let save!: Promise<void>;
+    act(() => { save = result.current.setAdultVerified(true); });
+    await waitFor(() => expect(mockNostrEvent).toHaveBeenCalled());
+    mockPubkey = 'e'.repeat(64);
+    rerender();
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      finishPublish();
+      await save;
+      // React Query notifies observers on the next tick.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(result.current.isAdultVerified).toBe(false);
   });
 
   it('refuses Show and Warn before 18+ is confirmed', async () => {

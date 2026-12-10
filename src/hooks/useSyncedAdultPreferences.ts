@@ -81,7 +81,9 @@ export function useSyncedAdultPreferences(): SyncedAdultPreferencesState {
       }
       return publishAccountPreferenceUpdates(nostr, signer, pubkey, updates);
     },
-    onSuccess: (nextSnapshot) => queryClient.setQueryData(queryKey, nextSnapshot),
+    // Keep the key of the account that saved: a switch mid-save rebinds `queryKey`.
+    onMutate: () => queryKey,
+    onSuccess: (nextSnapshot, _updates, savedKey) => queryClient.setQueryData(savedKey, nextSnapshot),
   });
 
   const preferences = useMemo<AdultContentPreferences>(() => {

@@ -167,6 +167,14 @@ describe('accountPreferences', () => {
       expect.any(Array),
       expect.objectContaining({ requireComplete: true }),
     );
+    expect(nostr.query).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.objectContaining({ relays: ['wss://relay.divine.video'] }),
+    );
+    expect(nostr.event).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ relays: ['wss://relay.divine.video'] }),
+    );
     expect(published).toHaveLength(1);
     expect(published[0].kind).toBe(ACCOUNT_PREFERENCES_KIND);
     expect(published[0].tags).toEqual([['d', ACCOUNT_PREFERENCES_NAMESPACE]]);
@@ -226,6 +234,23 @@ describe('accountPreferences', () => {
     await expect(
       fetchAccountPreferenceSnapshot(nostr, signer, PUBKEY, controller.signal),
     ).rejects.toThrow('timed out');
+  });
+
+  it('gives up on a silent relay even when the caller signal has no deadline', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(
+      AbortSignal.abort(new DOMException('timed out', 'TimeoutError')),
+    );
+    const nostr: NostrPreferenceClient = {
+      query: vi.fn(async () => []),
+      event: vi.fn(async () => {}),
+    };
+    try {
+      await expect(
+        fetchAccountPreferenceSnapshot(nostr, makeSigner(), PUBKEY, new AbortController().signal),
+      ).rejects.toThrow('timed out');
+    } finally {
+      timeout.mockRestore();
+    }
   });
 
   it('fails closed without publishing when decrypt rejects or payload is malformed', async () => {
