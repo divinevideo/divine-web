@@ -12,6 +12,7 @@ import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeFetchOptions, FunnelcakeVideoRaw } from '@/types/funnelcake';
 import { fetchVideos, fetchVideosV2, searchVideos, fetchUserVideos, fetchUserFeed, fetchRecommendations, normalizeVideoArrayResponse } from '@/lib/funnelcakeClient';
 import { enrichAgeRestrictedVideos } from '@/lib/ageRestrictedVideos';
+import { isAbortError } from '@/lib/funnelcakeFallbackReporting';
 import { transformToVideoPage } from '@/lib/funnelcakeTransform';
 import { debugLog } from '@/lib/debug';
 import { performanceMonitor } from '@/lib/performanceMonitoring';
@@ -57,20 +58,13 @@ interface FunnelcakeVideoPage {
   mode?: 'recommendations' | 'popular' | 'iconic' | 'archive';
 }
 
-function isAbortError(err: unknown): boolean {
-  return !!err && typeof err === 'object' && (err as { name?: unknown }).name === 'AbortError';
-}
+function isRetryableFunnelcakeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return true;
 
-function isTimeoutError(err: unknown): boolean {
-  if (!err || typeof err !== 'object') return false;
-  const candidate = err as { name?: unknown; isTimeout?: unknown };
-  return candidate.isTimeout === true || candidate.name === 'TimeoutError';
-}
+  const { name, isTimeout, statusCode } = error as { name?: unknown; isTimeout?: unknown; statusCode?: unknown };
+  if (isAbortError(error) || isTimeout === true || name === 'TimeoutError') return false;
 
-function getHttpStatusCode(err: unknown): number | null {
-  if (!err || typeof err !== 'object') return null;
-  const statusCode = (err as { statusCode?: unknown }).statusCode;
-  return typeof statusCode === 'number' ? statusCode : null;
+  return !(typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500);
 }
 
 /**
@@ -83,17 +77,8 @@ export function shouldRetryFunnelcakeFetch(
   failureCount: number,
   error: Error,
 ): boolean {
-  if (isAbortError(error) || isTimeoutError(error)) {
-    return false;
-  }
-
-  const statusCode = getHttpStatusCode(error);
-  if (statusCode !== null && statusCode >= 400 && statusCode < 500) {
-    return false;
-  }
-
   const maxRetries = feedType === 'recommendations' ? 1 : 2;
-  return failureCount < maxRetries;
+  return failureCount < maxRetries && isRetryableFunnelcakeError(error);
 }
 
 function getUniqueVideoCount(pages: FunnelcakeVideoPage[]): number {
@@ -601,6 +586,12 @@ export function useInfiniteVideosFunnelcake({
       });
 
       const queryStart = performance.now();
+      const fetchPopularFallback = (offset: number) => fetchVideos(effectiveApiUrl, {
+        limit: pageSize,
+        sort: 'popular',
+        offset,
+        signal,
+      });
       let response;
       let responseMode: FunnelcakeVideoPage['mode'] = isArchiveClassicsParam ? 'archive' : undefined;
       let cursorType: 'timestamp' | 'offset' | 'cursor' =
@@ -651,12 +642,7 @@ export function useInfiniteVideosFunnelcake({
             if (isPopularFallback) {
               responseMode = 'popular';
               cursorType = 'offset';
-              response = await fetchVideos(effectiveApiUrl, {
-                limit: pageSize,
-                sort: 'popular',
-                offset: pageParam.offset,
-                signal,
-              });
+              response = await fetchPopularFallback(pageParam.offset);
             } else {
               responseMode = 'recommendations';
               // Recommendations use cursor-based pagination, with numeric-offset
@@ -684,11 +670,10 @@ export function useInfiniteVideosFunnelcake({
                 debugLog('[useInfiniteVideosFunnelcake] Recommendations request failed; falling back to popular feed:', recErr);
                 responseMode = 'popular';
                 cursorType = 'offset';
-                response = await fetchVideos(effectiveApiUrl, {
-                  limit: pageSize,
-                  sort: 'popular',
-                  offset: isRecommendationsCursorParam ? pageParam.popularOffset : 0,
-                  signal,
+                const offset = isRecommendationsCursorParam ? pageParam.popularOffset : 0;
+                response = await fetchPopularFallback(offset).catch((fallbackError: unknown) => {
+                  if (signal.aborted || !isRetryableFunnelcakeError(fallbackError)) throw fallbackError;
+                  throw isRetryableFunnelcakeError(recErr) ? fallbackError : recErr;
                 });
               }
             }
@@ -740,12 +725,7 @@ export function useInfiniteVideosFunnelcake({
         if (!hasNewVideos) {
           responseMode = 'popular';
           cursorType = 'offset';
-          response = await fetchVideos(effectiveApiUrl, {
-            limit: pageSize,
-            sort: 'popular',
-            offset: pageParam.popularOffset,
-            signal,
-          });
+          response = await fetchPopularFallback(pageParam.popularOffset);
           page = transformToVideoPage(response, cursorType);
         }
       }
