@@ -2,6 +2,7 @@
 // ABOUTME: Wire-compatible with divine-mobile's AccountStateRepository (divine/preferences/v1)
 
 import type { NostrEvent, NostrSigner } from '@nostrify/nostrify';
+import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 
 export const ACCOUNT_PREFERENCES_KIND = 30078;
 export const ACCOUNT_PREFERENCES_NAMESPACE = 'divine/preferences/v1';
@@ -39,7 +40,7 @@ export interface NostrPreferenceClient {
       '#d'?: string[];
       limit?: number;
     }>,
-    options?: { signal?: AbortSignal },
+    options?: CachedNostrQueryOptions,
   ) => Promise<NostrEvent[]>;
   event: (event: NostrEvent, options?: { signal?: AbortSignal }) => Promise<unknown>;
 }
@@ -54,6 +55,33 @@ export function isValidContentFilterPreference(
   value: unknown,
 ): value is ContentFilterPreference {
   return typeof value === 'string' && VALID_FILTER_PREFS.has(value as ContentFilterPreference);
+}
+
+/** Key-sorted canonical JSON encoding matching mobile's AccountStateRepository._canonical. */
+export function canonicalPreferenceValue(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalPreferenceValue).join(',')}]`;
+  }
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).sort();
+    return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalPreferenceValue(record[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+export function preferenceValuesEqual(left: unknown, right: unknown): boolean {
+  return canonicalPreferenceValue(left) === canonicalPreferenceValue(right);
+}
+
+function entryWins(next: AccountPreferenceEntry, previous: AccountPreferenceEntry): boolean {
+  if (next.updated_at !== previous.updated_at) {
+    return next.updated_at > previous.updated_at;
+  }
+  if (typeof next.value === 'boolean' && typeof previous.value === 'boolean') {
+    return next.value === false;
+  }
+  return canonicalPreferenceValue(next.value) > canonicalPreferenceValue(previous.value);
 }
 
 export function parseAccountPreferencesPayload(
@@ -96,12 +124,7 @@ export function mergeAccountPreferenceEntries(
   for (const source of sources) {
     for (const [key, entry] of Object.entries(source)) {
       const current = merged[key];
-      if (!current || entry.updated_at > current.updated_at) {
-        merged[key] = entry;
-      } else if (
-        entry.updated_at === current.updated_at &&
-        JSON.stringify(entry.value) > JSON.stringify(current.value)
-      ) {
+      if (!current || entryWins(entry, current)) {
         merged[key] = entry;
       }
     }
@@ -113,14 +136,17 @@ export function applyAccountPreferenceUpdates(
   existing: AccountPreferenceEntries,
   updates: Record<string, unknown>,
   nowMs: number = Date.now(),
-): AccountPreferenceEntries {
+): { entries: AccountPreferenceEntries; changed: boolean } {
   const next: AccountPreferenceEntries = { ...existing };
+  let changed = false;
   for (const [key, value] of Object.entries(updates)) {
     const previous = next[key];
+    if (previous && preferenceValuesEqual(previous.value, value)) continue;
     const updatedAt = Math.max(nowMs, (previous?.updated_at ?? 0) + 1);
     next[key] = { value, updated_at: updatedAt };
+    changed = true;
   }
-  return next;
+  return { entries: next, changed };
 }
 
 export function readAdultContentPreferences(
@@ -148,6 +174,7 @@ export async function fetchAccountPreferenceSnapshot(
   if (!signer.nip44) {
     throw new Error('Signer does not support NIP-44 encryption');
   }
+  const querySignal = signal ?? AbortSignal.timeout(8000);
   const events = await nostr.query(
     [
       {
@@ -157,21 +184,21 @@ export async function fetchAccountPreferenceSnapshot(
         limit: 5,
       },
     ],
-    { signal: signal ?? AbortSignal.timeout(8000) },
+    { signal: querySignal, requireComplete: true },
   );
+  querySignal.throwIfAborted();
 
   const decryptedSources: AccountPreferenceEntries[] = [];
   let latestCreatedAt = 0;
   for (const event of events) {
     if (event.pubkey !== pubkey) continue;
     if (event.created_at > latestCreatedAt) latestCreatedAt = event.created_at;
-    try {
-      const plaintext = await signer.nip44.decrypt(pubkey, event.content);
-      const parsed = parseAccountPreferencesPayload(plaintext);
-      if (parsed) decryptedSources.push(parsed);
-    } catch {
-      continue;
+    const plaintext = await signer.nip44.decrypt(pubkey, event.content);
+    const parsed = parseAccountPreferencesPayload(plaintext);
+    if (!parsed) {
+      throw new Error('Unreadable account preferences payload');
     }
+    decryptedSources.push(parsed);
   }
 
   return {
@@ -185,15 +212,17 @@ export async function publishAccountPreferenceUpdates(
   signer: NostrSigner,
   pubkey: string,
   updates: Record<string, unknown>,
-  fallbackSnapshot?: AccountPreferenceSnapshot,
 ): Promise<AccountPreferenceSnapshot> {
   if (!signer.nip44) {
     throw new Error('Signer does not support NIP-44 encryption');
   }
-  const latest = await fetchAccountPreferenceSnapshot(nostr, signer, pubkey).catch(
-    () => fallbackSnapshot ?? { entries: {}, latestCreatedAt: 0 },
-  );
-  const nextEntries = applyAccountPreferenceUpdates(latest.entries, updates);
+  // Fail closed: never republish if reading the latest state fails, times out,
+  // or hits an unreadable event, so unrelated synced preferences cannot be lost.
+  const latest = await fetchAccountPreferenceSnapshot(nostr, signer, pubkey);
+  const { entries: nextEntries, changed } = applyAccountPreferenceUpdates(latest.entries, updates);
+  if (!changed) {
+    return latest;
+  }
   const plaintext = JSON.stringify({ version: 1, entries: nextEntries });
   const content = await signer.nip44.encrypt(pubkey, plaintext);
   const createdAt = Math.max(Math.floor(Date.now() / 1000), latest.latestCreatedAt + 1);

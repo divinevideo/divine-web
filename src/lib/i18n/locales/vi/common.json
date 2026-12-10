@@ -687,7 +687,7 @@
     "toastUnblockedDescription": "Đã gỡ khỏi người dùng bị chặn. Video của họ có thể xuất hiện lại.",
     "toastUnblockFailed": "Không bỏ chặn được. Vui lòng thử lại.",
     "nsfwCardTitle": "Nội dung người lớn (NSFW)",
-    "nsfwCardDescription": "Quản lý hiển thị nội dung NSFW 18+ cho tài khoản của bạn. Các thay đổi được đồng bộ giữa Divine web và ứng dụng di động.",
+    "nsfwCardDescription": "Quản lý quyền truy cập nội dung NSFW 18+ cho các ứng dụng di động Divine đã đăng nhập (bao gồm iOS) và đồng bộ xác nhận đủ 18 tuổi của bạn.",
     "nsfwConfirmAdultLabel": "Tôi xác nhận mình từ 18 tuổi trở lên",
     "nsfwConfirmAdultHint": "Cần thiết để mở khóa cài đặt nội dung NSFW cho tài khoản của bạn.",
     "nsfwFilterShow": "Hiển thị",
@@ -696,7 +696,10 @@
     "nsfwLockedForMinor": "Cài đặt nội dung người lớn bị khóa cho tài khoản của bạn.",
     "nsfwSignerUnsupported": "Đăng nhập bằng trình ký tương thích NIP-44 để đồng bộ cài đặt NSFW giữa các thiết bị.",
     "nsfwSavedToast": "Đã cập nhật tùy chọn NSFW",
-    "nsfwSaveFailedToast": "Không thể lưu tùy chọn NSFW. Vui lòng thử lại."
+    "nsfwSaveFailedToast": "Không thể lưu tùy chọn NSFW. Vui lòng thử lại.",
+    "nsfwStatusUnknown": "Không thể xác nhận trạng thái tài khoản của bạn. Vui lòng thử lại.",
+    "nsfwLoadFailed": "Không thể tải tùy chọn đã đồng bộ của bạn. Hãy thử lại trước khi thay đổi cài đặt.",
+    "nsfwRetryButton": "Thử lại"
   },
   "linkedAccountsSettings": {
     "copy": "Sao chép",

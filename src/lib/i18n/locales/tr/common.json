@@ -687,7 +687,7 @@
     "toastUnblockedDescription": "Engellenen kullanıcılardan çıkarıldı. Videoları yeniden görünebilir.",
     "toastUnblockFailed": "Engel kaldırılamadı. Lütfen tekrar dene.",
     "nsfwCardTitle": "Yetişkin içeriği (NSFW)",
-    "nsfwCardDescription": "Hesabınız için 18+ NSFW içerik görünürlüğünü yönetin. Değişiklikler Divine web ve mobil uygulamalar arasında eşitlenir.",
+    "nsfwCardDescription": "Giriş yaptığınız Divine mobil uygulamaları (iOS dahil) için 18+ NSFW içerik erişimini yönetin ve 18+ onayınızı eşitleyin.",
     "nsfwConfirmAdultLabel": "18 yaşında veya daha büyük olduğumu onaylıyorum",
     "nsfwConfirmAdultHint": "Hesabınız için NSFW içerik ayarlarının kilidini açmak için gereklidir.",
     "nsfwFilterShow": "Göster",
@@ -696,7 +696,10 @@
     "nsfwLockedForMinor": "Yetişkin içeriği ayarları hesabınız için kilitlidir.",
     "nsfwSignerUnsupported": "NSFW ayarlarını cihazlar arasında eşitlemek için NIP-44 uyumlu bir imzalayıcı ile giriş yapın.",
     "nsfwSavedToast": "NSFW tercihleri güncellendi",
-    "nsfwSaveFailedToast": "NSFW tercihleri kaydedilemedi. Lütfen tekrar deneyin."
+    "nsfwSaveFailedToast": "NSFW tercihleri kaydedilemedi. Lütfen tekrar deneyin.",
+    "nsfwStatusUnknown": "Hesap durumunuz doğrulanamadı. Lütfen tekrar deneyin.",
+    "nsfwLoadFailed": "Eşitlenen tercihleriniz yüklenemedi. Ayarları değiştirmeden önce tekrar deneyin.",
+    "nsfwRetryButton": "Tekrar dene"
   },
   "linkedAccountsSettings": {
     "copy": "Kopyala",

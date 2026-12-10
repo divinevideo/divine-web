@@ -13,7 +13,7 @@ export function TermsPage() {
       <div className="container mx-auto px-4 py-8 max-w-4xl">
         <ZendeskWidget />
         <h1 className="text-4xl font-extrabold mb-4">{t('termsPage.title')}</h1>
-        <p className="text-muted-foreground mb-8">{t('termsPage.lastUpdated', { date: 'September 25, 2026' })}</p>
+        <p className="text-muted-foreground mb-8">{t('termsPage.lastUpdated', { date: 'December 10, 2026' })}</p>
 
         <div className="space-y-8 text-muted-foreground leading-relaxed">
           {/* 1. Acceptance of Terms */}
@@ -236,10 +236,10 @@ export function TermsPage() {
               them.
             </p>
             <p className="mb-3">
-              We review and act on reports of objectionable content within 24 hours by removing offending
-              content from Divine-controlled infrastructure and suspending or ejecting the user who provided
-              the offending content. For suspected CSAM or other urgent illegal content, we act immediately
-              when appropriate.
+              We review reports of objectionable content within 24 hours. Content found to violate these Terms
+              or our Safety Standards is removed from Divine-controlled infrastructure, and the responsible
+              account is suspended or ejected. For suspected CSAM or other urgent illegal content, we may act
+              immediately when appropriate.
             </p>
             <p>
               Divine also provides user controls such as blocking, muting, hidden-content settings, age-gating,

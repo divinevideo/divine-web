@@ -687,7 +687,7 @@
     "toastUnblockedDescription": "Aus den blockierten Nutzern entfernt. Ihre Videos können wieder auftauchen.",
     "toastUnblockFailed": "Blockierung konnte nicht aufgehoben werden. Bitte nochmal versuchen.",
     "nsfwCardTitle": "Inhalte für Erwachsene (NSFW)",
-    "nsfwCardDescription": "Verwalte die Sichtbarkeit von NSFW-Inhalten (18+) für dein Konto. Änderungen werden zwischen Divine im Web und den Mobil-Apps synchronisiert.",
+    "nsfwCardDescription": "Verwalte den Zugriff auf NSFW-Inhalte (18+) für deine angemeldeten Divine-Mobil-Apps (einschließlich iOS) und synchronisiere deine 18+-Bestätigung.",
     "nsfwConfirmAdultLabel": "Ich bestätige, dass ich mindestens 18 Jahre alt bin",
     "nsfwConfirmAdultHint": "Erforderlich, um NSFW-Inhaltseinstellungen für dein Konto freizuschalten.",
     "nsfwFilterShow": "Anzeigen",
@@ -696,7 +696,10 @@
     "nsfwLockedForMinor": "Einstellungen für Inhalte für Erwachsene sind für dein Konto gesperrt.",
     "nsfwSignerUnsupported": "Melde dich mit einem NIP-44-kompatiblen Signer an, um NSFW-Einstellungen geräteübergreifend zu synchronisieren.",
     "nsfwSavedToast": "NSFW-Einstellungen aktualisiert",
-    "nsfwSaveFailedToast": "NSFW-Einstellungen konnten nicht gespeichert werden. Bitte versuche es erneut."
+    "nsfwSaveFailedToast": "NSFW-Einstellungen konnten nicht gespeichert werden. Bitte versuche es erneut.",
+    "nsfwStatusUnknown": "Dein Kontostatus konnte nicht bestätigt werden. Bitte versuche es erneut.",
+    "nsfwLoadFailed": "Deine synchronisierten Einstellungen konnten nicht geladen werden. Versuche es erneut, bevor du Änderungen vornimmst.",
+    "nsfwRetryButton": "Erneut versuchen"
   },
   "linkedAccountsSettings": {
     "copy": "Kopieren",

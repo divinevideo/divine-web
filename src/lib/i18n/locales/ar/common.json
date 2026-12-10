@@ -735,7 +735,7 @@
     "blockedUsersTitle_few": "مستخدمون محظورون ({{count}})",
     "blockedUsersTitle_many": "مستخدمون محظورون ({{count}})",
     "nsfwCardTitle": "محتوى للبالغين (NSFW)",
-    "nsfwCardDescription": "إدارة ظهور محتوى NSFW (+18) لحسابك. تتم مزامنة التغييرات عبر Divine على الويب وتطبيقات الجوال.",
+    "nsfwCardDescription": "إدارة الوصول إلى محتوى NSFW (+18) لتطبيقات Divine على الجوال (بما في ذلك iOS) ومزامنة تأكيد عمر 18+.",
     "nsfwConfirmAdultLabel": "أؤكد أن عمري 18 عاماً أو أكثر",
     "nsfwConfirmAdultHint": "مطلوب لفتح إعدادات محتوى NSFW لحسابك.",
     "nsfwFilterShow": "إظهار",
@@ -744,7 +744,10 @@
     "nsfwLockedForMinor": "إعدادات محتوى البالغين مقفلة لحسابك.",
     "nsfwSignerUnsupported": "سجّل الدخول بموقّع يدعم NIP-44 لمزامنة إعدادات NSFW عبر الأجهزة.",
     "nsfwSavedToast": "تم تحديث تفضيلات NSFW",
-    "nsfwSaveFailedToast": "تعذّر حفظ تفضيلات NSFW. يرجى المحاولة مرة أخرى."
+    "nsfwSaveFailedToast": "تعذّر حفظ تفضيلات NSFW. يرجى المحاولة مرة أخرى.",
+    "nsfwStatusUnknown": "تعذّر تأكيد حالة حسابك. يرجى المحاولة مرة أخرى.",
+    "nsfwLoadFailed": "تعذّر تحميل تفضيلاتك المتزامنة. حاول مرة أخرى قبل تغيير الإعدادات.",
+    "nsfwRetryButton": "حاول مرة أخرى"
   },
   "linkedAccountsSettings": {
     "copy": "نسخ",
@@ -795,11 +798,11 @@
       "mastodon": "انشر toot يحتوي على النص أدناه، ثم الصق معرّف المنشور من الرابط.",
       "telegram": "أرسل رسالة في قناة/مجموعة عامة تحتوي على النص أدناه، ثم الصق مسار الرسالة (مثلاً channelname/123).",
       "bluesky": "انشر على Bluesky منشوراً يحتوي على النص أدناه، ثم الصق مفتاح السجل (rkey) من رابط المنشور.",
-      "discord": "انشر رسالة تحتوي على النص أدناه، ثم انقر عليها بزر الفأرة الأيمن واختر ⁦«Copy Message Link»⁩ (نسخ رابط الرسالة). لا يمكن لدعوة الخادم أن تثبت من يملك الحساب. أدخل اسم مستخدم Discord الخاص بك — الاسم الموجود في ملفك الشخصي، وليس اسم العرض."
+      "discord": "انشر رسالة تحتوي على النص أدناه، ثم انقر عليها بزر الفأرة الأيمن واختر \u2066«Copy Message Link»\u2069 (نسخ رابط الرسالة). لا يمكن لدعوة الخادم أن تثبت من يملك الحساب. أدخل اسم مستخدم Discord الخاص بك — الاسم الموجود في ملفك الشخصي، وليس اسم العرض."
     },
     "toastErrorTitle": "خطأ",
     "toastEnterProof": "يرجى إدخال رابط أو معرّف الإثبات",
-    "toastInvalidDiscordLink": "الصق رابط رسالة من Discord: انقر على رسالتك بزر الفأرة الأيمن واختر ⁦«Copy Message Link»⁩ (نسخ رابط الرسالة).",
+    "toastInvalidDiscordLink": "الصق رابط رسالة من Discord: انقر على رسالتك بزر الفأرة الأيمن واختر \u2066«Copy Message Link»\u2069 (نسخ رابط الرسالة).",
     "discordUsernameLabel": "اسم مستخدم Discord الخاص بك",
     "discordUsernamePlaceholder": "yourusername",
     "youtubeChannelLabel": "اسمك المعرِّف (@) على YouTube أو معرّف القناة",

@@ -18,7 +18,7 @@ import {
 
 const PUBKEY = 'a'.repeat(64);
 
-function makeSigner(): NostrSigner {
+function makeSigner(overrides?: Partial<NostrSigner>): NostrSigner {
   return {
     getPublicKey: vi.fn(async () => PUBKEY),
     signEvent: vi.fn(async (template) => ({
@@ -33,6 +33,19 @@ function makeSigner(): NostrSigner {
         ciphertext.startsWith('enc:') ? ciphertext.slice(4) : ciphertext,
       ),
     },
+    ...overrides,
+  };
+}
+
+function makeStoredEvent(payload: string, createdAt = 1700000000): NostrEvent {
+  return {
+    id: 'd'.repeat(64),
+    pubkey: PUBKEY,
+    kind: ACCOUNT_PREFERENCES_KIND,
+    created_at: createdAt,
+    tags: [['d', ACCOUNT_PREFERENCES_NAMESPACE]],
+    content: payload,
+    sig: 'e'.repeat(128),
   };
 }
 
@@ -46,8 +59,7 @@ describe('accountPreferences', () => {
         [NUDITY_FILTER_KEY]: { value: 'warn', updated_at: 2000 },
       },
     });
-    const parsed = parseAccountPreferencesPayload(raw);
-    expect(parsed).toEqual({
+    expect(parseAccountPreferencesPayload(raw)).toEqual({
       content_language: { value: 'en', updated_at: 1000 },
       [ADULT_VERIFIED_KEY]: { value: true, updated_at: 2000 },
       [NUDITY_FILTER_KEY]: { value: 'warn', updated_at: 2000 },
@@ -63,22 +75,32 @@ describe('accountPreferences', () => {
     ).toBeNull();
   });
 
-  it('merges entries by latest updated_at without dropping unrelated keys', () => {
+  it('merges entries by latest updated_at and resolves boolean ties toward false', () => {
     const merged = mergeAccountPreferenceEntries([
       {
         content_language: { value: 'fr', updated_at: 500 },
+        [ADULT_VERIFIED_KEY]: { value: true, updated_at: 2000 },
         [NUDITY_FILTER_KEY]: { value: 'hide', updated_at: 1000 },
       },
       {
+        [ADULT_VERIFIED_KEY]: { value: false, updated_at: 2000 },
         [NUDITY_FILTER_KEY]: { value: 'warn', updated_at: 2000 },
         [SEXUAL_FILTER_KEY]: { value: 'show', updated_at: 1500 },
       },
     ]);
     expect(merged).toEqual({
       content_language: { value: 'fr', updated_at: 500 },
+      [ADULT_VERIFIED_KEY]: { value: false, updated_at: 2000 },
       [NUDITY_FILTER_KEY]: { value: 'warn', updated_at: 2000 },
       [SEXUAL_FILTER_KEY]: { value: 'show', updated_at: 1500 },
     });
+
+    // Reverse source order still resolves equal-timestamp booleans to false.
+    const reversed = mergeAccountPreferenceEntries([
+      { [ADULT_VERIFIED_KEY]: { value: false, updated_at: 2000 } },
+      { [ADULT_VERIFIED_KEY]: { value: true, updated_at: 2000 } },
+    ]);
+    expect(reversed[ADULT_VERIFIED_KEY]?.value).toBe(false);
   });
 
   it('locks adult filter preferences to hide until adult_content_verified is true', () => {
@@ -99,16 +121,25 @@ describe('accountPreferences', () => {
     ).toEqual({ isAdultVerified: true, nudity: 'warn', sexual: 'show' });
   });
 
-  it('bumps updated_at monotonically past existing field timestamps', () => {
-    const updated = applyAccountPreferenceUpdates(
+  it('bumps updated_at monotonically on change and skips unchanged values', () => {
+    const changed = applyAccountPreferenceUpdates(
       { [NUDITY_FILTER_KEY]: { value: 'hide', updated_at: 5000 } },
       { [NUDITY_FILTER_KEY]: 'warn' },
       3000,
     );
-    expect(updated[NUDITY_FILTER_KEY]).toEqual({ value: 'warn', updated_at: 5001 });
+    expect(changed.changed).toBe(true);
+    expect(changed.entries[NUDITY_FILTER_KEY]).toEqual({ value: 'warn', updated_at: 5001 });
+
+    const unchanged = applyAccountPreferenceUpdates(
+      { [NUDITY_FILTER_KEY]: { value: 'warn', updated_at: 5001 } },
+      { [NUDITY_FILTER_KEY]: 'warn' },
+      9000,
+    );
+    expect(unchanged.changed).toBe(false);
+    expect(unchanged.entries[NUDITY_FILTER_KEY]).toEqual({ value: 'warn', updated_at: 5001 });
   });
 
-  it('preserves mobile keys when publishing adult preference updates', async () => {
+  it('preserves mobile keys and queries with requireComplete: true', async () => {
     const signer = makeSigner();
     const existingPayload = JSON.stringify({
       version: 1,
@@ -117,15 +148,7 @@ describe('accountPreferences', () => {
         'notifications/likesEnabled': { value: false, updated_at: 1000 },
       },
     });
-    const existingEvent: NostrEvent = {
-      id: 'd'.repeat(64),
-      pubkey: PUBKEY,
-      kind: ACCOUNT_PREFERENCES_KIND,
-      created_at: 1700000000,
-      tags: [['d', ACCOUNT_PREFERENCES_NAMESPACE]],
-      content: `enc:${existingPayload}`,
-      sig: 'e'.repeat(128),
-    };
+    const existingEvent = makeStoredEvent(`enc:${existingPayload}`);
 
     const published: NostrEvent[] = [];
     const nostr: NostrPreferenceClient = {
@@ -135,14 +158,15 @@ describe('accountPreferences', () => {
       }),
     };
 
-    const snapshot = await fetchAccountPreferenceSnapshot(nostr, signer, PUBKEY);
-    expect(snapshot.entries.content_language?.value).toBe('es');
-
     const next = await publishAccountPreferenceUpdates(nostr, signer, PUBKEY, {
       [ADULT_VERIFIED_KEY]: true,
       [NUDITY_FILTER_KEY]: 'warn',
     });
 
+    expect(nostr.query).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.objectContaining({ requireComplete: true }),
+    );
     expect(published).toHaveLength(1);
     expect(published[0].kind).toBe(ACCOUNT_PREFERENCES_KIND);
     expect(published[0].tags).toEqual([['d', ACCOUNT_PREFERENCES_NAMESPACE]]);
@@ -151,5 +175,92 @@ describe('accountPreferences', () => {
     expect(next.entries['notifications/likesEnabled']?.value).toBe(false);
     expect(next.entries[ADULT_VERIFIED_KEY]?.value).toBe(true);
     expect(next.entries[NUDITY_FILTER_KEY]?.value).toBe('warn');
+  });
+
+  it('skips signing and publishing for no-op updates', async () => {
+    const signer = makeSigner();
+    const existingPayload = JSON.stringify({
+      version: 1,
+      entries: { [NUDITY_FILTER_KEY]: { value: 'warn', updated_at: 2000 } },
+    });
+    const nostr: NostrPreferenceClient = {
+      query: vi.fn(async () => [makeStoredEvent(`enc:${existingPayload}`)]),
+      event: vi.fn(async () => {}),
+    };
+
+    await publishAccountPreferenceUpdates(nostr, signer, PUBKEY, {
+      [NUDITY_FILTER_KEY]: 'warn',
+    });
+
+    expect(signer.signEvent).not.toHaveBeenCalled();
+    expect(nostr.event).not.toHaveBeenCalled();
+  });
+
+  it('fails closed without publishing when the relay read throws', async () => {
+    const signer = makeSigner();
+    const nostr: NostrPreferenceClient = {
+      query: vi.fn(async () => {
+        throw new Error('relay unreachable');
+      }),
+      event: vi.fn(async () => {}),
+    };
+
+    await expect(
+      publishAccountPreferenceUpdates(nostr, signer, PUBKEY, { [ADULT_VERIFIED_KEY]: true }),
+    ).rejects.toThrow('relay unreachable');
+    expect(signer.signEvent).not.toHaveBeenCalled();
+    expect(nostr.event).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when the read signal aborts (timeout)', async () => {
+    const signer = makeSigner();
+    const controller = new AbortController();
+    const nostr: NostrPreferenceClient = {
+      query: vi.fn(async () => {
+        controller.abort(new DOMException('timed out', 'TimeoutError'));
+        return [];
+      }),
+      event: vi.fn(async () => {}),
+    };
+
+    await expect(
+      fetchAccountPreferenceSnapshot(nostr, signer, PUBKEY, controller.signal),
+    ).rejects.toThrow('timed out');
+  });
+
+  it('fails closed without publishing when decrypt rejects or payload is malformed', async () => {
+    const rejectingSigner = makeSigner({
+      nip44: {
+        encrypt: vi.fn(async () => 'enc:{}'),
+        decrypt: vi.fn(async () => {
+          throw new Error('signer declined');
+        }),
+      },
+    });
+    const nostr: NostrPreferenceClient = {
+      query: vi.fn(async () => [makeStoredEvent('enc:opaque')]),
+      event: vi.fn(async () => {}),
+    };
+
+    await expect(
+      publishAccountPreferenceUpdates(nostr, rejectingSigner, PUBKEY, {
+        [ADULT_VERIFIED_KEY]: true,
+      }),
+    ).rejects.toThrow('signer declined');
+    expect(rejectingSigner.signEvent).not.toHaveBeenCalled();
+    expect(nostr.event).not.toHaveBeenCalled();
+
+    const malformedSigner = makeSigner();
+    const malformedNostr: NostrPreferenceClient = {
+      query: vi.fn(async () => [makeStoredEvent('enc:{"version":99}')]),
+      event: vi.fn(async () => {}),
+    };
+    await expect(
+      publishAccountPreferenceUpdates(malformedNostr, malformedSigner, PUBKEY, {
+        [ADULT_VERIFIED_KEY]: true,
+      }),
+    ).rejects.toThrow('Unreadable account preferences payload');
+    expect(malformedSigner.signEvent).not.toHaveBeenCalled();
+    expect(malformedNostr.event).not.toHaveBeenCalled();
   });
 });

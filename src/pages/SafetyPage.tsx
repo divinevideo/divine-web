@@ -177,8 +177,9 @@ export function SafetyPage() {
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.reporting')}</h2>
             <p>
               Users may report content or accounts through tools made available in the Service. Divine reviews
-              and acts on reports of objectionable content within 24 hours by removing offending content from
-              Divine-controlled infrastructure and suspending or ejecting abusive users.
+              reports of objectionable content within 24 hours; content found to violate these Safety Standards
+              or our Terms of Service is removed from Divine-controlled infrastructure, and the responsible
+              account is suspended or ejected.
             </p>
           </section>
 

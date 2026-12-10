@@ -9,7 +9,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
-import { useSyncedAdultPreferences, type SyncedAdultPreferencesState } from '@/hooks/useSyncedAdultPreferences';
+import {
+  useSyncedAdultPreferences,
+  type SyncedAdultPreferencesState,
+} from '@/hooks/useSyncedAdultPreferences';
 import { useToast } from '@/hooks/useToast';
 import type { AdultContentCategory, ContentFilterPreference } from '@/lib/accountPreferences';
 
@@ -47,12 +50,26 @@ function PreferenceRow({
             variant={value === option ? 'default' : 'ghost'}
             disabled={disabled}
             aria-pressed={value === option}
-            onClick={() => onChange(option)}
+            onClick={() => {
+              if (option !== value) onChange(option);
+            }}
           >
             {labels[option]}
           </Button>
         ))}
       </div>
+    </div>
+  );
+}
+
+function RetryNotice({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-lg border p-3">
+      <p className="text-sm text-muted-foreground">{message}</p>
+      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+        {t('moderationSettings.nsfwRetryButton')}
+      </Button>
     </div>
   );
 }
@@ -71,8 +88,24 @@ function SyncedAdultContentBody({
   if (prefs.isProtectedMinor) {
     return <p className="text-sm text-muted-foreground">{t('moderationSettings.nsfwLockedForMinor')}</p>;
   }
+  if (prefs.isMinorUnknown) {
+    return (
+      <RetryNotice
+        message={t('moderationSettings.nsfwStatusUnknown')}
+        onRetry={prefs.retry}
+      />
+    );
+  }
   if (!prefs.canSync) {
     return <p className="text-sm text-muted-foreground">{t('moderationSettings.nsfwSignerUnsupported')}</p>;
+  }
+  if (prefs.isError) {
+    return (
+      <RetryNotice
+        message={t('moderationSettings.nsfwLoadFailed')}
+        onRetry={prefs.retry}
+      />
+    );
   }
   const controlsDisabled = prefs.isSaving;
   const filtersDisabled = controlsDisabled || !prefs.isAdultVerified;

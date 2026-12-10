@@ -8,6 +8,7 @@ import type { SyncedAdultPreferencesState } from '@/hooks/useSyncedAdultPreferen
 const mockToast = vi.fn();
 const mockSetAdultVerified = vi.fn(async () => {});
 const mockSetCategoryPreference = vi.fn(async () => {});
+const mockRetry = vi.fn();
 
 let mockState: SyncedAdultPreferencesState;
 
@@ -29,9 +30,11 @@ describe('SyncedAdultContentCard', () => {
       sexual: 'hide',
       isLoading: false,
       isSaving: false,
+      isError: false,
       canSync: true,
       isProtectedMinor: false,
-      isMinorCheckPending: false,
+      isMinorUnknown: false,
+      retry: mockRetry,
       setAdultVerified: mockSetAdultVerified,
       setCategoryPreference: mockSetCategoryPreference,
     };
@@ -49,15 +52,17 @@ describe('SyncedAdultContentCard', () => {
     expect(mockSetAdultVerified).toHaveBeenCalledWith(true);
   });
 
-  it('allows changing Nudity and Sexual Content preferences when 18+ verified', async () => {
+  it('allows changing Nudity and ignores clicking the already-selected option', async () => {
     mockState.isAdultVerified = true;
+    mockState.nudity = 'hide';
     render(<SyncedAdultContentCard />);
 
     const nudityGroup = screen.getByRole('group', { name: 'Nudity' });
-    const warnBtn = nudityGroup.querySelectorAll('button')[1];
-    expect(warnBtn).not.toBeDisabled();
+    const buttons = nudityGroup.querySelectorAll('button');
+    fireEvent.click(buttons[2]); // already 'hide'
+    expect(mockSetCategoryPreference).not.toHaveBeenCalled();
 
-    fireEvent.click(warnBtn);
+    fireEvent.click(buttons[1]); // 'warn'
     await waitFor(() => {
       expect(mockSetCategoryPreference).toHaveBeenCalledWith('nudity', 'warn');
     });
@@ -69,6 +74,29 @@ describe('SyncedAdultContentCard', () => {
 
     expect(
       screen.getByText('Adult content settings are locked for your account.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+  });
+
+  it('shows a retry state when minor status is unknown or preferences fail to load', () => {
+    mockState.isMinorUnknown = true;
+    const { rerender } = render(<SyncedAdultContentCard />);
+
+    expect(
+      screen.getByText('Could not confirm your account status. Please try again.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(mockRetry).toHaveBeenCalledTimes(1);
+
+    mockState.isMinorUnknown = false;
+    mockState.isError = true;
+    rerender(<SyncedAdultContentCard />);
+
+    expect(
+      screen.getByText(
+        'Could not load your synced preferences. Try again before changing settings.',
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   });
