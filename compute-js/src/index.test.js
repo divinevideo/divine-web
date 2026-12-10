@@ -231,12 +231,97 @@ describe('cacheable responses vary by host', () => {
     expect(varyTokens(response)).toEqual(['Accept-Encoding', 'X-Original-Host', 'X-Forwarded-Host']);
   });
 
+  it('adds Accept-Encoding to Vary on static assets served by static-publish', async () => {
+    publisher.serveRequest = async () => new Response('console.log(1)', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/javascript',
+        'Cache-Control': 'max-age=31536000',
+        'Content-Encoding': 'br',
+        'Vary': 'X-Publisher-Server-Collection',
+      },
+    });
+
+    const response = await dispatch('/assets/index-abc.js', 'divine.video', {
+      'Accept-Encoding': 'br, gzip',
+    });
+
+    expect(response.headers.get('Cache-Control')).toBe('max-age=31536000');
+    expect(varyTokens(response)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+  });
+
+  it('adds Accept-Encoding to Vary on subdomain assets, sw.js, and .well-known files', async () => {
+    publisher.serveRequest = async () => new Response('ok', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/javascript',
+        'Content-Encoding': 'br',
+        'Vary': 'X-Publisher-Server-Collection',
+      },
+    });
+
+    const subdomainAsset = await dispatch('/assets/index-abc.js', 'alice.divine.video');
+    expect(varyTokens(subdomainAsset)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+
+    const sw = await dispatch('/sw.js', 'divine.video');
+    expect(sw.headers.get('Cache-Control')).toBe('no-cache');
+    expect(varyTokens(sw)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+
+    const wellKnown = await dispatch('/.well-known/assetlinks.json', 'divine.video');
+    expect(wellKnown.headers.get('Content-Type')).toBe('application/json');
+    expect(varyTokens(wellKnown)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+  });
+
   it('adds the host headers to redirects', async () => {
     const response = await dispatch('/about', 'divine.video');
 
     expect(response.status).toBe(301);
     expect(response.headers.get('Location')).toBe('https://about.divine.video/');
     expectHostVary(response);
+  });
+});
+
+describe('fallback social crawler matching aligns with divine-router', () => {
+  it.each([
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36 [Pinterest/Android]',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 [Pinterest/iOS]',
+  ])('serves the feed page to Pinterest in-app browsers when X-Divine-Client-Class is absent (%s)', async (userAgent) => {
+    const response = await dispatch('/', 'divine.video', { 'User-Agent': userAgent });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('<html>feed</html>');
+  });
+
+  it.each([
+    'Pinterestbot/1.0 (+https://www.pinterest.com/bot.html)',
+    'Pinterest/0.2 (+https://www.pinterest.com/bot.html)',
+  ])('serves social OG HTML to Pinterest preview fetchers when X-Divine-Client-Class is absent (%s)', async (userAgent) => {
+    const response = await dispatch('/', 'divine.video', { 'User-Agent': userAgent });
+
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('og:title');
+    expect(html).not.toBe('<html>feed</html>');
   });
 });
 
