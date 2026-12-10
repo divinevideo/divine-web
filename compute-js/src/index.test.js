@@ -222,7 +222,7 @@ describe('original classic video paths', () => {
     }));
 
     const response = await dispatch('/v/legacy12345', 'divine.video', {
-      'User-Agent': 'Mozilla/5.0',
+      'User-Agent': 'Twitterbot/1.0',
       'X-Divine-Client-Class': 'search',
       'Accept-Encoding': 'gzip',
     });
