@@ -826,6 +826,26 @@ describe('funnelcakeClient', () => {
       });
     });
 
+    it('marks an internal timeout that the engine reports as a plain AbortError', async () => {
+      const timeout = new AbortController();
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      vi.mocked(global.fetch).mockImplementationOnce(async () => {
+        timeout.abort();
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      });
+
+      try {
+        await expect(fetchRecommendations(API_URL, { pubkey: TEST_PUBKEY })).rejects.toMatchObject({
+          name: 'FunnelcakeApiError',
+          statusCode: null,
+          isTimeout: true,
+        });
+        expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
     it('marks a timeout while reading an HTTP error response', async () => {
       const timeout = new AbortController();
       const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
