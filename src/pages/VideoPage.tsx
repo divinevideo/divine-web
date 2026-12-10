@@ -528,8 +528,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   }, [handleKeyDown]);
 
   // Dynamic SEO meta tags for social sharing
-  // Only archive lookups keep their original path. Direct references at /v/
-  // resolve like /video/, and the edges match the /v/ prefix in lowercase only.
+  // Archive lookups use the original path as canonical. The edges match the
+  // /v/ prefix in lowercase only.
   const archiveCanonicalUrl = archiveEventId
     ? `${SITE_ORIGIN}${pathname.replace(/^\/v\//i, '/v/').replace(/\/+$/, '')}`
     : undefined;
