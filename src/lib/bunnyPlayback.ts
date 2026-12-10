@@ -232,9 +232,9 @@ export async function selectBunnyPlaybackPaths(
 
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
-  const request = (async (): Promise<ReadonlySet<string>> => {
+  const fetchAndParse = (async (): Promise<ReadonlySet<string>> => {
     try {
       const response = await fetchImpl(`${CANONICAL_MEDIA_ORIGIN}/api/bunny-playback/${parent}`, {
         method: 'GET',
@@ -256,10 +256,19 @@ export async function selectBunnyPlaybackPaths(
       return selected;
     } catch {
       return EMPTY_BUNNY_PATHS;
-    } finally {
-      clearTimeout(timeoutId);
     }
   })();
+
+  const timeoutPromise = new Promise<ReadonlySet<string>>((resolve) => {
+    timeoutId = setTimeout(() => {
+      controller.abort();
+      resolve(EMPTY_BUNNY_PATHS);
+    }, timeoutMs);
+  });
+
+  const request = Promise.race([fetchAndParse, timeoutPromise]).finally(() => {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  });
 
   inFlightSelections.set(parent, request);
   try {

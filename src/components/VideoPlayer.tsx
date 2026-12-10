@@ -244,20 +244,27 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       if (!bunnyParentHash) {
         return { parent: null, paths: EMPTY_BUNNY_PATHS, settled: true };
       }
+      const ssrHandoffSrc =
+        isPriority && !isKnownAgeRestricted && !requiresAuth && typeof window !== 'undefined'
+          ? (window as WindowWithSsrVideoHandoff).__DIVINE_SSR_VIDEO_HANDOFF__?.src
+          : undefined;
+      if (ssrHandoffSrc && ssrHandoffSrc === baseUrls[0]) {
+        // Latch SSR handoff once on mount so deleting the global handoff object
+        // on the first effect run cannot flip selection back to pending.
+        return { parent: bunnyParentHash, paths: EMPTY_BUNNY_PATHS, settled: true };
+      }
       const cached = getCachedBunnyPlaybackPaths(bunnyParentHash);
       return cached !== undefined
         ? { parent: bunnyParentHash, paths: cached, settled: true }
         : { parent: bunnyParentHash, paths: EMPTY_BUNNY_PATHS, settled: false };
     });
-    const [bunnyHlsFailed, setBunnyHlsFailed] = useState(false);
+    const [failedBunnyHlsUrl, setFailedBunnyHlsUrl] = useState<string | null>(null);
+    const bunnyHlsFailed = !!hlsUrl && failedBunnyHlsUrl === hlsUrl;
 
-    useEffect(() => {
-      setBunnyHlsFailed(false);
-    }, [hlsUrl, src]);
-
-    const cachedBunnyPaths = bunnyParentHash ? getCachedBunnyPlaybackPaths(bunnyParentHash) : undefined;
-    const activeBunnyPaths = bunnyParentHash
-      ? (cachedBunnyPaths ?? (bunnySelection.parent === bunnyParentHash ? bunnySelection.paths : EMPTY_BUNNY_PATHS))
+    // Only use latched component state so 30s cache TTL expiry or LRU eviction
+    // cannot mutate URLs underneath an already-playing video element.
+    const activeBunnyPaths = bunnyParentHash && bunnySelection.parent === bunnyParentHash
+      ? bunnySelection.paths
       : EMPTY_BUNNY_PATHS;
 
     const allUrls = useMemo(
@@ -356,30 +363,30 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const shouldPrepareMedia = Boolean(isPriority || isActive || hasLoadedOnce || (manageVisibility && (inView || isNearView)));
     const isVisibleForLoading = isPriority || isActive || (manageVisibility && inView);
 
-    const hasMatchingSsrHandoff = Boolean(
-      isPriority &&
-      !isKnownAgeRestricted &&
-      !requiresAuth &&
-      typeof window !== 'undefined' &&
-      (window as WindowWithSsrVideoHandoff).__DIVINE_SSR_VIDEO_HANDOFF__?.src === baseUrls[0]
-    );
     const isBunnySelectionPending = Boolean(
       bunnyParentHash &&
       shouldPrepareMedia &&
-      !hasLoadedOnce &&
-      !hasMatchingSsrHandoff &&
-      cachedBunnyPaths === undefined &&
       !(bunnySelection.parent === bunnyParentHash && bunnySelection.settled)
     );
+    const isBunnySelectionPendingRef = useRef(isBunnySelectionPending);
+    isBunnySelectionPendingRef.current = isBunnySelectionPending;
+    const deferredPlayForBunnyRef = useRef(false);
 
     useEffect(() => {
       if (!isBunnySelectionPending || !bunnyParentHash) return;
+      const cached = getCachedBunnyPlaybackPaths(bunnyParentHash);
+      if (cached !== undefined) {
+        setBunnySelection({ parent: bunnyParentHash, paths: cached, settled: true });
+        return;
+      }
       let cancelled = false;
-      void selectBunnyPlaybackPaths(bunnyParentHash).then((paths) => {
-        if (!cancelled) {
-          setBunnySelection({ parent: bunnyParentHash, paths, settled: true });
-        }
-      });
+      void selectBunnyPlaybackPaths(bunnyParentHash)
+        .catch(() => EMPTY_BUNNY_PATHS)
+        .then((paths) => {
+          if (!cancelled) {
+            setBunnySelection({ parent: bunnyParentHash, paths, settled: true });
+          }
+        });
       return () => {
         cancelled = true;
       };
@@ -504,6 +511,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             verboseLog(`[VideoPlayer ${videoId}] Deferring play() while HLS.js chunk loads`);
             return;
           }
+          if (isBunnySelectionPendingRef.current) {
+            verboseLog(`[VideoPlayer ${videoId}] Deferring play() while Bunny selection resolves`);
+            deferredPlayForBunnyRef.current = true;
+            return;
+          }
           verboseLog(`[VideoPlayer ${videoId}] Starting playback`);
           // Ensure video is not already playing before calling play()
           if (videoRef.current.paused) {
@@ -557,7 +569,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             innerFrame = requestAnimationFrame(() => {
               innerFrame = undefined;
               if (videoRef.current !== video) return;
-              if (video.paused && shouldBePlayingRef.current) {
+              if (
+                video.paused &&
+                shouldBePlayingRef.current &&
+                !isHlsLoadingRef.current &&
+                !isBunnySelectionPendingRef.current
+              ) {
                 verboseLog(`[VideoPlayer ${videoId}] Video paused after mute change, resuming...`);
                 video.play().catch(error => {
                   verboseLog(`[VideoPlayer ${videoId}] Failed to resume after mute change:`, error);
@@ -840,9 +857,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       debugError(`[VideoPlayer ${videoId}] Error loading video from URL index ${currentUrlIndex}: ${allUrls[currentUrlIndex]}`);
 
       const failedUrl = allUrls[currentUrlIndex] || effectiveHlsUrl || src;
-      const nextUrl = allUrls[currentUrlIndex + 1];
       const hasImmediateOriginalFallback =
-        !!failedUrl && !!nextUrl && isProgressiveRenditionOf(failedUrl, nextUrl);
+        !!failedUrl &&
+        allUrls.slice(currentUrlIndex + 1).some((candidate) => isProgressiveRenditionOf(failedUrl, candidate));
       // Native HLS attaches the manifest to the element directly, so probe the
       // manifest that actually failed rather than the direct-URL fallback list.
       const failedElement = videoRef.current;
@@ -850,7 +867,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         (failedElement.currentSrc === effectiveHlsUrl || failedElement.getAttribute('src') === effectiveHlsUrl);
       if (nativeHlsFailed && isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
         verboseLog(`[VideoPlayer ${videoId}] Bunny native HLS failed, falling back to canonical HLS`);
-        setBunnyHlsFailed(true);
+        setFailedBunnyHlsUrl(hlsUrl);
         setIsLoading(true);
         setHasError(false);
         return;
@@ -953,6 +970,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Handle age verification completion - retry video load
     const handleAgeVerified = useCallback(() => {
       verboseLog(`[VideoPlayer ${videoId}] Age verified, retrying video load`);
+      setDiscoveredAgeRestricted(true);
       setRequiresAuth(false);
       setAuthCheckPending(false); // No need to re-check, user just verified
       setIsLoading(true);
@@ -1204,7 +1222,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     verboseLog(`[VideoPlayer ${videoId}] Bunny HLS returned ${data.response.code}, falling back to canonical HLS`);
                     hls.destroy();
                     hlsRef.current = null;
-                    setBunnyHlsFailed(true);
+                    setFailedBunnyHlsUrl(hlsUrl);
                     return;
                   }
                   debugError(`[VideoPlayer ${videoId}] Auth required (${data.response.code})`);
@@ -1223,7 +1241,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     debugError(`[VideoPlayer ${videoId}] Fatal Bunny HLS error, falling back to canonical HLS`);
                     hls.destroy();
                     hlsRef.current = null;
-                    setBunnyHlsFailed(true);
+                    setFailedBunnyHlsUrl(hlsUrl);
                     return;
                   }
                   debugError(`[VideoPlayer ${videoId}] Fatal HLS error, falling back to direct playback`);
@@ -1353,6 +1371,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             })();
           } else {
             video.src = currentUrl;
+            const resumeDeferredPlay = deferredPlayForBunnyRef.current;
+            deferredPlayForBunnyRef.current = false;
 
             // Priority direct MP4 fast-path: resume from edge SSR video handoff
             // if present and start playback immediately without waiting for an
@@ -1394,6 +1414,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                   }
                 });
               }
+            } else if (resumeDeferredPlay && shouldBePlayingRef.current && video.paused) {
+              notifyActiveVideoBuffering(resolvedPlaybackId, true);
+              video.play().catch((error) => {
+                debugError(`[VideoPlayer ${videoId}] Failed to start playback after Bunny selection:`, error);
+                handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
+              });
             }
           }
           setIsLoading(true);

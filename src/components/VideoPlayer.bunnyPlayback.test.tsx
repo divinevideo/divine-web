@@ -302,4 +302,201 @@ describe('VideoPlayer Bunny playback integration', () => {
       expect(warmFetch).toHaveBeenCalledWith(bunny720p, expect.anything());
     });
   });
+
+  it('defers play() while active Bunny selection is pending and starts once video.src is attached', async () => {
+    const hash = '6'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const bunny720p = `https://media-bunny.divine.video/${hash}/720p.mp4`;
+
+    const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+    vi.mocked(useVideoPlayback).mockReturnValue({
+      activeVideoId: 'active-bunny',
+      userPausedVideoId: null,
+      setActiveVideo: vi.fn(),
+      setUserPaused: vi.fn(),
+      setVisibilitySuspended: vi.fn(),
+      registerVideo: vi.fn(),
+      unregisterVideo: vi.fn(),
+      updateVideoVisibility: vi.fn(),
+      globalMuted: true,
+      setGlobalMuted: vi.fn(),
+    });
+
+    let resolveSelection!: (resp: Response) => void;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => {
+      resolveSelection = resolve;
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Realistic browser behavior: play() on a sourceless <video> rejects with NotSupportedError.
+    const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      if (!this.getAttribute('src')) {
+        return Promise.reject(new DOMException('No supported source', 'NotSupportedError'));
+      }
+      return Promise.resolve();
+    });
+
+    const { container } = render(
+      <VideoPlayer videoId="active-bunny" src={canonicalOriginal} />,
+    );
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected video element');
+
+    // While Bunny selection is pending, play() must NOT be called on the sourceless element.
+    expect(video.getAttribute('src')).toBeNull();
+    expect(playSpy).not.toHaveBeenCalled();
+
+    resolveSelection(selectionResponse([`/${hash}/720p.mp4`]));
+
+    await waitFor(() => {
+      expect(video.src).toBe(bunny720p);
+      expect(playSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Restore default mock for subsequent tests.
+    vi.mocked(useVideoPlayback).mockReturnValue({
+      activeVideoId: null,
+      userPausedVideoId: null,
+      setActiveVideo: vi.fn(),
+      setUserPaused: vi.fn(),
+      setVisibilitySuspended: vi.fn(),
+      registerVideo: vi.fn(),
+      unregisterVideo: vi.fn(),
+      updateVideoVisibility: vi.fn(),
+      globalMuted: true,
+      setGlobalMuted: vi.fn(),
+    });
+  });
+
+  it('keeps latched SSR handoff without aborting seek or querying Bunny on re-render', async () => {
+    const hash = '7'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const canonical720p = `${canonicalOriginal}/720p.mp4`;
+    const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}/720p.mp4`]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const ssrWindow = window as Window & {
+      __DIVINE_SSR_VIDEO_HANDOFF__?: { src: string; currentTime: number; paused: boolean };
+    };
+    ssrWindow.__DIVINE_SSR_VIDEO_HANDOFF__ = {
+      src: canonical720p,
+      currentTime: 2.5,
+      paused: false,
+    };
+
+    const { container, rerender } = render(
+      <VideoPlayer videoId="ssr-bunny" src={canonicalOriginal} isPriority />,
+    );
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected video element');
+
+    await waitFor(() => {
+      expect(video.src).toBe(canonical720p);
+    });
+    expect(ssrWindow.__DIVINE_SSR_VIDEO_HANDOFF__).toBeUndefined();
+
+    // Trigger a second render before loadedmetadata fires; SSR handoff seek must stay attached.
+    rerender(
+      <VideoPlayer videoId="ssr-bunny" src={canonicalOriginal} isPriority className="rerendered" />,
+    );
+    fireEvent.loadedMetadata(video);
+
+    expect(video.currentTime).toBe(2.5);
+    expect(video.src).toBe(canonical720p);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not restart playback when the 30s Bunny cache expires mid-playback', async () => {
+    const hash = '8'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const bunny720p = `https://media-bunny.divine.video/${hash}/720p.mp4`;
+
+    await selectBunnyPlaybackPaths(hash, {
+      fetchFn: vi.fn().mockResolvedValue(selectionResponse([`/${hash}/720p.mp4`])),
+    });
+
+    const { container } = render(
+      <VideoPlayer videoId="bunny-ttl" src={canonicalOriginal} isPriority />,
+    );
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected video element');
+
+    await waitFor(() => {
+      expect(video.src).toBe(bunny720p);
+    });
+
+    // Expire/clear the global cache and trigger a render via timeupdate.
+    resetBunnyPlaybackSelectionCache();
+    Object.defineProperty(video, 'currentTime', { value: 3, configurable: true, writable: true });
+    fireEvent.timeUpdate(video);
+
+    expect(video.src).toBe(bunny720p);
+  });
+
+  it('preserves non-blocking original fallback when Bunny selects only the original blob', async () => {
+    const hash = '9'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const canonical720p = `${canonicalOriginal}/720p.mp4`;
+    const bunnyOriginal = `https://media-bunny.divine.video/${hash}`;
+
+    const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}`]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    let resolveProbe!: (value: { authorized: boolean; status: number }) => void;
+    vi.mocked(checkMediaAuth).mockImplementation(
+      () => new Promise((resolve) => { resolveProbe = resolve; }),
+    );
+
+    const { container } = render(
+      <VideoPlayer videoId="bunny-orig-fallback" src={canonicalOriginal} isPriority />,
+    );
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected video element');
+
+    await waitFor(() => {
+      expect(video.src).toBe(canonical720p);
+    });
+
+    // Failing canonical720p must move straight to bunnyOriginal without blocking on checkMediaAuth.
+    fireEvent.error(video);
+    await waitFor(() => {
+      expect(video.src).toBe(bunnyOriginal);
+    });
+
+    resolveProbe({ authorized: true, status: 200 });
+  });
+
+  it('falls back from Bunny native Safari HLS to canonical HLS on error', async () => {
+    const hash = 'a'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const canonicalHls = `${canonicalOriginal}/hls/master.m3u8`;
+    const bunnyHls = `https://media-bunny.divine.video/${hash}/hls/master.m3u8`;
+
+    const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}/hls/master.m3u8`]));
+    vi.stubGlobal('fetch', fetchMock);
+    const canPlaySpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+      .mockImplementation((type) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+
+    try {
+      const { container } = render(
+        <VideoPlayer videoId="bunny-native-hls" src={canonicalOriginal} hlsUrl={canonicalHls} isPriority />,
+      );
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected video element');
+
+      await waitFor(() => {
+        expect(video.getAttribute('src')).toBe(bunnyHls);
+      });
+
+      fireEvent.error(video);
+
+      await waitFor(() => {
+        expect(video.getAttribute('src')).toBe(canonicalHls);
+      });
+    } finally {
+      canPlaySpy.mockRestore();
+    }
+  });
 });
