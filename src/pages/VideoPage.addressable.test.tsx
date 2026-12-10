@@ -3,7 +3,7 @@
 // The data hooks are real; only the Funnelcake client and the relay are faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { createHead, UnheadProvider } from '@unhead/react/client';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
@@ -228,6 +228,29 @@ describe('VideoPage author-named video links', () => {
     await client.invalidateQueries({ refetchType: 'none' });
     mockFetchVideoById.mockResolvedValue(archiveVideo('e'.repeat(64)));
     renderAt('/v/legacy12345', client);
+
+    await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
+  });
+
+  it('replaces a stale cached archive result when a lookup paused offline resumes', async () => {
+    const archiveVideo = (id: string) => ({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+      video_url: 'https://media.example/classic.mp4', classic: true, platform: 'vine',
+    });
+    mockFetchVideoById.mockResolvedValue(archiveVideo('d'.repeat(64)));
+    client = renderAt('/v/legacy12345');
+    expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+
+    cleanup();
+    await client.invalidateQueries({ refetchType: 'none' });
+    mockFetchVideoById.mockResolvedValue(archiveVideo('e'.repeat(64)));
+    onlineManager.setOnline(false);
+    try {
+      renderAt('/v/legacy12345', client);
+      expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+    } finally {
+      onlineManager.setOnline(true);
+    }
 
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
   });
