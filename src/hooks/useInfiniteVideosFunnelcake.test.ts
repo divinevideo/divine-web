@@ -741,7 +741,7 @@ describe('useInfiniteVideosFunnelcake', () => {
     expect(mockFetchVideos).toHaveBeenCalledTimes(1);
   });
 
-  it('does not fall back to popular when recommendations request is aborted by caller', async () => {
+  it('makes one recommendations request and skips popular fallback after an AbortError', async () => {
     const abortError = new DOMException('Aborted', 'AbortError');
     mockFetchRecommendations.mockRejectedValueOnce(abortError);
 
