@@ -161,6 +161,9 @@ export const API_CONFIG = {
     },
     // Request timeout in milliseconds (profile API should be fast)
     timeout: 5000,
+    // Recommendations aggregate multiple backend sources within an 11s server budget
+    // (matching divine-mobile's 15s HTTP timeout)
+    recommendationsTimeout: 15000,
     // Endpoints
     endpoints: {
       videos: '/api/videos',

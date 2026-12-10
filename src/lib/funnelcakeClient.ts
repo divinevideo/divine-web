@@ -54,6 +54,10 @@ function isAbortRequestError(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as { name?: unknown }).name === 'AbortError';
 }
 
+function isTimeoutRequestError(err: unknown): boolean {
+  return !!err && typeof err === 'object' && (err as { name?: unknown }).name === 'TimeoutError';
+}
+
 /**
  * Make a Funnelcake API request with error handling
  */
@@ -97,9 +101,11 @@ async function funnelcakeRequest<T>(
 
     return data as T;
   } catch (err) {
+    const timedOut = !signal?.aborted && (timeoutSignal.aborted || isTimeoutRequestError(err));
+
     // Aborted requests (e.g. user typing fast in search) are not backend failures —
     // don't let them trip the circuit breaker (fixes #167)
-    if (isAbortRequestError(err)) {
+    if (!timedOut && isAbortRequestError(err)) {
       debugLog(`[FunnelcakeClient] Request aborted (not a failure): ${endpoint}`);
       throw err;
     }
@@ -114,7 +120,7 @@ async function funnelcakeRequest<T>(
     recordFunnelcakeFailure(apiUrl, message);
 
     debugError(`[FunnelcakeClient] Request failed: ${message}`);
-    throw new FunnelcakeApiError(message, null, undefined);
+    throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }
 }
 
@@ -125,7 +131,8 @@ export class FunnelcakeApiError extends Error {
   constructor(
     message: string,
     public statusCode: number | null,
-    public details?: string
+    public details?: string,
+    public isTimeout: boolean = false
   ) {
     super(message);
     this.name = 'FunnelcakeApiError';
@@ -592,7 +599,8 @@ export async function fetchRecommendations(
     apiUrl,
     endpoint,
     params,
-    signal
+    signal,
+    API_CONFIG.funnelcake.recommendationsTimeout
   );
 
   const videoCount = response.videos?.length || 0;

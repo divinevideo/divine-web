@@ -781,6 +781,49 @@ describe('funnelcakeClient', () => {
       expect(result.has_more).toBe(false);
       expect(result.next_cursor).toBeUndefined();
     });
+
+    it('uses the 15s recommendations timeout instead of the default 5s timeout', async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({
+          videos: [],
+          source: 'personalized',
+          has_more: false,
+          next_cursor: null,
+          next_offset: null,
+          fallback_applied: false,
+          limit: 12,
+          offset: 0,
+        }),
+      });
+
+      await fetchRecommendations(API_URL, {
+        pubkey: TEST_PUBKEY,
+        limit: 12,
+        fallback: 'popular',
+      });
+
+      expect(timeoutSpy).toHaveBeenCalledWith(15000);
+      timeoutSpy.mockRestore();
+    });
+
+    it('marks timed-out requests on FunnelcakeApiError with isTimeout=true', async () => {
+      const timeoutError = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(timeoutError);
+
+      await expect(
+        fetchRecommendations(API_URL, {
+          pubkey: TEST_PUBKEY,
+          limit: 12,
+          fallback: 'popular',
+        })
+      ).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        statusCode: null,
+        isTimeout: true,
+      });
+    });
   });
 
   describe('searchProfiles', () => {

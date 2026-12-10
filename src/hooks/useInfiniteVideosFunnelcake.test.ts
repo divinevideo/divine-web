@@ -592,6 +592,84 @@ describe('useInfiniteVideosFunnelcake', () => {
 
     expect(result.current.data?.pages[1]?.videos).toEqual(popularVideos);
   });
+
+  it('falls back to popular videos when initial recommendations request times out or fails', async () => {
+    const popularVideos = [
+      { id: 'video-pop-1', pubkey: 'p1', kind: 34236, createdAt: 101, vineId: 'd-1' },
+    ];
+    const timeoutError = Object.assign(new Error('The operation was aborted due to timeout'), {
+      name: 'FunnelcakeApiError',
+      statusCode: null,
+      isTimeout: true,
+    });
+
+    mockFetchRecommendations.mockRejectedValueOnce(timeoutError);
+    mockFetchVideos.mockResolvedValueOnce({ videos: [{}], has_more: true, next_cursor: '12' });
+    mockTransformToVideoPage.mockReturnValueOnce({
+      videos: popularVideos,
+      fetchedRows: 1,
+      nextCursor: undefined,
+      offset: 12,
+      hasMore: true,
+    });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'recommendations', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockFetchRecommendations).toHaveBeenCalledTimes(1);
+    expect(mockFetchVideos).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        sort: 'popular',
+        limit: 12,
+        offset: 0,
+        signal: expect.any(AbortSignal),
+      })
+    );
+    expect(result.current.data?.pages[0]?.videos).toEqual(popularVideos);
+    expect(result.current.data?.pages[0]?.mode).toBe('popular');
+  });
+
+  it('does not fall back to popular when recommendations request is aborted by caller', async () => {
+    const abortError = new DOMException('Aborted', 'AbortError');
+    mockFetchRecommendations.mockRejectedValueOnce(abortError);
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'recommendations', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+
+    expect(mockFetchVideos).not.toHaveBeenCalled();
+  });
+
+  it('does not retry timed-out or 4xx Funnelcake fetches', async () => {
+    const { shouldRetryFunnelcakeFetch } = await import('./useInfiniteVideosFunnelcake');
+
+    const timeoutError = Object.assign(new Error('Timeout'), { isTimeout: true, statusCode: null });
+    const domTimeoutError = new DOMException('Timed out', 'TimeoutError');
+    const badRequestError = Object.assign(new Error('Bad Request'), { statusCode: 400, isTimeout: false });
+    const serverError = Object.assign(new Error('Service Unavailable'), { statusCode: 503, isTimeout: false });
+
+    expect(shouldRetryFunnelcakeFetch('recommendations', 0, timeoutError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('recommendations', 0, domTimeoutError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('trending', 0, timeoutError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('trending', 0, badRequestError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('recommendations', 0, serverError)).toBe(true);
+    expect(shouldRetryFunnelcakeFetch('recommendations', 1, serverError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('trending', 0, serverError)).toBe(true);
+    expect(shouldRetryFunnelcakeFetch('trending', 1, serverError)).toBe(true);
+    expect(shouldRetryFunnelcakeFetch('trending', 2, serverError)).toBe(false);
+  });
 });
 
 describe('pre-burned iconic classics feed', () => {
