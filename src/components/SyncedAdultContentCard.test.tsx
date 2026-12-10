@@ -21,7 +21,7 @@ vi.mock('@/hooks/useSyncedAdultPreferences', () => ({
 
 describe('SyncedAdultContentCard', () => {
   beforeEach(async () => {
-    await initializeI18n('en');
+    await initializeI18n({ force: true, languages: ['en-US'] });
     vi.clearAllMocks();
     mockState = {
       isAdultVerified: false,
