@@ -5,6 +5,11 @@ import { useEffect, useMemo } from 'react';
 import type { ParsedVideoData } from '@/types/video';
 import { debugLog } from '@/lib/debug';
 import { buildPlaybackUrls, getInitialHlsUrl } from '@/lib/divineMediaUrls';
+import {
+  applyBunnyPlaybackSelection,
+  extractBunnyParentHash,
+  getCachedBunnyPlaybackPaths,
+} from '@/lib/bunnyPlayback';
 import { getContentWarningBackdropUrl } from '@/lib/contentWarnings';
 import { canWarmAfterPlayback, subscribeActiveVideoBuffering, warmVideoUrls } from '@/lib/videoPreloader';
 
@@ -33,8 +38,13 @@ function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
     const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
 
     if (!isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
-      // Prefetch the URL the player will request first, not the original blob.
-      const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
+      // Prefetch the URL the player will request first, using cached Bunny selection when warm.
+      const [canonicalUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
+      const parentHash = extractBunnyParentHash(canonicalUrl);
+      const cachedBunnyPaths = parentHash ? getCachedBunnyPlaybackPaths(parentHash) : undefined;
+      const [playbackUrl] = cachedBunnyPaths && cachedBunnyPaths.size > 0
+        ? applyBunnyPlaybackSelection([canonicalUrl], cachedBunnyPaths)
+        : [canonicalUrl];
       videoUrls.push(playbackUrl);
     }
     if (thumbnailUrl) imageUrls.push(thumbnailUrl);
