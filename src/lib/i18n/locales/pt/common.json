@@ -692,7 +692,21 @@
     "mutedHereTitle_many": "Silenciados aqui ({{count}})",
     "mutedElsewhereTitle_many": "Silenciados ou bloqueados em outro lugar ({{count}})",
     "reportHistoryDescription_many": "Conteúdo que você reportou ({{count}})",
-    "blockedUsersTitle_many": "Usuários bloqueados ({{count}})"
+    "blockedUsersTitle_many": "Usuários bloqueados ({{count}})",
+    "nsfwCardTitle": "Conteúdo adulto (NSFW)",
+    "nsfwCardDescription": "Gerencie o acesso a conteúdo NSFW 18+ nos seus apps móveis Divine conectados (incluindo iOS) e sincronize sua confirmação de 18+.",
+    "nsfwConfirmAdultLabel": "Confirmo que tenho 18 anos ou mais",
+    "nsfwConfirmAdultHint": "Necessário para desbloquear as configurações de conteúdo NSFW da sua conta.",
+    "nsfwFilterShow": "Mostrar",
+    "nsfwFilterWarn": "Avisar",
+    "nsfwFilterHide": "Ocultar",
+    "nsfwLockedForMinor": "As configurações de conteúdo adulto estão bloqueadas para sua conta.",
+    "nsfwSignerUnsupported": "Entre com um assinador compatível com NIP-44 para sincronizar as configurações NSFW entre dispositivos.",
+    "nsfwSavedToast": "Preferências de NSFW atualizadas",
+    "nsfwSaveFailedToast": "Não foi possível salvar as preferências de NSFW. Tente novamente.",
+    "nsfwStatusUnknown": "Não foi possível confirmar o status da sua conta. Tente novamente.",
+    "nsfwLoadFailed": "Não foi possível carregar suas preferências sincronizadas. Tente novamente antes de alterar as configurações.",
+    "nsfwRetryButton": "Tentar novamente"
   },
   "linkedAccountsSettings": {
     "copy": "Copiar",

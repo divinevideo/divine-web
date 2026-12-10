@@ -692,7 +692,21 @@
     "mutedHereTitle_many": "Coupés ici ({{count}})",
     "mutedElsewhereTitle_many": "Coupés ou bloqués ailleurs ({{count}})",
     "reportHistoryDescription_many": "Contenu que tu as signalé ({{count}})",
-    "blockedUsersTitle_many": "Utilisateurs bloqués ({{count}})"
+    "blockedUsersTitle_many": "Utilisateurs bloqués ({{count}})",
+    "nsfwCardTitle": "Contenu pour adultes (NSFW)",
+    "nsfwCardDescription": "Gérez l’accès au contenu NSFW (18+) pour vos applications mobiles Divine connectées (y compris iOS) et synchronisez votre confirmation 18+.",
+    "nsfwConfirmAdultLabel": "Je confirme avoir 18 ans ou plus",
+    "nsfwConfirmAdultHint": "Requis pour déverrouiller les paramètres de contenu NSFW de votre compte.",
+    "nsfwFilterShow": "Afficher",
+    "nsfwFilterWarn": "Avertir",
+    "nsfwFilterHide": "Masquer",
+    "nsfwLockedForMinor": "Les paramètres de contenu pour adultes sont verrouillés pour votre compte.",
+    "nsfwSignerUnsupported": "Connectez-vous avec un signataire compatible NIP-44 pour synchroniser les paramètres NSFW sur vos appareils.",
+    "nsfwSavedToast": "Préférences NSFW mises à jour",
+    "nsfwSaveFailedToast": "Impossible d’enregistrer les préférences NSFW. Veuillez réessayer.",
+    "nsfwStatusUnknown": "Impossible de confirmer le statut de votre compte. Veuillez réessayer.",
+    "nsfwLoadFailed": "Impossible de charger vos préférences synchronisées. Réessayez avant de modifier les paramètres.",
+    "nsfwRetryButton": "Réessayer"
   },
   "linkedAccountsSettings": {
     "copy": "Copier",

@@ -131,7 +131,7 @@ describe('prerendered terms of service', () => {
     // literal "{t('termsPage.title')}" text to crawlers and App Review.
     expect(html).not.toContain("{t('");
     expect(html).toContain('<title>Terms of Service - Divine</title>');
-    expect(html).toContain('Last Updated: September 25, 2026');
+    expect(html).toContain('Last Updated: December 10, 2026');
   });
 
   it('renders inline style props as HTML attributes instead of leaking JSX', () => {

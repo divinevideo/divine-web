@@ -21,6 +21,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { SectionHeader } from '@/components/brand/SectionHeader';
 import { AgeRestrictedPreferenceCard } from '@/components/AgeRestrictedPreferenceCard';
+import { SyncedAdultContentCard } from '@/components/SyncedAdultContentCard';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -467,7 +468,8 @@ export default function ModerationSettingsPage() {
         )}
       </div>
 
-      <div className="mb-6">
+      <div className="mb-6 space-y-6">
+        <SyncedAdultContentCard />
         <AgeRestrictedPreferenceCard />
       </div>
 

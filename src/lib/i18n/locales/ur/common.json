@@ -685,7 +685,21 @@
     "noBlockedUsers": "کوئی بلاک صارف نہیں۔",
     "toastUnblockedTitle": "اَن بلاک کر دیا گیا",
     "toastUnblockedDescription": "بلاک صارفین سے ہٹا دیا گیا۔ ان کی ویڈیوز دوبارہ دکھائی دے سکتی ہیں۔",
-    "toastUnblockFailed": "اَن بلاک ناکام۔ دوبارہ کوشش کریں۔"
+    "toastUnblockFailed": "اَن بلاک ناکام۔ دوبارہ کوشش کریں۔",
+    "nsfwCardTitle": "بالغوں کا مواد (NSFW)",
+    "nsfwCardDescription": "اپنی سائن ان کردہ Divine موبائل ایپس (بشمول iOS) کے لیے 18+ NSFW مواد تک رسائی کا نظم کریں اور اپنی 18+ تصدیق ہم آہنگ کریں۔",
+    "nsfwConfirmAdultLabel": "میں تصدیق کرتا/کرتی ہوں کہ میری عمر 18 سال یا اس سے زیادہ ہے",
+    "nsfwConfirmAdultHint": "اپنے اکاؤنٹ کے لیے NSFW مواد کی ترتیبات کھولنے کے لیے ضروری ہے۔",
+    "nsfwFilterShow": "دکھائیں",
+    "nsfwFilterWarn": "تنبیہ",
+    "nsfwFilterHide": "فلٹر کریں",
+    "nsfwLockedForMinor": "آپ کے اکاؤنٹ کے لیے بالغوں کے مواد کی ترتیبات مقفل ہیں۔",
+    "nsfwSignerUnsupported": "تمام آلات پر NSFW ترتیبات ہم آہنگ کرنے کے لیے NIP-44 مطابقت رکھنے والے سائنر سے لاگ ان کریں۔",
+    "nsfwSavedToast": "NSFW ترجیحات اپ ڈیٹ ہو گئیں",
+    "nsfwSaveFailedToast": "NSFW ترجیحات محفوظ نہیں ہو سکیں۔ براہ کرم دوبارہ کوشش کریں۔",
+    "nsfwStatusUnknown": "آپ کے اکاؤنٹ کی حیثیت کی تصدیق نہیں ہو سکی۔ براہ کرم دوبارہ کوشش کریں۔",
+    "nsfwLoadFailed": "آپ کی ہم آہنگ ترجیحات لوڈ نہیں ہو سکیں۔ ترتیبات تبدیل کرنے سے پہلے دوبارہ کوشش کریں۔",
+    "nsfwRetryButton": "دوبارہ کوشش کریں"
   },
   "linkedAccountsSettings": {
     "copy": "کاپی",
