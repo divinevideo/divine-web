@@ -36,9 +36,8 @@ Run the narrowest relevant Vitest file while iterating (`vitest run --config vit
 ## Protected Files and Change Boundaries
 
 - Never edit paths listed in `protectedTestPaths` to weaken or silence a check. Explain any necessary edit in the pull request summary.
-- Colocate new regression tests with the code they cover. Keep shared Vitest helpers under `src/test/`.
-- Keep changes scoped to the issue and avoid editing `.github/workflows/**`, `.coding-box.json`, or unrelated workspace packages unless explicitly requested.
-- Follow Conventional Commit titles (`feat:`, `fix:`, `chore:`, `refactor:`, `test:`, `docs:`) because `.github/workflows/semantic_pr.yml` enforces semantic pull request titles in CI.
+- Colocate new regression tests with the code they cover (adding new test files does not trigger the Oracle Wall modification warning). Keep shared Vitest helpers under `src/test/`.
+- Keep changes scoped to the issue and avoid editing unrelated workspace packages unless explicitly requested.
 
 ## Code Conventions
 

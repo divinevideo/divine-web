@@ -34,7 +34,18 @@
       "paths": [
         "src/**",
         "scripts/**",
-        "compute-js/**"
+        "compute-js/**",
+        "eslint-rules/**",
+        "package.json",
+        "package-lock.json",
+        ".npmrc",
+        "eslint.config.js",
+        "vite.config.ts",
+        "tsconfig*.json",
+        "playwright.config.ts",
+        "analytics-contract.lock",
+        "analytics-contract.manifest.json",
+        "analytics-event-id-vectors.json"
       ],
       "description": "Repo conventions, offline check commands, JSR/workspace setup, and protected config boundaries for divine-web."
     }
