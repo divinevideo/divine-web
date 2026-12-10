@@ -1,11 +1,19 @@
 // ABOUTME: Header normalization for static content served through Fastly Compute.
 // ABOUTME: Keeps HTML fresh while preserving long-lived caching for hashed assets.
 
-import { mergeVary } from './hostCachePolicy.js';
+import { HOST_VARY_HEADERS, mergeVary } from './hostCachePolicy.js';
+
+const STATIC_VARY_HEADERS = [...HOST_VARY_HEADERS, 'Accept-Encoding'];
 
 export function applyStaticResponseHeaders(headers, { isHtml = false, decoded = false } = {}) {
   const next = new Headers(headers);
-  mergeVary(next);
+  // @fastly/compute-js-static-publish negotiates pre-compressed br/gzip/identity
+  // variants from KV using Accept-Encoding, but only emits Vary:
+  // X-Publisher-Server-Collection. Without Accept-Encoding in Vary, Fastly
+  // caches a Brotli variant and serves it to gzip-only or identity clients.
+  // Decoded responses were fetched as identity unconditionally, so they only
+  // vary by host.
+  mergeVary(next, decoded ? HOST_VARY_HEADERS : STATIC_VARY_HEADERS);
 
   if (isHtml) {
     next.set('Cache-Control', 'no-store');

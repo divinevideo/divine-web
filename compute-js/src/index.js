@@ -40,7 +40,6 @@ import {
   CRAWLER_VARY_HEADERS,
 } from './templateCachePolicy.js';
 import {
-  mergeVary,
   profileNotFoundResponse,
   uncacheableHostResponse,
   withHostVary,
@@ -215,7 +214,7 @@ async function routeRequest(event) {
     // apple-app-site-association has no file extension, so the static publisher
     // cannot detect its content type - we handle it explicitly here.
     console.log('Handling .well-known file:', url.pathname);
-    return await serveStaticWellKnownFile(request, url.pathname, { varyByOriginalHost: true });
+    return await serveStaticWellKnownFile(request, url.pathname);
   }
 
   // 5. Handle /embed/:id — minimal autoplaying iframe for twitter:player / Slack
@@ -335,9 +334,8 @@ async function routeRequest(event) {
   if (url.pathname === '/sw.js') {
     const response = await publisherServer.serveRequest(request);
     if (response != null) {
-      const headers = new Headers(response.headers);
+      const headers = applyStaticResponseHeaders(response.headers, { isHtml: false });
       headers.set('Cache-Control', 'no-cache');
-      mergeVary(headers);
       return new Response(response.body, {
         status: response.status,
         headers,
@@ -457,18 +455,23 @@ async function routeRequest(event) {
   }
 
   // Serve static content (JS, CSS, images, etc.) with SPA fallback
-  const response = await publisherServer.serveRequest(request);
+  const response = await servePublisherResponse(request);
   if (response != null) {
-    const isHtmlResponse = response.headers.get('Content-Type')?.includes('text/html') ?? false;
-    const headers = applyStaticResponseHeaders(response.headers, { isHtml: isHtmlResponse });
-
-    return new Response(response.body, {
-      status: response.status,
-      headers,
-    });
+    return response;
   }
 
   return new Response('Not Found', { status: 404 });
+}
+
+async function servePublisherResponse(request) {
+  const response = await publisherServer.serveRequest(request);
+  if (response == null) return null;
+  const isHtmlResponse = response.headers.get('Content-Type')?.includes('text/html') ?? false;
+  const headers = applyStaticResponseHeaders(response.headers, { isHtml: isHtmlResponse });
+  return new Response(response.body, {
+    status: response.status,
+    headers,
+  });
 }
 
 /**
@@ -505,19 +508,16 @@ async function handleSubdomainRequest(subdomain, url, request, hostnameToUse) {
   }
 }
 
-async function serveStaticWellKnownFile(request, pathname, { varyByOriginalHost = false } = {}) {
+async function serveStaticWellKnownFile(request, pathname) {
   const wkResponse = await publisherServer.serveRequest(request);
   // Guard: if publisher returns text/html, it's the SPA fallback, not the real file.
   if (wkResponse != null && wkResponse.status === 200 && !wkResponse.headers.get('Content-Type')?.includes('text/html')) {
-    const headers = new Headers(wkResponse.headers);
+    const headers = applyStaticResponseHeaders(wkResponse.headers, { isHtml: false });
     const contentType = isJsonWellKnownPath(pathname)
       ? 'application/json'
       : headers.get('Content-Type') || 'application/octet-stream';
     headers.set('Content-Type', contentType);
     headers.set('Cache-Control', 'public, max-age=3600');
-    if (varyByOriginalHost) {
-      headers.append('Vary', 'X-Original-Host');
-    }
     return new Response(wkResponse.body, { status: 200, headers });
   }
 
@@ -973,8 +973,8 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
   const funnelcakeTarget = getFunnelcakeOriginForApiHost(hostnameToUse);
 
   if (isAsset) {
-    // Serve static assets normally via publisherServer
-    const response = await publisherServer.serveRequest(request);
+    // Serve static assets normally via publisherServer with Accept-Encoding Vary
+    const response = await servePublisherResponse(request);
     if (response != null) {
       return response;
     }
@@ -1106,7 +1106,9 @@ function isSocialMediaCrawler(request) {
   // of them get the feed page instead of OG metadata.
   if (isSearchCrawler(userAgent)) return true;
 
-  // Common social media and link preview crawlers
+  // Fallback social/preview crawler patterns for unstamped traffic.
+  // Production traffic is classified by divine-router (SOCIAL_CRAWLER_PATTERNS
+  // in divine-router/src/main.rs is the source of truth) via X-Divine-Client-Class.
   const crawlerPatterns = [
     'facebookexternalhit',
     'twitterbot',
@@ -1120,7 +1122,8 @@ function isSocialMediaCrawler(request) {
     'quora link preview',
     'showyoubot',
     'outbrain',
-    'pinterest',
+    'pinterestbot',
+    'pinterest/0.',
     'vkshare',
     'w3c_validator',
     'facebot',
@@ -1262,7 +1265,7 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
     });
   } catch (err) {
     console.error('handleVideoOgTags error:', err.message, err.stack);
-    return await publisherServer.serveRequest(request);
+    return await servePublisherResponse(request);
   }
 }
 
@@ -1480,7 +1483,7 @@ async function handleProfileOgTags(request, url, funnelcakeTarget) {
     });
   } catch (err) {
     console.error('handleProfileOgTags error:', err.message, err.stack);
-    return await publisherServer.serveRequest(request);
+    return await servePublisherResponse(request);
   }
 }
 
@@ -1526,7 +1529,7 @@ async function handleCategoryOgTags(request, url, funnelcakeTarget) {
     });
   } catch (err) {
     console.error('handleCategoryOgTags error:', err.message, err.stack);
-    return await publisherServer.serveRequest(request);
+    return await servePublisherResponse(request);
   }
 }
 
