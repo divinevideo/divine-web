@@ -188,18 +188,19 @@ describe('VideoPage author-named video links', () => {
   it.each([
     ['/v/legacy12345', 'https://media.example/classic.jpg', 'https://divine.video/v/legacy12345', null],
     ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://media.example/classic.jpg', 'https://divine.video/v/%6Cegacy12345', null],
+    ['/v/literal%252Fid', 'https://media.example/classic.jpg', 'https://divine.video/v/literal%252Fid', null, 'literal%2Fid'],
     // The router matches /V/ too, but the edges only serve video pages at /v/.
     ['/V/legacy12345', 'https://media.example/classic.jpg', 'https://divine.video/v/legacy12345', null],
     [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
     // A direct reference at /v/ resolves like /video/, so it keeps that metadata.
     [`/v/${authorNaddr()}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
-  ])('applies the route metadata at %s after loading the clip', async (path, previewImage, canonicalUrl, alternateUrl) => {
+  ])('applies the route metadata at %s after loading the clip', async (path, previewImage, canonicalUrl, alternateUrl, originId = 'legacy12345') => {
     mockFetchVideoById.mockResolvedValue({
       id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
       thumbnail: 'https://media.example/classic.jpg', title: 'Restored classic',
       classic: true, platform: 'vine',
-      tags: [['d', SHARED_D_TAG], ['origin', 'vine', 'legacy12345']],
+      tags: [['d', SHARED_D_TAG], ['origin', 'vine', originId]],
     });
 
     client = renderAt(path);

@@ -141,7 +141,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   const { t } = useTranslation();
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
-  const { id: routeId, legacyVineId } = useParams<{ id: string; legacyVineId: string }>();
+  const { id: routeId, legacyVineId: legacyRouteId } = useParams<{ id: string; legacyVineId: string }>();
   const { pathname, state } = useLocation();
   const id = archiveEventId ?? videoId ?? decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
@@ -535,7 +535,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
     : undefined;
   // The archive page itself needs no alternate, however its ID is spelled.
   const originalVineId = currentVideo?.origin?.platform === 'vine' ? currentVideo.origin.externalId : undefined;
-  const archiveAlternateUrl = originalVineId && !(archiveEventId && originalVineId === legacyVineId)
+  const legacyVineId = archiveEventId ? decodeRouteIdentifier(pathname, legacyRouteId) : undefined;
+  const archiveAlternateUrl = originalVineId && originalVineId !== legacyVineId
     ? `${SITE_ORIGIN}/v/${originalVineId}`
     : undefined;
   const previewImage = currentVideo?.thumbnailUrl || '/og.avif';
