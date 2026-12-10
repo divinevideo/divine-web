@@ -380,10 +380,12 @@ never serves it at `/` on the apex. `.well-known` misses on any host and
 errors that escape a handler get the same `no-store` 404 or 500.
 `compute-js/src/index.test.js` sends
 requests through the worker entry point to pin both rules.
-Templates with a distinct crawler response also vary by user agent so one
-response cannot replace the other in the edge cache. Bare vanity-subdomain
-profiles vary only by host because crawlers and browsers receive the same HTML
-there.
+Templates with distinct crawler responses vary by host, user agent and the
+router's `X-Divine-Client-Class`. User-agent variance keeps crawler and browser
+responses separate in downstream caches, where incoming requests lack the
+router's internal header. Bare vanity-subdomain profiles serve the same HTML
+to crawlers and browsers. Templates that offer gzip vary by `Accept-Encoding`
+for both compressed and uncompressed responses.
 
 The CSP therefore exists as **two copies**: the meta tag in `index.html` and
 `SHELL_CSP` in `shell.js`. They must stay byte-identical. A directive present

@@ -100,6 +100,106 @@ describe('edge-injected feed handling', () => {
     delete window.__DIVINE_FEED_TYPE__;
   });
 
+  it('hydrates synchronously on the very first render without a loading state or network fetch', async () => {
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    window.__DIVINE_FEED__ = {
+      videos: [makeRawVideo({ id: 'ssr-video-1', d_tag: 'ssr-vine-1' })],
+      has_more: true,
+      next_cursor: 'o:10',
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'trending';
+
+    let firstRenderState: { isLoading: boolean; videoIds: string[] } | null = null;
+    const { result } = renderHook(
+      () => {
+        const query = useInfiniteVideosFunnelcake({ feedType: 'trending', pageSize: 10 });
+        if (firstRenderState === null) {
+          firstRenderState = {
+            isLoading: query.isLoading,
+            videoIds: query.data?.pages[0]?.videos.map((v) => v.id) ?? [],
+          };
+        }
+        return query;
+      },
+      { wrapper: createWrapper() }
+    );
+
+    // Very first synchronous render must already be hydrated (no skeleton flash)
+    expect(firstRenderState).toEqual({
+      isLoading: false,
+      videoIds: ['ssr-video-1'],
+    });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isSuccess).toBe(true);
+    expect(result.current.data?.pages[0].videos).toHaveLength(1);
+    expect(result.current.hasNextPage).toBe(true);
+    expect(mockFetchVideosV2).not.toHaveBeenCalled();
+    expect(window.__DIVINE_FEED__).toBeUndefined();
+
+    // Pagination continues from the hydrated page's v2 cursor
+    mockFetchVideosV2.mockResolvedValueOnce({
+      videos: [makeRawVideo({ id: 'page2-video', d_tag: 'vine-2' })],
+      has_more: false,
+      next_cursor: undefined,
+    });
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+
+    await waitFor(() => {
+      expect(result.current.data?.pages).toHaveLength(2);
+    });
+
+    expect(mockFetchVideosV2).toHaveBeenCalledWith(
+      'https://api.divine.video',
+      expect.objectContaining({ before: 'o:10' })
+    );
+    expect(result.current.data?.pages[1].videos[0].id).toBe('page2-video');
+  });
+
+  it('does not leak initial edge data when switching feedType on the same hook instance', async () => {
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    window.__DIVINE_FEED__ = {
+      videos: [makeRawVideo({ id: 'trending-edge-1', d_tag: 'vine-1' })],
+      has_more: false,
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'trending';
+
+    const { result, rerender } = renderHook(
+      ({ feedType }: { feedType: 'trending' | 'recent' }) =>
+        useInfiniteVideosFunnelcake({ feedType, pageSize: 10 }),
+      {
+        initialProps: { feedType: 'trending' as const },
+        wrapper: createWrapper(),
+      }
+    );
+
+    expect(result.current.data?.pages[0].videos[0].id).toBe('trending-edge-1');
+
+    mockFetchVideos.mockResolvedValueOnce({
+      videos: [makeRawVideo({ id: 'recent-net-1', d_tag: 'vine-recent-1' })],
+      has_more: false,
+    });
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    rerender({ feedType: 'recent' });
+
+    await waitFor(() => {
+      expect(result.current.data?.pages[0].videos[0].id).toBe('recent-net-1');
+    });
+    expect(mockFetchVideos).toHaveBeenCalledTimes(1);
+  });
+
   it('uses an injected envelope with videos and skips the network fetch', async () => {
     const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
       '@/lib/funnelcakeTransform'

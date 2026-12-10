@@ -241,7 +241,39 @@ export function useVideoProvider({
 }: UseVideoProviderOptions): VideoProviderResult {
   const { config } = useAppContext();
   const relayUrl = config.relayUrl;
-  const relayCapabilities = useResolvedRelayCapabilities(relayUrl);
+  const isFeaturedFeed = feedType === 'featured';
+  const funnelcakeApiUrl = getFunnelcakeUrl(relayUrl) || getFunnelcakeBaseUrl();
+  const prefersFunnelcake = canServeFeedViaFunnelcake(feedType) && !!funnelcakeApiUrl;
+
+  // Funnelcake query (enabled only when prefersFunnelcake is true)
+  const funnelcakeQuery = useInfiniteVideosFunnelcake({
+    feedType: mapToFunnelcakeFeedType(feedType),
+    apiUrl: funnelcakeApiUrl,
+    sortMode: mapToFunnelcakeSortMode(sortMode),
+    popularSource,
+    popularPeriod,
+    hashtag,
+    category,
+    pubkey,
+    pageSize,
+    enabled: enabled && prefersFunnelcake && !isFeaturedFeed,
+  });
+
+  const featuredQuery = useFeaturedTabVideos({
+    configId: featuredTabId,
+    apiUrl: funnelcakeApiUrl,
+    pageSize,
+    enabled: enabled && prefersFunnelcake && isFeaturedFeed && !!featuredTabId,
+  });
+
+  // Skip the NIP-11 HTTP capability probe while Funnelcake is serving the feed
+  // cleanly; optimistic defaults are still returned, and live detection runs if
+  // Funnelcake cannot serve the feed or errors and WebSocket fallback is needed.
+  const shouldDetectRelayCapabilities =
+    enabled && (!canServeFeedViaFunnelcake(feedType) || (!isFeaturedFeed && !!funnelcakeQuery.error));
+  const relayCapabilities = useResolvedRelayCapabilities(relayUrl, {
+    enabled: shouldDetectRelayCapabilities,
+  });
 
   const decision = chooseVideoDataSource({
     feedType,
@@ -251,30 +283,8 @@ export function useVideoProvider({
   });
 
   const shouldUseFunnelcake = decision.dataSource === 'funnelcake';
-  const isFeaturedFeed = feedType === 'featured';
 
   debugLog(`[useVideoProvider] Feed: ${feedType}, Relay: ${relayUrl}, Source: ${decision.dataSource}, Reason: ${decision.reason}`);
-
-  // Funnelcake query (enabled only when shouldUseFunnelcake is true)
-  const funnelcakeQuery = useInfiniteVideosFunnelcake({
-    feedType: mapToFunnelcakeFeedType(feedType),
-    apiUrl: decision.apiUrl,
-    sortMode: mapToFunnelcakeSortMode(sortMode),
-    popularSource,
-    popularPeriod,
-    hashtag,
-    category,
-    pubkey,
-    pageSize,
-    enabled: enabled && shouldUseFunnelcake && !isFeaturedFeed,
-  });
-
-  const featuredQuery = useFeaturedTabVideos({
-    configId: featuredTabId,
-    apiUrl: decision.apiUrl,
-    pageSize,
-    enabled: enabled && shouldUseFunnelcake && isFeaturedFeed && !!featuredTabId,
-  });
 
   const shouldEnableWebsocket =
     enabled &&

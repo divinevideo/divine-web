@@ -137,7 +137,8 @@ img, video { max-width: 100%; display: block; }
   position: relative; aspect-ratio: 1; width: 100%;
   background: #07241B; overflow: hidden;
 }
-.divine-card-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.divine-card-thumb img,
+.divine-ssr-video { width: 100%; height: 100%; object-fit: cover; display: block; background: #07241B; }
 .divine-card-play {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(7, 36, 27, 0.18);

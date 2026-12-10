@@ -2,7 +2,7 @@
 // ABOUTME: Each video tab uses a moderated or curated feed source
 // ABOUTME: For You tab shows personalized recommendations when user is logged in
 
-import { type ComponentProps, type ComponentType, useContext, useEffect, useMemo, useState } from 'react';
+import { type ComponentProps, type ComponentType, lazy, Suspense, useContext, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useParams } from 'react-router-dom';
 import { isPopularRestorationsEnabled } from '@/config/feed';
@@ -11,7 +11,6 @@ import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { VideoFeed } from '@/components/VideoFeed';
 import { DiscoverySeo } from '@/components/DiscoverySeo';
 import { VerifiedOnlyToggle } from '@/components/VerifiedOnlyToggle';
-import { HashtagExplorer } from '@/components/HashtagExplorer';
 import { ClassicVinersRow } from '@/components/ClassicVinersRow';
 import { SmartLink } from '@/components/SmartLink';
 import { Switch } from '@/components/ui/switch';
@@ -29,6 +28,10 @@ import { cn } from '@/lib/utils';
 import { trackEvent } from '@/lib/analytics';
 import { DEFAULT_FEATURED_TAB_EMOJI } from '@/lib/featuredTabsTransform';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
+
+const HashtagExplorer = lazy(() =>
+  import('@/components/HashtagExplorer').then((m) => ({ default: m.HashtagExplorer }))
+);
 
 interface DiscoveryTabItem {
   value: string;
@@ -425,7 +428,11 @@ export function DiscoveryPage() {
           </DiscoveryTabContent>
 
           <DiscoveryTabContent value="hashtags" activeTab={activeTab} className="mt-0 space-y-6">
-            <HashtagExplorer />
+            {activeTab === 'hashtags' && (
+              <Suspense fallback={null}>
+                <HashtagExplorer />
+              </Suspense>
+            )}
           </DiscoveryTabContent>
 
           {activeTabItem?.featuredTab && (

@@ -88,6 +88,7 @@ describe('initializeSentry', () => {
       replaysSessionSampleRate: 0,
       replaysOnErrorSampleRate: 0,
     });
+    expect(sentryMocks.replayIntegration).not.toHaveBeenCalled();
   });
 
   it.each([

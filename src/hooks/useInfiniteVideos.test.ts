@@ -38,9 +38,15 @@ vi.mock('@/hooks/useAppContext', () => ({
   }),
 }));
 
-vi.mock('@/hooks/useRelayCapabilities', () => ({
-  useVideoSortSupport: () => true,
-}));
+const mockDetectRelayCapabilities = vi.fn();
+
+vi.mock('@/lib/relayCapabilities', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/relayCapabilities')>();
+  return {
+    ...actual,
+    detectRelayCapabilities: (...args: unknown[]) => mockDetectRelayCapabilities(...args),
+  };
+});
 
 vi.mock('@/lib/videoParser', () => ({
   parseVideoEvents: mockParseVideoEvents,
@@ -107,10 +113,27 @@ let useInfiniteVideos: typeof import('./useInfiniteVideos').useInfiniteVideos;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mockDetectRelayCapabilities.mockResolvedValue({ supportsVideoSorts: true });
   ({ useInfiniteVideos } = await import('./useInfiniteVideos'));
 });
 
 describe('useInfiniteVideos sorted relay pagination', () => {
+  it('only probes relay capabilities when the WebSocket feed is enabled', async () => {
+    mockNostrQuery.mockResolvedValueOnce([]);
+    mockParseVideoEvents.mockReturnValueOnce([]);
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useInfiniteVideos({ feedType: 'trending', enabled }),
+      { initialProps: { enabled: false }, wrapper: createWrapper() },
+    );
+
+    expect(mockDetectRelayCapabilities).not.toHaveBeenCalled();
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockDetectRelayCapabilities).toHaveBeenCalledWith('wss://relay.divine.video');
+  });
+
   it('continues when a full raw page parses short', async () => {
     mockNostrQuery.mockResolvedValueOnce(makeEvents(20));
     mockParseVideoEvents.mockReturnValueOnce(Array.from({ length: 15 }, (_, index) => makeVideo(index)));

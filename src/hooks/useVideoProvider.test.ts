@@ -379,4 +379,34 @@ describe('useVideoProvider', () => {
 
     expect(result.current.fetchedCount).toBe(3);
   });
+
+  it('disables the NIP-11 relay capability fetch while Funnelcake serves the feed cleanly and enables it on Funnelcake error', () => {
+    renderHook(() =>
+      useVideoProvider({
+        feedType: 'discovery',
+      })
+    );
+
+    expect(mockUseResolvedRelayCapabilities).toHaveBeenCalledWith(
+      'wss://relay.divine.video',
+      { enabled: false },
+    );
+
+    mockUseResolvedRelayCapabilities.mockClear();
+    mockUseInfiniteVideosFunnelcake.mockReturnValue({
+      ...queryResult,
+      error: new Error('rest failed'),
+    });
+
+    renderHook(() =>
+      useVideoProvider({
+        feedType: 'discovery',
+      })
+    );
+
+    expect(mockUseResolvedRelayCapabilities).toHaveBeenCalledWith(
+      'wss://relay.divine.video',
+      { enabled: true },
+    );
+  });
 });
