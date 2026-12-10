@@ -685,7 +685,18 @@
     "noBlockedUsers": "没有已拉黑的用户。",
     "toastUnblockedTitle": "已取消拉黑",
     "toastUnblockedDescription": "已从已拉黑用户中移除。他们的视频可能会再次出现。",
-    "toastUnblockFailed": "取消拉黑失败，请再试一次。"
+    "toastUnblockFailed": "取消拉黑失败，请再试一次。",
+    "nsfwCardTitle": "成人内容（NSFW）",
+    "nsfwCardDescription": "管理您账号的 18+ NSFW 内容可见性。更改会在 Divine 网页版和移动应用间同步。",
+    "nsfwConfirmAdultLabel": "我确认自己年满 18 周岁",
+    "nsfwConfirmAdultHint": "需要确认后才能解锁您账号的 NSFW 内容设置。",
+    "nsfwFilterShow": "显示",
+    "nsfwFilterWarn": "警告",
+    "nsfwFilterHide": "过滤",
+    "nsfwLockedForMinor": "您的账号已锁定成人内容设置。",
+    "nsfwSignerUnsupported": "请使用支持 NIP-44 的签名器登录，以在设备间同步 NSFW 设置。",
+    "nsfwSavedToast": "NSFW 偏好已更新",
+    "nsfwSaveFailedToast": "无法保存 NSFW 偏好，请重试。"
   },
   "linkedAccountsSettings": {
     "copy": "复制",

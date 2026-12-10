@@ -685,7 +685,18 @@
     "noBlockedUsers": "کوئی بلاک صارف نہیں۔",
     "toastUnblockedTitle": "اَن بلاک کر دیا گیا",
     "toastUnblockedDescription": "بلاک صارفین سے ہٹا دیا گیا۔ ان کی ویڈیوز دوبارہ دکھائی دے سکتی ہیں۔",
-    "toastUnblockFailed": "اَن بلاک ناکام۔ دوبارہ کوشش کریں۔"
+    "toastUnblockFailed": "اَن بلاک ناکام۔ دوبارہ کوشش کریں۔",
+    "nsfwCardTitle": "بالغوں کا مواد (NSFW)",
+    "nsfwCardDescription": "اپنے اکاؤنٹ کے لیے 18+ NSFW مواد کی نمائش کا نظم کریں۔ تبدیلیاں Divine ویب اور موبائل ایپس میں ہم آہنگ ہوتی ہیں۔",
+    "nsfwConfirmAdultLabel": "میں تصدیق کرتا/کرتی ہوں کہ میری عمر 18 سال یا اس سے زیادہ ہے",
+    "nsfwConfirmAdultHint": "اپنے اکاؤنٹ کے لیے NSFW مواد کی ترتیبات کھولنے کے لیے ضروری ہے۔",
+    "nsfwFilterShow": "دکھائیں",
+    "nsfwFilterWarn": "تنبیہ",
+    "nsfwFilterHide": "فلٹر کریں",
+    "nsfwLockedForMinor": "آپ کے اکاؤنٹ کے لیے بالغوں کے مواد کی ترتیبات مقفل ہیں۔",
+    "nsfwSignerUnsupported": "تمام آلات پر NSFW ترتیبات ہم آہنگ کرنے کے لیے NIP-44 مطابقت رکھنے والے سائنر سے لاگ ان کریں۔",
+    "nsfwSavedToast": "NSFW ترجیحات اپ ڈیٹ ہو گئیں",
+    "nsfwSaveFailedToast": "NSFW ترجیحات محفوظ نہیں ہو سکیں۔ براہ کرم دوبارہ کوشش کریں۔"
   },
   "linkedAccountsSettings": {
     "copy": "کاپی",
@@ -732,11 +743,11 @@
       "mastodon": "نیچے دیا گیا متن شامل toot پوسٹ کریں، پھر URL سے Post ID پیسٹ کریں۔",
       "telegram": "نیچے دیا گیا متن کسی عوامی چینل/گروپ میں بھیجیں، پھر پیغام کا پاتھ پیسٹ کریں (مثلاً channelname/123)۔",
       "bluesky": "نیچے دیا گیا متن Bluesky پر پوسٹ کریں، پھر پوسٹ URL سے record key (rkey) پیسٹ کریں۔",
-      "discord": "نیچے دیا گیا متن شامل پیغام پوسٹ کریں، پھر اس پر دایاں کلک کریں اور \u2066«Copy Message Link»\u2069 (پیغام کا لنک کاپی کریں) منتخب کریں۔ سرور کا دعوت نامہ یہ ثابت نہیں کر سکتا کہ اکاؤنٹ کس کا ہے۔ اپنا Discord صارف نام درج کریں — وہ جو آپ کے پروفائل پر ہے، آپ کا ڈسپلے نام نہیں۔"
+      "discord": "نیچے دیا گیا متن شامل پیغام پوسٹ کریں، پھر اس پر دایاں کلک کریں اور ⁦«Copy Message Link»⁩ (پیغام کا لنک کاپی کریں) منتخب کریں۔ سرور کا دعوت نامہ یہ ثابت نہیں کر سکتا کہ اکاؤنٹ کس کا ہے۔ اپنا Discord صارف نام درج کریں — وہ جو آپ کے پروفائل پر ہے، آپ کا ڈسپلے نام نہیں۔"
     },
     "toastErrorTitle": "خرابی",
     "toastEnterProof": "ثبوت کا URL یا ID درج کریں",
-    "toastInvalidDiscordLink": "Discord پیغام کا لنک پیسٹ کریں: اپنے پیغام پر دایاں کلک کریں اور \u2066«Copy Message Link»\u2069 (پیغام کا لنک کاپی کریں) منتخب کریں۔",
+    "toastInvalidDiscordLink": "Discord پیغام کا لنک پیسٹ کریں: اپنے پیغام پر دایاں کلک کریں اور ⁦«Copy Message Link»⁩ (پیغام کا لنک کاپی کریں) منتخب کریں۔",
     "discordUsernameLabel": "آپ کا Discord صارف نام",
     "discordUsernamePlaceholder": "yourusername",
     "youtubeChannelLabel": "آپ کا YouTube @ہینڈل یا چینل ID",

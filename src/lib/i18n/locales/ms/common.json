@@ -685,7 +685,18 @@
     "noBlockedUsers": "Tiada pengguna disekat.",
     "toastUnblockedTitle": "Sekatan dibuka",
     "toastUnblockedDescription": "Dibuang daripada pengguna disekat. Video mereka boleh muncul semula.",
-    "toastUnblockFailed": "Gagal membuka sekatan. Sila cuba lagi."
+    "toastUnblockFailed": "Gagal membuka sekatan. Sila cuba lagi.",
+    "nsfwCardTitle": "Kandungan dewasa (NSFW)",
+    "nsfwCardDescription": "Urus keterlihatan kandungan NSFW 18+ untuk akaun anda. Perubahan disegerakkan merentas web Divine dan aplikasi mudah alih.",
+    "nsfwConfirmAdultLabel": "Saya mengesahkan bahawa saya berumur 18 tahun ke atas",
+    "nsfwConfirmAdultHint": "Diperlukan untuk membuka tetapan kandungan NSFW bagi akaun anda.",
+    "nsfwFilterShow": "Tunjukkan",
+    "nsfwFilterWarn": "Amaran",
+    "nsfwFilterHide": "Tapis keluar",
+    "nsfwLockedForMinor": "Tetapan kandungan dewasa dikunci untuk akaun anda.",
+    "nsfwSignerUnsupported": "Log masuk dengan penandatangan serasi NIP-44 untuk menyegerakkan tetapan NSFW merentas peranti.",
+    "nsfwSavedToast": "Keutamaan NSFW dikemas kini",
+    "nsfwSaveFailedToast": "Tidak dapat menyimpan keutamaan NSFW. Sila cuba lagi."
   },
   "linkedAccountsSettings": {
     "copy": "Salin",

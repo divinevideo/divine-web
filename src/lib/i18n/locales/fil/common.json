@@ -685,7 +685,18 @@
     "noBlockedUsers": "Walang naka-block na user.",
     "toastUnblockedTitle": "Na-unblock",
     "toastUnblockedDescription": "Inalis sa blocked users. Puwedeng lumabas ulit ang mga video niya.",
-    "toastUnblockFailed": "Hindi na-unblock. Subukan ulit."
+    "toastUnblockFailed": "Hindi na-unblock. Subukan ulit.",
+    "nsfwCardTitle": "Pang-adultong content (NSFW)",
+    "nsfwCardDescription": "Pamahalaan ang visibility ng 18+ NSFW content para sa iyong account. Nagsi-sync ang mga pagbabago sa Divine web at mga mobile app.",
+    "nsfwConfirmAdultLabel": "Kinukumpirma kong 18 taong gulang o mas matanda ako",
+    "nsfwConfirmAdultHint": "Kinakailangan upang ma-unlock ang mga setting ng NSFW content para sa iyong account.",
+    "nsfwFilterShow": "Ipakita",
+    "nsfwFilterWarn": "Babala",
+    "nsfwFilterHide": "I-filter out",
+    "nsfwLockedForMinor": "Naka-lock ang mga setting ng pang-adultong content para sa iyong account.",
+    "nsfwSignerUnsupported": "Mag-sign in gamit ang NIP-44 compatible signer upang ma-sync ang mga setting ng NSFW sa mga device.",
+    "nsfwSavedToast": "Na-update ang mga kagustuhan sa NSFW",
+    "nsfwSaveFailedToast": "Hindi nai-save ang mga kagustuhan sa NSFW. Pakisubukan muli."
   },
   "linkedAccountsSettings": {
     "copy": "Kopyahin",

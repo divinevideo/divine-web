@@ -145,11 +145,12 @@ export function SafetyPage() {
           <section>
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.enforcement')}</h2>
             <p className="mb-3">
-              Divine may take action in response to violations of these Safety Standards, including removing or
-              limiting content within Divine-controlled infrastructure, restricting or suspending access, disabling
-              features, or taking other actions reasonably necessary to protect users and the Service. Actions may
-              include limiting visibility or access to content within Divine-controlled interfaces without removing
-              the underlying content from decentralized networks.
+              Divine has no tolerance for objectionable content or abusive users. Divine may take action in
+              response to violations of these Safety Standards, including removing or limiting content within
+              Divine-controlled infrastructure, restricting, suspending, or ejecting offending accounts,
+              disabling features, or taking other actions reasonably necessary to protect users and the Service.
+              Actions may include limiting visibility or access to content within Divine-controlled interfaces
+              without removing the underlying content from decentralized networks.
             </p>
             <p className="mb-3">
               In cases involving imminent harm, credible threats, or illegal activity, Divine may take immediate
@@ -175,9 +176,9 @@ export function SafetyPage() {
           <section>
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.reporting')}</h2>
             <p>
-              Users may report content or accounts through tools made available in the Service. Divine aims to
-              review reports of objectionable content promptly and generally within 24 hours, although response
-              times may vary based on volume, severity, and available information.
+              Users may report content or accounts through tools made available in the Service. Divine reviews
+              and acts on reports of objectionable content within 24 hours by removing offending content from
+              Divine-controlled infrastructure and suspending or ejecting abusive users.
             </p>
           </section>
 

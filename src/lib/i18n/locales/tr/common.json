@@ -685,7 +685,18 @@
     "noBlockedUsers": "Engellenen kullanıcı yok.",
     "toastUnblockedTitle": "Engel kaldırıldı",
     "toastUnblockedDescription": "Engellenen kullanıcılardan çıkarıldı. Videoları yeniden görünebilir.",
-    "toastUnblockFailed": "Engel kaldırılamadı. Lütfen tekrar dene."
+    "toastUnblockFailed": "Engel kaldırılamadı. Lütfen tekrar dene.",
+    "nsfwCardTitle": "Yetişkin içeriği (NSFW)",
+    "nsfwCardDescription": "Hesabınız için 18+ NSFW içerik görünürlüğünü yönetin. Değişiklikler Divine web ve mobil uygulamalar arasında eşitlenir.",
+    "nsfwConfirmAdultLabel": "18 yaşında veya daha büyük olduğumu onaylıyorum",
+    "nsfwConfirmAdultHint": "Hesabınız için NSFW içerik ayarlarının kilidini açmak için gereklidir.",
+    "nsfwFilterShow": "Göster",
+    "nsfwFilterWarn": "Uyar",
+    "nsfwFilterHide": "Filtrele",
+    "nsfwLockedForMinor": "Yetişkin içeriği ayarları hesabınız için kilitlidir.",
+    "nsfwSignerUnsupported": "NSFW ayarlarını cihazlar arasında eşitlemek için NIP-44 uyumlu bir imzalayıcı ile giriş yapın.",
+    "nsfwSavedToast": "NSFW tercihleri güncellendi",
+    "nsfwSaveFailedToast": "NSFW tercihleri kaydedilemedi. Lütfen tekrar deneyin."
   },
   "linkedAccountsSettings": {
     "copy": "Kopyala",

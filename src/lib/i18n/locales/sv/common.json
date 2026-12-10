@@ -685,7 +685,18 @@
     "noBlockedUsers": "Inga blockerade användare.",
     "toastUnblockedTitle": "Avblockerad",
     "toastUnblockedDescription": "Borttagen från blockerade användare. Deras videor kan dyka upp igen.",
-    "toastUnblockFailed": "Kunde inte avblockera. Försök igen."
+    "toastUnblockFailed": "Kunde inte avblockera. Försök igen.",
+    "nsfwCardTitle": "Vuxeninnehåll (NSFW)",
+    "nsfwCardDescription": "Hantera synligheten för NSFW-innehåll (18+) för ditt konto. Ändringar synkroniseras mellan Divine på webben och mobilapparna.",
+    "nsfwConfirmAdultLabel": "Jag bekräftar att jag är 18 år eller äldre",
+    "nsfwConfirmAdultHint": "Krävs för att låsa upp NSFW-innehållsinställningar för ditt konto.",
+    "nsfwFilterShow": "Visa",
+    "nsfwFilterWarn": "Varna",
+    "nsfwFilterHide": "Filtrera bort",
+    "nsfwLockedForMinor": "Inställningar för vuxeninnehåll är låsta för ditt konto.",
+    "nsfwSignerUnsupported": "Logga in med en NIP-44-kompatibel signerare för att synkronisera NSFW-inställningar mellan enheter.",
+    "nsfwSavedToast": "NSFW-inställningar uppdaterade",
+    "nsfwSaveFailedToast": "Kunde inte spara NSFW-inställningar. Försök igen."
   },
   "linkedAccountsSettings": {
     "copy": "Kopiera",

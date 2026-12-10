@@ -692,7 +692,18 @@
     "mutedUsersTitle_few": "Utilizatori pe mute ({{count}})",
     "mutedHashtagsTitle_few": "Hashtaguri pe mute ({{count}})",
     "mutedKeywordsTitle_few": "Cuvinte cheie pe mute ({{count}})",
-    "reportHistoryDescription_few": "Conținut raportat de tine ({{count}})"
+    "reportHistoryDescription_few": "Conținut raportat de tine ({{count}})",
+    "nsfwCardTitle": "Conținut pentru adulți (NSFW)",
+    "nsfwCardDescription": "Gestionează vizibilitatea conținutului NSFW 18+ pentru contul tău. Modificările se sincronizează între Divine web și aplicațiile mobile.",
+    "nsfwConfirmAdultLabel": "Confirm că am 18 ani sau mai mult",
+    "nsfwConfirmAdultHint": "Necesar pentru a debloca setările de conținut NSFW pentru contul tău.",
+    "nsfwFilterShow": "Afișează",
+    "nsfwFilterWarn": "Avertizează",
+    "nsfwFilterHide": "Filtrează",
+    "nsfwLockedForMinor": "Setările pentru conținut destinat adulților sunt blocate pentru contul tău.",
+    "nsfwSignerUnsupported": "Conectează-te cu un semnatar compatibil NIP-44 pentru a sincroniza setările NSFW între dispozitive.",
+    "nsfwSavedToast": "Preferințele NSFW au fost actualizate",
+    "nsfwSaveFailedToast": "Nu s-au putut salva preferințele NSFW. Te rugăm să încerci din nou."
   },
   "linkedAccountsSettings": {
     "copy": "Copiază",

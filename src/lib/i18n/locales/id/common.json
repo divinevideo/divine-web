@@ -685,7 +685,18 @@
     "noBlockedUsers": "Tidak ada pengguna diblokir.",
     "toastUnblockedTitle": "Blokir dibuka",
     "toastUnblockedDescription": "Dihapus dari pengguna diblokir. Video mereka bisa muncul lagi.",
-    "toastUnblockFailed": "Gagal membuka blokir. Coba lagi."
+    "toastUnblockFailed": "Gagal membuka blokir. Coba lagi.",
+    "nsfwCardTitle": "Konten dewasa (NSFW)",
+    "nsfwCardDescription": "Kelola visibilitas konten NSFW 18+ untuk akun Anda. Perubahan disinkronkan di Divine web dan aplikasi seluler.",
+    "nsfwConfirmAdultLabel": "Saya mengonfirmasi bahwa saya berusia 18 tahun atau lebih",
+    "nsfwConfirmAdultHint": "Diperlukan untuk membuka pengaturan konten NSFW untuk akun Anda.",
+    "nsfwFilterShow": "Tampilkan",
+    "nsfwFilterWarn": "Peringatkan",
+    "nsfwFilterHide": "Saring",
+    "nsfwLockedForMinor": "Pengaturan konten dewasa dikunci untuk akun Anda.",
+    "nsfwSignerUnsupported": "Masuk dengan penanda tangan yang kompatibel dengan NIP-44 untuk menyinkronkan pengaturan NSFW di seluruh perangkat.",
+    "nsfwSavedToast": "Preferensi NSFW diperbarui",
+    "nsfwSaveFailedToast": "Tidak dapat menyimpan preferensi NSFW. Silakan coba lagi."
   },
   "linkedAccountsSettings": {
     "copy": "Salin",

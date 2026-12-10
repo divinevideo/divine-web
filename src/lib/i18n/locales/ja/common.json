@@ -685,7 +685,18 @@
     "noBlockedUsers": "ブロック中のユーザーはいません。",
     "toastUnblockedTitle": "ブロック解除しました",
     "toastUnblockedDescription": "ブロック済みユーザーから削除しました。動画が再び表示されることがあります。",
-    "toastUnblockFailed": "ブロック解除に失敗しました。もう一度試してください。"
+    "toastUnblockFailed": "ブロック解除に失敗しました。もう一度試してください。",
+    "nsfwCardTitle": "成人向けコンテンツ（NSFW）",
+    "nsfwCardDescription": "アカウントの18歳以上向けNSFWコンテンツの表示を管理します。変更はDivineウェブとモバイルアプリ間で同期されます。",
+    "nsfwConfirmAdultLabel": "18歳以上であることを確認します",
+    "nsfwConfirmAdultHint": "アカウントのNSFWコンテンツ設定を利用するには確認が必要です。",
+    "nsfwFilterShow": "表示",
+    "nsfwFilterWarn": "警告",
+    "nsfwFilterHide": "非表示",
+    "nsfwLockedForMinor": "このアカウントでは成人向けコンテンツ設定がロックされています。",
+    "nsfwSignerUnsupported": "デバイス間でNSFW設定を同期するには、NIP-44対応のサイナーでログインしてください。",
+    "nsfwSavedToast": "NSFW設定を更新しました",
+    "nsfwSaveFailedToast": "NSFW設定を保存できませんでした。もう一度お試しください。"
   },
   "linkedAccountsSettings": {
     "copy": "コピー",

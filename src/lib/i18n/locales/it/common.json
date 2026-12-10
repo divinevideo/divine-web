@@ -692,7 +692,18 @@
     "mutedHereTitle_many": "Silenziati qui ({{count}})",
     "mutedElsewhereTitle_many": "Silenziati o bloccati altrove ({{count}})",
     "reportHistoryDescription_many": "Contenuti che hai segnalato ({{count}})",
-    "blockedUsersTitle_many": "Utenti bloccati ({{count}})"
+    "blockedUsersTitle_many": "Utenti bloccati ({{count}})",
+    "nsfwCardTitle": "Contenuti per adulti (NSFW)",
+    "nsfwCardDescription": "Gestisci la visibilità dei contenuti NSFW 18+ per il tuo account. Le modifiche si sincronizzano tra Divine web e le app mobili.",
+    "nsfwConfirmAdultLabel": "Confermo di avere almeno 18 anni",
+    "nsfwConfirmAdultHint": "Richiesto per sbloccare le impostazioni dei contenuti NSFW del tuo account.",
+    "nsfwFilterShow": "Mostra",
+    "nsfwFilterWarn": "Avvisa",
+    "nsfwFilterHide": "Filtra",
+    "nsfwLockedForMinor": "Le impostazioni dei contenuti per adulti sono bloccate per il tuo account.",
+    "nsfwSignerUnsupported": "Accedi con un firmatario compatibile con NIP-44 per sincronizzare le impostazioni NSFW tra i dispositivi.",
+    "nsfwSavedToast": "Preferenze NSFW aggiornate",
+    "nsfwSaveFailedToast": "Impossibile salvare le preferenze NSFW. Riprova."
   },
   "linkedAccountsSettings": {
     "copy": "Copia",

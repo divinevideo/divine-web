@@ -699,7 +699,18 @@
     "mutedKeywordsTitle_few": "Wyciszone słowa kluczowe ({{count}})",
     "mutedKeywordsTitle_many": "Wyciszone słowa kluczowe ({{count}})",
     "reportHistoryDescription_few": "Zgłoszone przez Ciebie treści ({{count}})",
-    "reportHistoryDescription_many": "Zgłoszone przez Ciebie treści ({{count}})"
+    "reportHistoryDescription_many": "Zgłoszone przez Ciebie treści ({{count}})",
+    "nsfwCardTitle": "Treści dla dorosłych (NSFW)",
+    "nsfwCardDescription": "Zarządzaj widocznością treści NSFW 18+ dla swojego konta. Zmiany synchronizują się między Divine w przeglądarce i aplikacjami mobilnymi.",
+    "nsfwConfirmAdultLabel": "Potwierdzam, że mam co najmniej 18 lat",
+    "nsfwConfirmAdultHint": "Wymagane, aby odblokować ustawienia treści NSFW dla Twojego konta.",
+    "nsfwFilterShow": "Pokaż",
+    "nsfwFilterWarn": "Ostrzegaj",
+    "nsfwFilterHide": "Odfiltruj",
+    "nsfwLockedForMinor": "Ustawienia treści dla dorosłych są zablokowane dla Twojego konta.",
+    "nsfwSignerUnsupported": "Zaloguj się za pomocą narzędzia obsługującego NIP-44, aby synchronizować ustawienia NSFW między urządzeniami.",
+    "nsfwSavedToast": "Zaktualizowano ustawienia NSFW",
+    "nsfwSaveFailedToast": "Nie udało się zapisać ustawień NSFW. Spróbuj ponownie."
   },
   "linkedAccountsSettings": {
     "copy": "Kopiuj",

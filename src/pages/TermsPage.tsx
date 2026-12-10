@@ -205,6 +205,11 @@ export function TermsPage() {
               access controls, or safety systems; (F) overload, degrade, or disrupt the Service, Divine-controlled
               infrastructure, or connected systems; or (G) use the Service in violation of applicable law.
             </p>
+            <p className="mb-3">
+              Divine has no tolerance for objectionable content or abusive users. We may remove or block
+              objectionable content from Divine-controlled infrastructure and suspend or permanently eject
+              abusive users who violate these Terms or our Safety Standards.
+            </p>
             <p>
               Divine has a zero-tolerance policy for CSAM and other illegal child sexual exploitation. We may
               remove or block content from Divine-controlled infrastructure, suspend or terminate access, preserve
@@ -231,9 +236,10 @@ export function TermsPage() {
               them.
             </p>
             <p className="mb-3">
-              We aim to review reports of objectionable content promptly and generally within 24 hours, although
-              response times may vary based on volume, severity, and available information. For suspected CSAM or
-              other urgent illegal content, we may act immediately when appropriate.
+              We review and act on reports of objectionable content within 24 hours by removing offending
+              content from Divine-controlled infrastructure and suspending or ejecting the user who provided
+              the offending content. For suspected CSAM or other urgent illegal content, we act immediately
+              when appropriate.
             </p>
             <p>
               Divine also provides user controls such as blocking, muting, hidden-content settings, age-gating,
