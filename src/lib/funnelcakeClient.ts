@@ -104,7 +104,9 @@ async function funnelcakeRequest<T>(
 
     return data as T;
   } catch (err) {
-    const abortedByCaller = signal?.aborted && combinedSignal.reason === signal.reason;
+    const abortedByCaller = signal?.aborted
+      && combinedSignal.reason === signal.reason
+      && !isTimeoutRequestError(signal.reason);
     const timedOut = timeoutSignal.aborted || isTimeoutRequestError(err);
 
     // Aborted requests (e.g. user typing fast in search) are not backend failures —

@@ -893,6 +893,24 @@ describe('funnelcakeClient', () => {
         signal: expect.any(AbortSignal),
       }));
     });
+
+    it('records a caller-supplied deadline as a timed-out request, not a cancellation', async () => {
+      const callerDeadline = new AbortController();
+      vi.mocked(global.fetch).mockImplementationOnce(async (_url, init) => {
+        callerDeadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+        throw init?.signal?.reason;
+      });
+
+      await expect(searchProfiles(API_URL, {
+        query: 'jack',
+        signal: callerDeadline.signal,
+      })).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        statusCode: null,
+        isTimeout: true,
+      });
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('fetchNotifications', () => {
