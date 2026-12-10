@@ -754,6 +754,7 @@ describe('useInfiniteVideosFunnelcake', () => {
       expect(result.current.isError).toBe(true);
     });
 
+    expect(mockFetchRecommendations).toHaveBeenCalledTimes(1);
     expect(mockFetchVideos).not.toHaveBeenCalled();
   });
 
