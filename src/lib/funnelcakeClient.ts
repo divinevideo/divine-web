@@ -86,7 +86,10 @@ async function funnelcakeRequest<T>(
     });
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => 'Unknown error');
+      const errorText = await response.text().catch(() => {
+        combinedSignal.throwIfAborted();
+        return 'Unknown error';
+      });
       throw new FunnelcakeApiError(
         `Funnelcake API error: ${response.status} ${response.statusText}`,
         response.status,
@@ -101,11 +104,12 @@ async function funnelcakeRequest<T>(
 
     return data as T;
   } catch (err) {
-    const timedOut = !signal?.aborted && (timeoutSignal.aborted || isTimeoutRequestError(err));
+    const abortedByCaller = signal?.aborted && combinedSignal.reason === signal.reason;
+    const timedOut = timeoutSignal.aborted || isTimeoutRequestError(err);
 
     // Aborted requests (e.g. user typing fast in search) are not backend failures —
     // don't let them trip the circuit breaker (fixes #167)
-    if (!timedOut && isAbortRequestError(err)) {
+    if (abortedByCaller || (!timedOut && isAbortRequestError(err))) {
       debugLog(`[FunnelcakeClient] Request aborted (not a failure): ${endpoint}`);
       throw err;
     }
@@ -157,9 +161,7 @@ export async function checkFunnelcakeAvailable(
     try {
       await funnelcakeRequest<{ status: string }>(
         apiUrl,
-        API_CONFIG.funnelcake.endpoints.health,
-        {},
-        AbortSignal.timeout(5000)
+        API_CONFIG.funnelcake.endpoints.health
       );
       return true;
     } catch {

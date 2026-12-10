@@ -3,6 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { NostrSigner } from '@nostrify/nostrify';
+import { recordFunnelcakeFailure } from './funnelcakeHealth';
 import { createNip98AuthHeader } from './nip98Auth';
 import { SYNTHETIC_NSEC } from '@/test/secretKeyFixture';
 
@@ -823,6 +824,44 @@ describe('funnelcakeClient', () => {
         statusCode: null,
         isTimeout: true,
       });
+    });
+
+    it('marks a timeout while reading an HTTP error response', async () => {
+      const timeout = new AbortController();
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      const response = new Response(null, { status: 503 });
+      vi.spyOn(response, 'text').mockImplementation(async () => {
+        timeout.abort(new DOMException('Timed out', 'TimeoutError'));
+        throw new DOMException('Body read aborted', 'AbortError');
+      });
+      vi.mocked(global.fetch).mockResolvedValueOnce(response);
+
+      try {
+        await expect(fetchRecommendations(API_URL, { pubkey: TEST_PUBKEY })).rejects.toMatchObject({
+          name: 'FunnelcakeApiError',
+          isTimeout: true,
+        });
+        expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it('keeps caller cancellation during an HTTP error response out of the circuit breaker', async () => {
+      const controller = new AbortController();
+      const abortReason = new Error('Feed request superseded');
+      const response = new Response(null, { status: 503 });
+      vi.spyOn(response, 'text').mockImplementation(async () => {
+        controller.abort(abortReason);
+        throw abortReason;
+      });
+      vi.mocked(global.fetch).mockResolvedValueOnce(response);
+
+      await expect(fetchRecommendations(API_URL, {
+        pubkey: TEST_PUBKEY,
+        signal: controller.signal,
+      })).rejects.toBe(abortReason);
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
   });
 
