@@ -645,6 +645,53 @@ describe('useInfiniteVideosFunnelcake', () => {
     });
   });
 
+  it('continues popular after the videos already shown when a later recommendations page fails', async () => {
+    const recommendedVideos = [
+      { id: 'video-1', pubkey: 'p1', kind: 34236, createdAt: 101, vineId: 'd-1' },
+      { id: 'video-2', pubkey: 'p2', kind: 34236, createdAt: 100, vineId: 'd-2' },
+    ];
+    const popularVideos = [
+      { id: 'video-pop-1', pubkey: 'p3', kind: 34236, createdAt: 99, vineId: 'd-3' },
+    ];
+    mockFetchRecommendations
+      .mockResolvedValueOnce({ videos: [{}], has_more: true, next_cursor: '12' })
+      .mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { statusCode: 503 }));
+    mockFetchVideos.mockResolvedValueOnce({ videos: [{}], has_more: false });
+    mockTransformToVideoPage
+      .mockReturnValueOnce({ videos: recommendedVideos, fetchedRows: 2, rawCursor: '12', hasMore: true })
+      .mockReturnValueOnce({ videos: popularVideos, fetchedRows: 1, hasMore: false });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'recommendations', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(result.current.data?.pages[0]?.videos).toEqual(recommendedVideos);
+    expect(result.current.hasNextPage).toBe(true);
+
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+
+    await waitFor(() => {
+      expect(result.current.data?.pages[1]?.videos).toEqual(popularVideos);
+    });
+    expect(mockFetchRecommendations).toHaveBeenCalledTimes(2);
+    expect(mockFetchVideos).toHaveBeenCalledTimes(1);
+    expect(mockFetchVideos).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        sort: 'popular',
+        limit: 12,
+        offset: 2,
+        signal: expect.any(AbortSignal),
+      })
+    );
+  });
+
   it.each([
     { name: 'times out', error: Object.assign(new Error('Timeout'), { isTimeout: true }) },
     { name: 'returns a 4xx', error: Object.assign(new Error('Bad Request'), { statusCode: 400 }) },
