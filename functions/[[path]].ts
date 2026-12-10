@@ -173,7 +173,7 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     const pageUrl = isLegacyAlias
       ? new URL(`/v/${encodedId}`, 'https://divine.video')
       : new URL(`/video/${lookupId}`, url);
-    return buildVideoPageMeta(pageUrl, payload, { includeMedia: !isLegacyAlias });
+    return buildVideoPageMeta(pageUrl, payload);
   } catch {
     return null;
   }

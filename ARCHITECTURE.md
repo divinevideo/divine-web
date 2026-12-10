@@ -263,8 +263,8 @@ Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 original Vine URLs, both edges and the app use the original path as the
 canonical link.
 The app resolves the exact Nostr event even when the Vine archive ID differs
-from the event ID and the `d` tag. Archive pages have text previews and use
-the app's playback policy to load media.
+from the event ID and the `d` tag. Archive pages publish the same media
+previews as `/video/` pages.
 
 ## Styling
 
@@ -334,12 +334,12 @@ while `event.waitUntil()` refreshes them in the background (stale-while-revalida
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
-`/video/:id` (with `VideoObject` JSON-LD), `/v/:id`, and `/@username`; social link
+`/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
 preview bots continue to receive compact OG responses, with the hot route's own
 canonical URL. When the hot route's feed page can't render, search crawlers get
 its OG response too, rather than the SPA shell's homepage metadata.
 When the Fastly static asset index is unavailable, search crawlers at an
-original Vine URL receive its compact text preview.
+original Vine URL receive its compact preview card.
 On Fastly and Cloudflare Pages, `/embed/:id` tries the 720p MP4 of a Divine
 blob before the original. Direct social video metadata still names the original:
 unfurlers have no fallback source, and the video's age does not establish that

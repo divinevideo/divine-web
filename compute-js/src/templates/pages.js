@@ -107,11 +107,9 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
   const title = video.title || 'Video on Divine';
   const description = video.description || video.content || 'Watch this short video on Divine';
   const isAgeRestricted = video.age_restricted === true || video.moderation_status === 'age_restricted';
-  // Leave archive media to the app, which can apply the playback policy.
-  const includeMedia = !isLegacyAlias && !isAgeRestricted;
-  const publicVideo = includeMedia
-    ? video
-    : { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined };
+  const publicVideo = isAgeRestricted
+    ? { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
+    : video;
   const thumbnail = publicVideo.thumbnail || 'https://divine.video/og.png';
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
   const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
@@ -134,7 +132,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
 
   // Rich results include an embeddable player, so they follow the media policy.
   let headExtra = '';
-  if (includeMedia) {
+  if (!isAgeRestricted) {
     const videoUrl = video.video_url || video.videoUrl || '';
     const videoLd = {
       '@context': 'https://schema.org',

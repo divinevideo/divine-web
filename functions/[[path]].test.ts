@@ -163,7 +163,7 @@ describe('functions/[[path]]', () => {
   });
 
   it.each(['/v/legacy12345', '/v/legacy12345/', '/v/%6Cegacy12345/', '/v/legacy%3Ftitle'])(
-    'injects text and a canonical archive link without media at %s',
+    'injects the video preview and a canonical archive link at %s',
     async (path) => {
       const response = await onRequest({
         request: new Request(`https://divine.video${path}?utm_source=archive`),
@@ -180,11 +180,11 @@ describe('functions/[[path]]', () => {
       expect(html).toContain(`rel="canonical" href="${canonicalUrl}"`);
       expect(html).toContain('property="og:type" content="video.other"');
       expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
-      expect(html).toContain('property="og:image:alt" content="Divine"');
-      expect(html).toContain('name="twitter:card" content="summary_large_image"');
-      expect(html).not.toContain('property="og:video');
-      expect(html).not.toContain('name="twitter:player');
-      expect(html).not.toContain('https://media.divine.video/abc123.');
+      expect(html).toContain('property="og:image" content="https://media.divine.video/abc123.jpg"');
+      expect(html).toContain('property="og:image:alt" content="Bangkok rooftop"');
+      expect(html).toContain('property="og:video" content="https://media.divine.video/abc123.mp4"');
+      expect(html).toContain('name="twitter:card" content="player"');
+      expect(html).toContain(`name="twitter:player" content="https://divine.video/embed/${ARCHIVE_EVENT_ID}"`);
       expect(html).not.toContain('application/json+oembed');
     },
   );

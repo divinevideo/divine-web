@@ -234,11 +234,7 @@ export function extractCategoryName(pathname: string): string | null {
   return safeDecodeURIComponent(match[1]);
 }
 
-export function buildVideoPageMeta(
-  url: URL,
-  payload: VideoApiResponse,
-  { includeMedia = true }: { includeMedia?: boolean } = {},
-): PageMeta {
+export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMeta {
   const authorName = cleanText(payload.stats?.author_name);
   const title = pickFirstNonEmpty(
     getTagValue(payload.event.tags, 'title'),
@@ -260,7 +256,7 @@ export function buildVideoPageMeta(
     200
   );
 
-  const media = parseImeta(includeMedia ? payload.event.tags : []);
+  const media = parseImeta(payload.event.tags);
 
   const hasPlayableVideo = Boolean(media.url);
 
@@ -270,7 +266,7 @@ export function buildVideoPageMeta(
     ogType: 'video.other',
     url: url.toString(),
     image: media.image || DEFAULT_OG_IMAGE,
-    imageAlt: includeMedia ? title : 'Divine',
+    imageAlt: title,
     twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
     videoUrl: media.url,
     videoMimeType: media.mimeType,

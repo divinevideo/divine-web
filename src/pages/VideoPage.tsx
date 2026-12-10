@@ -37,7 +37,7 @@ import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
-import { DEFAULT_IMAGE, SITE_NAME, SITE_ORIGIN } from '@/seo/pageSeo';
+import { SITE_ORIGIN } from '@/seo/pageSeo';
 import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
 import { hasYearInReviewVideoTag, YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS } from '@/lib/videoParser';
 
@@ -538,9 +538,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   const archiveAlternateUrl = originalVineId && !(archiveEventId && originalVineId === legacyVineId)
     ? `${SITE_ORIGIN}/v/${originalVineId}`
     : undefined;
-  const previewImage = archiveCanonicalUrl
-    ? `${SITE_ORIGIN}${DEFAULT_IMAGE}`
-    : currentVideo?.thumbnailUrl || '/og.avif';
+  const previewImage = currentVideo?.thumbnailUrl || '/og.avif';
   useSeoMeta({
     title: currentVideo?.title || t('videoPage.seoTitle'),
     description: currentVideo?.content || (authorName ? t('videoPage.seoDescriptionWithAuthor', { name: authorName }) : t('videoPage.seoDescription')),
@@ -548,7 +546,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
     ogDescription: currentVideo?.content || t('videoPage.seoDescription'),
     ogImage: previewImage,
     ogType: 'video.other',
-    ...(archiveCanonicalUrl && { ogUrl: archiveCanonicalUrl, ogImageAlt: SITE_NAME }),
+    ...(archiveCanonicalUrl && { ogUrl: archiveCanonicalUrl }),
     twitterCard: 'summary_large_image',
     twitterTitle: currentVideo?.title || t('videoPage.seoTitle'),
     twitterDescription: currentVideo?.content || t('videoPage.seoDescription'),

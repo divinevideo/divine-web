@@ -133,7 +133,7 @@ describe('original classic video paths', () => {
       expect(response.status).toBe(200);
       expect(html).toContain('<title>Classic clip</title>');
       expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
-      expect(html).not.toContain('https://media.example/classic.');
+      expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
       expect(fetchVideo).toHaveBeenCalledTimes(1);
     } finally {
       fetchVideo.mockRestore();
@@ -169,15 +169,16 @@ describe('original classic video paths', () => {
         expect(html).toContain('Classic clip');
         expect(html).toContain(`rel="canonical" href="https://divine.video/v/${encodedId}"`);
         expect(html).toContain(`property="og:url" content="https://divine.video/v/${encodedId}"`);
-        expect(html).not.toContain('https://media.example/classic.mp4');
-        expect(html).not.toContain('https://media.example/classic.jpg');
-        expect(html).not.toContain('/embed/legacy12345');
-        expect(html).not.toContain('VideoObject');
+        expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
+        expect(html).toContain('https://media.example/classic.mp4');
+        expect(html).toContain(`https://divine.video/embed/${encodedId}`);
         if (userAgent.startsWith('Twitterbot')) {
           expect(html).not.toContain('rel="alternate"');
-          expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
-          expect(html).toContain('property="og:image:width" content="1200"');
-          expect(html).toContain('property="og:image:height" content="630"');
+          expect(html).toContain('name="twitter:card" content="player"');
+          expect(html).toContain('property="og:image:width" content="1080"');
+          expect(html).toContain('property="og:image:height" content="1920"');
+        } else {
+          expect(html).toContain('VideoObject');
         }
         expect(fetchVideo).toHaveBeenCalledWith(
           expect.stringContaining(`/api/videos/${encodedId}`), expect.anything(),

@@ -187,10 +187,10 @@ describe('VideoPage author-named video links', () => {
   });
 
   it.each([
-    ['/v/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345', null],
-    ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://divine.video/og.png', 'https://divine.video/v/%6Cegacy12345', null],
+    ['/v/legacy12345', 'https://media.example/classic.jpg', 'https://divine.video/v/legacy12345', null],
+    ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://media.example/classic.jpg', 'https://divine.video/v/%6Cegacy12345', null],
     // The router matches /V/ too, but the edges only serve video pages at /v/.
-    ['/V/legacy12345', 'https://divine.video/og.png', 'https://divine.video/v/legacy12345', null],
+    ['/V/legacy12345', 'https://media.example/classic.jpg', 'https://divine.video/v/legacy12345', null],
     [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
     // A direct reference at /v/ resolves like /video/, so it keeps that metadata.
     [`/v/${authorNaddr()}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
@@ -213,7 +213,6 @@ describe('VideoPage author-named video links', () => {
     expect(document.querySelector('link[rel="alternate"]')?.getAttribute('href') ?? null).toBe(alternateUrl);
     if (canonicalUrl) {
       expect(document.querySelector('meta[property="og:url"]')).toHaveAttribute('content', canonicalUrl);
-      expect(document.querySelector('meta[property="og:image:alt"]')).toHaveAttribute('content', 'Divine');
     }
   });
 

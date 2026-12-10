@@ -1202,7 +1202,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     // Default meta values if video not found
     const title = videoMeta?.title || 'Video on Divine';
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
-    const thumbnail = (!isLegacyAlias && videoMeta?.thumbnail) || DEFAULT_OG_IMAGE;
+    const thumbnail = videoMeta?.thumbnail || DEFAULT_OG_IMAGE;
     const authorName = videoMeta?.authorName || '';
     const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
     // The archive page itself needs no alternate, however its ID is spelled.
@@ -1211,7 +1211,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       ? videoPageCanonicalUrl(videoMeta.originExternalId, true)
       : null;
 
-    const hasPlayableVideo = !isLegacyAlias && Boolean(videoMeta?.videoUrl);
+    const hasPlayableVideo = Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
       url: videoMeta.videoUrl,
       type: videoMeta.videoMime || 'video/mp4',
@@ -1229,8 +1229,8 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       ogType: 'video.other',
       twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
       twitterCreator: authorName,
-      imageWidth: (!isLegacyAlias && videoMeta?.imageWidth) || 1200,
-      imageHeight: (!isLegacyAlias && videoMeta?.imageHeight) || 630,
+      imageWidth: videoMeta?.imageWidth || 1200,
+      imageHeight: videoMeta?.imageHeight || 630,
       video: videoBlock,
       alternate: archiveUrl ? [{
         rel: 'alternate',
