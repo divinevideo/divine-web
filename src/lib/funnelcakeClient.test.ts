@@ -3,6 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { NostrSigner } from '@nostrify/nostrify';
+import { recordFunnelcakeFailure } from './funnelcakeHealth';
 import { createNip98AuthHeader } from './nip98Auth';
 import { SYNTHETIC_NSEC } from '@/test/secretKeyFixture';
 
@@ -780,6 +781,87 @@ describe('funnelcakeClient', () => {
       // Even though videoCount === limit, backend says no more
       expect(result.has_more).toBe(false);
       expect(result.next_cursor).toBeUndefined();
+    });
+
+    it('uses the 15s recommendations timeout instead of the default 5s timeout', async () => {
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        ok: true,
+        json: () => Promise.resolve({
+          videos: [],
+          source: 'personalized',
+          has_more: false,
+          next_cursor: null,
+          next_offset: null,
+          fallback_applied: false,
+          limit: 12,
+          offset: 0,
+        }),
+      });
+
+      await fetchRecommendations(API_URL, {
+        pubkey: TEST_PUBKEY,
+        limit: 12,
+        fallback: 'popular',
+      });
+
+      expect(timeoutSpy).toHaveBeenCalledWith(15000);
+      timeoutSpy.mockRestore();
+    });
+
+    it('marks timed-out requests on FunnelcakeApiError with isTimeout=true', async () => {
+      const timeoutError = new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(timeoutError);
+
+      await expect(
+        fetchRecommendations(API_URL, {
+          pubkey: TEST_PUBKEY,
+          limit: 12,
+          fallback: 'popular',
+        })
+      ).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        statusCode: null,
+        isTimeout: true,
+      });
+    });
+
+    it('marks a timeout while reading an HTTP error response', async () => {
+      const timeout = new AbortController();
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      const response = new Response(null, { status: 503 });
+      vi.spyOn(response, 'text').mockImplementation(async () => {
+        timeout.abort(new DOMException('Timed out', 'TimeoutError'));
+        throw new DOMException('Body read aborted', 'AbortError');
+      });
+      vi.mocked(global.fetch).mockResolvedValueOnce(response);
+
+      try {
+        await expect(fetchRecommendations(API_URL, { pubkey: TEST_PUBKEY })).rejects.toMatchObject({
+          name: 'FunnelcakeApiError',
+          isTimeout: true,
+        });
+        expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it('keeps caller cancellation during an HTTP error response out of the circuit breaker', async () => {
+      const controller = new AbortController();
+      const abortReason = new Error('Feed request superseded');
+      const response = new Response(null, { status: 503 });
+      vi.spyOn(response, 'text').mockImplementation(async () => {
+        controller.abort(abortReason);
+        throw abortReason;
+      });
+      vi.mocked(global.fetch).mockResolvedValueOnce(response);
+
+      await expect(fetchRecommendations(API_URL, {
+        pubkey: TEST_PUBKEY,
+        signal: controller.signal,
+      })).rejects.toBe(abortReason);
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
   });
 
