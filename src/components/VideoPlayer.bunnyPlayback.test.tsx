@@ -499,4 +499,89 @@ describe('VideoPlayer Bunny playback integration', () => {
       canPlaySpy.mockRestore();
     }
   });
+
+  it('starts canonical playback immediately without calling fetch while the Bunny circuit breaker is open', async () => {
+    const failingFetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));
+    for (const ch of ['b', 'c', 'd']) {
+      await selectBunnyPlaybackPaths(ch.repeat(64), { fetchFn: failingFetch });
+    }
+
+    const hash = 'e'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const canonical720p = `${canonicalOriginal}/720p.mp4`;
+    const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}/720p.mp4`]));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(
+      <VideoPlayer videoId="bunny-circuit-open" src={canonicalOriginal} isPriority />,
+    );
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected video element');
+
+    await waitFor(() => {
+      expect(video.src).toBe(canonical720p);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('resolves warm Bunny selection in useVideoPrefetch when selection lands while active video is buffering', async () => {
+    const hash = 'f'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const bunny720p = `https://media-bunny.divine.video/${hash}/720p.mp4`;
+
+    const warmFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'video/mp4' },
+      body: {
+        getReader: () => {
+          let readOnce = false;
+          return {
+            read: vi.fn(async () => {
+              if (readOnce) return { done: true, value: undefined };
+              readOnce = true;
+              return { done: false, value: new Uint8Array(32) };
+            }),
+            cancel: vi.fn(async () => undefined),
+          };
+        },
+      },
+    });
+    vi.stubGlobal('fetch', warmFetch);
+
+    const makeVideo = (overrides: Partial<ParsedVideoData>): ParsedVideoData => ({
+      id: 'video-1',
+      pubkey: '1'.repeat(64),
+      kind: 34236,
+      createdAt: 1700000000,
+      content: '',
+      videoUrl: 'https://media.divine.video/video-1',
+      hashtags: [],
+      vineId: null,
+      reposts: [],
+      isVineMigrated: false,
+      ...overrides,
+    });
+
+    // Active video is still buffering when useVideoPrefetch mounts and Bunny cache is cold.
+    renderHook(() =>
+      useVideoPrefetch('video-1', [
+        makeVideo({ id: 'video-1' }),
+        makeVideo({ id: 'video-2', videoUrl: canonicalOriginal }),
+      ]),
+    );
+    expect(warmFetch).not.toHaveBeenCalled();
+
+    // Bunny selection settles while active video is buffering.
+    await selectBunnyPlaybackPaths(hash, {
+      fetchFn: vi.fn().mockResolvedValue(selectionResponse([`/${hash}/720p.mp4`])),
+    });
+
+    // Active video finishes buffering and warming starts — should warm Bunny, not canonical.
+    notifyActiveVideoBuffering('video-1', false);
+
+    await waitFor(() => {
+      expect(warmFetch).toHaveBeenCalledWith(bunny720p, expect.anything());
+    });
+  });
 });

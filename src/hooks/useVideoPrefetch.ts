@@ -38,18 +38,25 @@ function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
     const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
 
     if (!isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
-      // Prefetch the URL the player will request first, using cached Bunny selection when warm.
+      // Prefetch the URL the player will request first, not the original blob.
       const [canonicalUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
-      const parentHash = extractBunnyParentHash(canonicalUrl);
-      const cachedBunnyPaths = parentHash ? getCachedBunnyPlaybackPaths(parentHash) : undefined;
-      const [playbackUrl] = cachedBunnyPaths && cachedBunnyPaths.size > 0
-        ? applyBunnyPlaybackSelection([canonicalUrl], cachedBunnyPaths)
-        : [canonicalUrl];
-      videoUrls.push(playbackUrl);
+      videoUrls.push(canonicalUrl);
     }
     if (thumbnailUrl) imageUrls.push(thumbnailUrl);
   }
   return { imageUrls, videoUrls };
+}
+
+/** Rewrites canonical video URLs to warm Bunny equivalents right before warming starts. */
+function resolveWarmVideoUrls(canonicalUrls: string[]): string[] {
+  return canonicalUrls.map((canonicalUrl) => {
+    const parentHash = extractBunnyParentHash(canonicalUrl);
+    const cachedBunnyPaths = parentHash ? getCachedBunnyPlaybackPaths(parentHash) : undefined;
+    if (cachedBunnyPaths && cachedBunnyPaths.size > 0) {
+      return applyBunnyPlaybackSelection([canonicalUrl], cachedBunnyPaths)[0];
+    }
+    return canonicalUrl;
+  });
 }
 
 function appendImagePrefetchLinks(urls: string[]): HTMLLinkElement[] {
@@ -106,7 +113,7 @@ export function useVideoPrefetch(
       stopWarming();
       if (!canWarmAfterPlayback(playbackId)) return;
       warmController = new AbortController();
-      void warmVideoUrls(videoUrls, warmController.signal);
+      void warmVideoUrls(resolveWarmVideoUrls(videoUrls), warmController.signal);
     };
 
     debugLog(`[VideoPrefetch] Warming ${videoUrls.length} upcoming videos`);

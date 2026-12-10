@@ -30,6 +30,7 @@ import {
   extractBunnyParentHash,
   getCachedBunnyPlaybackPaths,
   isBunnyPlaybackUrl,
+  isBunnySelectionCircuitOpen,
   selectBunnyPlaybackPaths,
 } from '@/lib/bunnyPlayback';
 import { clearActiveVideoBuffering, notifyActiveVideoBuffering } from '@/lib/videoPreloader';
@@ -254,9 +255,13 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         return { parent: bunnyParentHash, paths: EMPTY_BUNNY_PATHS, settled: true };
       }
       const cached = getCachedBunnyPlaybackPaths(bunnyParentHash);
-      return cached !== undefined
-        ? { parent: bunnyParentHash, paths: cached, settled: true }
-        : { parent: bunnyParentHash, paths: EMPTY_BUNNY_PATHS, settled: false };
+      if (cached !== undefined) {
+        return { parent: bunnyParentHash, paths: cached, settled: true };
+      }
+      if (isBunnySelectionCircuitOpen()) {
+        return { parent: bunnyParentHash, paths: EMPTY_BUNNY_PATHS, settled: true };
+      }
+      return { parent: bunnyParentHash, paths: EMPTY_BUNNY_PATHS, settled: false };
     });
     const [failedBunnyHlsUrl, setFailedBunnyHlsUrl] = useState<string | null>(null);
     const bunnyHlsFailed = !!hlsUrl && failedBunnyHlsUrl === hlsUrl;
@@ -377,6 +382,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       const cached = getCachedBunnyPlaybackPaths(bunnyParentHash);
       if (cached !== undefined) {
         setBunnySelection({ parent: bunnyParentHash, paths: cached, settled: true });
+        return;
+      }
+      if (isBunnySelectionCircuitOpen()) {
+        setBunnySelection({ parent: bunnyParentHash, paths: EMPTY_BUNNY_PATHS, settled: true });
         return;
       }
       let cancelled = false;
@@ -1143,6 +1152,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setAuthDeniedAfterVerification(false);
 
         const tryStartIfActive = () => {
+          deferredPlayForBunnyRef.current = false;
           if (shouldBePlayingRef.current && videoRef.current === video && video.paused) {
             video.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start HLS playback:`, error);

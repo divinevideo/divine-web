@@ -8,6 +8,7 @@ import {
   extractBunnyParentHash,
   getCachedBunnyPlaybackPaths,
   isBunnyPlaybackUrl,
+  isBunnySelectionCircuitOpen,
   parseBunnyPlaybackSelection,
   resetBunnyPlaybackSelectionCache,
   selectBunnyPlaybackPaths,
@@ -201,6 +202,51 @@ describe('bunnyPlayback', () => {
 
       resolvers.forEach((resolve) => resolve());
       await Promise.all(inflight);
+    });
+
+    it('opens a 30s circuit breaker after 3 consecutive service failures and recovers after cooldown', async () => {
+      let nowMs = 10_000;
+      const hashes = Array.from({ length: 5 }, (_, i) => (i + 1).toString(16).repeat(64));
+      const failingFetch = vi.fn().mockResolvedValue(new Response(null, { status: 503 }));
+
+      expect(isBunnySelectionCircuitOpen(nowMs)).toBe(false);
+      await selectBunnyPlaybackPaths(hashes[0], { fetchFn: failingFetch, now: () => nowMs });
+      await selectBunnyPlaybackPaths(hashes[1], { fetchFn: failingFetch, now: () => nowMs });
+      expect(isBunnySelectionCircuitOpen(nowMs)).toBe(false);
+
+      await selectBunnyPlaybackPaths(hashes[2], { fetchFn: failingFetch, now: () => nowMs });
+      expect(isBunnySelectionCircuitOpen(nowMs)).toBe(true);
+      expect(failingFetch).toHaveBeenCalledTimes(3);
+
+      // While circuit is open, lookups fast-fail to canonical without calling fetch.
+      const skipped = await selectBunnyPlaybackPaths(hashes[3], { fetchFn: failingFetch, now: () => nowMs });
+      expect(skipped.size).toBe(0);
+      expect(failingFetch).toHaveBeenCalledTimes(3);
+
+      // After 30s cooldown, a healthy response closes the circuit and resumes Bunny selection.
+      nowMs += 30_000;
+      expect(isBunnySelectionCircuitOpen(nowMs)).toBe(false);
+      const healthyFetch = vi.fn().mockResolvedValue(makeJsonResponse({
+        version: 1,
+        host: 'media-bunny.divine.video',
+        paths: [`/${hashes[4]}/720p.mp4`],
+      }));
+      const recovered = await selectBunnyPlaybackPaths(hashes[4], { fetchFn: healthyFetch, now: () => nowMs });
+      expect([...recovered]).toEqual([`/${hashes[4]}/720p.mp4`]);
+      expect(isBunnySelectionCircuitOpen(nowMs)).toBe(false);
+    });
+
+    it('does not trip the circuit breaker on per-blob 404 responses', async () => {
+      const hashes = Array.from({ length: 4 }, (_, i) => (i + 2).toString(16).repeat(64));
+      const notFoundFetch = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
+
+      for (const hash of hashes) {
+        const res = await selectBunnyPlaybackPaths(hash, { fetchFn: notFoundFetch });
+        expect(res.size).toBe(0);
+      }
+
+      expect(isBunnySelectionCircuitOpen()).toBe(false);
+      expect(notFoundFetch).toHaveBeenCalledTimes(4);
     });
   });
 });

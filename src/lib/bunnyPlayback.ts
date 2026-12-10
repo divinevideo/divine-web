@@ -10,6 +10,8 @@ const MAX_CACHE_ENTRIES = 256;
 const MAX_IN_FLIGHT_REQUESTS = 8;
 const MAX_RESPONSE_BYTES = 8192;
 const DEFAULT_TIMEOUT_MS = 1000;
+const CIRCUIT_BREAKER_THRESHOLD = 3;
+const CIRCUIT_BREAKER_RESET_MS = 30_000;
 
 const LOWERCASE_HEX_HASH_RE = /^[0-9a-f]{64}$/;
 const BUNNY_CANONICAL_PATH_RE = /^\/([0-9a-f]{64})(?:\/(?:720p|480p)\.mp4|\/hls\/master\.m3u8)?$/;
@@ -23,6 +25,25 @@ interface CacheEntry {
 
 const selectionCache = new Map<string, CacheEntry>();
 const inFlightSelections = new Map<string, Promise<ReadonlySet<string>>>();
+let consecutiveFailures = 0;
+let circuitOpenUntil = 0;
+
+/** True while the lookup circuit breaker is open after repeated service failures. */
+export function isBunnySelectionCircuitOpen(now: number = Date.now()): boolean {
+  return now < circuitOpenUntil;
+}
+
+function recordLookupSuccess(): void {
+  consecutiveFailures = 0;
+  circuitOpenUntil = 0;
+}
+
+function recordLookupFailure(now: number): void {
+  consecutiveFailures += 1;
+  if (consecutiveFailures >= CIRCUIT_BREAKER_THRESHOLD) {
+    circuitOpenUntil = now + CIRCUIT_BREAKER_RESET_MS;
+  }
+}
 
 export interface SelectBunnyPlaybackOptions {
   fetchFn?: typeof fetch;
@@ -217,11 +238,16 @@ export async function selectBunnyPlaybackPaths(
   if (!LOWERCASE_HEX_HASH_RE.test(parent)) return EMPTY_BUNNY_PATHS;
 
   const nowFn = options.now ?? Date.now;
-  const cached = getCachedBunnyPlaybackPaths(parent, nowFn());
+  const now = nowFn();
+  const cached = getCachedBunnyPlaybackPaths(parent, now);
   if (cached !== undefined) return cached;
 
   const pending = inFlightSelections.get(parent);
   if (pending) return pending;
+
+  if (isBunnySelectionCircuitOpen(now)) {
+    return EMPTY_BUNNY_PATHS;
+  }
 
   if (inFlightSelections.size >= MAX_IN_FLIGHT_REQUESTS) {
     return EMPTY_BUNNY_PATHS;
@@ -233,6 +259,19 @@ export async function selectBunnyPlaybackPaths(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let outcomeRecorded = false;
+  const recordFailureOnce = () => {
+    if (!outcomeRecorded) {
+      outcomeRecorded = true;
+      recordLookupFailure(nowFn());
+    }
+  };
+  const recordSuccessOnce = () => {
+    if (!outcomeRecorded) {
+      outcomeRecorded = true;
+      recordLookupSuccess();
+    }
+  };
 
   const fetchAndParse = (async (): Promise<ReadonlySet<string>> => {
     try {
@@ -244,23 +283,32 @@ export async function selectBunnyPlaybackPaths(
       });
 
       if (response.status !== 200) {
+        if (response.status >= 500) {
+          recordFailureOnce();
+        }
         return EMPTY_BUNNY_PATHS;
       }
 
       const text = await readBoundedText(response, MAX_RESPONSE_BYTES);
-      if (text === null) return EMPTY_BUNNY_PATHS;
+      if (text === null) {
+        recordFailureOnce();
+        return EMPTY_BUNNY_PATHS;
+      }
 
       const parsed: unknown = JSON.parse(text);
       const selected = parseBunnyPlaybackSelection(parent, parsed);
+      recordSuccessOnce();
       storeCachedSelection(parent, selected, nowFn());
       return selected;
     } catch {
+      recordFailureOnce();
       return EMPTY_BUNNY_PATHS;
     }
   })();
 
   const timeoutPromise = new Promise<ReadonlySet<string>>((resolve) => {
     timeoutId = setTimeout(() => {
+      recordFailureOnce();
       controller.abort();
       resolve(EMPTY_BUNNY_PATHS);
     }, timeoutMs);
@@ -278,8 +326,10 @@ export async function selectBunnyPlaybackPaths(
   }
 }
 
-/** Clears cached and in-flight selections (for unit tests). */
+/** Clears cached selections, in-flight lookups, and circuit breaker state (for unit tests). */
 export function resetBunnyPlaybackSelectionCache(): void {
   selectionCache.clear();
   inFlightSelections.clear();
+  consecutiveFailures = 0;
+  circuitOpenUntil = 0;
 }
