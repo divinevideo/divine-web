@@ -48,9 +48,9 @@ function renderWithRoute(path: string, report = vi.fn()) {
   return render(routeTree(path, report));
 }
 
-function setLookupResult(result: { video: unknown; isLoading: boolean }) {
+function setLookupResult(result: { video: unknown; isLoading: boolean; isFetching?: boolean }) {
   mockUseVideoByIdFunnelcake.mockReturnValue({
-    videos: null, windowOffset: 0, error: null, ...result,
+    videos: null, windowOffset: 0, error: null, isFetching: false, ...result,
   });
 }
 
@@ -102,6 +102,28 @@ describe('LegacyVineVideoPage', () => {
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
     expect(screen.queryByText('404')).not.toBeInTheDocument();
     expect(report).not.toHaveBeenCalledWith('error');
+  });
+
+  it('keeps the first resolved clip when a later lookup returns another event', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false });
+    const view = renderWithRoute('/v/legacy12345');
+
+    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) }, isLoading: false });
+    view.rerender(routeTree('/v/legacy12345', vi.fn()));
+
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+  });
+
+  it('keeps a cached clip when the refetch behind it fails', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLoading: false, isFetching: true });
+    const view = renderWithRoute('/v/legacy12345');
+
+    setLookupResult({ video: null, isLoading: false });
+    view.rerender(routeTree('/v/legacy12345', vi.fn()));
+    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) }, isLoading: false });
+    view.rerender(routeTree('/v/legacy12345', vi.fn()));
+
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
   });
 
   it('shows NotFound when returning to an alias whose lookup settled empty after leaving it', () => {

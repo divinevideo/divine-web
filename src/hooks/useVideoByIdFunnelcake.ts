@@ -50,6 +50,8 @@ interface UseVideoByIdResult {
   isFetchingNextPage: boolean;
   fetchNextPage: () => Promise<ParsedVideoData[] | null>;
   isLoading: boolean;
+  /** The direct single-video lookup is in flight, so `video` may be a cached copy. */
+  isFetching: boolean;
   error: Error | null;
 }
 
@@ -553,6 +555,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       return fetchVisiblePagePastBlocked(fetchNextFeaturedPage, featuredVideos, blockedPubkeys, isVideoVisible);
     },
     isLoading,
+    isFetching: singleVideoQuery.isFetching,
     error,
   };
 }

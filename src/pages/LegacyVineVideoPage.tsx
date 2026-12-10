@@ -25,20 +25,27 @@ export function LegacyVineVideoPage() {
   const directVideo = Boolean(target.address || (target.eventId && couldNameVideoEvent(legacyVineId)));
   const needsLookup = Boolean(legacyVineId && !directVideo);
 
-  const { video, isLoading } = useVideoByIdFunnelcake({
+  const { video, isLoading, isFetching } = useVideoByIdFunnelcake({
     videoId: legacyVineId,
     enabled: needsLookup,
   });
 
-  // Once the archive ID has resolved, keep that event on screen. The lookup
-  // stays mounted under the player, and a failed background refetch comes
-  // back as null, which must not swap a playing clip for NotFound.
-  // Leaving the route ID drops it, so a later visit sees its own lookup result.
-  const [resolved, setResolved] = useState<{ routeId: string; eventId: string } | null>(null);
-  const current = video
-    ? { routeId: legacyVineId, eventId: video.id }
-    : resolved?.routeId === legacyVineId ? resolved : null;
-  if (current?.routeId !== resolved?.routeId || current?.eventId !== resolved?.eventId) {
+  // Once the lookup settles, the resolved event stays on screen. The lookup stays
+  // mounted under the player, and a background refetch must not switch clips, or
+  // swap a playing one for NotFound when it fails and comes back as null.
+  // Until then `video` may be cached from an earlier visit, so the fresh result
+  // replaces it. Leaving the route ID drops the held event.
+  const [resolved, setResolved] = useState<{ routeId: string; eventId: string; settled: boolean } | null>(null);
+  const held = resolved?.routeId === legacyVineId ? resolved : null;
+  const eventId = held?.settled ? held.eventId : video?.id ?? held?.eventId;
+  const current = eventId
+    ? { routeId: legacyVineId, eventId, settled: Boolean(held?.settled) || !isFetching }
+    : null;
+  if (
+    current?.routeId !== resolved?.routeId
+    || current?.eventId !== resolved?.eventId
+    || current?.settled !== resolved?.settled
+  ) {
     setResolved(current);
   }
   const archiveEventId = current?.eventId;

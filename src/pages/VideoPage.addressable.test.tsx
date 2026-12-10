@@ -2,7 +2,7 @@
 // kind:pubkey:d coordinate) opens that author's video and no one else's.
 // The data hooks are real; only the Funnelcake client and the relay are faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { createHead, UnheadProvider } from '@unhead/react/client';
@@ -88,8 +88,7 @@ vi.mock('@/components/VideoCard', () => ({
   ),
 }));
 
-function renderAt(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderAt(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
     <UnheadProvider head={createHead()}>
       <QueryClientProvider client={client}>
@@ -214,6 +213,23 @@ describe('VideoPage author-named video links', () => {
     if (canonicalUrl) {
       expect(document.querySelector('meta[property="og:url"]')).toHaveAttribute('content', canonicalUrl);
     }
+  });
+
+  it('replaces a stale cached archive result with the fresh lookup on a return visit', async () => {
+    const archiveVideo = (id: string) => ({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+      video_url: 'https://media.example/classic.mp4', classic: true, platform: 'vine',
+    });
+    mockFetchVideoById.mockResolvedValue(archiveVideo('d'.repeat(64)));
+    client = renderAt('/v/legacy12345');
+    expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+
+    cleanup();
+    await client.invalidateQueries({ refetchType: 'none' });
+    mockFetchVideoById.mockResolvedValue(archiveVideo('e'.repeat(64)));
+    renderAt('/v/legacy12345', client);
+
+    await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
   });
 
   it('keeps a missing classic clip on its original URL', async () => {
