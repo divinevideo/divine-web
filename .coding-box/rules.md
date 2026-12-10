@@ -26,7 +26,7 @@
 
 Declared checks run in fastest-first order and stop on the first failure:
 
-1. `analytics-contract`: `node scripts/check-analytics-contract.mjs` verifies the pinned analytics contract manifest (`analytics-contract.manifest.json` and `analytics-event-id-vectors.json`).
+1. `analytics-contract`: `node scripts/check-analytics-contract.mjs` verifies the manifest, generated TypeScript, and event ID vectors against `analytics-contract.lock`.
 2. `typecheck`: `tsc -p tsconfig.app.json --noEmit` validates TypeScript types across the app.
 3. `lint`: `eslint` enforces ESLint and React Hooks rules without auto-fixing.
 4. `unit`: `vitest run` executes the Vitest test suite in single-run mode under jsdom.
@@ -35,8 +35,8 @@ Run the narrowest relevant Vitest file while iterating (`vitest run path/to/file
 
 ## Protected Files and Change Boundaries
 
-- Never edit protected test or config files (`eslint.config.js`, `vite.config.ts`, `tsconfig*.json`, `playwright.config.ts`, `analytics-contract.manifest.json`, `analytics-event-id-vectors.json`, `scripts/check-analytics-contract.mjs`, `package.json`, `package-lock.json`, `.npmrc`) to weaken or silence a check; explain any necessary edit in the pull request summary.
-- Adding new regression test files under `src/` is encouraged and is not blocked by `protectedTestPaths`.
+- Never edit paths listed in `protectedTestPaths` to weaken or silence a check. Explain any necessary edit in the pull request summary.
+- Colocate new regression tests with the code they cover. Keep shared Vitest helpers under `src/test/`.
 - Keep changes scoped to the issue and avoid editing `.github/workflows/**`, `.coding-box.json`, or unrelated workspace packages unless explicitly requested.
 - Follow Conventional Commit titles (`feat:`, `fix:`, `chore:`, `refactor:`, `test:`, `docs:`) because `.github/workflows/semantic_pr.yml` enforces semantic pull request titles in CI.
 
