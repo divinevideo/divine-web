@@ -36,30 +36,133 @@ const firebaseConfig = {
   measurementId: "G-FTDHC8JHYF"
 };
 
-type FirebaseAnalyticsModule = typeof import('firebase/analytics');
-type FirebasePerformanceModule = typeof import('firebase/performance');
+interface FirebaseAnalyticsRuntime {
+  logEvent: typeof import('firebase/analytics').logEvent;
+  setUserId: typeof import('firebase/analytics').setUserId;
+  setAnalyticsCollectionEnabled: typeof import('firebase/analytics').setAnalyticsCollectionEnabled;
+  trace: typeof import('firebase/performance').trace;
+}
+
+const MAX_PENDING_EVENTS = 50;
 
 let app: FirebaseApp | null = null;
 let analytics: Analytics | null = null;
-let analyticsMod: FirebaseAnalyticsModule | null = null;
 let firebasePerf: FirebasePerformance | null = null;
-let performanceMod: FirebasePerformanceModule | null = null;
+let runtime: FirebaseAnalyticsRuntime | null = null;
 let analyticsEnabled = false;
 let consentGranted = false;
-let enablePromise: Promise<void> | null = null;
-let errorHandlersSetUp = false;
-let pendingUserId: string | null | undefined;
-let pendingFirstPlaybackTime: number | undefined;
+let errorHandlersRegistered = false;
+let loadingFirebasePromise: Promise<void> | null = null;
+// What was tracked while the SDKs load. Firebase applies a user id to whatever it sends
+// next, not to each event, so the queue only ever holds events for one account: a user id
+// change during the load drops the events queued before it (see setAnalyticsUserId).
+let pendingUserId: string | null | undefined = undefined;
+// The user id most recently reported by the app, whatever the consent or load state.
+let knownUserId: string | null | undefined = undefined;
+const pendingEvents: Array<{ eventName: string; params?: Record<string, unknown> }> = [];
+
+function clearPending(): void {
+  pendingEvents.length = 0;
+  pendingUserId = undefined;
+}
+
+type FirebaseModules = [
+  typeof import('firebase/app'),
+  typeof import('firebase/analytics'),
+  typeof import('firebase/performance'),
+];
+
+/** Initialize the app, analytics and performance from the loaded SDK modules and turn collection on. */
+function startFirebase([firebaseAppMod, firebaseAnalyticsMod, firebasePerfMod]: FirebaseModules): void {
+  if (!app) {
+    app = firebaseAppMod.initializeApp(firebaseConfig);
+    console.log('[Analytics] Firebase App initialized');
+  }
+
+  runtime = {
+    logEvent: firebaseAnalyticsMod.logEvent,
+    setUserId: firebaseAnalyticsMod.setUserId,
+    setAnalyticsCollectionEnabled: firebaseAnalyticsMod.setAnalyticsCollectionEnabled,
+    trace: firebasePerfMod.trace,
+  };
+
+  if (!analytics) {
+    analytics = firebaseAnalyticsMod.getAnalytics(app);
+  }
+  runtime.setAnalyticsCollectionEnabled(analytics, true);
+  if (!firebasePerf) {
+    firebasePerf = firebasePerfMod.getPerformance(app);
+  }
+  analyticsEnabled = true;
+
+  console.log('[Analytics] Firebase Analytics enabled (consent granted)');
+  console.log('[Performance] Firebase Performance Monitoring enabled');
+
+  if (!errorHandlersRegistered) {
+    errorHandlersRegistered = true;
+    setupErrorHandlers();
+  }
+}
+
+/** Send the user id, then the events tracked for it while the SDKs were loading. */
+function replayPendingAnalytics(): void {
+  if (pendingUserId !== undefined) {
+    const queuedUserId = pendingUserId;
+    pendingUserId = undefined;
+    setAnalyticsUserId(queuedUserId);
+  }
+
+  while (pendingEvents.length > 0 && analytics && runtime && analyticsEnabled) {
+    const next = pendingEvents.shift();
+    if (!next) continue;
+    try {
+      runtime.logEvent(analytics, next.eventName, next.params);
+    } catch (error) {
+      console.error('[Analytics] Failed to replay queued event:', next.eventName, error);
+    }
+  }
+}
+
+/** True while consent is granted and the SDKs are loading: the only window the queue covers. */
+function isLoadPending(): boolean {
+  return consentGranted && loadingFirebasePromise !== null;
+}
+
+/** Load the Firebase SDKs once consent is granted, then start them and replay the queue. */
+function loadFirebaseAndEnable(): Promise<void> {
+  if (loadingFirebasePromise) return loadingFirebasePromise;
+
+  loadingFirebasePromise = Promise.all([
+    import('firebase/app'),
+    import('firebase/analytics'),
+    import('firebase/performance'),
+  ])
+    .then((modules) => {
+      if (isSuppressed() || !consentGranted) return;
+      startFirebase(modules);
+      replayPendingAnalytics();
+    })
+    .catch((error) => {
+      // Nothing will send what was queued for this load; a later consent grant loads afresh.
+      clearPending();
+      console.error('[Analytics] Failed to enable analytics:', error);
+    })
+    .finally(() => {
+      loadingFirebasePromise = null;
+    });
+
+  return loadingFirebasePromise;
+}
 
 /**
  * Register the GDPR consent listener for Firebase Analytics and Performance.
- * Firebase modules are dynamically imported only after consent is granted.
+ * Firebase SDKs are dynamically imported only after GDPR consent is granted.
  */
 export function initializeAnalytics() {
   try {
     if (typeof window === 'undefined') return;
 
-    // Hard block — never initialize Firebase or listen for consent under the
+    // Hard block — never load, initialize Firebase, or listen for consent under the
     // suppression flag. Firebase's auto-tracking + GTM bootstrap (page_view,
     // installations, remoteconfig) fire from initializeApp regardless of
     // consent state, so blocking only enableAnalytics is too late.
@@ -71,6 +174,7 @@ export function initializeAnalytics() {
     console.log('[Analytics] Consent listener registered (Firebase deferred until consent)');
 
     onAnalyticsConsentChanged((consented) => {
+      consentGranted = consented;
       if (consented) {
         void enableAnalytics();
       } else {
@@ -82,74 +186,27 @@ export function initializeAnalytics() {
   }
 }
 
-async function enableAnalytics(): Promise<void> {
+function enableAnalytics() {
   if (isSuppressed() || analyticsEnabled) return;
-  consentGranted = true;
 
-  if (analytics && analyticsMod) {
-    analyticsMod.setAnalyticsCollectionEnabled(analytics, true);
-    analyticsEnabled = true;
-    console.log('[Analytics] Firebase Analytics enabled (consent granted)');
+  if (analytics && runtime) {
+    try {
+      runtime.setAnalyticsCollectionEnabled(analytics, true);
+      analyticsEnabled = true;
+      console.log('[Analytics] Firebase Analytics enabled (consent granted)');
+    } catch (error) {
+      console.error('[Analytics] Failed to enable analytics:', error);
+    }
     return;
   }
 
-  if (enablePromise) {
-    return enablePromise;
-  }
-
-  enablePromise = (async () => {
-    try {
-      const [appMod, nextAnalyticsMod, nextPerfMod] = await Promise.all([
-        import('firebase/app'),
-        import('firebase/analytics'),
-        import('firebase/performance'),
-      ]);
-
-      // Consent may have been revoked or analytics suppressed while modules loaded.
-      if (!consentGranted || isSuppressed()) {
-        return;
-      }
-
-      if (!app) {
-        app = appMod.initializeApp(firebaseConfig);
-        console.log('[Analytics] Firebase App initialized');
-      }
-
-      analyticsMod = nextAnalyticsMod;
-      performanceMod = nextPerfMod;
-      analytics = analyticsMod.getAnalytics(app);
-      analyticsMod.setAnalyticsCollectionEnabled(analytics, true);
-      firebasePerf = performanceMod.getPerformance(app);
-      analyticsEnabled = true;
-
-      if (pendingUserId !== undefined) setAnalyticsUserId(pendingUserId);
-      if (pendingFirstPlaybackTime !== undefined) logFirstVideoPlayback(pendingFirstPlaybackTime);
-
-      console.log('[Analytics] Firebase Analytics enabled (consent granted)');
-      console.log('[Performance] Firebase Performance Monitoring enabled');
-
-      if (!errorHandlersSetUp) {
-        setupErrorHandlers();
-        errorHandlersSetUp = true;
-      }
-    } catch (error) {
-      console.error('[Analytics] Failed to enable analytics:', error);
-    } finally {
-      pendingUserId = undefined;
-      pendingFirstPlaybackTime = undefined;
-      enablePromise = null;
-    }
-  })();
-
-  return enablePromise;
+  void loadFirebaseAndEnable();
 }
 
 function disableAnalytics() {
-  consentGranted = false;
-  pendingUserId = undefined;
-  pendingFirstPlaybackTime = undefined;
-  if (analytics && analyticsMod) {
-    analyticsMod.setAnalyticsCollectionEnabled(analytics, false);
+  clearPending();
+  if (analytics && runtime) {
+    runtime.setAnalyticsCollectionEnabled(analytics, false);
   }
   analyticsEnabled = false;
   console.log('[Analytics] Firebase Analytics disabled (consent revoked)');
@@ -159,10 +216,16 @@ function disableAnalytics() {
  * Log a custom analytics event
  */
 export function trackEvent(eventName: string, params?: Record<string, unknown>) {
-  if (isSuppressed() || !analytics || !analyticsMod || !analyticsEnabled) return;
+  if (isSuppressed()) return;
+  if (!analytics || !runtime || !analyticsEnabled) {
+    if (isLoadPending() && pendingEvents.length < MAX_PENDING_EVENTS) {
+      pendingEvents.push({ eventName, params });
+    }
+    return;
+  }
 
   try {
-    analyticsMod.logEvent(analytics, eventName, params);
+    runtime.logEvent(analytics, eventName, params);
     console.log('[Analytics] Event tracked:', eventName, params);
   } catch (error) {
     console.error('[Analytics] Failed to track event:', error);
@@ -187,10 +250,10 @@ function serializeContext(context?: Record<string, unknown>): string {
  * Log an error event
  */
 export function trackError(error: Error, context?: Record<string, unknown>) {
-  if (isSuppressed() || !analytics || !analyticsMod || !analyticsEnabled) return;
+  if (isSuppressed() || !analytics || !runtime || !analyticsEnabled) return;
 
   try {
-    analyticsMod.logEvent(analytics, 'error', {
+    runtime.logEvent(analytics, 'error', {
       error_message: error.message,
       error_stack: error.stack,
       error_name: error.name,
@@ -208,10 +271,10 @@ export function trackError(error: Error, context?: Record<string, unknown>) {
  * and this echo must not become a second Sentry event for the same incident (#459).
  */
 export function trackNonFatalError(error: Error, context?: Record<string, unknown>) {
-  if (isSuppressed() || !analytics || !analyticsMod || !analyticsEnabled) return;
+  if (isSuppressed() || !analytics || !runtime || !analyticsEnabled) return;
 
   try {
-    analyticsMod.logEvent(analytics, 'exception', {
+    runtime.logEvent(analytics, 'exception', {
       description: error.message,
       fatal: false,
       error_name: error.name,
@@ -229,18 +292,27 @@ export function trackNonFatalError(error: Error, context?: Record<string, unknow
  */
 export function setAnalyticsUserId(userId: string | null) {
   if (isSuppressed()) return;
-  if (consentGranted && enablePromise && !analyticsEnabled) {
-    pendingUserId = userId;
+  const previousUserId = knownUserId;
+  knownUserId = userId;
+  if (!analytics || !runtime || !analyticsEnabled) {
+    if (isLoadPending()) {
+      // Another account (or a sign-out) replaces the one the queued events were tracked
+      // under: they must not be sent under the new user id, and Firebase can't attach the
+      // old id to them.
+      if (previousUserId !== undefined && previousUserId !== userId) {
+        pendingEvents.length = 0;
+      }
+      pendingUserId = userId;
+    }
     return;
   }
-  if (!analytics || !analyticsMod || !analyticsEnabled) return;
 
   try {
     if (userId) {
-      analyticsMod.setUserId(analytics, userId);
+      runtime.setUserId(analytics, userId);
       debugLog('[Analytics] User ID set:', userId);
     } else {
-      analyticsMod.setUserId(analytics, null);
+      runtime.setUserId(analytics, null);
       console.log('[Analytics] User ID cleared');
     }
   } catch (error) {
@@ -331,11 +403,6 @@ export function trackFirstVideoPlayback() {
   firstVideoPlaybackTracked = true;
 
   const timeToFirstVideo = Math.round(window.performance.now());
-
-  if (!isSuppressed() && consentGranted && enablePromise && !analyticsEnabled) {
-    pendingFirstPlaybackTime = timeToFirstVideo;
-    return;
-  }
   logFirstVideoPlayback(timeToFirstVideo);
 }
 
@@ -357,10 +424,10 @@ function logFirstVideoPlayback(timeToFirstVideo: number) {
  * @returns A trace object with stop() method, or null if performance not initialized
  */
 export function startTrace(traceName: string): PerformanceTrace | null {
-  if (isSuppressed() || !firebasePerf || !performanceMod || !analyticsEnabled) return null;
+  if (isSuppressed() || !firebasePerf || !runtime || !analyticsEnabled) return null;
 
   try {
-    const customTrace = performanceMod.trace(firebasePerf, traceName);
+    const customTrace = runtime.trace(firebasePerf, traceName);
     customTrace.start();
     return customTrace;
   } catch (error) {

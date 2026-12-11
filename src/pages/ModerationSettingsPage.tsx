@@ -45,7 +45,7 @@ import {
   type FunnelcakeApiMode,
 } from '@/config/api';
 import { resetAllFunnelcakeCircuits } from '@/lib/funnelcakeHealth';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from '@/lib/dateFormat';
 import { nip19 } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 

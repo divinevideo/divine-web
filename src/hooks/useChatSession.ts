@@ -6,7 +6,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useCurrentUser } from './useCurrentUser';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { ChatStore, chatQueryScope } from '@/lib/chat/store';
-import { classifyInvitePath, consumeInvite, parseExplicitInvite, parseInviteHash, parseInviteUrl, peekInvite, resumeInviteUrl, stashInvite, stripInviteFromUrl } from '@/lib/chat/invite';
+import { consumeInvite, parseExplicitInvite, parseInviteHash, parseInviteUrl, peekInvite, resumeInviteUrl, stashInvite, stripInviteFromUrl } from '@/lib/chat/invite';
+import { classifyInvitePath } from '@/lib/chat/invitePath';
 import { probeSignerCapabilities } from '@/lib/chat/protocol';
 
 export function useChatSession() {

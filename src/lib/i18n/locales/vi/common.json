@@ -1558,6 +1558,11 @@
   "uiSheet": {
     "close": "Đóng"
   },
+  "lazyOverlay": {
+    "loading": "Đang tải…",
+    "loadFailed": "Không tải được nội dung này.",
+    "reloadPage": "Tải lại trang"
+  },
   "uiDialog": {
     "close": "Đóng"
   },

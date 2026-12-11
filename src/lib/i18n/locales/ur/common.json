@@ -1558,6 +1558,11 @@
   "uiSheet": {
     "close": "بند کریں"
   },
+  "lazyOverlay": {
+    "loading": "لوڈ ہو رہا ہے…",
+    "loadFailed": "یہ لوڈ نہیں ہو سکا۔",
+    "reloadPage": "صفحہ دوبارہ لوڈ کریں"
+  },
   "uiDialog": {
     "close": "بند کریں"
   },

@@ -27,6 +27,16 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
+Lazily loaded video card dialogs show a loading dialog while their chunks
+arrive. Their error boundaries run the same recovery and offer a dismissible
+reload prompt if the dialog cannot open. The fullscreen feed's error boundary
+closes its request. While the fullscreen chunk downloads, a closable black
+modal placeholder covers the page, makes it inert, and takes focus; Escape
+or its back button closes it. Leaving the history entry the
+request was opened on before the feed first shows, or leaving the layout,
+cancels that request, so it cannot open late or close a new fullscreen request
+from the destination. A page rewriting its own URL in place (a replace on the
+same path) keeps the request.
 [`src/App.tsx`](./src/App.tsx) assembles multiple provider layers and UI
 primitives (toast, tooltip). Add new providers there. [`src/AppRouter.tsx`](./src/AppRouter.tsx) defines all routes using
 react-router-dom `BrowserRouter`. Primary feed routes (`Index`, `DiscoveryPage`,

@@ -6,6 +6,7 @@ import type { ParsedVideoData } from '@/types/video';
 
 interface FullscreenFeedState {
   isOpen: boolean;
+  requestId: number;
   videos: ParsedVideoData[];
   startIndex: number;
 }
@@ -13,7 +14,7 @@ interface FullscreenFeedState {
 interface FullscreenFeedContextType {
   state: FullscreenFeedState;
   enterFullscreen: (videos: ParsedVideoData[], startIndex: number) => void;
-  exitFullscreen: () => void;
+  exitFullscreen: (requestId: number) => void;
   // For BottomNav to trigger fullscreen on current feed
   requestFullscreen: () => void;
   setVideosForFullscreen: (videos: ParsedVideoData[], onLoadMore?: () => void, hasMore?: boolean) => void;
@@ -29,6 +30,7 @@ const FullscreenFeedContext = createContext<FullscreenFeedContextType | undefine
 export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<FullscreenFeedState>({
     isOpen: false,
+    requestId: 0,
     videos: [],
     startIndex: 0,
   });
@@ -39,18 +41,18 @@ export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
   const [hasMore, setHasMore] = useState<boolean>(false);
 
   const enterFullscreen = useCallback((videos: ParsedVideoData[], startIndex: number) => {
-    setState({
+    setState(previous => ({
       isOpen: true,
+      requestId: previous.requestId + 1,
       videos,
       startIndex,
-    });
+    }));
   }, []);
 
-  const exitFullscreen = useCallback(() => {
-    setState(prev => ({
-      ...prev,
-      isOpen: false,
-    }));
+  const exitFullscreen = useCallback((requestId: number) => {
+    setState(previous => previous.requestId === requestId && previous.isOpen
+      ? { ...previous, isOpen: false }
+      : previous);
   }, []);
 
   // Called by BottomNav to request fullscreen mode

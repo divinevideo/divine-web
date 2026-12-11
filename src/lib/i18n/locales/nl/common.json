@@ -1558,6 +1558,11 @@
   "uiSheet": {
     "close": "Sluiten"
   },
+  "lazyOverlay": {
+    "loading": "Bezig met laden…",
+    "loadFailed": "Dit kon niet worden geladen.",
+    "reloadPage": "Pagina opnieuw laden"
+  },
   "uiDialog": {
     "close": "Sluiten"
   },

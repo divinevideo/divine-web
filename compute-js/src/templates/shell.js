@@ -94,7 +94,7 @@ export function renderShell({
   const modulePreloads = Array.isArray(staticAssets?.modulePreloads) ? staticAssets.modulePreloads : [];
   const extraScripts = Array.isArray(staticAssets?.extraScripts) ? staticAssets.extraScripts : [];
   const modulePreloadTags = modulePreloads
-    .filter(Boolean)
+    .filter(href => href && href !== mainScript)
     .map(href => `<link rel="modulepreload" href="${escapeHtml(href)}" crossorigin />`)
     .join('\n  ');
   const extraScriptTags = extraScripts
@@ -157,7 +157,7 @@ export function renderShell({
   <link rel="dns-prefetch" href="//relay.divine.video" />
   <link rel="preconnect" href="https://relay.divine.video" crossorigin />
 
-  ${mainScript ? `<link rel="modulepreload" href="${escapeHtml(mainScript)}" />` : ''}
+  ${mainScript ? `<link rel="modulepreload" href="${escapeHtml(mainScript)}" crossorigin />` : ''}
   ${modulePreloadTags}
   ${preloadLinks}
 

@@ -1558,6 +1558,11 @@
   "uiSheet": {
     "close": "关闭"
   },
+  "lazyOverlay": {
+    "loading": "正在加载…",
+    "loadFailed": "加载失败。",
+    "reloadPage": "重新加载页面"
+  },
   "uiDialog": {
     "close": "关闭"
   },

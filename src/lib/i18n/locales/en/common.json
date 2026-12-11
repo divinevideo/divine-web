@@ -1558,6 +1558,11 @@
   "uiSheet": {
     "close": "Close"
   },
+  "lazyOverlay": {
+    "loading": "Loading…",
+    "loadFailed": "This didn't load.",
+    "reloadPage": "Reload page"
+  },
   "uiDialog": {
     "close": "Close"
   },

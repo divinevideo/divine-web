@@ -1558,6 +1558,11 @@
   "uiSheet": {
     "close": "닫기"
   },
+  "lazyOverlay": {
+    "loading": "불러오는 중…",
+    "loadFailed": "불러오지 못했어요.",
+    "reloadPage": "페이지 새로고침"
+  },
   "uiDialog": {
     "close": "닫기"
   },

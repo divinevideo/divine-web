@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type {
   ButtonHTMLAttributes,
   HTMLAttributes,
@@ -74,8 +74,8 @@ vi.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenuContent: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
-  DropdownMenuItem: ({ children }: { children: ReactNode }) => (
-    <div>{children}</div>
+  DropdownMenuItem: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
+    <div onClick={onClick}>{children}</div>
   ),
   DropdownMenuSeparator: () => <div />,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => (
@@ -147,20 +147,53 @@ vi.mock('@/components/ThumbnailPlayer', () => ({
   ),
 }));
 
+const dialogMocks = vi.hoisted(() => {
+  const failingChunks = new Set<string>();
+  return {
+    failingChunks,
+    /** Throw what React.lazy throws when a deploy has replaced the chunk's hashed file. */
+    throwIfChunkFails(name: string) {
+      if (failingChunks.has(name)) {
+        throw new TypeError(`Failed to fetch dynamically imported module: https://divine.video/assets/${name}-abc123.js`);
+      }
+    },
+    reloadAfterModuleLoadFailure: vi.fn(),
+    prefetchWhenIdle: vi.fn(),
+  };
+});
+
+vi.mock('@/lib/prefetchWhenIdle', () => ({
+  prefetchWhenIdle: dialogMocks.prefetchWhenIdle,
+}));
+
+vi.mock('@/lib/moduleLoadRecovery', () => ({
+  reloadAfterModuleLoadFailure: dialogMocks.reloadAfterModuleLoadFailure,
+}));
+
 vi.mock('@/components/VideoCommentsModal', () => ({
-  VideoCommentsModal: ({ open }: { open: boolean }) => (
-    <div data-testid="video-comments-modal" data-open={open} />
-  ),
+  VideoCommentsModal: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
+    dialogMocks.throwIfChunkFails('VideoCommentsModal');
+    return (
+      <div data-testid="comments-modal" data-open={String(open)}>
+        <button type="button" onClick={() => onOpenChange(false)}>Close comments</button>
+      </div>
+    );
+  },
 }));
 
 vi.mock('@/components/VideoReactionsModal', () => ({
-  VideoReactionsModal: ({
-    type, open, onOpenChange,
-  }: { type: string; open: boolean; onOpenChange: (open: boolean) => void }) => (
-    <div data-testid="video-reactions-modal" data-type={type} data-open={open}>
-      {open && <button onClick={() => onOpenChange(false)}>Close reactions</button>}
-    </div>
-  ),
+  VideoReactionsModal: ({ open, onOpenChange, type }: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    type: string;
+  }) => {
+    dialogMocks.throwIfChunkFails('VideoReactionsModal');
+    return (
+      <div data-testid="reactions-modal" data-open={String(open)} data-type={type}>
+        <button type="button" onClick={() => onOpenChange(false)}>Close reactions</button>
+      </div>
+    );
+  },
 }));
 
 vi.mock('@/components/NoteContent', () => ({
@@ -174,21 +207,31 @@ vi.mock('@/components/InlineNostrText', () => ({
 }));
 
 vi.mock('@/components/AddToListDialog', () => ({
-  AddToListDialog: () => <div data-testid="add-to-list-dialog" />,
+  AddToListDialog: () => {
+    dialogMocks.throwIfChunkFails('AddToListDialog');
+    return <div data-testid="add-to-list-dialog" />;
+  },
 }));
 
 vi.mock('@/components/ReportContentDialog', () => ({
-  ReportContentDialog: ({ contentType }: { contentType: string }) => (
-    <div data-testid={`report-content-dialog-${contentType}`} />
-  ),
+  ReportContentDialog: ({ contentType }: { contentType: string }) => {
+    dialogMocks.throwIfChunkFails('ReportContentDialog');
+    return <div data-testid={`report-content-dialog-${contentType}`} />;
+  },
 }));
 
 vi.mock('@/components/DeleteVideoDialog', () => ({
-  DeleteVideoDialog: () => <div data-testid="delete-video-dialog" />,
+  DeleteVideoDialog: () => {
+    dialogMocks.throwIfChunkFails('DeleteVideoDialog');
+    return <div data-testid="delete-video-dialog" />;
+  },
 }));
 
 vi.mock('@/components/ViewSourceDialog', () => ({
-  ViewSourceDialog: () => <div data-testid="view-source-dialog" />,
+  ViewSourceDialog: () => {
+    dialogMocks.throwIfChunkFails('ViewSourceDialog');
+    return <div data-testid="view-source-dialog" />;
+  },
 }));
 
 vi.mock('@/components/VideoVerificationBadgeRow', () => ({
@@ -931,29 +974,160 @@ describe('VideoCard', () => {
     });
   });
 
-  describe('lazy-loaded modals and dialogs', () => {
-    it('does not mount modals on initial render and loads them lazily when opened', async () => {
-      const { rerender } = render(<VideoCard video={baseVideo} likeCount={5} />);
+  describe('lazy dialogs', () => {
+    beforeEach(() => {
+      dialogMocks.failingChunks.clear();
+      dialogMocks.reloadAfterModuleLoadFailure.mockClear();
+    });
 
-      expect(screen.queryByTestId('video-comments-modal')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('video-reactions-modal')).not.toBeInTheDocument();
+    it('keeps the card up when a dialog chunk fails to load, and still tries the reload recovery', async () => {
+      dialogMocks.failingChunks.add('VideoCommentsModal');
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const onCloseComments = vi.fn();
+        const { rerender } = render(
+          <VideoCard video={baseVideo} likeCount={3} showComments onCloseComments={onCloseComments} />,
+        );
+
+        await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        expect(onCloseComments).toHaveBeenCalledTimes(1);
+        rerender(<VideoCard video={baseVideo} likeCount={3} />);
+        expect(screen.getByRole('button', { name: 'View who liked this video' })).toBeInTheDocument();
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it('keeps the card and its other dialogs working when one dialog chunk fails to load', async () => {
+      authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+      dialogMocks.failingChunks.add('ReportContentDialog');
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        render(<VideoCard video={baseVideo} likeCount={3} />);
+
+        fireEvent.click(screen.getByText('Report video'));
+        await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+
+        fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
+        expect(await screen.findByTestId('reactions-modal')).toHaveAttribute('data-open', 'true');
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    // Every lazy dialog site needs its own boundary; one row per site not covered above.
+    it.each([
+      { chunk: 'AddToListDialog', viewer: 'a', open: () => screen.getByRole('button', { name: 'Lists' }) },
+      { chunk: 'ReportContentDialog', viewer: 'a', open: () => screen.getByText('Report user') },
+      { chunk: 'DeleteVideoDialog', viewer: 'f', open: () => screen.getByText('Delete video') },
+      { chunk: 'ViewSourceDialog', viewer: 'a', open: () => screen.getByText('View source') },
+      { chunk: 'VideoReactionsModal', viewer: 'a', open: () => screen.getByRole('button', { name: 'View who liked this video' }) },
+    ])('keeps the card up when the $chunk chunk fails to load', async ({ chunk, viewer, open }) => {
+      authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: viewer.repeat(64) } });
+      dialogMocks.failingChunks.add(chunk);
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        render(<VideoCard video={baseVideo} likeCount={3} />);
+
+        fireEvent.click(open());
+        await waitFor(() => expect(dialogMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        expect(screen.getByRole('button', { name: 'View who liked this video' })).toBeInTheDocument();
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+      } finally {
+        consoleError.mockRestore();
+      }
+    });
+
+    it('does not mount any lazy dialogs on initial render and loads add-to-list when opened', async () => {
+      render(<VideoCard video={baseVideo} likeCount={5} />);
+
+      expect(screen.queryByTestId('comments-modal')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('reactions-modal')).not.toBeInTheDocument();
       expect(screen.queryByTestId('add-to-list-dialog')).not.toBeInTheDocument();
       expect(screen.queryByTestId('report-content-dialog-video')).not.toBeInTheDocument();
       expect(screen.queryByTestId('delete-video-dialog')).not.toBeInTheDocument();
       expect(screen.queryByTestId('view-source-dialog')).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
-      expect(await screen.findByTestId('video-reactions-modal')).toHaveAttribute('data-type', 'likes');
-      fireEvent.click(screen.getByRole('button', { name: 'Close reactions' }));
-      expect(screen.getByTestId('video-reactions-modal')).toHaveAttribute('data-open', 'false');
-
       fireEvent.click(screen.getByRole('button', { name: 'Lists' }));
       expect(await screen.findByTestId('add-to-list-dialog')).toBeInTheDocument();
+    });
 
-      rerender(<VideoCard video={baseVideo} likeCount={5} showComments />);
-      expect(await screen.findByTestId('video-comments-modal')).toHaveAttribute('data-open', 'true');
-      rerender(<VideoCard video={baseVideo} likeCount={5} />);
-      expect(screen.getByTestId('video-comments-modal')).toHaveAttribute('data-open', 'false');
+    it('asks for every dialog chunk to be fetched once the page is idle', async () => {
+      render(<VideoCard video={baseVideo} />);
+
+      expect(dialogMocks.prefetchWhenIdle).toHaveBeenCalled();
+      const [loaders] = dialogMocks.prefetchWhenIdle.mock.calls[0] as [Array<() => Promise<object>>];
+      const exported = (await Promise.all(loaders.map((load) => load()))).flatMap((mod) => Object.keys(mod));
+      expect(exported).toEqual(expect.arrayContaining([
+        'VideoCommentsModal',
+        'VideoReactionsModal',
+        'AddToListDialog',
+        'ReportContentDialog',
+        'DeleteVideoDialog',
+        'ViewSourceDialog',
+      ]));
+    });
+
+    it('mounts the comments modal only once comments open, after its chunk loads', async () => {
+      const { rerender } = render(<VideoCard video={baseVideo} />);
+      expect(screen.queryByTestId('comments-modal')).not.toBeInTheDocument();
+
+      rerender(<VideoCard video={baseVideo} showComments />);
+
+      expect(await screen.findByTestId('comments-modal')).toHaveAttribute('data-open', 'true');
+    });
+
+    it('asks the parent to close comments when the modal closes', async () => {
+      const onCloseComments = vi.fn();
+      render(<VideoCard video={baseVideo} showComments onCloseComments={onCloseComments} />);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Close comments' }));
+
+      expect(onCloseComments).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the likes and reposts lists from their counts', async () => {
+      render(<VideoCard video={baseVideo} likeCount={3} repostCount={2} />);
+      expect(screen.queryByTestId('reactions-modal')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'View who liked this video' }));
+      const modal = await screen.findByTestId('reactions-modal');
+      expect(modal).toHaveAttribute('data-open', 'true');
+      expect(modal).toHaveAttribute('data-type', 'likes');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close reactions' }));
+      fireEvent.click(screen.getByRole('button', { name: 'View who reposted this video' }));
+      expect(await screen.findByTestId('reactions-modal')).toHaveAttribute('data-type', 'reposts');
+    });
+
+    // Radix plays a dialog's exit animation only while the Dialog stays mounted with
+    // open={false}; unmounting on close would make it vanish in a single frame.
+    it('keeps the reactions list mounted and closed after it closes, so it can animate out', async () => {
+      render(<VideoCard video={baseVideo} repostCount={2} />);
+      fireEvent.click(screen.getByRole('button', { name: 'View who reposted this video' }));
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Close reactions' }));
+
+      const modal = screen.getByTestId('reactions-modal');
+      expect(modal).toHaveAttribute('data-open', 'false');
+      expect(modal).toHaveAttribute('data-type', 'reposts');
+    });
+
+    it('keeps the comments modal mounted and closed after comments close, so it can animate out', async () => {
+      const { rerender } = render(<VideoCard video={baseVideo} showComments />);
+      await screen.findByTestId('comments-modal');
+
+      rerender(<VideoCard video={baseVideo} showComments={false} />);
+
+      expect(screen.getByTestId('comments-modal')).toHaveAttribute('data-open', 'false');
     });
   });
 });

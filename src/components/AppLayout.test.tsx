@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
+import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { AppLayout } from './AppLayout';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -37,56 +39,82 @@ vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({ user: null }),
 }));
 
-vi.mock('@/contexts/FullscreenFeedContext', () => ({
-  useFullscreenFeed: () => ({
-    state: {
-      isOpen: true,
-      videos: mockVideos,
-      startIndex: 0,
-    },
-    exitFullscreen: mockExitFullscreen,
-    onLoadMore: mockOnLoadMore,
-    hasMore: false,
-  }),
+vi.mock('@/contexts/FullscreenFeedContext', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/contexts/FullscreenFeedContext')>(),
+  useFullscreenFeed: vi.fn(),
 }));
+
+const fullscreenChunk = vi.hoisted(() => ({
+  fails: false,
+  // While set, rendering the feed suspends the way React.lazy does before its chunk arrives.
+  pending: null as Promise<void> | null,
+  reloadAfterModuleLoadFailure: vi.fn(),
+  prefetchWhenIdle: vi.fn(),
+}));
+
+vi.mock('@/lib/prefetchWhenIdle', () => ({
+  prefetchWhenIdle: fullscreenChunk.prefetchWhenIdle,
+}));
+
+vi.mock('@/lib/moduleLoadRecovery', () => ({
+  reloadAfterModuleLoadFailure: fullscreenChunk.reloadAfterModuleLoadFailure,
+}));
+
+interface MockFullscreenFeedProps {
+  videos: ParsedVideoData[];
+  onClose: () => void;
+  onVideoChange?: (videoId: string) => void;
+}
 
 vi.mock('@/components/FullscreenFeed', () => ({
-  FullscreenFeed: ({
-    videos,
-    onClose,
-    onVideoChange,
-  }: {
-    videos: ParsedVideoData[];
-    onClose: () => void;
-    onVideoChange?: (videoId: string) => void;
-  }) => {
-    const lastReportedVideoIdRef = useRef<string>();
-
-    useEffect(() => {
-      const activeVideoId = videos[0]?.id;
-      if (!activeVideoId || lastReportedVideoIdRef.current === activeVideoId) {
-        return;
-      }
-
-      lastReportedVideoIdRef.current = activeVideoId;
-      onVideoChange?.(activeVideoId);
-    }, [onVideoChange, videos]);
-
-    return (
-      <div>
-        <button type="button" onClick={onClose}>
-          close fullscreen
-        </button>
-        <button type="button" onClick={() => onVideoChange?.('video-1')}>
-          report video 1
-        </button>
-        <button type="button" onClick={() => onVideoChange?.('video-2')}>
-          report video 2
-        </button>
-      </div>
-    );
+  FullscreenFeed: (props: MockFullscreenFeedProps) => {
+    if (fullscreenChunk.pending) {
+      throw fullscreenChunk.pending;
+    }
+    if (fullscreenChunk.fails) {
+      // What React.lazy throws when a deploy has replaced the chunk's hashed file.
+      throw new TypeError('Failed to fetch dynamically imported module: https://divine.video/assets/FullscreenFeed-abc123.js');
+    }
+    return <MockFullscreenFeed {...props} />;
   },
 }));
+
+function MockFullscreenFeed({ videos, onClose, onVideoChange }: MockFullscreenFeedProps) {
+  const lastReportedVideoIdRef = useRef<string>();
+
+  useEffect(() => {
+    const activeVideoId = videos[0]?.id;
+    if (!activeVideoId || lastReportedVideoIdRef.current === activeVideoId) {
+      return;
+    }
+
+    lastReportedVideoIdRef.current = activeVideoId;
+    onVideoChange?.(activeVideoId);
+  }, [onVideoChange, videos]);
+
+  return (
+    <div>
+      <button type="button" onClick={onClose}>
+        close fullscreen
+      </button>
+      <button type="button" onClick={() => onVideoChange?.('video-1')}>
+        report video 1
+      </button>
+      <button type="button" onClick={() => onVideoChange?.('video-2')}>
+        report video 2
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Navigate from a link on the page under a pending fullscreen request. The loading
+ * modal makes that page inert to the viewer, so this stands in for the navigations
+ * that still happen: the browser's Back button, or the page changing its own URL.
+ */
+function navigateUnderneath(name: string) {
+  fireEvent.click(screen.getByRole('link', { name, hidden: true }));
+}
 
 function renderLayout(path: string) {
   window.history.pushState(null, '', path);
@@ -95,7 +123,7 @@ function renderLayout(path: string) {
     <BrowserRouter>
       <Routes>
         <Route element={<AppLayout />}>
-          <Route path="*" element={<main>page content</main>} />
+          <Route path="*" element={<main>page content <Link to="/elsewhere">go elsewhere</Link> <Link to="/search?q=other">search other</Link> <Link to="/search?q=first&filter=videos&play=compilation" replace>normalize search url</Link> <Link to="/elsewhere" replace>replace elsewhere</Link></main>} />
         </Route>
       </Routes>
     </BrowserRouter>
@@ -107,6 +135,220 @@ describe('AppLayout', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    fullscreenChunk.fails = false;
+    fullscreenChunk.pending = null;
+    vi.mocked(useFullscreenFeed).mockReturnValue({
+      state: { isOpen: true, requestId: 1, videos: mockVideos, startIndex: 0 },
+      enterFullscreen: vi.fn(),
+      exitFullscreen: mockExitFullscreen,
+      requestFullscreen: vi.fn(),
+      setVideosForFullscreen: vi.fn(),
+      updateVideos: vi.fn(),
+      onLoadMore: mockOnLoadMore,
+      hasMore: false,
+    });
+  });
+
+  it('asks for the fullscreen feed chunk to be fetched once the page is idle', async () => {
+    renderLayout('/');
+
+    expect(fullscreenChunk.prefetchWhenIdle).toHaveBeenCalledTimes(1);
+    const [loaders] = fullscreenChunk.prefetchWhenIdle.mock.calls[0] as [Array<() => Promise<object>>];
+    const exported = (await Promise.all(loaders.map((load) => load()))).flatMap((mod) => Object.keys(mod));
+    expect(exported).toContain('FullscreenFeed');
+  });
+
+  it('keeps the page up when the fullscreen feed chunk fails to load, and still tries the reload recovery', async () => {
+    fullscreenChunk.fails = true;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderLayout('/');
+
+      await waitFor(() => expect(fullscreenChunk.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('page content')).toBeInTheDocument();
+      expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('closes the fullscreen request when its chunk fails, so it can be opened again', async () => {
+    fullscreenChunk.fails = true;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderLayout('/');
+
+      await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('covers the page with a closable fullscreen placeholder while the chunk loads', async () => {
+    const user = userEvent.setup();
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+
+    // The page underneath can't be used to navigate away while fullscreen is opening.
+    const placeholder = screen.getByTestId('fullscreen-feed-loading');
+    expect(placeholder).toHaveClass('fixed', 'inset-0');
+
+    await user.click(screen.getByTestId('fullscreen-feed-loading-close'));
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes the page inert while the fullscreen chunk loads', () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+
+    // Hidden from assistive tech and out of reach for the keyboard, so the viewer can't
+    // change the page (say, a Search filter) out from under the pending request.
+    expect(screen.queryByRole('link', { name: 'go elsewhere' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('closes the fullscreen placeholder on Escape', async () => {
+    const user = userEvent.setup();
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+    await user.keyboard('{Escape}');
+
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus into the fullscreen placeholder while the chunk loads', () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+
+    expect(screen.getByTestId('fullscreen-feed-loading-close')).toHaveFocus();
+  });
+
+  it('cancels a pending fullscreen request when the route changes before the chunk arrives', async () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/');
+    expect(mockExitFullscreen).not.toHaveBeenCalled();
+
+    // Keyboard users and the browser's Back button can still leave the page underneath.
+    navigateUnderneath('go elsewhere');
+
+    await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
+  });
+
+  it('cancels a pending fullscreen request on a navigation that only changes the query', async () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/search?q=first&play=compilation');
+    navigateUnderneath('search other');
+
+    await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps a pending fullscreen request when the page rewrites its own url in place', async () => {
+    // Search normalizes its query string with a replace navigation shortly after it loads.
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/search?play=compilation&q=first&filter=videos');
+    navigateUnderneath('normalize search url');
+
+    expect(screen.getByTestId('fullscreen-feed-loading')).toBeInTheDocument();
+    expect(mockExitFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending fullscreen request when a replace navigation moves to another page', async () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    renderLayout('/search?q=first&play=compilation');
+    navigateUnderneath('replace elsewhere');
+
+    await waitFor(() => expect(mockExitFullscreen).toHaveBeenCalledTimes(1));
+  });
+
+  it('never shows an abandoned fullscreen feed when its chunk arrives after the viewer left', async () => {
+    let resolveChunk!: () => void;
+    fullscreenChunk.pending = new Promise<void>((resolve) => { resolveChunk = resolve; });
+
+    renderLayout('/');
+    navigateUnderneath('go elsewhere');
+
+    // The mocked context keeps the request open, so only the layout's own check can
+    // keep the feed hidden once its chunk arrives.
+    await act(async () => {
+      fullscreenChunk.pending = null;
+      resolveChunk();
+    });
+
+    expect(screen.queryByRole('button', { name: 'close fullscreen' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('fullscreen-feed-loading')).not.toBeInTheDocument();
+  });
+
+  it('keeps the new compilation request when it replaces a pending fullscreen request', async () => {
+    const firstVideos = [mockVideos[0]];
+    const destinationVideos = [mockVideos[1]];
+    let resolveChunk!: () => void;
+    fullscreenChunk.pending = new Promise<void>((resolve) => { resolveChunk = resolve; });
+    const actual = await vi.importActual<typeof import('@/contexts/FullscreenFeedContext')>('@/contexts/FullscreenFeedContext');
+    vi.mocked(useFullscreenFeed).mockImplementation(actual.useFullscreenFeed);
+
+    function Compilation({ videos }: { videos: ParsedVideoData[] }) {
+      useCompilationFullscreen({ videos });
+      return <Link to="/destination?play=compilation">Open destination compilation</Link>;
+    }
+
+    window.history.pushState(null, '', '/first?play=compilation');
+    render(
+      <BrowserRouter>
+        <FullscreenFeedProvider>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/first" element={<Compilation key="first" videos={firstVideos} />} />
+              <Route path="/destination" element={<Compilation key="destination" videos={destinationVideos} />} />
+            </Route>
+          </Routes>
+        </FullscreenFeedProvider>
+      </BrowserRouter>,
+    );
+
+    await screen.findByTestId('fullscreen-feed-loading');
+    navigateUnderneath('Open destination compilation');
+    await act(async () => {
+      fullscreenChunk.pending = null;
+      resolveChunk();
+    });
+
+    expect(await screen.findByRole('button', { name: 'close fullscreen' })).toBeVisible();
+    expect(window.location.search).toBe('?play=compilation&video=video-2');
+  });
+
+  it('keeps a shown fullscreen feed open when it rewrites the url itself', async () => {
+    const user = userEvent.setup();
+
+    renderLayout('/search?q=x&play=compilation&video=video-1');
+    await user.click(await screen.findByRole('button', { name: 'report video 2' }));
+
+    expect(screen.getByRole('button', { name: 'close fullscreen' })).toBeInTheDocument();
+    expect(mockExitFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending fullscreen request when the layout itself unmounts', () => {
+    fullscreenChunk.pending = new Promise<void>(() => {});
+
+    const { unmount } = renderLayout('/');
+    unmount();
+
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a shown fullscreen request alone when the layout unmounts', async () => {
+    const { unmount } = renderLayout('/');
+    await screen.findByRole('button', { name: 'close fullscreen' });
+    unmount();
+
+    expect(mockExitFullscreen).not.toHaveBeenCalled();
   });
 
   afterEach(() => {
@@ -128,12 +370,12 @@ describe('AppLayout', () => {
     window.history.replaceState = replaceStateSpy;
 
     renderLayout('/search?q=x&play=compilation&video=video-1');
-    const reportButton = await screen.findByRole('button', { name: 'report video 1' });
+    const reportVideo1Button = await screen.findByRole('button', { name: 'report video 1' });
     replaceStateSpy.mockClear();
 
     // Re-report the already-current video: the handler must no-op rather than
     // rewrite the identical URL (the replaceState loop this fix prevents).
-    await user.click(reportButton);
+    await user.click(reportVideo1Button);
 
     expect(replaceStateSpy).not.toHaveBeenCalled();
   });
@@ -144,10 +386,10 @@ describe('AppLayout', () => {
     window.history.replaceState = replaceStateSpy;
 
     renderLayout('/search?q=x&play=compilation&video=video-1');
-    const reportButton = await screen.findByRole('button', { name: 'report video 2' });
+    const reportVideo2Button = await screen.findByRole('button', { name: 'report video 2' });
     replaceStateSpy.mockClear();
 
-    await user.click(reportButton);
+    await user.click(reportVideo2Button);
 
     expect(replaceStateSpy).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('?q=x&play=compilation&video=video-2');

@@ -1,8 +1,14 @@
-import { lazy, Suspense, useCallback } from 'react';
-import { Outlet, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Outlet, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { ArrowLeft, CircleNotch } from '@phosphor-icons/react';
 import { AppHeader } from '@/components/AppHeader';
 import { BottomNav } from '@/components/BottomNav';
 import { AppSidebar } from '@/components/AppSidebar';
+import { Button } from '@/components/ui/button';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import {
@@ -10,18 +16,117 @@ import {
   parseCompilationPlaybackParams,
 } from '@/lib/compilationPlayback';
 
+const loadFullscreenFeed = () => import('@/components/FullscreenFeed');
 const FullscreenFeed = lazy(() =>
-  import('@/components/FullscreenFeed').then((m) => ({ default: m.FullscreenFeed }))
+  loadFullscreenFeed().then((m) => ({ default: m.FullscreenFeed }))
 );
 
+/**
+ * Stands in for the fullscreen feed while its chunk downloads. It is a modal, like the
+ * feed it stands in for: the page underneath is inert and focus stays inside, so the
+ * viewer can't change the page out from under a pending request. Escape or the back
+ * button closes it, as they close the feed.
+ */
+function FullscreenFeedLoading({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <DialogPrimitive.Root open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Content
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black outline-none"
+          aria-describedby={undefined}
+          data-testid="fullscreen-feed-loading"
+        >
+          <DialogPrimitive.Title className="sr-only">{t('lazyOverlay.loading')}</DialogPrimitive.Title>
+          <CircleNotch className="h-8 w-8 animate-spin text-white" aria-hidden="true" />
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute top-safe-offset-4 left-safe-offset-4 bg-black/50 hover:bg-black/70 text-white backdrop-blur-sm rounded-full w-10 h-10"
+            aria-label={t('uiDialog.close')}
+            onClick={onClose}
+            data-testid="fullscreen-feed-loading-close"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+/** Runs a callback once mounted: closes a failed fullscreen request, or marks the feed shown. */
+function RunOnMount({ onMount }: { onMount: () => void }) {
+  useEffect(() => {
+    onMount();
+  }, [onMount]);
+  return null;
+}
 export function AppLayout() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { isRecording } = useAppContext();
   const { state: fullscreenState, exitFullscreen, onLoadMore, hasMore } = useFullscreenFeed();
   const compilationRequest = parseCompilationPlaybackParams(searchParams);
+  const location = useLocation();
+  const navigationType = useNavigationType();
+
+  // A fullscreen request belongs to the history entry it was opened on. If the viewer
+  // leaves that entry (Back button, keyboard) before the lazy feed first shows, the
+  // request is abandoned: the feed must not appear late over another page. This is
+  // decided while rendering, so it also holds when the chunk arrives in the same update
+  // as the navigation. A page rewriting its own URL in place (a replace on the same path,
+  // as Search does to normalize its query) keeps the request.
+  const { isOpen, requestId } = fullscreenState;
+  const [fullscreenOrigin, setFullscreenOrigin] = useState<{
+    requestId: number;
+    locationKey: string;
+    pathname: string;
+  } | null>(null);
+  const fullscreenShownRef = useRef<number | null>(null);
+  if (!isOpen && fullscreenOrigin !== null) {
+    setFullscreenOrigin(null);
+  } else if (isOpen && fullscreenOrigin?.requestId !== requestId) {
+    setFullscreenOrigin({ requestId, locationKey: location.key, pathname: location.pathname });
+  } else if (
+    fullscreenOrigin !== null
+    && fullscreenOrigin.locationKey !== location.key
+    && navigationType === 'REPLACE'
+    && fullscreenOrigin.pathname === location.pathname
+  ) {
+    setFullscreenOrigin({ ...fullscreenOrigin, locationKey: location.key });
+  }
+  const fullscreenAbandoned = isOpen
+    && fullscreenOrigin?.requestId === requestId
+    && fullscreenOrigin.locationKey !== location.key
+    && fullscreenShownRef.current !== requestId;
+  const markFullscreenShown = useCallback(() => {
+    fullscreenShownRef.current = requestId;
+  }, [requestId]);
+
+  useEffect(() => {
+    if (fullscreenAbandoned) {
+      exitFullscreen(requestId);
+    }
+  }, [fullscreenAbandoned, exitFullscreen, requestId]);
+
+  // The provider outlives this layout, including when a destination opens its own request.
+  const openRequestRef = useRef<number | null>(null);
+  openRequestRef.current = isOpen ? requestId : null;
+  useEffect(() => () => {
+    const openRequest = openRequestRef.current;
+    if (openRequest !== null && fullscreenShownRef.current !== openRequest) {
+      exitFullscreen(openRequest);
+    }
+  }, [exitFullscreen]);
+
+  // The fullscreen feed is kept out of the entry chunk; fetch it once the page is idle
+  // so opening fullscreen is instant and survives a deploy that replaces its file.
+  useEffect(() => {
+    prefetchWhenIdle([loadFullscreenFeed]);
+  }, []);
 
   const handleCloseFullscreen = useCallback(() => {
-    exitFullscreen();
+    exitFullscreen(requestId);
 
     const currentRequest = parseCompilationPlaybackParams(searchParams);
     if (!currentRequest.play) {
@@ -31,7 +136,7 @@ export function AppLayout() {
     const nextParams = new URLSearchParams(searchParams);
     clearCompilationPlaybackParams(nextParams);
     setSearchParams(nextParams, { replace: true });
-  }, [exitFullscreen, searchParams, setSearchParams]);
+  }, [exitFullscreen, requestId, searchParams, setSearchParams]);
 
   const handleCompilationVideoChange = useCallback((videoId: string) => {
     const currentRequest = parseCompilationPlaybackParams(searchParams);
@@ -71,18 +176,21 @@ export function AppLayout() {
       </div>
 
       {/* Fullscreen video feed overlay */}
-      {fullscreenState.isOpen && (
-        <Suspense fallback={null}>
-          <FullscreenFeed
-            videos={fullscreenState.videos}
-            startIndex={fullscreenState.startIndex}
-            onClose={handleCloseFullscreen}
-            onLoadMore={onLoadMore}
-            hasMore={hasMore}
-            autoAdvance={compilationRequest.play}
-            onVideoChange={handleCompilationVideoChange}
-          />
-        </Suspense>
+      {fullscreenState.isOpen && !fullscreenAbandoned && (
+        <ErrorBoundary key={requestId} fallback={<RunOnMount onMount={handleCloseFullscreen} />}>
+          <Suspense fallback={<FullscreenFeedLoading onClose={handleCloseFullscreen} />}>
+            <FullscreenFeed
+              videos={fullscreenState.videos}
+              startIndex={fullscreenState.startIndex}
+              onClose={handleCloseFullscreen}
+              onLoadMore={onLoadMore}
+              hasMore={hasMore}
+              autoAdvance={compilationRequest.play}
+              onVideoChange={handleCompilationVideoChange}
+            />
+            <RunOnMount onMount={markFullscreenShown} />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </>
   );

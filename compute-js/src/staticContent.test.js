@@ -43,9 +43,9 @@ describe('extractStaticAssetsFromHtml', () => {
 
   it('extracts deduped modulepreload chunk hrefs regardless of attribute order and excludes mainJs', () => {
     const html = `
-      <link rel="modulepreload" crossorigin href="/assets/react-vendor-111.js">
-      <link href="/assets/nostr-tools-222.js" rel="modulepreload" crossorigin>
-      <link rel="modulepreload" href="/assets/react-vendor-111.js" crossorigin>
+      <link rel="modulepreload" crossorigin href="/assets/vendor-react-1234.js">
+      <link href="/assets/vendor-query-5678.js" rel="modulepreload" crossorigin>
+      <link rel="modulepreload" href="/assets/vendor-react-1234.js" crossorigin>
       <link rel="modulepreload" href="/assets/index-IjKl.js" crossorigin>
       <link rel="stylesheet" crossorigin href="/assets/index-EfGh.css">
       <script type="module" crossorigin src="/assets/stripSignInCode-AbCd.js"></script>
@@ -55,7 +55,7 @@ describe('extractStaticAssetsFromHtml', () => {
     expect(extractStaticAssetsFromHtml(html)).toEqual({
       mainJs: '/assets/index-IjKl.js',
       mainCss: '/assets/index-EfGh.css',
-      modulePreloads: ['/assets/react-vendor-111.js', '/assets/nostr-tools-222.js'],
+      modulePreloads: ['/assets/vendor-react-1234.js', '/assets/vendor-query-5678.js'],
       extraScripts: ['/assets/stripSignInCode-AbCd.js'],
     });
   });

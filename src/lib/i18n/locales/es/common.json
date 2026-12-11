@@ -1567,6 +1567,11 @@
   "uiSheet": {
     "close": "Cerrar"
   },
+  "lazyOverlay": {
+    "loading": "Cargando…",
+    "loadFailed": "No se pudo cargar.",
+    "reloadPage": "Volver a cargar la página"
+  },
   "uiDialog": {
     "close": "Cerrar"
   },

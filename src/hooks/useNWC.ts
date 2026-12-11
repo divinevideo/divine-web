@@ -2,6 +2,29 @@ import { useState, useCallback } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useToast } from '@/hooks/useToast';
 import type { LN } from '@getalby/sdk';
+type AlbySdk = typeof import('@getalby/sdk');
+
+const SDK_LOAD_TIMEOUT_MS = 10000;
+/** Shown when the lazily loaded wallet SDK can't be fetched: a network or deploy problem, not the wallet's. */
+const SDK_LOAD_FAILED = 'Couldn\'t load the wallet tools';
+
+let albySdkPromise: Promise<AlbySdk> | null = null;
+function loadAlbySdk(): Promise<AlbySdk> {
+  if (!albySdkPromise) {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('Wallet SDK load timeout')), SDK_LOAD_TIMEOUT_MS);
+    });
+    albySdkPromise = Promise.race([import('@getalby/sdk'), timeout])
+      .catch((error) => {
+        albySdkPromise = null;
+        console.error('Failed to load the NWC SDK:', error);
+        throw new Error(SDK_LOAD_FAILED);
+      })
+      .finally(() => clearTimeout(timeoutId));
+  }
+  return albySdkPromise;
+}
 
 export interface NWCConnection {
   connectionString: string;
@@ -50,11 +73,23 @@ export function useNWCInternal() {
       return false;
     }
 
-    const existingConnection = connections.find(c => c.connectionString === parsed.connectionString);
-    if (existingConnection) {
+    const showAlreadyConnected = () => toast({
+      title: 'Already plugged in.',
+      description: 'This wallet is already connected.',
+      variant: 'destructive',
+    });
+    if (connections.some(c => c.connectionString === parsed.connectionString)) {
+      showAlreadyConnected();
+      return false;
+    }
+
+    let LN: AlbySdk['LN'];
+    try {
+      ({ LN } = await loadAlbySdk());
+    } catch {
       toast({
-        title: 'Already plugged in.',
-        description: 'This wallet is already connected.',
+        title: 'Wallet tools didn\'t load.',
+        description: 'Check your connection and try again.',
         variant: 'destructive',
       });
       return false;
@@ -62,10 +97,14 @@ export function useNWCInternal() {
 
     try {
       let timeoutId: NodeJS.Timeout | undefined;
-      const testPromise = (async () => {
-        const { LN } = await import('@getalby/sdk');
-        return new LN(parsed.connectionString);
-      })();
+      const testPromise = new Promise((resolve, reject) => {
+        try {
+          const client = new LN(parsed.connectionString);
+          resolve(client);
+        } catch (error) {
+          reject(error);
+        }
+      });
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => reject(new Error('Connection test timeout')), 10000);
       });
@@ -84,19 +123,29 @@ export function useNWCInternal() {
         isConnected: true,
       };
 
+      let added = false;
+      let isFirstConnection = false;
+      setConnections(current => {
+        if (current.some(c => c.connectionString === connection.connectionString)) return current;
+
+        added = true;
+        isFirstConnection = current.length === 0;
+        return [...current, connection];
+      });
+      if (!added) {
+        showAlreadyConnected();
+        return false;
+      }
+
       setConnectionInfo(prev => ({
         ...prev,
-        [parsed.connectionString]: {
+        [connection.connectionString]: {
           alias: connection.alias,
           methods: ['pay_invoice'],
         },
       }));
 
-      const newConnections = [...connections, connection];
-      setConnections(newConnections);
-
-      if (connections.length === 0 || !activeConnection)
-        setActiveConnection(parsed.connectionString);
+      setActiveConnection(current => isFirstConnection || !current ? connection.connectionString : current);
 
       toast({
         title: 'Wallet connected.',
@@ -161,10 +210,13 @@ export function useNWCInternal() {
       throw new Error('Invalid connection: missing connection string');
     }
 
+    // A failed SDK load already carries a message fit for the payment toast; it is
+    // not the wallet's fault, so it skips the "Failed to create NWC client" wrapping.
+    const { LN: LNClient } = await loadAlbySdk();
+
     let client: LN;
     try {
-      const { LN } = await import('@getalby/sdk');
-      client = new LN(connection.connectionString);
+      client = new LNClient(connection.connectionString);
     } catch (error) {
       console.error('Failed to create NWC client:', error);
       throw new Error(`Failed to create NWC client: ${error instanceof Error ? error.message : 'Unknown error'}`);
