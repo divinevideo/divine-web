@@ -232,9 +232,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
     const bunnyParentHash = useMemo(() => {
       if (isKnownAgeRestricted || requiresAuth) return null;
-      return extractBunnyParentHash(hlsUrl)
-        ?? baseUrls.map(extractBunnyParentHash).find((hash): hash is string => hash !== null)
-        ?? null;
+      // HLS attaches first whenever it is set, and only a canonical master playlist
+      // has a Bunny copy, so an MP4 hash alone must not hold back a stream the
+      // lookup cannot rewrite (such as the low-bandwidth 480p variant).
+      if (hlsUrl) return extractBunnyParentHash(hlsUrl);
+      return baseUrls.map(extractBunnyParentHash).find((hash): hash is string => hash !== null) ?? null;
     }, [isKnownAgeRestricted, requiresAuth, hlsUrl, baseUrls]);
 
     const [bunnySelection, setBunnySelection] = useState<{

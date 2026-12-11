@@ -636,4 +636,30 @@ describe('VideoPlayer Bunny playback integration', () => {
     expect(checkMediaAuth).not.toHaveBeenCalled();
     expect(buildPlaybackUrls(canonicalOriginal)[0]).toBe(canonical720p);
   });
+
+  it('starts an HLS stream Bunny cannot rewrite without waiting for the lookup', async () => {
+    const hash = 'c'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    // The low-bandwidth tier picks a variant playlist; only the master playlist has a Bunny copy.
+    const variantHls = `${canonicalOriginal}/hls/stream_480p.m3u8`;
+    hlsMockState.isSupported.mockReturnValue(true);
+
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <VideoPlayer
+        videoId="bunny-variant-hls"
+        src={canonicalOriginal}
+        hlsUrl={variantHls}
+        isPriority
+      />,
+    );
+
+    await waitFor(() => {
+      expect(hlsMockState.instances).toHaveLength(1);
+      expect(hlsMockState.instances[0].loadSource).toHaveBeenCalledWith(variantHls);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
