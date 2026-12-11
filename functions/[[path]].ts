@@ -68,8 +68,9 @@ function upsertMetaTag(html: string, attribute: 'name' | 'property', key: string
   );
 }
 
-function upsertLinkTag(html: string, rel: string, type: string, href: string): string {
-  const linkTag = `<link rel="${rel}" type="${type}" href="${href}">`;
+function upsertLinkTag(html: string, rel: string, href: string, type?: string): string {
+  const typeAttribute = type ? ` type="${type}"` : '';
+  const linkTag = `<link rel="${rel}"${typeAttribute} href="${escapeHtml(href)}">`;
   const pattern = new RegExp(`<link[^>]+rel="${rel}"[^>]*>`, 'i');
 
   if (pattern.test(html)) {
@@ -79,12 +80,8 @@ function upsertLinkTag(html: string, rel: string, type: string, href: string): s
   return html.replace('</head>', () => `${linkTag}</head>`);
 }
 
-function isVideoPage(path: string): boolean {
-  return /^\/video\/([^/]+)$/.test(path);
-}
-
 function extractVideoId(path: string): string | null {
-  const match = path.match(/^\/video\/([^/]+)$/);
+  const match = path.match(/^\/(?:video|v)\/([^/]+)\/?$/);
   return match ? match[1] : null;
 }
 
@@ -139,31 +136,28 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
     );
   }
 
-  if (isVideoPage(path)) {
-    const videoId = extractVideoId(path);
-    if (videoId && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
-      const videoUrl = `https://divine.video/video/${videoId}`;
-      const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
-      updatedHtml = upsertLinkTag(updatedHtml, 'alternate', 'application/json+oembed', oembedUrl);
-    }
+  const videoId = extractVideoId(path);
+  if (path.startsWith('/v/') && meta.ogType === 'video.other') {
+    updatedHtml = upsertLinkTag(updatedHtml, 'canonical', meta.url);
+  } else if (videoId && path.startsWith('/video/') && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
+    const videoUrl = `https://divine.video/video/${videoId}`;
+    const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
+    updatedHtml = upsertLinkTag(updatedHtml, 'alternate', oembedUrl, 'application/json+oembed');
   }
 
   return updatedHtml;
 }
 
-async function fetchVideoMeta(url: URL): Promise<PageMeta | null> {
-  const match = url.pathname.match(/^\/(?:video|embed)\/([^/]+)$/);
-  if (!match) {
-    return null;
-  }
-
-  const identifier = safeDecodeURIComponent(match[1]);
+async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
+  const identifier = safeDecodeURIComponent(encodedId);
+  const isLegacyAlias = url.pathname.startsWith('/v/');
   if (isAddressableVideoRoute(identifier)) {
     return null;
   }
 
   try {
-    const response = await fetch(`${FUNNELCAKE_API_URL}/api/videos/${identifier}`);
+    const lookupId = encodeURIComponent(identifier);
+    const response = await fetch(`${FUNNELCAKE_API_URL}/api/videos/${lookupId}`);
     if (!response.ok) {
       return null;
     }
@@ -173,7 +167,12 @@ async function fetchVideoMeta(url: URL): Promise<PageMeta | null> {
       return null;
     }
 
-    const pageUrl = new URL(`/video/${encodeURIComponent(identifier)}`, url);
+    // Funnelcake can resolve origin IDs that /video/ would not recognize. The
+    // archive URL becomes the canonical link, so it names divine.video, as the
+    // app and Fastly do, whichever host served this request.
+    const pageUrl = isLegacyAlias
+      ? new URL(`/v/${encodedId}`, 'https://divine.video')
+      : new URL(`/video/${lookupId}`, url);
     return buildVideoPageMeta(pageUrl, payload);
   } catch {
     return null;
@@ -315,8 +314,9 @@ async function fetchCategoryMeta(url: URL): Promise<PageMeta | null> {
 }
 
 async function fetchRouteMeta(url: URL): Promise<PageMeta | null> {
-  if (url.pathname.startsWith('/video/')) {
-    return fetchVideoMeta(url);
+  const videoId = extractVideoId(url.pathname);
+  if (videoId) {
+    return fetchVideoMeta(url, videoId);
   }
 
   if (url.pathname === '/category' || url.pathname.startsWith('/category/')) {
@@ -374,8 +374,9 @@ export async function onRequest(context: {
     return context.next();
   }
 
-  if (/^\/embed\/[^/]+$/.test(path)) {
-    const meta = await fetchVideoMeta(url);
+  const embedMatch = path.match(/^\/embed\/([^/]+)$/);
+  if (embedMatch) {
+    const meta = await fetchVideoMeta(url, embedMatch[1]);
     if (!meta?.videoUrl) {
       return new Response('Video not found', { status: 404 });
     }

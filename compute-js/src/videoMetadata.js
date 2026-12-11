@@ -19,6 +19,15 @@ export function progressive720pUrl(url) {
 // line breaks included; the SPA holds all of these to the author.
 const ADDRESSABLE_ROUTE_ID = /^\d+:[0-9a-f]{64}:/i;
 
+/** Percent-decode a raw path segment, keeping it as written if it is malformed. */
+export function decodeRouteId(rawId) {
+  try {
+    return decodeURIComponent(rawId);
+  } catch {
+    return rawId;
+  }
+}
+
 /**
  * Whether a raw `/video/:id` segment is an author-named `kind:pubkey:d` route,
  * which the app writes for an naddr1. Funnelcake's `/api/videos/{id}` reads the
@@ -27,13 +36,12 @@ const ADDRESSABLE_ROUTE_ID = /^\d+:[0-9a-f]{64}:/i;
  * and the app resolves the video itself.
  */
 export function isAddressableVideoRouteId(rawId) {
-  let id = rawId;
-  try {
-    id = decodeURIComponent(rawId);
-  } catch {
-    // A malformed escape is not a coordinate the app wrote.
-  }
+  const id = decodeRouteId(rawId);
   return ADDRESSABLE_ROUTE_ID.test(id) || /^(?:naddr|nevent|note)1/i.test(id);
+}
+
+export function videoPageCanonicalUrl(videoId, isLegacyAlias) {
+  return `https://divine.video/${isLegacyAlias ? 'v' : 'video'}/${videoId}`;
 }
 
 export function parseImetaTag(tag) {

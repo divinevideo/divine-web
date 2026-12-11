@@ -30,13 +30,14 @@ import { useToast } from '@/hooks/useToast';
 import { genUserName } from '@/lib/genUserName';
 import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
-import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
-import { matchesVideoTarget, parseVideoRouteId } from '@/lib/videoRoute';
+import { decodeRouteIdentifier, isHex64 } from '@/lib/nostrCoordinates';
+import { matchesVideoTarget, parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
+import { SITE_ORIGIN } from '@/seo/pageSeo';
 import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
 import { hasYearInReviewVideoTag, YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS } from '@/lib/videoParser';
 
@@ -105,18 +106,22 @@ function NavigationPrefetcher({ videos }: { videos: ParsedVideoData[] }) {
   return null;
 }
 
-export function VideoPage() {
+type VideoPageProps =
+  | { videoId?: string; archiveEventId?: never }
+  | { videoId?: never; archiveEventId: string };
+
+export function VideoPage(props: VideoPageProps = {}) {
   const [searchParams] = useSearchParams();
   const context = useMemo(() => parseVideoNavigationContext(searchParams), [searchParams]);
   if (context?.source === 'restorations') {
     return isPopularRestorationsEnabled()
-      ? <RestorationsVideoPage context={context} />
-      : <VideoPageContent context={null} />;
+      ? <RestorationsVideoPage context={context} {...props} />
+      : <VideoPageContent context={null} {...props} />;
   }
-  return <VideoPageContent context={context} />;
+  return <VideoPageContent context={context} {...props} />;
 }
 
-function RestorationsVideoPage({ context }: { context: VideoNavigationContext }) {
+function RestorationsVideoPage({ context, ...props }: VideoPageProps & { context: VideoNavigationContext }) {
   const restorations = useRecentRestorations({
     enabled: Boolean(context.restorationBatch),
     visitKey: context.restorationVisitKey,
@@ -126,22 +131,24 @@ function RestorationsVideoPage({ context }: { context: VideoNavigationContext })
     () => context.restorationVisitKey ? context : { ...context, restorationVisitKey: restorations.visitKey },
     [context, restorations.visitKey],
   );
-  return <VideoPageContent context={playbackContext} restorations={restorations} />;
+  return <VideoPageContent context={playbackContext} restorations={restorations} {...props} />;
 }
 
-function VideoPageContent({ context, restorations }: {
+function VideoPageContent({ context, restorations, videoId, archiveEventId }: VideoPageProps & {
   context: VideoNavigationContext | null;
   restorations?: ReturnType<typeof useRecentRestorations>;
 }) {
   const { t } = useTranslation();
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
-  const { id: routeId } = useParams<{ id: string }>();
+  const { id: routeId, legacyVineId: legacyRouteId } = useParams<{ id: string; legacyVineId: string }>();
   const { pathname, state } = useLocation();
-  const id = decodeRouteIdentifier(pathname, routeId);
+  const id = archiveEventId ?? videoId ?? decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
   const legacyAuthor = searchParams.get('author');
-  const routeTarget = useMemo(() => parseVideoRouteId(id || '', legacyAuthor), [id, legacyAuthor]);
+  const routeTarget = useMemo<VideoRouteTarget>(() => archiveEventId
+    ? { lookupId: archiveEventId, eventId: archiveEventId, address: null }
+    : parseVideoRouteId(id || '', legacyAuthor), [archiveEventId, id, legacyAuthor]);
   const { lookupId, address: routeAddress } = routeTarget;
   const routeAuthor = routeAddress?.pubkey ?? routeTarget.legacyAuthor;
   const isRouteVideo = useCallback(
@@ -257,7 +264,9 @@ function VideoPageContent({ context, restorations }: {
   // Loop counts are parsed from content field by funnelcakeTransform
   // WebSocket is only used as fallback when Funnelcake fails
   const currentVideo = funnelcakeVideo || wsVideo;
-  const routeShareUrl = currentVideo && (routeTarget.eventId || routeTarget.relayHints?.length)
+  const hasLookupContext = searchParams.get('source') || (legacyAuthor && isHex64(legacyAuthor));
+  const routeShareUrl = currentVideo && (!archiveEventId || hasLookupContext)
+    && (routeTarget.eventId || routeTarget.relayHints?.length)
     ? getVideoShareUrl(currentVideo, routeTarget)
     : undefined;
   const videos = funnelcakeVideos || wsVideos;
@@ -519,28 +528,44 @@ function VideoPageContent({ context, restorations }: {
   }, [handleKeyDown]);
 
   // Dynamic SEO meta tags for social sharing
+  // Archive lookups use the original path as canonical. The edges match the
+  // /v/ prefix in lowercase only.
+  const archiveCanonicalUrl = archiveEventId
+    ? `${SITE_ORIGIN}${pathname.replace(/^\/v\//i, '/v/').replace(/\/+$/, '')}`
+    : undefined;
+  // The archive page itself needs no alternate, however its ID is spelled.
+  const originalVineId = currentVideo?.origin?.platform === 'vine' ? currentVideo.origin.externalId : undefined;
+  const legacyVineId = archiveEventId ? decodeRouteIdentifier(pathname, legacyRouteId) : undefined;
+  const archiveAlternateUrl = originalVineId && originalVineId !== legacyVineId
+    ? `${SITE_ORIGIN}/v/${originalVineId}`
+    : undefined;
+  const previewImage = currentVideo?.thumbnailUrl || '/og.avif';
   useSeoMeta({
     title: currentVideo?.title || t('videoPage.seoTitle'),
     description: currentVideo?.content || (authorName ? t('videoPage.seoDescriptionWithAuthor', { name: authorName }) : t('videoPage.seoDescription')),
     ogTitle: currentVideo?.title || t('videoPage.seoTitle'),
     ogDescription: currentVideo?.content || t('videoPage.seoDescription'),
-    ogImage: currentVideo?.thumbnailUrl || '/og.avif',
+    ogImage: previewImage,
     ogType: 'video.other',
+    ...(archiveCanonicalUrl && { ogUrl: archiveCanonicalUrl }),
     twitterCard: 'summary_large_image',
     twitterTitle: currentVideo?.title || t('videoPage.seoTitle'),
     twitterDescription: currentVideo?.content || t('videoPage.seoDescription'),
-    twitterImage: currentVideo?.thumbnailUrl || '/og.avif',
+    twitterImage: previewImage,
   });
 
   useHead({
-    link: currentVideo?.origin?.platform === 'vine' && currentVideo.origin.externalId
-      ? [{
-          rel: 'alternate',
-          type: 'text/html',
-          href: `https://divine.video/v/${currentVideo.origin.externalId}`,
-          title: 'Legacy Vine URL',
-        }]
-      : [],
+    link: [
+      ...(archiveCanonicalUrl ? [{ rel: 'canonical', href: archiveCanonicalUrl }] : []),
+      ...(archiveAlternateUrl
+        ? [{
+            rel: 'alternate',
+            type: 'text/html',
+            href: archiveAlternateUrl,
+            title: 'Legacy Vine URL',
+          }]
+        : []),
+    ],
   });
 
   // Navigation back to source

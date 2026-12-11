@@ -1,218 +1,182 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { act } from 'react';
 import { nip19 } from 'nostr-tools';
 
-import { buildVideoPath } from '@/lib/eventRouting';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 
 const { mockUseVideoByIdFunnelcake } = vi.hoisted(() => ({
   mockUseVideoByIdFunnelcake: vi.fn(),
 }));
+const EVENT_ID = 'b'.repeat(64);
 
-vi.mock('@unhead/react', () => ({
-  useSeoMeta: vi.fn(),
-  useHead: vi.fn(),
-}));
-
+vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
 vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
   useVideoByIdFunnelcake: (options: { videoId: string; enabled?: boolean }) =>
     mockUseVideoByIdFunnelcake(options),
 }));
+vi.mock('@/pages/VideoPage', () => ({
+  VideoPage: ({ videoId, archiveEventId }: { videoId?: string; archiveEventId?: string }) => (
+    <output aria-label="Rendered video">{archiveEventId ?? videoId}</output>
+  ),
+}));
 
-function Destination() {
+let navigateTo: ReturnType<typeof useNavigate> = () => {};
+
+function CurrentLocation() {
   const { pathname, search, hash } = useLocation();
-  return <output aria-label="Video destination">{pathname}{search}{hash}</output>;
+  navigateTo = useNavigate();
+  return <output aria-label="Current URL">{pathname}{search}{hash}</output>;
 }
 
-function renderWithRoute(initialPath: string, report = vi.fn()) {
-  return render(
-    <PagePerformanceContext.Provider value={report}><MemoryRouter initialEntries={[initialPath]}>
-      <Routes>
-        <Route path="/v/:legacyVineId" element={<LegacyVineVideoPage />} />
-        <Route path="/video/:id" element={<Destination />} />
-        <Route path="*" element={<div data-testid="not-routed" />} />
-      </Routes>
-    </MemoryRouter></PagePerformanceContext.Provider>,
+function routeTree(path: string, report: ReturnType<typeof vi.fn>) {
+  return (
+    <PagePerformanceContext.Provider value={report}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/v/:legacyVineId" element={<><LegacyVineVideoPage /><CurrentLocation /></>} />
+          <Route path="/video/:id" element={<div>Unexpected redirect</div>} />
+        </Routes>
+      </MemoryRouter>
+    </PagePerformanceContext.Provider>
   );
 }
 
-function setLookupResult(result: { video: unknown; isLoading: boolean }) {
+function renderWithRoute(path: string, report = vi.fn()) {
+  return render(routeTree(path, report));
+}
+
+function setLookupResult(result: { video: unknown; isLookupPending?: boolean }) {
   mockUseVideoByIdFunnelcake.mockReturnValue({
-    videos: null,
-    windowOffset: 0,
-    error: null,
-    ...result,
+    videos: null, windowOffset: 0, error: null, isLookupPending: false, ...result,
   });
 }
 
 describe('LegacyVineVideoPage', () => {
-  it('renders NotFound when the video lookup completes with no result', async () => {
-    setLookupResult({ video: null, isLoading: false });
+  it('renders NotFound and reports an error when the lookup finds no clip', () => {
+    setLookupResult({ video: null });
+    const report = vi.fn();
 
-    renderWithRoute('/v/5B1TZKezL6r');
+    renderWithRoute('/v/legacy12345', report);
 
-    await waitFor(() => {
-      expect(screen.getByText('404')).toBeInTheDocument();
-    });
+    expect(screen.getByText('404')).toBeInTheDocument();
+    expect(report).toHaveBeenCalledWith('error');
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent('/v/legacy12345');
   });
 
-  it('renders a loading state while the lookup is in flight', () => {
-    setLookupResult({ video: null, isLoading: true });
+  it('renders a loading state while the original ID lookup is in flight', () => {
+    setLookupResult({ video: null, isLookupPending: true });
 
-    renderWithRoute('/v/5B1TZKezL6r');
+    renderWithRoute('/v/legacy12345');
 
     expect(screen.getByText('Finding this Vine...')).toBeInTheDocument();
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenCalledWith({ videoId: 'legacy12345', enabled: true });
   });
 
-  it('redirects to the canonical /video/:id when the video is found', async () => {
-    setLookupResult({
-      video: { id: 'event-abc', pubkey: 'a'.repeat(64) },
-      isLoading: false,
-    });
+  it.each(['', `author=${'c'.repeat(64)}`, 'source=hashtag&hashtag=loops'])(
+    'renders the resolved archive event without redirecting with query %s', (query) => {
+      setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
+      const path = `/v/legacy12345?${query}&utm_source=archive#details`;
 
-    renderWithRoute('/v/5B1TZKezL6r');
+      renderWithRoute(path);
 
-    await waitFor(() => {
-      expect(screen.getByLabelText('Video destination')).toHaveTextContent('/video/event-abc');
-    });
+      expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+      expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
+      expect(screen.queryByText('Unexpected redirect')).not.toBeInTheDocument();
+    },
+  );
+
+  it('keeps playing the resolved clip when a later archive lookup comes back empty', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
+    const report = vi.fn();
+    const view = renderWithRoute('/v/legacy12345', report);
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+
+    // A background refetch (stale query + reconnect) whose request failed:
+    // fetchVideoById turns the failure into a null result.
+    setLookupResult({ video: null });
+    view.rerender(routeTree('/v/legacy12345', report));
+
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+    expect(screen.queryByText('404')).not.toBeInTheDocument();
+    expect(report).not.toHaveBeenCalledWith('error');
   });
 
-  it('keeps the query and fragment when an archived Vine redirects', async () => {
-    setLookupResult({
-      video: { id: 'event-abc', pubkey: 'a'.repeat(64) },
-      isLoading: false,
-    });
+  it('keeps the first resolved clip when a later lookup returns another event', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
+    const view = renderWithRoute('/v/legacy12345');
 
-    renderWithRoute('/v/5B1TZKezL6r?hashtag=loops#details');
+    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) } });
+    view.rerender(routeTree('/v/legacy12345', vi.fn()));
 
-    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
-      /^\/video\/event-abc\?hashtag=loops#details$/,
-    );
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+  });
+
+  it('keeps a cached clip when the refetch behind it fails', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) }, isLookupPending: true });
+    const view = renderWithRoute('/v/legacy12345');
+
+    setLookupResult({ video: null });
+    view.rerender(routeTree('/v/legacy12345', vi.fn()));
+    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) } });
+    view.rerender(routeTree('/v/legacy12345', vi.fn()));
+
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+  });
+
+  it('shows NotFound when returning to an alias whose lookup settled empty after leaving it', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
+    renderWithRoute('/v/legacyAAAAA');
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+
+    setLookupResult({ video: null });
+    act(() => navigateTo('/v/legacyBBBBB'));
+    expect(screen.getByText('404')).toBeInTheDocument();
+
+    act(() => navigateTo('/v/legacyAAAAA'));
+    expect(screen.getByText('404')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Rendered video')).not.toBeInTheDocument();
   });
 
   it.each([
-    ['another author', `author=${'c'.repeat(64)}`],
-    ['a feed context', 'source=hashtag&hashtag=loops'],
-  ])('keeps the resolved archive event when the incoming query names %s', async (_context, query) => {
-    const eventId = 'b'.repeat(64);
-    setLookupResult({ video: { id: eventId, pubkey: 'a'.repeat(64) }, isLoading: false });
-
-    renderWithRoute(`/v/5B1TZKezL6r?${query}&utm_source=archive#details`);
-
-    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
-      `/video/${nip19.neventEncode({ id: eventId })}?${query}&utm_source=archive#details`,
-    );
-  });
-
-  it('opens an addressable video link without making a legacy ID lookup', async () => {
-    const reference = nip19.naddrEncode({
-      kind: 34236,
-      pubkey: 'a'.repeat(64),
-      identifier: 'sample-video',
-    });
-    setLookupResult({ video: null, isLoading: false });
+    nip19.naddrEncode({ kind: 34236, pubkey: 'a'.repeat(64), identifier: 'sample-video' }),
+    nip19.neventEncode({ id: EVENT_ID, relays: ['wss://relay.example.com'] }),
+    nip19.neventEncode({ id: EVENT_ID, kind: 34236 }),
+    nip19.neventEncode({ id: EVENT_ID, kind: 21 }),
+    nip19.noteEncode(EVENT_ID),
+    `34235:${'c'.repeat(64)}:my%20clip`,
+    `34236:${'c'.repeat(64)}:my%20clip`,
+    `34236:${'c'.repeat(64)}:literal%252Fid`,
+    `34236:${'c'.repeat(64)}:folder%2Fclip`,
+  ])('renders a direct reference in place without an archive lookup: %s', (reference) => {
+    setLookupResult({ video: null });
     const report = vi.fn();
+    const path = `/v/${reference}?hashtag=loops#details`;
 
-    renderWithRoute(`/v/${reference}?hashtag=loops#details`, report);
+    renderWithRoute(path, report);
 
-    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
-      `${buildVideoPath(reference)}?hashtag=loops#details`,
-    );
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(decodeURIComponent(reference));
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
     expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: reference,
-      enabled: false,
+      videoId: decodeURIComponent(reference), enabled: false,
     });
     expect(report).not.toHaveBeenCalledWith('error');
   });
 
   it.each([
-    ['nevent', nip19.neventEncode({ id: 'b'.repeat(64), relays: ['wss://relay.example.com'] })],
-    ['video-kind nevent', nip19.neventEncode({ id: 'b'.repeat(64), kind: 34236 })],
-    ['kind-21 nevent', nip19.neventEncode({ id: 'b'.repeat(64), kind: 21 })],
-    ['note', nip19.noteEncode('b'.repeat(64))],
-  ])('opens a video link in %s form without making a legacy ID lookup', async (_form, reference) => {
-    setLookupResult({ video: null, isLoading: false });
-    const report = vi.fn();
-
-    renderWithRoute(`/v/${reference}?hashtag=loops#details`, report);
-
-    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
-      `/video/${reference}?hashtag=loops#details`,
-    );
-    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: reference,
-      enabled: false,
-    });
-    expect(report).not.toHaveBeenCalledWith('error');
-  });
-
-  it.each([34235, 34236])('opens a kind-%i coordinate link with the colons the app writes', async (kind) => {
-    const pubkey = 'c'.repeat(64);
-    setLookupResult({ video: null, isLoading: false });
-
-    renderWithRoute(`/v/${kind}:${pubkey}:my%20clip?hashtag=loops#details`);
-
-    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
-      `/video/${kind}:${pubkey}:my%20clip?hashtag=loops#details`,
-    );
-    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: `${kind}:${pubkey}:my clip`,
-      enabled: false,
-    });
-  });
-
-  it.each(['literal%2Fid', 'folder/clip'])('keeps the exact d tag %s in a forwarded coordinate', async (identifier) => {
-    const coordinate = `34236:${'c'.repeat(64)}:${encodeURIComponent(identifier)}`;
-    setLookupResult({ video: null, isLoading: false });
-
-    renderWithRoute(`/v/${coordinate}?hashtag=loops#details`);
-
-    expect(await screen.findByLabelText('Video destination')).toHaveTextContent(
-      `/video/${coordinate}?hashtag=loops#details`,
-    );
-    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: `34236:${'c'.repeat(64)}:${identifier}`,
-      enabled: false,
-    });
-  });
-
-  it.each([
-    ['a list naddr', nip19.naddrEncode({ kind: 30005, pubkey: 'd'.repeat(64), identifier: '.' })],
-    ['a list coordinate', `30005:${'d'.repeat(64)}:favourites`],
-    ['a text-note nevent', nip19.neventEncode({ id: 'e'.repeat(64), kind: 1 })],
-    ['a kind-21 naddr', nip19.naddrEncode({ kind: 21, pubkey: 'd'.repeat(64), identifier: 'clip' })],
-  ])('keeps the legacy lookup for %s', async (_form, reference) => {
-    setLookupResult({ video: null, isLoading: false });
+    nip19.naddrEncode({ kind: 30005, pubkey: 'd'.repeat(64), identifier: '.' }),
+    `30005:${'d'.repeat(64)}:favourites`,
+    nip19.neventEncode({ id: 'e'.repeat(64), kind: 1 }),
+    nip19.naddrEncode({ kind: 21, pubkey: 'd'.repeat(64), identifier: 'clip' }),
+  ])('keeps the legacy lookup for a non-video reference: %s', (reference) => {
+    setLookupResult({ video: null });
 
     renderWithRoute(`/v/${reference}?utm_source=x#frag`);
 
-    expect(await screen.findByText('404')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Video destination')).not.toBeInTheDocument();
-    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: reference,
-      enabled: true,
-    });
+    expect(screen.getByText('404')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Rendered video')).not.toBeInTheDocument();
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({ videoId: reference, enabled: true });
   });
-
-  it('passes the legacyVineId into the hook and enables it', () => {
-    setLookupResult({ video: null, isLoading: true });
-
-    renderWithRoute('/v/5B1TZKezL6r');
-
-    expect(mockUseVideoByIdFunnelcake).toHaveBeenCalledWith({
-      videoId: '5B1TZKezL6r',
-      enabled: true,
-    });
-  });
-});
-
-
-it('reports a completed missing legacy lookup as an error rather than a stalled load', () => {
-  setLookupResult({ video: null, isLoading: false });
-  const report = vi.fn();
-  renderWithRoute('/v/synthetic00', report);
-  expect(screen.getByText('404')).toBeInTheDocument();
-  expect(report).toHaveBeenCalledWith('error');
 });

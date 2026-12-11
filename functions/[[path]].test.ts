@@ -8,6 +8,7 @@ const INDEX_HTML = readFileSync('index.html', 'utf8');
 const SHELL_META = new DOMParser().parseFromString(INDEX_HTML, 'text/html');
 const SHELL_TITLE = SHELL_META.title;
 const OLD_BLOB_HASH = '9'.repeat(64);
+const ARCHIVE_EVENT_ID = 'a'.repeat(64);
 
 describe('functions/[[path]]', () => {
   beforeEach(() => {
@@ -25,12 +26,14 @@ describe('functions/[[path]]', () => {
         });
       }
 
-      if (url.includes('/api/videos/abc123')) {
+      if (url.includes('/api/videos/abc123') || url.endsWith('/api/videos/legacy12345') || url.endsWith('/api/videos/legacy%3Ftitle')) {
         return new Response(JSON.stringify({
           event: {
-            id: 'abc123',
+            id: url.includes('/api/videos/abc123') ? 'abc123' : ARCHIVE_EVENT_ID,
             content: '',
             tags: [
+              ['d', 'nostr-address'],
+              ['origin', 'vine', 'legacy12345'],
               ['title', 'Bangkok rooftop'],
               ['summary', 'Skyline views over Bangkok'],
               ['imeta', 'url https://media.divine.video/abc123.mp4', 'm video/mp4', 'image https://media.divine.video/abc123.jpg', 'dim 1080x1080'],
@@ -129,9 +132,9 @@ describe('functions/[[path]]', () => {
     vi.unstubAllGlobals();
   });
 
-  it('injects video-specific social metadata for video routes', async () => {
+  it.each(['/video/abc123', '/video/abc123/'])('injects playable social metadata for %s', async (path) => {
     const response = await onRequest({
-      request: new Request('https://divine.video/video/abc123'),
+      request: new Request(`https://divine.video${path}`),
       next: async () => new Response('not found', { status: 404 }),
       env: {},
     });
@@ -139,6 +142,7 @@ describe('functions/[[path]]', () => {
     const html = await response.text();
 
     expect(response.status).toBe(200);
+    expect(response.headers.get('Location')).toBeNull();
     expect(html).toContain('<title>Bangkok rooftop</title>');
     expect(html).toContain('property="og:url" content="https://divine.video/video/abc123"');
     expect(html).toContain('property="og:type" content="video.other"');
@@ -156,6 +160,59 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('name="twitter:title" content="Bangkok rooftop"');
     expect(html).toContain('rel="alternate" type="application/json+oembed"');
     expect(html).toContain('href="https://relay.divine.video/api/oembed?url=https%3A%2F%2Fdivine.video%2Fvideo%2Fabc123"');
+  });
+
+  it.each(['/v/legacy12345', '/v/legacy12345/', '/v/%6Cegacy12345/', '/v/legacy%3Ftitle'])(
+    'injects the video preview and a canonical archive link at %s',
+    async (path) => {
+      const response = await onRequest({
+        request: new Request(`https://divine.video${path}?utm_source=archive`),
+        next: async () => new Response('not found', { status: 404 }),
+        env: {},
+      });
+
+      const html = await response.text();
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Location')).toBeNull();
+      expect(html).toContain('<title>Bangkok rooftop</title>');
+      const canonicalUrl = `https://divine.video${path.replace(/\/$/, '')}`;
+      expect(html).toContain(`property="og:url" content="${canonicalUrl}"`);
+      expect(html).toContain(`rel="canonical" href="${canonicalUrl}"`);
+      expect(html).toContain('property="og:type" content="video.other"');
+      expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
+      expect(html).toContain('property="og:image" content="https://media.divine.video/abc123.jpg"');
+      expect(html).toContain('property="og:image:alt" content="Bangkok rooftop"');
+      expect(html).toContain('property="og:video" content="https://media.divine.video/abc123.mp4"');
+      expect(html).toContain('name="twitter:card" content="player"');
+      expect(html).toContain(`name="twitter:player" content="https://divine.video/embed/${ARCHIVE_EVENT_ID}"`);
+      expect(html).not.toContain('application/json+oembed');
+    },
+  );
+
+  it('points the archive canonical link at divine.video from any host', async () => {
+    const response = await onRequest({
+      request: new Request('https://preview.pages.dev/v/legacy12345'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    const html = await response.text();
+    // The app and Fastly both declare this origin for /v/ pages.
+    expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
+    expect(html).toContain('property="og:url" content="https://divine.video/v/legacy12345"');
+    expect(html).not.toContain('preview.pages.dev/v/');
+  });
+
+  it('keeps an encoded video identifier intact when the path has a trailing slash', async () => {
+    const response = await onRequest({
+      request: new Request('https://divine.video/video/legacy%3Ftitle/'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    const html = await response.text();
+    expect(html).toContain('property="og:title" content="Bangkok rooftop"');
+    expect(html).toContain('property="og:url" content="https://divine.video/video/legacy%3Ftitle"');
   });
 
   it('keeps direct unfurls on the original when rendition availability is unknown', async () => {

@@ -105,6 +105,133 @@ describe('fixed restoration page metadata', () => {
   );
 });
 
+describe('original classic video paths', () => {
+  const eventId = 'a'.repeat(64);
+
+  it('keeps the clip preview for search crawlers when the static asset index is missing', async () => {
+    vi.resetModules();
+    kv.delete('default_index_live');
+    await import('./index.js');
+    publisher.serveRequest = async () => new Response('<html><title>Divine</title></html>', {
+      headers: { 'Content-Type': 'text/html' },
+    });
+    const fetchVideo = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+      event: {
+        id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
+        content: '',
+        tags: [
+          ['title', 'Classic clip'],
+          ['imeta', 'url https://media.example/classic.mp4', 'image https://media.example/classic.jpg'],
+        ],
+      },
+      stats: {},
+    })));
+    try {
+      const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': 'Googlebot/2.1' });
+      const html = await response.text();
+
+      expect(response.status).toBe(200);
+      expect(html).toContain('<title>Classic clip</title>');
+      expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
+      expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
+      expect(fetchVideo).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchVideo.mockRestore();
+    }
+  });
+
+  it.each([
+    ['Mozilla/5.0', 'legacy12345', ''],
+    ['Googlebot/2.1', 'legacy12345', ''],
+    ['Twitterbot/1.0', 'legacy12345', ''],
+    ['Mozilla/5.0', '%6Cegacy12345', '/?utm_source=archive'],
+    ['Twitterbot/1.0', '%6Cegacy12345', '/'],
+  ])(
+    'looks up the original clip ID and serves video metadata for %s at %s%s',
+    async (userAgent, encodedId, suffix) => {
+      const fetchVideo = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+        event: {
+          id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
+          content: '',
+          tags: [
+            ['d', 'nostr-address'], ['title', 'Classic clip'], ['origin', 'vine', 'legacy12345'],
+            ['imeta', 'url https://media.example/classic.mp4', 'm video/mp4', 'image https://media.example/classic.jpg', 'dim 1080x1920'],
+          ],
+        },
+        stats: {},
+      }), { headers: { 'Content-Type': 'application/json' } }));
+      try {
+        const response = await dispatch(`/v/${encodedId}${suffix}`, 'divine.video', { 'User-Agent': userAgent });
+        const html = await response.text();
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Location')).toBeNull();
+        expect(html).toContain('Classic clip');
+        expect(html).toContain(`rel="canonical" href="https://divine.video/v/${encodedId}"`);
+        expect(html).toContain(`property="og:url" content="https://divine.video/v/${encodedId}"`);
+        expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
+        expect(html).toContain('https://media.example/classic.mp4');
+        expect(html).toContain(`https://divine.video/embed/${encodedId}`);
+        if (userAgent.startsWith('Twitterbot')) {
+          expect(html).not.toContain('rel="alternate"');
+          expect(html).toContain('name="twitter:card" content="player"');
+          expect(html).toContain('property="og:image:width" content="1080"');
+          expect(html).toContain('property="og:image:height" content="1920"');
+        } else {
+          expect(html).toContain('VideoObject');
+        }
+        expect(fetchVideo).toHaveBeenCalledWith(
+          expect.stringContaining(`/api/videos/${encodedId}`), expect.anything(),
+        );
+      } finally {
+        fetchVideo.mockRestore();
+      }
+    },
+  );
+
+  it.each(['Mozilla/5.0', 'Googlebot/2.1'])(
+    'serves the cached video HTML without redirecting for %s',
+    async (userAgent) => {
+      const html = '<html><body><h1>Classic clip</h1></body></html>';
+      kv.set('page:v:legacy12345', JSON.stringify({
+        html,
+        timestamp: Math.floor(Date.now() / 1000),
+        assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+      }));
+      kv.set('page:video:legacy12345', JSON.stringify({
+        html: '<html>Regular video route</html>',
+        timestamp: Math.floor(Date.now() / 1000),
+        assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+      }));
+
+      const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': userAgent });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Location')).toBeNull();
+      expect(await response.text()).toBe(html);
+      expectHostVary(response);
+    },
+  );
+
+  it('trusts the router client class and compresses the archive page', async () => {
+    const html = '<html><body><h1>Classic clip</h1></body></html>';
+    kv.set('page:v:legacy12345', JSON.stringify({
+      html,
+      timestamp: Math.floor(Date.now() / 1000),
+      assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+    }));
+
+    const response = await dispatch('/v/legacy12345', 'divine.video', {
+      'User-Agent': 'Twitterbot/1.0',
+      'X-Divine-Client-Class': 'search',
+      'Accept-Encoding': 'gzip',
+    });
+
+    expect(response.headers.get('Content-Encoding')).toBe('gzip');
+    expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(html);
+  });
+});
+
 describe('subdomain misses never reach a shared cache', () => {
   it('serves an unknown subdomain root as an uncacheable 404', async () => {
     const response = await dispatch('/', 'nobody.divine.video');

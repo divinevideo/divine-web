@@ -59,6 +59,19 @@ vi.mock('./pages/PrivacyPage', () => ({
   default: () => <div>Privacy destination</div>,
 }));
 
+vi.mock('./pages/VideoPage', () => {
+  return {
+    default: function VideoPage() {
+      return <h1>Classic video</h1>;
+    },
+    VideoPage: () => <h1>Classic video</h1>,
+  };
+});
+
+vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
+  useVideoByIdFunnelcake: () => ({ video: { id: 'b'.repeat(64) }, isLookupPending: false }),
+}));
+
 vi.mock('./pages/DiscoveryPage', () => ({
   default: () => <div data-testid="discovery-page" />,
 }));
@@ -139,6 +152,17 @@ describe('AppRouter', () => {
     expect(window.location.pathname).toBe('/privacy');
     expect(window.location.search).toBe('?utm_source=store');
     expect(window.location.hash).toBe('#retention');
+  });
+
+  it('serves a classic video at its original path without redirecting', async () => {
+    window.history.pushState({}, '', '/v/legacy12345?source=search&q=loops#comments');
+
+    renderRouter();
+
+    expect(await screen.findByRole('heading', { name: 'Classic video' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/v/legacy12345');
+    expect(window.location.search).toBe('?source=search&q=loops');
+    expect(window.location.hash).toBe('#comments');
   });
 
   it('returns a disabled restorations deep link to Classics', async () => {

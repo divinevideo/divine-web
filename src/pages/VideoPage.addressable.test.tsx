@@ -2,16 +2,20 @@
 // kind:pubkey:d coordinate) opens that author's video and no one else's.
 // The data hooks are real; only the Funnelcake client and the relay are faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { createHead, UnheadProvider } from '@unhead/react/client';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { nip19 } from 'nostr-tools';
 import { VideoPage } from './VideoPage';
+import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 import { NIP19Page } from './NIP19Page';
 import { initializeI18n } from '@/lib/i18n';
+import { getVideoShareUrl } from '@/lib/shareUtils';
+import type { ParsedVideoData } from '@/types/video';
 
-const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockQuery } = vi.hoisted(() => ({
+const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockSearchVideos, mockQuery } = vi.hoisted(() => ({
   AUTHOR: 'a'.repeat(64),
   SQUATTER: 'b'.repeat(64),
   // Divine's d tag is the sha256 of the uploaded file, so two accounts that
@@ -19,6 +23,7 @@ const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockQue
   SHARED_D_TAG: 'c'.repeat(64),
   relayEvents: [] as NostrEvent[],
   mockFetchVideoById: vi.fn(),
+  mockSearchVideos: vi.fn(),
   mockQuery: vi.fn(),
 }));
 
@@ -53,7 +58,7 @@ vi.mock('@/lib/funnelcakeClient', () => ({
   // The author's newest videos do not include this one, so after REST
   // answers with another account's video only the relay can find it.
   fetchUserVideos: vi.fn(async () => ({ videos: [] })),
-  searchVideos: vi.fn(),
+  searchVideos: mockSearchVideos,
 }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
 vi.mock('@/hooks/useFeaturedTab', () => ({ useFeaturedTab: () => ({ tab: null, isResolved: true }) }));
@@ -67,7 +72,6 @@ vi.mock('@/hooks/useFollowList', () => ({ useFollowList: () => ({ data: [] }) })
 vi.mock('@/hooks/usePeopleLists', () => ({ usePeopleList: () => ({ data: null, isLoading: false }) }));
 vi.mock('@/hooks/usePeopleListVideos', () => ({ usePeopleListVideos: () => ({ data: null, isLoading: false }) }));
 vi.mock('@/lib/funnelcakeFallbackReporting', () => ({ reportFunnelcakeFallback: vi.fn() }));
-vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
 vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => vi.fn() }));
 vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useBatchedVideoInteractions', () => ({ useBatchedVideoInteractions: () => ({ interactions: new Map() }) }));
@@ -78,36 +82,46 @@ vi.mock('@/hooks/useVideoSocialMetrics', () => ({ useVideoSocialMetrics: () => (
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/LoginDialogContext', () => ({ useLoginDialog: () => ({ openLoginDialog: vi.fn() }) }));
 vi.mock('@/components/VideoCard', () => ({
-  VideoCard: ({ video, shareUrl }: { video: { id: string; pubkey: string }; shareUrl?: string }) => (
-    <div data-testid="video-card" data-pubkey={video.pubkey} data-share-url={shareUrl}>{video.id}</div>
+  VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
+    <div data-testid="video-card" data-pubkey={video.pubkey} data-share-url={shareUrl}
+      data-effective-share-url={shareUrl ?? getVideoShareUrl(video)}>{video.id}</div>
   ),
 }));
 
-function renderAt(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderAt(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <Routes>
-          <Route path="/video/:id" element={<VideoPage />} />
-          <Route path="/:nip19" element={<NIP19Page />} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <UnheadProvider head={createHead()}>
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/video/:id" element={<VideoPage />} />
+            <Route path="/v/:legacyVineId" element={<><LegacyVineVideoPage /><CurrentLocation /></>} />
+            <Route path="/:nip19" element={<NIP19Page />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </UnheadProvider>,
   );
   return client;
 }
 
 const authorNaddr = () => nip19.naddrEncode({ kind: 34236, pubkey: AUTHOR, identifier: SHARED_D_TAG });
 
+function CurrentLocation() {
+  const location = useLocation();
+  return <output aria-label="Current URL">{location.pathname}{location.search}{location.hash}</output>;
+}
+
 describe('VideoPage author-named video links', () => {
   let client: QueryClient | undefined;
 
   beforeEach(async () => {
+    document.head.innerHTML = '';
     await initializeI18n({ force: true, languages: ['en-US'] });
     Element.prototype.scrollIntoView = vi.fn();
     relayEvents.length = 0;
     mockFetchVideoById.mockReset();
+    mockSearchVideos.mockReset().mockResolvedValue({ videos: [] });
     mockQuery.mockReset();
     mockQuery.mockImplementation(async (filters: NostrFilter[]) =>
       relayEvents.filter(event => filters.some(filter => matchesFilter(event, filter))));
@@ -121,6 +135,155 @@ describe('VideoPage author-named video links', () => {
 
   afterEach(() => {
     client?.clear();
+  });
+
+  it('keeps the resolved archive event when search contains a clip with a matching d tag', async () => {
+    const archiveEventId = 'd'.repeat(64);
+    const archiveVideo = {
+      id: archiveEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: 'restored-d-tag', video_url: 'https://media.example/classic.mp4',
+      classic: true, platform: 'vine',
+    };
+    mockFetchVideoById.mockImplementation(async (_url: string, id: string) =>
+      id === 'legacy12345' || id === archiveEventId ? archiveVideo : null);
+    mockSearchVideos.mockResolvedValue({
+      videos: [{
+        id: 'e'.repeat(64), pubkey: SQUATTER, kind: 34236, created_at: 1_700_000_000,
+        d_tag: archiveEventId, video_url: 'https://media.example/search-result.mp4',
+      }],
+    });
+
+    const path = `/v/legacy12345?source=search&q=loops&author=${SQUATTER}#comments`;
+    client = renderAt(path);
+
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveTextContent(archiveEventId);
+    expect(card).toHaveAttribute('data-pubkey', AUTHOR);
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
+    const shareUrl = new URL(card.getAttribute('data-effective-share-url')!);
+    expect(nip19.decode(shareUrl.pathname.slice('/video/'.length)))
+      .toMatchObject({ type: 'nevent', data: { id: archiveEventId } });
+    expect(mockSearchVideos).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ query: 'loops' }));
+    expect(mockFetchVideoById).toHaveBeenCalledWith(
+      expect.any(String), 'legacy12345', undefined, expect.any(AbortSignal),
+    );
+  });
+
+  it('shares a plain archive link by its stable video address', async () => {
+    mockFetchVideoById.mockResolvedValue({
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+      classic: true, platform: 'vine',
+    });
+
+    client = renderAt('/v/legacy12345?utm_source=archive#comments');
+
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveTextContent('d'.repeat(64));
+    const shareUrl = new URL(card.getAttribute('data-effective-share-url')!);
+    expect(nip19.decode(shareUrl.pathname.slice('/video/'.length)))
+      .toMatchObject({ type: 'naddr', data: { kind: 34236, pubkey: AUTHOR, identifier: SHARED_D_TAG } });
+  });
+
+  it.each([
+    ['/v/legacy12345', 'https://media.example/classic.jpg', 'https://divine.video/v/legacy12345', null],
+    ['/v/%6Cegacy12345/?utm_source=archive#comments', 'https://media.example/classic.jpg', 'https://divine.video/v/%6Cegacy12345', null],
+    ['/v/literal%252Fid', 'https://media.example/classic.jpg', 'https://divine.video/v/literal%252Fid', null, 'literal%2Fid'],
+    // The router matches /V/ too, but the edges only serve video pages at /v/.
+    ['/V/legacy12345', 'https://media.example/classic.jpg', 'https://divine.video/v/legacy12345', null],
+    [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
+    // A direct reference at /v/ resolves like /video/, so it keeps that metadata.
+    [`/v/${authorNaddr()}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
+  ])('applies the route metadata at %s after loading the clip', async (path, previewImage, canonicalUrl, alternateUrl, originId = 'legacy12345') => {
+    mockFetchVideoById.mockResolvedValue({
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+      thumbnail: 'https://media.example/classic.jpg', title: 'Restored classic',
+      classic: true, platform: 'vine',
+      tags: [['d', SHARED_D_TAG], ['origin', 'vine', originId]],
+    });
+
+    client = renderAt(path);
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+    await waitFor(() => expect(document.querySelector('meta[property="og:title"]')).toHaveAttribute('content', 'Restored classic'));
+    expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', previewImage);
+    expect(document.querySelector('meta[name="twitter:image"]')).toHaveAttribute('content', previewImage);
+    expect(document.querySelector('link[rel="canonical"]')?.getAttribute('href') ?? null).toBe(canonicalUrl);
+    expect(document.querySelector('link[rel="alternate"]')?.getAttribute('href') ?? null).toBe(alternateUrl);
+    if (canonicalUrl) {
+      expect(document.querySelector('meta[property="og:url"]')).toHaveAttribute('content', canonicalUrl);
+    }
+  });
+
+  it('replaces a stale cached archive result with the fresh lookup on a return visit', async () => {
+    const archiveVideo = (id: string) => ({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+      video_url: 'https://media.example/classic.mp4', classic: true, platform: 'vine',
+    });
+    mockFetchVideoById.mockResolvedValue(archiveVideo('d'.repeat(64)));
+    client = renderAt('/v/legacy12345');
+    expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+
+    cleanup();
+    await client.invalidateQueries({ refetchType: 'none' });
+    mockFetchVideoById.mockResolvedValue(archiveVideo('e'.repeat(64)));
+    renderAt('/v/legacy12345', client);
+
+    await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
+  });
+
+  it('replaces a stale cached archive result when a lookup paused offline resumes', async () => {
+    const archiveVideo = (id: string) => ({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+      video_url: 'https://media.example/classic.mp4', classic: true, platform: 'vine',
+    });
+    mockFetchVideoById.mockResolvedValue(archiveVideo('d'.repeat(64)));
+    client = renderAt('/v/legacy12345');
+    expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+
+    cleanup();
+    await client.invalidateQueries({ refetchType: 'none' });
+    mockFetchVideoById.mockResolvedValue(archiveVideo('e'.repeat(64)));
+    onlineManager.setOnline(false);
+    try {
+      renderAt('/v/legacy12345', client);
+      expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+    } finally {
+      onlineManager.setOnline(true);
+    }
+
+    await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
+  });
+
+  it('waits for an uncached archive lookup to resume before deciding whether the clip exists', async () => {
+    const archiveEventId = 'd'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id: archiveEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4', classic: true, platform: 'vine',
+    });
+    onlineManager.setOnline(false);
+    try {
+      client = renderAt('/v/legacy12345');
+      expect(screen.getByText('Finding this Vine...')).toBeInTheDocument();
+      expect(screen.queryByText('404')).not.toBeInTheDocument();
+      expect(mockFetchVideoById).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(archiveEventId);
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent('/v/legacy12345');
+  });
+
+  it('keeps a missing classic clip on its original URL', async () => {
+    mockFetchVideoById.mockResolvedValue(null);
+
+    client = renderAt('/v/missing1234');
+
+    expect(await screen.findByText('404')).toBeInTheDocument();
+    expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent('/v/missing1234');
   });
 
   it("opens the named author's video from an naddr1 link when REST answers with another account's", async () => {

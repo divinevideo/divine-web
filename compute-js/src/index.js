@@ -22,7 +22,7 @@ import {
   handleDiscoveryOgTags,
   handleApexOgTags,
 } from './crawlerHandlers.js';
-import { isAddressableVideoRouteId, transformVideoApiResponse } from './videoMetadata.js';
+import { decodeRouteId, isAddressableVideoRouteId, transformVideoApiResponse, videoPageCanonicalUrl } from './videoMetadata.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 import { compactVideoForHydration, normalizeFeedResponse } from './feedHydration.js';
 import { loadPreburnedIconicClassics, PREBURNED_ICONIC_CLASSICS_PATH } from './iconicClassics.js';
@@ -248,49 +248,34 @@ async function routeRequest(event) {
     }
   }
 
-  // 5. Handle video pages — serve full edge-templated HTML (with VideoObject JSON-LD)
-  // for browsers and search engines; keep compact OG player cards for social unfurlers.
-  let attemptedEdgeVideoPage = false;
-  if ((!isSocialMediaCrawler(request) || isSearchEngine) && url.pathname.startsWith('/video/')) {
-    const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
-    if (videoId) {
-      attemptedEdgeVideoPage = true;
-      console.log('Handling video page, id:', videoId);
-      try {
-        const videoPageResponse = await handleVideoPage(event, request, videoId, url, funnelcakeTarget);
-        if (videoPageResponse) {
-          return videoPageResponse;
-        }
-      } catch (err) {
-        console.error('Video page handler error:', err.message, err.stack);
+  // Serve full video pages to browsers and search crawlers.
+  const isCrawler = isSocialMediaCrawler(request);
+  const useVideoPageTemplate = !isCrawler || isSearchEngine;
+  const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
+  const isLegacyAlias = url.pathname.startsWith('/v/');
+  const videoPageAssets = videoId && useVideoPageTemplate ? await getStaticAssets() : null;
+  if (videoId && videoPageAssets) {
+    console.log('Handling video page, id:', videoId);
+    try {
+      const videoPageResponse = await handleVideoPage(event, request, {
+        videoId, isLegacyAlias, staticAssets: videoPageAssets, funnelcakeTarget,
+      });
+      if (videoPageResponse) {
+        return videoPageResponse;
       }
+    } catch (err) {
+      console.error('Video page handler error:', err.message, err.stack);
     }
     console.log('Video page fallthrough to SPA handler');
   }
 
   // 6. Handle dynamic OG meta tags for crawler requests
-  if (isSocialMediaCrawler(request) && !serveSearchFeed) {
-    if (url.pathname.startsWith('/video/') && !attemptedEdgeVideoPage) {
+  if (isCrawler && !serveSearchFeed) {
+    if (videoId && (!useVideoPageTemplate || (isLegacyAlias && !videoPageAssets))) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
-      const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
-      console.log('Video ID:', videoId);
-      if (videoId) {
-        const ogResponse = await handleVideoOgTags(request, videoId, url, funnelcakeTarget);
-        if (ogResponse) {
-          return ogResponse;
-        }
-      }
-      console.log('Falling through to SPA handler');
-    }
-
-    if (url.pathname.startsWith('/v/')) {
-      console.log('Handling legacy Vine vanity URL for crawler, path:', url.pathname);
-      const legacyId = url.pathname.split('/v/')[1]?.split('?')[0];
-      if (legacyId) {
-        const ogResponse = await handleVideoOgTags(request, legacyId, url, funnelcakeTarget);
-        if (ogResponse) {
-          return ogResponse;
-        }
+      const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
+      if (ogResponse) {
+        return ogResponse;
       }
       console.log('Falling through to SPA handler');
     }
@@ -1207,7 +1192,7 @@ async function fetchCategoriesMetadata(funnelcakeTarget = getFunnelcakeOriginFor
  * Handle video page requests for social media crawlers
  * Injects dynamic OG meta tags with video-specific content
  */
-async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
+async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget) {
   try {
     // Fetch video metadata from Funnelcake
     let videoMeta = null;
@@ -1222,7 +1207,12 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
     const thumbnail = videoMeta?.thumbnail || DEFAULT_OG_IMAGE;
     const authorName = videoMeta?.authorName || '';
-    const pageUrl = `https://divine.video/video/${videoId}`;
+    const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
+    // The archive page itself needs no alternate, however its ID is spelled.
+    const isOwnArchivePage = isLegacyAlias && decodeRouteId(videoId) === videoMeta?.originExternalId;
+    const archiveUrl = videoMeta?.originExternalId && !isOwnArchivePage
+      ? videoPageCanonicalUrl(videoMeta.originExternalId, true)
+      : null;
 
     const hasPlayableVideo = Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
@@ -1245,10 +1235,10 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
       imageWidth: videoMeta?.imageWidth || 1200,
       imageHeight: videoMeta?.imageHeight || 630,
       video: videoBlock,
-      alternate: videoMeta?.originExternalId ? [{
+      alternate: archiveUrl ? [{
         rel: 'alternate',
         type: 'text/html',
-        href: `https://divine.video/v/${videoMeta.originExternalId}`,
+        href: archiveUrl,
         title: 'Legacy Vine URL',
       }] : undefined,
     });
@@ -1273,12 +1263,10 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
  * Handle video page requests — serve full edge-templated HTML for all visitors.
  * Falls back to SPA shell on error.
  */
-async function handleVideoPage(event, request, videoId, url, funnelcakeTarget) {
-  const staticAssets = await getStaticAssets();
-  if (!staticAssets) return null;
-
+function handleVideoPage(event, request, { videoId, isLegacyAlias, staticAssets, funnelcakeTarget }) {
   return resolveCachedVideoPage({
     videoId,
+    isLegacyAlias,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
     fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget),
