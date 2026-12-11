@@ -206,15 +206,14 @@ describe('shouldDropHandledMediaHttpClientEvent', () => {
   it.each([
     'https://media.divine.video/f423713',
     'https://media.divine.video/f423713/downloads/default.mp4',
-    'https://media.divine.video/f423713/hls/master.m3u8',
-  ])('drops 404 responses to HEAD availability probes on %s', (url) => {
+  ])('keeps 404 responses to non-HLS HEAD probes on %s so missing media remains visible', (url) => {
     const event = createHttpClientEvent({
       url,
       method: 'HEAD',
       statusCode: 404,
     });
 
-    expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(true);
+    expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(false);
   });
 
   it.each(['GET', 'HEAD'])('drops 404 responses to %s HLS manifest probes', (method) => {
@@ -505,37 +504,47 @@ describe('shouldDropHandledServiceHttpClientEvent', () => {
     expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
   });
 
-  it.each([400, 401])('drops %s on login /api/oauth/token refresh check', (statusCode) => {
+  it.each([400, 401, 500])('keeps %s on login /api/oauth/token so sign-in and refresh failures remain visible', (statusCode) => {
     const event = createHttpClientEvent({
       url: 'https://login.divine.video/api/oauth/token',
       method: 'POST',
       statusCode,
     });
 
-    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(true);
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
   });
 
-  it('keeps 500 on login /api/oauth/token', () => {
+  it('keeps 401 on login /api/user/account for a lookalike host', () => {
     const event = createHttpClientEvent({
-      url: 'https://login.divine.video/api/oauth/token',
-      method: 'POST',
-      statusCode: 500,
+      url: 'https://login.divine.video.evil.example/api/user/account',
+      method: 'GET',
+      statusCode: 401,
     });
 
     expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
   });
 
-  it('drops 401 on supporters /v1/me check', () => {
+  it('keeps 401 on other login paths such as /api/nostr', () => {
     const event = createHttpClientEvent({
-      url: 'https://supporters.divine.video/v1/me',
-      method: 'GET',
+      url: 'https://login.divine.video/api/nostr',
+      method: 'POST',
       statusCode: 401,
     });
 
-    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(true);
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
   });
 
-  it.each([403, 500])('keeps %s on supporters /v1/me', (statusCode) => {
+  it('keeps 400 on other login paths', () => {
+    const event = createHttpClientEvent({
+      url: 'https://login.divine.video/api/user/other',
+      method: 'POST',
+      statusCode: 400,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+
+  it.each([401, 403, 500])('keeps %s on supporters /v1/me so rejected NIP-98 signatures remain visible', (statusCode) => {
     const event = createHttpClientEvent({
       url: 'https://supporters.divine.video/v1/me',
       method: 'GET',
@@ -553,6 +562,19 @@ describe('shouldDropHandledServiceHttpClientEvent', () => {
     });
 
     expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(true);
+  });
+
+  it('keeps 400 on verification service lookalike host or different path', () => {
+    expect(shouldDropHandledServiceHttpClientEvent(createHttpClientEvent({
+      url: 'https://verifyer.divine.video.evil.example/api/verify',
+      method: 'POST',
+      statusCode: 400,
+    }))).toBe(false);
+    expect(shouldDropHandledServiceHttpClientEvent(createHttpClientEvent({
+      url: 'https://verifyer.divine.video/api/other',
+      method: 'POST',
+      statusCode: 400,
+    }))).toBe(false);
   });
 
   it.each([500, 502])('keeps %s on verification service /api/verify', (statusCode) => {

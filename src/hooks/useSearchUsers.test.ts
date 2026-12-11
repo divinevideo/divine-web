@@ -117,6 +117,37 @@ describe('useSearchUsers', () => {
     ]);
   });
 
+  it('falls back to relay search on Safari timeout errors ("Fetch is aborted" with isTimeout: true)', async () => {
+    const safariTimeout = Object.assign(new Error('Fetch is aborted'), {
+      name: 'FunnelcakeApiError',
+      isTimeout: true,
+    });
+    mockSearchProfiles.mockRejectedValue(safariTimeout);
+    mockNostrQuery.mockResolvedValue([
+      {
+        pubkey: 'relay-user',
+        content: JSON.stringify({
+          name: 'jack',
+          display_name: 'Jack Relay',
+        }),
+      },
+    ]);
+
+    const { result } = renderHook(
+      () => useSearchUsers({ query: 'jack', limit: 20 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    }, { timeout: 3000 });
+    expect(mockNostrQuery).toHaveBeenCalledTimes(1);
+    expect(mockReportFunnelcakeFallback).toHaveBeenCalledWith(expect.objectContaining({
+      apiUrl: 'https://funnelcake.example',
+      error: safariTimeout,
+    }));
+  });
+
   it('returns empty results for URL-like queries without calling the API', async () => {
     const { result } = renderHook(
       () => useSearchUsers({ query: 'https://vine.co/v/hAgW0mP5zKL//', limit: 20 }),

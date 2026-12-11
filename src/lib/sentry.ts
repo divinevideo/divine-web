@@ -142,16 +142,17 @@ export function shouldDropBenignSubtitleVttEvent(event: unknown): boolean {
 }
 
 /**
- * Returns true when a Sentry event represents an AggregateError that includes
- * at least one chained abort exception (e.g. Promise.any / multi-relay races
- * cancelled on unmount or navigation).
+ * Returns a stable fingerprint for AggregateError events that include a chained
+ * abort exception (for example multi-relay Promise.any failures where a relay
+ * hit AbortSignal.timeout in useNostrPublish). Keeping these events preserves
+ * failed publish/report visibility while avoiding per-event alert sprawl.
  */
-export function isAbortedAggregateErrorEvent(event: unknown): boolean {
+export function getAggregateErrorFingerprint(event: unknown): string[] | null {
   const eventObject = toObject(event);
   const exception = eventObject ? toObject(eventObject.exception) : null;
   const values = Array.isArray(exception?.values) ? exception.values : [];
   if (values.length === 0) {
-    return false;
+    return null;
   }
 
   let hasAggregateError = false;
@@ -173,7 +174,7 @@ export function isAbortedAggregateErrorEvent(event: unknown): boolean {
     }
   }
 
-  return hasAggregateError && hasAbortedException;
+  return hasAggregateError && hasAbortedException ? ['aggregate-error', 'aborted'] : null;
 }
 
 function isPlainData(value: object): boolean {
@@ -372,9 +373,9 @@ export function initializeSentry() {
       'ucConfig is not defined',
       '[Banished ClickHijack]',
       'Failed to get ServiceWorkerRegistration objects: The document is in an invalid state',
-      // Handled upstream scraper & session token rejections
+      // Third-party headless scrapers (e.g. Quillbot) shim window.WebSocket with a
+      // constructor that throws this message from an anonymous script frame.
       'Blocked by scraper security policy',
-      'Invalid or expired refresh token',
     ],
 
     // Don't send PII
@@ -405,14 +406,15 @@ export function initializeSentry() {
         return null;
       }
 
-      if (isAbortedAggregateErrorEvent(event)) {
-        return null;
-      }
-
       if (!event.fingerprint || event.fingerprint.length === 0) {
         const httpClientFingerprint = getHttpClientEventFingerprint(event);
         if (httpClientFingerprint) {
           event.fingerprint = httpClientFingerprint;
+        } else {
+          const aggregateFingerprint = getAggregateErrorFingerprint(event);
+          if (aggregateFingerprint) {
+            event.fingerprint = aggregateFingerprint;
+          }
         }
       }
 

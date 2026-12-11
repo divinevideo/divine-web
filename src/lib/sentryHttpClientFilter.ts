@@ -336,8 +336,9 @@ export function shouldDropFunnelcakeHttpClientEvent(event: SentryEventLike): boo
 }
 
 /**
- * Filters narrow, expected auth/session/verifier HTTP client responses on
- * Divine-owned backend services while keeping unexpected 4xx and all 5xx visible.
+ * Filters narrow, expected session/verifier HTTP client responses on
+ * Divine-owned backend services while keeping sign-in/refresh (`/api/oauth/token`),
+ * signing (`/api/nostr`), supporters (`/v1/me`), unexpected 4xx, and all 5xx visible.
  */
 export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike): boolean {
   const parsedUrl = parseHttpClientEventUrl(event);
@@ -352,20 +353,12 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
 
   const normalizedPath = normalizePathname(parsedUrl.pathname);
   const loginOrigin = safeOrigin(DIVINE_LOGIN_ORIGIN);
-  if (loginOrigin && parsedUrl.origin === loginOrigin) {
-    if (normalizedPath === '/api/user/account' && statusCode === 401) {
-      return true;
-    }
-    if (normalizedPath === '/api/oauth/token' && (statusCode === 400 || statusCode === 401)) {
-      return true;
-    }
-  }
-
-  const supportersOrigin = safeOrigin(API_CONFIG.supportersService.baseUrl);
+  // Expired sessions trigger routine 401s on /api/user/account; live-token
+  // signing errors remain visible via /api/nostr 401s.
   if (
-    supportersOrigin
-    && parsedUrl.origin === supportersOrigin
-    && normalizedPath === API_CONFIG.supportersService.endpoints.me
+    loginOrigin
+    && parsedUrl.origin === loginOrigin
+    && normalizedPath === '/api/user/account'
     && statusCode === 401
   ) {
     return true;
@@ -449,8 +442,11 @@ export function shouldDropKeyExportReplayEvent(event: ReplayRecordingEventLike):
  * Keep narrow allowlists to avoid hiding actionable production failures:
  * - 401/403 on gated media assets
  * - 404/422 on optional subtitles and preview/poster images
- * - 404 on HEAD availability probes and GET/HEAD HLS manifest probes
+ * - 404 on GET/HEAD HLS manifest probes (falling back to progressive MP4)
  * - 422 on HLS manifest HEAD probes
+ *
+ * Non-HLS HEAD/GET 404s (e.g. post-playback-failure checkMediaAuth probes for
+ * missing originals), 416s, and 5xx remain visible and group by normalized path.
  */
 export function shouldDropHandledMediaHttpClientEvent(event: SentryEventLike): boolean {
   const parsedUrl = parseHttpClientEventUrl(event);
@@ -478,10 +474,7 @@ export function shouldDropHandledMediaHttpClientEvent(event: SentryEventLike): b
   const method = toSafeString(event.request?.method)?.toUpperCase();
 
   if (statusCode === 404) {
-    if (method === 'HEAD') {
-      return true;
-    }
-    return method === 'GET' && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
+    return (method === 'GET' || method === 'HEAD') && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
   }
 
   return method === 'HEAD' && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);

@@ -22,8 +22,8 @@ vi.mock('@sentry/react', async (importOriginal) => {
 
 import {
   captureNonFatalError,
+  getAggregateErrorFingerprint,
   initializeSentry,
-  isAbortedAggregateErrorEvent,
   isAllowedProductionSentryHostname,
   shouldDropBenignSubtitleVttEvent,
 } from './sentry';
@@ -163,8 +163,7 @@ describe('initializeSentry', () => {
     '[Banished ClickHijack] blocked navigation',
     'Failed to get ServiceWorkerRegistration objects: The document is in an invalid state',
     'Blocked by scraper security policy',
-    'Invalid or expired refresh token',
-  ])('ignores known browser/extension/handled noise error "%s"', (message) => {
+  ])('ignores known browser/extension/scraper noise error "%s"', (message) => {
     vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
     vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -181,6 +180,25 @@ describe('initializeSentry', () => {
     const event = { exception: { values: [{ type: 'Error', value: message }] } };
 
     expect(filter.processEvent?.(event, {}, client)).toBeNull();
+  });
+
+  it('does not ignore Invalid or expired refresh token so refresh races remain visible', () => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    initializeSentry();
+
+    const filter = eventFiltersIntegration();
+    const client = new BrowserClient({
+      ignoreErrors: sentryMocks.init.mock.calls[0][0].ignoreErrors,
+      integrations: [filter],
+      stackParser: defaultStackParser,
+      transport: makeFetchTransport,
+    });
+    const event = { exception: { values: [{ type: 'Error', value: 'Invalid or expired refresh token' }] } };
+
+    expect(filter.processEvent?.(event, {}, client)).not.toBeNull();
   });
 
   it('normalizes fingerprint for kept HTTP client events in beforeSend without overwriting explicit fingerprints', () => {
@@ -214,7 +232,7 @@ describe('initializeSentry', () => {
     expect(beforeSend(customFingerprinted, {})?.fingerprint).toEqual(['custom-group']);
   });
 
-  it('drops handled service auth/verifier, third-party NIP-05, and aborted AggregateError events in beforeSend', () => {
+  it('drops handled service and third-party NIP-05 events while keeping and grouping AggregateError aborts', () => {
     vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
     vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -235,14 +253,18 @@ describe('initializeSentry', () => {
       exception: { values: [{ value: 'HTTP Client Error with status code: 404', mechanism: { type: 'auto.http.client.fetch' } }] },
     }, {})).toBeNull();
 
-    expect(beforeSend({
+    // Failed relay publishes/reports can produce an AggregateError containing an
+    // AbortError from AbortSignal.timeout; keep the event and group it cleanly.
+    const aggregateResult = beforeSend({
       exception: {
         values: [
           { type: 'DOMException', value: 'The signal has been aborted' },
           { type: 'AggregateError', value: 'All promises were rejected' },
         ],
       },
-    }, {})).toBeNull();
+    }, {});
+    expect(aggregateResult).not.toBeNull();
+    expect(aggregateResult?.fingerprint).toEqual(['aggregate-error', 'aborted']);
   });
 
   it.each([
@@ -350,50 +372,50 @@ describe('isAllowedProductionSentryHostname', () => {
   });
 });
 
-describe('isAbortedAggregateErrorEvent', () => {
-  it('returns true when AggregateError has a chained AbortError', () => {
-    expect(isAbortedAggregateErrorEvent({
+describe('getAggregateErrorFingerprint', () => {
+  it('groups AggregateError events containing a chained AbortError without dropping them', () => {
+    expect(getAggregateErrorFingerprint({
       exception: {
         values: [
           { type: 'AbortError', value: 'The user aborted a request.' },
           { type: 'AggregateError', value: 'All promises were rejected' },
         ],
       },
-    })).toBe(true);
+    })).toEqual(['aggregate-error', 'aborted']);
   });
 
   it.each([
     'The signal has been aborted',
     'Fetch is aborted',
     'The operation was aborted',
-  ])('returns true when AggregateError has chained abort message "%s"', (message) => {
-    expect(isAbortedAggregateErrorEvent({
+  ])('groups AggregateError with chained abort message "%s"', (message) => {
+    expect(getAggregateErrorFingerprint({
       exception: {
         values: [
           { type: 'DOMException', value: message },
           { type: 'AggregateError', value: 'All promises were rejected' },
         ],
       },
-    })).toBe(true);
+    })).toEqual(['aggregate-error', 'aborted']);
   });
 
-  it('returns false for non-aborted AggregateError', () => {
-    expect(isAbortedAggregateErrorEvent({
+  it('returns null for non-aborted AggregateError so default stack grouping applies', () => {
+    expect(getAggregateErrorFingerprint({
       exception: {
         values: [
           { type: 'TypeError', value: 'Cannot read properties of undefined' },
           { type: 'AggregateError', value: 'All promises were rejected' },
         ],
       },
-    })).toBe(false);
+    })).toBeNull();
   });
 
-  it('returns false when there is no AggregateError', () => {
-    expect(isAbortedAggregateErrorEvent({
+  it('returns null when there is no AggregateError', () => {
+    expect(getAggregateErrorFingerprint({
       exception: {
         values: [{ type: 'AbortError', value: 'Fetch is aborted' }],
       },
-    })).toBe(false);
+    })).toBeNull();
   });
 });
 
