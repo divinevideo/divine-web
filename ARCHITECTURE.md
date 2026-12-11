@@ -540,7 +540,8 @@ ESLint 9 with TypeScript, React Hooks, HTML, and three custom rules in
 ## Testing
 
 Unit tests use Vitest with `@testing-library/react` on jsdom. Setup lives in
-[`src/test/setup.ts`](./src/test/setup.ts). Tests colocate with source as
+[`src/test/setup.ts`](./src/test/setup.ts), and [`vite.config.ts`](./vite.config.ts)
+declares the root Vitest project. Tests colocate with source as
 `*.test.ts` or `*.test.tsx`. Visual regression uses Playwright with snapshot
 assertions via `npm run test:visual`. The CI gate runs `npm run test`, which
 executes type-check, lint, unit tests, then build.
