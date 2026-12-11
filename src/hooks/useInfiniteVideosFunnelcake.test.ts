@@ -61,6 +61,7 @@ function createWrapper() {
     defaultOptions: {
       queries: {
         retry: false,
+        retryDelay: 0,
       },
     },
   });
@@ -98,6 +99,106 @@ describe('edge-injected feed handling', () => {
   afterEach(() => {
     delete window.__DIVINE_FEED__;
     delete window.__DIVINE_FEED_TYPE__;
+  });
+
+  it('hydrates synchronously on the very first render without a loading state or network fetch', async () => {
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    window.__DIVINE_FEED__ = {
+      videos: [makeRawVideo({ id: 'ssr-video-1', d_tag: 'ssr-vine-1' })],
+      has_more: true,
+      next_cursor: 'o:10',
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'trending';
+
+    let firstRenderState: { isLoading: boolean; videoIds: string[] } | null = null;
+    const { result } = renderHook(
+      () => {
+        const query = useInfiniteVideosFunnelcake({ feedType: 'trending', pageSize: 10 });
+        if (firstRenderState === null) {
+          firstRenderState = {
+            isLoading: query.isLoading,
+            videoIds: query.data?.pages[0]?.videos.map((v) => v.id) ?? [],
+          };
+        }
+        return query;
+      },
+      { wrapper: createWrapper() }
+    );
+
+    // Very first synchronous render must already be hydrated (no skeleton flash)
+    expect(firstRenderState).toEqual({
+      isLoading: false,
+      videoIds: ['ssr-video-1'],
+    });
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.isSuccess).toBe(true);
+    expect(result.current.data?.pages[0].videos).toHaveLength(1);
+    expect(result.current.hasNextPage).toBe(true);
+    expect(mockFetchVideosV2).not.toHaveBeenCalled();
+    expect(window.__DIVINE_FEED__).toBeUndefined();
+
+    // Pagination continues from the hydrated page's v2 cursor
+    mockFetchVideosV2.mockResolvedValueOnce({
+      videos: [makeRawVideo({ id: 'page2-video', d_tag: 'vine-2' })],
+      has_more: false,
+      next_cursor: undefined,
+    });
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+
+    await waitFor(() => {
+      expect(result.current.data?.pages).toHaveLength(2);
+    });
+
+    expect(mockFetchVideosV2).toHaveBeenCalledWith(
+      'https://api.divine.video',
+      expect.objectContaining({ before: 'o:10' })
+    );
+    expect(result.current.data?.pages[1].videos[0].id).toBe('page2-video');
+  });
+
+  it('does not leak initial edge data when switching feedType on the same hook instance', async () => {
+    const { transformToVideoPage } = await vi.importActual<typeof import('@/lib/funnelcakeTransform')>(
+      '@/lib/funnelcakeTransform'
+    );
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    window.__DIVINE_FEED__ = {
+      videos: [makeRawVideo({ id: 'trending-edge-1', d_tag: 'vine-1' })],
+      has_more: false,
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'trending';
+
+    const { result, rerender } = renderHook(
+      ({ feedType }: { feedType: 'trending' | 'recent' }) =>
+        useInfiniteVideosFunnelcake({ feedType, pageSize: 10 }),
+      {
+        initialProps: { feedType: 'trending' as const },
+        wrapper: createWrapper(),
+      }
+    );
+
+    expect(result.current.data?.pages[0].videos[0].id).toBe('trending-edge-1');
+
+    mockFetchVideos.mockResolvedValueOnce({
+      videos: [makeRawVideo({ id: 'recent-net-1', d_tag: 'vine-recent-1' })],
+      has_more: false,
+    });
+    mockTransformToVideoPage.mockImplementationOnce(transformToVideoPage);
+
+    rerender({ feedType: 'recent' });
+
+    await waitFor(() => {
+      expect(result.current.data?.pages[0].videos[0].id).toBe('recent-net-1');
+    });
+    expect(mockFetchVideos).toHaveBeenCalledTimes(1);
   });
 
   it('uses an injected envelope with videos and skips the network fetch', async () => {
@@ -491,6 +592,141 @@ describe('useInfiniteVideosFunnelcake', () => {
     );
 
     expect(result.current.data?.pages[1]?.videos).toEqual(popularVideos);
+  });
+
+  it.each([
+    { name: 'times out', error: Object.assign(new Error('Timeout'), { isTimeout: true }) },
+    { name: 'fails', error: Object.assign(new Error('Service Unavailable'), { statusCode: 503 }) },
+  ])('loads and paginates popular videos when the initial recommendations request $name', async ({ error }) => {
+    const popularVideos = [
+      { id: 'video-pop-1', pubkey: 'p1', kind: 34236, createdAt: 101, vineId: 'd-1' },
+    ];
+    mockFetchRecommendations.mockRejectedValueOnce(error);
+    mockFetchVideos
+      .mockResolvedValueOnce({ videos: [{}], has_more: true, next_cursor: '12' })
+      .mockResolvedValueOnce({ videos: [{}], has_more: false });
+    mockTransformToVideoPage
+      .mockReturnValueOnce({ videos: popularVideos, fetchedRows: 1, offset: 12, hasMore: true })
+      .mockReturnValueOnce({ videos: [], fetchedRows: 1, hasMore: false });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'recommendations', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockFetchRecommendations).toHaveBeenCalledTimes(1);
+    expect(mockFetchVideos).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        sort: 'popular',
+        limit: 12,
+        offset: 0,
+        signal: expect.any(AbortSignal),
+      })
+    );
+    expect(result.current.data?.pages[0]?.videos).toEqual(popularVideos);
+    expect(result.current.hasNextPage).toBe(true);
+
+    await act(async () => {
+      await result.current.fetchNextPage();
+    });
+
+    expect(mockFetchRecommendations).toHaveBeenCalledTimes(1);
+    expect(mockFetchVideos).toHaveBeenNthCalledWith(2, expect.any(String), expect.objectContaining({
+      sort: 'popular',
+      offset: 12,
+    }));
+    await waitFor(() => {
+      expect(result.current.hasNextPage).toBe(false);
+    });
+  });
+
+  it.each([
+    { name: 'times out', error: Object.assign(new Error('Timeout'), { isTimeout: true }) },
+    { name: 'returns a 4xx', error: Object.assign(new Error('Bad Request'), { statusCode: 400 }) },
+  ])('does not retry recommendations that $name when the popular fallback also fails', async ({ error }) => {
+    mockFetchRecommendations.mockRejectedValueOnce(error);
+    mockFetchVideos.mockRejectedValueOnce(Object.assign(new Error('Service Unavailable'), { statusCode: 503 }));
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'recommendations', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+
+    expect(mockFetchRecommendations).toHaveBeenCalledTimes(1);
+    expect(mockFetchVideos).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBe(error);
+  });
+
+  it('recovers when retrying after recommendations and the popular fallback both return a 503', async () => {
+    const serverError = Object.assign(new Error('Service Unavailable'), { statusCode: 503 });
+    const recommendedVideos = [
+      { id: 'video-1', pubkey: 'p1', kind: 34236, createdAt: 101, vineId: 'd-1' },
+    ];
+    mockFetchRecommendations
+      .mockRejectedValueOnce(serverError)
+      .mockResolvedValueOnce({ videos: [{}], has_more: true, next_cursor: '12' });
+    mockFetchVideos.mockRejectedValueOnce(serverError);
+    mockTransformToVideoPage.mockReturnValueOnce({
+      videos: recommendedVideos,
+      fetchedRows: 1,
+      rawCursor: '12',
+      hasMore: true,
+    });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'recommendations', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.data?.pages[0]?.videos).toEqual(recommendedVideos);
+    });
+    expect(mockFetchRecommendations).toHaveBeenCalledTimes(2);
+    expect(mockFetchVideos).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fall back to popular when recommendations request is aborted by caller', async () => {
+    const abortError = new DOMException('Aborted', 'AbortError');
+    mockFetchRecommendations.mockRejectedValueOnce(abortError);
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({ feedType: 'recommendations', pageSize: 12 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+
+    expect(mockFetchVideos).not.toHaveBeenCalled();
+  });
+
+  it('does not retry timed-out or 4xx Funnelcake fetches', async () => {
+    const { shouldRetryFunnelcakeFetch } = await import('./useInfiniteVideosFunnelcake');
+
+    const timeoutError = Object.assign(new Error('Timeout'), { isTimeout: true, statusCode: null });
+    const domTimeoutError = new DOMException('Timed out', 'TimeoutError');
+    const badRequestError = Object.assign(new Error('Bad Request'), { statusCode: 400, isTimeout: false });
+    const serverError = Object.assign(new Error('Service Unavailable'), { statusCode: 503, isTimeout: false });
+
+    expect(shouldRetryFunnelcakeFetch('recommendations', 0, timeoutError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('recommendations', 0, domTimeoutError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('trending', 0, timeoutError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('trending', 0, badRequestError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('recommendations', 0, serverError)).toBe(true);
+    expect(shouldRetryFunnelcakeFetch('recommendations', 1, serverError)).toBe(false);
+    expect(shouldRetryFunnelcakeFetch('trending', 0, serverError)).toBe(true);
+    expect(shouldRetryFunnelcakeFetch('trending', 1, serverError)).toBe(true);
+    expect(shouldRetryFunnelcakeFetch('trending', 2, serverError)).toBe(false);
   });
 });
 

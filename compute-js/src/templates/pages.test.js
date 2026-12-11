@@ -220,4 +220,208 @@ describe('edge page templates', () => {
     expect(html).toContain('<link rel="canonical" href="https://divine.video/@alice" />');
     expect(html).toContain('<meta property="og:url" content="https://divine.video/@alice" />');
   });
+
+  it('emits preserved modulepreload links and secondary module scripts from staticAssets', () => {
+    const html = renderFeedPage({
+      videos: [],
+      pathname: '/',
+      staticAssets: {
+        mainJs: '/assets/index-abc123.js',
+        mainCss: '/assets/index-abc123.css',
+        modulePreloads: ['/assets/react-vendor-111.js', '/assets/nostr-222.js'],
+        extraScripts: ['/assets/stripSignInCode-333.js'],
+      },
+    });
+
+    expect(html).toContain('<link rel="modulepreload" href="/assets/index-abc123.js" crossorigin />');
+    expect(html).toContain('<link rel="modulepreload" href="/assets/react-vendor-111.js" crossorigin />');
+    expect(html).toContain('<link rel="modulepreload" href="/assets/nostr-222.js" crossorigin />');
+    expect(html).toContain('<script type="module" src="/assets/stripSignInCode-333.js"></script>');
+    expect(html.indexOf('/assets/stripSignInCode-333.js')).toBeLessThan(
+      html.indexOf('<script type="module" src="/assets/index-abc123.js"></script>'),
+    );
+  });
+
+  it('renders an instant autoplaying faststart video for Card #1 on feed pages with cookie guard and fallback', () => {
+    const hash1 = '1'.repeat(64);
+    const hash2 = '2'.repeat(64);
+    const classicsHtml = renderFeedPage({
+      videos: [
+        {
+          id: 'vid-1',
+          title: 'Classic clip',
+          thumbnail: 'https://media.divine.video/thumb-1.jpg',
+          video_url: `https://media.divine.video/${hash1}`,
+          platform: 'vine',
+        },
+        {
+          id: 'vid-2',
+          title: 'Second clip',
+          thumbnail: 'https://media.divine.video/thumb-2.jpg',
+          video_url: `https://media.divine.video/${hash2}`,
+        },
+      ],
+      feedType: 'classics',
+      pathname: '/',
+    });
+
+    expect(classicsHtml).toContain('id="divine-ssr-video"');
+    expect(classicsHtml).toContain(`data-src="https://media.divine.video/${hash1}/480p.mp4"`);
+    expect(classicsHtml).toContain(`data-fallback-src="https://media.divine.video/${hash1}"`);
+    expect(classicsHtml).toContain('poster="https://media.divine.video/thumb-1.jpg"');
+    expect(classicsHtml).toContain('<noscript><img src="https://media.divine.video/thumb-1.jpg"');
+    expect(classicsHtml).toContain('(nostr_login|divine_jwt)=');
+    // Only Card #1 gets the instant video element; Card #2 stays an image
+    expect(classicsHtml.match(/id="divine-ssr-video"/g)).toHaveLength(1);
+    expect(classicsHtml).not.toContain(`data-src="https://media.divine.video/${hash2}`);
+    expect(classicsHtml).toContain('<img src="https://media.divine.video/thumb-2.jpg"');
+
+    // Modern upload on trending feed prefers 720p.mp4
+    const trendingHtml = renderFeedPage({
+      videos: [
+        {
+          id: 'vid-modern',
+          title: 'Modern clip',
+          thumbnail: 'https://media.divine.video/thumb-modern.jpg',
+          video_url: `https://media.divine.video/${hash2}.mp4`,
+        },
+      ],
+      feedType: 'trending',
+      pathname: '/discovery/hot',
+    });
+
+    expect(trendingHtml).toContain(`data-src="https://media.divine.video/${hash2}/720p.mp4"`);
+    expect(trendingHtml).toContain(`data-fallback-src="https://media.divine.video/${hash2}.mp4"`);
+  });
+
+  it('never renders #divine-ssr-video or leaks video_url for age-restricted cards or profile grids', () => {
+    const hash = '3'.repeat(64);
+    const restrictedHtml = renderFeedPage({
+      videos: [
+        {
+          id: 'restricted-1',
+          title: 'Gated video',
+          thumbnail: 'https://media.divine.video/secret-thumb.jpg',
+          video_url: `https://media.divine.video/${hash}`,
+          age_restricted: true,
+        },
+      ],
+      feedType: 'trending',
+      pathname: '/',
+    });
+
+    expect(restrictedHtml).not.toContain('id="divine-ssr-video"');
+    expect(restrictedHtml).not.toContain('<video');
+    expect(restrictedHtml).not.toContain(hash);
+
+    const profileHtml = renderProfilePage({
+      profile: { subdomain: 'alice', apexDomain: 'divine.video', displayName: 'Alice' },
+      videos: [
+        {
+          id: 'profile-vid-1',
+          title: 'Profile clip',
+          thumbnail: 'https://media.divine.video/thumb-p.jpg',
+          video_url: `https://media.divine.video/${hash}`,
+        },
+      ],
+    });
+
+    expect(profileHtml).not.toContain('id="divine-ssr-video"');
+    expect(profileHtml).not.toContain('<video');
+  });
+
+  it.each([
+    [['content-warning']],
+    [['l', 'flashing-lights', 'content-warning']],
+  ])('does not preview a creator-labeled clip before the viewer reveals it (%j)', (tag) => {
+    const warnedVideo = 'https://media.divine.video/warned.mp4';
+    const warnedPoster = 'https://media.divine.video/warned.jpg';
+    const publicVideo = 'https://media.divine.video/public.mp4';
+    const html = renderFeedPage({
+      videos: [
+        { id: 'warned', video_url: warnedVideo, thumbnail: warnedPoster, tags: [tag] },
+        { id: 'public', video_url: publicVideo },
+      ],
+      feedType: 'trending',
+      pathname: '/discovery/hot',
+    });
+
+    expect(html).not.toContain(warnedVideo);
+    expect(html).not.toContain(warnedPoster);
+    expect(html).toContain(`data-src="${publicVideo}"`);
+  });
+
+  it('executes the inline #divine-ssr-video script for anonymous visitors, falls back on error, and skips logged-in users', () => {
+    const hash = '4'.repeat(64);
+    const html = renderFeedPage({
+      videos: [
+        {
+          id: 'vid-run',
+          title: 'Runtime test',
+          thumbnail: 'https://media.divine.video/thumb-run.jpg',
+          video_url: `https://media.divine.video/${hash}`,
+          platform: 'vine',
+        },
+      ],
+      feedType: 'classics',
+      pathname: '/',
+    });
+
+    const scriptMatch = html.match(/<video id="divine-ssr-video"[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    expect(scriptMatch).not.toBeNull();
+    const bootstrapCode = scriptMatch[1];
+
+    const mountThumb = () => {
+      document.body.innerHTML = '';
+      const thumbMatch = html.match(/<div class="divine-card-thumb">([\s\S]*?)<\/div>/);
+      document.body.innerHTML = thumbMatch[1];
+      const video = document.getElementById('divine-ssr-video');
+      let playCalls = 0;
+      video.play = () => {
+        playCalls += 1;
+        return Promise.resolve();
+      };
+      return { video, getPlayCalls: () => playCalls };
+    };
+
+    // Anonymous visitor: starts faststart 480p.mp4 immediately and falls back to original on error
+    document.cookie = 'nostr_login=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    document.cookie = 'divine_jwt=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    localStorage.setItem('nostr:login', '[]');
+    localStorage.setItem('keycast_jwt_token', 'null');
+    const anon = mountThumb();
+    new Function(bootstrapCode)();
+    expect(anon.video.src).toBe(`https://media.divine.video/${hash}/480p.mp4`);
+    expect(anon.getPlayCalls()).toBe(1);
+
+    anon.video.dispatchEvent(new Event('error'));
+    expect(anon.video.src).toBe(`https://media.divine.video/${hash}`);
+    expect(anon.getPlayCalls()).toBe(2);
+
+    // Logged-in visitor (nostr_login cookie): skips loading/playing the public feed video
+    document.cookie = 'nostr_login=1';
+    const loggedIn = mountThumb();
+    new Function(bootstrapCode)();
+    expect(loggedIn.video.getAttribute('src')).toBeNull();
+    expect(loggedIn.getPlayCalls()).toBe(0);
+
+    // A stored session also suppresses playback if the browser dropped its cookie.
+    document.cookie = 'nostr_login=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    for (const [key, value] of [
+      ['nostr:login', '[{"type":"extension"}]'],
+      ['keycast_jwt_token', '"test-session"'],
+    ]) {
+      localStorage.setItem(key, value);
+      try {
+        const storedSession = mountThumb();
+        new Function(bootstrapCode)();
+        expect(storedSession.video.getAttribute('src')).toBeNull();
+        expect(storedSession.getPlayCalls()).toBe(0);
+      } finally {
+        localStorage.removeItem(key);
+      }
+    }
+
+    document.body.innerHTML = '';
+  });
 });

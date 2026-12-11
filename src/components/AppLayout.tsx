@@ -62,7 +62,6 @@ function RunOnMount({ onMount }: { onMount: () => void }) {
   }, [onMount]);
   return null;
 }
-
 export function AppLayout() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { isRecording } = useAppContext();

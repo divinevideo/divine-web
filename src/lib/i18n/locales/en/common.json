@@ -685,7 +685,21 @@
     "noBlockedUsers": "No blocked users.",
     "toastUnblockedTitle": "Unblocked",
     "toastUnblockedDescription": "Removed from blocked users. Their videos can show up again.",
-    "toastUnblockFailed": "Failed to unblock. Please try again."
+    "toastUnblockFailed": "Failed to unblock. Please try again.",
+    "nsfwCardTitle": "Adult content (NSFW)",
+    "nsfwCardDescription": "Manage 18+ NSFW content access for your signed-in Divine mobile apps (including iOS) and sync your 18+ confirmation.",
+    "nsfwConfirmAdultLabel": "I confirm I am 18 years or older",
+    "nsfwConfirmAdultHint": "Required to unlock NSFW content settings for your account.",
+    "nsfwFilterShow": "Show",
+    "nsfwFilterWarn": "Warn",
+    "nsfwFilterHide": "Filter out",
+    "nsfwLockedForMinor": "Adult content settings are locked for your account.",
+    "nsfwSignerUnsupported": "Sign in with a NIP-44 compatible signer to sync NSFW settings across devices.",
+    "nsfwSavedToast": "NSFW preferences updated",
+    "nsfwSaveFailedToast": "Could not save NSFW preferences. Please try again.",
+    "nsfwStatusUnknown": "Could not confirm your account status. Please try again.",
+    "nsfwLoadFailed": "Could not load your synced preferences. Try again before changing settings.",
+    "nsfwRetryButton": "Try again"
   },
   "linkedAccountsSettings": {
     "copy": "Copy",

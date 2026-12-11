@@ -685,7 +685,21 @@
     "noBlockedUsers": "Geen geblokkeerde gebruikers.",
     "toastUnblockedTitle": "Gedeblokkeerd",
     "toastUnblockedDescription": "Verwijderd uit geblokkeerde gebruikers. Hun video’s kunnen weer verschijnen.",
-    "toastUnblockFailed": "Deblokkeren mislukt. Probeer het opnieuw."
+    "toastUnblockFailed": "Deblokkeren mislukt. Probeer het opnieuw.",
+    "nsfwCardTitle": "Inhoud voor volwassenen (NSFW)",
+    "nsfwCardDescription": "Beheer toegang tot 18+ NSFW-inhoud voor je aangemelde Divine mobiele apps (inclusief iOS) en synchroniseer je 18+-bevestiging.",
+    "nsfwConfirmAdultLabel": "Ik bevestig dat ik 18 jaar of ouder ben",
+    "nsfwConfirmAdultHint": "Vereist om NSFW-inhoudsinstellingen voor je account te ontgrendelen.",
+    "nsfwFilterShow": "Tonen",
+    "nsfwFilterWarn": "Waarschuwen",
+    "nsfwFilterHide": "Uitfilteren",
+    "nsfwLockedForMinor": "Instellingen voor inhoud voor volwassenen zijn vergrendeld voor je account.",
+    "nsfwSignerUnsupported": "Meld je aan met een NIP-44-compatibele signer om NSFW-instellingen op al je apparaten te synchroniseren.",
+    "nsfwSavedToast": "NSFW-voorkeuren bijgewerkt",
+    "nsfwSaveFailedToast": "Kan NSFW-voorkeuren niet opslaan. Probeer het opnieuw.",
+    "nsfwStatusUnknown": "Kan je accountstatus niet bevestigen. Probeer het opnieuw.",
+    "nsfwLoadFailed": "Kan je gesynchroniseerde voorkeuren niet laden. Probeer het opnieuw voordat je instellingen wijzigt.",
+    "nsfwRetryButton": "Opnieuw proberen"
   },
   "linkedAccountsSettings": {
     "copy": "Kopiëren",

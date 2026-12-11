@@ -232,7 +232,6 @@ export function VideoCard({
   useEffect(() => {
     prefetchWhenIdle(DIALOG_LOADERS);
   }, []);
-
   // Keyed by video so a card reused for another video covers it again.
   const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
   // Calculate initial aspect ratio from video dimensions, or use sensible defaults

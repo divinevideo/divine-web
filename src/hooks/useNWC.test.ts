@@ -39,6 +39,44 @@ describe('useNWC wallet SDK loading', () => {
     vi.restoreAllMocks();
   });
 
+  it('does not load @getalby/sdk until a connection or payment is invoked', async () => {
+    let loadCount = 0;
+    const pay = vi.fn().mockResolvedValue({ preimage: 'preimage-123' });
+    const lnConstructor = vi.fn();
+
+    vi.doMock('@getalby/sdk', () => {
+      loadCount += 1;
+      class MockLN {
+        connectionString: string;
+        constructor(connectionString: string) {
+          lnConstructor(connectionString);
+          this.connectionString = connectionString;
+        }
+        pay = pay;
+      }
+      return { LN: MockLN };
+    });
+
+    const result = await loadHook();
+    expect(loadCount).toBe(0);
+
+    let added = false;
+    await act(async () => {
+      added = await result.current.addConnection(URI, 'Test Wallet');
+    });
+
+    expect(added).toBe(true);
+    expect(loadCount).toBe(1);
+    expect(lnConstructor).toHaveBeenCalledWith(URI);
+
+    const payment = await result.current.sendPayment(
+      { connectionString: URI, isConnected: true },
+      'lnbc1invoice',
+    );
+    expect(payment).toEqual({ preimage: 'preimage-123' });
+    expect(pay).toHaveBeenCalledWith('lnbc1invoice');
+  });
+
   it('connects a wallet once the SDK loads', async () => {
     vi.doMock('@getalby/sdk', () => ({ LN: class { constructor(public uri: string) {} } }));
     const result = await loadHook();

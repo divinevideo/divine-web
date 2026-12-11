@@ -2,7 +2,7 @@
 // ABOUTME: Provides pre-computed trending scores and efficient cursor-based pagination
 
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import { getPreburnedIconicClassics } from '@/data/iconicClassics';
@@ -12,6 +12,7 @@ import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeFetchOptions, FunnelcakeVideoRaw } from '@/types/funnelcake';
 import { fetchVideos, fetchVideosV2, searchVideos, fetchUserVideos, fetchUserFeed, fetchRecommendations, normalizeVideoArrayResponse } from '@/lib/funnelcakeClient';
 import { enrichAgeRestrictedVideos } from '@/lib/ageRestrictedVideos';
+import { isAbortError } from '@/lib/funnelcakeFallbackReporting';
 import { transformToVideoPage } from '@/lib/funnelcakeTransform';
 import { debugLog } from '@/lib/debug';
 import { performanceMonitor } from '@/lib/performanceMonitoring';
@@ -55,6 +56,29 @@ interface FunnelcakeVideoPage {
   v2Cursor?: string;
   iconicNextOffset?: number;
   mode?: 'recommendations' | 'popular' | 'iconic' | 'archive';
+}
+
+function isRetryableFunnelcakeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return true;
+
+  const { name, isTimeout, statusCode } = error as { name?: unknown; isTimeout?: unknown; statusCode?: unknown };
+  if (isAbortError(error) || isTimeout === true || name === 'TimeoutError') return false;
+
+  return !(typeof statusCode === 'number' && statusCode >= 400 && statusCode < 500);
+}
+
+/**
+ * Retry policy for Funnelcake feed queries.
+ * Never retries timeouts (each attempt already waited the full timeout budget,
+ * so retrying amplifies a slow response into a 25-60s spinner) or 4xx errors.
+ */
+export function shouldRetryFunnelcakeFetch(
+  feedType: FunnelcakeFeedType,
+  failureCount: number,
+  error: Error,
+): boolean {
+  const maxRetries = feedType === 'recommendations' ? 1 : 2;
+  return failureCount < maxRetries && isRetryableFunnelcakeError(error);
 }
 
 function getUniqueVideoCount(pages: FunnelcakeVideoPage[]): number {
@@ -281,6 +305,74 @@ function getFetchOptions(
   }
 }
 
+function consumeEdgeInjectedFeed(
+  feedType: FunnelcakeFeedType,
+  effectiveApiUrl: string,
+): { page: FunnelcakeVideoPage; parseTime: number } | null {
+  if (typeof window === 'undefined' || !window.__DIVINE_FEED__) {
+    return null;
+  }
+
+  const edgeFeedType = window.__DIVINE_FEED_TYPE__;
+  const edgeMatchesFeed = edgeFeedType === feedType || (edgeFeedType === undefined && feedType === 'trending');
+  if (!edgeMatchesFeed) {
+    return null;
+  }
+
+  const totalStart = performance.now();
+  const edgeData = window.__DIVINE_FEED__;
+  const edgeApi = window.__DIVINE_FEED_API__;
+  delete window.__DIVINE_FEED__; // Consume once
+  delete window.__DIVINE_FEED_TYPE__;
+  delete window.__DIVINE_FEED_API__;
+
+  // Injected trending/popular pages paginate with the v2 opaque cursor,
+  // matching the cursorType used for network fetches of the same feed.
+  const edgeCursorType =
+    feedType === 'recommendations' || feedType === 'trending' || feedType === 'popular'
+      ? 'cursor'
+      : 'timestamp';
+
+  // The worker may inject a bare v1 array. For v1-paginated feeds, wrap it
+  // with a synthesized cursor (same rules as fetchVideos) so scrolling
+  // continues past the injected page. Opaque-cursor (v2) feeds can't
+  // synthesize a valid cursor from an array, so those render as a single
+  // page — the worker injects a v2 envelope for them instead.
+  const edgeApiMatches = !edgeApi || normalizeIconicClassicsApiUrl(effectiveApiUrl) === edgeApi;
+  const edgePayload = edgeApiMatches ? edgeData : [];
+  const page = transformToVideoPage(
+    Array.isArray(edgePayload) && edgeCursorType === 'timestamp'
+      ? normalizeVideoArrayResponse(edgePayload, {
+          sort: feedType === 'classics' ? 'loops' : 'recent',
+          limit: EDGE_INJECTED_FEED_LIMIT,
+        })
+      : edgePayload,
+    edgeCursorType
+  );
+
+  // An empty or unparseable injected payload must never become the first
+  // page (it would render the empty state and stop pagination) — fall
+  // through to a normal network fetch instead.
+  if (page.videos.length > 0) {
+    const parseTime = performance.now() - totalStart;
+    debugLog(`[useInfiniteVideosFunnelcake] Using edge-injected ${feedType} feed data`);
+    return {
+      page: {
+        videos: page.videos,
+        fetchedRows: page.fetchedRows,
+        nextCursor: page.nextCursor,
+        offset: page.offset,
+        recommendationsCursor: feedType === 'recommendations' ? page.rawCursor : undefined,
+        v2Cursor: feedType === 'trending' || feedType === 'popular' ? page.rawCursor : undefined,
+      },
+      parseTime,
+    };
+  }
+
+  debugLog(`[useInfiniteVideosFunnelcake] Edge-injected ${feedType} feed empty or unparseable; fetching from network`);
+  return null;
+}
+
 /**
  * Infinite scroll hook for Funnelcake-powered video feeds
  *
@@ -322,8 +414,92 @@ export function useInfiniteVideosFunnelcake({
     ? getFunnelcakeBaseUrl()
     : (apiUrl || getFunnelcakeBaseUrl());
 
+  const queryKey = [
+    'funnelcake-videos',
+    feedType,
+    effectiveApiUrl,
+    sortMode,
+    popularSource,
+    popularPeriod,
+    hashtag,
+    category,
+    pubkey,
+    pageSize,
+    randomStartOffset,
+  ] as const;
+  const queryKeyJson = JSON.stringify(queryKey);
+  const isQueryEnabled = enabled && ((feedType !== 'home' && feedType !== 'recommendations') || !!user?.pubkey);
+
+  // Track if an initial synchronous iconic-classics parse returned empty so
+  // queryFn does not re-parse the same empty snapshot before falling back.
+  const initialIconicFailedRef = useRef(false);
+
+  // Synchronously hydrate from pre-burned iconic classics or edge-injected feed
+  // data (window.__DIVINE_FEED__) so the very first render has isLoading: false
+  // and populated videos — avoiding a skeleton flash over edge HTML.
+  const [initialEdge] = useState(() => {
+    if (!isQueryEnabled || randomizeWithinTop) {
+      return null;
+    }
+    if (feedType === 'classics') {
+      const iconicClassics = getPreburnedIconicClassics(effectiveApiUrl);
+      if (iconicClassics.length > 0) {
+        const start = performance.now();
+        const iconicPage = buildIconicClassicsPage(iconicClassics, 0, pageSize);
+        if (iconicPage) {
+          discardEdgeInjectedClassics();
+          return {
+            page: iconicPage,
+            parseTime: performance.now() - start,
+            updatedAt: Date.now(),
+            queryKeyJson,
+            feedType: 'classics-iconic',
+            sortMode,
+          };
+        }
+        initialIconicFailedRef.current = true;
+        debugLog('[useInfiniteVideosFunnelcake] Pre-burned iconic classics parsed empty; falling back to network');
+        return null;
+      }
+    }
+    const consumed = consumeEdgeInjectedFeed(feedType, effectiveApiUrl);
+    if (!consumed) {
+      return null;
+    }
+    return {
+      page: consumed.page,
+      parseTime: consumed.parseTime,
+      updatedAt: Date.now(),
+      queryKeyJson,
+      feedType,
+      sortMode,
+    };
+  });
+
+  useEffect(() => {
+    if (!initialEdge) return;
+    performanceMonitor.recordFeedLoad({
+      feedType: `funnelcake-${initialEdge.feedType}`,
+      queryTime: 0,
+      parseTime: initialEdge.parseTime,
+      totalTime: initialEdge.parseTime,
+      videoCount: initialEdge.page.videos.length,
+      sortMode: initialEdge.sortMode,
+    });
+  }, [initialEdge]);
+
+  const matchesInitialEdge = initialEdge !== null && initialEdge.queryKeyJson === queryKeyJson;
+
   return useInfiniteQuery<FunnelcakeVideoPage, Error>({
-    queryKey: ['funnelcake-videos', feedType, effectiveApiUrl, sortMode, popularSource, popularPeriod, hashtag, category, pubkey, pageSize, randomStartOffset],
+    queryKey,
+
+    initialData: matchesInitialEdge
+      ? {
+          pages: [initialEdge.page],
+          pageParams: [undefined],
+        }
+      : undefined,
+    initialDataUpdatedAt: matchesInitialEdge ? initialEdge.updatedAt : undefined,
 
     queryFn: async ({ pageParam, signal }) => {
       const totalStart = performance.now();
@@ -332,7 +508,10 @@ export function useInfiniteVideosFunnelcake({
         ? getPreburnedIconicClassics(effectiveApiUrl)
         : [];
       const isIconicClassicsParam = isIconicClassicsPageParam(pageParam);
-      if (iconicClassics.length > 0 && (!pageParam || isIconicClassicsParam)) {
+      if (
+        iconicClassics.length > 0
+        && (isIconicClassicsParam || (!pageParam && !initialIconicFailedRef.current))
+      ) {
         const iconicPage = buildIconicClassicsPage(
           iconicClassics,
           isIconicClassicsParam ? pageParam.offset : 0,
@@ -353,64 +532,21 @@ export function useInfiniteVideosFunnelcake({
         debugLog('[useInfiniteVideosFunnelcake] Pre-burned iconic classics parsed empty; falling back to network');
       }
 
-      // On the first page, check for edge-injected data matching this feed type
-      // The Fastly edge worker injects window.__DIVINE_FEED__ to avoid a client round-trip
-      const edgeFeedType = typeof window !== 'undefined' ? window.__DIVINE_FEED_TYPE__ : undefined;
-      const edgeMatchesFeed = edgeFeedType === feedType || (edgeFeedType === undefined && feedType === 'trending');
-      if (!pageParam && edgeMatchesFeed && typeof window !== 'undefined' && window.__DIVINE_FEED__) {
-        const edgeData = window.__DIVINE_FEED__;
-        const edgeApi = window.__DIVINE_FEED_API__;
-        delete window.__DIVINE_FEED__; // Consume once
-        delete window.__DIVINE_FEED_TYPE__;
-        delete window.__DIVINE_FEED_API__;
-
-        // Injected trending/popular pages paginate with the v2 opaque cursor,
-        // matching the cursorType used for network fetches of the same feed.
-        const edgeCursorType =
-          feedType === 'recommendations' || feedType === 'trending' || feedType === 'popular'
-            ? 'cursor'
-            : 'timestamp';
-
-        // The worker may inject a bare v1 array. For v1-paginated feeds, wrap it
-        // with a synthesized cursor (same rules as fetchVideos) so scrolling
-        // continues past the injected page. Opaque-cursor (v2) feeds can't
-        // synthesize a valid cursor from an array, so those render as a single
-        // page — the worker injects a v2 envelope for them instead.
-        const edgeApiMatches = !edgeApi || normalizeIconicClassicsApiUrl(effectiveApiUrl) === edgeApi;
-        const edgePayload = edgeApiMatches ? edgeData : [];
-        const page = transformToVideoPage(
-          Array.isArray(edgePayload) && edgeCursorType === 'timestamp'
-            ? normalizeVideoArrayResponse(edgePayload, {
-                sort: feedType === 'classics' ? 'loops' : 'recent',
-                limit: EDGE_INJECTED_FEED_LIMIT,
-              })
-            : edgePayload,
-          edgeCursorType
-        );
-
-        // An empty or unparseable injected payload must never become the first
-        // page (it would render the empty state and stop pagination) — fall
-        // through to a normal network fetch instead.
-        if (page.videos.length > 0) {
-          debugLog(`[useInfiniteVideosFunnelcake] Using edge-injected ${feedType} feed data`);
+      // Fallback edge check if the hook mounted disabled and became enabled later
+      // while window.__DIVINE_FEED__ was still waiting to be consumed.
+      if (!pageParam && !randomizeWithinTop) {
+        const consumed = consumeEdgeInjectedFeed(feedType, effectiveApiUrl);
+        if (consumed) {
           performanceMonitor.recordFeedLoad({
             feedType: `funnelcake-${feedType}`,
             queryTime: 0,
-            parseTime: performance.now() - totalStart,
-            totalTime: performance.now() - totalStart,
-            videoCount: page.videos.length,
+            parseTime: consumed.parseTime,
+            totalTime: consumed.parseTime,
+            videoCount: consumed.page.videos.length,
             sortMode,
           });
-          return {
-            videos: page.videos,
-            fetchedRows: page.fetchedRows,
-            nextCursor: page.nextCursor,
-            offset: page.offset,
-            recommendationsCursor: feedType === 'recommendations' ? page.rawCursor : undefined,
-            v2Cursor: feedType === 'trending' || feedType === 'popular' ? page.rawCursor : undefined,
-          };
+          return consumed.page;
         }
-        debugLog(`[useInfiniteVideosFunnelcake] Edge-injected ${feedType} feed empty or unparseable; fetching from network`);
       }
 
       // Handle pagination cursor
@@ -450,6 +586,12 @@ export function useInfiniteVideosFunnelcake({
       });
 
       const queryStart = performance.now();
+      const fetchPopularFallback = (offset: number) => fetchVideos(effectiveApiUrl, {
+        limit: pageSize,
+        sort: 'popular',
+        offset,
+        signal,
+      });
       let response;
       let responseMode: FunnelcakeVideoPage['mode'] = isArchiveClassicsParam ? 'archive' : undefined;
       let cursorType: 'timestamp' | 'offset' | 'cursor' =
@@ -500,12 +642,7 @@ export function useInfiniteVideosFunnelcake({
             if (isPopularFallback) {
               responseMode = 'popular';
               cursorType = 'offset';
-              response = await fetchVideos(effectiveApiUrl, {
-                limit: pageSize,
-                sort: 'popular',
-                offset: pageParam.offset,
-                signal,
-              });
+              response = await fetchPopularFallback(pageParam.offset);
             } else {
               responseMode = 'recommendations';
               // Recommendations use cursor-based pagination, with numeric-offset
@@ -517,14 +654,28 @@ export function useInfiniteVideosFunnelcake({
                   : undefined;
               const recOffset = recCursor ? parseInt(recCursor, 10) : undefined;
               const isNumericOffset = recOffset !== undefined && !isNaN(recOffset);
-              response = await fetchRecommendations(effectiveApiUrl, {
-                pubkey: user.pubkey,
-                limit: pageSize,
-                cursor: recCursor,
-                offset: isNumericOffset ? recOffset : undefined,
-                fallback: 'popular', // Fall back to popular videos if no personalized recs
-                signal,
-              });
+              try {
+                response = await fetchRecommendations(effectiveApiUrl, {
+                  pubkey: user.pubkey,
+                  limit: pageSize,
+                  cursor: recCursor,
+                  offset: isNumericOffset ? recOffset : undefined,
+                  fallback: 'popular', // Fall back to popular videos if no personalized recs
+                  signal,
+                });
+              } catch (recErr) {
+                if (signal?.aborted || isAbortError(recErr)) {
+                  throw recErr;
+                }
+                debugLog('[useInfiniteVideosFunnelcake] Recommendations request failed; falling back to popular feed:', recErr);
+                responseMode = 'popular';
+                cursorType = 'offset';
+                const offset = isRecommendationsCursorParam ? pageParam.popularOffset : 0;
+                response = await fetchPopularFallback(offset).catch((fallbackError: unknown) => {
+                  if (signal.aborted || !isRetryableFunnelcakeError(fallbackError)) throw fallbackError;
+                  throw isRetryableFunnelcakeError(recErr) ? fallbackError : recErr;
+                });
+              }
             }
             break;
           }
@@ -574,12 +725,7 @@ export function useInfiniteVideosFunnelcake({
         if (!hasNewVideos) {
           responseMode = 'popular';
           cursorType = 'offset';
-          response = await fetchVideos(effectiveApiUrl, {
-            limit: pageSize,
-            sort: 'popular',
-            offset: pageParam.popularOffset,
-            signal,
-          });
+          response = await fetchPopularFallback(pageParam.popularOffset);
           page = transformToVideoPage(response, cursorType);
         }
       }
@@ -685,7 +831,9 @@ export function useInfiniteVideosFunnelcake({
       ? { offset: randomStartOffset }
       : undefined,
 
-    enabled: enabled && ((feedType !== 'home' && feedType !== 'recommendations') || !!user?.pubkey),
+    enabled: isQueryEnabled,
+
+    retry: (failureCount, error) => shouldRetryFunnelcakeFetch(feedType, failureCount, error),
 
     staleTime: 60000,  // 1 minute
     gcTime: 600000,    // 10 minutes

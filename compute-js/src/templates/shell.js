@@ -91,9 +91,15 @@ export function renderShell({
 
   const mainScript = staticAssets?.mainJs || '';
   const mainCss = staticAssets?.mainCss || '';
-  const modulePreloadTags = (staticAssets?.modulePreloads || [])
-    .filter((href) => href && href !== mainScript)
-    .map((href) => `<link rel="modulepreload" href="${escapeHtml(href)}" crossorigin />`)
+  const modulePreloads = Array.isArray(staticAssets?.modulePreloads) ? staticAssets.modulePreloads : [];
+  const extraScripts = Array.isArray(staticAssets?.extraScripts) ? staticAssets.extraScripts : [];
+  const modulePreloadTags = modulePreloads
+    .filter(href => href && href !== mainScript)
+    .map(href => `<link rel="modulepreload" href="${escapeHtml(href)}" crossorigin />`)
+    .join('\n  ');
+  const extraScriptTags = extraScripts
+    .filter(Boolean)
+    .map(src => `<script type="module" src="${escapeHtml(src)}"></script>`)
     .join('\n  ');
 
   return `<!DOCTYPE html>
@@ -165,6 +171,7 @@ export function renderShell({
 <body>
   <div id="root" data-divine-ssr="true">${body}</div>
 
+  ${extraScriptTags}
   ${mainScript ? `<script type="module" src="${escapeHtml(mainScript)}"></script>` : ''}
 </body>
 </html>`;

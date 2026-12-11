@@ -685,7 +685,21 @@
     "noBlockedUsers": "차단한 사용자가 없어요.",
     "toastUnblockedTitle": "차단 해제됨",
     "toastUnblockedDescription": "차단된 사용자에서 제거했어요. 영상이 다시 보일 수 있어요.",
-    "toastUnblockFailed": "차단 해제 실패. 다시 시도해 주세요."
+    "toastUnblockFailed": "차단 해제 실패. 다시 시도해 주세요.",
+    "nsfwCardTitle": "성인 콘텐츠 (NSFW)",
+    "nsfwCardDescription": "로그인된 Divine 모바일 앱(iOS 포함)의 만 18세 이상 NSFW 콘텐츠 접근을 관리하고 만 18세 이상 확인 상태를 동기화합니다.",
+    "nsfwConfirmAdultLabel": "만 18세 이상임을 확인합니다",
+    "nsfwConfirmAdultHint": "계정의 NSFW 콘텐츠 설정을 잠금 해제하려면 필요합니다.",
+    "nsfwFilterShow": "표시",
+    "nsfwFilterWarn": "경고",
+    "nsfwFilterHide": "필터링",
+    "nsfwLockedForMinor": "계정에서 성인 콘텐츠 설정이 잠겨 있습니다.",
+    "nsfwSignerUnsupported": "기기 간 NSFW 설정을 동기화하려면 NIP-44 호환 서명자로 로그인하세요.",
+    "nsfwSavedToast": "NSFW 설정이 업데이트되었습니다",
+    "nsfwSaveFailedToast": "NSFW 설정을 저장할 수 없습니다. 다시 시도해 주세요.",
+    "nsfwStatusUnknown": "계정 상태를 확인할 수 없습니다. 다시 시도해 주세요.",
+    "nsfwLoadFailed": "동기화된 설정을 불러올 수 없습니다. 설정을 변경하기 전에 다시 시도해 주세요.",
+    "nsfwRetryButton": "다시 시도"
   },
   "linkedAccountsSettings": {
     "copy": "복사",

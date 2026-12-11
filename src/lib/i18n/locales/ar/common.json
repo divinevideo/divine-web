@@ -733,7 +733,21 @@
     "blockedUsersTitle_zero": "لا مستخدمين محظورين ({{count}})",
     "blockedUsersTitle_two": "مستخدمان محظوران ({{count}})",
     "blockedUsersTitle_few": "مستخدمون محظورون ({{count}})",
-    "blockedUsersTitle_many": "مستخدمون محظورون ({{count}})"
+    "blockedUsersTitle_many": "مستخدمون محظورون ({{count}})",
+    "nsfwCardTitle": "محتوى للبالغين (NSFW)",
+    "nsfwCardDescription": "إدارة الوصول إلى محتوى NSFW (+18) لتطبيقات Divine على الجوال (بما في ذلك iOS) ومزامنة تأكيد عمر 18+.",
+    "nsfwConfirmAdultLabel": "أؤكد أن عمري 18 عاماً أو أكثر",
+    "nsfwConfirmAdultHint": "مطلوب لفتح إعدادات محتوى NSFW لحسابك.",
+    "nsfwFilterShow": "إظهار",
+    "nsfwFilterWarn": "تحذير",
+    "nsfwFilterHide": "تصفية",
+    "nsfwLockedForMinor": "إعدادات محتوى البالغين مقفلة لحسابك.",
+    "nsfwSignerUnsupported": "سجّل الدخول بموقّع يدعم NIP-44 لمزامنة إعدادات NSFW عبر الأجهزة.",
+    "nsfwSavedToast": "تم تحديث تفضيلات NSFW",
+    "nsfwSaveFailedToast": "تعذّر حفظ تفضيلات NSFW. يرجى المحاولة مرة أخرى.",
+    "nsfwStatusUnknown": "تعذّر تأكيد حالة حسابك. يرجى المحاولة مرة أخرى.",
+    "nsfwLoadFailed": "تعذّر تحميل تفضيلاتك المتزامنة. حاول مرة أخرى قبل تغيير الإعدادات.",
+    "nsfwRetryButton": "حاول مرة أخرى"
   },
   "linkedAccountsSettings": {
     "copy": "نسخ",

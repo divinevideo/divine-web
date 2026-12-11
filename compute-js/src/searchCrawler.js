@@ -1,11 +1,17 @@
-// The only list of search-engine user agents; isSocialMediaCrawler in index.js
-// reuses it so the two can't drift apart.
+// Fallback list of search-engine user agents for unstamped traffic;
+// isSocialMediaCrawler in index.js reuses it so the two fallback lists don't
+// drift apart. In production, divine-router (SEARCH_CRAWLER_PATTERNS in
+// divine-router/src/main.rs) is the source of truth via X-Divine-Client-Class.
 const SEARCH_CRAWLERS = ['googlebot', 'bingbot', 'yandexbot', 'duckduckbot', 'baiduspider', 'applebot'];
 const FEED_PATHS = new Set(['/', '/index.html', '/discovery/hot']);
 
 export function isSearchCrawler(userAgent = '') {
   const normalized = userAgent.toLowerCase();
   return SEARCH_CRAWLERS.some((crawler) => normalized.includes(crawler));
+}
+
+export function isSearchFeedPath(pathname) {
+  return FEED_PATHS.has(pathname);
 }
 
 export function shouldServeFeedToSearchCrawler(pathname, userAgent = '') {

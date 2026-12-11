@@ -834,4 +834,26 @@ describe('DiscoveryPage', () => {
       }
     });
   });
+
+  it('lazily renders HashtagExplorer only when the hashtags tab is active', async () => {
+    render(
+      <MemoryRouter initialEntries={['/discovery/classics']}>
+        <Routes>
+          <Route path="/discovery/:tab" element={<DiscoveryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('hashtag-explorer')).not.toBeInTheDocument();
+
+    render(
+      <MemoryRouter initialEntries={['/discovery/hashtags']}>
+        <Routes>
+          <Route path="/discovery/:tab" element={<DiscoveryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('hashtag-explorer')).toBeInTheDocument();
+  });
 });

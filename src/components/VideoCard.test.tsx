@@ -209,28 +209,28 @@ vi.mock('@/components/InlineNostrText', () => ({
 vi.mock('@/components/AddToListDialog', () => ({
   AddToListDialog: () => {
     dialogMocks.throwIfChunkFails('AddToListDialog');
-    return null;
+    return <div data-testid="add-to-list-dialog" />;
   },
 }));
 
 vi.mock('@/components/ReportContentDialog', () => ({
-  ReportContentDialog: () => {
+  ReportContentDialog: ({ contentType }: { contentType: string }) => {
     dialogMocks.throwIfChunkFails('ReportContentDialog');
-    return null;
+    return <div data-testid={`report-content-dialog-${contentType}`} />;
   },
 }));
 
 vi.mock('@/components/DeleteVideoDialog', () => ({
   DeleteVideoDialog: () => {
     dialogMocks.throwIfChunkFails('DeleteVideoDialog');
-    return null;
+    return <div data-testid="delete-video-dialog" />;
   },
 }));
 
 vi.mock('@/components/ViewSourceDialog', () => ({
   ViewSourceDialog: () => {
     dialogMocks.throwIfChunkFails('ViewSourceDialog');
-    return null;
+    return <div data-testid="view-source-dialog" />;
   },
 }));
 
@@ -1044,6 +1044,20 @@ describe('VideoCard', () => {
       } finally {
         consoleError.mockRestore();
       }
+    });
+
+    it('does not mount any lazy dialogs on initial render and loads add-to-list when opened', async () => {
+      render(<VideoCard video={baseVideo} likeCount={5} />);
+
+      expect(screen.queryByTestId('comments-modal')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('reactions-modal')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('add-to-list-dialog')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('report-content-dialog-video')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('delete-video-dialog')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('view-source-dialog')).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Lists' }));
+      expect(await screen.findByTestId('add-to-list-dialog')).toBeInTheDocument();
     });
 
     it('asks for every dialog chunk to be fetched once the page is idle', async () => {

@@ -2,7 +2,6 @@ import { useState, useCallback } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useToast } from '@/hooks/useToast';
 import type { LN } from '@getalby/sdk';
-
 type AlbySdk = typeof import('@getalby/sdk');
 
 const SDK_LOAD_TIMEOUT_MS = 10000;

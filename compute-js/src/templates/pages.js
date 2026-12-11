@@ -7,7 +7,7 @@ import {
   renderShell,
   serializeJsonForScript,
 } from './shell.js';
-import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer } from './components.js';
+import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer, canPreviewFeedVideo } from './components.js';
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
 
 /**
@@ -63,19 +63,15 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
           <p class="divine-page-subtitle">Explore videos from the network</p>
         </header>
         ${discoveryTabs({ activeTab })}
-        ${videoFeed(videos || [], { accent })}
+        ${videoFeed(videos || [], { accent, feedType })}
       </div>
     </main>
     ${footer()}
   </div>
 </div>`;
 
-  // Preload only the LCP poster image (skip age-restricted entries); avoid
-  // preloading the full MP4 before React selects the active feed/video.
   let preloadLinks = '';
-  const firstPublicVideo = (videos || []).find(
-    (v) => v?.thumbnail && v.age_restricted !== true && v.moderation_status !== 'age_restricted',
-  );
+  const firstPublicVideo = (videos || []).find((video) => canPreviewFeedVideo(video) && video.thumbnail);
   if (firstPublicVideo?.thumbnail) {
     preloadLinks = `<link rel="preload" href="${escapeHtml(firstPublicVideo.thumbnail)}" as="image" fetchpriority="high">`;
   }

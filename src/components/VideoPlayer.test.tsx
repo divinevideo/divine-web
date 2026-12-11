@@ -80,6 +80,15 @@ vi.mock('@/lib/analytics', () => ({
   trackFirstVideoPlayback: vi.fn(),
 }));
 
+vi.mock('@/lib/bunnyPlayback', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/bunnyPlayback')>();
+  return {
+    ...actual,
+    getCachedBunnyPlaybackPaths: vi.fn(() => actual.EMPTY_BUNNY_PATHS),
+    selectBunnyPlaybackPaths: vi.fn().mockResolvedValue(actual.EMPTY_BUNNY_PATHS),
+  };
+});
+
 vi.mock('@/components/AgeRestrictedMediaPlaceholder', () => ({
   AgeRestrictedMediaPlaceholder: ({
     actionLabel,
@@ -527,7 +536,7 @@ describe('VideoPlayer', () => {
       });
     });
 
-    it('continues direct playback when auth preflight returns no result', async () => {
+    it('continues direct playback when blocking auth preflight returns no result for known age-restricted media', async () => {
       const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
       (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
 
@@ -546,7 +555,7 @@ describe('VideoPlayer', () => {
             vineId: null,
             reposts: [],
             isVineMigrated: false,
-            ageRestricted: false,
+            ageRestricted: true,
           }}
         />
       );
@@ -614,6 +623,98 @@ describe('VideoPlayer', () => {
       expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('unknown-age-restricted');
 
       expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
+    });
+
+    it('probes the failed native HLS manifest instead of the direct fallback URL', async () => {
+      const hash = 'c'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const manifestUrl = `https://media.divine.video/${hash}/hls/master.m3u8`;
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => (
+        url === manifestUrl
+          ? { authorized: false, status: 401 }
+          : { authorized: true, status: 200 }
+      ));
+      const canPlayType = vi
+        .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+        .mockImplementation((type: string) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+
+      try {
+        const { container } = render(
+          <VideoPlayer
+            videoId="native-hls-protected"
+            src={originalUrl}
+            hlsUrl={manifestUrl}
+          />
+        );
+
+        const video = container.querySelector('video');
+        if (!video) {
+          throw new Error('expected rendered video element');
+        }
+        await waitFor(() => {
+          expect(video.getAttribute('src')).toBe(manifestUrl);
+        });
+
+        fireEvent.error(video);
+
+        await waitFor(() => {
+          expect(screen.getByText(/age-restricted content/i)).toBeInTheDocument();
+        });
+        expect(checkMediaAuth).toHaveBeenCalledWith(manifestUrl);
+      } finally {
+        canPlayType.mockRestore();
+      }
+    });
+
+    it('stops on a denied native HLS manifest for verified viewers instead of retrying it unsigned', async () => {
+      const hash = 'd'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const manifestUrl = `https://media.divine.video/${hash}/hls/master.m3u8`;
+      const { useAdultVerification, checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      (useAdultVerification as ReturnType<typeof vi.fn>).mockReturnValue({
+        isVerified: true,
+        isLoading: false,
+        hasSigner: true,
+        getAuthHeader: vi.fn().mockResolvedValue('Nostr test-auth-header'),
+      });
+      (checkMediaAuth as ReturnType<typeof vi.fn>).mockImplementation(async (url: string) => (
+        url === manifestUrl
+          ? { authorized: false, status: 401 }
+          : { authorized: true, status: 200 }
+      ));
+      const canPlayType = vi
+        .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+        .mockImplementation((type: string) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+
+      try {
+        const { container } = render(
+          <VideoPlayer
+            videoId="native-hls-verified-denied"
+            src={originalUrl}
+            hlsUrl={manifestUrl}
+          />
+        );
+
+        const video = container.querySelector('video');
+        if (!video) {
+          throw new Error('expected rendered video element');
+        }
+        await waitFor(() => {
+          expect(video.getAttribute('src')).toBe(manifestUrl);
+        });
+
+        fireEvent.error(video);
+
+        await waitFor(() => {
+          expect(screen.getByTestId('age-restricted-media-placeholder')).toBeInTheDocument();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(checkMediaAuth).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
+      } finally {
+        canPlayType.mockRestore();
+      }
     });
 
     it('retries unknown age-restricted media with auth for verified viewers after a 401 probe', async () => {
@@ -1166,17 +1267,11 @@ describe('VideoPlayer', () => {
       });
     };
 
-    it('sets src for a public video even when the auth preflight never resolves', async () => {
-      // Regression: checkMediaAuth ran *before* loadVideoSource, so a slow or hanging
-      // HEAD preflight delayed (or fully blocked) playback for every non-verified viewer.
-      // Public playback must never wait on the auth probe.
+    it('sets src for a public video immediately without issuing an eager HEAD auth probe', async () => {
+      // Unmarked public videos must not double-request media.divine.video with
+      // an eager HEAD auth probe on startup. If a video turns out to be protected,
+      // handleError() probes checkMediaAuth() on the playback error and shows the gate.
       const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
-      let resolveProbe: ((value: { authorized: boolean; status: number }) => void) | undefined;
-      (checkMediaAuth as ReturnType<typeof vi.fn>).mockReturnValue(
-        new Promise((resolve) => {
-          resolveProbe = resolve;
-        }),
-      );
 
       const src = 'https://example.com/public-no-auth.mp4';
       const srcValues: string[] = [];
@@ -1184,13 +1279,11 @@ describe('VideoPlayer', () => {
 
       render(<VideoPlayer videoId="public-no-auth" src={src} />);
 
-      // src must be set without the probe ever resolving.
       await waitFor(() => {
         expect(srcValues).toContain(src);
       }, { timeout: 1000 });
 
-      // Sanity: the probe really was still pending when src was set.
-      expect(resolveProbe).toBeDefined();
+      expect(checkMediaAuth).not.toHaveBeenCalled();
     });
 
     it('does not restart a public video load when getAuthHeader changes reference', async () => {
@@ -1526,7 +1619,8 @@ describe('VideoPlayer', () => {
       vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 403 });
       fireEvent.error(video);
 
-      expect(checkMediaAuth).toHaveBeenNthCalledWith(2, rendition);
+      expect(checkMediaAuth).toHaveBeenCalledTimes(1);
+      expect(checkMediaAuth).toHaveBeenCalledWith(rendition);
       expect(await screen.findByText(/age-restricted content/i)).toBeInTheDocument();
       expect(video.src).toBe(rendition);
     });
@@ -1553,6 +1647,82 @@ describe('VideoPlayer', () => {
       await waitFor(() => {
         expect(posterOverlay?.className).toContain('opacity-0');
       });
+    });
+
+    it('lets the visibility observer stop a priority card that is off-screen', async () => {
+      const { useInView } = await import('react-intersection-observer');
+      (useInView as ReturnType<typeof vi.fn>).mockReturnValue({
+        ref: hlsTestState.inViewRef,
+        inView: false,
+        entry: { intersectionRatio: 0 } as IntersectionObserverEntry,
+      });
+      const onPlaybackStarted = vi.fn();
+      const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+      vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(true);
+      const { container } = render(
+        <VideoPlayer
+          videoId="priority-offscreen"
+          src="https://media.divine.video/priority-offscreen.mp4"
+          isPriority
+          onPlaybackStarted={onPlaybackStarted}
+        />
+      );
+
+      const video = container.querySelector('video')!;
+      expect(video.src).toBe('https://media.divine.video/priority-offscreen.mp4');
+      expect(play).not.toHaveBeenCalled();
+      fireEvent.playing(video);
+      expect(onPlaybackStarted).not.toHaveBeenCalled();
+    });
+
+    it('starts priority direct MP4 playback immediately without waiting for activeVideoId round-trip and resumes SSR handoff time', async () => {
+      const playSpy = vi.fn().mockResolvedValue(undefined);
+      const pauseSpy = vi.fn();
+      HTMLMediaElement.prototype.play = playSpy;
+      HTMLMediaElement.prototype.pause = pauseSpy;
+      vi.spyOn(HTMLMediaElement.prototype, 'paused', 'get').mockReturnValue(true);
+
+      const ssrUrl = 'https://media.divine.video/ssr-handoff.mp4';
+      (window as Window & {
+        __DIVINE_SSR_VIDEO_HANDOFF__?: { src: string; currentTime: number; paused: boolean };
+      }).__DIVINE_SSR_VIDEO_HANDOFF__ = {
+        src: ssrUrl,
+        currentTime: 2.35,
+        paused: false,
+      };
+
+      try {
+        const { container } = render(
+          <VideoPlayer
+            videoId="priority-ssr-handoff"
+            src={ssrUrl}
+            isPriority={true}
+          />
+        );
+        const video = container.querySelector('video');
+        expect(video).not.toBeNull();
+        if (!video) throw new Error('expected rendered video element');
+
+        // Immediately set src and called play() even while activeVideoId is still null.
+        expect(video.src).toBe(ssrUrl);
+        expect(playSpy).toHaveBeenCalledTimes(1);
+
+        // Handoff is consumed once and seeks on loadedmetadata.
+        expect(
+          (window as Window & { __DIVINE_SSR_VIDEO_HANDOFF__?: unknown }).__DIVINE_SSR_VIDEO_HANDOFF__
+        ).toBeUndefined();
+
+        fireEvent.loadedMetadata(video);
+        expect(video.currentTime).toBe(2.35);
+
+        // Firing play/playing before activeVideoId updates must not pause the priority video.
+        pauseSpy.mockClear();
+        fireEvent.play(video);
+        fireEvent.playing(video);
+        expect(pauseSpy).not.toHaveBeenCalled();
+      } finally {
+        delete (window as Window & { __DIVINE_SSR_VIDEO_HANDOFF__?: unknown }).__DIVINE_SSR_VIDEO_HANDOFF__;
+      }
     });
   });
 
@@ -1699,6 +1869,9 @@ describe('VideoPlayer', () => {
       fireEvent.waiting(video);
       expect(changes.at(-1)).toBe(true);
 
+      // Unmarked videos probe auth on playback failure rather than eagerly on mount.
+      fireEvent.error(video);
+      await waitFor(() => expect(checkMediaAuth).toHaveBeenCalled());
       await act(async () => { resolveProbe({ authorized: false, status: 401 }); });
 
       await waitFor(() => {

@@ -155,26 +155,28 @@ function loadFirebaseAndEnable(): Promise<void> {
 }
 
 /**
- * Register analytics consent listener.
+ * Register the GDPR consent listener for Firebase Analytics and Performance.
  * Firebase SDKs are dynamically imported only after GDPR consent is granted.
  */
 export function initializeAnalytics() {
   try {
     if (typeof window === 'undefined') return;
 
-    // Hard block — never even load or initialize Firebase under the suppression
-    // flag. Firebase's auto-tracking + GTM bootstrap (page_view,
-    // installations, remoteconfig) fire from initializeApp regardless
-    // of consent state, so blocking only enableAnalytics is too late.
+    // Hard block — never load, initialize Firebase, or listen for consent under the
+    // suppression flag. Firebase's auto-tracking + GTM bootstrap (page_view,
+    // installations, remoteconfig) fire from initializeApp regardless of
+    // consent state, so blocking only enableAnalytics is too late.
     if (isSuppressed()) {
       console.log('[Analytics] Suppressed by __DIVINE_ANALYTICS_DISABLED__');
       return;
     }
 
+    console.log('[Analytics] Consent listener registered (Firebase deferred until consent)');
+
     onAnalyticsConsentChanged((consented) => {
       consentGranted = consented;
       if (consented) {
-        enableAnalytics();
+        void enableAnalytics();
       } else {
         disableAnalytics();
       }
@@ -215,7 +217,7 @@ function disableAnalytics() {
  */
 export function trackEvent(eventName: string, params?: Record<string, unknown>) {
   if (isSuppressed()) return;
-  if (!analytics || !runtime) {
+  if (!analytics || !runtime || !analyticsEnabled) {
     if (isLoadPending() && pendingEvents.length < MAX_PENDING_EVENTS) {
       pendingEvents.push({ eventName, params });
     }
@@ -248,7 +250,7 @@ function serializeContext(context?: Record<string, unknown>): string {
  * Log an error event
  */
 export function trackError(error: Error, context?: Record<string, unknown>) {
-  if (!analytics || !runtime) return;
+  if (isSuppressed() || !analytics || !runtime || !analyticsEnabled) return;
 
   try {
     runtime.logEvent(analytics, 'error', {
@@ -269,7 +271,7 @@ export function trackError(error: Error, context?: Record<string, unknown>) {
  * and this echo must not become a second Sentry event for the same incident (#459).
  */
 export function trackNonFatalError(error: Error, context?: Record<string, unknown>) {
-  if (!analytics || !runtime) return;
+  if (isSuppressed() || !analytics || !runtime || !analyticsEnabled) return;
 
   try {
     runtime.logEvent(analytics, 'exception', {
@@ -292,7 +294,7 @@ export function setAnalyticsUserId(userId: string | null) {
   if (isSuppressed()) return;
   const previousUserId = knownUserId;
   knownUserId = userId;
-  if (!analytics || !runtime) {
+  if (!analytics || !runtime || !analyticsEnabled) {
     if (isLoadPending()) {
       // Another account (or a sign-out) replaces the one the queued events were tracked
       // under: they must not be sent under the new user id, and Firebase can't attach the
@@ -401,7 +403,10 @@ export function trackFirstVideoPlayback() {
   firstVideoPlaybackTracked = true;
 
   const timeToFirstVideo = Math.round(window.performance.now());
+  logFirstVideoPlayback(timeToFirstVideo);
+}
 
+function logFirstVideoPlayback(timeToFirstVideo: number) {
   trackEvent('first_video_playback', {
     time_to_playback_ms: timeToFirstVideo,
     time_to_playback_seconds: Math.round(timeToFirstVideo / 100) / 10, // 1 decimal place
@@ -419,7 +424,7 @@ export function trackFirstVideoPlayback() {
  * @returns A trace object with stop() method, or null if performance not initialized
  */
 export function startTrace(traceName: string): PerformanceTrace | null {
-  if (!firebasePerf || !runtime) return null;
+  if (isSuppressed() || !firebasePerf || !runtime || !analyticsEnabled) return null;
 
   try {
     const customTrace = runtime.trace(firebasePerf, traceName);

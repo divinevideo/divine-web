@@ -10,7 +10,6 @@ import { CLASSIC_VINERS, type StaticViner } from '@/data/classicViners';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import { buildProfileLinkPath } from '@/lib/profileLinks';
 
-const EAGER_AVATAR_COUNT = 8;
 // Chromium's horizontal lazy-load margin eagerly fetches dozens of off-screen
 // avatars inside a 57-item scroller, competing with the first video on
 // media.divine.video. Mount enough items to fill the visible strip + scroll
@@ -20,10 +19,10 @@ const INITIAL_RENDER_COUNT = 10;
 /**
  * Single viner avatar item.
  * Uses a native <img> instead of Radix AvatarImage so browser-native
- * loading="lazy" actually defers off-screen avatars in the horizontal scroller
+ * loading="lazy" and fetchPriority="low" yield bandwidth to Video #1
  * (Radix AvatarImage eagerly creates new window.Image() in useLayoutEffect).
  */
-function VinerItem({ viner, eager }: { viner: StaticViner; eager: boolean }) {
+function VinerItem({ viner }: { viner: StaticViner }) {
   const [imgFailed, setImgFailed] = useState(false);
   const displayName = viner.name;
   const picture = getSafeProfileImage(viner.picture) || '/user-avatar.png';
@@ -41,7 +40,8 @@ function VinerItem({ viner, eager }: { viner: StaticViner; eager: boolean }) {
           <img
             src={picture}
             alt={displayName}
-            loading={eager ? 'eager' : 'lazy'}
+            loading="lazy"
+            fetchPriority="low"
             decoding="async"
             className="aspect-square h-full w-full object-cover"
             onError={() => setImgFailed(true)}
@@ -112,8 +112,8 @@ export function ClassicVinersRow() {
           onPointerEnter={revealAll}
           onTouchStart={revealAll}
         >
-          {visibleViners.map((viner, index) => (
-            <VinerItem key={viner.pubkey} viner={viner} eager={index < EAGER_AVATAR_COUNT} />
+          {visibleViners.map((viner) => (
+            <VinerItem key={viner.pubkey} viner={viner} />
           ))}
         </div>
       </div>
