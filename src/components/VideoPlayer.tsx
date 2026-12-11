@@ -625,9 +625,14 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       } else {
         verboseLog(`[VideoPlayer ${videoId}] Attempting to play video`);
         setUserPaused(resolvedPlaybackId, false);
+        // While the Bunny lookup holds back src, play() stays pending and settles
+        // against whichever source the load effect attaches next. That source's
+        // error event reaches the current handleError; this closure's URL list
+        // predates the selection and would mark the canonical rendition failed.
+        const playedBeforeSource = isBunnySelectionPendingRef.current;
         videoRef.current.play().catch((error) => {
           debugError(`[VideoPlayer ${videoId}] Play failed:`, error);
-          handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
+          handlePlayRejection(error, allowWarmingAfterPlayRefusal, playedBeforeSource ? () => {} : handleError);
           setIsPlaying(false);
         });
       }
