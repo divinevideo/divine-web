@@ -5,6 +5,11 @@ import { useEffect, useMemo } from 'react';
 import type { ParsedVideoData } from '@/types/video';
 import { debugLog } from '@/lib/debug';
 import { buildPlaybackUrls, getInitialHlsUrl } from '@/lib/divineMediaUrls';
+import {
+  applyBunnyPlaybackSelection,
+  extractBunnyParentHash,
+  getCachedBunnyPlaybackPaths,
+} from '@/lib/bunnyPlayback';
 import { getContentWarningBackdropUrl } from '@/lib/contentWarnings';
 import { canWarmAfterPlayback, subscribeActiveVideoBuffering, warmVideoUrls } from '@/lib/videoPreloader';
 
@@ -34,12 +39,24 @@ function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
 
     if (!isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
       // Prefetch the URL the player will request first, not the original blob.
-      const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
-      videoUrls.push(playbackUrl);
+      const [canonicalUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
+      videoUrls.push(canonicalUrl);
     }
     if (thumbnailUrl) imageUrls.push(thumbnailUrl);
   }
   return { imageUrls, videoUrls };
+}
+
+/** Rewrites canonical video URLs to warm Bunny equivalents right before warming starts. */
+function resolveWarmVideoUrls(canonicalUrls: string[]): string[] {
+  return canonicalUrls.map((canonicalUrl) => {
+    const parentHash = extractBunnyParentHash(canonicalUrl);
+    const cachedBunnyPaths = parentHash ? getCachedBunnyPlaybackPaths(parentHash) : undefined;
+    if (cachedBunnyPaths && cachedBunnyPaths.size > 0) {
+      return applyBunnyPlaybackSelection([canonicalUrl], cachedBunnyPaths)[0];
+    }
+    return canonicalUrl;
+  });
 }
 
 function appendImagePrefetchLinks(urls: string[]): HTMLLinkElement[] {
@@ -96,7 +113,7 @@ export function useVideoPrefetch(
       stopWarming();
       if (!canWarmAfterPlayback(playbackId)) return;
       warmController = new AbortController();
-      void warmVideoUrls(videoUrls, warmController.signal);
+      void warmVideoUrls(resolveWarmVideoUrls(videoUrls), warmController.signal);
     };
 
     debugLog(`[VideoPrefetch] Warming ${videoUrls.length} upcoming videos`);

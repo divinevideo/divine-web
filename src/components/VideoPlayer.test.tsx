@@ -80,6 +80,15 @@ vi.mock('@/lib/analytics', () => ({
   trackFirstVideoPlayback: vi.fn(),
 }));
 
+vi.mock('@/lib/bunnyPlayback', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/bunnyPlayback')>();
+  return {
+    ...actual,
+    getCachedBunnyPlaybackPaths: vi.fn(() => actual.EMPTY_BUNNY_PATHS),
+    selectBunnyPlaybackPaths: vi.fn().mockResolvedValue(actual.EMPTY_BUNNY_PATHS),
+  };
+});
+
 vi.mock('@/components/AgeRestrictedMediaPlaceholder', () => ({
   AgeRestrictedMediaPlaceholder: ({
     actionLabel,
