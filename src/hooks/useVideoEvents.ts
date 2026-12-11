@@ -11,7 +11,7 @@ import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND, VIDEO_KINDS, REPOST_KIND, type ParsedVideoData } from '@/types/video';
 import type { NIP50Filter } from '@/types/nostr';
 import { parseVideoEvent, getVineId, getThumbnailUrl, getLoopCount, getOriginalVineTimestamp, getProofModeData, getOriginalLikeCount, getOriginalRepostCount, getOriginalCommentCount, getOriginPlatform, isVineMigrated, getLatestRepostTime, validateVideoEvent, getTextTrackRef } from '@/lib/videoParser';
-import { debugLog, debugError, verboseLog } from '@/lib/debug';
+import { debugLog, debugError, debugWarn, verboseLog } from '@/lib/debug';
 import { getVideoStickerFields } from '@/lib/videoStickers';
 import { getContentWarningFields } from '@/lib/contentWarnings';
 import { videoAddress } from '@/lib/videoAddress';
@@ -426,7 +426,7 @@ export function useVideoEvents(options: UseVideoEventsOptions = {}) {
 
         // Log if we got zero events for debugging
         if (events.length === 0) {
-          console.warn('[useVideoEvents] WARNING: Query returned 0 events');
+          debugWarn('[useVideoEvents] WARNING: Query returned 0 events');
           console.log('[useVideoEvents] Filter used:', JSON.stringify(baseFilter));
           console.log('[useVideoEvents] feedType:', feedType);
           console.log('[useVideoEvents] isDirectIdLookup:', isDirectIdLookup);

@@ -373,7 +373,11 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
         });
       }
     } catch (error) {
-      console.error('Failed to update follow status:', error);
+      if (error instanceof FollowRaceError || error instanceof ContactListUnavailableError) {
+        debugLog('[ProfilePage] Handled follow status guard error:', error);
+      } else {
+        console.error('Failed to update follow status:', error);
+      }
       if (!(error instanceof FollowRaceError)) {
         // Suppress the stale-UI follow race because the user is already in the desired state.
         const message = error instanceof Error && !(error instanceof ContactListUnavailableError)

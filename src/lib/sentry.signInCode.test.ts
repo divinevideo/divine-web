@@ -259,13 +259,25 @@ it('disables preview telemetry even if a DSN is configured', () => {
 });
 
 it('keeps error reporting enabled but disables performance tracing on other production hosts', () => {
+  const originalLocation = window.location;
+  Object.defineProperty(window, 'location', {
+    configurable: true,
+    value: { ...originalLocation, hostname: 'staging.divine.video' },
+  });
   sentryMock.init.mockClear();
   vi.stubEnv('DEV', false);
   vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.invalid/1');
   vi.stubEnv('VITE_SENTRY_ENVIRONMENT', 'production');
-  initializeSentry();
-  expect(sentryMock.init).toHaveBeenCalledWith(expect.objectContaining({
-    environment: 'production', tracesSampleRate: 0, tracePropagationTargets: [],
-  }));
-  vi.unstubAllEnvs();
+  try {
+    initializeSentry();
+    expect(sentryMock.init).toHaveBeenCalledWith(expect.objectContaining({
+      environment: 'production', tracesSampleRate: 0, tracePropagationTargets: [],
+    }));
+  } finally {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: originalLocation,
+    });
+    vi.unstubAllEnvs();
+  }
 });

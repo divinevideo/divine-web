@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getHttpClientEventFingerprint,
   shouldDropHandledKeyExportHttpClientEvent,
+  shouldDropHandledServiceHttpClientEvent,
   shouldDropKeyExportBreadcrumb,
   shouldDropKeyExportReplayEvent,
   shouldDropFunnelcakeHttpClientEvent,
   shouldDropHandledMediaHttpClientEvent,
+  shouldDropThirdPartyNip05HttpClientEvent,
 } from '@/lib/sentryHttpClientFilter';
 
 describe('shouldDropHandledKeyExportHttpClientEvent', () => {
@@ -190,11 +193,44 @@ describe('shouldDropHandledMediaHttpClientEvent', () => {
     expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(true);
   });
 
-  it('keeps media 404 failures for non-optional playback assets', () => {
+  it('keeps media 404 failures for non-optional GET playback assets', () => {
     const event = createHttpClientEvent({
-      url: 'https://media.divine.video/f423713/hls/master.m3u8',
+      url: 'https://media.divine.video/f423713/downloads/default.mp4',
+      method: 'GET',
+      statusCode: 404,
+    });
+
+    expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(false);
+  });
+
+  it.each([
+    'https://media.divine.video/f423713',
+    'https://media.divine.video/f423713/downloads/default.mp4',
+  ])('keeps 404 responses to non-HLS HEAD probes on %s so missing media remains visible', (url) => {
+    const event = createHttpClientEvent({
+      url,
       method: 'HEAD',
       statusCode: 404,
+    });
+
+    expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(false);
+  });
+
+  it.each(['GET', 'HEAD'])('drops 404 responses to %s HLS manifest probes', (method) => {
+    const event = createHttpClientEvent({
+      url: 'https://media.divine.video/f423713/hls/master.m3u8',
+      method,
+      statusCode: 404,
+    });
+
+    expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(true);
+  });
+
+  it.each(['GET', 'HEAD'])('keeps 416 range errors visible on media.divine.video (%s)', (method) => {
+    const event = createHttpClientEvent({
+      url: 'https://media.divine.video/f423713/downloads/default.mp4',
+      method,
+      statusCode: 416,
     });
 
     expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(false);
@@ -409,5 +445,333 @@ describe('shouldDropFunnelcakeHttpClientEvent', () => {
     });
 
     expect(shouldDropFunnelcakeHttpClientEvent(event)).toBe(false);
+  });
+
+  it.each([
+    `https://api.divine.video/api/videos/${'a'.repeat(64)}/stats`,
+    `https://api.staging.divine.video/api/videos/${'a'.repeat(64)}/stats`,
+    `https://relay.divine.video/api/videos/${'a'.repeat(64)}/stats`,
+    'https://api.divine.video/api/videos/vine-123/stats',
+  ])('drops 404 missing video stats responses on %s', (url) => {
+    const event = createHttpClientEvent({
+      url,
+      method: 'GET',
+      statusCode: 404,
+    });
+
+    expect(shouldDropFunnelcakeHttpClientEvent(event)).toBe(true);
+  });
+
+  it('keeps 5xx video stats failures visible', () => {
+    const event = createHttpClientEvent({
+      url: `https://api.divine.video/api/videos/${'a'.repeat(64)}/stats`,
+      method: 'GET',
+      statusCode: 500,
+    });
+
+    expect(shouldDropFunnelcakeHttpClientEvent(event)).toBe(false);
+  });
+
+  it('keeps bulk video stats failures visible', () => {
+    const event = createHttpClientEvent({
+      url: 'https://api.divine.video/api/videos/stats/bulk',
+      method: 'POST',
+      statusCode: 404,
+    });
+
+    expect(shouldDropFunnelcakeHttpClientEvent(event)).toBe(false);
+  });
+});
+
+describe('shouldDropHandledServiceHttpClientEvent', () => {
+  it('drops 401 on login /api/user/account session check', () => {
+    const event = createHttpClientEvent({
+      url: 'https://login.divine.video/api/user/account',
+      method: 'GET',
+      statusCode: 401,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(true);
+  });
+
+  it.each([403, 500])('keeps %s on login /api/user/account', (statusCode) => {
+    const event = createHttpClientEvent({
+      url: 'https://login.divine.video/api/user/account',
+      method: 'GET',
+      statusCode,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+
+  it.each([400, 401, 500])('keeps %s on login /api/oauth/token so sign-in and refresh failures remain visible', (statusCode) => {
+    const event = createHttpClientEvent({
+      url: 'https://login.divine.video/api/oauth/token',
+      method: 'POST',
+      statusCode,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+
+  it('keeps 401 on login /api/user/account for a lookalike host', () => {
+    const event = createHttpClientEvent({
+      url: 'https://login.divine.video.evil.example/api/user/account',
+      method: 'GET',
+      statusCode: 401,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+
+  it('keeps 401 on other login paths such as /api/nostr', () => {
+    const event = createHttpClientEvent({
+      url: 'https://login.divine.video/api/nostr',
+      method: 'POST',
+      statusCode: 401,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+
+  it('keeps 400 on other login paths', () => {
+    const event = createHttpClientEvent({
+      url: 'https://login.divine.video/api/user/other',
+      method: 'POST',
+      statusCode: 400,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+
+  it.each([401, 403, 500])('keeps %s on supporters /v1/me so rejected NIP-98 signatures remain visible', (statusCode) => {
+    const event = createHttpClientEvent({
+      url: 'https://supporters.divine.video/v1/me',
+      method: 'GET',
+      statusCode,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+
+  it('drops 400 on verification service /api/verify', () => {
+    const event = createHttpClientEvent({
+      url: 'https://verifyer.divine.video/api/verify',
+      method: 'POST',
+      statusCode: 400,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(true);
+  });
+
+  it('keeps 400 on verification service lookalike host or different path', () => {
+    expect(shouldDropHandledServiceHttpClientEvent(createHttpClientEvent({
+      url: 'https://verifyer.divine.video.evil.example/api/verify',
+      method: 'POST',
+      statusCode: 400,
+    }))).toBe(false);
+    expect(shouldDropHandledServiceHttpClientEvent(createHttpClientEvent({
+      url: 'https://verifyer.divine.video/api/other',
+      method: 'POST',
+      statusCode: 400,
+    }))).toBe(false);
+  });
+
+  it.each([500, 502])('keeps %s on verification service /api/verify', (statusCode) => {
+    const event = createHttpClientEvent({
+      url: 'https://verifyer.divine.video/api/verify',
+      method: 'POST',
+      statusCode,
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+
+  it('keeps non-http-client events even when URL and status match', () => {
+    const event = createHttpClientEvent({
+      url: 'https://login.divine.video/api/user/account',
+      method: 'GET',
+      statusCode: 401,
+      mechanismType: 'generic',
+      message: 'Unexpected account error',
+    });
+
+    expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+  });
+});
+
+describe('shouldDropThirdPartyNip05HttpClientEvent', () => {
+  it.each([
+    ['https://example.com/.well-known/nostr.json?name=alice', 404],
+    ['https://nostr.example.org/.well-known/nostr.json?name=bob', 500],
+    ['https://evildivine.video/.well-known/nostr.json?name=charlie', 403],
+  ])('drops third-party NIP-05 lookup error for %s (%s)', (url, statusCode) => {
+    const event = createHttpClientEvent({ url, method: 'GET', statusCode });
+
+    expect(shouldDropThirdPartyNip05HttpClientEvent(event)).toBe(true);
+  });
+
+  it.each([
+    'https://divine.video/.well-known/nostr.json?name=alice',
+    'https://alice.divine.video/.well-known/nostr.json?name=_',
+    'https://dvine.video/.well-known/nostr.json?name=bob',
+  ])('keeps Divine-owned NIP-05 errors visible for %s', (url) => {
+    const event = createHttpClientEvent({ url, method: 'GET', statusCode: 500 });
+
+    expect(shouldDropThirdPartyNip05HttpClientEvent(event)).toBe(false);
+  });
+
+  it('keeps non-NIP-05 third-party errors visible', () => {
+    const event = createHttpClientEvent({
+      url: 'https://example.com/api/other',
+      method: 'GET',
+      statusCode: 500,
+    });
+
+    expect(shouldDropThirdPartyNip05HttpClientEvent(event)).toBe(false);
+  });
+});
+
+describe('getHttpClientEventFingerprint', () => {
+  const SHA256 = 'f423713bd22dc6ff6e28cd1767a13a85cd4013397a592dbc55060808cf84824c';
+
+  it('normalizes 64-char hex hashes with and without extensions', () => {
+    const bare = createHttpClientEvent({
+      url: `https://media.divine.video/${SHA256}`,
+      method: 'GET',
+      statusCode: 416,
+    });
+    const withExt = createHttpClientEvent({
+      url: `https://media.divine.video/${SHA256}.JPG`,
+      method: 'get',
+      statusCode: 500,
+    });
+    const nested = createHttpClientEvent({
+      url: `https://media.divine.video/${SHA256}/downloads/default.mp4?token=abc`,
+      method: 'GET',
+      statusCode: 416,
+    });
+
+    expect(getHttpClientEventFingerprint(bare)).toEqual([
+      'http-client',
+      'GET',
+      'media.divine.video',
+      '/:sha256',
+      '416',
+    ]);
+    expect(getHttpClientEventFingerprint(withExt)).toEqual([
+      'http-client',
+      'GET',
+      'media.divine.video',
+      '/:sha256.jpg',
+      '500',
+    ]);
+    expect(getHttpClientEventFingerprint(nested)).toEqual([
+      'http-client',
+      'GET',
+      'media.divine.video',
+      '/:sha256/downloads/default.mp4',
+      '416',
+    ]);
+  });
+
+  it.each([
+    ['npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq234567', '/feed/:nostr_id/videos'],
+    ['naddr1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq234567', '/feed/:nostr_id/videos'],
+    ['note1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq234567', '/feed/:nostr_id/videos'],
+    ['nevent1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq234567', '/feed/:nostr_id/videos'],
+    ['nprofile1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq234567', '/feed/:nostr_id/videos'],
+  ])('normalizes Nostr bech32 identifier %s', (bech32, expectedPath) => {
+    const event = createHttpClientEvent({
+      url: `https://api.divine.video/feed/${bech32}/videos`,
+      method: 'GET',
+      statusCode: 500,
+    });
+
+    expect(getHttpClientEventFingerprint(event)).toEqual([
+      'http-client',
+      'GET',
+      'api.divine.video',
+      expectedPath,
+      '500',
+    ]);
+  });
+
+  it('normalizes known /api/videos and /api/users ID segments while preserving bulk routes', () => {
+    const videoById = createHttpClientEvent({
+      url: 'https://api.divine.video/api/videos/vine-abc-123',
+      method: 'GET',
+      statusCode: 500,
+    });
+    const videoStats = createHttpClientEvent({
+      url: `https://api.divine.video/api/videos/${SHA256}/stats`,
+      method: 'GET',
+      statusCode: 500,
+    });
+    const userNotifications = createHttpClientEvent({
+      url: `https://relay.divine.video/api/users/${SHA256}/notifications`,
+      method: 'GET',
+      statusCode: 502,
+    });
+    const bulkUsers = createHttpClientEvent({
+      url: 'https://api.divine.video/api/users/bulk',
+      method: 'POST',
+      statusCode: 500,
+    });
+    const bulkVideoStats = createHttpClientEvent({
+      url: 'https://api.divine.video/api/videos/stats/bulk',
+      method: 'POST',
+      statusCode: 500,
+    });
+
+    expect(getHttpClientEventFingerprint(videoById)).toEqual([
+      'http-client', 'GET', 'api.divine.video', '/api/videos/:id', '500',
+    ]);
+    expect(getHttpClientEventFingerprint(videoStats)).toEqual([
+      'http-client', 'GET', 'api.divine.video', '/api/videos/:id/stats', '500',
+    ]);
+    expect(getHttpClientEventFingerprint(userNotifications)).toEqual([
+      'http-client', 'GET', 'relay.divine.video', '/api/users/:id/notifications', '502',
+    ]);
+    expect(getHttpClientEventFingerprint(bulkUsers)).toEqual([
+      'http-client', 'POST', 'api.divine.video', '/api/users/bulk', '500',
+    ]);
+    expect(getHttpClientEventFingerprint(bulkVideoStats)).toEqual([
+      'http-client', 'POST', 'api.divine.video', '/api/videos/stats/bulk', '500',
+    ]);
+  });
+
+  it('normalizes numeric-only segments and defaults missing method to UNKNOWN', () => {
+    const event = createHttpClientEvent({
+      url: 'https://api.divine.video/api/v2/items/987654/details',
+      method: undefined,
+      statusCode: 503,
+    });
+
+    expect(getHttpClientEventFingerprint(event)).toEqual([
+      'http-client',
+      'UNKNOWN',
+      'api.divine.video',
+      '/api/v2/items/:id/details',
+      '503',
+    ]);
+  });
+
+  it('returns null for non-http-client events, invalid URLs, or missing status codes', () => {
+    expect(getHttpClientEventFingerprint({
+      request: { url: 'https://api.divine.video/api/videos', method: 'GET' },
+      exception: { values: [{ value: 'Boom', mechanism: { type: 'generic' } }] },
+    })).toBeNull();
+
+    expect(getHttpClientEventFingerprint(createHttpClientEvent({
+      url: 'not-a-valid-url',
+      statusCode: 500,
+    }))).toBeNull();
+
+    const noStatus = createHttpClientEvent({ url: 'https://api.divine.video/api/videos' });
+    (noStatus.contexts.response as { status_code?: number }).status_code = undefined;
+    noStatus.message = 'HTTP Client Error';
+    noStatus.exception.values[0].value = 'HTTP Client Error';
+    expect(getHttpClientEventFingerprint(noStatus)).toBeNull();
   });
 });
