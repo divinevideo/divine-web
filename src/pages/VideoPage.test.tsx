@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { useState } from 'react';
 import type { ContextType, HTMLAttributes, ReactNode } from 'react';
 import { nip19 } from 'nostr-tools';
 import VideoPage from './VideoPage';
@@ -36,6 +37,9 @@ const { lastFunnelcakeOptions } = vi.hoisted(() => ({
     },
   },
 }));
+
+// Counts VideoCard renders, to tell whether a playback change re-rendered the feed.
+const { videoCardRenders } = vi.hoisted(() => ({ videoCardRenders: { count: 0 } }));
 
 // Feed for auto-play paging tests. Like the real hook, it returns a new
 // fetchNextPage function on every render.
@@ -516,7 +520,9 @@ vi.mock('@/components/VideoCard', () => ({
     loopPlayback?: boolean;
     prepareMedia?: boolean;
     maxPlaybackDuration?: number;
-  }) => (
+  }) => {
+    videoCardRenders.count += 1;
+    return (
     <div
       data-testid="video-card"
       data-video-id={video.id}
@@ -530,7 +536,8 @@ vi.mock('@/components/VideoCard', () => ({
       <button aria-label="Start video" onClick={onPlaybackStarted} />
       <button aria-label={`End ${video.id}`} onClick={onEnded} />
     </div>
-  ),
+    );
+  },
 }));
 
 vi.mock('@/components/MobileAppLink', () => ({ MobileAppLink: () => <a href="/download">Get Divine</a> }));
@@ -613,6 +620,17 @@ function pageWithPlayback(path: string, playback: PlaybackContextValue) {
       </MemoryRouter>
     </VideoPlaybackContext.Provider>
   );
+}
+
+/** Lets a test publish a new playback value without re-rendering the router tree. */
+function PlaybackHarness({ initial, publish, children }: {
+  initial: PlaybackContextValue;
+  publish: { current: (value: PlaybackContextValue) => void };
+  children: ReactNode;
+}) {
+  const [value, setValue] = useState(initial);
+  publish.current = setValue;
+  return <VideoPlaybackContext.Provider value={value}>{children}</VideoPlaybackContext.Provider>;
 }
 
 describe('VideoPage', () => {
@@ -1398,5 +1416,64 @@ describe('VideoPage', () => {
     } finally {
       delete (navigator as Navigator & { connection?: unknown }).connection;
     }
+  });
+
+  describe('playback changes published by the provider', () => {
+    const path = `/video/video-1?source=profile&pubkey=${'e'.repeat(64)}`;
+
+    function renderWithPublisher() {
+      const publish = { current: (_value: PlaybackContextValue) => {} };
+      render(
+        <PlaybackHarness initial={makePlayback()} publish={publish}>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route path="/video/:id" element={<VideoPage />} />
+            </Routes>
+          </MemoryRouter>
+        </PlaybackHarness>,
+      );
+      return publish;
+    }
+
+    it('does not re-render the feed on an active clip, pause or mute change with Auto-play off', async () => {
+      const publish = renderWithPublisher();
+      fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+      await waitFor(() => expect(screen.getAllByTestId('video-card').length).toBeGreaterThanOrEqual(2));
+
+      const rendersBefore = videoCardRenders.count;
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2' })));
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2', userPausedVideoId: 'video-2' })));
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2', globalMuted: true })));
+
+      expect(videoCardRenders.count).toBe(rendersBefore);
+    });
+
+    it('moves the pre-buffered card along with the active clip with Auto-play on', async () => {
+      const publish = renderWithPublisher();
+      fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+      await waitFor(() => {
+        expect(document.querySelector('[data-video-id="video-2"]')).toHaveAttribute('data-prepare-media', 'true');
+      });
+
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2' })));
+
+      await waitFor(() => {
+        expect(document.querySelector('[data-video-id="video-3"]')).toHaveAttribute('data-prepare-media', 'true');
+      });
+      expect(document.querySelector('[data-video-id="video-2"]')).toHaveAttribute('data-prepare-media', 'false');
+    });
+
+    it('starts Play all from the clip playing now, not the one the page opened on', () => {
+      const publish = renderWithPublisher();
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2' })));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
+
+      expect(mockNavigate).toHaveBeenCalledWith(
+        `${path}&play=compilation&video=video-2`,
+        { ownerPubkey: 'e'.repeat(64) },
+      );
+    });
   });
 });

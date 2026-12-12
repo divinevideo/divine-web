@@ -24,7 +24,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useVideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
-import { VideoPlaybackContext } from '@/contexts/VideoPlaybackContext';
+import { VideoPlaybackContext, type VideoPlaybackContextType } from '@/contexts/VideoPlaybackContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { useQueryClient } from '@tanstack/react-query';
@@ -102,18 +102,44 @@ function VideoCardWithMetrics({ video, shareUrl, isPriority, prepareMedia, loopP
   );
 }
 
+/** The page's active inline clip, or null while fullscreen holds playback. */
+function toInlineVideoId(playbackId: string | null | undefined): string | null {
+  return playbackId && !playbackId.startsWith('fullscreen:') ? playbackId : null;
+}
+
 /**
  * Warms the clips after the active one. It reads playback state itself so the
  * page doesn't re-render on every activation, pause or mute change.
  */
 function NavigationPrefetcher({ videos, autoPlay = false }: { videos: ParsedVideoData[]; autoPlay?: boolean }) {
-  const activePlaybackId = useContext(VideoPlaybackContext)?.activeVideoId;
-  const inlineActiveVideoId = activePlaybackId?.startsWith('fullscreen:') ? null : (activePlaybackId ?? null);
+  const inlineActiveVideoId = toInlineVideoId(useContext(VideoPlaybackContext)?.activeVideoId);
   const prefetchOptions = useMemo(
     () => (autoPlay ? { prefetchCount: 3, resolveBunny: true } : undefined),
     [autoPlay],
   );
   useVideoPrefetch(inlineActiveVideoId, videos, inlineActiveVideoId, prefetchOptions);
+  return null;
+}
+
+/**
+ * Hands playback state to the page's Auto-play handlers. Like
+ * NavigationPrefetcher, it reads the context itself so the page doesn't
+ * re-render on every activation, pause or mute change: the latest value goes
+ * into `playbackRef`, and the active inline clip is reported only while
+ * `onInlineActiveChange` is set.
+ */
+function PlaybackStateMirror({ playbackRef, onInlineActiveChange }: {
+  playbackRef: React.MutableRefObject<VideoPlaybackContextType | null>;
+  onInlineActiveChange?: (videoId: string | null) => void;
+}) {
+  const playback = useContext(VideoPlaybackContext) ?? null;
+  const inlineActiveVideoId = toInlineVideoId(playback?.activeVideoId);
+  useEffect(() => {
+    playbackRef.current = playback;
+  });
+  useEffect(() => {
+    onInlineActiveChange?.(inlineActiveVideoId);
+  }, [inlineActiveVideoId, onInlineActiveChange]);
   return null;
 }
 
@@ -767,13 +793,18 @@ function VideoPageContent({ context, restorations }: {
   const pendingAdvanceAfterIdRef = useRef<string | null>(null);
   const autoPlayLoadAttemptRef = useRef<string | null>(null);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState(false);
-  const playbackContext = useContext(VideoPlaybackContext);
-  const setVisibilitySuspended = playbackContext?.setVisibilitySuspended;
+  // Filled by PlaybackStateMirror; the page itself stays off the context.
+  const playbackRef = useRef<VideoPlaybackContextType | null>(null);
+  const [autoPlayActiveVideoId, setAutoPlayActiveVideoId] = useState<string | null>(null);
   const { enterFullscreen } = useFullscreenFeed();
 
-  const inlineActiveVideoId = playbackContext?.activeVideoId && !playbackContext.activeVideoId.startsWith('fullscreen:')
-    ? playbackContext.activeVideoId
-    : null;
+  // Tracked only with Auto-play on. Play all reads the live clip when clicked.
+  const inlineActiveVideoId = autoPlayEnabled ? autoPlayActiveVideoId : null;
+  const toggleAutoPlay = useCallback(() => {
+    // Seed the active clip so the first Auto-play render already has it.
+    setAutoPlayActiveVideoId(toInlineVideoId(playbackRef.current?.activeVideoId));
+    setAutoPlayEnabled(prev => !prev);
+  }, []);
   const activeVisibleIndex = useMemo(() => {
     if (inlineActiveVideoId) {
       const idx = visibleVideos.findIndex(video => video.id === inlineActiveVideoId);
@@ -810,12 +841,13 @@ function VideoPageContent({ context, restorations }: {
   const advanceToInlineVideo = useCallback((nextVideo: ParsedVideoData) => {
     const nextCardEl = cardRefs.current.get(nextVideo.id);
     cancelAutoScrollRef.current?.();
-    setVisibilitySuspended?.(Boolean(nextCardEl), 'inline-auto-play');
+    const playback = playbackRef.current;
+    playback?.setVisibilitySuspended(Boolean(nextCardEl), 'inline-auto-play');
 
-    if (playbackContext?.handOffPlayback) {
-      playbackContext.handOffPlayback(nextVideo.id);
+    if (playback?.handOffPlayback) {
+      playback.handOffPlayback(nextVideo.id);
     } else {
-      playbackContext?.setActiveVideo(nextVideo.id);
+      playback?.setActiveVideo(nextVideo.id);
     }
 
     if (!nextCardEl) return;
@@ -828,19 +860,19 @@ function VideoPageContent({ context, restorations }: {
     };
     const finish = () => {
       cancel();
-      setVisibilitySuspended?.(false, 'inline-auto-play');
+      playbackRef.current?.setVisibilitySuspended(false, 'inline-auto-play');
     };
     const fallback = setTimeout(finish, 1500);
     cancelAutoScrollRef.current = cancel;
     scrollDocument.addEventListener('scrollend', finish);
     nextCardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [playbackContext, setVisibilitySuspended]);
+  }, []);
 
   const handleInlineAdvance = useCallback((endedVideoId: string) => {
     if (!autoPlayEnabled) {
       return;
     }
-    const liveActiveId = playbackContext?.getActiveVideoId?.() ?? inlineActiveVideoId;
+    const liveActiveId = playbackRef.current?.getActiveVideoId?.() ?? inlineActiveVideoId;
     if (liveActiveId && liveActiveId !== endedVideoId) {
       return;
     }
@@ -860,7 +892,7 @@ function VideoPageContent({ context, restorations }: {
       pendingAdvanceAfterIdRef.current = endedVideoId;
       requestAutoPlayMore();
     }
-  }, [advanceToInlineVideo, autoPlayEnabled, hasMoreFeedVideos, inlineActiveVideoId, playbackContext, requestAutoPlayMore, visibleVideos]);
+  }, [advanceToInlineVideo, autoPlayEnabled, hasMoreFeedVideos, inlineActiveVideoId, requestAutoPlayMore, visibleVideos]);
 
   useEffect(() => {
     if (!autoPlayEnabled || !showFeedMode) {
@@ -879,7 +911,7 @@ function VideoPageContent({ context, restorations }: {
     if (!autoPlayEnabled || !waitingAfterId) {
       return;
     }
-    if ((playbackContext?.getActiveVideoId?.() ?? inlineActiveVideoId) !== waitingAfterId) {
+    if ((playbackRef.current?.getActiveVideoId?.() ?? inlineActiveVideoId) !== waitingAfterId) {
       pendingAdvanceAfterIdRef.current = null;
       return;
     }
@@ -889,16 +921,19 @@ function VideoPageContent({ context, restorations }: {
       pendingAdvanceAfterIdRef.current = null;
       advanceToInlineVideo(nextVideo);
     }
-  }, [advanceToInlineVideo, autoPlayEnabled, inlineActiveVideoId, playbackContext, visibleVideos]);
+  }, [advanceToInlineVideo, autoPlayEnabled, inlineActiveVideoId, visibleVideos]);
 
   useEffect(() => () => {
     if (!cancelAutoScrollRef.current) return;
     cancelAutoScrollRef.current();
-    setVisibilitySuspended?.(false, 'inline-auto-play');
-  }, [setVisibilitySuspended]);
+    playbackRef.current?.setVisibilitySuspended(false, 'inline-auto-play');
+  }, []);
 
   const handlePlayAll = useCallback(() => {
-    const startVideo = visibleVideos[activeVisibleIndex] ?? currentVideo ?? prefetchVideos[0];
+    const playback = playbackRef.current;
+    const liveActiveId = toInlineVideoId(playback?.getActiveVideoId?.() ?? playback?.activeVideoId);
+    const startVideo = visibleVideos.find(video => video.id === liveActiveId)
+      ?? visibleVideos[activeVisibleIndex] ?? currentVideo ?? prefetchVideos[0];
     const compilationUrl = buildCompilationPlaybackUrl(`${pathname}${search}`, {
       videoId: startVideo?.id,
     });
@@ -1060,6 +1095,10 @@ function VideoPageContent({ context, restorations }: {
     return (
       <div className="container py-6">
         <NavigationPrefetcher videos={prefetchVideos} autoPlay={autoPlayEnabled} />
+        <PlaybackStateMirror
+          playbackRef={playbackRef}
+          onInlineActiveChange={autoPlayEnabled ? setAutoPlayActiveVideoId : undefined}
+        />
         {/* Header with compilation controls and close button */}
         <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b pb-3 mb-4 -mx-4 px-4">
           <div className="flex items-center justify-between gap-2 max-w-xl mx-auto">
@@ -1104,7 +1143,7 @@ function VideoPageContent({ context, restorations }: {
                     variant={autoPlayEnabled ? 'default' : 'outline'}
                     size="sm"
                     aria-pressed={autoPlayEnabled}
-                    onClick={() => setAutoPlayEnabled(prev => !prev)}
+                    onClick={toggleAutoPlay}
                     className="h-8 gap-1.5 px-2.5 text-xs"
                   >
                     {autoPlayEnabled ? (
