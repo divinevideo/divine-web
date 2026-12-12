@@ -19,6 +19,39 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const SPA_OUTPUT_RELATIVE_PATH = 'src/data/iconicClassics.generated.json';
 const PUBLIC_OUTPUT_RELATIVE_PATH = 'public/iconic-classics.json';
 
+function parsePositiveInt(value) {
+  if (typeof value === 'number') {
+    const floored = Number.isFinite(value) ? Math.floor(value) : 0;
+    return floored > 0 ? floored : null;
+  }
+  if (typeof value === 'string') {
+    const cleaned = value.trim().replace(/,/g, '');
+    if (!/^\d+$/.test(cleaned)) return null;
+    const parsed = Number(cleaned);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+export function getArchivedLoopCount(video) {
+  if (!video || typeof video !== 'object') return 0;
+  for (const candidate of [video.embedded_loops, video.original_loops]) {
+    const parsed = parsePositiveInt(candidate);
+    if (parsed !== null) return parsed;
+  }
+  const tags = Array.isArray(video.tags) ? video.tags : [];
+  const tagLoops = parsePositiveInt(
+    tags.find((tag) => Array.isArray(tag) && tag[0] === 'loops')?.[1]
+  );
+  if (tagLoops !== null) return tagLoops;
+  return parsePositiveInt(video.loops) ?? 0;
+}
+
+export function sortIconicClassicsByLoops(videos) {
+  if (!Array.isArray(videos)) return [];
+  return [...videos].sort((a, b) => getArchivedLoopCount(b) - getArchivedLoopCount(a));
+}
+
 function stripUndefinedFields(obj) {
   return Object.fromEntries(
     Object.entries(obj).filter(([, value]) => value !== undefined)
@@ -283,7 +316,8 @@ export async function preburnIconicClassics({
       videos: enriched,
       fetchImpl,
     });
-    const compacted = withStats.map((video) =>
+    const ordered = sortIconicClassicsByLoops(withStats);
+    const compacted = ordered.map((video) =>
       stripUndefinedFields(compactVideoForHydration(fillArchivedCountsFromTags(video)))
     );
 

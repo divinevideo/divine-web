@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   enrichIconicClassicsAvatars,
   fetchIconicClassicsFromApi,
+  getArchivedLoopCount,
   preburnIconicClassics,
+  sortIconicClassicsByLoops,
 } from './preburn-iconic-classics.mjs';
 
 const LIST_PUBKEY = 'a1'.repeat(32);
@@ -147,6 +149,29 @@ describe('enrichIconicClassicsAvatars', () => {
   });
 });
 
+describe('sortIconicClassicsByLoops', () => {
+  it('orders videos by archived loop count descending and preserves list order on ties', () => {
+    const low = makeItem({ id: VIDEO_ID_1, d_tag: 'low', loops: 30_000_000, tags: [['d', 'low'], ['loops', '30000000']] });
+    const tiedFirst = makeItem({ id: VIDEO_ID_2, d_tag: 'tied-1', loops: 80_000_000, tags: [['d', 'tied-1'], ['loops', '80000000']] });
+    const highest = makeItem({ id: 'c3'.repeat(32), d_tag: 'highest', loops: 123_000_000, tags: [['d', 'highest'], ['loops', '123,000,000']] });
+    const tiedSecond = makeItem({ id: 'c4'.repeat(32), d_tag: 'tied-2', loops: 80_000_000, tags: [['d', 'tied-2'], ['loops', '80000000']] });
+    const missing = makeItem({ id: 'c5'.repeat(32), d_tag: 'missing', loops: undefined, tags: [['d', 'missing']] });
+
+    const sorted = sortIconicClassicsByLoops([low, tiedFirst, highest, tiedSecond, missing]);
+    expect(sorted.map((video) => video.d_tag)).toEqual(['highest', 'tied-1', 'tied-2', 'low', 'missing']);
+  });
+
+  it('prefers embedded_loops, original_loops, and loops tag over top-level loops and ignores zero or invalid counts', () => {
+    expect(getArchivedLoopCount({ embedded_loops: 500, original_loops: 400, loops: 100, tags: [['loops', '300']] })).toBe(500);
+    expect(getArchivedLoopCount({ embedded_loops: 0, original_loops: 0, loops: 100, tags: [['loops', '300']] })).toBe(300);
+    expect(getArchivedLoopCount({ original_loops: 400, loops: 100, tags: [['loops', '300']] })).toBe(400);
+    expect(getArchivedLoopCount({ loops: 100, tags: [['loops', '300']] })).toBe(300);
+    expect(getArchivedLoopCount({ loops: 100, tags: [['loops', 'not-a-number']] })).toBe(100);
+    expect(getArchivedLoopCount({ loops: -5, tags: [['loops', '-10']] })).toBe(0);
+    expect(getArchivedLoopCount({ loops: Number.NaN, tags: [] })).toBe(0);
+  });
+});
+
 describe('preburnIconicClassics', () => {
   it('writes compacted snapshots to both SPA and public paths', async () => {
     const rootDir = createTempProject();
@@ -186,6 +211,54 @@ describe('preburnIconicClassics', () => {
     expect(spaJson.videos[0].author_avatar).toBe('https://media.divine.video/avatar-a.jpg');
     expect(spaJson.videos[0].tags.some((t) => t[0] === 'proofmode' || t[0] === 'device_attestation')).toBe(false);
     expect(spaJson.videos[0].tags.some((t) => t[0] === 'loops')).toBe(true);
+  });
+
+  it('writes snapshots sorted by archived loop count descending instead of raw list order', async () => {
+    const rootDir = createTempProject();
+    const video3 = 'c3'.repeat(32);
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse({
+      data: [
+        makeItem({
+          id: VIDEO_ID_1,
+          d_tag: 'first-in-list-lower-loops',
+          author_avatar: 'https://media.divine.video/avatar-a.jpg',
+          loops: 30_000_000,
+          tags: [['d', 'first-in-list-lower-loops'], ['loops', '30000000']],
+        }),
+        makeItem({
+          id: VIDEO_ID_2,
+          d_tag: 'highest-loops',
+          author_avatar: 'https://media.divine.video/avatar-a.jpg',
+          loops: 123_000_000,
+          tags: [['d', 'highest-loops'], ['loops', '123000000']],
+        }),
+        makeItem({
+          id: video3,
+          d_tag: 'middle-loops',
+          author_avatar: 'https://media.divine.video/avatar-a.jpg',
+          loops: 78_000_000,
+          tags: [['d', 'middle-loops'], ['loops', '78000000']],
+        }),
+      ],
+      pagination: { next_cursor: null, has_more: false },
+    }));
+
+    const result = await preburnIconicClassics({
+      rootDir,
+      env: {},
+      fetchImpl,
+      logger: { log: vi.fn(), warn: vi.fn() },
+    });
+
+    expect(result).toEqual({ count: 3, skipped: false });
+    const spaJson = JSON.parse(readFileSync(join(rootDir, 'src/data/iconicClassics.generated.json'), 'utf8'));
+    const publicJson = JSON.parse(readFileSync(join(rootDir, 'public/iconic-classics.json'), 'utf8'));
+    expect(spaJson.videos.map((video) => video.d_tag)).toEqual([
+      'highest-loops',
+      'middle-loops',
+      'first-in-list-lower-loops',
+    ]);
+    expect(publicJson).toEqual(spaJson);
   });
 
   it('carries archived Vine like, comment and repost counts from tags into embedded_* fields', async () => {

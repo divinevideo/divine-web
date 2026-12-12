@@ -324,7 +324,8 @@ classics feed matching the anonymous default without redirecting `/`, while
 `/discovery/hot` injects the trending feed);
 `/index.html` shares the `/` entry. During `npm run build`,
 [`scripts/preburn-iconic-classics.mjs`](./scripts/preburn-iconic-classics.mjs)
-fetches Divine HQ's curated iconic Classics list (`kind: 30005`) into gitignored
+fetches Divine HQ's curated iconic Classics list (`kind: 30005`), sorts it by
+archived loop count descending (preserving curated list order on ties), and writes it into gitignored
 `src/data/iconicClassics.generated.json` (bundled into the SPA via
 [`src/data/iconicClassics.ts`](./src/data/iconicClassics.ts)) and
 `public/iconic-classics.json` (read by [`compute-js/src/iconicClassics.js`](./compute-js/src/iconicClassics.js)
