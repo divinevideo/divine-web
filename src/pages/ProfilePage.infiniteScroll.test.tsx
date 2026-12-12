@@ -115,9 +115,34 @@ vi.mock('@/components/VideoFeed', () => ({
   VideoFeed: () => null,
 }));
 
+// Play all: capture the list the page hands the compilation, and mute by event id.
+const { compilationVideoIds, mutedEventIds } = vi.hoisted(() => ({
+  compilationVideoIds: { value: [] as string[] },
+  mutedEventIds: new Set<string>(),
+}));
+
+vi.mock('@/hooks/useCompilationFullscreen', () => ({
+  useCompilationFullscreen: ({ videos }: { videos: Array<{ id: string }> }) => {
+    compilationVideoIds.value = videos.map(video => video.id);
+  },
+}));
+
+vi.mock('@/hooks/useModeration', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useModeration')>()),
+  useContentModeration: () => ({
+    checkContent: ({ eventId }: { eventId?: string }) => ({
+      shouldFilter: Boolean(eventId && mutedEventIds.has(eventId)),
+      reasons: [],
+      matchingItems: [],
+    }),
+  }),
+}));
+
 describe('ProfilePage infinite scroll', () => {
   beforeEach(() => {
     infiniteScrollProps.length = 0;
+    compilationVideoIds.value = [];
+    mutedEventIds.clear();
     vi.clearAllMocks();
   });
 
@@ -168,5 +193,18 @@ describe('ProfilePage infinite scroll', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
     fireEvent.click(screen.getByRole('button', { name: /common\.playAll|play all/i }));
     expect(window.location.search).toContain('play=compilation');
+  }, 20_000);
+
+  it('leaves clips the viewer muted out of the grid Play all compilation', async () => {
+    mutedEventIds.add('e2');
+    const { ProfilePage } = await import('./ProfilePage');
+
+    render(
+      <TestApp>
+        <ProfilePage pubkeyOverride={PUBKEY} />
+      </TestApp>,
+    );
+
+    expect(compilationVideoIds.value).toEqual(['e1']);
   }, 20_000);
 });

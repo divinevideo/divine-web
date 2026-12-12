@@ -26,6 +26,7 @@ import { useResolveSubdomainPubkey } from '@/hooks/useResolveSubdomainPubkey';
 import { useNip05Pubkey } from '@/hooks/useNip05Pubkey';
 import { useVideoProvider } from '@/hooks/useVideoProvider';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useContentModeration } from '@/hooks/useModeration';
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useFunnelcakeProfile } from '@/hooks/useFunnelcakeProfile';
@@ -63,6 +64,7 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     () => (searchParams.get('sort') === 'top' ? 'top' : undefined),
   );
   const { shouldHideVideo } = useAgeRestrictedPreference();
+  const { checkContent } = useContentModeration();
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [safetyDialogOpen, setSafetyDialogOpen] = useState(false);
   const [pendingFollowAction, setPendingFollowAction] = useState<boolean | null>(null);
@@ -145,9 +147,16 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     });
   }, [videosData]);
 
+  // The grid shows every clip, but Play all skips what the viewer muted, as
+  // VideoFeed's compilation does in the list view.
   const compilationVideos = useMemo(
-    () => videos.filter(video => !shouldHideVideo(video)),
-    [shouldHideVideo, videos],
+    () => videos.filter(video => !shouldHideVideo(video) && !checkContent({
+      pubkey: video.pubkey,
+      eventId: video.id,
+      hashtags: video.hashtags,
+      text: video.content,
+    }).shouldFilter),
+    [checkContent, shouldHideVideo, videos],
   );
   const currentSurface = `${location.pathname}${location.search}`;
   const compilationUrl = compilationVideos.length > 0

@@ -17,6 +17,7 @@ import { DeleteListDialog } from '@/components/DeleteListDialog';
 import { VideoGrid } from '@/components/VideoGrid';
 import { AgeRestrictedPreferenceCard } from '@/components/AgeRestrictedPreferenceCard';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useContentModeration } from '@/hooks/useModeration';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -75,6 +76,7 @@ function getReadableAuthorName(profileName: string | undefined, pubkey: string):
 
 export default function ListDetailPage() {
   const { shouldHideVideo } = useAgeRestrictedPreference();
+  const { checkContent } = useContentModeration();
   const { t } = useTranslation();
   const { pubkey, listId } = useParams<{ pubkey: string; listId: string }>();
   const location = useLocation();
@@ -204,11 +206,22 @@ export default function ListDetailPage() {
     () => videos?.filter(video => !shouldHideVideo(video)) ?? [],
     [shouldHideVideo, videos],
   );
-  const compilationUrl = visibleVideos.length > 0
+  // The grid shows every member, but Play all skips what the viewer muted, as
+  // VideoFeed's compilation does.
+  const compilationVideos = useMemo(
+    () => visibleVideos.filter(video => !checkContent({
+      pubkey: video.pubkey,
+      eventId: video.id,
+      hashtags: video.hashtags,
+      text: video.content,
+    }).shouldFilter),
+    [checkContent, visibleVideos],
+  );
+  const compilationUrl = compilationVideos.length > 0
     ? buildCompilationPlaybackUrl(`${location.pathname}${location.search}`, { start: 0 })
     : null;
   useCompilationFullscreen({
-    videos: visibleVideos,
+    videos: compilationVideos,
     enabled: Boolean(list),
   });
   const navigationIndices = new Map(videos?.map((video, index) => [video.id, index]));
