@@ -354,7 +354,10 @@ tracks the active playback ID so inline and fullscreen players cannot release ea
 other’s requests. Clips that start with HLS only receive an image hint. Video
 warming stops during buffering and respects Save-Data.
 Fullscreen mounts only the active clip and its immediate neighbors and
-defers media setup for neighbors until they first become active.
+defers media setup for neighbors until they first become active. With Auto-play
+on, the next clip buffers early so the advance is instant: in fullscreen once
+the active clip has loaded or started, and in the video page's scrolling feed
+as soon as Auto-play is on. Neither buffers early under Save-Data.
 The SPA updates discovery titles and canonical URLs on client navigation through
 `DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
 from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.

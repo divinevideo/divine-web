@@ -1380,4 +1380,23 @@ describe('VideoPage', () => {
       expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
     });
   });
+
+  it('does not pre-buffer the next card under Save-Data', async () => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } });
+    try {
+      render(pageWithPlayback(`/video/video-1?source=profile&pubkey=${'e'.repeat(64)}`, makePlayback()));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+
+      const nextCard = await waitFor(() => {
+        const card = document.querySelector('[data-video-id="video-2"]');
+        expect(card).not.toBeNull();
+        return card;
+      });
+      expect(nextCard).toHaveAttribute('data-prepare-media', 'false');
+    } finally {
+      delete (navigator as Navigator & { connection?: unknown }).connection;
+    }
+  });
 });

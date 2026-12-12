@@ -18,6 +18,7 @@ import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
+import { isSaveDataEnabled } from '@/lib/videoPreloader';
 import { cn } from '@/lib/utils';
 import { supportsDivineVideoInteractions, type ParsedVideoData } from '@/types/video';
 
@@ -208,10 +209,11 @@ export function FullscreenFeed({
   const containerRef = useRef<HTMLDivElement>(null);
   const [currentIndex, setCurrentIndex] = useState(startIndex);
   const [isAutoAdvance, setIsAutoAdvance] = useState(autoAdvance);
-  const [activeClipReady, setActiveClipReady] = useState(false);
+  // The clip that reported it loaded or started while it was the active one.
+  const [readyClipId, setReadyClipId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
   const [awaitingNextPage, setAwaitingNextPage] = useState(false);
-  const { setGlobalMuted, globalMuted, setVisibilitySuspended, handOffPlayback } = useVideoPlayback();
+  const { setGlobalMuted, globalMuted, setVisibilitySuspended, handOffPlayback, getActiveVideoId } = useVideoPlayback();
   const previousMutedState = useRef(globalMuted);
   const onVideoChangeRef = useRef(onVideoChange);
   const lastReportedVideoIdRef = useRef<string>();
@@ -221,15 +223,6 @@ export function FullscreenFeed({
   useEffect(() => {
     setIsAutoAdvance(autoAdvance);
   }, [autoAdvance]);
-
-  useEffect(() => {
-    if (currentIndex !== startIndex) {
-      setActiveClipReady(true);
-      return;
-    }
-    const timer = setTimeout(() => setActiveClipReady(true), 250);
-    return () => clearTimeout(timer);
-  }, [currentIndex, startIndex]);
 
   useEffect(() => () => {
     if (programmaticScrollTimerRef.current) {
@@ -403,9 +396,17 @@ export function FullscreenFeed({
     onAutoAdvanceChange?.(next);
   }, [isAutoAdvance, onAutoAdvanceChange]);
 
-  const handleActiveClipReady = useCallback(() => {
-    setActiveClipReady(true);
-  }, []);
+  // Only the active clip's report counts. Read the live id rather than
+  // currentIndex: a handoff starts the next clip before its index renders.
+  const handleClipReady = useCallback((videoId: string) => {
+    if (getActiveVideoId?.() === getFullscreenPlaybackId(videoId)) {
+      setReadyClipId(videoId);
+    }
+  }, [getActiveVideoId]);
+
+  // With Auto-play on, buffer the next clip once the active one has loaded or
+  // started, so the advance is instant. Not otherwise, and not under Save-Data.
+  const bufferNextClip = isAutoAdvance && readyClipId === activeVideoId && !isSaveDataEnabled();
 
   // Handle keyboard navigation
   useEffect(() => {
@@ -519,10 +520,10 @@ export function FullscreenFeed({
               video={video}
               index={index}
               isActive={index === currentIndex}
-              prepareMedia={isAutoAdvance && index === currentIndex + 1 && activeClipReady}
+              prepareMedia={bufferNextClip && index === currentIndex + 1}
               onBack={onClose}
               onEnded={handleAdvance}
-              onPlaybackReady={index === currentIndex ? handleActiveClipReady : undefined}
+              onPlaybackReady={() => handleClipReady(video.id)}
               loopPlayback={!isAutoAdvance}
             />
           ) : (

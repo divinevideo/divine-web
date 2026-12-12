@@ -14,7 +14,8 @@ interface NavigatorWithConnection extends Navigator {
   };
 }
 
-function isSaveDataEnabled(): boolean {
+/** The browser's Save-Data hint: no speculative media downloads. */
+export function isSaveDataEnabled(): boolean {
   if (typeof navigator === 'undefined') return false;
   return Boolean((navigator as NavigatorWithConnection).connection?.saveData);
 }

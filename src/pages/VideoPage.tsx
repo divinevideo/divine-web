@@ -38,6 +38,7 @@ import { matchesVideoTarget, parseVideoRouteId } from '@/lib/videoRoute';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
+import { isSaveDataEnabled } from '@/lib/videoPreloader';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
 import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
@@ -786,6 +787,8 @@ function VideoPageContent({ context, restorations }: {
   }, [currentVideo, inlineActiveVideoId, visibleVideos]);
 
   const showFeedMode = Boolean(context && (videos?.length ?? 0) > 0);
+  // Auto-play buffers the card after the active one, except under Save-Data.
+  const bufferNextCard = autoPlayEnabled && !isSaveDataEnabled();
   const compilationFetchNextPage = isUsingFunnelcakeVideos ? fetchNextFunnelcakePage : undefined;
   const compilationHasNextPage = isUsingFunnelcakeVideos && funnelcakeHasNextPage;
 
@@ -1177,7 +1180,7 @@ function VideoPageContent({ context, restorations }: {
             const isCurrentVideo = video.id === videos?.[currentIndex]?.id;
             // Only render current video immediately, others wait until primary is loaded
             const shouldRender = isCurrentVideo || primaryVideoLoaded;
-            const shouldPrepareNext = autoPlayEnabled && visibleIndex === activeVisibleIndex + 1;
+            const shouldPrepareNext = bufferNextCard && visibleIndex === activeVisibleIndex + 1;
 
             return (
               <div

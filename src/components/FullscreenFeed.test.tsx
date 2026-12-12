@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { FullscreenFeed } from './FullscreenFeed';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 import { initializeI18n } from '@/lib/i18n';
 
 const mockSetGlobalMuted = vi.fn();
 const mockSetVisibilitySuspended = vi.fn();
-const mockHandOffPlayback = vi.fn();
+// The provider's live active playback id; a handoff moves it synchronously.
+const playbackState = { activeId: null as string | null };
+const mockHandOffPlayback = vi.fn((playbackId: string) => {
+  playbackState.activeId = playbackId;
+  return true;
+});
 const mockUseVideoPrefetch = vi.fn();
 
 vi.mock('@/hooks/useVideoPlayback', () => ({
@@ -15,6 +20,7 @@ vi.mock('@/hooks/useVideoPlayback', () => ({
     setGlobalMuted: mockSetGlobalMuted,
     setVisibilitySuspended: mockSetVisibilitySuspended,
     handOffPlayback: mockHandOffPlayback,
+    getActiveVideoId: () => playbackState.activeId,
   }),
 }));
 
@@ -125,6 +131,7 @@ function makeVideo(id: string): ParsedVideoData {
 describe('FullscreenFeed', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    playbackState.activeId = null;
     Element.prototype.scrollIntoView = vi.fn();
     const storage = new Map<string, string>();
     Object.defineProperty(window, 'localStorage', {
@@ -272,6 +279,7 @@ describe('FullscreenFeed', () => {
 
   it('pre-buffers the next fullscreen item and hands off playback synchronously on clip end', () => {
     const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-a';
     render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
 
     expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith(
@@ -290,6 +298,9 @@ describe('FullscreenFeed', () => {
 
     expect(mockHandOffPlayback).toHaveBeenCalledWith('fullscreen:video-b');
     expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+    // The clip after next waits until the handed-off clip itself is ready.
+    expect(screen.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-prepare-media', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'ready-video-b' }));
     expect(screen.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-prepare-media', 'true');
   });
 
@@ -303,9 +314,45 @@ describe('FullscreenFeed', () => {
     expect(hud?.className).not.toMatch(/\btop-safe-offset-4\b/);
   });
 
+  it('waits for the active clip to load or start, not a timer, before buffering the next one', async () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-a';
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
+
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+  });
+
+  it('ignores a ready report from a clip that is no longer active', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-b';
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'ready-video-a' }));
+
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+  });
+
+  it('does not buffer the next clip under Save-Data', () => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } });
+    try {
+      const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+      playbackState.activeId = 'fullscreen:video-a';
+      render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'ready-video-a' }));
+
+      expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+    } finally {
+      delete (navigator as Navigator & { connection?: unknown }).connection;
+    }
+  });
+
   it('exposes compilation HUD controls for clip counter, skipping, and auto-play toggling', () => {
     const onAutoAdvanceChange = vi.fn();
     const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-a';
     render(
       <FullscreenFeed
         videos={videos}
