@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { compactVideoForHydration } from '../compute-js/src/feedHydration.js';
 import { getIconicClassicsDTag, isIconicClassicsVideo } from '../compute-js/src/iconicClassics.js';
+import { parseArchivedLoopCount, parsePositiveLoopCount } from '../src/lib/archivedLoopCounts.mjs';
 
 const DEFAULT_API_BASE_URL = 'https://api.divine.video';
 const DEFAULT_LIST_PUBKEY = 'c4a39f1291291d452405cd8ddd798c4a29a3858c52cd0d843f1f6852cf17682e';
@@ -19,48 +20,13 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const SPA_OUTPUT_RELATIVE_PATH = 'src/data/iconicClassics.generated.json';
 const PUBLIC_OUTPUT_RELATIVE_PATH = 'public/iconic-classics.json';
 
-const VALID_INT_STRING = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
-const CONTENT_LOOPS_PATTERN = /(?<![\w.,+-])([0-9,]+)\s*loops\b/i;
-
-function parsePositiveInt(value) {
-  if (typeof value === 'number') {
-    const floored = Number.isFinite(value) ? Math.floor(value) : 0;
-    return floored > 0 ? floored : null;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!VALID_INT_STRING.test(trimmed)) return null;
-    const parsed = Number(trimmed.replace(/,/g, ''));
-    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-  }
-  return null;
-}
-
-function parseLoopsFromText(text) {
-  if (typeof text !== 'string') return null;
-  const match = text.match(CONTENT_LOOPS_PATTERN);
-  return match ? parsePositiveInt(match[1]) : null;
-}
-
 export function getArchivedLoopCount(video) {
   if (!video || typeof video !== 'object') return 0;
-  for (const candidate of [video.embedded_loops, video.original_loops]) {
-    const parsed = parsePositiveInt(candidate);
-    if (parsed !== null) return parsed;
-  }
-  const tags = Array.isArray(video.tags) ? video.tags : [];
-  const tagLoops = parsePositiveInt(
-    tags.find((tag) => Array.isArray(tag) && tag[0] === 'loops')?.[1]
-  );
-  if (tagLoops !== null) return tagLoops;
-  const textLoops = parseLoopsFromText(video.content) ?? parseLoopsFromText(video.title);
-  if (textLoops !== null) return textLoops;
-  return parsePositiveInt(video.loops) ?? 0;
-}
-
-export function sortIconicClassicsByLoops(videos) {
-  if (!Array.isArray(videos)) return [];
-  return [...videos].sort((a, b) => getArchivedLoopCount(b) - getArchivedLoopCount(a));
+  return parsePositiveLoopCount(video.embedded_loops)
+    ?? parsePositiveLoopCount(video.original_loops)
+    ?? parseArchivedLoopCount(video)
+    ?? parsePositiveLoopCount(video.loops)
+    ?? 0;
 }
 
 function stripUndefinedFields(obj) {
@@ -91,8 +57,8 @@ function fillArchivedCountsFromTags(video) {
     }
   }
   const archivedLoops = getArchivedLoopCount(video);
+  filled.loops = archivedLoops;
   if (archivedLoops > 0) {
-    filled.loops = archivedLoops;
     const nextTags = tags.filter((tag) => !(Array.isArray(tag) && tag[0] === 'loops'));
     nextTags.push(['loops', String(archivedLoops)]);
     filled.tags = nextTags;
@@ -336,10 +302,9 @@ export async function preburnIconicClassics({
       videos: enriched,
       fetchImpl,
     });
-    const ordered = sortIconicClassicsByLoops(withStats);
-    const compacted = ordered.map((video) =>
-      stripUndefinedFields(compactVideoForHydration(fillArchivedCountsFromTags(video)))
-    );
+    const compacted = withStats
+      .map((video) => stripUndefinedFields(compactVideoForHydration(fillArchivedCountsFromTags(video))))
+      .sort((a, b) => b.loops - a.loops);
 
     if (compacted.length === 0) {
       removeIfExists(spaOutputPath);

@@ -11,34 +11,8 @@ import { extractHashtagsFromTags } from '@/lib/hashtag';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
 import { getContentWarningFields } from '@/lib/contentWarnings';
+import { parseArchivedLoopCount } from '@/lib/archivedLoopCounts.mjs';
 import type { NostrEvent } from '@nostrify/nostrify';
-
-/**
- * Parse loop count from video content text
- * Vine videos often have "Original stats: X loops" embedded in the content
- */
-function parseLoopsFromContent(content?: string): number | null {
-  if (!content) return null;
-
-  // Match patterns like "2,965,624 loops" or "2965624 loops"
-  const match = content.match(/([0-9,]+)\s*loops/i);
-  if (match) {
-    // Remove commas and parse as integer
-    const loops = parseInt(match[1].replace(/,/g, ''), 10);
-    if (!isNaN(loops) && loops > 0) {
-      return loops;
-    }
-  }
-  return null;
-}
-
-function parseLoopsFromTags(tags?: string[][]): number | null {
-  const tagValue = tags?.find((tag) => tag[0] === 'loops')?.[1];
-  if (!tagValue) return null;
-
-  const loops = parseInt(tagValue.replace(/,/g, ''), 10);
-  return Number.isFinite(loops) && loops > 0 ? loops : null;
-}
 
 function getVineExternalId(raw: FunnelcakeVideoRaw): string {
   const originTag = raw.tags?.find((tag) => tag[0] === 'origin');
@@ -172,9 +146,6 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
 
   // Single-video lookups can omit top-level platform/classic fields, so fall back to tags.
   const isVineMigrated = raw.platform === 'vine' || raw.classic === true || taggedPlatform === 'vine' || originPlatform === 'vine';
-  const archivedLoopCount = parseLoopsFromTags(raw.tags)
-    ?? parseLoopsFromContent(raw.content)
-    ?? parseLoopsFromContent(raw.title);
 
   const fullEvent = parseFullEvent(raw, id, pubkey);
   const fullEventProofMode = fullEvent ? getProofModeData(fullEvent) : undefined;
@@ -229,7 +200,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     // For Vine imports, `loopCount` is the original archive count. For native
     // Divine videos, it is the current playback loop count from Funnelcake.
     loopCount: isVineMigrated
-      ? (archivedLoopCount ?? normalizeLoopCount(raw.loops))
+      ? (parseArchivedLoopCount(raw) ?? normalizeLoopCount(raw.loops))
       : normalizeLoopCount(raw.loops),
     divineViewCount: raw.views ?? 0,
 

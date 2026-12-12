@@ -84,6 +84,27 @@ describe('transformFunnelcakeVideo', () => {
     expect(video.loopCount).toBe(296752);
   });
 
+  it.each([
+    { tags: [['loops', '1,00']], content: 'A restored Vine' },
+    { content: 'Original stats: -9,000 loops' },
+    { content: 'Original stats: 1.5 loops' },
+  ])('does not display malformed archived counts from %o', (raw) => {
+    const video = transformOk(makeRawVideo({ platform: 'vine', loops: 0, ...raw }));
+
+    expect(video.loopCount).toBe(0);
+  });
+
+  it('reads a valid archived count from the caption when the loop tag is malformed', () => {
+    const video = transformOk(makeRawVideo({
+      platform: 'vine',
+      loops: 28,
+      content: 'Original stats: 9,000 loops',
+      tags: [['loops', '1,00']],
+    }));
+
+    expect(video.loopCount).toBe(9000);
+  });
+
   it('preserves native Divine loop counts separately from view starts', () => {
     const video = transformOk(makeRawVideo({
       platform: '',
