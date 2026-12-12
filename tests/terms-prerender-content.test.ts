@@ -220,21 +220,32 @@ describe('prerendered legal pages', () => {
     }
   });
 
-  it('includes the support contact email on the prerendered safety page', () => {
+  it('lists both safety contacts in each prerendered reporting section', () => {
     const html = prerenderLegalPages()('safety');
-    // The prerender copies JSX line breaks and indentation verbatim, so check what a reader of
-    // the static page (no JavaScript) sees, with tags stripped and whitespace collapsed.
-    // Re-wrapping or restyling the links must not fail the test; a period that drifts off its
-    // link must. src/pages/static-pages-i18n.test.tsx checks the same text in the React render.
-    const visible = html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
+    const document = new DOMParser().parseFromString(html, 'text/html');
+    const headings = Array.from(document.querySelectorAll('h2'));
 
     // scroll-mt-24 keeps a /safety#contact jump below the fixed MarketingHeader, as on Terms.
     expect(html).toMatch(/<section id="contact" class="scroll-mt-24">/);
-    expect(html).toContain('15. Contact');
-    expect(visible).toContain('child sexual abuse and exploitation (CSAE) prevention and compliance');
-    expect(visible.match(/email support@divine\.video\./g)).toHaveLength(2);
-    expect(html.match(/href="mailto:support@divine\.video"/g)).toHaveLength(2);
-    expect(visible.match(/Do not attach or forward suspected child sexual abuse material/g)).toHaveLength(2);
+    expect(document.body.textContent?.replace(/\s+/g, ' ')).toContain(
+      'child sexual abuse and exploitation (CSAE) prevention and compliance',
+    );
+    for (const heading of ['4. Child Safety', '15. Contact']) {
+      const section = headings.find((element) => element.textContent === heading)?.closest('section');
+      const paragraphs = Array.from(section?.querySelectorAll('p') ?? []);
+      const contact = paragraphs.find((paragraph) => paragraph.textContent?.includes(
+        'Do not attach or forward suspected child sexual abuse material',
+      ));
+      const links = Array.from(contact?.querySelectorAll('a') ?? []);
+
+      expect(links.map((link) => [link.textContent, link.getAttribute('href')]), heading).toEqual([
+        ['support@divine.video', 'mailto:support@divine.video'],
+        ['support@rabblelabs.com', 'mailto:support@rabblelabs.com'],
+      ]);
+      expect(contact?.textContent?.replace(/\s+/g, ' '), heading).toContain(
+        'email support@divine.video or support@rabblelabs.com.',
+      );
+    }
   });
 
   it('states the CSAE prohibition and names the app and developer as Google Play lists them', () => {
