@@ -221,11 +221,15 @@ describe('useNWC wallet SDK loading', () => {
       await expectation;
     });
 
-    it('is a definite failure when nothing could be sent: no connection string, or no wallet tools', async () => {
-      vi.doMock('@getalby/sdk', () => ({ LN: class {} }));
+    it('is a definite failure when nothing could be sent: no usable connection string, or no wallet tools', async () => {
+      const pay = vi.fn();
+      vi.doMock('@getalby/sdk', () => ({ LN: class { pay = pay; } }));
       const result = await loadHook();
-      await expect(result.current.sendPayment({ connectionString: '', isConnected: true }, 'lnbc1invoice'))
-        .rejects.toMatchObject({ outcome: 'failed' });
+      for (const connectionString of ['', URI.replace(/&secret=.*/, ''), URI.replace(/relay=[^&]*&/, '')]) {
+        await expect(result.current.sendPayment({ connectionString, isConnected: true }, 'lnbc1invoice'))
+          .rejects.toMatchObject({ outcome: 'failed' });
+      }
+      expect(pay).not.toHaveBeenCalled();
 
       vi.resetModules();
       vi.doMock('@getalby/sdk', failingSdkImport);
