@@ -448,9 +448,10 @@ export function FullscreenFeed({
         mounted ? 'opacity-100' : 'opacity-0'
       }`}
     >
+      {/* Below the clip's back, subtitles and mute buttons, which sit at top-safe-offset-4. */}
       {showCompilationHud && (
         <div
-          className="absolute top-safe-offset-4 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-white backdrop-blur-sm border border-white/15"
+          className="absolute top-safe-offset-16 left-1/2 -translate-x-1/2 z-[60] flex w-max max-w-[calc(100%-2rem)] items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-white backdrop-blur-sm border border-white/15"
           onClick={(e) => e.stopPropagation()}
         >
           {videos.length > 1 && (
@@ -465,7 +466,7 @@ export function FullscreenFeed({
             </button>
           )}
           <span
-            className="px-1.5 text-xs font-medium tabular-nums text-white/90"
+            className="whitespace-nowrap px-1.5 text-xs font-medium tabular-nums text-white/90"
             data-testid="fullscreen-clip-counter"
           >
             {currentIndex + 1} / {videos.length}{hasMore ? '+' : ''}
@@ -487,7 +488,7 @@ export function FullscreenFeed({
             aria-pressed={isAutoAdvance}
             onClick={handleToggleAutoAdvance}
             className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+              'inline-flex h-8 min-w-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
               isAutoAdvance
                 ? 'bg-brand-green text-brand-dark-green hover:bg-brand-green/90'
                 : 'text-white/90 hover:bg-white/15',
@@ -498,7 +499,7 @@ export function FullscreenFeed({
             ) : (
               <Repeat className="h-3.5 w-3.5" />
             )}
-            <span>{t('common.autoPlay')}</span>
+            <span className="truncate">{t('common.autoPlay')}</span>
           </button>
         </div>
       )}

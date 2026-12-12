@@ -293,6 +293,16 @@ describe('FullscreenFeed', () => {
     expect(screen.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-prepare-media', 'true');
   });
 
+  it('keeps the compilation HUD out of the row holding each clip\'s back, subtitles and mute buttons', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b')];
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} />);
+
+    // FullscreenVideoItem places those buttons at top-safe-offset-4. Layout is
+    // not measurable in jsdom; the overlap was measured in Chrome at 320-375px.
+    const hud = screen.getByTestId('fullscreen-clip-counter').parentElement;
+    expect(hud?.className).not.toMatch(/\btop-safe-offset-4\b/);
+  });
+
   it('exposes compilation HUD controls for clip counter, skipping, and auto-play toggling', () => {
     const onAutoAdvanceChange = vi.fn();
     const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
