@@ -146,21 +146,21 @@ class FakeRelay implements WalletNostrClient {
     )));
   }
 
-  readComplete = vi.fn(async (filters: NostrFilter[], _relayUrl: string, _signal: AbortSignal) => {
-    if (this.failReads) throw new Error('Relay ended the read before sending all stored events');
-    return this.match(filters);
-  });
+  /** Events held by other relays, by relay URL. */
+  elsewhere: Record<string, NostrEvent[]> = {};
+  /** Other relays that do not answer. */
+  down = new Set<string>();
 
-  /** Events held only by the account's other relays. */
-  elsewhere: NostrEvent[] = [];
+  readComplete = vi.fn(async (filters: NostrFilter[], relayUrl: string, _signal: AbortSignal) => {
+    const unanswered = relayUrl === RELAY ? this.failReads : this.down.has(relayUrl);
+    if (unanswered) throw new Error('Relay ended the read before sending all stored events');
+    if (relayUrl === RELAY) return this.match(filters);
+    const kinds = new Set(filters.flatMap((filter) => filter.kinds ?? []));
+    return (this.elsewhere[relayUrl] ?? []).filter((event) => kinds.has(event.kind));
+  });
 
   // The pooled query answers with whatever it has, even when the relay failed.
-  query = vi.fn(async (filters: NostrFilter[], options?: { relays?: string[] }) => {
-    const here = this.failReads ? [] : this.match(filters);
-    if (options?.relays) return here;
-    const kinds = new Set(filters.flatMap((filter) => filter.kinds ?? []));
-    return [...here, ...this.elsewhere.filter((event) => kinds.has(event.kind))];
-  });
+  query = vi.fn(async (filters: NostrFilter[]) => (this.failReads ? [] : this.match(filters)));
 
   event = vi.fn(async (event: NostrEvent) => {
     if (this.rejectedKinds.has(event.kind)) throw new Error('blocked: kind not allowed');
@@ -442,17 +442,88 @@ describe('wallet creation', () => {
     expect(s.wallet.getSnapshot().status).toBe('ready');
   });
 
-  it('adopts a wallet found on the account\'s other relays instead of creating one', async () => {
-    const s = setup();
-    const existing = await s.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 });
-    s.relay.elsewhere.push(existing);
-    await s.wallet.load();
-    await idle(s.wallet);
+  describe('looking for a wallet the account already has elsewhere', () => {
+    const LOOKUP = 'wss://lookup.example.com';
+    const OWN = 'wss://own.example.com';
+    const vectorWallet = (signer: NostrSigner) => (
+      signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 })
+    );
 
-    expect(s.wallet.getSnapshot()).toMatchObject({ status: 'ready', mints: [v.MINT_1, v.MINT_2] });
-    // The same signed event is copied to the Divine relay; no new key is made.
-    expect(s.relay.ofKind(KIND_WALLET)).toEqual([existing]);
-    expect(parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!.lockPubkey).toBe(`02${v.WALLET_XONLY_ODD}`);
+    it('adopts a wallet found on a lookup relay instead of creating one', async () => {
+      const s = setup({ lookupRelays: [LOOKUP] });
+      const existing = await vectorWallet(s.signer);
+      s.relay.elsewhere[LOOKUP] = [existing];
+      await s.wallet.load();
+      await idle(s.wallet);
+
+      expect(s.wallet.getSnapshot()).toMatchObject({ status: 'ready', mints: [v.MINT_1, v.MINT_2] });
+      // The same signed event is copied to the Divine relay; no new key is made.
+      expect(s.relay.ofKind(KIND_WALLET)).toEqual([existing]);
+      expect(parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!.lockPubkey).toBe(`02${v.WALLET_XONLY_ODD}`);
+    });
+
+    it('follows the account\'s own relay list to a wallet held only there', async () => {
+      const s = setup({ lookupRelays: [LOOKUP] });
+      const existing = await vectorWallet(s.signer);
+      s.relay.elsewhere[LOOKUP] = [
+        await s.signer.signEvent({ kind: 10002, content: '', tags: [['r', `${OWN}/`], ['r', RELAY]], created_at: 1765000000 }),
+      ];
+      s.relay.elsewhere[OWN] = [existing];
+      await s.wallet.load();
+      await idle(s.wallet);
+
+      expect(s.wallet.getSnapshot().status).toBe('ready');
+      expect(s.relay.ofKind(KIND_WALLET)).toEqual([existing]);
+    });
+
+    it('does not create a wallet unasked while a relay that might hold one does not answer', async () => {
+      const s = setup({ lookupRelays: [LOOKUP] });
+      s.relay.down.add(LOOKUP);
+      await s.wallet.load();
+
+      expect(s.wallet.getSnapshot().status).toBe('needs-mint');
+      expect(s.relay.event).not.toHaveBeenCalled();
+
+      // Once every relay answers that there is none, the wallet is created.
+      s.relay.down.clear();
+      const reloaded = setup({ lookupRelays: [LOOKUP], relay: s.relay, mint: s.mint, store: s.store });
+      await reloaded.wallet.load();
+      expect(reloaded.wallet.getSnapshot().status).toBe('ready');
+      expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(1);
+    });
+
+    it('does not create a wallet unasked when a relay the account names does not answer', async () => {
+      const s = setup({ lookupRelays: [LOOKUP] });
+      s.relay.events.push(
+        await s.signer.signEvent({ kind: 10002, content: '', tags: [['r', OWN]], created_at: 1765000000 }),
+      );
+      s.relay.down.add(OWN);
+      await s.wallet.load();
+
+      expect(s.wallet.getSnapshot().status).toBe('needs-mint');
+      expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(0);
+    });
+
+    it('does not create a wallet unasked when the account names more relays than can be checked', async () => {
+      const s = setup();
+      const many = Array.from({ length: 9 }, (_, i) => ['r', `wss://relay-${i}.example.com`]);
+      s.relay.events.push(await s.signer.signEvent({ kind: 10002, content: '', tags: many, created_at: 1765000000 }));
+      await s.wallet.load();
+
+      expect(s.wallet.getSnapshot().status).toBe('needs-mint');
+      expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(0);
+    });
+
+    it('still creates a wallet when the user asks for one by adding a mint', async () => {
+      const s = setup({ lookupRelays: [LOOKUP] });
+      s.relay.down.add(LOOKUP);
+      await s.wallet.load();
+      expect(s.wallet.getSnapshot().status).toBe('needs-mint');
+
+      await s.wallet.addMint(MINT);
+      expect(s.wallet.getSnapshot().status).toBe('ready');
+      expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(1);
+    });
   });
 
   it('does not advertise or collect nutzaps while they are switched off', async () => {

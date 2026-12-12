@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { useNostr } from '@nostrify/react';
 import type { NostrSigner } from '@nostrify/nostrify';
 
-import { PRIMARY_RELAY } from '@/config/relays';
+import { PRIMARY_RELAY, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { getDefaultCashuMints, isCashuWalletEnabled, isNutzapSendEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
@@ -67,10 +67,11 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       store: createIndexedDbWalletStore(pubkey),
       relayUrl: PRIMARY_RELAY.url,
       defaultMints: getDefaultCashuMints(),
-      // A hosted key was made by Divine, so it has no wallet from another app
-      // on relays this app does not read. Any other key might; it gets a wallet
-      // only when its owner adds a mint.
+      // Hosted accounts get a wallet without asking, but only after the wallet
+      // has checked the account's own relays for one: a hosted key can be an
+      // imported key. Any other account gets one when its owner adds a mint.
       autoCreate: isHosted,
+      lookupRelays: getRelayUrls(PROFILE_RELAYS),
       nutzapsEnabled: isNutzapSendEnabled(),
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));

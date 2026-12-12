@@ -35,6 +35,9 @@ import {
 import { emptyWalletState, type PendingDeposit, type PendingNutzap, type WalletState, type WalletStore } from './walletStore';
 
 const RELAY_TIMEOUT_MS = 8000;
+const KIND_RELAY_LIST = 10002;
+/** Most relays from an account's own list that are checked before creating a wallet unasked. */
+const MAX_OWN_RELAYS = 8;
 /** How long an unpaid deposit record is kept when the mint gave no expiry. */
 const DEPOSIT_RECORD_SECONDS = 24 * 60 * 60;
 const DEPOSIT_EXPIRY_GRACE_SECONDS = 60 * 60;
@@ -64,10 +67,14 @@ export interface CashuWalletDeps {
   /** Mints to start a new wallet with. Empty means the user adds one first. */
   defaultMints?: string[];
   /**
-   * Create a wallet from `defaultMints` without being asked. Only for accounts
-   * whose key cannot already have a wallet on relays this app does not read.
+   * Create a wallet from `defaultMints` without being asked. Even then, only
+   * once the account's relay list has been read and every relay it names, and
+   * every relay in `lookupRelays`, has answered that it holds no wallet for
+   * this account: any key may have been imported with a wallet already.
    */
   autoCreate?: boolean;
+  /** Relays where an account's relay list and wallet from another app are likely to be found. */
+  lookupRelays?: string[];
   /**
    * Send, advertise and collect NIP-61 nutzaps. Off until the relay accepts
    * kind 9321: advertising a wallet there before then invites ecash that can
@@ -152,6 +159,8 @@ export class CashuWallet {
   private privkey: string | null = null;
   /** Keys of wallets of ours that were replaced; nutzaps locked to them can still be collected. */
   private retiredPrivkeys: string[] = [];
+  /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
+  private confirmedNoWalletElsewhere = false;
   private syncBlocked = false;
   private queue: Promise<unknown> = Promise.resolve();
   private loading: Promise<void> | null = null;
@@ -342,8 +351,11 @@ export class CashuWallet {
   }
 
   private async startingMints(): Promise<string[]> {
+    // Mints the user added themselves are a request for a wallet. Configured
+    // defaults are used unasked only when no wallet can exist anywhere else.
     const local = (await this.readState()).mints;
-    const candidates = local.length > 0 ? local : this.deps.autoCreate ? this.deps.defaultMints ?? [] : [];
+    const unasked = this.deps.autoCreate && this.confirmedNoWalletElsewhere ? this.deps.defaultMints ?? [] : [];
+    const candidates = local.length > 0 ? local : unasked;
     const mints: string[] = [];
     for (const candidate of candidates) {
       try {
@@ -377,7 +389,9 @@ export class CashuWallet {
     if (!current) {
       // Nothing here. The account may still have a wallet from another app on
       // its other relays; look before concluding there is none.
-      current = await this.findWalletElsewhere();
+      const elsewhere = await this.findWalletElsewhere();
+      this.confirmedNoWalletElsewhere = elsewhere.confirmedNone;
+      current = elsewhere.event;
       if (!current) return null;
     }
 
@@ -421,19 +435,50 @@ export class CashuWallet {
   }
 
   /**
-   * A wallet event for this account on the app's other relays, if one answers.
-   * Best effort: those relays are not required to respond.
+   * Look for this account's wallet on relays other than ours.
+   *
+   * Asks the lookup relays for the account's relay list and wallet, then asks
+   * each relay that list names. `confirmedNone` is true only when every relay
+   * asked gave a complete answer and none held a wallet; a relay that is down,
+   * or a list too long to check, leaves it false.
    */
-  private async findWalletElsewhere(): Promise<NostrEvent | undefined> {
+  private async findWalletElsewhere(): Promise<{ event?: NostrEvent; confirmedNone: boolean }> {
+    const filters = [{ kinds: [KIND_WALLET, KIND_RELAY_LIST], authors: [this.deps.pubkey], limit: 10 }];
+    const found: NostrEvent[] = [];
+    const asked = new Set<string>([this.deps.relayUrl]);
+    let complete = true;
+
+    const ask = async (relays: string[]) => {
+      const fresh = relays.filter((relay) => !asked.has(relay));
+      fresh.forEach((relay) => asked.add(relay));
+      await Promise.all(fresh.map(async (relay) => {
+        try {
+          const events = await this.deps.nostr.readComplete(filters, relay, AbortSignal.timeout(RELAY_TIMEOUT_MS));
+          found.push(...events.filter((event) => event.pubkey === this.deps.pubkey));
+        } catch {
+          complete = false;
+        }
+      }));
+    };
+
+    await ask(this.deps.lookupRelays ?? []);
     try {
-      const events = await this.deps.nostr.query(
-        [{ kinds: [KIND_WALLET], authors: [this.deps.pubkey], limit: 5 }],
-        { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS) },
-      );
-      return newestOf(events.filter((event) => event.kind === KIND_WALLET && event.pubkey === this.deps.pubkey));
+      found.push(...await this.readOwn([KIND_RELAY_LIST], 2));
     } catch {
-      return undefined;
+      complete = false;
     }
+
+    const relayList = newestOf(found.filter((event) => event.kind === KIND_RELAY_LIST));
+    const own = Array.from(new Set(
+      (relayList?.tags ?? [])
+        .filter((tag) => tag[0] === 'r' && typeof tag[1] === 'string' && /^wss:\/\//i.test(tag[1]))
+        .map((tag) => tag[1].replace(/\/+$/, '')),
+    )).filter((relay) => !asked.has(relay));
+    if (own.length > MAX_OWN_RELAYS) complete = false;
+    await ask(own.slice(0, MAX_OWN_RELAYS));
+
+    const event = newestOf(found.filter((candidate) => candidate.kind === KIND_WALLET));
+    return { event, confirmedNone: complete && !event };
   }
 
   /**
