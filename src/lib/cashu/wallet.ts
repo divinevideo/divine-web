@@ -1,0 +1,1033 @@
+// ABOUTME: The Divine Cashu wallet: NIP-60 state, Lightning deposits, invoice payment, and NIP-61 nutzaps
+// ABOUTME: Orchestrates signer, relay, mint and local store; holds the rules that keep ecash from being lost
+
+import type { NostrEvent, NostrFilter, NostrSigner } from '@nostrify/nostrify';
+
+import { generateWalletPrivkey, walletPubkeyXOnly } from './keys';
+import type { MintOps } from './mint';
+import { normalizeMintUrl, type NormalizeMintUrlOptions } from './mintUrl';
+import {
+  KIND_NUTZAP,
+  KIND_NUTZAP_INFO,
+  KIND_TOKEN,
+  KIND_WALLET,
+  WALLET_UNIT,
+  chunkProofs,
+  dedupeProofs,
+  encodeTokenContent,
+  encodeWalletContent,
+  parseTokenContent,
+  parseWalletContent,
+  sumProofs,
+  type WalletMeta,
+  type WireProof,
+} from './nip60';
+import {
+  buildNutzapInfoTags,
+  buildNutzapTags,
+  findSharedMint,
+  isRedeemableNutzap,
+  parseNutzap,
+  parseNutzapInfo,
+  type NutzapInfo,
+  type NutzapTarget,
+} from './nip61';
+import type { PendingDeposit, PendingNutzap, WalletState, WalletStore } from './walletStore';
+
+const RELAY_TIMEOUT_MS = 8000;
+/** How long an unpaid deposit record is kept when the mint gave no expiry. */
+const DEPOSIT_RECORD_SECONDS = 24 * 60 * 60;
+const DEPOSIT_EXPIRY_GRACE_SECONDS = 60 * 60;
+const MAX_REMEMBERED_IDS = 2000;
+
+export interface WalletNostrClient {
+  /**
+   * Stored events from one relay, resolving only after that relay's EOSE.
+   * Must throw when the relay closes the read, drops, or does not answer in time.
+   */
+  readComplete: (filters: NostrFilter[], relayUrl: string, signal: AbortSignal) => Promise<NostrEvent[]>;
+  query: (
+    filters: NostrFilter[],
+    options?: { signal?: AbortSignal; relays?: string[] },
+  ) => Promise<NostrEvent[]>;
+  event: (event: NostrEvent, options?: { signal?: AbortSignal; relays?: string[] }) => Promise<unknown>;
+}
+
+export interface CashuWalletDeps {
+  pubkey: string;
+  signer: NostrSigner;
+  nostr: WalletNostrClient;
+  mint: MintOps;
+  store: WalletStore;
+  /** Relay that holds the wallet's events. */
+  relayUrl: string;
+  /** Mints to start a new wallet with. Empty means the user adds one first. */
+  defaultMints?: string[];
+  /**
+   * Create a wallet from `defaultMints` without being asked. Only for accounts
+   * whose key cannot already have a wallet on relays this app does not read.
+   */
+  autoCreate?: boolean;
+  /**
+   * Send, advertise and collect NIP-61 nutzaps. Off until the relay accepts
+   * kind 9321: advertising a wallet there before then invites ecash that can
+   * never be delivered.
+   */
+  nutzapsEnabled?: boolean;
+  mintUrlOptions?: NormalizeMintUrlOptions;
+  now?: () => number;
+}
+
+export type WalletStatus =
+  /** Not loaded yet. */
+  | 'idle'
+  | 'loading'
+  | 'ready'
+  /** No wallet exists and there is no mint to create one with. */
+  | 'needs-mint'
+  /** The signer cannot encrypt to itself, so the wallet cannot be read or written. */
+  | 'unavailable'
+  /** The wallet could not be read. Never treated as "no wallet". */
+  | 'error';
+
+export interface WalletSnapshot {
+  status: WalletStatus;
+  mints: string[];
+  /** Spendable sats per mint. */
+  balances: Record<string, number>;
+  total: number;
+  /** Sats handed to a mint for a payment whose outcome is still unknown. */
+  pendingTotal: number;
+  deposits: PendingDeposit[];
+  /** Nutzaps whose ecash is locked to the recipient but not yet delivered to a relay. */
+  undeliveredNutzaps: number;
+}
+
+export type PayStatus = 'paid' | 'failed' | 'unknown';
+
+/**
+ * Outcome of a payment. `unknown` means money may have moved: the caller must
+ * not try another way of paying the same invoice.
+ */
+export interface PayResult {
+  status: PayStatus;
+  reason?:
+    | 'not-ready'
+    | 'insufficient-balance'
+    | 'mint-rejected'
+    | 'no-shared-mint'
+    | 'amount-mismatch'
+    | 'mint-without-dleq'
+    | 'payment-pending'
+    | 'delivery-pending';
+  message?: string;
+  /** Sats that left the wallet, fees included, when paid. */
+  spent?: number;
+}
+
+function isPermanentRelayRejection(error: unknown): boolean {
+  const causes = error instanceof Error && 'errors' in error && Array.isArray(error.errors) ? error.errors : [error];
+  return causes.length > 0 && causes.every((cause) => (
+    cause instanceof Error && /^(invalid|blocked|restricted)\b|not allowed/i.test(cause.message)
+  ));
+}
+
+/** The event a relay would keep for a replaceable kind: newest, then lowest ID. */
+function newerOf(a: NostrEvent | undefined, b: NostrEvent | undefined): NostrEvent | undefined {
+  if (!a || !b) return a ?? b;
+  if (a.created_at !== b.created_at) return a.created_at > b.created_at ? a : b;
+  return a.id <= b.id ? a : b;
+}
+
+function newestOf(events: NostrEvent[]): NostrEvent | undefined {
+  return events.reduce<NostrEvent | undefined>(newerOf, undefined);
+}
+
+function remember(ids: string[], added: string[]): string[] {
+  return Array.from(new Set([...ids, ...added])).slice(-MAX_REMEMBERED_IDS);
+}
+
+export class CashuWallet {
+  private status: WalletStatus = 'idle';
+  private privkey: string | null = null;
+  /** Keys of wallets of ours that were replaced; nutzaps locked to them can still be collected. */
+  private retiredPrivkeys: string[] = [];
+  private syncBlocked = false;
+  private queue: Promise<unknown> = Promise.resolve();
+  private loading: Promise<void> | null = null;
+  private snapshot: WalletSnapshot;
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly deps: CashuWalletDeps) {
+    this.snapshot = this.buildSnapshot(this.readState());
+  }
+
+  // --- observation -------------------------------------------------------
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getSnapshot = (): WalletSnapshot => this.snapshot;
+
+  private now(): number {
+    return Math.floor((this.deps.now?.() ?? Date.now()) / 1000);
+  }
+
+  private readState(): WalletState {
+    return this.deps.store.read();
+  }
+
+  private buildSnapshot(state: WalletState): WalletSnapshot {
+    const balances: Record<string, number> = {};
+    for (const mint of state.mints) {
+      balances[mint] = sumProofs(state.proofs[mint] ?? []);
+    }
+    return {
+      status: this.status,
+      mints: state.mints,
+      balances,
+      total: Object.values(balances).reduce((sum, value) => sum + value, 0),
+      pendingTotal: state.pendingMelts.reduce((sum, melt) => sum + sumProofs(melt.proofs), 0),
+      deposits: state.deposits.filter((deposit) => !deposit.hidden),
+      undeliveredNutzaps: state.outbox.length + state.pendingNutzaps.length,
+    };
+  }
+
+  private emit(state: WalletState = this.readState()): void {
+    this.snapshot = this.buildSnapshot(state);
+    for (const listener of this.listeners) listener();
+  }
+
+  private setStatus(status: WalletStatus): void {
+    this.status = status;
+    this.emit();
+  }
+
+  /** Read, change and durably write local state, then notify. */
+  private update(change: (state: WalletState) => void): WalletState {
+    const state = this.readState();
+    change(state);
+    this.deps.store.write(state);
+    this.emit(state);
+    return state;
+  }
+
+  /** One wallet mutation at a time, across tabs where the browser supports it. */
+  private exclusive<T>(task: () => Promise<T>): Promise<T> {
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+    const run = () => (
+      locks ? locks.request(`divine-cashu-wallet:${this.deps.pubkey}`, task) as Promise<T> : task()
+    );
+    const next = this.queue.then(run, run);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  // --- relay helpers -----------------------------------------------------
+
+  private async readOwn(kinds: number[], limit: number): Promise<NostrEvent[]> {
+    const events = await this.deps.nostr.readComplete(
+      [{ kinds, authors: [this.deps.pubkey], limit }],
+      this.deps.relayUrl,
+      AbortSignal.timeout(RELAY_TIMEOUT_MS),
+    );
+    return events.filter((event) => event.pubkey === this.deps.pubkey && kinds.includes(event.kind));
+  }
+
+  private async publish(
+    template: { kind: number; content: string; tags: string[][]; created_at?: number },
+    relays: string[] = [this.deps.relayUrl],
+  ): Promise<NostrEvent> {
+    const event = await this.deps.signer.signEvent({
+      kind: template.kind,
+      content: template.content,
+      tags: template.tags,
+      created_at: template.created_at ?? this.now(),
+    });
+    await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays });
+    return event;
+  }
+
+  private encryptToSelf(plaintext: string): Promise<string> {
+    return this.deps.signer.nip44!.encrypt(this.deps.pubkey, plaintext);
+  }
+
+  private decryptFromSelf(ciphertext: string): Promise<string> {
+    return this.deps.signer.nip44!.decrypt(this.deps.pubkey, ciphertext);
+  }
+
+  // --- loading and initialization ----------------------------------------
+
+  /** Load the wallet, creating it only when the relay positively reports there is none. */
+  load(): Promise<void> {
+    if (this.status === 'ready') return Promise.resolve();
+    this.loading ??= this.exclusive(() => this.loadInner()).finally(() => {
+      this.loading = null;
+    });
+    return this.loading;
+  }
+
+  private async loadInner(): Promise<void> {
+    if (!this.deps.signer.nip44) {
+      this.setStatus('unavailable');
+      return;
+    }
+    this.setStatus('loading');
+
+    let meta: WalletMeta | null;
+    try {
+      meta = await this.resolveWallet();
+    } catch (error) {
+      // A failed read or an undecryptable wallet is not "no wallet". Creating
+      // one here would replace a key that nutzaps may already be locked to.
+      console.warn('[cashu] Wallet could not be read; leaving it untouched', error);
+      this.setStatus('error');
+      return;
+    }
+
+    if (!meta) {
+      const mints = this.startingMints();
+      if (mints.length === 0) {
+        this.setStatus('needs-mint');
+        return;
+      }
+      try {
+        meta = await this.createWallet(mints);
+      } catch (error) {
+        console.warn('[cashu] Wallet could not be created', error);
+        this.setStatus('error');
+        return;
+      }
+    }
+
+    this.privkey = meta.privkey;
+    const mints = meta.mints;
+    this.update((state) => {
+      // Keep any local-only mint that still holds proofs.
+      const withFunds = state.mints.filter((mint) => (state.proofs[mint]?.length ?? 0) > 0);
+      state.mints = Array.from(new Set([...mints, ...withFunds]));
+    });
+    this.setStatus('ready');
+
+    // Housekeeping is best-effort: a failure here must not hide a loaded wallet.
+    await this.settle(() => this.ensureNutzapInfo());
+    await this.settle(() => this.resolvePendingMelts());
+    await this.settle(() => this.collectDeposits());
+    await this.settle(() => this.mergeRemoteTokens());
+    await this.settle(() => this.pruneSpent());
+    await this.settle(() => this.flushOutbox());
+    await this.settle(() => this.syncTokens());
+  }
+
+  private async settle(task: () => Promise<unknown>): Promise<void> {
+    try {
+      await task();
+    } catch (error) {
+      console.warn('[cashu] Wallet housekeeping step failed', error);
+    }
+  }
+
+  private startingMints(): string[] {
+    const local = this.readState().mints;
+    const candidates = local.length > 0 ? local : this.deps.autoCreate ? this.deps.defaultMints ?? [] : [];
+    const mints: string[] = [];
+    for (const candidate of candidates) {
+      try {
+        const mint = normalizeMintUrl(candidate, this.deps.mintUrlOptions);
+        if (!mints.includes(mint)) mints.push(mint);
+      } catch {
+        // Skip a misconfigured default rather than block the wallet.
+      }
+    }
+    return mints;
+  }
+
+  private async decryptWalletEvent(event: NostrEvent): Promise<WalletMeta> {
+    const meta = parseWalletContent(await this.decryptFromSelf(event.content), this.deps.mintUrlOptions);
+    if (!meta) throw new Error('Wallet event is unreadable');
+    return meta;
+  }
+
+  /**
+   * The account's current wallet, or null when there is none anywhere. Throws when unsure.
+   *
+   * The relay can take minutes to serve an event it has accepted, so "the
+   * relay has none" is not proof on its own: a wallet this browser already
+   * created counts too. Between our copy and the relay's, the one the relay
+   * would keep wins.
+   */
+  private async resolveWallet(): Promise<WalletMeta | null> {
+    const remote = newestOf(await this.readOwn([KIND_WALLET], 5));
+    const local = this.readState().walletEvent;
+    let current = newerOf(remote, local);
+    if (!current) {
+      // Nothing here. The account may still have a wallet from another app on
+      // its other relays; look before concluding there is none.
+      current = await this.findWalletElsewhere();
+      if (!current) return null;
+    }
+
+    const meta = await this.decryptWalletEvent(current);
+
+    if (local && current.id !== local.id) {
+      // Another device wrote a newer wallet. If it holds a different key, ours
+      // lost a first-login race: keep it so nutzaps already locked to it stay collectable.
+      const replaced = await this.decryptWalletEvent(local);
+      this.update((state) => {
+        if (replaced.privkey !== meta.privkey && !state.retiredWalletEvents.some((event) => event.id === local.id)) {
+          state.retiredWalletEvents.push(local);
+        }
+        state.walletEvent = current;
+      });
+    } else if (!local) {
+      this.update((state) => {
+        state.walletEvent = current;
+      });
+    }
+    if (remote?.id !== current.id) {
+      // The relay does not serve this event yet, never got it, or it came from
+      // another relay. Sending the same signed event is harmless and needs
+      // nothing from the signer.
+      void this.deps.nostr
+        .event(current, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] })
+        .catch((error) => console.warn('[cashu] Wallet event not confirmed by the relay yet', error));
+    }
+
+    const retired: string[] = [];
+    for (const event of this.readState().retiredWalletEvents) {
+      try {
+        const old = await this.decryptWalletEvent(event);
+        if (old.privkey !== meta.privkey) retired.push(old.privkey);
+      } catch {
+        // An unreadable retired wallet only means its nutzaps cannot be collected here.
+      }
+    }
+    this.retiredPrivkeys = retired;
+    return meta;
+  }
+
+  /**
+   * A wallet event for this account on the app's other relays, if one answers.
+   * Best effort: those relays are not required to respond.
+   */
+  private async findWalletElsewhere(): Promise<NostrEvent | undefined> {
+    try {
+      const events = await this.deps.nostr.query(
+        [{ kinds: [KIND_WALLET], authors: [this.deps.pubkey], limit: 5 }],
+        { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS) },
+      );
+      return newestOf(events.filter((event) => event.kind === KIND_WALLET && event.pubkey === this.deps.pubkey));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Sign a wallet event, save it locally, then publish it.
+   *
+   * Saved before publishing so that whatever happens to the publish, this
+   * browser never signs a second, different wallet for the account.
+   */
+  private async publishWalletEvent(meta: WalletMeta): Promise<void> {
+    const previous = this.readState().walletEvent;
+    const event = await this.deps.signer.signEvent({
+      kind: KIND_WALLET,
+      content: await this.encryptToSelf(encodeWalletContent(meta)),
+      tags: [],
+      created_at: Math.max(this.now(), (previous?.created_at ?? 0) + 1),
+    });
+    this.update((state) => {
+      state.walletEvent = event;
+    });
+    await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
+  }
+
+  private async createWallet(mints: string[]): Promise<WalletMeta> {
+    const meta = { privkey: generateWalletPrivkey(), mints };
+    await this.publishWalletEvent(meta);
+    return meta;
+  }
+
+  /** Publish 10019 when it is missing or no longer matches the wallet. */
+  private async ensureNutzapInfo(): Promise<void> {
+    if (!this.privkey || !this.deps.nutzapsEnabled) return;
+    const state = this.readState();
+    if (state.mints.length === 0) return;
+    const pubkeyXOnly = walletPubkeyXOnly(this.privkey);
+
+    const remote = newestOf(await this.readOwn([KIND_NUTZAP_INFO], 2));
+    const local = state.nutzapInfoEvent;
+    const newest = newerOf(remote, local);
+    const current = newest ? parseNutzapInfo(newest, this.deps.mintUrlOptions) : null;
+    const upToDate = current !== null &&
+      current.lockPubkey.slice(2) === pubkeyXOnly &&
+      state.mints.every((mint) => current.mints.some((listed) => listed.normalized === mint));
+
+    if (upToDate && newest) {
+      if (newest.id !== remote?.id) {
+        // Ours is right but the relay does not serve it yet: send the same event again, unsigned work.
+        await this.deps.nostr.event(newest, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
+      } else if (local?.id !== newest.id) {
+        this.update((next) => {
+          next.nutzapInfoEvent = newest;
+        });
+      }
+      return;
+    }
+
+    const event = await this.deps.signer.signEvent({
+      kind: KIND_NUTZAP_INFO,
+      content: '',
+      tags: buildNutzapInfoTags({ relays: [this.deps.relayUrl], mints: state.mints, pubkeyXOnly }),
+      created_at: Math.max(this.now(), (newest?.created_at ?? 0) + 1),
+    });
+    this.update((next) => {
+      next.nutzapInfoEvent = event;
+    });
+    await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
+  }
+
+  /** Add a mint to the wallet, creating the wallet with it if there is none yet. */
+  addMint(input: string): Promise<void> {
+    return this.exclusive(async () => {
+      const mint = normalizeMintUrl(input, this.deps.mintUrlOptions);
+      // Fails for an unreachable mint or one without a supported sat keyset.
+      await this.deps.mint.describe(mint);
+
+      if (this.status === 'needs-mint') {
+        this.update((state) => {
+          if (!state.mints.includes(mint)) state.mints.push(mint);
+        });
+        this.status = 'idle';
+        await this.loadInner();
+        return;
+      }
+      if (this.status !== 'ready' || !this.privkey) {
+        throw new Error('Wallet is not ready');
+      }
+      if (this.readState().mints.includes(mint)) return;
+
+      // Re-read first: the mint list is replaced whole, and the key must be the one already published.
+      const current = await this.resolveWallet();
+      if (!current || current.privkey !== this.privkey) throw new Error('Wallet changed on another device; reload');
+      const mints = Array.from(new Set([...current.mints, mint]));
+      await this.publishWalletEvent({ privkey: this.privkey, mints });
+      this.update((state) => {
+        state.mints = Array.from(new Set([...state.mints, ...mints]));
+      });
+      await this.settle(() => this.ensureNutzapInfo());
+    });
+  }
+
+  // --- proofs ------------------------------------------------------------
+
+  /**
+   * Add proofs to the wallet. `also` runs in the same write, so the record that
+   * led to these proofs is cleared together with their arrival or not at all.
+   */
+  private addProofs(mint: string, proofs: WireProof[], also?: (state: WalletState) => void): void {
+    if (proofs.length === 0 && !also) return;
+    this.update((state) => {
+      if (proofs.length > 0) {
+        if (!state.mints.includes(mint)) state.mints.push(mint);
+        state.proofs[mint] = dedupeProofs([...(state.proofs[mint] ?? []), ...proofs]);
+        if (!state.dirtyMints.includes(mint)) state.dirtyMints.push(mint);
+      }
+      also?.(state);
+    });
+  }
+
+  private setProofs(mint: string, proofs: WireProof[], extra?: (state: WalletState) => void): void {
+    this.update((state) => {
+      state.proofs[mint] = dedupeProofs(proofs);
+      if (!state.dirtyMints.includes(mint)) state.dirtyMints.push(mint);
+      extra?.(state);
+    });
+  }
+
+  /** Drop proofs the mint reports as spent, for example by another device. */
+  private async pruneSpent(): Promise<void> {
+    const state = this.readState();
+    for (const mint of state.mints) {
+      const proofs = state.proofs[mint] ?? [];
+      if (proofs.length === 0) continue;
+      const states = await this.deps.mint.checkStates(mint, proofs);
+      const spent = new Set(proofs.filter((_, i) => states[i] === 'SPENT').map((proof) => proof.secret));
+      if (spent.size === 0) continue;
+      this.setProofs(mint, (this.readState().proofs[mint] ?? []).filter((proof) => !spent.has(proof.secret)));
+    }
+  }
+
+  // --- NIP-60 token sync (best-effort) -----------------------------------
+
+  /** Pull token events written by other devices into the local store. */
+  private async mergeRemoteTokens(): Promise<void> {
+    const events = await this.readOwn([KIND_TOKEN], 500);
+    const seen = new Set(this.readState().seenTokenEvents);
+    const fresh = events.filter((event) => !seen.has(event.id));
+    if (fresh.length === 0) return;
+
+    const parsed: Array<{ id: string; mint: string; proofs: WireProof[]; del: string[] }> = [];
+    for (const event of fresh) {
+      try {
+        const content = parseTokenContent(await this.decryptFromSelf(event.content), this.deps.mintUrlOptions);
+        if (content && content.unit === WALLET_UNIT) {
+          parsed.push({ id: event.id, mint: content.mint, proofs: content.proofs, del: content.del ?? [] });
+        }
+      } catch {
+        // Unreadable now; leave it unseen so a later load retries.
+      }
+    }
+    const replaced = new Set(parsed.flatMap((token) => token.del));
+    const live = parsed.filter((token) => !replaced.has(token.id));
+
+    for (const mint of new Set(live.map((token) => token.mint))) {
+      const incoming = dedupeProofs(live.filter((token) => token.mint === mint).flatMap((token) => token.proofs));
+      const held = new Set((this.readState().proofs[mint] ?? []).map((proof) => proof.secret));
+      const unknown = incoming.filter((proof) => !held.has(proof.secret));
+      // A token event can outlive its proofs; only keep what the mint still honours.
+      const states = unknown.length ? await this.deps.mint.checkStates(mint, unknown) : [];
+      this.addProofs(mint, unknown.filter((_, i) => states[i] === 'UNSPENT'));
+      this.update((state) => {
+        const ids = live.filter((token) => token.mint === mint).map((token) => token.id);
+        state.tokenEvents[mint] = Array.from(new Set([...(state.tokenEvents[mint] ?? []), ...ids]));
+      });
+    }
+    this.update((state) => {
+      state.seenTokenEvents = remember(state.seenTokenEvents, parsed.map((token) => token.id));
+    });
+  }
+
+  /** Publish the current proofs of every changed mint as 7375 events and retire the old ones. */
+  private async syncTokens(): Promise<void> {
+    if (this.syncBlocked) return;
+    for (const mint of [...this.readState().dirtyMints]) {
+      const state = this.readState();
+      const proofs = state.proofs[mint] ?? [];
+      const previous = state.tokenEvents[mint] ?? [];
+      const published: string[] = [];
+      try {
+        const chunks = chunkProofs(proofs);
+        for (let i = 0; i < chunks.length; i++) {
+          const content = encodeTokenContent({
+            mint,
+            unit: WALLET_UNIT,
+            proofs: chunks[i],
+            ...(i === 0 ? { del: previous } : {}),
+          });
+          const event = await this.publish({ kind: KIND_TOKEN, content: await this.encryptToSelf(content), tags: [] });
+          published.push(event.id);
+        }
+        if (previous.length > 0) {
+          await this.publish({
+            kind: 5,
+            content: '',
+            tags: [...previous.map((id) => ['e', id]), ['k', String(KIND_TOKEN)]],
+          });
+        }
+      } catch (error) {
+        if (isPermanentRelayRejection(error)) {
+          // The relay does not take these kinds yet. Stop asking the signer to
+          // encrypt and sign events that cannot be stored; local state stays authoritative.
+          this.syncBlocked = true;
+        }
+        if (published.length > 0) {
+          this.update((next) => {
+            next.tokenEvents[mint] = [...(next.tokenEvents[mint] ?? []), ...published];
+            next.seenTokenEvents = remember(next.seenTokenEvents, published);
+          });
+        }
+        throw error;
+      }
+      this.update((next) => {
+        next.tokenEvents[mint] = published;
+        next.seenTokenEvents = remember(next.seenTokenEvents, published);
+        next.dirtyMints = next.dirtyMints.filter((dirty) => dirty !== mint);
+      });
+    }
+  }
+
+  private syncInBackground(): void {
+    void this.exclusive(() => this.settle(() => this.syncTokens()));
+  }
+
+  // --- deposits ----------------------------------------------------------
+
+  /** Ask a mint for a Lightning invoice that funds the wallet. */
+  startDeposit(amount: number, mint?: string): Promise<PendingDeposit> {
+    return this.exclusive(async () => {
+      const target = mint ?? this.readState().mints[0];
+      if (this.status !== 'ready' || !target) throw new Error('Wallet is not ready');
+      if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Invalid amount');
+      const quote = await this.deps.mint.createDeposit(target, amount);
+      const deposit: PendingDeposit = {
+        mint: target,
+        quote: quote.quote,
+        request: quote.request,
+        amount,
+        createdAt: this.now(),
+        ...(quote.expiry ? { expiry: quote.expiry } : {}),
+      };
+      this.update((state) => {
+        state.deposits.push(deposit);
+      });
+      return deposit;
+    });
+  }
+
+  /** Collect a deposit once its invoice is paid. Resolves true when the sats are in the wallet. */
+  checkDeposit(quote: string): Promise<boolean> {
+    return this.exclusive(() => this.collectDeposit(quote));
+  }
+
+  private async collectDeposit(quote: string): Promise<boolean> {
+    const deposit = this.readState().deposits.find((pending) => pending.quote === quote);
+    if (!deposit) return false;
+    const drop = (state: WalletState) => {
+      state.deposits = state.deposits.filter((pending) => pending.quote !== quote);
+    };
+
+    const quoteState = await this.deps.mint.getDepositState(deposit.mint, quote);
+    if (quoteState === 'ISSUED') {
+      // The mint has already issued this deposit's ecash. If it is not in the
+      // wallet, the response carrying it was lost and it cannot be recovered here.
+      console.warn('[cashu] Deposit was already issued by the mint');
+      this.update(drop);
+      return false;
+    }
+    if (quoteState !== 'PAID') {
+      // Unpaid: the invoice can still be paid, so the record stays until the quote runs out.
+      const expiresAt = deposit.expiry ?? deposit.createdAt + DEPOSIT_RECORD_SECONDS;
+      if (this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS) this.update(drop);
+      return false;
+    }
+
+    const proofs = await this.deps.mint.mintDeposit(deposit.mint, deposit.amount, quote);
+    this.addProofs(deposit.mint, proofs, drop);
+    this.syncInBackground();
+    return true;
+  }
+
+  /** Check every open deposit, shown or dismissed. */
+  private async collectDeposits(): Promise<void> {
+    for (const deposit of this.readState().deposits) {
+      await this.settle(() => this.collectDeposit(deposit.quote));
+    }
+  }
+
+  /**
+   * Stop showing a deposit. Its record is kept and still checked, because the
+   * invoice may already be paid or be paid later.
+   */
+  dismissDeposit(quote: string): void {
+    this.update((state) => {
+      state.deposits = state.deposits.map((pending) => (
+        pending.quote === quote ? { ...pending, hidden: true } : pending
+      ));
+    });
+  }
+
+  // --- paying a Lightning invoice ----------------------------------------
+
+  /**
+   * Pay a BOLT11 invoice from the wallet's balance.
+   *
+   * `maxAmount` is the most the caller agreed to pay, in sats, before fees. An
+   * invoice the mint prices above it is refused before anything is committed.
+   */
+  payInvoice(invoice: string, options: { maxAmount?: number } = {}): Promise<PayResult> {
+    return this.exclusive(async () => {
+      if (this.status !== 'ready') return { status: 'failed', reason: 'not-ready' };
+
+      const state = this.readState();
+      const funded = state.mints
+        .map((mint) => ({ mint, balance: sumProofs(state.proofs[mint] ?? []) }))
+        .filter(({ balance }) => balance > 0)
+        .sort((a, b) => b.balance - a.balance);
+
+      // Everything up to the melt request is pre-flight: nothing has been
+      // committed to a payment, so the caller may fall back to another rail.
+      let lastMessage: string | undefined;
+      for (const { mint, balance } of funded) {
+        let quote;
+        let split;
+        try {
+          quote = await this.deps.mint.quoteMelt(mint, invoice);
+        } catch (error) {
+          lastMessage = error instanceof Error ? error.message : undefined;
+          continue;
+        }
+        if (options.maxAmount !== undefined && quote.amount > options.maxAmount) {
+          return { status: 'failed', reason: 'amount-mismatch' };
+        }
+        const need = quote.amount + quote.feeReserve;
+        if (balance < need) continue;
+        try {
+          split = await this.deps.mint.split(mint, this.readState().proofs[mint] ?? [], need);
+        } catch (error) {
+          // A swap that failed part-way may have spent the inputs. Drop any the mint no longer honours.
+          await this.settle(() => this.pruneSpent());
+          lastMessage = error instanceof Error ? error.message : undefined;
+          continue;
+        }
+
+        // Record the proofs as committed before the request leaves the browser.
+        const sending = split.send;
+        this.setProofs(mint, split.keep, (next) => {
+          next.pendingMelts.push({ mint, quote, proofs: sending, createdAt: this.now() });
+        });
+
+        let result;
+        try {
+          result = await this.deps.mint.melt(mint, quote, sending);
+        } catch (error) {
+          // The request may or may not have reached the mint.
+          console.warn('[cashu] Melt outcome unknown', error);
+          return { status: 'unknown', reason: 'payment-pending' };
+        }
+
+        if (result.outcome === 'paid') {
+          const change = result.change;
+          this.addProofs(mint, change, (next) => {
+            next.pendingMelts = next.pendingMelts.filter((melt) => melt.quote.quote !== quote.quote);
+          });
+          this.syncInBackground();
+          return { status: 'paid', spent: sumProofs(sending) - sumProofs(change) };
+        }
+        if (result.outcome === 'pending') {
+          return { status: 'unknown', reason: 'payment-pending' };
+        }
+
+        // The mint refused. It is a failure only once the mint confirms it did not pay.
+        const settled = await this.settleUnpaidMelt(quote.quote).catch(() => 'pending' as const);
+        if (settled === 'pending') return { status: 'unknown', reason: 'payment-pending' };
+        this.syncInBackground();
+        return { status: 'failed', reason: 'mint-rejected', message: result.message };
+      }
+
+      return { status: 'failed', reason: 'insufficient-balance', message: lastMessage };
+    });
+  }
+
+  /**
+   * Close out a pending melt the mint says it did not pay.
+   *
+   * `restored`: the proofs are untouched and back in the wallet. `spent`: the
+   * mint did not pay, but the proofs were spent some other way, so there is
+   * nothing to return. `pending`: not provable yet.
+   */
+  private async settleUnpaidMelt(quoteId: string): Promise<'restored' | 'spent' | 'pending'> {
+    const melt = this.readState().pendingMelts.find((pending) => pending.quote.quote === quoteId);
+    if (!melt) return 'pending';
+    if ((await this.deps.mint.getMeltState(melt.mint, quoteId)) !== 'UNPAID') return 'pending';
+    const states = await this.deps.mint.checkStates(melt.mint, melt.proofs);
+    const drop = (next: WalletState) => {
+      next.pendingMelts = next.pendingMelts.filter((pending) => pending.quote.quote !== quoteId);
+    };
+    if (states.every((state) => state === 'UNSPENT')) {
+      this.addProofs(melt.mint, melt.proofs, drop);
+      return 'restored';
+    }
+    if (states.every((state) => state === 'SPENT')) {
+      this.update(drop);
+      return 'spent';
+    }
+    return 'pending';
+  }
+
+  /**
+   * Settle anything left in flight: payments whose outcome was unknown and
+   * nutzaps not yet signed or delivered. Cheap when there is nothing pending.
+   */
+  refresh(): Promise<void> {
+    return this.exclusive(async () => {
+      if (this.status !== 'ready') return;
+      const state = this.readState();
+      if (state.pendingMelts.length > 0) await this.settle(() => this.resolvePendingMelts());
+      if (state.deposits.length > 0) await this.collectDeposits();
+      if (state.pendingNutzaps.length + state.outbox.length > 0) await this.settle(() => this.flushOutbox());
+    });
+  }
+
+  /** Settle payments left in an unknown state by an earlier session. */
+  private async resolvePendingMelts(): Promise<void> {
+    for (const melt of this.readState().pendingMelts) {
+      const quoteId = melt.quote.quote;
+      // One melt the mint cannot answer for must not hold up the rest.
+      await this.settle(async () => {
+        const quoteState = await this.deps.mint.getMeltState(melt.mint, quoteId);
+        if (quoteState === 'PAID') {
+          // Paid; any unused fee reserve from this path is not recoverable in this first pass.
+          this.update((next) => {
+            next.pendingMelts = next.pendingMelts.filter((pending) => pending.quote.quote !== quoteId);
+          });
+        } else if (quoteState === 'UNPAID') {
+          await this.settleUnpaidMelt(quoteId);
+        }
+      });
+    }
+  }
+
+  // --- nutzaps -----------------------------------------------------------
+
+  /** Whether a nutzap to this recipient can be sent from the current balance. */
+  canNutzap(info: NutzapInfo, amount: number): boolean {
+    if (!this.deps.nutzapsEnabled || this.status !== 'ready') return false;
+    const state = this.readState();
+    const shared = findSharedMint(info, state.mints);
+    return shared !== null && sumProofs(state.proofs[shared.normalized] ?? []) > amount;
+  }
+
+  /** Send ecash locked to the recipient's wallet key and announce it with a 9321 event. */
+  sendNutzap(info: NutzapInfo, amount: number, target: NutzapTarget, comment: string): Promise<PayResult> {
+    return this.exclusive(async () => {
+      if (!this.deps.nutzapsEnabled || this.status !== 'ready') return { status: 'failed', reason: 'not-ready' };
+
+      const state = this.readState();
+      const shared = findSharedMint(info, state.mints);
+      if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
+      const mint = shared.normalized;
+      const held = state.proofs[mint] ?? [];
+      if (sumProofs(held) <= amount) return { status: 'failed', reason: 'insufficient-balance' };
+      // NIP-61 requires a DLEQ on every nutzap proof. A mint that did not give
+      // us one before will not give us one now, so do not lock funds there.
+      if (!held.every((proof) => proof.dleq)) return { status: 'failed', reason: 'mint-without-dleq' };
+
+      let split;
+      try {
+        split = await this.deps.mint.sendLocked(mint, held, amount, info.lockPubkey);
+      } catch (error) {
+        // The swap may or may not have gone through. Only the mint can say.
+        let states;
+        try {
+          states = await this.deps.mint.checkStates(mint, held);
+        } catch {
+          return { status: 'unknown', reason: 'payment-pending' };
+        }
+        if (states.every((state) => state === 'UNSPENT')) {
+          return { status: 'failed', reason: 'mint-rejected', message: error instanceof Error ? error.message : undefined };
+        }
+        this.setProofs(mint, held.filter((_, index) => states[index] === 'UNSPENT'));
+        return { status: 'unknown', reason: 'payment-pending' };
+      }
+
+      // The locked proofs can now only be spent by the recipient. Record them
+      // before asking the signer for anything: a signer that times out or
+      // refuses must not be able to strand them.
+      const pending: PendingNutzap = {
+        id: crypto.randomUUID(),
+        mint,
+        mintUrl: shared.url,
+        proofs: split.send,
+        target,
+        comment,
+        relays: Array.from(new Set([...info.relays, this.deps.relayUrl])),
+        createdAt: this.now(),
+      };
+      this.setProofs(mint, split.keep, (next) => {
+        next.pendingNutzaps.push(pending);
+      });
+
+      const delivered = await this.announce(pending);
+      this.syncInBackground();
+      const spent = sumProofs(held) - sumProofs(split.keep);
+      return delivered ? { status: 'paid', spent } : { status: 'unknown', reason: 'delivery-pending', spent };
+    });
+  }
+
+  /** Sign the 9321 for ecash that is already locked, then deliver it. False leaves it queued. */
+  private async announce(pending: PendingNutzap): Promise<boolean> {
+    let event: NostrEvent;
+    try {
+      event = await this.deps.signer.signEvent({
+        kind: KIND_NUTZAP,
+        content: pending.comment,
+        created_at: this.now(),
+        tags: buildNutzapTags({
+          proofs: pending.proofs.map((proof) => JSON.stringify(proof)),
+          mintUrl: pending.mintUrl,
+          target: pending.target,
+          relayHint: this.deps.relayUrl,
+        }),
+      });
+    } catch (error) {
+      console.warn('[cashu] Nutzap not signed yet; it stays queued', error);
+      return false;
+    }
+    this.update((state) => {
+      state.pendingNutzaps = state.pendingNutzaps.filter((queued) => queued.id !== pending.id);
+      state.outbox.push({ event, relays: pending.relays });
+    });
+    return this.deliver(event, pending.relays);
+  }
+
+  private async deliver(event: NostrEvent, relays: string[]): Promise<boolean> {
+    try {
+      await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays });
+    } catch (error) {
+      console.warn('[cashu] Nutzap not delivered yet; it stays queued', error);
+      return false;
+    }
+    this.update((state) => {
+      state.outbox = state.outbox.filter((queued) => queued.event.id !== event.id);
+    });
+    return true;
+  }
+
+  private async flushOutbox(): Promise<void> {
+    for (const pending of this.readState().pendingNutzaps) {
+      await this.announce(pending);
+    }
+    for (const queued of this.readState().outbox) {
+      await this.deliver(queued.event, queued.relays);
+    }
+  }
+
+  /** Swap nutzaps addressed to us into the wallet. Resolves with the sats collected. */
+  claimNutzaps(): Promise<number> {
+    return this.exclusive(async () => {
+      if (!this.deps.nutzapsEnabled || this.status !== 'ready' || !this.privkey) return 0;
+      // The current key, then any key of ours a newer wallet replaced.
+      const keys = [this.privkey, ...this.retiredPrivkeys];
+      const signal = AbortSignal.timeout(RELAY_TIMEOUT_MS);
+      const events = await this.deps.nostr.query(
+        [{ kinds: [KIND_NUTZAP], '#p': [this.deps.pubkey], limit: 100 }],
+        { signal, relays: [this.deps.relayUrl] },
+      );
+
+      let collected = 0;
+      for (const event of events) {
+        const state = this.readState();
+        if (state.redeemedNutzaps.includes(event.id)) continue;
+        const nutzap = parseNutzap(event, this.deps.mintUrlOptions);
+        const privkey = nutzap && keys.find((key) => isRedeemableNutzap(nutzap, {
+          pubkey: this.deps.pubkey,
+          mints: state.mints,
+          walletPubkeyXOnly: walletPubkeyXOnly(key),
+        }));
+        if (!nutzap || !privkey) continue;
+
+        let done = false;
+        try {
+          if (!(await this.deps.mint.verifyDleq(nutzap.mint, nutzap.proofs))) continue;
+          const proofs = await this.deps.mint.receive(nutzap.mint, nutzap.proofs, privkey);
+          this.addProofs(nutzap.mint, proofs);
+          collected += sumProofs(proofs);
+          done = true;
+        } catch (error) {
+          // Already collected, here or on another device.
+          done = error instanceof Error && /already spent/i.test(error.message);
+        }
+        if (done) {
+          this.update((next) => {
+            next.redeemedNutzaps = remember(next.redeemedNutzaps, [event.id]);
+          });
+        }
+      }
+      if (collected > 0) this.syncInBackground();
+      return collected;
+    });
+  }
+}
