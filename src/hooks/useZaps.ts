@@ -17,7 +17,8 @@ import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
 import { KIND_NUTZAP_INFO } from '@/lib/cashu/nip60';
 import { parseNutzapInfo, type NutzapInfo } from '@/lib/cashu/nip61';
-import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint, type ZapTarget } from '@/lib/zaps/zapRequest';
+import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps/zapRequest';
+import type { ZapTarget } from '@/lib/zaps/zapTarget';
 
 const NUTZAP_INFO_TIMEOUT_MS = 5000;
 const INVOICE_TIMEOUT_MS = 15000;

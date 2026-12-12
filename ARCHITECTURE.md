@@ -565,9 +565,12 @@ uses moderation-api.divine.video.
 
 A first-pass Cashu ecash wallet and zap button, switched off unless the build
 sets `VITE_CASHU_WALLET_ENABLED=true`. With the variable unset, the wallet
-engine, the Cashu library, the wallet panel and the zap button are not in the
-production build. The zap dialog is still emitted as its own chunk, which
-nothing requests.
+engine, the Cashu library and the zap button are not in the production build,
+and no wallet code loads at startup: the wallet panel and the zap dialog are
+emitted as their own chunks, which nothing requests. Keep it that way. The
+account menu loads the panel with `lazy()`, and video cards take their zap
+target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts), which
+holds no Lightning or network code.
 
 | Build variable | Effect |
 |---|---|

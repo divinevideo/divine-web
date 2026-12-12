@@ -30,7 +30,7 @@ import { useToast } from '@/hooks/useToast';
 import { useZaps } from '@/hooks/useZaps';
 import { useWallet } from '@/hooks/useWallet';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import type { ZapTarget } from '@/lib/zaps/zapRequest';
+import type { ZapTarget } from '@/lib/zaps/zapTarget';
 import QRCode from 'qrcode';
 
 interface ZapDialogProps {

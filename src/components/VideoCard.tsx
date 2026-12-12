@@ -34,7 +34,7 @@ import type { ParsedVideoData } from '@/types/video';
 import { SHORT_VIDEO_KIND, supportsDivineVideoInteractions } from '@/types/video';
 import { ZapButton } from '@/components/ZapButton';
 import { isNutzapSendEnabled } from '@/config/wallet';
-import { zapTargetFromVideo } from '@/lib/zaps/zapRequest';
+import { zapTargetFromVideo } from '@/lib/zaps/zapTarget';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { cn } from '@/lib/utils';
 import { formatClassicVineViewBreakdown, formatLoopCount, formatCount } from '@/lib/formatUtils';

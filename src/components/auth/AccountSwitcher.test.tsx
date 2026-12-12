@@ -1,7 +1,7 @@
 vi.mock('@/components/AccountSupporterStatus', () => ({ AccountSupporterStatus: () => null }));
 import userEvent from '@testing-library/user-event';
-import { render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initializeI18n } from '@/lib/i18n';
 
@@ -90,7 +90,39 @@ vi.mock('./LocalNsecBanner', () => ({
   LocalNsecBanner: () => <div data-testid="local-nsec-banner" />,
 }));
 
+const walletMocks = vi.hoisted(() => ({
+  /** How many times the wallet panel's module has been evaluated. */
+  walletModalLoads: 0,
+  chunkFails: false,
+  prefetchWhenIdle: vi.fn(),
+  reloadAfterModuleLoadFailure: vi.fn(),
+}));
+
+vi.mock('@/lib/prefetchWhenIdle', () => ({
+  prefetchWhenIdle: walletMocks.prefetchWhenIdle,
+}));
+
+vi.mock('@/lib/moduleLoadRecovery', () => ({
+  reloadAfterModuleLoadFailure: walletMocks.reloadAfterModuleLoadFailure,
+}));
+
+vi.mock('@/components/WalletModal', () => {
+  walletMocks.walletModalLoads += 1;
+  return {
+    WalletModal: ({ children }: { children: React.ReactNode }) => {
+      if (walletMocks.chunkFails) {
+        // What React.lazy throws when a deploy has replaced the chunk's hashed file.
+        throw new TypeError('Failed to fetch dynamically imported module: https://divine.video/assets/WalletModal-abc123.js');
+      }
+      return <div data-testid="wallet-modal">{children}</div>;
+    },
+  };
+});
+
 import { AccountSwitcher } from './AccountSwitcher';
+
+// Read before any test renders: importing the account menu must not evaluate the wallet panel.
+const walletPanelLoadedWithMenu = walletMocks.walletModalLoads > 0;
 import { OVERLAY_LAYERS } from '@/lib/overlayLayers';
 import {
   NOT_PROTECTED,
@@ -243,6 +275,67 @@ describe('AccountSwitcher', () => {
       render(<AccountSwitcher onAddAccountClick={vi.fn()} />);
 
       expect(screen.queryByTestId('local-nsec-banner')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('wallet entry', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      walletMocks.chunkFails = false;
+      walletMocks.prefetchWhenIdle.mockClear();
+      walletMocks.reloadAfterModuleLoadFailure.mockClear();
+    });
+
+    it('keeps the wallet panel out of the code the account menu loads with', () => {
+      expect(walletPanelLoadedWithMenu).toBe(false);
+    });
+
+    it('shows no wallet item, and prefetches nothing, with the wallet switched off', () => {
+      render(<AccountSwitcher onAddAccountClick={vi.fn()} />);
+
+      expect(screen.queryByRole('button', { name: 'Wallet Settings' })).not.toBeInTheDocument();
+      expect(walletMocks.prefetchWhenIdle).not.toHaveBeenCalled();
+    });
+
+    it('shows the wallet item at once and opens the panel from it once the panel has loaded', async () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+
+      render(<AccountSwitcher onAddAccountClick={vi.fn()} />);
+
+      expect(screen.getByRole('button', { name: 'Wallet Settings' })).toBeInTheDocument();
+      expect(await screen.findByTestId('wallet-modal')).toContainElement(
+        screen.getByRole('button', { name: 'Wallet Settings' }),
+      );
+    });
+
+    it('asks for the wallet panel to be fetched once the page is idle', async () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+
+      render(<AccountSwitcher onAddAccountClick={vi.fn()} />);
+
+      expect(walletMocks.prefetchWhenIdle).toHaveBeenCalledTimes(1);
+      const [loaders] = walletMocks.prefetchWhenIdle.mock.calls[0] as [Array<() => Promise<object>>];
+      expect(loaders).toHaveLength(1);
+      expect(Object.keys(await loaders[0]())).toContain('WalletModal');
+    });
+
+    it('keeps the account menu up when the wallet panel fails to load, and still tries the reload recovery', async () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      walletMocks.chunkFails = true;
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const user = userEvent.setup();
+        render(<AccountSwitcher onAddAccountClick={vi.fn()} />);
+
+        await waitFor(() => expect(walletMocks.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(1));
+        expect(screen.getByRole('button', { name: 'Wallet Settings' })).toBeInTheDocument();
+        expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole('button', { name: /Log out/i }));
+        expect(mockClearSession).toHaveBeenCalled();
+      } finally {
+        consoleError.mockRestore();
+      }
     });
   });
 });

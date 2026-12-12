@@ -1,6 +1,7 @@
 // NOTE: This file is stable and usually should not be modified.
 // It is important that all functionality in this file is preserved, and should only be modified if explicitly requested.
 
+import { lazy, Suspense, useEffect } from 'react';
 import { CaretDown as ChevronDown, SignOut as LogOut, User as UserIcon, UserPlus, User, Gear as Settings, LinkSimple as Link2, CloudArrowUp as Server, Export, Wallet } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -14,8 +15,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar.tsx';
-import { WalletModal } from '@/components/WalletModal';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { isCashuWalletEnabled } from '@/config/wallet';
+import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
 import { useNostrLogin } from '@nostrify/react/login';
 import { useLoggedInAccounts, type Account } from '@/hooks/useLoggedInAccounts';
 import { useDivineSession } from '@/hooks/useDivineSession';
@@ -29,6 +31,11 @@ import { RelaySelector } from '@/components/RelaySelector';
 import { AccountSupporterStatus } from '@/components/AccountSupporterStatus';
 import { LocalNsecBanner } from './LocalNsecBanner';
 
+// The wallet panel and everything it pulls in stay out of the startup bundle; they load
+// only where the built-in wallet is switched on.
+const loadWalletModal = () => import('@/components/WalletModal');
+const WalletModal = lazy(() => loadWalletModal().then((m) => ({ default: m.WalletModal })));
+
 interface AccountSwitcherProps {
   onAddAccountClick: () => void;
 }
@@ -39,6 +46,12 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
   const { currentUser, otherUsers, setLogin, removeLogin } = useLoggedInAccounts();
   const { clearSession } = useDivineSession();
   const navigate = useNavigate();
+  const hasCurrentUser = !!currentUser;
+
+  useEffect(() => {
+    // Fetched once the page is idle, so the first tap on the wallet item opens the panel at once.
+    if (hasCurrentUser && isCashuWalletEnabled()) prefetchWhenIdle([loadWalletModal]);
+  }, [hasCurrentUser]);
 
   if (!currentUser) return null;
 
@@ -75,6 +88,16 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
 
     removeLogin(currentUser.id);
   };
+
+  const walletMenuItem = isCashuWalletEnabled() ? (
+    <DropdownMenuItem
+      className='flex items-center gap-2 cursor-pointer p-2 rounded-md'
+      onSelect={(e) => e.preventDefault()}
+    >
+      <Wallet className='w-4 h-4' />
+      <span>{t('walletModal.walletSettings')}</span>
+    </DropdownMenuItem>
+  ) : null;
 
   return (
     <div className='account-switcher w-full min-w-0 max-w-full space-y-3'>
@@ -164,17 +187,14 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
               <DropdownMenuSeparator />
             </>
           ) : null}
-          {/* Wallet entry point; shown only where the built-in wallet is switched on */}
-          {isCashuWalletEnabled() ? (
-            <WalletModal>
-              <DropdownMenuItem
-                className='flex items-center gap-2 cursor-pointer p-2 rounded-md'
-                onSelect={(e) => e.preventDefault()}
-              >
-                <Wallet className='w-4 h-4' />
-                <span>{t('walletModal.walletSettings')}</span>
-              </DropdownMenuItem>
-            </WalletModal>
+          {/* Wallet entry point; shown only where the built-in wallet is switched on. Until the
+              panel's code arrives, or if it fails to load, the item shows without opening it. */}
+          {walletMenuItem ? (
+            <ErrorBoundary fallback={walletMenuItem}>
+              <Suspense fallback={walletMenuItem}>
+                <WalletModal>{walletMenuItem}</WalletModal>
+              </Suspense>
+            </ErrorBoundary>
           ) : null}
           {!isJwtCurrentUser ? (
             <DropdownMenuItem

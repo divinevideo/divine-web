@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { isCashuWalletEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
-import type { ZapTarget } from '@/lib/zaps/zapRequest';
+import type { ZapTarget } from '@/lib/zaps/zapTarget';
 import { cn } from '@/lib/utils';
 
 const ZapDialog = lazy(() => import('@/components/ZapDialog').then((module) => ({ default: module.ZapDialog })));
