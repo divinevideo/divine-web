@@ -19,18 +19,27 @@ const REQUEST_TIMEOUT_MS = 15_000;
 const SPA_OUTPUT_RELATIVE_PATH = 'src/data/iconicClassics.generated.json';
 const PUBLIC_OUTPUT_RELATIVE_PATH = 'public/iconic-classics.json';
 
+const VALID_INT_STRING = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
+const CONTENT_LOOPS_PATTERN = /([0-9,]+)\s*loops/i;
+
 function parsePositiveInt(value) {
   if (typeof value === 'number') {
     const floored = Number.isFinite(value) ? Math.floor(value) : 0;
     return floored > 0 ? floored : null;
   }
   if (typeof value === 'string') {
-    const cleaned = value.trim().replace(/,/g, '');
-    if (!/^\d+$/.test(cleaned)) return null;
-    const parsed = Number(cleaned);
+    const trimmed = value.trim();
+    if (!VALID_INT_STRING.test(trimmed)) return null;
+    const parsed = Number(trimmed.replace(/,/g, ''));
     return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
   }
   return null;
+}
+
+function parseLoopsFromText(text) {
+  if (typeof text !== 'string') return null;
+  const match = text.match(CONTENT_LOOPS_PATTERN);
+  return match ? parsePositiveInt(match[1]) : null;
 }
 
 export function getArchivedLoopCount(video) {
@@ -44,6 +53,8 @@ export function getArchivedLoopCount(video) {
     tags.find((tag) => Array.isArray(tag) && tag[0] === 'loops')?.[1]
   );
   if (tagLoops !== null) return tagLoops;
+  const textLoops = parseLoopsFromText(video.content) ?? parseLoopsFromText(video.title);
+  if (textLoops !== null) return textLoops;
   return parsePositiveInt(video.loops) ?? 0;
 }
 
@@ -67,6 +78,8 @@ const ARCHIVED_COUNT_TAGS = [
 // List rows carry a Vine's archived engagement only as `likes`/`comments`/
 // `reposts` tags, while transformFunnelcakeVideo reads the `embedded_*` fields
 // the archive feed returns. Feed cards skip the stats fetch, so copy them over.
+// Also normalize the resolved archived loop count onto both `loops` (Fastly)
+// and the `loops` tag (SPA) so ranking and display agree after compaction.
 function fillArchivedCountsFromTags(video) {
   const tags = Array.isArray(video.tags) ? video.tags : [];
   const filled = { ...video };
@@ -76,6 +89,13 @@ function fillArchivedCountsFromTags(video) {
     if (Number.isSafeInteger(value) && value >= 0) {
       filled[field] = value;
     }
+  }
+  const archivedLoops = getArchivedLoopCount(video);
+  if (archivedLoops > 0) {
+    filled.loops = archivedLoops;
+    const nextTags = tags.filter((tag) => !(Array.isArray(tag) && tag[0] === 'loops'));
+    nextTags.push(['loops', String(archivedLoops)]);
+    filled.tags = nextTags;
   }
   return filled;
 }

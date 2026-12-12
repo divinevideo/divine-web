@@ -161,12 +161,16 @@ describe('sortIconicClassicsByLoops', () => {
     expect(sorted.map((video) => video.d_tag)).toEqual(['highest', 'tied-1', 'tied-2', 'low', 'missing']);
   });
 
-  it('prefers embedded_loops, original_loops, and loops tag over top-level loops and ignores zero or invalid counts', () => {
+  it('prefers embedded_loops, original_loops, loops tag, and content/title counts over top-level loops and ignores malformed values', () => {
     expect(getArchivedLoopCount({ embedded_loops: 500, original_loops: 400, loops: 100, tags: [['loops', '300']] })).toBe(500);
     expect(getArchivedLoopCount({ embedded_loops: 0, original_loops: 0, loops: 100, tags: [['loops', '300']] })).toBe(300);
     expect(getArchivedLoopCount({ original_loops: 400, loops: 100, tags: [['loops', '300']] })).toBe(400);
     expect(getArchivedLoopCount({ loops: 100, tags: [['loops', '300']] })).toBe(300);
+    expect(getArchivedLoopCount({ content: 'Original stats: 9,000 loops', tags: [] })).toBe(9000);
+    expect(getArchivedLoopCount({ title: 'Classic clip - 4,500 loops', tags: [] })).toBe(4500);
     expect(getArchivedLoopCount({ loops: 100, tags: [['loops', 'not-a-number']] })).toBe(100);
+    expect(getArchivedLoopCount({ loops: 5000, tags: [['loops', '1,,0,000']] })).toBe(5000);
+    expect(getArchivedLoopCount({ loops: 5000, tags: [['loops', '1,00']] })).toBe(5000);
     expect(getArchivedLoopCount({ loops: -5, tags: [['loops', '-10']] })).toBe(0);
     expect(getArchivedLoopCount({ loops: Number.NaN, tags: [] })).toBe(0);
   });
@@ -213,31 +217,41 @@ describe('preburnIconicClassics', () => {
     expect(spaJson.videos[0].tags.some((t) => t[0] === 'loops')).toBe(true);
   });
 
-  it('writes snapshots sorted by archived loop count descending instead of raw list order', async () => {
+  it('writes snapshots sorted by archived loop count descending and keeps ranking and display counts aligned', async () => {
     const rootDir = createTempProject();
     const video3 = 'c3'.repeat(32);
+    const video4 = 'c4'.repeat(32);
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse({
       data: [
         makeItem({
           id: VIDEO_ID_1,
           d_tag: 'first-in-list-lower-loops',
           author_avatar: 'https://media.divine.video/avatar-a.jpg',
-          loops: 30_000_000,
-          tags: [['d', 'first-in-list-lower-loops'], ['loops', '30000000']],
+          loops: 5_000,
+          tags: [['d', 'first-in-list-lower-loops'], ['loops', '1,,0,000']],
         }),
         makeItem({
           id: VIDEO_ID_2,
+          d_tag: 'embedded-override',
+          author_avatar: 'https://media.divine.video/avatar-a.jpg',
+          embedded_loops: 10_000,
+          loops: 3,
+          tags: [['d', 'embedded-override'], ['loops', '10']],
+        }),
+        makeItem({
+          id: video3,
+          d_tag: 'content-only-loops',
+          author_avatar: 'https://media.divine.video/avatar-a.jpg',
+          content: 'Original stats: 9,000 loops',
+          loops: undefined,
+          tags: [['d', 'content-only-loops']],
+        }),
+        makeItem({
+          id: video4,
           d_tag: 'highest-loops',
           author_avatar: 'https://media.divine.video/avatar-a.jpg',
           loops: 123_000_000,
           tags: [['d', 'highest-loops'], ['loops', '123000000']],
-        }),
-        makeItem({
-          id: video3,
-          d_tag: 'middle-loops',
-          author_avatar: 'https://media.divine.video/avatar-a.jpg',
-          loops: 78_000_000,
-          tags: [['d', 'middle-loops'], ['loops', '78000000']],
         }),
       ],
       pagination: { next_cursor: null, has_more: false },
@@ -250,13 +264,21 @@ describe('preburnIconicClassics', () => {
       logger: { log: vi.fn(), warn: vi.fn() },
     });
 
-    expect(result).toEqual({ count: 3, skipped: false });
+    expect(result).toEqual({ count: 4, skipped: false });
     const spaJson = JSON.parse(readFileSync(join(rootDir, 'src/data/iconicClassics.generated.json'), 'utf8'));
     const publicJson = JSON.parse(readFileSync(join(rootDir, 'public/iconic-classics.json'), 'utf8'));
     expect(spaJson.videos.map((video) => video.d_tag)).toEqual([
       'highest-loops',
-      'middle-loops',
+      'embedded-override',
+      'content-only-loops',
       'first-in-list-lower-loops',
+    ]);
+    expect(spaJson.videos.map((video) => video.loops)).toEqual([123_000_000, 10_000, 9_000, 5_000]);
+    expect(spaJson.videos.map((video) => video.tags.find((t) => t[0] === 'loops')?.[1])).toEqual([
+      '123000000',
+      '10000',
+      '9000',
+      '5000',
     ]);
     expect(publicJson).toEqual(spaJson);
   });
