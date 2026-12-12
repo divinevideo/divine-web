@@ -1,0 +1,109 @@
+// ABOUTME: Per-account local record of wallet proofs and in-flight mint operations
+// ABOUTME: The local copy is written before anything is published, so a failed relay write never loses ecash
+
+import type { NostrEvent } from '@nostrify/nostrify';
+
+import type { MeltQuote } from './mint';
+import type { WireProof } from './nip60';
+
+export interface PendingDeposit {
+  mint: string;
+  quote: string;
+  /** BOLT11 invoice the user pays to fund the wallet. */
+  request: string;
+  amount: number;
+  createdAt: number;
+}
+
+/** Proofs handed to a mint for a Lightning payment whose outcome is not known yet. */
+export interface PendingMelt {
+  mint: string;
+  quote: MeltQuote;
+  proofs: WireProof[];
+  createdAt: number;
+}
+
+export interface WalletState {
+  version: 1;
+  mints: string[];
+  /** Spendable proofs by normalized mint URL. */
+  proofs: Record<string, WireProof[]>;
+  deposits: PendingDeposit[];
+  pendingMelts: PendingMelt[];
+  /** Signed nutzap events whose proofs are already locked to the recipient but not yet delivered. */
+  outbox: NostrEvent[];
+  /** IDs of the 7375 events that currently hold each mint's proofs. */
+  tokenEvents: Record<string, string[]>;
+  /** 7375 event IDs already decrypted and merged, so each is decrypted once. */
+  seenTokenEvents: string[];
+  /** 9321 event IDs already swapped into the wallet. */
+  redeemedNutzaps: string[];
+  /** Mints whose proofs changed since the last successful 7375 publish. */
+  dirtyMints: string[];
+}
+
+export interface WalletStore {
+  read(): WalletState;
+  write(state: WalletState): void;
+}
+
+export function emptyWalletState(): WalletState {
+  return {
+    version: 1,
+    mints: [],
+    proofs: {},
+    deposits: [],
+    pendingMelts: [],
+    outbox: [],
+    tokenEvents: {},
+    seenTokenEvents: [],
+    redeemedNutzaps: [],
+    dirtyMints: [],
+  };
+}
+
+export function walletStorageKey(pubkey: string): string {
+  return `divine:cashu-wallet:v1:${pubkey}`;
+}
+
+/**
+ * localStorage-backed store, one record per account.
+ *
+ * First-pass storage: synchronous, so a write is durable before the next
+ * network call, but unencrypted. Anything that can run script on the origin
+ * can read it.
+ */
+export function createLocalWalletStore(pubkey: string, storage: Storage = localStorage): WalletStore {
+  const key = walletStorageKey(pubkey);
+  return {
+    read() {
+      const raw = storage.getItem(key);
+      if (!raw) return emptyWalletState();
+      // An unreadable record may still hold proofs. Throw rather than return
+      // an empty state that the next write would save over it.
+      let parsed: Partial<WalletState>;
+      try {
+        parsed = JSON.parse(raw) as Partial<WalletState>;
+      } catch {
+        throw new Error('Wallet storage is unreadable');
+      }
+      if (parsed.version !== 1) {
+        throw new Error('Wallet storage was written by a newer version');
+      }
+      return { ...emptyWalletState(), ...parsed };
+    },
+    write(state) {
+      storage.setItem(key, JSON.stringify(state));
+    },
+  };
+}
+
+export function createMemoryWalletStore(initial: WalletState = emptyWalletState()): WalletStore {
+  let state = structuredClone(initial);
+  return {
+    read: () => structuredClone(state),
+    write: (next) => {
+      state = structuredClone(next);
+    },
+  };
+}

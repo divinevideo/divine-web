@@ -1,0 +1,561 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NSecSigner, type NostrEvent, type NostrFilter, type NostrSigner } from '@nostrify/nostrify';
+import { hexToBytes } from '@noble/hashes/utils';
+
+import { lockedXOnlyKey, walletPubkeyXOnly } from './keys';
+import type { MeltResult, MintOps, ProofState, QuoteState } from './mint';
+import { KIND_NUTZAP, KIND_NUTZAP_INFO, KIND_TOKEN, KIND_WALLET, parseTokenContent, parseWalletContent, sumProofs, type WireProof } from './nip60';
+import { parseNutzapInfo } from './nip61';
+import * as v from './testVectors';
+import { CashuWallet, type WalletNostrClient } from './wallet';
+import { createMemoryWalletStore, type WalletStore } from './walletStore';
+
+const RELAY = 'wss://relay.divine.video';
+const MINT = v.MINT_1;
+
+/** An in-memory mint: enough behaviour to exercise the wallet's bookkeeping. */
+class FakeMint implements MintOps {
+  private counter = 0;
+  readonly spent = new Set<string>();
+  readonly deposits = new Map<string, { amount: number; state: QuoteState }>();
+  readonly melts = new Map<string, QuoteState>();
+  meltBehaviour: 'paid' | 'pending' | 'rejected' | 'throw' = 'paid';
+  withDleq = true;
+
+  private proof(amount: number, secret = `secret-${++this.counter}`): WireProof {
+    return {
+      id: v.V7_ID_V2,
+      amount,
+      secret,
+      C: v.V7_KEYS[8],
+      ...(this.withDleq ? { dleq: { e: 'aa', s: 'bb', r: 'cc' } } : {}),
+    };
+  }
+
+  private spend(proofs: WireProof[]): void {
+    if (proofs.some((proof) => this.spent.has(proof.secret))) throw new Error('Token Already Spent');
+    proofs.forEach((proof) => this.spent.add(proof.secret));
+  }
+
+  payDeposit(quote: string): void {
+    this.deposits.get(quote)!.state = 'PAID';
+  }
+
+  async describe() {
+    return { keysetId: v.V7_ID_V2, feePpk: 0 };
+  }
+
+  async createDeposit(_mint: string, amount: number) {
+    const quote = `deposit-${++this.counter}`;
+    this.deposits.set(quote, { amount, state: 'UNPAID' });
+    return { quote, request: `lnbc-deposit-${amount}` };
+  }
+
+  async getDepositState(_mint: string, quote: string) {
+    return this.deposits.get(quote)!.state;
+  }
+
+  async mintDeposit(_mint: string, amount: number, quote: string) {
+    this.deposits.get(quote)!.state = 'ISSUED';
+    return [this.proof(amount)];
+  }
+
+  async quoteMelt(_mint: string, invoice: string) {
+    const quote = `melt-${++this.counter}`;
+    this.melts.set(quote, 'UNPAID');
+    return { quote, amount: Number(invoice.split(':')[1]), feeReserve: 2 };
+  }
+
+  async split(_mint: string, proofs: WireProof[], amount: number) {
+    const total = sumProofs(proofs);
+    if (total < amount) throw new Error('Not enough funds');
+    this.spend(proofs);
+    return { send: [this.proof(amount)], keep: total > amount ? [this.proof(total - amount)] : [] };
+  }
+
+  async melt(_mint: string, quote: { quote: string }, proofs: WireProof[]): Promise<MeltResult> {
+    if (this.meltBehaviour === 'throw') throw new TypeError('Failed to fetch');
+    if (this.meltBehaviour === 'rejected') return { outcome: 'rejected', message: 'Lightning payment failed' };
+    if (this.meltBehaviour === 'pending') {
+      this.melts.set(quote.quote, 'PENDING');
+      return { outcome: 'pending' };
+    }
+    this.spend(proofs);
+    this.melts.set(quote.quote, 'PAID');
+    return { outcome: 'paid', change: [this.proof(1)] };
+  }
+
+  async getMeltState(_mint: string, quote: string) {
+    return this.melts.get(quote) ?? 'UNPAID';
+  }
+
+  async sendLocked(_mint: string, proofs: WireProof[], amount: number, lockPubkey: string) {
+    const total = sumProofs(proofs);
+    if (total < amount) throw new Error('Not enough funds');
+    this.spend(proofs);
+    const secret = `["P2PK",{"nonce":"${String(++this.counter).padStart(64, '0')}","data":"${lockPubkey}"}]`;
+    return { send: [this.proof(amount, secret)], keep: [this.proof(total - amount)] };
+  }
+
+  async receive(_mint: string, proofs: WireProof[], privkey?: string) {
+    for (const proof of proofs) {
+      const lock = lockedXOnlyKey(proof.secret);
+      if (lock && (!privkey || lock !== walletPubkeyXOnly(privkey))) throw new Error('Witness signatures not provided');
+    }
+    this.spend(proofs);
+    return [this.proof(sumProofs(proofs))];
+  }
+
+  async checkStates(_mint: string, proofs: WireProof[]): Promise<ProofState[]> {
+    return proofs.map((proof) => (this.spent.has(proof.secret) ? 'SPENT' : 'UNSPENT'));
+  }
+
+  async verifyDleq(_mint: string, proofs: WireProof[]) {
+    return proofs.every((proof) => !!proof.dleq);
+  }
+}
+
+/** An in-memory relay that can refuse kinds or fail reads. */
+class FakeRelay implements WalletNostrClient {
+  events: NostrEvent[] = [];
+  rejectedKinds = new Set<number>();
+  failReads = false;
+
+  query = vi.fn(async (filters: NostrFilter[]) => {
+    if (this.failReads) throw new DOMException('The operation timed out.', 'TimeoutError');
+    return this.events.filter((event) => filters.some((filter) => (
+      (!filter.kinds || filter.kinds.includes(event.kind)) &&
+      (!filter.authors || filter.authors.includes(event.pubkey)) &&
+      (!filter['#p'] || event.tags.some((tag) => tag[0] === 'p' && filter['#p']!.includes(tag[1])))
+    )));
+  });
+
+  event = vi.fn(async (event: NostrEvent) => {
+    if (this.rejectedKinds.has(event.kind)) throw new Error('blocked: kind not allowed');
+    if (event.kind === 5) {
+      const ids = new Set(event.tags.filter((tag) => tag[0] === 'e').map((tag) => tag[1]));
+      this.events = this.events.filter((stored) => !ids.has(stored.id));
+      return;
+    }
+    if (event.kind >= 10000 && event.kind < 20000) {
+      this.events = this.events.filter((stored) => !(stored.kind === event.kind && stored.pubkey === event.pubkey));
+    }
+    this.events.push(event);
+  });
+
+  ofKind(kind: number): NostrEvent[] {
+    return this.events.filter((event) => event.kind === kind);
+  }
+}
+
+const signerFor = (privkey: string): NostrSigner => new NSecSigner(hexToBytes(privkey));
+
+interface Setup {
+  wallet: CashuWallet;
+  mint: FakeMint;
+  relay: FakeRelay;
+  store: WalletStore;
+  signer: NostrSigner;
+}
+
+function setup(overrides: Partial<ConstructorParameters<typeof CashuWallet>[0]> & { relay?: FakeRelay; mint?: FakeMint } = {}): Setup {
+  const mint = overrides.mint ?? new FakeMint();
+  const relay = overrides.relay ?? new FakeRelay();
+  const store = overrides.store ?? createMemoryWalletStore();
+  const signer = overrides.signer ?? signerFor(v.NOSTR_PRIVKEY);
+  const wallet = new CashuWallet({
+    pubkey: v.NOSTR_PUBKEY,
+    signer,
+    nostr: relay,
+    mint,
+    store,
+    relayUrl: RELAY,
+    defaultMints: [MINT],
+    ...overrides,
+  });
+  return { wallet, mint, relay, store, signer };
+}
+
+async function fund(s: Setup, amount: number): Promise<void> {
+  const deposit = await s.wallet.startDeposit(amount);
+  s.mint.payDeposit(deposit.quote);
+  expect(await s.wallet.checkDeposit(deposit.quote)).toBe(true);
+}
+
+/** Let queued background sync finish. */
+const idle = (wallet: CashuWallet) => wallet.claimNutzaps();
+
+const decrypt = (signer: NostrSigner, content: string) => signer.nip44!.decrypt(v.NOSTR_PUBKEY, content);
+
+beforeEach(() => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+describe('wallet creation', () => {
+  it('creates a wallet and its nutzap info when the relay confirms there is none', async () => {
+    const s = setup();
+    await s.wallet.load();
+
+    expect(s.wallet.getSnapshot()).toMatchObject({ status: 'ready', mints: [MINT], total: 0 });
+    const [walletEvent] = s.relay.ofKind(KIND_WALLET);
+    expect(walletEvent.tags).toEqual([]);
+    const meta = parseWalletContent(await decrypt(s.signer, walletEvent.content))!;
+    expect(meta.mints).toEqual([MINT]);
+
+    const info = parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!;
+    expect(info.lockPubkey).toBe(`02${walletPubkeyXOnly(meta.privkey)}`);
+    expect(info.mints.map((mint) => mint.url)).toEqual([MINT]);
+    expect(info.relays).toEqual([RELAY]);
+  });
+
+  it('reads the wallet from the Divine relay with a completeness requirement', async () => {
+    const s = setup();
+    await s.wallet.load();
+    expect(s.relay.query.mock.calls[0]).toEqual([
+      [{ kinds: [KIND_WALLET], authors: [v.NOSTR_PUBKEY], limit: 5 }],
+      expect.objectContaining({ requireComplete: true, relays: [RELAY] }),
+    ]);
+  });
+
+  it('never creates a wallet when the read fails', async () => {
+    const s = setup();
+    s.relay.failReads = true;
+    await s.wallet.load();
+
+    expect(s.wallet.getSnapshot().status).toBe('error');
+    expect(s.relay.event).not.toHaveBeenCalled();
+  });
+
+  it('never replaces a wallet it cannot decrypt', async () => {
+    const s = setup();
+    const existing = await s.signer.signEvent({ kind: KIND_WALLET, content: 'not-a-ciphertext', tags: [], created_at: 1765000000 });
+    s.relay.events.push(existing);
+    await s.wallet.load();
+
+    expect(s.wallet.getSnapshot().status).toBe('error');
+    expect(s.relay.ofKind(KIND_WALLET)).toEqual([existing]);
+    expect(s.relay.event).not.toHaveBeenCalled();
+  });
+
+  it('adopts an existing wallet and publishes nutzap info for its key (Vector 1)', async () => {
+    const s = setup({ defaultMints: [] });
+    const existing = await s.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 });
+    s.relay.events.push(existing);
+    await s.wallet.load();
+
+    expect(s.wallet.getSnapshot()).toMatchObject({ status: 'ready', mints: [v.MINT_1, v.MINT_2] });
+    expect(s.relay.ofKind(KIND_WALLET)).toEqual([existing]);
+    const info = parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!;
+    expect(info.lockPubkey).toBe(`02${v.WALLET_XONLY_ODD}`);
+  });
+
+  it('adopts the wallet another device created in the same moment', async () => {
+    const s = setup();
+    const other = await s.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 4102444800 });
+    const publish = s.relay.event.getMockImplementation()!;
+    s.relay.event.mockImplementationOnce(async (event) => {
+      await publish(event);
+      await publish(other);
+    });
+    await s.wallet.load();
+
+    const info = parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!;
+    expect(info.lockPubkey).toBe(`02${v.WALLET_XONLY_ODD}`);
+  });
+
+  it('waits for a mint when none is configured, then creates the wallet with it', async () => {
+    const s = setup({ defaultMints: [] });
+    await s.wallet.load();
+    expect(s.wallet.getSnapshot().status).toBe('needs-mint');
+    expect(s.relay.event).not.toHaveBeenCalled();
+
+    await s.wallet.addMint('https://Mint-1.Example.com/');
+    expect(s.wallet.getSnapshot()).toMatchObject({ status: 'ready', mints: [MINT] });
+    expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(1);
+  });
+
+  it('keeps the same key when a mint is added', async () => {
+    const s = setup();
+    await s.wallet.load();
+    const before = parseWalletContent(await decrypt(s.signer, s.relay.ofKind(KIND_WALLET)[0].content))!;
+
+    await s.wallet.addMint(v.MINT_2);
+    const after = parseWalletContent(await decrypt(s.signer, s.relay.ofKind(KIND_WALLET)[0].content))!;
+    expect(after).toEqual({ privkey: before.privkey, mints: [v.MINT_1, v.MINT_2] });
+    expect(parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!.mints.map((mint) => mint.url)).toEqual([v.MINT_1, v.MINT_2]);
+  });
+
+  it('refuses a mint URL it cannot normalize', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await expect(s.wallet.addMint('https://mint-2.example.com/?ref=1')).rejects.toThrow('query');
+  });
+
+  it('is unavailable on a signer without NIP-44', async () => {
+    const base = signerFor(v.NOSTR_PRIVKEY);
+    const signer: NostrSigner = { getPublicKey: () => base.getPublicKey(), signEvent: (event) => base.signEvent(event) };
+    const s = setup({ signer });
+    await s.wallet.load();
+    expect(s.wallet.getSnapshot().status).toBe('unavailable');
+    expect(s.relay.query).not.toHaveBeenCalled();
+  });
+});
+
+describe('deposits', () => {
+  it('adds the sats once the invoice is paid, and not before', async () => {
+    const s = setup();
+    await s.wallet.load();
+    const deposit = await s.wallet.startDeposit(100);
+    expect(deposit).toMatchObject({ mint: MINT, amount: 100, request: 'lnbc-deposit-100' });
+    expect(s.wallet.getSnapshot().deposits).toHaveLength(1);
+
+    expect(await s.wallet.checkDeposit(deposit.quote)).toBe(false);
+    expect(s.wallet.getSnapshot().total).toBe(0);
+
+    s.mint.payDeposit(deposit.quote);
+    expect(await s.wallet.checkDeposit(deposit.quote)).toBe(true);
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 100, balances: { [MINT]: 100 }, deposits: [] });
+  });
+
+  it('publishes the proofs as an encrypted token event', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    await idle(s.wallet);
+
+    const [token] = s.relay.ofKind(KIND_TOKEN);
+    expect(token.tags).toEqual([]);
+    const content = parseTokenContent(await decrypt(s.signer, token.content))!;
+    expect(content).toMatchObject({ mint: MINT, unit: 'sat' });
+    expect(sumProofs(content.proofs)).toBe(100);
+  });
+
+  it('keeps the balance locally and stops retrying when the relay refuses token events', async () => {
+    const s = setup();
+    s.relay.rejectedKinds.add(KIND_TOKEN);
+    await s.wallet.load();
+    await fund(s, 100);
+    await idle(s.wallet);
+    expect(s.wallet.getSnapshot().total).toBe(100);
+
+    const attempts = s.relay.event.mock.calls.length;
+    await fund(s, 50);
+    await idle(s.wallet);
+    expect(s.wallet.getSnapshot().total).toBe(150);
+    expect(s.relay.event.mock.calls.length).toBe(attempts);
+  });
+
+  it('restores the balance on a second device from the token events', async () => {
+    const first = setup();
+    await first.wallet.load();
+    await fund(first, 100);
+    await idle(first.wallet);
+
+    const second = setup({ relay: first.relay, mint: first.mint });
+    await second.wallet.load();
+    expect(second.wallet.getSnapshot().total).toBe(100);
+    expect(first.relay.ofKind(KIND_WALLET)).toHaveLength(1);
+  });
+
+  it('drops proofs another device already spent', async () => {
+    const first = setup();
+    await first.wallet.load();
+    await fund(first, 100);
+    await idle(first.wallet);
+    const stored = first.store.read();
+
+    expect((await first.wallet.payInvoice('lnbc:10')).status).toBe('paid');
+    const stale = setup({ relay: new FakeRelay(), mint: first.mint, store: createMemoryWalletStore(stored) });
+    stale.relay.events = first.relay.ofKind(KIND_WALLET);
+    await stale.wallet.load();
+    expect(stale.wallet.getSnapshot().total).toBe(0);
+  });
+});
+
+describe('paying an invoice', () => {
+  it('pays from the balance and keeps the change', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+
+    const result = await s.wallet.payInvoice('lnbc:10');
+    // 10 sats + 2 reserved for fees, 1 returned as change
+    expect(result).toEqual({ status: 'paid', spent: 11 });
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 89, pendingTotal: 0 });
+  });
+
+  it('fails before anything is committed when the balance is too small', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 10);
+
+    expect(await s.wallet.payInvoice('lnbc:10')).toMatchObject({ status: 'failed', reason: 'insufficient-balance' });
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 10, pendingTotal: 0 });
+  });
+
+  it('fails when the wallet is not loaded', async () => {
+    const s = setup();
+    expect(await s.wallet.payInvoice('lnbc:10')).toEqual({ status: 'failed', reason: 'not-ready' });
+  });
+
+  it('reports unknown, not failed, when the request may have reached the mint', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.mint.meltBehaviour = 'throw';
+
+    expect(await s.wallet.payInvoice('lnbc:10')).toEqual({ status: 'unknown', reason: 'payment-pending' });
+    // The committed proofs are set aside, not spendable and not lost.
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 12 });
+  });
+
+  it('reports unknown while the mint says the payment is in flight', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.mint.meltBehaviour = 'pending';
+
+    expect((await s.wallet.payInvoice('lnbc:10')).status).toBe('unknown');
+    expect(s.wallet.getSnapshot().pendingTotal).toBe(12);
+  });
+
+  it('returns set-aside proofs on the next load once the mint confirms it did not pay', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.mint.meltBehaviour = 'throw';
+    await s.wallet.payInvoice('lnbc:10');
+
+    const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+    await reloaded.wallet.load();
+    expect(reloaded.wallet.getSnapshot()).toMatchObject({ total: 100, pendingTotal: 0 });
+  });
+
+  it('clears set-aside proofs on the next load once the mint confirms it paid', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.mint.meltBehaviour = 'throw';
+    await s.wallet.payInvoice('lnbc:10');
+    const [quote] = [...s.mint.melts.keys()];
+    s.mint.melts.set(quote, 'PAID');
+
+    const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+    await reloaded.wallet.load();
+    expect(reloaded.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 0 });
+  });
+
+  it('fails cleanly when the mint refuses and the proofs are untouched', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.mint.meltBehaviour = 'rejected';
+
+    expect(await s.wallet.payInvoice('lnbc:10')).toEqual({
+      status: 'failed',
+      reason: 'mint-rejected',
+      message: 'Lightning payment failed',
+    });
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 100, pendingTotal: 0 });
+  });
+});
+
+describe('nutzaps', () => {
+  const recipientInfo = () => parseNutzapInfo(v.V9_NUTZAP_INFO)!;
+  const target = { pubkey: v.NOSTR_PUBKEY, event: { id: v.V9_VIDEO_ID, kind: 34236, dTag: v.V9_VIDEO_D_TAG } };
+
+  function sender(overrides: Parameters<typeof setup>[0] = {}): Setup {
+    const signer = signerFor(v.SENDER_PRIVKEY);
+    return setup({ pubkey: v.SENDER_PUBKEY, signer, nutzapsEnabled: true, ...overrides });
+  }
+
+  it('does not send nutzaps unless they are switched on', async () => {
+    const s = sender({ nutzapsEnabled: false });
+    await s.wallet.load();
+    await fund(s, 100);
+    expect(s.wallet.canNutzap(recipientInfo(), 21)).toBe(false);
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toEqual({ status: 'failed', reason: 'not-ready' });
+    expect(s.wallet.getSnapshot().total).toBe(100);
+  });
+
+  it('locks ecash to the recipient key and announces it', async () => {
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+    expect(s.wallet.canNutzap(recipientInfo(), 21)).toBe(true);
+
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, 'Nice loop!')).toEqual({ status: 'paid', spent: 21 });
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 79, undeliveredNutzaps: 0 });
+
+    const [nutzap] = s.relay.ofKind(KIND_NUTZAP);
+    expect(nutzap.content).toBe('Nice loop!');
+    expect(nutzap.tags.filter((tag) => tag[0] !== 'proof')).toEqual(v.V9_NUTZAP.tags.filter((tag) => tag[0] !== 'proof'));
+    const proof = JSON.parse(nutzap.tags.find((tag) => tag[0] === 'proof')![1]);
+    expect(proof.amount).toBe(21);
+    expect(proof.dleq).toEqual({ e: 'aa', s: 'bb', r: 'cc' });
+    expect(lockedXOnlyKey(proof.secret)).toBe(v.WALLET_XONLY_ODD);
+  });
+
+  it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.relay.rejectedKinds.add(KIND_NUTZAP);
+
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toEqual({
+      status: 'unknown',
+      reason: 'delivery-pending',
+      spent: 21,
+    });
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 79, undeliveredNutzaps: 1 });
+    expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(0);
+
+    s.relay.rejectedKinds.delete(KIND_NUTZAP);
+    const reloaded = sender({ relay: s.relay, mint: s.mint, store: s.store });
+    await reloaded.wallet.load();
+    expect(reloaded.wallet.getSnapshot().undeliveredNutzaps).toBe(0);
+    expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+  });
+
+  it('does not lock funds on a mint that gives no DLEQ', async () => {
+    const s = sender();
+    s.mint.withDleq = false;
+    await s.wallet.load();
+    await fund(s, 100);
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toEqual({ status: 'failed', reason: 'mint-without-dleq' });
+    expect(s.wallet.getSnapshot().total).toBe(100);
+  });
+
+  it('fails without touching funds when no mint is shared', async () => {
+    const s = sender({ defaultMints: [v.MINT_2] });
+    await s.wallet.load();
+    await fund(s, 100);
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toEqual({ status: 'failed', reason: 'no-shared-mint' });
+    expect(s.wallet.getSnapshot().total).toBe(100);
+  });
+
+  it('lets the recipient collect the nutzap once, with the wallet key', async () => {
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+
+    // The recipient owns the Vector 1 wallet, whose key is the odd-Y one.
+    const recipient = setup({ relay: s.relay, mint: s.mint, defaultMints: [] });
+    s.relay.events.push(await recipient.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 }));
+    await recipient.wallet.load();
+    await s.wallet.sendNutzap(parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!, 21, target, '');
+
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
+    expect(recipient.wallet.getSnapshot().total).toBe(21);
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().total).toBe(21);
+  });
+
+  it('ignores a nutzap locked to someone else or sent on a mint we did not list', async () => {
+    const recipient = setup({ defaultMints: [v.MINT_2] });
+    await recipient.wallet.load();
+    recipient.relay.events.push(v.V9_NUTZAP);
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.mint.spent.size).toBe(0);
+  });
+});
