@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { compactVideoForHydration } from '../compute-js/src/feedHydration.js';
 import { getIconicClassicsDTag, isIconicClassicsVideo } from '../compute-js/src/iconicClassics.js';
+import { parseArchivedLoopCount, parsePositiveLoopCount } from '../src/lib/archivedLoopCounts.mjs';
 
 const DEFAULT_API_BASE_URL = 'https://api.divine.video';
 const DEFAULT_LIST_PUBKEY = 'c4a39f1291291d452405cd8ddd798c4a29a3858c52cd0d843f1f6852cf17682e';
@@ -18,6 +19,15 @@ const REQUEST_TIMEOUT_MS = 15_000;
 
 const SPA_OUTPUT_RELATIVE_PATH = 'src/data/iconicClassics.generated.json';
 const PUBLIC_OUTPUT_RELATIVE_PATH = 'public/iconic-classics.json';
+
+export function getArchivedLoopCount(video) {
+  if (!video || typeof video !== 'object') return 0;
+  return parsePositiveLoopCount(video.embedded_loops)
+    ?? parsePositiveLoopCount(video.original_loops)
+    ?? parseArchivedLoopCount(video)
+    ?? parsePositiveLoopCount(video.loops)
+    ?? 0;
+}
 
 function stripUndefinedFields(obj) {
   return Object.fromEntries(
@@ -34,6 +44,8 @@ const ARCHIVED_COUNT_TAGS = [
 // List rows carry a Vine's archived engagement only as `likes`/`comments`/
 // `reposts` tags, while transformFunnelcakeVideo reads the `embedded_*` fields
 // the archive feed returns. Feed cards skip the stats fetch, so copy them over.
+// Also normalize the resolved archived loop count onto both `loops` (Fastly)
+// and the `loops` tag (SPA) so ranking and display agree after compaction.
 function fillArchivedCountsFromTags(video) {
   const tags = Array.isArray(video.tags) ? video.tags : [];
   const filled = { ...video };
@@ -43,6 +55,13 @@ function fillArchivedCountsFromTags(video) {
     if (Number.isSafeInteger(value) && value >= 0) {
       filled[field] = value;
     }
+  }
+  const archivedLoops = getArchivedLoopCount(video);
+  filled.loops = archivedLoops;
+  if (archivedLoops > 0) {
+    const nextTags = tags.filter((tag) => !(Array.isArray(tag) && tag[0] === 'loops'));
+    nextTags.push(['loops', String(archivedLoops)]);
+    filled.tags = nextTags;
   }
   return filled;
 }
@@ -283,9 +302,9 @@ export async function preburnIconicClassics({
       videos: enriched,
       fetchImpl,
     });
-    const compacted = withStats.map((video) =>
-      stripUndefinedFields(compactVideoForHydration(fillArchivedCountsFromTags(video)))
-    );
+    const compacted = withStats
+      .map((video) => stripUndefinedFields(compactVideoForHydration(fillArchivedCountsFromTags(video))))
+      .sort((a, b) => b.loops - a.loops);
 
     if (compacted.length === 0) {
       removeIfExists(spaOutputPath);
