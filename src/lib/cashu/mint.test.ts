@@ -7,9 +7,11 @@ import { bytesToHex } from '@noble/hashes/utils';
 
 import {
   MintRefusedError,
+  MintUnreachableError,
   UnsupportedMintError,
   createMintOps,
   isAlreadySpentRefusal,
+  isMintUnreachable,
   isStillWorkingRefusal,
   type SavedOutputs,
 } from './mint';
@@ -430,6 +432,30 @@ describe('telling a refusal from a lost answer', () => {
     const failure = await ops.split(MINT, held, 23).then(() => null, (error: unknown) => error);
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(MintRefusedError);
+  });
+
+  it('tells a mint that did not answer from every other kind of failure', async () => {
+    const { ops, held } = await funded();
+    mint.losesAnswersTo = '/v1/swap';
+    const lost = await ops.split(MINT, held, 23).then(() => null, (error: unknown) => error);
+    mint.losesAnswersTo = null;
+    expect(isMintUnreachable(lost)).toBe(true);
+
+    // The swap above did reach the mint, so its inputs are spent and using them again is refused.
+    const refused = await ops.receive(MINT, held).then(() => null, (error: unknown) => error);
+    expect(refused).toBeInstanceOf(MintRefusedError);
+    expect(isMintUnreachable(refused)).toBe(false);
+
+    // A failure inside the wallet's own code, before any request, says nothing about the mint.
+    expect(isMintUnreachable(new SyntaxError('Unexpected token in proof'))).toBe(false);
+    expect(isMintUnreachable(new TypeError('x is not a function'))).toBe(false);
+    expect(isMintUnreachable(new UnsupportedMintError('no'))).toBe(false);
+    expect(isMintUnreachable(new MintUnreachableError('Failed to fetch'))).toBe(true);
+
+    // The library's own types, as they reach the wallet from calls that are not wrapped:
+    // a gateway error is the mint not answering, the mint's refusal is an answer.
+    expect(isMintUnreachable(new cashu.HttpResponseError('Bad Gateway', 502))).toBe(true);
+    expect(isMintUnreachable(new cashu.MintOperationError(11001, 'Proofs already spent'))).toBe(false);
   });
 });
 

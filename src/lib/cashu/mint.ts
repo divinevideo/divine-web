@@ -22,6 +22,8 @@ const MINT_REQUEST_TIMEOUT_MS = 60_000;
 const MELT_REQUEST_TIMEOUT_MS = 300_000;
 
 let libPromise: Promise<CashuLib> | null = null;
+/** The library once it has loaded, for telling its error types apart. */
+let loadedLib: CashuLib | null = null;
 
 /** One shared dynamic import, so feed routes never download the Cashu library. */
 export function loadCashuLib(): Promise<CashuLib> {
@@ -31,6 +33,10 @@ export function loadCashuLib(): Promise<CashuLib> {
       timeoutId = setTimeout(() => reject(new Error('Cashu library load timeout')), LIB_LOAD_TIMEOUT_MS);
     });
     libPromise = Promise.race([import('@cashu/cashu-ts'), timeout])
+      .then((lib) => {
+        loadedLib = lib;
+        return lib;
+      })
       .catch((error) => {
         libPromise = null;
         throw error;
@@ -45,6 +51,30 @@ export class UnsupportedMintError extends Error {
     super(message);
     this.name = 'UnsupportedMintError';
   }
+}
+
+/**
+ * The mint could not be reached. Thrown by stand-ins for the mint; the real
+ * library has error types of its own, which `isMintUnreachable` also knows.
+ */
+export class MintUnreachableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MintUnreachableError';
+  }
+}
+
+/**
+ * Whether an error means the mint did not answer: no connection, a timeout, or
+ * an HTTP error that is not the mint's own refusal. Anything else, such as the
+ * library failing on bad input before a request is made, says nothing about
+ * whether the mint is up.
+ */
+export function isMintUnreachable(error: unknown): boolean {
+  if (error instanceof MintUnreachableError) return true;
+  if (!loadedLib) return false;
+  return error instanceof loadedLib.NetworkError ||
+    (error instanceof loadedLib.HttpResponseError && !loadedLib.isMintOperationError(error));
 }
 
 export type ProofState = 'UNSPENT' | 'PENDING' | 'SPENT';
@@ -276,6 +306,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     { anyKeyset = false }: { anyKeyset?: boolean } = {},
   ): Promise<{ lib: CashuLib; wallet: LibWallet }> {
     const lib = await load();
+    loadedLib = lib;
     let pending = wallets.get(mintUrl);
     if (!pending) {
       pending = (async () => {

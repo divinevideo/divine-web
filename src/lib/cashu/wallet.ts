@@ -4,7 +4,14 @@
 import type { NostrEvent, NostrFilter, NostrSigner } from '@nostrify/nostrify';
 
 import { generateWalletPrivkey, walletPubkeyXOnly } from './keys';
-import { MintRefusedError, isAlreadySpentRefusal, isStillWorkingRefusal, type BeforeSend, type MintOps } from './mint';
+import {
+  MintRefusedError,
+  isAlreadySpentRefusal,
+  isMintUnreachable,
+  isStillWorkingRefusal,
+  type BeforeSend,
+  type MintOps,
+} from './mint';
 import { normalizeMintUrl, type NormalizeMintUrlOptions } from './mintUrl';
 import {
   KIND_NUTZAP,
@@ -181,8 +188,6 @@ export interface CashuWalletDeps {
   locks?: Pick<LockManager, 'request'> | null;
   mintUrlOptions?: NormalizeMintUrlOptions;
   now?: () => number;
-  /** A number from 0 up to 1, for picking where a pass over waiting records starts. */
-  random?: () => number;
 }
 
 export type WalletStatus =
@@ -646,7 +651,8 @@ export class CashuWallet {
 
     const upToDate = current !== null &&
       current.lockPubkey.slice(2) === pubkeyXOnly &&
-      mints.length === listed.size;
+      mints.length === listed.size &&
+      mints.every((mint) => listed.has(mint));
 
     if (upToDate && newest) {
       if (newest.id !== remote?.id) {
@@ -867,11 +873,20 @@ export class CashuWallet {
    */
   private async settleEarlier(match: (operation: PendingOperation) => boolean): Promise<'recovered' | 'open' | 'clear'> {
     let outcome: 'open' | 'clear' = 'clear';
+    let failure: unknown;
     for (const operation of (await this.readState()).pendingOps.filter(match)) {
-      const resolution = await this.resolveOperation(operation.id);
+      let resolution: Resolution;
+      try {
+        resolution = await this.resolveOperation(operation.id);
+      } catch (error) {
+        // One request that cannot be answered for must not hide another that holds the ecash.
+        failure ??= error;
+        continue;
+      }
       if (resolution.status === 'recovered') return 'recovered';
       if (resolution.status === 'open') outcome = 'open';
     }
+    if (failure !== undefined) throw failure;
     return outcome;
   }
 
@@ -880,24 +895,22 @@ export class CashuWallet {
    * answer for does not hold up the rest, and stays on record however long
    * that lasts: it may be the only way back to ecash the mint did issue.
    *
-   * A mint that fails twice in a pass is left alone until the next one, so a
-   * mint that is down costs two attempts and not one per record. Each pass
-   * starts at a record picked at random, so records that can never be settled
-   * cannot shut out one that can. A deposit's request that the mint had signed
-   * nothing for is not asked about here: it can only matter once its quote is
-   * issued, and whatever collects the deposit asks then.
+   * A mint that does not answer twice in a pass is left alone until the next
+   * one, so a mint that is down costs two attempts and not one per record. A
+   * record that fails some other way does not count against its mint, so it
+   * cannot shut out the records behind it. A deposit's request that the mint
+   * had signed nothing for is not asked about here: it can only matter once
+   * its quote is issued, and whatever collects the deposit asks then.
    */
   private async recoverOperations(): Promise<void> {
-    const operations = (await this.readState()).pendingOps.filter((pending) => !pending.stale);
-    const start = Math.floor((this.deps.random ?? Math.random)() * operations.length);
     const failures = new Map<string, number>();
-    for (const operation of [...operations.slice(start), ...operations.slice(0, start)]) {
+    for (const operation of (await this.readState()).pendingOps.filter((pending) => !pending.stale)) {
       if ((failures.get(operation.mint) ?? 0) >= FAILURES_PER_MINT) continue;
       try {
         await this.resolveOperation(operation.id);
       } catch (error) {
         console.warn('[cashu] Could not ask the mint about an earlier request', error);
-        failures.set(operation.mint, (failures.get(operation.mint) ?? 0) + 1);
+        if (isMintUnreachable(error)) failures.set(operation.mint, (failures.get(operation.mint) ?? 0) + 1);
       }
     }
   }
@@ -1566,7 +1579,9 @@ export class CashuWallet {
       let collected = 0;
       // A collection whose answer was lost comes first: asking again would
       // only be told the nutzap is already spent.
-      // A mint that fails twice is left for the next pass, here and below.
+      // A mint that does not answer twice is left for the next pass, here and
+      // below. Only that counts: a nutzap the library cannot process, or one the
+      // mint refuses, says nothing about the mint and must not stall the rest.
       const failures = new Map<string, number>();
       const down = (mint: string) => (failures.get(mint) ?? 0) >= FAILURES_PER_MINT;
       const failed = (mint: string) => failures.set(mint, (failures.get(mint) ?? 0) + 1);
@@ -1577,7 +1592,7 @@ export class CashuWallet {
           if (resolution.status === 'recovered') collected += resolution.amount;
         } catch (error) {
           console.warn('[cashu] Could not ask the mint about an earlier collection', error);
-          failed(operation.mint);
+          if (isMintUnreachable(error)) failed(operation.mint);
         }
       }
 
@@ -1609,8 +1624,7 @@ export class CashuWallet {
           });
           collected += sumProofs(proofs);
         } catch (error) {
-          // Anything but the mint's own refusal means the mint did not answer.
-          if (!(error instanceof MintRefusedError)) failed(nutzap.mint);
+          if (isMintUnreachable(error)) failed(nutzap.mint);
           const settled = await this.settleFailedRequest(operationId, error);
           if (settled.status === 'recovered') {
             collected += settled.amount;
