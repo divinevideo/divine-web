@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/config';
@@ -83,8 +83,8 @@ describe('static pages i18n', () => {
     expect(screen.getByText(/not used for advertising or cross-app tracking/)).toBeInTheDocument();
   });
 
-  it('renders safety copy in spanish', () => {
-    const { container } = render(
+  it('renders safety headings in Spanish and lists both safety contacts in each reporting section', () => {
+    render(
       <MemoryRouter>
         <SafetyPage />
       </MemoryRouter>,
@@ -92,27 +92,20 @@ describe('static pages i18n', () => {
 
     expect(screen.getByRole('heading', { name: 'Normas de seguridad' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '1. Descripción general' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: '15. Contacto' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'how account deletion works' })).toHaveAttribute(
       'href',
       '/delete-account',
     );
-    const supportLinks = screen.getAllByRole('link', { name: 'support@divine.video' });
-    expect(supportLinks).toHaveLength(2);
-    for (const link of supportLinks) {
-      expect(link).toHaveAttribute('href', 'mailto:support@divine.video');
+    for (const heading of ['4. Seguridad infantil', '15. Contacto']) {
+      const section = screen.getByRole('heading', { name: heading }).closest('section');
+      if (!section) throw new Error(`Missing section for ${heading}`);
+
+      const paragraph = within(section).getByText(/do not attach or forward suspected child sexual abuse material/i);
+      for (const address of ['support@divine.video', 'support@rabblelabs.com']) {
+        expect(within(paragraph).getByRole('link', { name: address })).toHaveAttribute('href', `mailto:${address}`);
+      }
+      expect(paragraph.textContent).toContain('email support@divine.video or support@rabblelabs.com.');
     }
-    const rabbleLabsLinks = screen.getAllByRole('link', { name: 'support@rabblelabs.com' });
-    expect(rabbleLabsLinks).toHaveLength(2);
-    for (const link of rabbleLabsLinks) {
-      expect(link).toHaveAttribute('href', 'mailto:support@rabblelabs.com');
-    }
-    // Dropping the {' '} around a link would run words into the address for every reader
-    // with JavaScript, while the prerendered page still shows spaces.
-    expect(
-      container.textContent?.match(/email support@divine\.video or support@rabblelabs\.com\./g),
-    ).toHaveLength(2);
-    expect(screen.getAllByText(/do not attach or forward suspected child sexual abuse material/i)).toHaveLength(2);
   });
 
   it('renders DMCA copy in spanish', () => {
