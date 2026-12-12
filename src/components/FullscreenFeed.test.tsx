@@ -310,11 +310,14 @@ describe('FullscreenFeed', () => {
     const autoPlayToggle = screen.getByRole('button', { name: 'Auto-play' });
     expect(autoPlayToggle).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-loop-playback', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'ready-video-a' }));
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
 
     fireEvent.click(autoPlayToggle);
     expect(autoPlayToggle).toHaveAttribute('aria-pressed', 'true');
     expect(onAutoAdvanceChange).toHaveBeenCalledWith(true);
     expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-loop-playback', 'false');
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
     expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('2 / 3');

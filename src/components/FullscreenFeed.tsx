@@ -518,7 +518,7 @@ export function FullscreenFeed({
               video={video}
               index={index}
               isActive={index === currentIndex}
-              prepareMedia={index === currentIndex + 1 && activeClipReady}
+              prepareMedia={isAutoAdvance && index === currentIndex + 1 && activeClipReady}
               onBack={onClose}
               onEnded={handleAdvance}
               onPlaybackReady={index === currentIndex ? handleActiveClipReady : undefined}
