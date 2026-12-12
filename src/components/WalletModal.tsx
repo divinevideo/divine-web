@@ -1,4 +1,5 @@
 import { useState, forwardRef } from 'react';
+import { CashuWalletSection } from '@/components/wallet/CashuWalletSection';
 import { useTranslation } from 'react-i18next';
 import { Wallet, Plus, Trash as Trash2, Lightning as Zap, Globe, Wallet as WalletMinimal, CheckCircle, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
@@ -338,7 +339,8 @@ export function WalletModal({ children, className }: WalletModalProps) {
                 {t('walletModal.lightningWalletDescription')}
               </DrawerDescription>
             </DrawerHeader>
-            <div className="overflow-y-auto">
+            <div className="overflow-y-auto space-y-6">
+              <CashuWalletSection />
               <WalletContent {...walletContentProps} />
             </div>
           </DrawerContent>
@@ -394,6 +396,7 @@ export function WalletModal({ children, className }: WalletModalProps) {
               {t('walletModal.lightningWalletDescription')}
             </DialogDescription>
           </DialogHeader>
+          <CashuWalletSection />
           <WalletContent {...walletContentProps} />
         </DialogContent>
       </Dialog>

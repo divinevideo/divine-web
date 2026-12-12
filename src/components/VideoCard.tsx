@@ -32,6 +32,8 @@ import { resolveDisplayName } from '@/lib/resolveDisplayName';
 import { formatDistanceToNow } from '@/lib/dateFormat';
 import type { ParsedVideoData } from '@/types/video';
 import { SHORT_VIDEO_KIND, supportsDivineVideoInteractions } from '@/types/video';
+import { ZapButton } from '@/components/ZapButton';
+import { zapTargetFromVideo } from '@/lib/zaps/zapRequest';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { cn } from '@/lib/utils';
 import { formatClassicVineViewBreakdown, formatLoopCount, formatCount } from '@/lib/formatUtils';
@@ -1079,6 +1081,8 @@ export function VideoCard({
             <MessageCircle className="h-4 w-4" />
             {commentCount > 0 && <span className="text-xs">{formatCount(commentCount)}</span>}
           </Button>
+
+          <ZapButton target={zapTargetFromVideo(video)} className={cn(!isHorizontal && 'px-2')} />
           </>}
 
           <Button

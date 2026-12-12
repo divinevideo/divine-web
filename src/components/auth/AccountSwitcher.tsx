@@ -1,7 +1,7 @@
 // NOTE: This file is stable and usually should not be modified.
 // It is important that all functionality in this file is preserved, and should only be modified if explicitly requested.
 
-import { CaretDown as ChevronDown, SignOut as LogOut, User as UserIcon, UserPlus, User, Gear as Settings, LinkSimple as Link2, CloudArrowUp as Server, Export } from '@phosphor-icons/react';
+import { CaretDown as ChevronDown, SignOut as LogOut, User as UserIcon, UserPlus, User, Gear as Settings, LinkSimple as Link2, CloudArrowUp as Server, Export, Wallet } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
@@ -14,7 +14,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar.tsx';
-// import { WalletModal } from '@/components/WalletModal';
+import { WalletModal } from '@/components/WalletModal';
+import { isCashuWalletEnabled } from '@/config/wallet';
 import { useNostrLogin } from '@nostrify/react/login';
 import { useLoggedInAccounts, type Account } from '@/hooks/useLoggedInAccounts';
 import { useDivineSession } from '@/hooks/useDivineSession';
@@ -163,16 +164,18 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
               <DropdownMenuSeparator />
             </>
           ) : null}
-          {/* Wallet Settings temporarily hidden */}
-          {/* <WalletModal>
-            <DropdownMenuItem
-              className='flex items-center gap-2 cursor-pointer p-2 rounded-md'
-              onSelect={(e) => e.preventDefault()}
-            >
-              <Wallet className='w-4 h-4' />
-              <span>Wallet Settings</span>
-            </DropdownMenuItem>
-          </WalletModal> */}
+          {/* Wallet entry point; shown only where the built-in wallet is switched on */}
+          {isCashuWalletEnabled() ? (
+            <WalletModal>
+              <DropdownMenuItem
+                className='flex items-center gap-2 cursor-pointer p-2 rounded-md'
+                onSelect={(e) => e.preventDefault()}
+              >
+                <Wallet className='w-4 h-4' />
+                <span>{t('walletModal.walletSettings')}</span>
+              </DropdownMenuItem>
+            </WalletModal>
+          ) : null}
           {!isJwtCurrentUser ? (
             <DropdownMenuItem
               onClick={onAddAccountClick}
