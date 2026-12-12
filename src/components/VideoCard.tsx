@@ -33,6 +33,7 @@ import { formatDistanceToNow } from '@/lib/dateFormat';
 import type { ParsedVideoData } from '@/types/video';
 import { SHORT_VIDEO_KIND, supportsDivineVideoInteractions } from '@/types/video';
 import { ZapButton } from '@/components/ZapButton';
+import { isNutzapSendEnabled } from '@/config/wallet';
 import { zapTargetFromVideo } from '@/lib/zaps/zapRequest';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { cn } from '@/lib/utils';
@@ -1082,7 +1083,11 @@ export function VideoCard({
             {commentCount > 0 && <span className="text-xs">{formatCount(commentCount)}</span>}
           </Button>
 
-          <ZapButton target={zapTargetFromVideo(video)} className={cn(!isHorizontal && 'px-2')} />
+          {/* Shown when the creator can be paid: a Lightning address in the profile the
+              feed already loaded, or (with nutzaps on) a wallet checked when the dialog opens. */}
+          {(rawMetadata?.lud16 || rawMetadata?.lud06 || isNutzapSendEnabled()) && (
+            <ZapButton target={zapTargetFromVideo(video)} className={cn(!isHorizontal && 'px-2')} />
+          )}
           </>}
 
           <Button
