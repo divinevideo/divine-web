@@ -36,6 +36,8 @@ import { emptyWalletState, type PendingDeposit, type PendingNutzap, type WalletS
 
 const RELAY_TIMEOUT_MS = 8000;
 const KIND_RELAY_LIST = 10002;
+const NUTZAP_PAGE_SIZE = 100;
+const NUTZAP_MAX_PAGES = 20;
 /** Most relays from an account's own list that are checked before creating a wallet unasked. */
 const MAX_OWN_RELAYS = 8;
 /** How long an unpaid deposit record is kept when the mint gave no expiry. */
@@ -568,9 +570,17 @@ export class CashuWallet {
 
       // Re-read first: the mint list is replaced whole, and the key must be the one already published.
       const current = await this.resolveWallet();
-      if (!current || current.privkey !== this.privkey) throw new Error('Wallet changed on another device; reload');
+      if (!current) throw new Error('Wallet is not ready');
+      // Another device may have replaced the wallet since this one loaded. Its key is the wallet's key now.
+      this.privkey = current.privkey;
       const mints = Array.from(new Set([...current.mints, mint]));
-      await this.publishWalletEvent({ privkey: this.privkey, mints });
+      try {
+        await this.publishWalletEvent({ privkey: current.privkey, mints });
+      } catch (error) {
+        // The new wallet event is already saved here and is re-sent on the next
+        // load, so the mint is added either way. Say so rather than report a failure.
+        console.warn('[cashu] Wallet event with the new mint not confirmed by the relay yet', error);
+      }
       await this.update((state) => {
         state.mints = Array.from(new Set([...state.mints, ...mints]));
       });
@@ -619,19 +629,32 @@ export class CashuWallet {
 
   // --- NIP-60 token sync (best-effort) -----------------------------------
 
-  /** Pull token events written by other devices into the local store. */
+  /**
+   * Pull token events written by other devices, or other apps, into the local store.
+   *
+   * An event becomes ours to replace and delete only when every proof in it is
+   * accounted for: parsed, and either in the wallet or confirmed spent. An
+   * event holding anything this client could not read, or a proof whose state
+   * is still open, is left on the relay untouched.
+   */
   private async mergeRemoteTokens(): Promise<void> {
     const events = await this.readOwn([KIND_TOKEN], 500);
     const seen = new Set((await this.readState()).seenTokenEvents);
     const fresh = events.filter((event) => !seen.has(event.id));
     if (fresh.length === 0) return;
 
-    const parsed: Array<{ id: string; mint: string; proofs: WireProof[]; del: string[] }> = [];
+    const parsed: Array<{ id: string; mint: string; proofs: WireProof[]; del: string[]; skipped: number }> = [];
     for (const event of fresh) {
       try {
         const content = parseTokenContent(await this.decryptFromSelf(event.content), this.deps.mintUrlOptions);
         if (content && content.unit === WALLET_UNIT) {
-          parsed.push({ id: event.id, mint: content.mint, proofs: content.proofs, del: content.del ?? [] });
+          parsed.push({
+            id: event.id,
+            mint: content.mint,
+            proofs: content.proofs,
+            del: content.del ?? [],
+            skipped: content.skipped,
+          });
         }
       } catch {
         // Unreadable now; leave it unseen so a later load retries.
@@ -641,15 +664,22 @@ export class CashuWallet {
     const live = parsed.filter((token) => !replaced.has(token.id));
 
     for (const mint of new Set(live.map((token) => token.mint))) {
-      const incoming = dedupeProofs(live.filter((token) => token.mint === mint).flatMap((token) => token.proofs));
+      const tokens = live.filter((token) => token.mint === mint);
+      const incoming = dedupeProofs(tokens.flatMap((token) => token.proofs));
       const held = new Set(((await this.readState()).proofs[mint] ?? []).map((proof) => proof.secret));
       const unknown = incoming.filter((proof) => !held.has(proof.secret));
       // A token event can outlive its proofs; only keep what the mint still honours.
       const states = unknown.length ? await this.deps.mint.checkStates(mint, unknown) : [];
-      await this.addProofs(mint, unknown.filter((_, i) => states[i] === 'UNSPENT'));
-      await this.update((state) => {
-        const ids = live.filter((token) => token.mint === mint).map((token) => token.id);
-        state.tokenEvents[mint] = Array.from(new Set([...(state.tokenEvents[mint] ?? []), ...ids]));
+      const settled = new Set(held);
+      unknown.forEach((proof, i) => {
+        if (states[i] === 'UNSPENT' || states[i] === 'SPENT') settled.add(proof.secret);
+      });
+      const ours = tokens
+        .filter((token) => token.skipped === 0 && token.proofs.every((proof) => settled.has(proof.secret)))
+        .map((token) => token.id);
+
+      await this.addProofs(mint, unknown.filter((_, i) => states[i] === 'UNSPENT'), (state) => {
+        state.tokenEvents[mint] = Array.from(new Set([...(state.tokenEvents[mint] ?? []), ...ours]));
       });
     }
     await this.update((state) => {
@@ -885,15 +915,12 @@ export class CashuWallet {
     const drop = (next: WalletState) => {
       next.pendingMelts = next.pendingMelts.filter((pending) => pending.quote.quote !== quoteId);
     };
-    if (states.every((state) => state === 'UNSPENT')) {
-      await this.addProofs(melt.mint, melt.proofs, drop);
-      return 'restored';
-    }
-    if (states.every((state) => state === 'SPENT')) {
-      await this.update(drop);
-      return 'spent';
-    }
-    return 'pending';
+    if (states.some((state) => state === 'PENDING')) return 'pending';
+    // The mint did not pay and holds none of these in flight: whatever is
+    // unspent comes back, and anything spent some other way is gone.
+    const unspent = melt.proofs.filter((_, index) => states[index] === 'UNSPENT');
+    await this.addProofs(melt.mint, unspent, drop);
+    return unspent.length === melt.proofs.length ? 'restored' : 'spent';
   }
 
   /**
@@ -967,7 +994,7 @@ export class CashuWallet {
         if (states.every((state) => state === 'UNSPENT')) {
           return { status: 'failed', reason: 'mint-rejected', message: error instanceof Error ? error.message : undefined };
         }
-        await this.setProofs(mint, held.filter((_, index) => states[index] === 'UNSPENT'));
+        await this.setProofs(mint, held.filter((_, index) => states[index] !== 'SPENT'));
         return { status: 'unknown', reason: 'payment-pending' };
       }
 
@@ -1043,17 +1070,31 @@ export class CashuWallet {
     }
   }
 
+  /** Every nutzap addressed to us that the relay will give, newest first, a page at a time. */
+  private async readNutzaps(): Promise<NostrEvent[]> {
+    const byId = new Map<string, NostrEvent>();
+    let until: number | undefined;
+    for (let page = 0; page < NUTZAP_MAX_PAGES; page++) {
+      const events = await this.deps.nostr.query(
+        [{ kinds: [KIND_NUTZAP], '#p': [this.deps.pubkey], limit: NUTZAP_PAGE_SIZE, ...(until ? { until } : {}) }],
+        { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] },
+      );
+      const added = events.filter((event) => !byId.has(event.id));
+      added.forEach((event) => byId.set(event.id, event));
+      if (events.length < NUTZAP_PAGE_SIZE || added.length === 0) break;
+      // `until` is inclusive, so events sharing the oldest second are asked for again, not skipped.
+      until = Math.min(...events.map((event) => event.created_at));
+    }
+    return [...byId.values()];
+  }
+
   /** Swap nutzaps addressed to us into the wallet. Resolves with the sats collected. */
   claimNutzaps(): Promise<number> {
     return this.exclusive(async () => {
       if (!this.deps.nutzapsEnabled || this.status !== 'ready' || !this.privkey) return 0;
       // The current key, then any key of ours a newer wallet replaced.
       const keys = [this.privkey, ...this.retiredPrivkeys];
-      const signal = AbortSignal.timeout(RELAY_TIMEOUT_MS);
-      const events = await this.deps.nostr.query(
-        [{ kinds: [KIND_NUTZAP], '#p': [this.deps.pubkey], limit: 100 }],
-        { signal, relays: [this.deps.relayUrl] },
-      );
+      const events = await this.readNutzaps();
 
       let collected = 0;
       for (const event of events) {

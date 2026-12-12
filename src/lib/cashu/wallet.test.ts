@@ -27,6 +27,8 @@ class FakeMint implements MintOps {
   /** Issue the deposit at the mint but lose the response. */
   loseMintResponse = false;
   unknownMeltQuotes = new Set<string>();
+  /** Secrets the mint reports as in flight. */
+  pending = new Set<string>();
 
   private proof(amount: number, secret = `secret-${++this.counter}`): WireProof {
     return {
@@ -117,7 +119,9 @@ class FakeMint implements MintOps {
 
   async checkStates(_mint: string, proofs: WireProof[]): Promise<ProofState[]> {
     if (this.failStateChecks) throw new TypeError('Failed to fetch');
-    return proofs.map((proof) => (this.spent.has(proof.secret) ? 'SPENT' : 'UNSPENT'));
+    return proofs.map((proof) => (
+      this.spent.has(proof.secret) ? 'SPENT' : this.pending.has(proof.secret) ? 'PENDING' : 'UNSPENT'
+    ));
   }
 
   async verifyDleq(_mint: string, proofs: WireProof[]) {
@@ -160,7 +164,15 @@ class FakeRelay implements WalletNostrClient {
   });
 
   // The pooled query answers with whatever it has, even when the relay failed.
-  query = vi.fn(async (filters: NostrFilter[]) => (this.failReads ? [] : this.match(filters)));
+  // Like a relay, it returns the newest matches first and honours limit and until.
+  query = vi.fn(async (filters: NostrFilter[]) => {
+    if (this.failReads) return [];
+    const [{ limit, until }] = filters;
+    return this.match(filters)
+      .filter((event) => until === undefined || event.created_at <= until)
+      .sort((a, b) => b.created_at - a.created_at)
+      .slice(0, limit ?? Infinity);
+  });
 
   event = vi.fn(async (event: NostrEvent) => {
     if (this.rejectedKinds.has(event.kind)) throw new Error('blocked: kind not allowed');
@@ -426,6 +438,40 @@ describe('wallet creation', () => {
     expect(parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!.mints.map((mint) => mint.url)).toEqual([v.MINT_1, v.MINT_2]);
   });
 
+  it('takes on the wallet another device replaced ours with when a mint is added', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await s.relay.event(
+      await s.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 4102444800 }),
+    );
+
+    await s.wallet.addMint('https://mint-3.example.com');
+
+    const wallet = parseWalletContent(await decrypt(s.signer, s.relay.ofKind(KIND_WALLET)[0].content))!;
+    expect(wallet).toEqual({
+      privkey: v.WALLET_PRIVKEY_ODD,
+      mints: [v.MINT_1, v.MINT_2, 'https://mint-3.example.com'],
+    });
+    expect((await s.store.read()).retiredWalletEvents).toHaveLength(1);
+    expect(parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!.lockPubkey).toBe(`02${v.WALLET_XONLY_ODD}`);
+  });
+
+  it('adds a mint even when the relay does not take the new wallet event yet, and sends it later', async () => {
+    const s = setup();
+    await s.wallet.load();
+    s.relay.rejectedKinds.add(KIND_WALLET);
+
+    await s.wallet.addMint(v.MINT_2);
+    expect(s.wallet.getSnapshot().mints).toEqual([v.MINT_1, v.MINT_2]);
+
+    s.relay.rejectedKinds.delete(KIND_WALLET);
+    const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+    await reloaded.wallet.load();
+    await idle(reloaded.wallet);
+    const wallet = parseWalletContent(await decrypt(s.signer, s.relay.ofKind(KIND_WALLET)[0].content))!;
+    expect(wallet.mints).toEqual([v.MINT_1, v.MINT_2]);
+  });
+
   it('refuses a mint URL it cannot normalize', async () => {
     const s = setup();
     await s.wallet.load();
@@ -656,6 +702,73 @@ describe('deposits', () => {
     await second.wallet.load();
     expect(second.wallet.getSnapshot().total).toBe(100);
     expect(first.relay.ofKind(KIND_WALLET)).toHaveLength(1);
+  });
+
+  describe('token events it cannot fully account for', () => {
+    const good = { id: v.V7_ID_V2, amount: 8, secret: 'theirs-good', C: v.V7_KEYS[8] };
+    const tokenFrom = async (s: Setup, proofs: object[]) => {
+      const content = JSON.stringify({ mint: MINT, unit: 'sat', proofs });
+      const event = await s.signer.signEvent({
+        kind: KIND_TOKEN,
+        content: await s.signer.nip44!.encrypt(v.NOSTR_PUBKEY, content),
+        tags: [],
+        created_at: 1765000000,
+      });
+      s.relay.events.push(event);
+      return event;
+    };
+    const delOf = async (s: Setup, event: NostrEvent) => (
+      parseTokenContent(await decrypt(s.signer, event.content))?.del ?? []
+    );
+
+    it('uses what it can read from another app\'s token event but never replaces or deletes that event', async () => {
+      const s = setup();
+      await s.wallet.load();
+      const foreign = await tokenFrom(s, [good, { ...good, secret: 'theirs-unreadable', id: `02${v.V7_ID_V2.slice(2)}` }]);
+
+      const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+      await reloaded.wallet.load();
+      expect(reloaded.wallet.getSnapshot().total).toBe(8);
+
+      // A balance change rewrites our own token events. The other app's stays.
+      await fund(reloaded, 100);
+      await idle(reloaded.wallet);
+      const tokens = s.relay.ofKind(KIND_TOKEN);
+      expect(tokens.map((event) => event.id)).toContain(foreign.id);
+      for (const event of tokens.filter((token) => token.id !== foreign.id)) {
+        expect(await delOf(s, event)).not.toContain(foreign.id);
+      }
+    });
+
+    it('leaves a token event alone while one of its proofs is still in flight at the mint', async () => {
+      const s = setup();
+      await s.wallet.load();
+      s.mint.pending.add('theirs-in-flight');
+      const foreign = await tokenFrom(s, [good, { ...good, secret: 'theirs-in-flight' }]);
+
+      const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+      await reloaded.wallet.load();
+      await fund(reloaded, 100);
+      await idle(reloaded.wallet);
+
+      expect(reloaded.wallet.getSnapshot().total).toBe(108);
+      expect(s.relay.ofKind(KIND_TOKEN).map((event) => event.id)).toContain(foreign.id);
+    });
+
+    it('retires a token event once every proof in it is in the wallet', async () => {
+      const s = setup();
+      await s.wallet.load();
+      const foreign = await tokenFrom(s, [good]);
+
+      const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+      await reloaded.wallet.load();
+      await fund(reloaded, 100);
+      await idle(reloaded.wallet);
+
+      // Its proof moved into our own token event, and the original was deleted.
+      expect(reloaded.wallet.getSnapshot().total).toBe(108);
+      expect(s.relay.ofKind(KIND_TOKEN).map((event) => event.id)).not.toContain(foreign.id);
+    });
   });
 
   it('drops proofs another device already spent', async () => {
@@ -955,6 +1068,30 @@ describe('nutzaps', () => {
     expect(recipient.wallet.getSnapshot().total).toBe(21);
     expect(await recipient.wallet.claimNutzaps()).toBe(0);
     expect(recipient.wallet.getSnapshot().total).toBe(21);
+  });
+
+  it('finds a nutzap that is older than the first page of results', async () => {
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+    const recipient = setup({ relay: s.relay, mint: s.mint, defaultMints: [] });
+    s.relay.events.push(await recipient.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 }));
+    await recipient.wallet.load();
+    const info = parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
+    await s.wallet.sendNutzap(info, 21, target, '');
+
+    // 150 newer events addressed to the recipient that are not redeemable nutzaps.
+    const now = Math.floor(Date.now() / 1000);
+    for (let i = 0; i < 150; i++) {
+      s.relay.events.push(await s.signer.signEvent({
+        kind: KIND_NUTZAP,
+        content: '',
+        tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
+        created_at: now + 100 + Math.floor(i / 3),
+      }));
+    }
+
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
   });
 
   it('ignores a nutzap locked to someone else or sent on a mint we did not list', async () => {
