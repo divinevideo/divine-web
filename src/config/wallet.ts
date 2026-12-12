@@ -28,3 +28,24 @@ export function getDefaultCashuMints(): string[] {
   if (typeof raw !== 'string') return [];
   return raw.split(',').map((mint) => mint.trim()).filter(Boolean);
 }
+
+/**
+ * Origin of the server that gives an account a Lightning address paying into
+ * its wallet, from `VITE_CASHU_LIGHTNING_ADDRESS_API`. Null unless the wallet
+ * is on and the variable names an https origin: with it unset the wallet never
+ * contacts that server.
+ */
+export function getLightningAddressApiUrl(): string | null {
+  if (!isCashuWalletEnabled()) return null;
+  const raw: unknown = import.meta.env.VITE_CASHU_LIGHTNING_ADDRESS_API;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  const localDev = import.meta.env.DEV && url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !localDev) return null;
+  return url.origin;
+}

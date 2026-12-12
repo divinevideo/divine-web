@@ -577,6 +577,7 @@ holds no Lightning or network code.
 | `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu and the zap button on video cards. |
 | `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. When set, a hosted account gets a wallet with these mints at sign-in, but only once every relay that might hold a wallet for it has answered that it holds none (see below); otherwise, and for any other account, the first mint is prefilled in the add-mint form. |
 | `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint, publishes the account's kind 10019 so others can send them, and collects incoming ones. Keep off until the Divine relay accepts kind 9321: until then a nutzap cannot be delivered there, and advertising a wallet would invite ecash that never arrives. |
+| `VITE_CASHU_LIGHTNING_ADDRESS_API` | Origin of the name server's Lightning address API, over https. Unset by default, and then the wallet never contacts that server. When set, a loaded wallet registers its key there and collects what was paid to the account's Lightning address. Set it once that server has Lightning addresses switched on. |
 
 - [`src/lib/cashu/`](./src/lib/cashu) is the engine. `wallet.ts` holds the
   rules that keep ecash from being lost; `mint.ts` is the only file that
@@ -601,6 +602,30 @@ holds no Lightning or network code.
   is decoded and refused unless it is for exactly the amount asked
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
   wallet is given that amount as a ceiling.
+- [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
+  is the client for the name server's Lightning address API, and
+  `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
+  invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
+  and lists the quote to the account; it never holds the money. The wallet
+  treats that list as data: it acts on a quote only on a mint it already uses,
+  for a key it holds, and only after the mint itself reports the quote locked
+  to that key. The amount is the mint's. A quote is reported back, which takes
+  it off the list, only after its ecash is saved, when the mint says it was
+  already issued, or when the mint says it is unpaid an hour after its invoice
+  expired. Minting a paid quote is recorded before the request is sent, like
+  any other request that creates ecash, so a lost answer is recovered the same
+  way. Such a record has no deposit of the wallet's own behind it, and the
+  server stops listing a quote once any holder of the key reports it, so the
+  record itself is what brings the question back: on load, on refresh and
+  before each sync, the wallet asks the mint about every quote it holds only
+  a record for, and settles the records once the quote is issued. Each run
+  handles at most five pages of the list (1,000 quotes); a longer list is
+  continued by the next run, until the page is reloaded. The sync runs
+  whenever the wallet is loaded: at sign-in, and when the wallet panel or a
+  zap dialog opens. A payment that arrives in between shows up at the next of
+  those. Extension and bunker accounts are left out for now: every run signs
+  at least two requests, and those signers would ask the user to approve each
+  one. Nothing shows the address in the app yet.
 
 Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
 encrypted to self, and kind 10019 when nutzaps are on), plus a per-account

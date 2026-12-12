@@ -3,7 +3,7 @@
 
 import type { Proof, Wallet as LibWallet } from '@cashu/cashu-ts';
 
-import { isSupportedKeysetId, normalizeLockPubkey } from './keys';
+import { isSupportedKeysetId, normalizeLockPubkey, toXOnly } from './keys';
 import { WALLET_UNIT, parseWireProof, type WireProof } from './nip60';
 
 type CashuLib = typeof import('@cashu/cashu-ts');
@@ -85,6 +85,16 @@ export interface DepositQuote {
   /** BOLT11 invoice to pay. */
   request: string;
   expiry?: number;
+}
+
+/** A deposit quote as the mint reports it now. */
+export interface DepositStatus {
+  state: QuoteState;
+  /** Sats the quote is for, by the mint's own account. */
+  amount: number;
+  expiry?: number;
+  /** x-only key whose signature the mint requires to mint this quote (NUT-20), when it is locked. */
+  lockXOnly?: string;
 }
 
 export interface MeltQuote {
@@ -177,6 +187,7 @@ export interface MintOps {
   describe(mintUrl: string): Promise<MintInfoSummary>;
   createDeposit(mintUrl: string, amount: number): Promise<DepositQuote>;
   getDepositState(mintUrl: string, quote: string): Promise<QuoteState>;
+  getDeposit(mintUrl: string, quote: string): Promise<DepositStatus>;
   /**
    * The four methods below create ecash. Each calls `beforeSend` before its
    * request leaves, and throws `MintRefusedError` when the mint refuses it.
@@ -368,6 +379,18 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     async getDepositState(mintUrl, quote) {
       const { wallet } = await connect(mintUrl);
       return (await wallet.checkMintQuoteBolt11(quote)).state as QuoteState;
+    },
+
+    async getDeposit(mintUrl, quote) {
+      const { wallet } = await connect(mintUrl);
+      const current = await wallet.checkMintQuoteBolt11(quote);
+      const lockXOnly = typeof current.pubkey === 'string' ? toXOnly(current.pubkey) : null;
+      return {
+        state: current.state as QuoteState,
+        amount: toNumber(current.amount),
+        ...(current.expiry ? { expiry: current.expiry } : {}),
+        ...(lockXOnly ? { lockXOnly } : {}),
+      };
     },
 
     async mintDeposit(mintUrl, amount, quote, options = {}) {

@@ -3,7 +3,8 @@ import { NSecSigner, type NostrEvent, type NostrFilter, type NostrSigner } from 
 import { hexToBytes } from '@noble/hashes/utils';
 
 import { lockedXOnlyKey, walletPubkeyXOnly } from './keys';
-import { MintRefusedError, MintUnreachableError, type BeforeSend, type MeltResult, type MintOps, type ProofState, type QuoteState, type SavedOutputs } from './mint';
+import type { LightningAddressApi, LightningQuote, LightningQuoteRef, LightningRegistration, RegisterOutcome } from './lightningAddress';
+import { MintRefusedError, MintUnreachableError, UnsupportedMintError, type BeforeSend, type DepositStatus, type MeltResult, type MintOps, type ProofState, type QuoteState, type SavedOutputs } from './mint';
 import { KIND_NUTZAP, KIND_NUTZAP_INFO, KIND_TOKEN, KIND_WALLET, parseTokenContent, parseWalletContent, sumProofs, type WireProof } from './nip60';
 import { parseNutzapInfo } from './nip61';
 import * as v from './testVectors';
@@ -32,7 +33,14 @@ class FakeMint implements MintOps {
   readonly spent = new Set<string>();
   /** Secrets of the outputs this mint has signed. */
   readonly signed = new Set<string>();
-  readonly deposits = new Map<string, { amount: number; state: QuoteState }>();
+  readonly deposits = new Map<string, { amount: number; state: QuoteState; lockXOnly?: string; expiry?: number }>();
+  /** Mint URLs asked about a deposit quote, in order. */
+  readonly depositChecks: string[] = [];
+  failDepositChecks = false;
+  /** Called as each question about a deposit quote arrives, with how many have been asked. */
+  onDepositCheck: (count: number) => void = () => {};
+  /** Called when a payment reaches the mint; the payment waits for it. */
+  onMelt: () => void | Promise<void> = () => {};
   readonly melts = new Map<string, QuoteState>();
   meltBehaviour: 'paid' | 'pending' | 'rejected' | 'throw' = 'paid';
   withDleq = true;
@@ -135,6 +143,11 @@ class FakeMint implements MintOps {
     this.deposits.get(quote)!.state = 'PAID';
   }
 
+  /** A quote created by someone else and locked to a wallet key, as the Lightning address server makes them. */
+  lockedQuote(quote: string, amount: number, lockXOnly: string, state: QuoteState = 'PAID', expiry?: number): void {
+    this.deposits.set(quote, { amount, state, lockXOnly, expiry });
+  }
+
   async describe() {
     return { keysetId: v.V7_ID_V2, feePpk: 0 };
   }
@@ -157,10 +170,29 @@ class FakeMint implements MintOps {
     return state;
   }
 
-  async mintDeposit(_mint: string, amount: number, quote: string, options: { beforeSend?: BeforeSend } = {}) {
+  async getDeposit(mint: string, quote: string): Promise<DepositStatus> {
+    this.depositChecks.push(mint);
+    this.onDepositCheck(this.depositChecks.length);
+    if (this.failDepositChecks) throw new MintUnreachableError('Failed to fetch');
+    const deposit = this.deposits.get(quote);
+    if (!deposit) throw new Error('quote not found');
+    return { ...deposit };
+  }
+
+  async mintDeposit(
+    _mint: string,
+    amount: number,
+    quote: string,
+    options: { beforeSend?: BeforeSend; privkey?: string } = {},
+  ) {
     const deposit = this.deposits.get(quote)!;
     const { keep } = await this.request([], { keep: [this.output(amount)], send: [] }, options.beforeSend, () => {
-      if (deposit.state !== 'PAID') throw new MintRefusedError(`Quote is ${deposit.state}`);
+      if (deposit.lockXOnly && (!options.privkey || walletPubkeyXOnly(options.privkey) !== deposit.lockXOnly)) {
+        throw new MintRefusedError('Signature missing or invalid');
+      }
+      // 20002: the quote was already issued.
+      if (deposit.state !== 'PAID') throw new MintRefusedError(`Quote is ${deposit.state}`, deposit.state === 'ISSUED' ? 20002 : undefined);
+      if (amount !== deposit.amount) throw new MintRefusedError('Outputs do not match the quote amount');
       deposit.state = 'ISSUED';
     });
     return keep;
@@ -181,6 +213,7 @@ class FakeMint implements MintOps {
   }
 
   async melt(_mint: string, quote: { quote: string }, proofs: WireProof[]): Promise<MeltResult> {
+    await this.onMelt();
     if (this.meltBehaviour === 'throw') throw new MintUnreachableError('Failed to fetch');
     if (this.meltBehaviour === 'rejected') return { outcome: 'rejected', message: 'Lightning payment failed' };
     if (this.meltBehaviour === 'pending') {
@@ -335,6 +368,63 @@ class FakeRelay implements WalletNostrClient {
 
   ofKind(kind: number): NostrEvent[] {
     return this.events.filter((event) => event.kind === kind);
+  }
+}
+
+/** An in-memory Lightning address server: one registration and a list of unreported quotes. */
+class FakeLightningServer implements LightningAddressApi {
+  registration: LightningRegistration | null = null;
+  allowedMints = [MINT];
+  hasUsername = true;
+  enabled = true;
+  quotes: LightningQuote[] = [];
+  reported: LightningQuoteRef[] = [];
+  pageSize = 200;
+  failReports = false;
+  failRegistrationRead = false;
+  /** Fail every list request after this many have been answered. */
+  failListAfter = Infinity;
+  /** Refuse any list request that carries a cursor, as the server does for one it cannot read. */
+  refuseCursors = false;
+  readonly calls: string[] = [];
+  /** Runs when a report arrives, before it is recorded. */
+  onReport: (refs: LightningQuoteRef[]) => void | Promise<void> = () => {};
+
+  add(quoteId: string, walletPubkey: string, overrides: Partial<LightningQuote> = {}): void {
+    this.quotes.push({ mintUrl: MINT, quoteId, walletPubkey, expiresAt: 4_000_000_000, ...overrides });
+  }
+
+  async getRegistration() {
+    this.calls.push('read');
+    if (this.failRegistrationRead) throw new Error('server error');
+    return this.registration;
+  }
+
+  async register(mintUrl: string, walletPubkey: string): Promise<RegisterOutcome> {
+    this.calls.push(`register ${mintUrl}`);
+    if (!this.enabled) return { status: 'unavailable' };
+    if (!this.allowedMints.includes(mintUrl)) return { status: 'mint-not-allowed' };
+    if (!this.hasUsername) return { status: 'no-username' };
+    this.registration = { mintUrl, walletPubkey, address: 'alice@divine.video' };
+    return { status: 'registered', registration: this.registration };
+  }
+
+  async listQuotes(cursor?: string) {
+    if (this.calls.filter((call) => call.startsWith('list')).length >= this.failListAfter) throw new Error('server error');
+    this.calls.push(`list ${cursor ?? 'start'}`);
+    if (cursor !== undefined && this.refuseCursors) throw new Error('cursor is not valid');
+    const from = cursor === undefined ? 0 : this.quotes.findIndex((quote) => quote.quoteId === cursor) + 1;
+    const open = this.quotes.slice(from).filter((quote) => !this.reported.some((ref) => ref.quoteId === quote.quoteId));
+    const page = open.slice(0, this.pageSize);
+    return { quotes: page, nextCursor: page.length === this.pageSize ? page[page.length - 1].quoteId : null };
+  }
+
+  async reportCollected(refs: LightningQuoteRef[]) {
+    this.calls.push(`report ${refs.length}`);
+    if (refs.length > 200) throw new Error('too many quotes in one report');
+    if (this.failReports) throw new Error('server error');
+    await this.onReport(refs);
+    this.reported.push(...refs);
   }
 }
 
@@ -2486,6 +2576,888 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(await recipient.wallet.claimNutzaps()).toBe(0);
       expect(await recipient.store.read()).toMatchObject({ pendingOps: [], redeemedNutzaps: [nutzap.id] });
       expect(recipient.wallet.getSnapshot().total).toBe(0);
+    });
+  });
+});
+
+describe('Lightning address', () => {
+  const NOW = Date.parse('2026-12-12T00:00:00Z');
+  const nowSeconds = NOW / 1000;
+
+  async function ready(overrides: Parameters<typeof setup>[0] = {}) {
+    const server = new FakeLightningServer();
+    const s = setup({ lightningAddress: server, now: () => NOW, ...overrides });
+    await s.wallet.load();
+    const privkey = parseWalletContent(await decrypt(s.signer, (await s.store.read()).walletEvent!.content))!.privkey;
+    return { ...s, server, key: walletPubkeyXOnly(privkey) };
+  }
+
+  describe('registering', () => {
+    it('registers the wallet key and mint when the server has none', async () => {
+      const s = await ready();
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.registration).toEqual({ mintUrl: MINT, walletPubkey: s.key, address: 'alice@divine.video' });
+    });
+
+    it('leaves a registration alone when it already names this wallet', async () => {
+      const s = await ready();
+      await s.wallet.syncLightningAddress();
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.calls.filter((call) => call.startsWith('register'))).toHaveLength(1);
+    });
+
+    it('replaces a registration that names another key', async () => {
+      const s = await ready();
+      s.server.registration = { mintUrl: MINT, walletPubkey: 'ee'.repeat(32), address: 'alice@divine.video' };
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.registration.walletPubkey).toBe(s.key);
+    });
+
+    it('replaces a registration on a mint the wallet does not use', async () => {
+      const s = await ready();
+      s.server.registration = { mintUrl: v.MINT_2, walletPubkey: s.key, address: 'alice@divine.video' };
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.registration.mintUrl).toBe(MINT);
+    });
+
+    it('tries the wallet\'s next mint when the server does not issue invoices on the first', async () => {
+      const s = await ready();
+      await s.wallet.addMint(v.MINT_2);
+      s.server.allowedMints = [v.MINT_2];
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.calls.filter((call) => call.startsWith('register'))).toEqual([`register ${MINT}`, `register ${v.MINT_2}`]);
+      expect(s.server.registration).toMatchObject({ mintUrl: v.MINT_2, walletPubkey: s.key });
+    });
+
+    it.each([
+      ['the account has no username', (server: FakeLightningServer) => { server.hasUsername = false; }],
+      ['the server has Lightning addresses switched off', (server: FakeLightningServer) => { server.enabled = false; }],
+    ])('stops after one attempt when %s', async (_label, arrange) => {
+      const s = await ready();
+      await s.wallet.addMint(v.MINT_2);
+      arrange(s.server);
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.calls.filter((call) => call.startsWith('register'))).toHaveLength(1);
+      expect(s.server.registration).toBeNull();
+    });
+
+    it('does not register when the registration cannot be read, and still collects', async () => {
+      const s = await ready();
+      s.server.failRegistrationRead = true;
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+
+      expect(s.server.calls.some((call) => call.startsWith('register'))).toBe(false);
+    });
+
+    it('does nothing when the wallet was given no Lightning address server', async () => {
+      const s = setup();
+      await s.wallet.load();
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+    });
+
+    it('does nothing when the signer is not this wallet\'s account', async () => {
+      let signerPubkey = v.NOSTR_PUBKEY;
+      const real = signerFor(v.NOSTR_PRIVKEY);
+      const signer: NostrSigner = {
+        getPublicKey: async () => signerPubkey,
+        signEvent: (event) => real.signEvent(event),
+        nip44: real.nip44,
+      };
+      const s = await ready({ signer });
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      signerPubkey = v.SENDER_PUBKEY;
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.calls).toEqual([]);
+    });
+
+    it('does nothing until the wallet is loaded', async () => {
+      const server = new FakeLightningServer();
+      const s = setup({ lightningAddress: server });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(server.calls).toEqual([]);
+    });
+  });
+
+  describe('collecting', () => {
+    it('mints a paid quote into the balance, then reports it', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      let balanceWhenReported = -1;
+      s.server.onReport = async () => {
+        balanceWhenReported = sumProofs((await s.store.read()).proofs[MINT] ?? []);
+      };
+
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+
+      expect(s.wallet.getSnapshot()).toMatchObject({ total: 21, balances: { [MINT]: 21 } });
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      // The ecash was saved before the server was told to stop listing the quote.
+      expect(balanceWhenReported).toBe(21);
+    });
+
+    it('publishes the collected ecash as a token event', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+
+      await s.wallet.syncLightningAddress();
+      await idle(s.wallet);
+
+      const token = parseTokenContent(await decrypt(s.signer, s.relay.ofKind(KIND_TOKEN)[0].content))!;
+      expect(sumProofs(token.proofs)).toBe(21);
+    });
+
+    it('leaves an unpaid quote alone while its invoice can still be paid', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key, 'UNPAID');
+      s.server.add('q1', s.key, { expiresAt: nowSeconds + 60 });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('keeps an unpaid quote listed for an hour after its invoice expired, then reports it', async () => {
+      let clock = NOW;
+      const s = await ready({ now: () => clock });
+      s.mint.lockedQuote('q1', 21, s.key, 'UNPAID');
+      s.server.add('q1', s.key, { expiresAt: nowSeconds - 60 });
+
+      await s.wallet.syncLightningAddress();
+      expect(s.server.reported).toEqual([]);
+
+      clock += 3600_000;
+      await s.wallet.syncLightningAddress();
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect(s.wallet.getSnapshot().total).toBe(0);
+    });
+
+    it('goes by the later expiry when the mint and the server disagree', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key, 'UNPAID', nowSeconds + 600);
+      s.server.add('q1', s.key, { expiresAt: nowSeconds - 7200 });
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it.each([
+      ['the mint says a payment is in flight', (mint: FakeMint, key: string) => mint.lockedQuote('q1', 21, key, 'PENDING')],
+      ['the mint cannot be asked', (mint: FakeMint, key: string) => {
+        mint.lockedQuote('q1', 21, key, 'UNPAID');
+        mint.failDepositChecks = true;
+      }],
+    ])('never reports an expired quote when %s', async (_label, arrange) => {
+      const s = await ready();
+      arrange(s.mint, s.key);
+      s.server.add('q1', s.key, { expiresAt: nowSeconds - 86_400 });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.reported).toEqual([]);
+      expect(s.mint.arrived).toBe(0);
+    });
+
+    it('reports a quote the mint has already issued, without minting again', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key, 'ISSUED');
+      s.server.add('q1', s.key);
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect(s.wallet.getSnapshot().total).toBe(0);
+    });
+
+    it('reports on the next run when the first report did not arrive, without minting twice', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.server.failReports = true;
+      await expect(s.wallet.syncLightningAddress()).rejects.toThrow('server error');
+      expect(s.wallet.getSnapshot().total).toBe(21);
+
+      s.server.failReports = false;
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect(s.wallet.getSnapshot().total).toBe(21);
+    });
+
+    it('collects one quote when the mint fails on another', async () => {
+      const s = await ready();
+      s.server.add('missing', s.key);
+      s.mint.lockedQuote('q2', 8, s.key);
+      s.server.add('q2', s.key);
+
+      expect(await s.wallet.syncLightningAddress()).toBe(8);
+
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q2' }]);
+    });
+
+    it('does not contact a mint the wallet does not use, whatever the server lists', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key, { mintUrl: 'https://elsewhere.example.com' });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.mint.depositChecks).toEqual([]);
+      expect(s.wallet.getSnapshot().mints).toEqual([MINT]);
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('skips a quote for a key this wallet does not hold', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, 'ee'.repeat(32));
+      s.server.add('q1', 'ee'.repeat(32));
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.mint.depositChecks).toEqual([]);
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it.each([
+      ['another key', 'ee'.repeat(32)],
+      ['no key', undefined],
+    ])('does not sign for a quote the mint says is locked to %s', async (_label, mintSideLock) => {
+      const s = await ready();
+      s.mint.deposits.set('q1', { amount: 21, state: 'PAID', lockXOnly: mintSideLock });
+      s.server.add('q1', s.key);
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.mint.arrived).toBe(0);
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('collects a quote locked to a wallet key this device has since replaced', async () => {
+      const relay = new FakeRelay();
+      relay.lagging = true;
+      const mint = new FakeMint();
+      let clock = NOW;
+      const now = () => clock;
+
+      // Two devices sign in before the relay serves either wallet; this one loses.
+      const loser = setup({ relay, mint, now });
+      await loser.wallet.load();
+      const losingKey = walletPubkeyXOnly(parseWalletContent(await decrypt(loser.signer, (await loser.store.read()).walletEvent!.content))!.privkey);
+      clock += 5000;
+      await setup({ relay, mint, now }).wallet.load();
+      relay.catchUp();
+      clock += 60_000;
+
+      const server = new FakeLightningServer();
+      const reloaded = setup({ relay, mint, now, store: loser.store, lightningAddress: server });
+      await reloaded.wallet.load();
+      const currentKey = walletPubkeyXOnly(parseWalletContent(await decrypt(reloaded.signer, (await reloaded.store.read()).walletEvent!.content))!.privkey);
+      expect(currentKey).not.toBe(losingKey);
+
+      // An invoice was handed out while the losing key was the registered one.
+      mint.lockedQuote('q1', 21, losingKey);
+      server.add('q1', losingKey);
+
+      expect(await reloaded.wallet.syncLightningAddress()).toBe(21);
+      expect(server.registration!.walletPubkey).toBe(currentKey);
+    });
+
+    it('reports in batches the server accepts', async () => {
+      const s = await ready();
+      s.server.pageSize = 450;
+      for (let index = 0; index < 450; index++) {
+        s.mint.lockedQuote(`q${index}`, 1, s.key, 'ISSUED');
+        s.server.add(`q${index}`, s.key);
+      }
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.calls.filter((call) => call.startsWith('report'))).toEqual(['report 200', 'report 200', 'report 50']);
+    });
+
+    it('reaches a paid quote behind pages of unpaid ones in a single run', async () => {
+      const s = await ready();
+      s.server.pageSize = 2;
+      for (const id of ['a', 'b', 'c']) {
+        s.mint.lockedQuote(id, 1, s.key, 'UNPAID');
+        s.server.add(id, s.key);
+      }
+      s.mint.lockedQuote('paid', 34, s.key);
+      s.server.add('paid', s.key);
+
+      expect(await s.wallet.syncLightningAddress()).toBe(34);
+
+      // A full page always comes with a cursor, so the end shows as an empty page.
+      expect(s.server.calls.filter((call) => call.startsWith('list'))).toEqual(['list start', 'list b', 'list paid']);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'paid' }]);
+    });
+
+    it('stops after five pages, resumes there on the next run, then starts over', async () => {
+      const s = await ready();
+      s.server.pageSize = 1;
+      for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+        s.mint.lockedQuote(id, 1, s.key, 'UNPAID');
+        s.server.add(id, s.key);
+      }
+      s.mint.lockedQuote('paid', 34, s.key);
+      s.server.add('paid', s.key);
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect(s.server.calls.filter((call) => call.startsWith('list'))).toEqual(['list start', 'list a', 'list b', 'list c', 'list d']);
+
+      s.server.calls.length = 0;
+      expect(await s.wallet.syncLightningAddress()).toBe(34);
+      expect(s.server.calls.filter((call) => call.startsWith('list'))).toEqual(['list e', 'list f', 'list paid']);
+
+      s.server.calls.length = 0;
+      await s.wallet.syncLightningAddress();
+      expect(s.server.calls.filter((call) => call.startsWith('list'))[0]).toBe('list start');
+    });
+
+    it('keeps what one page collected when listing the next page fails', async () => {
+      const s = await ready();
+      s.server.pageSize = 1;
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.server.add('q2', s.key);
+      s.server.failListAfter = 1;
+
+      await expect(s.wallet.syncLightningAddress()).rejects.toThrow('server error');
+
+      expect(s.wallet.getSnapshot().total).toBe(21);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+    });
+
+    it('waits for a payment in progress before minting, so neither write overwrites the other', async () => {
+      const s = await ready();
+      await fund(s, 100);
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      // Hold a payment at the mint, with the wallet's proofs already read.
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let reachedMint = () => {};
+      const atMint = new Promise<void>((resolve) => { reachedMint = resolve; });
+      s.mint.onMelt = () => {
+        reachedMint();
+        return held;
+      };
+      const payment = s.wallet.payInvoice('lnbc:10');
+      await atMint;
+
+      const sync = s.wallet.syncLightningAddress();
+      await vi.waitFor(() => expect(s.mint.depositChecks).toHaveLength(1));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // The quote is known to be paid, and still nothing has been asked of the mint.
+      expect(s.mint.deposits.get('q1')!.state).toBe('PAID');
+
+      release();
+      const paid = await payment;
+      expect(paid.status).toBe('paid');
+      expect(await sync).toBe(21);
+      expect(s.wallet.getSnapshot().total).toBe(100 - paid.spent! + 21);
+    });
+
+    it('keeps the ecash when the mint issues it and the answer is lost', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.mint.fault = 'answer-lost';
+
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+
+      expect(s.wallet.getSnapshot().total).toBe(21);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('recovers on a later run when the mint could not be asked what it had issued', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.mint.fault = 'answer-lost';
+      s.mint.failRestore = true;
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect(s.wallet.getSnapshot().total).toBe(0);
+      // Not reported: the server still lists the quote, and the request is on record.
+      expect(s.server.reported).toEqual([]);
+      expect((await s.store.read()).pendingOps).toMatchObject([{ kind: 'deposit', mint: MINT, quote: 'q1' }]);
+
+      s.mint.fault = 'none';
+      s.mint.failRestore = false;
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+
+      expect(s.wallet.getSnapshot().total).toBe(21);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('does not take a request on record for the same quote id at another mint for this quote', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      // On record: a request for a quote with the same id at a different mint, which that mint signed.
+      s.mint.signed.add('signed-elsewhere');
+      await s.store.update((state) => {
+        state.pendingOps.push({
+          id: 'elsewhere',
+          kind: 'deposit',
+          mint: v.MINT_2,
+          quote: 'q1',
+          outputs: { keep: [{ amount: 5, secret: 'signed-elsewhere' }], send: [] },
+          spends: [],
+          createdAt: nowSeconds,
+        });
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+
+      expect(s.mint.deposits.get('q1')!.state).toBe('ISSUED');
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+    });
+
+    it('does not ask again while an earlier request may still arrive, then asks once it cannot', async () => {
+      let clock = NOW;
+      const s = await ready({ now: () => clock });
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.mint.fault = 'dropped';
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect((await s.store.read()).pendingOps).toHaveLength(1);
+
+      s.mint.fault = 'none';
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect(s.mint.arrived).toBe(0);
+      expect(s.server.reported).toEqual([]);
+
+      clock += 4 * 60_000;
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+      expect(s.mint.arrived).toBe(1);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('does not ask again about a request whose wait is over while the quote is still only paid', async () => {
+      let clock = NOW;
+      const s = await ready({ now: () => clock });
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.mint.fault = 'dropped';
+      await s.wallet.syncLightningAddress();
+      // The first request's wait ends; a second is made and is lost too.
+      clock += 4 * 60_000;
+      await s.wallet.syncLightningAddress();
+      expect((await s.store.read()).pendingOps.map((operation) => !!operation.stale)).toEqual([true, false]);
+
+      s.mint.restoreCalls = 0;
+      clock += 60_000;
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      // Only the request still within its wait is asked about.
+      expect(s.mint.restoreCalls).toBe(1);
+    });
+
+    it('finds the ecash in one recorded request when the mint cannot answer for another', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key, 'ISSUED');
+      s.server.add('q1', s.key);
+      s.mint.unanswerable.add('unanswerable');
+      s.mint.signed.add('holds-the-ecash');
+      await s.store.update((state) => {
+        for (const secret of ['unanswerable', 'holds-the-ecash']) {
+          state.pendingOps.push({
+            id: secret,
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q1',
+            outputs: { keep: [{ amount: 21, secret }], send: [] },
+            spends: [],
+            createdAt: nowSeconds,
+          });
+        }
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+
+      expect(s.wallet.getSnapshot().total).toBe(21);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('leaves a quote listed when the mint cannot answer for a request made for it', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key, 'ISSUED');
+      s.server.add('q1', s.key);
+      s.mint.unanswerable.add('unanswerable');
+      await s.store.update((state) => {
+        state.pendingOps.push({
+          id: 'unanswerable',
+          kind: 'deposit',
+          mint: MINT,
+          quote: 'q1',
+          outputs: { keep: [{ amount: 21, secret: 'unanswerable' }], send: [] },
+          spends: [],
+          createdAt: nowSeconds,
+        });
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.reported).toEqual([]);
+      expect((await s.store.read()).pendingOps).toHaveLength(1);
+    });
+
+    describe('a request that arrives at the mint after the wallet stopped waiting for it', () => {
+      /** A wallet whose one recorded request for each paid quote has outlived its wait, unsigned. */
+      async function withStaleRequest(quotes = ['q1']) {
+        const clock = { ms: NOW };
+        const x = await ready({ now: () => clock.ms });
+        for (const quote of quotes) {
+          x.mint.lockedQuote(quote, 21, x.key);
+          x.server.add(quote, x.key);
+        }
+        x.mint.fault = 'dropped';
+        await x.wallet.syncLightningAddress();
+        // Its wait ends. A second request is made and the mint refuses that one.
+        clock.ms += 4 * 60_000;
+        x.mint.fault = 'refused';
+        await x.wallet.syncLightningAddress();
+        x.mint.fault = 'none';
+        const records = (await x.store.read()).pendingOps;
+        expect(records).toMatchObject(quotes.map((quote) => ({ kind: 'deposit', quote, stale: true })));
+        /** The request arrives after all, and another holder of the key reports the quote. */
+        const land = (quote = 'q1', reportedElsewhere = false) => {
+          x.mint.land(records.find((record) => record.quote === quote)!);
+          x.mint.deposits.get(quote)!.state = 'ISSUED';
+          if (reportedElsewhere) x.server.reported.push({ mintUrl: MINT, quoteId: quote });
+        };
+        return { x, land, now: () => clock.ms };
+      }
+
+      it.each([
+        ['the next sync', async (x: Setup) => {
+          await x.wallet.syncLightningAddress();
+          return x.wallet;
+        }],
+        ['the next refresh', async (x: Setup) => {
+          await x.wallet.refresh();
+          return x.wallet;
+        }],
+        ['the next load, with no Lightning address server configured', async (x: Setup, now: () => number) => {
+          const reopened = setup({ relay: x.relay, mint: x.mint, store: x.store, now });
+          await reopened.wallet.load();
+          return reopened.wallet;
+        }],
+      ])('is recovered by %s, after another device reported the quote', async (_label, run) => {
+        const { x, land, now } = await withStaleRequest();
+        land();
+        // Another device holding the same wallet key runs first. It finds the
+        // quote issued, has no request of its own on record, and reports it.
+        const y = setup({ relay: x.relay, mint: x.mint, lightningAddress: x.server, now });
+        await y.wallet.load();
+        expect(await y.wallet.syncLightningAddress()).toBe(0);
+        expect(x.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+
+        const wallet = await run(x, now);
+
+        expect(wallet.getSnapshot().total).toBe(21);
+        expect((await x.store.read()).pendingOps).toEqual([]);
+      });
+
+      it('is recovered when it lands between the wallet\'s look at its records and its look at the list', async () => {
+        const { x, land } = await withStaleRequest();
+        x.mint.depositChecks.length = 0;
+        x.mint.onDepositCheck = (count) => {
+          if (count === 2) land();
+        };
+
+        expect(await x.wallet.syncLightningAddress()).toBe(21);
+
+        expect(x.wallet.getSnapshot().total).toBe(21);
+        expect(x.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+        expect((await x.store.read()).pendingOps).toEqual([]);
+      });
+
+      it('is published as a token event once recovered', async () => {
+        const { x, land } = await withStaleRequest();
+        land('q1', true);
+        const before = x.relay.ofKind(KIND_TOKEN).length;
+
+        expect(await x.wallet.syncLightningAddress()).toBe(21);
+        await idle(x.wallet);
+
+        expect(x.relay.ofKind(KIND_TOKEN).length).toBeGreaterThan(before);
+      });
+
+      it('is recovered for one quote when the mint cannot be asked about another', async () => {
+        const { x, land } = await withStaleRequest(['qa', 'qb']);
+        land('qb', true);
+        // The mint no longer knows the first quote at all.
+        x.mint.deposits.delete('qa');
+        x.server.reported.push({ mintUrl: MINT, quoteId: 'qa' });
+
+        await x.wallet.refresh();
+
+        expect(x.wallet.getSnapshot().total).toBe(21);
+        expect((await x.store.read()).pendingOps).toMatchObject([{ quote: 'qa' }]);
+      });
+
+      it('is recovered when an ordinary deposit at another mint has the same quote ID', async () => {
+        const { x, land } = await withStaleRequest();
+        await x.store.update((state) => {
+          state.deposits.push({ mint: v.MINT_2, quote: 'q1', request: 'lnbc-other', amount: 5, createdAt: nowSeconds });
+        });
+        land('q1', true);
+
+        await x.wallet.refresh();
+
+        expect(x.wallet.getSnapshot().balances[MINT]).toBe(21);
+      });
+
+      it('is not recovered in the middle of a payment: the wallet lock is taken first', async () => {
+        const { x, land } = await withStaleRequest();
+        await fund(x, 100);
+        land('q1', true);
+        // Hold a payment at the mint, with the wallet's proofs already read.
+        let release = () => {};
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        let reachedMint = () => {};
+        const atMint = new Promise<void>((resolve) => { reachedMint = resolve; });
+        x.mint.onMelt = () => {
+          reachedMint();
+          return held;
+        };
+        const payment = x.wallet.payInvoice('lnbc:10');
+        await atMint;
+        x.mint.depositChecks.length = 0;
+        x.mint.restoreCalls = 0;
+
+        const sync = x.wallet.syncLightningAddress();
+        for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+        // Nothing is asked of the mint about the recorded request while the payment holds the lock.
+        expect(x.mint.depositChecks).toEqual([]);
+        expect(x.mint.restoreCalls).toBe(0);
+
+        release();
+        const paid = await payment;
+        expect(paid.status).toBe('paid');
+        expect(await sync).toBe(21);
+        expect(x.wallet.getSnapshot().total).toBe(100 - paid.spent! + 21);
+      });
+
+      it('stops asking a mint that does not answer after two tries in a pass over the records', async () => {
+        const s = await ready();
+        await s.store.update((state) => {
+          for (let index = 0; index < 10; index++) {
+            s.mint.lockedQuote(`q${index}`, 1, s.key);
+            state.pendingOps.push({
+              id: `request-${index}`,
+              kind: 'deposit',
+              mint: MINT,
+              quote: `q${index}`,
+              outputs: { keep: [{ amount: 1, secret: `output-${index}` }], send: [] },
+              spends: [],
+              createdAt: nowSeconds,
+              emptySince: nowSeconds,
+              stale: true,
+            });
+          }
+        });
+        s.mint.failDepositChecks = true;
+
+        await s.wallet.refresh();
+
+        expect(s.mint.depositChecks).toHaveLength(2);
+        expect((await s.store.read()).pendingOps).toHaveLength(10);
+      });
+
+      it('is left on record while the quote is still only paid', async () => {
+        const { x } = await withStaleRequest();
+        x.server.reported.push({ mintUrl: MINT, quoteId: 'q1' });
+
+        expect(await x.wallet.syncLightningAddress()).toBe(0);
+        await x.wallet.refresh();
+
+        expect((await x.store.read()).pendingOps).toHaveLength(1);
+      });
+    });
+
+    it('treats a quote as settled when its recorded request was carried out and its ecash already spent', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.mint.fault = 'dropped';
+      await s.wallet.syncLightningAddress();
+      s.mint.fault = 'none';
+      const [record] = (await s.store.read()).pendingOps;
+      // The list path reads the quote as paid. Then the request lands, and its
+      // ecash is spent by another holder of the wallet's proofs.
+      const ask = s.mint.getDeposit.bind(s.mint);
+      let asked = 0;
+      s.mint.getDeposit = async (mint, quote) => {
+        const status = await ask(mint, quote);
+        if (++asked === 2) {
+          s.mint.land(record);
+          s.mint.deposits.get('q1')!.state = 'ISSUED';
+          (record.outputs.keep as Array<{ secret: string }>).forEach((output) => s.mint.spent.add(output.secret));
+        }
+        return status;
+      };
+      const arrived = s.mint.arrived;
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      // No second request is made for it, and the server is told it is done.
+      expect(s.mint.arrived).toBe(arrived);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('leaves a request recorded for an ordinary deposit to that deposit', async () => {
+      const s = await ready();
+      const deposit = await s.wallet.startDeposit(100);
+      s.mint.payDeposit(deposit.quote);
+      s.mint.fault = 'dropped';
+      await expect(s.wallet.checkDeposit(deposit.quote)).rejects.toThrow('Failed to fetch');
+      expect((await s.store.read()).pendingOps).toMatchObject([{ kind: 'deposit', quote: deposit.quote }]);
+      s.mint.fault = 'none';
+
+      await s.wallet.refresh();
+      await s.wallet.syncLightningAddress();
+
+      // The quote is not asked about the way a Lightning address quote is.
+      expect(s.mint.depositChecks).toEqual([]);
+    });
+
+    it('stops asking a mint that does not answer after two tries in a run', async () => {
+      const s = await ready();
+      for (let index = 0; index < 50; index++) {
+        s.mint.lockedQuote(`q${index}`, 1, s.key);
+        s.server.add(`q${index}`, s.key);
+      }
+      s.mint.failDepositChecks = true;
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.mint.depositChecks).toHaveLength(2);
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('forgets its own requests for a quote that another holder of the key collected', async () => {
+      let clock = NOW;
+      const s = await ready({ now: () => clock });
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.mint.fault = 'dropped';
+      await s.wallet.syncLightningAddress();
+      expect((await s.store.read()).pendingOps).toHaveLength(1);
+      s.mint.fault = 'none';
+      // Another device mints the quote.
+      s.mint.deposits.get('q1')!.state = 'ISSUED';
+
+      // While this wallet's own request might still arrive, the quote stays listed.
+      clock += 60_000;
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect(s.server.reported).toEqual([]);
+
+      clock += 4 * 60_000;
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+      expect(s.mint.arrived).toBe(0);
+      expect(s.wallet.getSnapshot().total).toBe(0);
+    });
+
+    it('leaves a quote listed when its mint is refused before anything is sent', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      // What the mint layer does for a mint that cannot restore ecash after a lost answer.
+      vi.spyOn(s.mint, 'mintDeposit').mockRejectedValue(new UnsupportedMintError('This mint cannot restore ecash'));
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.reported).toEqual([]);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('comes back to a page whose report failed, and reports then', async () => {
+      const s = await ready();
+      s.server.pageSize = 1;
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+      s.mint.lockedQuote('q2', 1, s.key, 'UNPAID');
+      s.server.add('q2', s.key);
+      s.server.failReports = true;
+      await expect(s.wallet.syncLightningAddress()).rejects.toThrow('server error');
+
+      s.server.failReports = false;
+      s.server.calls.length = 0;
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.calls.filter((call) => call.startsWith('list'))[0]).toBe('list start');
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q1' }]);
+      expect(s.wallet.getSnapshot().total).toBe(21);
+    });
+
+    it('starts from the oldest quote again after the server refuses where it had got to', async () => {
+      const s = await ready();
+      s.server.pageSize = 1;
+      for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+        s.mint.lockedQuote(id, 1, s.key, 'UNPAID');
+        s.server.add(id, s.key);
+      }
+      await s.wallet.syncLightningAddress();
+      s.server.refuseCursors = true;
+      await expect(s.wallet.syncLightningAddress()).rejects.toThrow('cursor is not valid');
+
+      s.server.calls.length = 0;
+      await expect(s.wallet.syncLightningAddress()).rejects.toThrow('cursor is not valid');
+
+      expect(s.server.calls.filter((call) => call.startsWith('list'))[0]).toBe('list start');
+    });
+
+    it('never reports an unpaid quote whose expiry the server did not give', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key, 'UNPAID', nowSeconds - 86_400);
+      s.server.add('q1', s.key, { expiresAt: null });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('runs once when asked twice at the same time', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q1', 21, s.key);
+      s.server.add('q1', s.key);
+
+      const [first, second] = await Promise.all([s.wallet.syncLightningAddress(), s.wallet.syncLightningAddress()]);
+
+      expect([first, second]).toEqual([21, 21]);
+      expect(s.server.calls.filter((call) => call.startsWith('list'))).toHaveLength(1);
     });
   });
 });

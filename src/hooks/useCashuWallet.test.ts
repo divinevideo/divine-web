@@ -1,39 +1,59 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useCashuWallet } from '@/hooks/useCashuWallet';
+import { resetCashuWallets, useCashuWallet } from '@/hooks/useCashuWallet';
 
 const mocks = vi.hoisted(() => ({
   pubkey: 'aa'.repeat(32),
+  method: 'nsec' as string,
   signer: {},
   nostr: {},
-  walletDeps: [] as Array<{ locks?: unknown }>,
+  lightningAddressApiUrl: null as string | null,
+  createLightningAddressApi: vi.fn((_options: { baseUrl: string }) => ({})),
+  walletDeps: [] as Array<{ locks?: unknown; lightningAddress?: unknown }>,
+  syncLightningAddress: vi.fn(async () => 0),
 }));
 
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: mocks.nostr }) }));
 vi.mock('@/config/wallet', () => ({
   getDefaultCashuMints: () => [],
+  getLightningAddressApiUrl: () => mocks.lightningAddressApiUrl,
   isCashuWalletEnabled: () => true,
   isNutzapSendEnabled: () => false,
 }));
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: { pubkey: mocks.pubkey }, signer: mocks.signer }),
+  useCurrentUser: () => ({ user: { pubkey: mocks.pubkey, method: mocks.method }, signer: mocks.signer }),
 }));
 vi.mock('@/hooks/useProtectedMinorStatus', () => ({
   useProtectedMinorStatus: () => ({ isKnown: true, state: 'not_protected' }),
 }));
 vi.mock('@/lib/cashu/wallet', () => ({
   CashuWallet: class {
-    constructor(deps: { locks?: unknown }) {
+    constructor(deps: { locks?: unknown; lightningAddress?: unknown }) {
       mocks.walletDeps.push(deps);
     }
     private snapshot = { status: 'ready' };
     subscribe = () => () => {};
     getSnapshot = () => this.snapshot;
+    load = async () => {};
+    refresh = async () => {};
+    claimNutzaps = async () => 0;
+    syncLightningAddress = mocks.syncLightningAddress;
   },
 }));
+vi.mock('@/lib/cashu/lightningAddress', () => ({ createLightningAddressApi: mocks.createLightningAddressApi }));
 vi.mock('@/lib/cashu/mint', () => ({ createMintOps: vi.fn() }));
 vi.mock('@/lib/cashu/walletStore', () => ({ createIndexedDbWalletStore: vi.fn() }));
+
+beforeEach(() => {
+  resetCashuWallets();
+  mocks.pubkey = 'aa'.repeat(32);
+  mocks.method = 'nsec';
+  mocks.lightningAddressApiUrl = null;
+  mocks.walletDeps.length = 0;
+  mocks.createLightningAddressApi.mockClear();
+  mocks.syncLightningAddress.mockClear();
+});
 
 it('never exposes the previous wallet while the next account loads', async () => {
   const { result, rerender } = renderHook(() => useCashuWallet());
@@ -65,4 +85,38 @@ it('tells the wallet whether this browser can take wallet operations one at a ti
   await waitFor(() => expect(second.result.current.wallet).not.toBeNull());
   expect(mocks.walletDeps.at(-1)).toHaveProperty('locks', locks);
   vi.unstubAllGlobals();
+});
+
+describe('Lightning address', () => {
+  async function loadWallet() {
+    const { result } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    await result.current.load();
+  }
+
+  it('gives the wallet no Lightning address server unless one is configured', async () => {
+    await loadWallet();
+
+    expect(mocks.createLightningAddressApi).not.toHaveBeenCalled();
+    expect(mocks.walletDeps[0].lightningAddress).toBeUndefined();
+  });
+
+  it('gives the wallet the configured server and syncs the address when the wallet loads', async () => {
+    mocks.lightningAddressApiUrl = 'https://names.example';
+
+    await loadWallet();
+
+    expect(mocks.createLightningAddressApi.mock.calls[0][0]).toMatchObject({ baseUrl: 'https://names.example' });
+    expect(mocks.walletDeps[0].lightningAddress).toBeDefined();
+    expect(mocks.syncLightningAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['extension', 'bunker'])('does not sync for a %s signer, which would ask the user to approve each request', async (method) => {
+    mocks.lightningAddressApiUrl = 'https://names.example';
+    mocks.method = method;
+
+    await loadWallet();
+
+    expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
+  });
 });
