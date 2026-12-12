@@ -641,25 +641,37 @@ rebuilds the ecash, at once or on a later load.
   minutes after the mint first says so, that deposit or nutzap is not asked
   for again. After that a swap's record is forgotten. A deposit's is kept
   until the deposit is in, because a quote is issued only once and the old
-  request may still be the one the mint carries out.
-- While a nutzap's locking request is unsettled the zap is reported as
-  pending, never as failed, and nothing else is paid to the same target:
-  `useZaps` asks the wallet about an earlier nutzap before it picks any way
-  of paying. If the earlier one went through it is delivered, and reported
-  for the amount it was. A mint that cannot be asked holds a target up for an
-  hour at most; the record outlives that and the nutzap is still delivered if
-  the mint answers later.
+  request may still be the one the mint carries out. When collecting a
+  deposit the quote's state is asked first and the recorded requests second,
+  so a request that lands in between is seen.
+- While an earlier nutzap to a target is unsettled (its locking request not
+  heard back from, or locked and waiting for a signature, or signed and not
+  yet taken by a relay) the zap is reported as pending, never as failed, and
+  nothing else is paid to that target: `useZaps` asks the wallet about an
+  earlier nutzap before it picks any way of paying. A video is the same
+  target after an edit; it is told by its address. If the earlier nutzap went
+  through it is delivered, and reported for the amount it was. Finding that
+  nothing is in the way is one read of the stored record and does not wait
+  for the wallet's turn. A mint that cannot be asked holds a target up for an
+  hour at most; after that the user may pay another way, the record is kept,
+  and the nutzap is still delivered if the mint answers later, so both can
+  then go through.
 - A refusal by the mint does not prove the request failed: the library
   re-sends a request after a network error (on mints that advertise NUT-19),
   and the copy can be refused when the first went through. The wallet asks
   what was signed even then.
 - Ecash is not brought into a mint that does not offer NUT-09, nor locked
   there for a nutzap: such a mint cannot be added, deposited to, sent
-  nutzaps from, or collect them, and is left out of the account's kind 10019.
-  Ecash already held there can still pay a Lightning invoice, without this
-  protection.
+  nutzaps from, or collect them, and is taken out of the account's kind
+  10019. A mint this device does not hold is left in that event as it is:
+  another device or app may collect there. Ecash already held at a mint
+  without NUT-09 can still pay a Lightning invoice, without this protection.
 - A request to a mint is given a minute; a Lightning payment, which a mint
-  answers only once it has settled, is given five.
+  answers only once it has settled, is given five. On a mint that advertises
+  NUT-19 the library repeats a timed-out request, so a payment can keep the
+  wallet busy for several times that.
+- A mint that does not answer is tried twice in a pass over waiting records
+  or waiting nutzaps, not once for each.
 
 What is not recovered: the unused part of a fee reserve when the answer to a
 Lightning payment is lost.
