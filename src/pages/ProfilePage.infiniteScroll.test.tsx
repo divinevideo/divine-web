@@ -162,7 +162,11 @@ describe('ProfilePage infinite scroll', () => {
     const playAllButton = screen.getByRole('button', { name: /common\.playAll|play all/i });
     expect(playAllButton).toBeInTheDocument();
 
-    fireEvent.click(playAllButton);
+    fireEvent.click(screen.getByRole('button', { name: 'List view' }));
+    expect(playAllButton).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
+    fireEvent.click(screen.getByRole('button', { name: /common\.playAll|play all/i }));
     expect(window.location.search).toContain('play=compilation');
   }, 20_000);
 });

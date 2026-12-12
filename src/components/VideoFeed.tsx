@@ -53,7 +53,6 @@ interface VideoFeedProps {
   className?: string;
   verifiedOnly?: boolean; // Filter to show only ProofMode verified videos
   mode?: 'auto-play' | 'thumbnail'; // Display mode for video cards
-  hideCompilationLauncher?: boolean;
   /**
    * Brand accent color applied to each VideoCard's offset shadow.
    * Used to give each feed type a distinct visual identity
@@ -81,7 +80,6 @@ export function VideoFeed({
   className,
   verifiedOnly = false,
   mode = 'auto-play',
-  hideCompilationLauncher = false,
   accent,
   'data-testid': testId,
   'data-hashtag-testid': hashtagTestId,
@@ -315,7 +313,7 @@ export function VideoFeed({
         },
       })
     : null;
-  const compilationLauncher = !hideCompilationLauncher && compilationUrl ? (
+  const compilationLauncher = compilationUrl ? (
     <div className="mb-4 flex justify-end">
       <Button
         type="button"

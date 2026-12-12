@@ -490,7 +490,7 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              {compilationUrl && (
+              {viewMode === 'grid' && compilationUrl && (
                 <Button
                   type="button"
                   variant="outline"
@@ -607,7 +607,6 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
               feedType="profile"
               sortMode={sortMode}
               pubkey={pubkey}
-              hideCompilationLauncher
               data-testid="video-feed-profile"
               data-profile-testid={`feed-profile-${identifier}`}
               className="space-y-6"
