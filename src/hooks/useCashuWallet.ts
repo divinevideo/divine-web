@@ -1,0 +1,177 @@
+// ABOUTME: React access to the current account's built-in Cashu wallet
+// ABOUTME: Loads the wallet code on demand and keeps one wallet instance per account
+
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useNostr } from '@nostrify/react';
+import type { NostrSigner } from '@nostrify/nostrify';
+
+import { PRIMARY_RELAY, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
+import { getDefaultCashuMints, getLightningAddressApiUrl, isCashuWalletEnabled, isNutzapSendEnabled } from '@/config/wallet';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
+import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
+import type { CashuWallet, WalletNostrClient, WalletSnapshot } from '@/lib/cashu/wallet';
+
+const EMPTY_SNAPSHOT: WalletSnapshot = Object.freeze({
+  status: 'idle',
+  mints: [],
+  balances: {},
+  total: 0,
+  pendingTotal: 0,
+  deposits: [],
+  undeliveredNutzaps: 0,
+});
+
+/** The app's relay pool: pooled queries and publishes, plus direct access to one relay. */
+type AppNostr = Pick<WalletNostrClient, 'query' | 'event'> & RelaySource;
+
+interface WalletEntry {
+  wallet: Promise<CashuWallet>;
+  /** The signer is rebuilt when a hosted session renews; the wallet always uses the latest. */
+  signer: { current: NostrSigner };
+  nostr: { current: AppNostr };
+}
+
+const entries = new Map<string, WalletEntry>();
+
+function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, isHosted: boolean): WalletEntry {
+  // One account is active at a time. Dropping the others keeps their decrypted wallet keys out of memory.
+  for (const other of entries.keys()) {
+    if (other !== pubkey) entries.delete(other);
+  }
+  let entry = entries.get(pubkey);
+  if (!entry) {
+    const signerRef = { current: signer };
+    const nostrRef = { current: nostr };
+    const liveSigner: NostrSigner = {
+      getPublicKey: () => signerRef.current.getPublicKey(),
+      signEvent: (event) => signerRef.current.signEvent(event),
+      get nip44() {
+        return signerRef.current.nip44;
+      },
+    };
+    const liveNostr: WalletNostrClient = {
+      readComplete: (filters, relayUrl, signal) => readUntilEose(nostrRef.current, relayUrl, filters, signal),
+      query: (filters, options) => nostrRef.current.query(filters, options),
+      event: (event, options) => nostrRef.current.event(event, options),
+    };
+    const lightningAddressApiUrl = getLightningAddressApiUrl();
+    const wallet = Promise.all([
+      import('@/lib/cashu/wallet'),
+      import('@/lib/cashu/mint'),
+      import('@/lib/cashu/walletStore'),
+      import('@/lib/cashu/lightningAddress'),
+    ]).then(([{ CashuWallet }, { createMintOps }, { createIndexedDbWalletStore }, { createLightningAddressApi }]) => new CashuWallet({
+      pubkey,
+      signer: liveSigner,
+      nostr: liveNostr,
+      mint: createMintOps(),
+      store: createIndexedDbWalletStore(pubkey),
+      relayUrl: PRIMARY_RELAY.url,
+      defaultMints: getDefaultCashuMints(),
+      // Hosted accounts get a wallet without asking, but only after the wallet
+      // has checked the account's own relays for one: a hosted key can be an
+      // imported key. Any other account gets one when its owner adds a mint.
+      autoCreate: isHosted,
+      lookupRelays: getRelayUrls(PROFILE_RELAYS),
+      nutzapsEnabled: isNutzapSendEnabled(),
+      // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
+      locks: navigator.locks ?? null,
+      lightningAddress: lightningAddressApiUrl
+        ? createLightningAddressApi({ baseUrl: lightningAddressApiUrl, signer: liveSigner })
+        : undefined,
+      mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
+    }));
+    entry = { wallet, signer: signerRef, nostr: nostrRef };
+    entries.set(pubkey, entry);
+    wallet.catch(() => entries.delete(pubkey));
+  }
+  entry.signer.current = signer;
+  entry.nostr.current = nostr;
+  return entry;
+}
+
+/** Forget every wallet instance. Balances stay in local storage; decrypted wallet keys leave memory. */
+export function resetCashuWallets(): void {
+  entries.clear();
+}
+
+const noSubscription = () => () => {};
+
+export interface UseCashuWalletResult {
+  /** The wallet feature is on and this account may use it. */
+  available: boolean;
+  wallet: CashuWallet | null;
+  snapshot: WalletSnapshot;
+  /** Read the wallet from the relay, creating it if there is none. Safe to call repeatedly. */
+  load: () => Promise<void>;
+}
+
+/**
+ * The current account's wallet.
+ *
+ * With `autoLoad`, a wallet is loaded (and created when missing) as soon as
+ * the account is known, but only hosted accounts can be given a new wallet
+ * without asking. Extension and bunker signers load on demand, so signing in
+ * never raises approval prompts nobody asked for.
+ */
+export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWalletResult {
+  const { user, signer, isHostedAccount } = useCurrentUser();
+  const { nostr } = useNostr();
+  const minor = useProtectedMinorStatus();
+
+  const pubkey = user?.pubkey;
+  // Fail closed while the protected-minor check is pending or unknown.
+  const available = isCashuWalletEnabled() && !!pubkey && !!signer && minor.isKnown && minor.state !== 'protected';
+  const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
+
+  const [loaded, setLoaded] = useState<{ pubkey: string; wallet: CashuWallet } | null>(null);
+  const wallet = available && loaded?.pubkey === pubkey ? loaded?.wallet ?? null : null;
+
+  useEffect(() => {
+    if (!available || !pubkey || !signer) {
+      setLoaded(null);
+      // Signed out, or not allowed a wallet: forget any wallet held for a previous account.
+      if (!pubkey) resetCashuWallets();
+      return;
+    }
+    let cancelled = false;
+    getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet
+      .then((instance) => {
+        if (!cancelled) setLoaded({ pubkey, wallet: instance });
+      })
+      .catch((error) => {
+        console.warn('[cashu] Wallet code failed to load', error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [available, pubkey, signer, nostr, isHostedAccount]);
+
+  const snapshot = useSyncExternalStore(
+    wallet?.subscribe ?? noSubscription,
+    wallet?.getSnapshot ?? (() => EMPTY_SNAPSHOT),
+  );
+
+  const load = useCallback(async () => {
+    if (!wallet) return;
+    await wallet.load();
+    // Settle anything a previous attempt left in flight.
+    void wallet.refresh();
+    // Collect any nutzaps that arrived while this account was away.
+    void wallet.claimNutzaps().catch((error) => console.warn('[cashu] Nutzap collection failed', error));
+    // Each run signs requests to the Lightning address server, so it is left
+    // out for signers that would ask the user to approve every one.
+    if (!promptsOnUse) {
+      void wallet.syncLightningAddress().catch((error) => console.warn('[cashu] Lightning address sync failed', error));
+    }
+  }, [wallet, promptsOnUse]);
+
+  useEffect(() => {
+    if (options.autoLoad && wallet && !promptsOnUse) {
+      void load();
+    }
+  }, [options.autoLoad, wallet, promptsOnUse, load]);
+
+  return useMemo(() => ({ available, wallet, snapshot, load }), [available, wallet, snapshot, load]);
+}

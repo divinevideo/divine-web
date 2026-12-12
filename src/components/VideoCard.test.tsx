@@ -170,6 +170,19 @@ vi.mock('@/lib/moduleLoadRecovery', () => ({
   reloadAfterModuleLoadFailure: dialogMocks.reloadAfterModuleLoadFailure,
 }));
 
+const zapFlowMocks = vi.hoisted(() => ({
+  /** How many times the zap flow (invoice fetching and decoding) has been evaluated. */
+  zapRequestLoads: 0,
+}));
+
+vi.mock('@/lib/zaps/zapRequest', async (importOriginal) => {
+  zapFlowMocks.zapRequestLoads += 1;
+  return importOriginal();
+});
+
+// Read before any test renders: importing a card must not evaluate the zap flow.
+const zapFlowLoadedWithCard = zapFlowMocks.zapRequestLoads > 0;
+
 vi.mock('@/components/VideoCommentsModal', () => ({
   VideoCommentsModal: ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) => {
     dialogMocks.throwIfChunkFails('VideoCommentsModal');
@@ -1058,6 +1071,10 @@ describe('VideoCard', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Lists' }));
       expect(await screen.findByTestId('add-to-list-dialog')).toBeInTheDocument();
+    });
+
+    it('keeps the zap flow out of the code a card loads with', () => {
+      expect(zapFlowLoadedWithCard).toBe(false);
     });
 
     it('asks for every dialog chunk to be fetched once the page is idle', async () => {

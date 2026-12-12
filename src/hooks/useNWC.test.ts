@@ -54,7 +54,7 @@ describe('useNWC wallet SDK loading', () => {
         }
         pay = pay;
       }
-      return { LN: MockLN };
+      return { LN: MockLN, nwc: {} };
     });
 
     const result = await loadHook();
@@ -168,5 +168,84 @@ describe('useNWC wallet SDK loading', () => {
     await expect(
       result.current.sendPayment({ connectionString: URI, isConnected: true }, 'lnbc1invoice'),
     ).rejects.toThrow(/^Couldn't load the wallet tools$/);
+  });
+
+  describe('a payment that fails', () => {
+    const connection = { connectionString: URI, isConnected: true };
+
+    /** An SDK whose payment rejects with an error built from the SDK's own error classes. */
+    async function sdkRejectingWith(build: (errors: typeof import('@getalby/sdk').nwc) => unknown) {
+      const { nwc } = await vi.importActual<typeof import('@getalby/sdk')>('@getalby/sdk');
+      const pay = vi.fn().mockRejectedValue(build(nwc));
+      vi.doMock('@getalby/sdk', () => ({ nwc, LN: class { pay = pay; } }));
+      return (await loadHook()).current.sendPayment(connection, 'lnbc1invoice');
+    }
+
+    it('is a definite failure when the wallet answers that it has too little', async () => {
+      const payment = sdkRejectingWith((nwc) => new nwc.Nip47WalletError('not enough sats', 'INSUFFICIENT_BALANCE'));
+      await expect(payment).rejects.toMatchObject({
+        name: 'NwcPaymentError',
+        outcome: 'failed',
+        code: 'INSUFFICIENT_BALANCE',
+        message: 'Insufficient balance in connected wallet.',
+      });
+    });
+
+    it('is a definite failure when the wallet relay could not be reached at all', async () => {
+      const payment = sdkRejectingWith((nwc) => new nwc.Nip47NetworkError('Failed to connect to wss://relay.example', 'OTHER'));
+      await expect(payment).rejects.toMatchObject({ outcome: 'failed' });
+    });
+
+    it('leaves the outcome open when the wallet says the payment failed', async () => {
+      const payment = sdkRejectingWith((nwc) => new nwc.Nip47WalletError('no route', 'PAYMENT_FAILED'));
+      await expect(payment).rejects.toMatchObject({ outcome: 'unknown', code: 'PAYMENT_FAILED', message: 'Payment failed: no route' });
+    });
+
+    it('leaves the outcome open when no reply comes back', async () => {
+      const payment = sdkRejectingWith((nwc) => new nwc.Nip47ReplyTimeoutError('reply timeout: event abc', 'INTERNAL'));
+      await expect(payment).rejects.toMatchObject({ outcome: 'unknown', message: 'Payment timed out. Please try again.' });
+    });
+
+    it('leaves the outcome open for an error worded like a refusal', async () => {
+      const payment = sdkRejectingWith(() => new Error('insufficient balance'));
+      await expect(payment).rejects.toMatchObject({ outcome: 'unknown' });
+    });
+
+    it('leaves the outcome open when it gives up waiting, because the wallet may still pay', async () => {
+      vi.useFakeTimers();
+      vi.doMock('@getalby/sdk', () => ({ nwc: {}, LN: class { pay = () => new Promise(() => {}); } }));
+      const result = await loadHook();
+      const payment = result.current.sendPayment(connection, 'lnbc1invoice');
+      const expectation = expect(payment).rejects.toMatchObject({ outcome: 'unknown', message: 'Payment timed out. Please try again.' });
+      await vi.advanceTimersByTimeAsync(15000);
+      await expectation;
+    });
+
+    it('is a definite failure when nothing could be sent: no usable connection string, or no wallet tools', async () => {
+      const { nwc } = await vi.importActual<typeof import('@getalby/sdk')>('@getalby/sdk');
+      const pay = vi.fn().mockResolvedValue({ preimage: '00' });
+      vi.doMock('@getalby/sdk', () => ({ nwc, LN: class { pay = pay; } }));
+      const result = await loadHook();
+      for (const connectionString of ['', URI.replace(/&secret=.*/, ''), URI.replace(/relay=[^&]*&/, '')]) {
+        await expect(result.current.sendPayment({ connectionString, isConnected: true }, 'lnbc1invoice'))
+          .rejects.toMatchObject({ outcome: 'failed' });
+      }
+      expect(pay).not.toHaveBeenCalled();
+
+      // Forms the SDK itself accepts are not turned away: no slashes, and a relay address with its own query.
+      for (const connectionString of [
+        URI.replace('nostr+walletconnect://', 'nostr+walletconnect:'),
+        URI.replace('relay=wss%3A%2F%2Frelay.example', 'relay=wss://relay.example/?token=1'),
+      ]) {
+        await expect(result.current.sendPayment({ connectionString, isConnected: true }, 'lnbc1invoice'))
+          .resolves.toEqual({ preimage: '00' });
+      }
+
+      vi.resetModules();
+      vi.doMock('@getalby/sdk', failingSdkImport);
+      const second = await loadHook();
+      await expect(second.current.sendPayment(connection, 'lnbc1invoice'))
+        .rejects.toMatchObject({ outcome: 'failed', message: 'Couldn\'t load the wallet tools' });
+    });
   });
 });
