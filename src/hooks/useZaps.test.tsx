@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
   wallet: {
     canNutzap: vi.fn(() => false),
+    settleEarlierNutzap: vi.fn(async (): Promise<object | null> => null),
     sendNutzap: vi.fn(),
     payInvoice: vi.fn(),
   },
@@ -25,12 +26,13 @@ const mocks = vi.hoisted(() => ({
   resolveZapEndpoint: vi.fn(async () => 'https://pay.example.com/cb' as string | null),
   fetchZapInvoice: vi.fn(async () => 'lnbc1invoice'),
   signEvent: vi.fn(async (event: object) => ({ ...event, id: 'id', pubkey: 'bb'.repeat(32), sig: 'sig' })),
+  t: vi.fn((key: string, _options?: object) => key),
   nutzapsEnabled: false,
   nostrQuery: vi.fn(async (): Promise<unknown[]> => []),
 }));
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: mocks.t }),
 }));
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: mocks.nostrQuery } }) }));
 vi.mock('@/config/wallet', async (importOriginal) => ({
@@ -86,6 +88,7 @@ beforeEach(() => {
   mocks.nutzapsEnabled = false;
   mocks.nostrQuery.mockResolvedValue([]);
   mocks.wallet.canNutzap.mockReturnValue(false);
+  mocks.wallet.settleEarlierNutzap.mockResolvedValue(null);
 });
 
 describe('useZaps', () => {
@@ -253,6 +256,32 @@ describe('useZaps', () => {
       expect(webln.sendPayment).not.toHaveBeenCalled();
       expect(result.current.invoice).toBeNull();
       expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+    });
+
+    it('pays nothing while an earlier nutzap to the same target is unresolved, even when the wallet can no longer afford one', async () => {
+      const { result, webln } = await setupWithNutzaps({ status: 'paid', spent: 21 });
+      // The earlier nutzap took its ecash with it, so the balance no longer covers another.
+      mocks.wallet.canNutzap.mockReturnValue(false);
+      mocks.wallet.settleEarlierNutzap.mockResolvedValue({ status: 'unknown', reason: 'payment-pending' });
+      await act(() => result.current.zap(60, ''));
+
+      expect(mocks.wallet.settleEarlierNutzap).toHaveBeenCalledWith(TARGET);
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+      expect(mocks.wallet.payInvoice).not.toHaveBeenCalled();
+      expect(webln.sendPayment).not.toHaveBeenCalled();
+      expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+    });
+
+    it('reports an earlier nutzap that turned out to have gone through, for the amount that was sent', async () => {
+      const { result } = await setupWithNutzaps({ status: 'paid', spent: 50 });
+      mocks.wallet.settleEarlierNutzap.mockResolvedValue({ status: 'paid', delivered: 21 });
+      await act(() => result.current.zap(50, ''));
+
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+      expect(mocks.toast).toHaveBeenCalledWith({ title: 'zapDialog.zappedTitle', description: 'zapDialog.zappedFromWalletDescription' });
+      expect(mocks.t).toHaveBeenCalledWith('zapDialog.zappedFromWalletDescription', { amount: 21 });
     });
 
     it('pays over Lightning when the nutzap definitely did not go out', async () => {

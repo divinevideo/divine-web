@@ -99,6 +99,14 @@ export function useZaps(
     setIsZapping(true);
     setInvoice(null);
     try {
+      // An earlier nutzap to this target that was never heard back from comes
+      // first, whatever the balance is now: it may already have gone through.
+      const earlier = wallet ? await wallet.settleEarlierNutzap(target) : null;
+      if (earlier?.status === 'paid') {
+        return succeed(t('zapDialog.zappedFromWalletDescription', { amount: earlier.delivered ?? amount }));
+      }
+      if (earlier) return stopAsPending();
+
       // 1. Nutzap: ecash straight to the creator's wallet, no Lightning hop.
       if (wallet && nutzapInfo && wallet.canNutzap(nutzapInfo, amount)) {
         const sent = await wallet.sendNutzap(nutzapInfo, amount, target, comment);

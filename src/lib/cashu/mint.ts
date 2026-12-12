@@ -14,6 +14,12 @@ const LIB_LOAD_TIMEOUT_MS = 15000;
  * is five minutes, during which the wallet (in every tab) would be waiting.
  */
 const MINT_REQUEST_TIMEOUT_MS = 60_000;
+/**
+ * A Lightning payment can properly take longer: the mint answers a melt only
+ * once the payment has settled or failed, and giving up on that wait costs the
+ * change from the fee reserve. So a melt keeps the library's own limit.
+ */
+const MELT_REQUEST_TIMEOUT_MS = 300_000;
 
 let libPromise: Promise<CashuLib> | null = null;
 
@@ -123,6 +129,13 @@ export function isAlreadySpentRefusal(error: unknown): boolean {
   return error.code === CODE_PROOFS_SPENT || /already spent/i.test(error.message);
 }
 
+export interface RestoredOutputs {
+  keep: WireProof[];
+  send: WireProof[];
+  /** Whether every output asked about came back signed. */
+  complete: boolean;
+}
+
 export interface MintInfoSummary {
   keysetId: string;
   feePpk: number;
@@ -174,8 +187,14 @@ export interface MintOps {
    * The ecash the mint issued for outputs saved earlier: empty lists when it
    * has signed none of them. Works however long ago the request was made.
    * Throws when the mint could not be asked; that is not an empty answer.
+   *
+   * The mint is asked about all the outputs in one request, so the answer
+   * describes one moment. `complete` is false when it has signed some of them
+   * and not others, which a mint that carries a request out in full never does.
    */
-  restoreOutputs(mintUrl: string, outputs: SavedOutputs): Promise<{ keep: WireProof[]; send: WireProof[] }>;
+  restoreOutputs(mintUrl: string, outputs: SavedOutputs): Promise<RestoredOutputs>;
+  /** Whether the mint can restore ecash at all (NUT-09). */
+  canRestore(mintUrl: string): Promise<boolean>;
   checkStates(mintUrl: string, proofs: WireProof[]): Promise<ProofState[]>;
   /** True only when every proof carries a DLEQ that verifies against the mint's keys. */
   verifyDleq(mintUrl: string, proofs: WireProof[]): Promise<boolean>;
@@ -241,12 +260,14 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
   const wallets = new Map<string, Promise<LibWallet>>();
 
   /**
-   * `forRestore` skips the check on the mint's current keyset: rebuilding
-   * ecash from outputs made earlier uses the keyset they were made for.
+   * `anyKeyset` skips the check on the mint's current keyset. It is for
+   * requests that create no new ecash: rebuilding ecash from outputs made
+   * earlier uses the keyset they were made for, and asking about a proof's
+   * state uses none.
    */
   async function connect(
     mintUrl: string,
-    { forRestore = false }: { forRestore?: boolean } = {},
+    { anyKeyset = false }: { anyKeyset?: boolean } = {},
   ): Promise<{ lib: CashuLib; wallet: LibWallet }> {
     const lib = await load();
     let pending = wallets.get(mintUrl);
@@ -262,17 +283,26 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     }
     const wallet = await pending;
     // Version 02 keysets are a different protocol (D12). Refuse rather than guess.
-    if (!forRestore && !isSupportedKeysetId(wallet.keysetId)) {
+    if (!anyKeyset && !hasSupportedKeyset(wallet)) {
       throw new UnsupportedMintError('This mint uses a keyset version this wallet does not support yet');
     }
     return { lib, wallet };
   }
 
   /**
-   * Refuse to bring ecash into a mint that cannot restore it (NUT-09): a lost
-   * answer there could not be recovered. Ecash already held at such a mint can
-   * still be spent.
+   * Refuse to bring ecash into a mint that cannot restore it (NUT-09), or to
+   * lock ecash there for someone else: a lost answer could not be recovered.
+   * Ecash already held at such a mint can still be paid out over Lightning.
    */
+  /** The library has no current keyset to offer when the mint's only active ones are of a kind it does not know. */
+  function hasSupportedKeyset(wallet: LibWallet): boolean {
+    try {
+      return isSupportedKeysetId(wallet.keysetId);
+    } catch {
+      return false;
+    }
+  }
+
   function requireRestore(wallet: LibWallet): void {
     if (!wallet.getMintInfo().isSupported(9).supported) {
       throw new UnsupportedMintError('This mint cannot restore ecash after a lost answer, which this wallet relies on');
@@ -333,6 +363,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
 
     async melt(mintUrl, quote, proofs) {
       const { lib, wallet } = await connect(mintUrl);
+      lib.setGlobalRequestOptions({ requestTimeout: MELT_REQUEST_TIMEOUT_MS });
       try {
         const current = await wallet.checkMeltQuoteBolt11(quote.quote);
         const result = await wallet.meltProofsBolt11(current, toLib(lib, proofs));
@@ -348,6 +379,8 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
           return { outcome: 'rejected', message: error.message };
         }
         throw error;
+      } finally {
+        lib.setGlobalRequestOptions({ requestTimeout: MINT_REQUEST_TIMEOUT_MS });
       }
     },
 
@@ -358,6 +391,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
 
     async sendLocked(mintUrl, proofs, amount, lockPubkey, beforeSend) {
       const { lib, wallet } = await connect(mintUrl);
+      requireRestore(wallet);
       const options = new lib.LockBuilder().addMainPubkey(normalizeLockPubkey(lockPubkey)).toOptions();
       const preview = await wallet.prepareSwapToSend(
         amount,
@@ -380,12 +414,20 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async restoreOutputs(mintUrl, outputs) {
-      const { lib, wallet } = await connect(mintUrl, { forRestore: true });
-      const restore = async (saved: unknown[]): Promise<WireProof[]> => {
-        if (saved.length === 0) return [];
-        const data = saved.map((entry) => lib.OutputData.deserialize(entry as Parameters<typeof lib.OutputData.deserialize>[0]));
-        const response = await wallet.mint.restore({ outputs: data.map((output) => output.blindedMessage) });
-        const signed = new Map(response.outputs.map((output, index) => [output.B_, response.signatures[index]]));
+      const { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
+      const deserialize = (saved: unknown[]) => (
+        saved.map((entry) => lib.OutputData.deserialize(entry as Parameters<typeof lib.OutputData.deserialize>[0]))
+      );
+      const keep = deserialize(outputs.keep);
+      const send = deserialize(outputs.send);
+      const all = [...keep, ...send];
+      if (all.length === 0) return { keep: [], send: [], complete: true };
+
+      // One request for both halves: asked separately, a request that lands in
+      // between would look half carried out.
+      const response = await wallet.mint.restore({ outputs: all.map((output) => output.blindedMessage) });
+      const signed = new Map(response.outputs.map((output, index) => [output.B_, response.signatures[index]]));
+      const rebuild = async (data: typeof all): Promise<WireProof[]> => {
         const proofs: Proof[] = [];
         for (const output of data) {
           const signature = signed.get(output.blindedMessage.B_);
@@ -396,19 +438,28 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
         }
         return toWire(lib, proofs);
       };
-      return { keep: await restore(outputs.keep), send: await restore(outputs.send) };
+      return {
+        keep: await rebuild(keep),
+        send: await rebuild(send),
+        complete: all.every((output) => signed.has(output.blindedMessage.B_)),
+      };
+    },
+
+    async canRestore(mintUrl) {
+      const { wallet } = await connect(mintUrl, { anyKeyset: true });
+      return wallet.getMintInfo().isSupported(9).supported;
     },
 
     async checkStates(mintUrl, proofs) {
       if (proofs.length === 0) return [];
-      const { wallet } = await connect(mintUrl);
+      const { wallet } = await connect(mintUrl, { anyKeyset: true });
       const states = await wallet.checkProofsStates(proofs.map(({ secret, id }) => ({ secret, id })));
       return states.map((state) => state.state as ProofState);
     },
 
     async verifyDleq(mintUrl, proofs) {
       if (proofs.length === 0) return false;
-      const { lib, wallet } = await connect(mintUrl);
+      const { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
       const result = await wallet.verifyMintSignatures(toLib(lib, proofs), { require: true });
       return result.invalid.length === 0 && result.valid.length === proofs.length;
     },

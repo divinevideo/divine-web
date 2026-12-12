@@ -68,9 +68,23 @@ function fakeIndexedDb() {
     },
   };
 
+  /** Every connection handed out. The browser can close one, after which it takes no more transactions. */
+  const connections: Array<typeof database & { closed: boolean; close: () => void; onclose?: () => void; onversionchange?: () => void }> = [];
+
   const factory = {
     open() {
-      const request: { result: typeof database; onsuccess?: () => void } = { result: database };
+      const connection = Object.assign(Object.create(database) as typeof database, {
+        closed: false,
+        close() {
+          connection.closed = true;
+        },
+        transaction() {
+          if (connection.closed) throw new DOMException('The database connection is closing.', 'InvalidStateError');
+          return database.transaction();
+        },
+      });
+      connections.push(connection);
+      const request: { result: typeof connection; onsuccess?: () => void } = { result: connection };
       queueMicrotask(() => request.onsuccess?.());
       return request;
     },
@@ -79,6 +93,7 @@ function fakeIndexedDb() {
   return {
     factory,
     records,
+    connections,
     failNextPut: () => {
       failNextPut = true;
     },
@@ -187,5 +202,45 @@ describe('IndexedDB wallet store', () => {
     const store = createIndexedDbWalletStore(PUBKEY, fakeIndexedDb().factory, legacy);
     await expect(store.read()).rejects.toThrow('unreadable');
     expect(legacy.items.size).toBe(1);
+  });
+});
+
+describe('the IndexedDB connection', () => {
+  it('is opened once and reused', async () => {
+    const db = fakeIndexedDb();
+    const store = createIndexedDbWalletStore(PUBKEY, db.factory, null);
+    await store.update((state) => {
+      state.mints.push('https://mint.example.com');
+    });
+    await store.read();
+    expect(db.connections).toHaveLength(1);
+  });
+
+  it('is opened again after the browser closes it', async () => {
+    const db = fakeIndexedDb();
+    const store = createIndexedDbWalletStore(PUBKEY, db.factory, null);
+    await store.update((state) => {
+      state.mints.push('https://mint.example.com');
+    });
+
+    db.connections[0].closed = true;
+    db.connections[0].onclose?.();
+
+    expect((await store.read()).mints).toEqual(['https://mint.example.com']);
+    expect(db.connections).toHaveLength(2);
+  });
+
+  it('gets out of the way of another tab that needs to upgrade the database, then opens again', async () => {
+    const db = fakeIndexedDb();
+    const store = createIndexedDbWalletStore(PUBKEY, db.factory, null);
+    await store.read();
+
+    db.connections[0].onversionchange?.();
+    expect(db.connections[0].closed).toBe(true);
+
+    await store.update((state) => {
+      state.mints.push('https://mint.example.com');
+    });
+    expect(db.connections).toHaveLength(2);
   });
 });

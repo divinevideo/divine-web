@@ -64,6 +64,13 @@ export interface PendingOperation {
   emptySince?: number;
   /** For a deposit: the quote it collects. */
   quote?: string;
+  /**
+   * For a deposit, when the mint had signed nothing for it and the wait for a
+   * late arrival was over. A new request may then be made, but this record
+   * is kept until the quote is settled: it is still the only way back to the
+   * ecash if the old request does get carried out.
+   */
+  stale?: boolean;
   /** For a lock: what is needed to announce the nutzap once its ecash is known. */
   nutzap?: Pick<PendingNutzap, 'mintUrl' | 'target' | 'comment' | 'relays'>;
   /** For a receive: the nutzap event being collected. */
