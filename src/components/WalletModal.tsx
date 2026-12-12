@@ -35,6 +35,8 @@ import type { NWCConnection, NWCInfo } from '@/hooks/useNWC';
 interface WalletModalProps {
   children?: React.ReactNode;
   className?: string;
+  /** Start open: the account menu passes on a tap that arrived while this panel's code was loading. */
+  defaultOpen?: boolean;
 }
 
 // Extracted AddWalletContent to prevent re-renders
@@ -213,9 +215,9 @@ const WalletContent = forwardRef<HTMLDivElement, {
 });
 WalletContent.displayName = 'WalletContent';
 
-export function WalletModal({ children, className }: WalletModalProps) {
+export function WalletModal({ children, className, defaultOpen = false }: WalletModalProps) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [connectionUri, setConnectionUri] = useState('');
   const [alias, setAlias] = useState('');
