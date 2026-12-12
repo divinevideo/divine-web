@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebLNProvider } from 'webln';
 
+import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { useZaps } from './useZaps';
 
 const CREATOR = 'aa'.repeat(32);
@@ -140,7 +141,7 @@ describe('useZaps', () => {
   it('does not pay again through WebLN after an NWC payment times out', async () => {
     mocks.hasWallet = false;
     mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
-    mocks.nwcSendPayment.mockRejectedValue(new Error('Payment timed out. Please try again.'));
+    mocks.nwcSendPayment.mockRejectedValue(new NwcPaymentError('Payment timed out. Please try again.', 'unknown'));
     const webln = weblnWith(async () => ({}));
     const { result } = setup(webln);
 
@@ -154,7 +155,8 @@ describe('useZaps', () => {
   it('does not pay again through WebLN after an NWC error that leaves the outcome open', async () => {
     mocks.hasWallet = false;
     mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
-    mocks.nwcSendPayment.mockRejectedValue(new Error('Payment failed: relay connection closed'));
+    // Not an error the payment hook classified, and worded like a refusal: still not proof.
+    mocks.nwcSendPayment.mockRejectedValue(new Error('Insufficient balance in connected wallet.'));
     const webln = weblnWith(async () => ({}));
     const { result } = setup(webln);
 
@@ -168,7 +170,7 @@ describe('useZaps', () => {
   it('moves on to WebLN after NWC definitely fails, then shows the invoice if that fails too', async () => {
     mocks.hasWallet = false;
     mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
-    mocks.nwcSendPayment.mockRejectedValue(new Error('Insufficient balance in connected wallet.'));
+    mocks.nwcSendPayment.mockRejectedValue(new NwcPaymentError('Insufficient balance in connected wallet.', 'failed', 'INSUFFICIENT_BALANCE'));
     const webln = weblnWith(async () => {
       throw new Error('User rejected');
     });
