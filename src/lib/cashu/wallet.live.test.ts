@@ -8,6 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { NSecSigner, type NostrEvent, type NostrFilter } from '@nostrify/nostrify';
 import { generateSecretKey, getPublicKey } from 'nostr-tools';
 
+import type { LightningAddressApi, LightningQuote, LightningQuoteRef, LightningRegistration } from './lightningAddress';
 import { createMintOps, type MintOps } from './mint';
 import { KIND_NUTZAP, KIND_NUTZAP_INFO } from './nip60';
 import { parseNutzapInfo } from './nip61';
@@ -73,7 +74,7 @@ describe.skipIf(!LIVE_MINT)('wallet against a live test mint', () => {
     const secret = generateSecretKey();
     const pubkey = getPublicKey(secret);
     const signer = new NSecSigner(secret);
-    const open = (walletStore: WalletStore = store, ops: MintOps = mint) => new CashuWallet({
+    const open = (walletStore: WalletStore = store, ops: MintOps = mint, lightningAddress?: LightningAddressApi) => new CashuWallet({
       pubkey,
       signer,
       nostr: relay,
@@ -83,6 +84,7 @@ describe.skipIf(!LIVE_MINT)('wallet against a live test mint', () => {
       defaultMints: [LIVE_MINT!],
       autoCreate: true,
       nutzapsEnabled: true,
+      lightningAddress,
     });
     return { pubkey, open };
   }
@@ -213,4 +215,59 @@ describe.skipIf(!LIVE_MINT)('wallet against a live test mint', () => {
     expect(await bobWallet.claimNutzaps()).toBe(0);
     expect(bobWallet.getSnapshot().total).toBe(21);
   }, 180_000);
+
+  it('collects a Lightning address payment: a quote someone else asked for, locked to the wallet key', async () => {
+    // Stands in for the name server: it keeps the registration and the quote list.
+    const server = {
+      registration: null as LightningRegistration | null,
+      quotes: [] as LightningQuote[],
+      reported: [] as LightningQuoteRef[],
+    };
+    const api: LightningAddressApi = {
+      getRegistration: async () => server.registration,
+      register: async (mintUrl, walletPubkey) => {
+        server.registration = { mintUrl, walletPubkey, address: null };
+        return { status: 'registered', registration: server.registration };
+      },
+      listQuotes: async () => ({
+        quotes: server.quotes.filter((quote) => !server.reported.some((ref) => ref.quoteId === quote.quoteId)),
+        nextCursor: null,
+      }),
+      reportCollected: async (refs) => {
+        server.reported.push(...refs);
+      },
+    };
+    const wallet = account().open(undefined, undefined, api);
+    await wallet.load();
+    expect(await wallet.syncLightningAddress()).toBe(0);
+    const walletPubkey = server.registration!.walletPubkey;
+
+    // What the name server does for a payer: ask the mint for an invoice whose
+    // ecash only the wallet key can claim (NUT-20).
+    const response = await fetch(`${LIVE_MINT}/v1/mint/quote/bolt11`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: 21, unit: 'sat', pubkey: `02${walletPubkey}` }),
+    });
+    const quote = await response.json() as { quote: string; expiry: number; pubkey?: string };
+    expect(quote.pubkey).toBe(`02${walletPubkey}`);
+    server.quotes.push({ mintUrl: LIVE_MINT!, quoteId: quote.quote, walletPubkey, expiresAt: quote.expiry });
+
+    // The test mint pays its own invoice.
+    let status = await mint.getDeposit(LIVE_MINT!, quote.quote);
+    for (let attempt = 0; attempt < 20 && status.state !== 'PAID'; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      status = await mint.getDeposit(LIVE_MINT!, quote.quote);
+    }
+    expect(status).toMatchObject({ state: 'PAID', amount: 21, lockXOnly: walletPubkey });
+
+    // Knowing the quote id is not enough: the mint refuses a request the wallet key did not sign.
+    await expect(mint.mintDeposit(LIVE_MINT!, 21, quote.quote)).rejects.toThrow();
+
+    expect(await wallet.syncLightningAddress()).toBe(21);
+    expect(wallet.getSnapshot().total).toBe(21);
+    expect(server.reported).toEqual([{ mintUrl: LIVE_MINT, quoteId: quote.quote }]);
+    expect(await wallet.syncLightningAddress()).toBe(0);
+    console.info(`[live] Lightning address: collected 21 sats from a quote locked to ${walletPubkey}`);
+  }, 120_000);
 });
