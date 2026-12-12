@@ -607,8 +607,10 @@ encrypted to self, and kind 10019 when nutzaps are on), plus a per-account
 record in IndexedDB that is written before anything is published. IndexedDB
 rather than `localStorage` because each change is one read-modify-write
 transaction that every tab sees at once; wallet operations are also taken one
-at a time across tabs with a Web Lock. That local record is not encrypted and
-is not cleared on sign-out.
+at a time across tabs with a Web Lock, and in a browser without Web Locks the
+wallet is unavailable. A tab does not see another tab's change until it next
+does something itself. That local record is not encrypted and is not cleared
+on sign-out.
 
 A wallet key is created only when the relay has positively answered that the
 account has no kind 17375 event and this browser has not already created one;
@@ -630,12 +632,30 @@ A deposit, a swap and a nutzap collection each ask a mint to sign new ecash.
 The outputs of such a request are stored before it is sent, and the record is
 removed in the same write that stores the result. If the answer never arrives,
 the wallet asks the mint which of those outputs it signed (NUT-09 restore) and
-rebuilds the ecash, at once or on a later load. "The mint could not be asked"
-is never read as "nothing was issued": the record stays. A request the mint
-has signed nothing for is given three minutes to arrive late before it is
-forgotten or tried again. A mint that does not offer NUT-09 cannot be added.
+rebuilds the ecash, at once or on a later load.
+
+- "The mint could not be asked" is never read as "nothing was issued". The
+  record stays, for as long as it takes.
+- A request the mint has signed nothing for may still arrive. Its record is
+  kept for three minutes after the mint first says so, and that deposit or
+  nutzap is not asked for again until then.
+- While a nutzap's locking request is in that state the zap is reported as
+  pending, never as failed, so it is not also paid over Lightning. If the
+  ecash does get locked, the nutzap is delivered.
+- A refusal by the mint does not prove the request failed: the library
+  re-sends a request after a network error (on mints that advertise NUT-19),
+  and the copy can be refused when the first went through. The wallet asks
+  what was signed even then.
+- Ecash is not brought into a mint that does not offer NUT-09: such a mint
+  cannot be added, deposited to, or collect nutzaps. Ecash already held there
+  can still be spent, without this protection.
+
 What is not recovered: the unused part of a fee reserve when the answer to a
 Lightning payment is lost.
+
+Use only fake-sats test mints with this build flag until this recovery work
+has been through its own review and someone has decided to hold real funds
+with it. It has been run against one mint implementation, on a test mint.
 
 The Divine relay acknowledges an event about two and a half minutes before it
 serves it back (measured December 2026), so a just-created wallet cannot be
