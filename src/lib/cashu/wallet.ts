@@ -56,8 +56,6 @@ const MAX_REMEMBERED_IDS = 2000;
  * that may arrive late. Until then its record is kept and it is not retried.
  */
 const OPERATION_GRACE_SECONDS = 3 * 60;
-/** A record whose mint can never be asked is dropped after this long, so it is not kept forever. */
-const OPERATION_MAX_SECONDS = 30 * 24 * 60 * 60;
 
 /** What asking the mint about a recorded request found. */
 type Resolution =
@@ -700,7 +698,8 @@ export class CashuWallet {
       state.proofs[mint] = dedupeProofs([...remaining, ...mine]);
       if (!state.dirtyMints.includes(mint)) state.dirtyMints.push(mint);
       if (operation.quote) {
-        state.deposits = state.deposits.filter((pending) => pending.quote !== operation.quote);
+        // A quote ID is only unique at the mint that issued it.
+        state.deposits = state.deposits.filter((pending) => !(pending.quote === operation.quote && pending.mint === mint));
       }
       if (operation.nutzapId) {
         state.redeemedNutzaps = remember(state.redeemedNutzaps, [operation.nutzapId]);
@@ -751,17 +750,14 @@ export class CashuWallet {
     return outcome;
   }
 
-  /** Settle every request whose answer never arrived. One the mint cannot answer for does not hold up the rest. */
+  /**
+   * Settle every request whose answer never arrived. One the mint cannot
+   * answer for does not hold up the rest, and stays on record however long
+   * that lasts: it may be the only way back to ecash the mint did issue.
+   */
   private async recoverOperations(): Promise<void> {
     for (const operation of (await this.readState()).pendingOps) {
-      try {
-        await this.resolveOperation(operation.id);
-      } catch (error) {
-        console.warn('[cashu] Could not ask the mint about an earlier request', error);
-        if (this.now() - operation.createdAt > OPERATION_MAX_SECONDS) {
-          await this.update((state) => forgetOperation(state, operation.id));
-        }
-      }
+      await this.settle(() => this.resolveOperation(operation.id));
     }
   }
 
@@ -928,7 +924,9 @@ export class CashuWallet {
     };
 
     // An earlier request for this deposit may have gone through with its answer lost.
-    const forThisDeposit = (operation: PendingOperation) => operation.kind === 'deposit' && operation.quote === quote;
+    const forThisDeposit = (operation: PendingOperation) => (
+      operation.kind === 'deposit' && operation.quote === quote && operation.mint === deposit.mint
+    );
     const earlier = await this.settleEarlier(forThisDeposit);
     if (earlier === 'recovered') {
       this.syncInBackground();

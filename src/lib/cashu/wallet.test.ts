@@ -1300,7 +1300,39 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(s.wallet.getSnapshot().total).toBe(100);
     });
 
-    it('keeps a record the mint cannot be asked about, and gives it up only after a month', async () => {
+    it('is not touched by a record for the same quote ID at another mint', async () => {
+      const s = setup();
+      await s.wallet.load();
+      const deposit = await s.wallet.startDeposit(100);
+      // Quote IDs are chosen by each mint, so two mints can hand out the same one.
+      await s.store.update((state) => {
+        state.pendingOps.push({
+          id: 'other-mint-request',
+          kind: 'deposit',
+          mint: v.MINT_2,
+          quote: deposit.quote,
+          outputs: { keep: [{ amount: 5, secret: 'issued-by-the-other-mint' }], send: [] },
+          spends: [],
+          createdAt: Math.floor(Date.now() / 1000),
+        });
+      });
+      s.mint.signed.add('issued-by-the-other-mint');
+
+      // Not this deposit's request: checking the deposit leaves it alone.
+      expect(await s.wallet.checkDeposit(deposit.quote)).toBe(false);
+      expect((await s.store.read()).pendingOps).toHaveLength(1);
+
+      // Settling it brings in the other mint's ecash and keeps this deposit on record.
+      await s.wallet.refresh();
+      expect(await s.store.read()).toMatchObject({ pendingOps: [], deposits: [{ quote: deposit.quote, mint: MINT }] });
+      expect(s.wallet.getSnapshot().balances[v.MINT_2]).toBe(5);
+
+      s.mint.payDeposit(deposit.quote);
+      expect(await s.wallet.checkDeposit(deposit.quote)).toBe(true);
+      expect(s.wallet.getSnapshot()).toMatchObject({ total: 105, deposits: [] });
+    });
+
+    it('keeps a record for as long as the mint cannot be asked, and settles it when it can', async () => {
       let clock = Date.parse('2026-12-12T00:00:00Z');
       const s = setup({ now: () => clock });
       const quote = await paidDeposit(s);
@@ -1308,13 +1340,14 @@ describe('a request to the mint whose answer never arrived', () => {
       s.mint.failRestore = true;
       await expect(s.wallet.checkDeposit(quote)).rejects.toThrow('Failed to fetch');
 
-      clock += 10 * MINUTE;
+      clock += 90 * 24 * 60 * MINUTE;
       await s.wallet.refresh();
       expect((await s.store.read()).pendingOps).toHaveLength(1);
 
-      clock += 31 * 24 * 60 * MINUTE;
+      s.mint.failRestore = false;
       await s.wallet.refresh();
       expect((await s.store.read()).pendingOps).toEqual([]);
+      expect(s.wallet.getSnapshot()).toMatchObject({ total: 100, deposits: [] });
     });
   });
 
