@@ -29,7 +29,7 @@ vi.mock('@/lib/cashu/wallet', () => ({
   },
 }));
 vi.mock('@/lib/cashu/mint', () => ({ createMintOps: vi.fn() }));
-vi.mock('@/lib/cashu/walletStore', () => ({ createLocalWalletStore: vi.fn() }));
+vi.mock('@/lib/cashu/walletStore', () => ({ createIndexedDbWalletStore: vi.fn() }));
 
 it('never exposes the previous wallet while the next account loads', async () => {
   const { result, rerender } = renderHook(() => useCashuWallet());
