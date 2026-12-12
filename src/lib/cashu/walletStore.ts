@@ -49,6 +49,16 @@ export interface UndeliveredNutzap {
 
 export interface WalletState {
   version: 1;
+  /**
+   * Our newest signed wallet event (kind 17375, encrypted to self), kept
+   * because the relay can take minutes to serve an event it has accepted. Until
+   * it does, this copy is what stops a reload from creating a second wallet key.
+   */
+  walletEvent?: NostrEvent;
+  /** Wallet events of ours that another device's wallet replaced. Their keys can still redeem nutzaps locked to them. */
+  retiredWalletEvents: NostrEvent[];
+  /** Our newest signed nutzap info event (kind 10019), re-sent as is rather than re-signed. */
+  nutzapInfoEvent?: NostrEvent;
   mints: string[];
   /** Spendable proofs by normalized mint URL. */
   proofs: Record<string, WireProof[]>;
@@ -74,6 +84,7 @@ export interface WalletStore {
 export function emptyWalletState(): WalletState {
   return {
     version: 1,
+    retiredWalletEvents: [],
     mints: [],
     proofs: {},
     deposits: [],

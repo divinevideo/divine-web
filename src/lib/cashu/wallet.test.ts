@@ -120,9 +120,16 @@ class FakeRelay implements WalletNostrClient {
   events: NostrEvent[] = [];
   rejectedKinds = new Set<number>();
   failReads = false;
+  /** Accept writes but do not serve them back until `catchUp()`, like the production relay. */
+  lagging = false;
+  private unserved = new Set<string>();
+
+  catchUp(): void {
+    this.unserved.clear();
+  }
 
   private match(filters: NostrFilter[]): NostrEvent[] {
-    return this.events.filter((event) => filters.some((filter) => (
+    return this.events.filter((event) => !this.unserved.has(event.id) && filters.some((filter) => (
       (!filter.kinds || filter.kinds.includes(event.kind)) &&
       (!filter.authors || filter.authors.includes(event.pubkey)) &&
       (!filter['#p'] || event.tags.some((tag) => tag[0] === 'p' && filter['#p']!.includes(tag[1])))
@@ -144,10 +151,17 @@ class FakeRelay implements WalletNostrClient {
       this.events = this.events.filter((stored) => !ids.has(stored.id));
       return;
     }
+    if (this.events.some((stored) => stored.id === event.id)) return;
     if (event.kind >= 10000 && event.kind < 20000) {
-      this.events = this.events.filter((stored) => !(stored.kind === event.kind && stored.pubkey === event.pubkey));
+      const rivals = this.events.filter((stored) => stored.kind === event.kind && stored.pubkey === event.pubkey);
+      const keepsExisting = rivals.some((stored) => (
+        stored.created_at > event.created_at || (stored.created_at === event.created_at && stored.id < event.id)
+      ));
+      if (keepsExisting) return;
+      this.events = this.events.filter((stored) => !rivals.includes(stored));
     }
     this.events.push(event);
+    if (this.lagging) this.unserved.add(event.id);
   });
 
   ofKind(kind: number): NostrEvent[] {
@@ -269,18 +283,105 @@ describe('wallet creation', () => {
     expect(info.lockPubkey).toBe(`02${v.WALLET_XONLY_ODD}`);
   });
 
-  it('adopts the wallet another device created in the same moment', async () => {
-    const s = setup();
-    const other = await s.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 4102444800 });
-    const publish = s.relay.event.getMockImplementation()!;
-    s.relay.event.mockImplementationOnce(async (event) => {
-      await publish(event);
-      await publish(other);
-    });
-    await s.wallet.load();
+  describe('on a relay that serves accepted events late', () => {
+    const walletKey = async (s: Setup) => (
+      parseWalletContent(await decrypt(s.signer, s.relay.ofKind(KIND_WALLET)[0].content))!.privkey
+    );
 
-    const info = parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!;
-    expect(info.lockPubkey).toBe(`02${v.WALLET_XONLY_ODD}`);
+    it('is ready right after creating, without waiting to read the wallet back', async () => {
+      const s = setup();
+      s.relay.lagging = true;
+      await s.wallet.load();
+
+      expect(s.wallet.getSnapshot().status).toBe('ready');
+      expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(1);
+      expect(s.store.read().walletEvent?.id).toBe(s.relay.ofKind(KIND_WALLET)[0].id);
+    });
+
+    it('keeps the same wallet key across a reload while the relay still reports none', async () => {
+      const s = setup();
+      s.relay.lagging = true;
+      await s.wallet.load();
+      const first = s.relay.ofKind(KIND_WALLET)[0];
+      const firstInfo = s.relay.ofKind(KIND_NUTZAP_INFO)[0];
+      const signEvent = vi.spyOn(s.signer, 'signEvent');
+
+      const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store, signer: s.signer });
+      await reloaded.wallet.load();
+
+      expect(reloaded.wallet.getSnapshot().status).toBe('ready');
+      expect(s.relay.ofKind(KIND_WALLET)).toEqual([first]);
+      expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([firstInfo]);
+      // Nothing new was signed: the saved events were sent again as they were.
+      expect(signEvent).not.toHaveBeenCalled();
+    });
+
+    it('re-sends the saved wallet event when the first publish never reached the relay', async () => {
+      const s = setup();
+      s.relay.rejectedKinds.add(KIND_WALLET);
+      await s.wallet.load();
+      expect(s.wallet.getSnapshot().status).toBe('error');
+      const saved = s.store.read().walletEvent!;
+      expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(0);
+
+      s.relay.rejectedKinds.delete(KIND_WALLET);
+      await s.wallet.load();
+      await idle(s.wallet);
+      expect(s.wallet.getSnapshot().status).toBe('ready');
+      expect(s.relay.ofKind(KIND_WALLET)).toEqual([saved]);
+    });
+
+    it('adds a mint while the relay still reports no wallet, keeping the key', async () => {
+      const s = setup();
+      s.relay.lagging = true;
+      await s.wallet.load();
+      const key = await walletKey(s);
+
+      await s.wallet.addMint(v.MINT_2);
+      const after = parseWalletContent(await decrypt(s.signer, s.relay.ofKind(KIND_WALLET)[0].content))!;
+      expect(after).toEqual({ privkey: key, mints: [v.MINT_1, v.MINT_2] });
+    });
+
+    it('settles a first-login race: the losing device adopts the winner and can still collect nutzaps sent to its old key', async () => {
+      const relay = new FakeRelay();
+      relay.lagging = true;
+      const mint = new FakeMint();
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const now = () => clock;
+
+      // Two devices sign in within the window in which the relay serves neither wallet.
+      const loser = setup({ relay, mint, now });
+      await loser.wallet.load();
+      const losingKey = await walletKey(loser);
+      const losingInfo = parseNutzapInfo(relay.ofKind(KIND_NUTZAP_INFO)[0])!;
+
+      clock += 5000;
+      const winner = setup({ relay, mint, now });
+      await winner.wallet.load();
+      const winningKey = await walletKey(winner);
+      expect(winningKey).not.toBe(losingKey);
+
+      // A nutzap arrives locked to the key the losing device had announced.
+      const zapper = setup({ relay, mint, now, pubkey: v.SENDER_PUBKEY, signer: signerFor(v.SENDER_PRIVKEY), nutzapsEnabled: true });
+      await zapper.wallet.load();
+      await fund(zapper, 100);
+      await zapper.wallet.sendNutzap(losingInfo, 21, { pubkey: v.NOSTR_PUBKEY }, '');
+
+      relay.catchUp();
+      clock += 60_000;
+      const reloaded = setup({ relay, mint, now, store: loser.store });
+      await reloaded.wallet.load();
+
+      // One wallet, the winner's; the nutzap info now names its key.
+      expect(relay.ofKind(KIND_WALLET).filter((event) => event.pubkey === v.NOSTR_PUBKEY)).toHaveLength(1);
+      expect(await walletKey(reloaded)).toBe(winningKey);
+      const info = parseNutzapInfo(relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
+      expect(info.lockPubkey).toBe(`02${walletPubkeyXOnly(winningKey)}`);
+      expect(reloaded.store.read().retiredWalletEvents).toHaveLength(1);
+
+      // The old key still collects what was sent to it.
+      expect(await reloaded.wallet.claimNutzaps()).toBe(21);
+    });
   });
 
   it('waits for a mint when none is configured, then creates the wallet with it', async () => {

@@ -119,6 +119,17 @@ function isPermanentRelayRejection(error: unknown): boolean {
   ));
 }
 
+/** The event a relay would keep for a replaceable kind: newest, then lowest ID. */
+function newerOf(a: NostrEvent | undefined, b: NostrEvent | undefined): NostrEvent | undefined {
+  if (!a || !b) return a ?? b;
+  if (a.created_at !== b.created_at) return a.created_at > b.created_at ? a : b;
+  return a.id <= b.id ? a : b;
+}
+
+function newestOf(events: NostrEvent[]): NostrEvent | undefined {
+  return events.reduce<NostrEvent | undefined>(newerOf, undefined);
+}
+
 function remember(ids: string[], added: string[]): string[] {
   return Array.from(new Set([...ids, ...added])).slice(-MAX_REMEMBERED_IDS);
 }
@@ -126,7 +137,8 @@ function remember(ids: string[], added: string[]): string[] {
 export class CashuWallet {
   private status: WalletStatus = 'idle';
   private privkey: string | null = null;
-  private walletCreatedAt = 0;
+  /** Keys of wallets of ours that were replaced; nutzaps locked to them can still be collected. */
+  private retiredPrivkeys: string[] = [];
   private syncBlocked = false;
   private queue: Promise<unknown> = Promise.resolve();
   private loading: Promise<void> | null = null;
@@ -253,7 +265,7 @@ export class CashuWallet {
 
     let meta: WalletMeta | null;
     try {
-      meta = await this.readWalletEvent();
+      meta = await this.resolveWallet();
     } catch (error) {
       // A failed read or an undecryptable wallet is not "no wallet". Creating
       // one here would replace a key that nutzaps may already be locked to.
@@ -318,36 +330,87 @@ export class CashuWallet {
     return mints;
   }
 
-  /** The current wallet event, or null when the relay confirms there is none. Throws when unsure. */
-  private async readWalletEvent(): Promise<WalletMeta | null> {
-    const events = await this.readOwn([KIND_WALLET], 5);
-    if (events.length === 0) return null;
-    const newest = events.reduce((best, event) => (
-      event.created_at > best.created_at || (event.created_at === best.created_at && event.id < best.id) ? event : best
-    ));
-    const meta = parseWalletContent(await this.decryptFromSelf(newest.content), this.deps.mintUrlOptions);
+  private async decryptWalletEvent(event: NostrEvent): Promise<WalletMeta> {
+    const meta = parseWalletContent(await this.decryptFromSelf(event.content), this.deps.mintUrlOptions);
     if (!meta) throw new Error('Wallet event is unreadable');
-    this.walletCreatedAt = newest.created_at;
     return meta;
   }
 
+  /**
+   * The account's current wallet, or null when there is none anywhere. Throws when unsure.
+   *
+   * The relay can take minutes to serve an event it has accepted, so "the
+   * relay has none" is not proof on its own: a wallet this browser already
+   * created counts too. Between our copy and the relay's, the one the relay
+   * would keep wins.
+   */
+  private async resolveWallet(): Promise<WalletMeta | null> {
+    const remote = newestOf(await this.readOwn([KIND_WALLET], 5));
+    const local = this.readState().walletEvent;
+    const current = newerOf(remote, local);
+    if (!current) return null;
+
+    const meta = await this.decryptWalletEvent(current);
+
+    if (local && current.id !== local.id) {
+      // Another device wrote a newer wallet. If it holds a different key, ours
+      // lost a first-login race: keep it so nutzaps already locked to it stay collectable.
+      const replaced = await this.decryptWalletEvent(local);
+      this.update((state) => {
+        if (replaced.privkey !== meta.privkey && !state.retiredWalletEvents.some((event) => event.id === local.id)) {
+          state.retiredWalletEvents.push(local);
+        }
+        state.walletEvent = current;
+      });
+    } else if (!local) {
+      this.update((state) => {
+        state.walletEvent = current;
+      });
+    } else if (remote?.id !== local.id) {
+      // The relay does not serve our event yet, or never got it. Sending the
+      // same signed event again is harmless and needs nothing from the signer.
+      void this.deps.nostr
+        .event(local, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] })
+        .catch((error) => console.warn('[cashu] Wallet event not confirmed by the relay yet', error));
+    }
+
+    const retired: string[] = [];
+    for (const event of this.readState().retiredWalletEvents) {
+      try {
+        const old = await this.decryptWalletEvent(event);
+        if (old.privkey !== meta.privkey) retired.push(old.privkey);
+      } catch {
+        // An unreadable retired wallet only means its nutzaps cannot be collected here.
+      }
+    }
+    this.retiredPrivkeys = retired;
+    return meta;
+  }
+
+  /**
+   * Sign a wallet event, save it locally, then publish it.
+   *
+   * Saved before publishing so that whatever happens to the publish, this
+   * browser never signs a second, different wallet for the account.
+   */
   private async publishWalletEvent(meta: WalletMeta): Promise<void> {
-    const event = await this.publish({
+    const previous = this.readState().walletEvent;
+    const event = await this.deps.signer.signEvent({
       kind: KIND_WALLET,
       content: await this.encryptToSelf(encodeWalletContent(meta)),
       tags: [],
-      created_at: Math.max(this.now(), this.walletCreatedAt + 1),
+      created_at: Math.max(this.now(), (previous?.created_at ?? 0) + 1),
     });
-    this.walletCreatedAt = event.created_at;
+    this.update((state) => {
+      state.walletEvent = event;
+    });
+    await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
   }
 
   private async createWallet(mints: string[]): Promise<WalletMeta> {
-    await this.publishWalletEvent({ privkey: generateWalletPrivkey(), mints });
-    // Another device may have created a wallet in the same moment. Whichever
-    // event the relay now serves is the wallet; adopt its key.
-    const current = await this.readWalletEvent();
-    if (!current) throw new Error('Wallet event was not stored');
-    return current;
+    const meta = { privkey: generateWalletPrivkey(), mints };
+    await this.publishWalletEvent(meta);
+    return meta;
   }
 
   /** Publish 10019 when it is missing or no longer matches the wallet. */
@@ -357,20 +420,36 @@ export class CashuWallet {
     if (state.mints.length === 0) return;
     const pubkeyXOnly = walletPubkeyXOnly(this.privkey);
 
-    const events = await this.readOwn([KIND_NUTZAP_INFO], 2);
-    const newest = events.sort((a, b) => b.created_at - a.created_at)[0];
+    const remote = newestOf(await this.readOwn([KIND_NUTZAP_INFO], 2));
+    const local = state.nutzapInfoEvent;
+    const newest = newerOf(remote, local);
     const current = newest ? parseNutzapInfo(newest, this.deps.mintUrlOptions) : null;
     const upToDate = current !== null &&
       current.lockPubkey.slice(2) === pubkeyXOnly &&
       state.mints.every((mint) => current.mints.some((listed) => listed.normalized === mint));
-    if (upToDate) return;
 
-    await this.publish({
+    if (upToDate && newest) {
+      if (newest.id !== remote?.id) {
+        // Ours is right but the relay does not serve it yet: send the same event again, unsigned work.
+        await this.deps.nostr.event(newest, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
+      } else if (local?.id !== newest.id) {
+        this.update((next) => {
+          next.nutzapInfoEvent = newest;
+        });
+      }
+      return;
+    }
+
+    const event = await this.deps.signer.signEvent({
       kind: KIND_NUTZAP_INFO,
       content: '',
       tags: buildNutzapInfoTags({ relays: [this.deps.relayUrl], mints: state.mints, pubkeyXOnly }),
       created_at: Math.max(this.now(), (newest?.created_at ?? 0) + 1),
     });
+    this.update((next) => {
+      next.nutzapInfoEvent = event;
+    });
+    await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
   }
 
   /** Add a mint to the wallet, creating the wallet with it if there is none yet. */
@@ -394,7 +473,7 @@ export class CashuWallet {
       if (this.readState().mints.includes(mint)) return;
 
       // Re-read first: the mint list is replaced whole, and the key must be the one already published.
-      const current = await this.readWalletEvent();
+      const current = await this.resolveWallet();
       if (!current || current.privkey !== this.privkey) throw new Error('Wallet changed on another device; reload');
       const mints = Array.from(new Set([...current.mints, mint]));
       await this.publishWalletEvent({ privkey: this.privkey, mints });
@@ -815,7 +894,8 @@ export class CashuWallet {
   claimNutzaps(): Promise<number> {
     return this.exclusive(async () => {
       if (this.status !== 'ready' || !this.privkey) return 0;
-      const privkey = this.privkey;
+      // The current key, then any key of ours a newer wallet replaced.
+      const keys = [this.privkey, ...this.retiredPrivkeys];
       const signal = AbortSignal.timeout(RELAY_TIMEOUT_MS);
       const events = await this.deps.nostr.query(
         [{ kinds: [KIND_NUTZAP], '#p': [this.deps.pubkey], limit: 100 }],
@@ -827,12 +907,12 @@ export class CashuWallet {
         const state = this.readState();
         if (state.redeemedNutzaps.includes(event.id)) continue;
         const nutzap = parseNutzap(event, this.deps.mintUrlOptions);
-        const ours = nutzap && isRedeemableNutzap(nutzap, {
+        const privkey = nutzap && keys.find((key) => isRedeemableNutzap(nutzap, {
           pubkey: this.deps.pubkey,
           mints: state.mints,
-          walletPubkeyXOnly: walletPubkeyXOnly(privkey),
-        });
-        if (!nutzap || !ours) continue;
+          walletPubkeyXOnly: walletPubkeyXOnly(key),
+        }));
+        if (!nutzap || !privkey) continue;
 
         let done = false;
         try {

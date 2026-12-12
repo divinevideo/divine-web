@@ -596,8 +596,17 @@ encrypted to self, and kind 10019), plus a per-account record in
 `localStorage` that is written before anything is published. That local
 record is not encrypted and is not cleared on sign-out. A wallet key is
 created only when the relay has positively answered that the account has no
-kind 17375 event; an unanswered read or an undecryptable event leaves the
-wallet untouched.
+kind 17375 event and this browser has not already created one; an unanswered
+read or an undecryptable event leaves the wallet untouched.
+
+The Divine relay acknowledges an event about two and a half minutes before it
+serves it back (measured December 2026), so a just-created wallet cannot be
+confirmed by reading it. The wallet therefore keeps its own signed kind 17375
+and 10019 events in the local record, treats them as existing, and re-sends
+them unchanged until the relay serves them. Two devices that both sign in for
+the first time inside that window each create a wallet; the newer one wins on
+the relay, and the other device keeps its replaced key so nutzaps already
+locked to it can still be collected.
 
 The wallet calls hosts outside `*.divine.video`: the HTTPS API of each mint the
 user adds, and the creator's LNURL-pay service when zapping over Lightning.
