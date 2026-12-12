@@ -213,7 +213,7 @@ export function CashuWalletSection() {
                   {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 </Button>
               </div>
-              <Button variant="ghost" size="sm" className="w-full" onClick={() => wallet?.dismissDeposit(deposit.quote)}>
+              <Button variant="ghost" size="sm" className="w-full" onClick={() => void wallet?.dismissDeposit(deposit.quote)}>
                 {t('walletModal.cancelDeposit')}
               </Button>
             </div>

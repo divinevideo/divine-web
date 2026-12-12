@@ -315,7 +315,7 @@ describe('wallet creation', () => {
 
       expect(s.wallet.getSnapshot().status).toBe('ready');
       expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(1);
-      expect(s.store.read().walletEvent?.id).toBe(s.relay.ofKind(KIND_WALLET)[0].id);
+      expect((await s.store.read()).walletEvent?.id).toBe(s.relay.ofKind(KIND_WALLET)[0].id);
     });
 
     it('keeps the same wallet key across a reload while the relay still reports none', async () => {
@@ -341,7 +341,7 @@ describe('wallet creation', () => {
       s.relay.rejectedKinds.add(KIND_WALLET);
       await s.wallet.load();
       expect(s.wallet.getSnapshot().status).toBe('error');
-      const saved = s.store.read().walletEvent!;
+      const saved = (await s.store.read()).walletEvent!;
       expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(0);
 
       s.relay.rejectedKinds.delete(KIND_WALLET);
@@ -397,7 +397,7 @@ describe('wallet creation', () => {
       expect(await walletKey(reloaded)).toBe(winningKey);
       const info = parseNutzapInfo(relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
       expect(info.lockPubkey).toBe(`02${walletPubkeyXOnly(winningKey)}`);
-      expect(reloaded.store.read().retiredWalletEvents).toHaveLength(1);
+      expect((await reloaded.store.read()).retiredWalletEvents).toHaveLength(1);
 
       // The old key still collects what was sent to it.
       expect(await reloaded.wallet.claimNutzaps()).toBe(21);
@@ -497,15 +497,15 @@ describe('deposits', () => {
     await s.wallet.load();
     const deposit = await s.wallet.startDeposit(100);
 
-    s.wallet.dismissDeposit(deposit.quote);
+    await s.wallet.dismissDeposit(deposit.quote);
     expect(s.wallet.getSnapshot().deposits).toEqual([]);
-    expect(s.store.read().deposits).toHaveLength(1);
+    expect((await s.store.read()).deposits).toHaveLength(1);
 
     // The invoice was paid after all, from another wallet.
     s.mint.payDeposit(deposit.quote);
     await s.wallet.refresh();
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 100, deposits: [] });
-    expect(s.store.read().deposits).toEqual([]);
+    expect((await s.store.read()).deposits).toEqual([]);
   });
 
   it('collects a paid deposit on the next load, without the wallet panel open', async () => {
@@ -527,11 +527,11 @@ describe('deposits', () => {
 
     clock += 2 * 60 * 60 * 1000;
     expect(await s.wallet.checkDeposit(deposit.quote)).toBe(false);
-    expect(s.store.read().deposits).toHaveLength(1);
+    expect((await s.store.read()).deposits).toHaveLength(1);
 
     clock += 24 * 60 * 60 * 1000;
     expect(await s.wallet.checkDeposit(deposit.quote)).toBe(false);
-    expect(s.store.read().deposits).toEqual([]);
+    expect((await s.store.read()).deposits).toEqual([]);
   });
 
   it('cannot recover a deposit whose ecash the mint issued but whose response was lost', async () => {
@@ -592,7 +592,7 @@ describe('deposits', () => {
     await first.wallet.load();
     await fund(first, 100);
     await idle(first.wallet);
-    const stored = first.store.read();
+    const stored = (await first.store.read());
 
     expect((await first.wallet.payInvoice('lnbc:10')).status).toBe('paid');
     const stale = setup({ relay: new FakeRelay(), mint: first.mint, store: createMemoryWalletStore(stored) });
@@ -712,7 +712,7 @@ describe('paying an invoice', () => {
     await fund(s, 100);
     s.mint.meltBehaviour = 'throw';
     await s.wallet.payInvoice('lnbc:10');
-    for (const proof of s.store.read().pendingMelts[0].proofs) s.mint.spent.add(proof.secret);
+    for (const proof of (await s.store.read()).pendingMelts[0].proofs) s.mint.spent.add(proof.secret);
 
     await s.wallet.refresh();
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 0 });
@@ -812,8 +812,8 @@ describe('nutzaps', () => {
     });
     // The change is spendable and the locked ecash is on record, not lost.
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 79, undeliveredNutzaps: 1 });
-    expect(s.store.read().pendingNutzaps[0]).toMatchObject({ mint: MINT, mintUrl: MINT, comment: 'Nice loop!', target });
-    expect(sumProofs(s.store.read().pendingNutzaps[0].proofs)).toBe(21);
+    expect((await s.store.read()).pendingNutzaps[0]).toMatchObject({ mint: MINT, mintUrl: MINT, comment: 'Nice loop!', target });
+    expect(sumProofs((await s.store.read()).pendingNutzaps[0].proofs)).toBe(21);
     expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(0);
 
     refuseNutzaps = false;

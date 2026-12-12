@@ -59,12 +59,12 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       import('@/lib/cashu/wallet'),
       import('@/lib/cashu/mint'),
       import('@/lib/cashu/walletStore'),
-    ]).then(([{ CashuWallet }, { createMintOps }, { createLocalWalletStore }]) => new CashuWallet({
+    ]).then(([{ CashuWallet }, { createMintOps }, { createIndexedDbWalletStore }]) => new CashuWallet({
       pubkey,
       signer: liveSigner,
       nostr: liveNostr,
       mint: createMintOps(),
-      store: createLocalWalletStore(pubkey),
+      store: createIndexedDbWalletStore(pubkey),
       relayUrl: PRIMARY_RELAY.url,
       defaultMints: getDefaultCashuMints(),
       // A hosted key was made by Divine, so it has no wallet from another app
