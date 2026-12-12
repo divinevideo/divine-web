@@ -54,7 +54,7 @@ describe('useNWC wallet SDK loading', () => {
         }
         pay = pay;
       }
-      return { LN: MockLN };
+      return { LN: MockLN, nwc: {} };
     });
 
     const result = await loadHook();
@@ -213,7 +213,7 @@ describe('useNWC wallet SDK loading', () => {
 
     it('leaves the outcome open when it gives up waiting, because the wallet may still pay', async () => {
       vi.useFakeTimers();
-      vi.doMock('@getalby/sdk', () => ({ LN: class { pay = () => new Promise(() => {}); } }));
+      vi.doMock('@getalby/sdk', () => ({ nwc: {}, LN: class { pay = () => new Promise(() => {}); } }));
       const result = await loadHook();
       const payment = result.current.sendPayment(connection, 'lnbc1invoice');
       const expectation = expect(payment).rejects.toMatchObject({ outcome: 'unknown', message: 'Payment timed out. Please try again.' });
@@ -222,14 +222,24 @@ describe('useNWC wallet SDK loading', () => {
     });
 
     it('is a definite failure when nothing could be sent: no usable connection string, or no wallet tools', async () => {
-      const pay = vi.fn();
-      vi.doMock('@getalby/sdk', () => ({ LN: class { pay = pay; } }));
+      const { nwc } = await vi.importActual<typeof import('@getalby/sdk')>('@getalby/sdk');
+      const pay = vi.fn().mockResolvedValue({ preimage: '00' });
+      vi.doMock('@getalby/sdk', () => ({ nwc, LN: class { pay = pay; } }));
       const result = await loadHook();
       for (const connectionString of ['', URI.replace(/&secret=.*/, ''), URI.replace(/relay=[^&]*&/, '')]) {
         await expect(result.current.sendPayment({ connectionString, isConnected: true }, 'lnbc1invoice'))
           .rejects.toMatchObject({ outcome: 'failed' });
       }
       expect(pay).not.toHaveBeenCalled();
+
+      // Forms the SDK itself accepts are not turned away: no slashes, and a relay address with its own query.
+      for (const connectionString of [
+        URI.replace('nostr+walletconnect://', 'nostr+walletconnect:'),
+        URI.replace('relay=wss%3A%2F%2Frelay.example', 'relay=wss://relay.example/?token=1'),
+      ]) {
+        await expect(result.current.sendPayment({ connectionString, isConnected: true }, 'lnbc1invoice'))
+          .resolves.toEqual({ preimage: '00' });
+      }
 
       vi.resetModules();
       vi.doMock('@getalby/sdk', failingSdkImport);

@@ -218,13 +218,6 @@ export function useNWCInternal() {
     if (!connection.connectionString) {
       throw new NwcPaymentError('Invalid connection: missing connection string', 'failed');
     }
-    // Without a relay or a secret the SDK gives up before sending anything, with an
-    // error it does not type. Catch that here, where it is known nothing was sent.
-    const params = new URLSearchParams(connection.connectionString.split('?')[1] ?? '');
-    if (!params.get('relay') || !params.get('secret')) {
-      throw new NwcPaymentError('Invalid connection: missing relay or secret', 'failed');
-    }
-
     // A failed SDK load already carries a message fit for the payment toast; it is
     // not the wallet's fault, so it skips the "Failed to create NWC client" wrapping.
     let sdk: AlbySdk;
@@ -232,6 +225,20 @@ export function useNWCInternal() {
       sdk = await loadAlbySdk();
     } catch (error) {
       throw new NwcPaymentError(error instanceof Error ? error.message : SDK_LOAD_FAILED, 'failed');
+    }
+
+    // Without a relay or a secret the SDK gives up before sending anything, with an
+    // error it does not type. Check with the SDK's own parser, where it is known
+    // that nothing was sent.
+    const parse = sdk.nwc?.NWCClient?.parseWalletConnectUrl;
+    if (parse) {
+      let secret: string | undefined;
+      try {
+        secret = parse(connection.connectionString).secret;
+      } catch {
+        throw new NwcPaymentError('Invalid connection: missing relay', 'failed');
+      }
+      if (!secret) throw new NwcPaymentError('Invalid connection: missing secret', 'failed');
     }
 
     let client: LN;
