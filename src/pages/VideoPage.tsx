@@ -762,8 +762,9 @@ function VideoPageContent({ context, restorations }: {
   const initialVideoRef = useRef<HTMLDivElement>(null);
   const hasScrolledRef = useRef(false);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
-  const autoScrollReleaseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelAutoScrollRef = useRef<(() => void) | null>(null);
   const pendingAdvanceAfterIdRef = useRef<string | null>(null);
+  const autoPlayLoadAttemptRef = useRef<string | null>(null);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState(false);
   const playbackContext = useContext(VideoPlaybackContext);
   const setVisibilitySuspended = playbackContext?.setVisibilitySuspended;
@@ -795,24 +796,41 @@ function VideoPageContent({ context, restorations }: {
     enabled: showFeedMode,
   });
 
+  const requestAutoPlayMore = useCallback(() => {
+    if (!hasMoreFeedVideos || (!hasMoreToShow && isFetchingNextFunnelcakePage)) return;
+    const key = JSON.stringify([pathname, search, inlineActiveVideoId, scrollDataLength]);
+    if (autoPlayLoadAttemptRef.current === key) return;
+    autoPlayLoadAttemptRef.current = key;
+    void showMoreVideos();
+  }, [hasMoreFeedVideos, hasMoreToShow, inlineActiveVideoId, isFetchingNextFunnelcakePage, pathname, scrollDataLength, search, showMoreVideos]);
+
   const advanceToInlineVideo = useCallback((nextVideo: ParsedVideoData) => {
-    setVisibilitySuspended?.(true);
+    const nextCardEl = cardRefs.current.get(nextVideo.id);
+    cancelAutoScrollRef.current?.();
+    setVisibilitySuspended?.(Boolean(nextCardEl), 'inline-auto-play');
+
     if (playbackContext?.handOffPlayback) {
       playbackContext.handOffPlayback(nextVideo.id);
     } else {
       playbackContext?.setActiveVideo(nextVideo.id);
     }
 
-    const nextCardEl = cardRefs.current.get(nextVideo.id);
-    nextCardEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!nextCardEl) return;
 
-    if (autoScrollReleaseTimerRef.current) {
-      clearTimeout(autoScrollReleaseTimerRef.current);
-    }
-    autoScrollReleaseTimerRef.current = setTimeout(() => {
-      autoScrollReleaseTimerRef.current = null;
-      setVisibilitySuspended?.(false);
-    }, 600);
+    const scrollDocument = nextCardEl.ownerDocument;
+    const cancel = () => {
+      clearTimeout(fallback);
+      scrollDocument.removeEventListener('scrollend', finish);
+      cancelAutoScrollRef.current = null;
+    };
+    const finish = () => {
+      cancel();
+      setVisibilitySuspended?.(false, 'inline-auto-play');
+    };
+    const fallback = setTimeout(finish, 1500);
+    cancelAutoScrollRef.current = cancel;
+    scrollDocument.addEventListener('scrollend', finish);
+    nextCardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [playbackContext, setVisibilitySuspended]);
 
   const handleInlineAdvance = useCallback((endedVideoId: string) => {
@@ -837,24 +855,29 @@ function VideoPageContent({ context, restorations }: {
 
     if (hasMoreFeedVideos) {
       pendingAdvanceAfterIdRef.current = endedVideoId;
-      void showMoreVideos();
+      requestAutoPlayMore();
     }
-  }, [advanceToInlineVideo, autoPlayEnabled, hasMoreFeedVideos, inlineActiveVideoId, playbackContext, showMoreVideos, visibleVideos]);
+  }, [advanceToInlineVideo, autoPlayEnabled, hasMoreFeedVideos, inlineActiveVideoId, playbackContext, requestAutoPlayMore, visibleVideos]);
 
   useEffect(() => {
     if (!autoPlayEnabled || !showFeedMode) {
       pendingAdvanceAfterIdRef.current = null;
+      autoPlayLoadAttemptRef.current = null;
       return;
     }
 
-    if (activeVisibleIndex >= visibleVideos.length - 3 && hasMoreFeedVideos) {
-      void showMoreVideos();
+    if (activeVisibleIndex >= visibleVideos.length - 3) {
+      requestAutoPlayMore();
     }
-  }, [activeVisibleIndex, autoPlayEnabled, hasMoreFeedVideos, showFeedMode, showMoreVideos, visibleVideos.length]);
+  }, [activeVisibleIndex, autoPlayEnabled, requestAutoPlayMore, showFeedMode, visibleVideos.length]);
 
   useEffect(() => {
     const waitingAfterId = pendingAdvanceAfterIdRef.current;
     if (!autoPlayEnabled || !waitingAfterId) {
+      return;
+    }
+    if ((playbackContext?.getActiveVideoId?.() ?? inlineActiveVideoId) !== waitingAfterId) {
+      pendingAdvanceAfterIdRef.current = null;
       return;
     }
     const waitingIndex = visibleVideos.findIndex(video => video.id === waitingAfterId);
@@ -863,14 +886,12 @@ function VideoPageContent({ context, restorations }: {
       pendingAdvanceAfterIdRef.current = null;
       advanceToInlineVideo(nextVideo);
     }
-  }, [advanceToInlineVideo, autoPlayEnabled, visibleVideos]);
+  }, [advanceToInlineVideo, autoPlayEnabled, inlineActiveVideoId, playbackContext, visibleVideos]);
 
   useEffect(() => () => {
-    if (autoScrollReleaseTimerRef.current) {
-      clearTimeout(autoScrollReleaseTimerRef.current);
-      autoScrollReleaseTimerRef.current = null;
-      setVisibilitySuspended?.(false);
-    }
+    if (!cancelAutoScrollRef.current) return;
+    cancelAutoScrollRef.current();
+    setVisibilitySuspended?.(false, 'inline-auto-play');
   }, [setVisibilitySuspended]);
 
   const handlePlayAll = useCallback(() => {

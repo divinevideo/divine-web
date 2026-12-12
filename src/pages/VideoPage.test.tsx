@@ -26,6 +26,8 @@ const { openLoginDialogMock } = vi.hoisted(() => ({
   openLoginDialogMock: vi.fn(),
 }));
 
+const autoPlayPagination = vi.hoisted(() => ({ fetching: false }));
+
 const { lastFunnelcakeOptions } = vi.hoisted(() => ({
   lastFunnelcakeOptions: {
     value: null as null | {
@@ -102,6 +104,20 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     const video = recapFixture
       ? { ...videos[0], ...recapFixture, vineId: recapFixture.id }
       : (videos.find((v) => v.id === options.videoId) ?? videos[1]);
+
+    if (options.query === 'auto-play-error') {
+      return {
+        video,
+        videos,
+        windowOffset: 0,
+        fetchedCount: videos.length,
+        hasNextPage: true,
+        isFetchingNextPage: autoPlayPagination.fetching,
+        fetchNextPage: mockFetchNextFunnelcakePage,
+        isLoading: false,
+        error: null,
+      };
+    }
 
     if (options.query === 'twerking' || options.pubkey === 'e'.repeat(64)) {
       return {
@@ -542,6 +558,7 @@ describe('VideoPage', () => {
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
     mockFetchNextFunnelcakePage.mockReset();
+    autoPlayPagination.fetching = false;
     mockToast.mockReset();
     mockUseVideoNavigation.mockReturnValue({
       context: null,
@@ -1178,11 +1195,34 @@ describe('VideoPage', () => {
     scrollIntoView.mockClear();
     fireEvent.click(screen.getByRole('button', { name: 'End video-1' }));
 
-    expect(setVisibilitySuspended).toHaveBeenCalledWith(true);
+    expect(setVisibilitySuspended).toHaveBeenCalledWith(true, 'inline-auto-play');
     expect(handOffPlayback).toHaveBeenCalledWith('video-2');
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
 
     rerender(tree('video-2'));
-    expect(setVisibilitySuspended).not.toHaveBeenCalledWith(false);
+    expect(setVisibilitySuspended.mock.calls.some(([suspended]) => suspended === false)).toBe(false);
+    fireEvent(document, new Event('scrollend'));
+    expect(setVisibilitySuspended).toHaveBeenCalledWith(false, 'inline-auto-play');
+  });
+
+  it('does not repeatedly auto-fetch a failed page with no pagination progress', async () => {
+    mockFetchNextFunnelcakePage.mockRejectedValue(new Error('Page unavailable'));
+    const tree = () => (
+      <MemoryRouter initialEntries={['/video/video-1?source=search&q=auto-play-error']}>
+        <Routes>
+          <Route path="/video/:id" element={<VideoPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree());
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
+
+    autoPlayPagination.fetching = true;
+    rerender(tree());
+    autoPlayPagination.fetching = false;
+    rerender(tree());
+
+    expect(mockFetchNextFunnelcakePage).toHaveBeenCalledTimes(1);
   });
 });

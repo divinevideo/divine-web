@@ -23,6 +23,12 @@ function Harness() {
       >
         resume-visibility
       </button>
+      <button type="button" onClick={() => setVisibilitySuspended(true, 'inline-auto-play')}>
+        suspend-inline-scroll
+      </button>
+      <button type="button" onClick={() => setVisibilitySuspended(false, 'inline-auto-play')}>
+        resume-inline-scroll
+      </button>
       <button
         type="button"
         onClick={() => setUserPaused('fullscreen:video-1', true)}
@@ -107,6 +113,20 @@ describe('VideoPlaybackContext', () => {
     });
 
     expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-1');
+  });
+
+  it('does not resume inline visibility selection until fullscreen releases its own hold', () => {
+    render(<VideoPlaybackProvider><Harness /></VideoPlaybackProvider>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'suspend-inline-scroll' }));
+    fireEvent.click(screen.getByRole('button', { name: 'suspend-visibility' }));
+    fireEvent.click(screen.getByRole('button', { name: 'activate-fullscreen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'inline-visible' }));
+    fireEvent.click(screen.getByRole('button', { name: 'resume-inline-scroll' }));
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'resume-visibility' }));
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('video-1');
   });
 
   it('keeps context actions stable across provider rerenders', () => {
