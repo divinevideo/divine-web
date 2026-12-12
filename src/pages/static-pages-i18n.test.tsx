@@ -102,9 +102,16 @@ describe('static pages i18n', () => {
     for (const link of supportLinks) {
       expect(link).toHaveAttribute('href', 'mailto:support@divine.video');
     }
-    // Dropping the {' '} before a link would run "email" into the address for every reader
-    // with JavaScript, while the prerendered page still shows a space.
-    expect(container.textContent?.match(/email support@divine\.video\./g)).toHaveLength(2);
+    const rabbleLabsLinks = screen.getAllByRole('link', { name: 'support@rabblelabs.com' });
+    expect(rabbleLabsLinks).toHaveLength(2);
+    for (const link of rabbleLabsLinks) {
+      expect(link).toHaveAttribute('href', 'mailto:support@rabblelabs.com');
+    }
+    // Dropping the {' '} around a link would run words into the address for every reader
+    // with JavaScript, while the prerendered page still shows spaces.
+    expect(
+      container.textContent?.match(/email support@divine\.video or support@rabblelabs\.com\./g),
+    ).toHaveLength(2);
     expect(screen.getAllByText(/do not attach or forward suspected child sexual abuse material/i)).toHaveLength(2);
   });
 

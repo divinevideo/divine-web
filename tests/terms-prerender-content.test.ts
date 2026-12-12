@@ -232,8 +232,9 @@ describe('prerendered legal pages', () => {
     expect(html).toMatch(/<section id="contact" class="scroll-mt-24">/);
     expect(html).toContain('15. Contact');
     expect(visible).toContain('child sexual abuse and exploitation (CSAE) prevention and compliance');
-    expect(visible.match(/email support@divine\.video\./g)).toHaveLength(2);
+    expect(visible.match(/email support@divine\.video or support@rabblelabs\.com\./g)).toHaveLength(2);
     expect(html.match(/href="mailto:support@divine\.video"/g)).toHaveLength(2);
+    expect(html.match(/href="mailto:support@rabblelabs\.com"/g)).toHaveLength(2);
     expect(visible.match(/Do not attach or forward suspected child sexual abuse material/g)).toHaveLength(2);
   });
 
