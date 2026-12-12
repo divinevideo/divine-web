@@ -607,6 +607,11 @@ the app's other relays are asked too, and a wallet found there is adopted and
 copied to the Divine relay as is. That second check is best effort: a wallet
 held only by a relay that does not answer is not seen.
 
+Use only fake-sats test mints with this build flag. If a mint processes a
+top-up, swap, or nutzap collection but the response is lost, the browser
+cannot restore the resulting proofs. Do not enable the wallet in a
+user-facing build until interrupted operations can be recovered.
+
 The Divine relay acknowledges an event about two and a half minutes before it
 serves it back (measured December 2026), so a just-created wallet cannot be
 confirmed by reading it. The wallet therefore keeps its own signed kind 17375

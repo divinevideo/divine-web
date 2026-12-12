@@ -103,9 +103,9 @@ export interface UseCashuWalletResult {
  * The current account's wallet.
  *
  * With `autoLoad`, a wallet is loaded (and created when missing) as soon as
- * the account is known, but only for signers that do not prompt: a hosted
- * session or a local key. Extension and bunker signers load on demand, so
- * signing in never raises approval prompts nobody asked for.
+ * the account is known, but only hosted accounts can be given a new wallet
+ * without asking. Extension and bunker signers load on demand, so signing in
+ * never raises approval prompts nobody asked for.
  */
 export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWalletResult {
   const { user, signer, isHostedAccount } = useCurrentUser();
@@ -117,11 +117,12 @@ export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWa
   const available = isCashuWalletEnabled() && !!pubkey && !!signer && minor.isKnown && minor.state !== 'protected';
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
 
-  const [wallet, setWallet] = useState<CashuWallet | null>(null);
+  const [loaded, setLoaded] = useState<{ pubkey: string; wallet: CashuWallet } | null>(null);
+  const wallet = available && loaded?.pubkey === pubkey ? loaded?.wallet ?? null : null;
 
   useEffect(() => {
     if (!available || !pubkey || !signer) {
-      setWallet(null);
+      setLoaded(null);
       // Signed out, or not allowed a wallet: forget any wallet held for a previous account.
       if (!pubkey) resetCashuWallets();
       return;
@@ -129,7 +130,7 @@ export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWa
     let cancelled = false;
     getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet
       .then((instance) => {
-        if (!cancelled) setWallet(instance);
+        if (!cancelled) setLoaded({ pubkey, wallet: instance });
       })
       .catch((error) => {
         console.warn('[cashu] Wallet code failed to load', error);
