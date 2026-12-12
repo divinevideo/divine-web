@@ -635,20 +635,31 @@ the wallet asks the mint which of those outputs it signed (NUT-09 restore) and
 rebuilds the ecash, at once or on a later load.
 
 - "The mint could not be asked" is never read as "nothing was issued". The
-  record stays, for as long as it takes.
-- A request the mint has signed nothing for may still arrive. Its record is
-  kept for three minutes after the mint first says so, and that deposit or
-  nutzap is not asked for again until then.
-- While a nutzap's locking request is in that state the zap is reported as
-  pending, never as failed, so it is not also paid over Lightning. If the
-  ecash does get locked, the nutzap is delivered.
+  record stays, for as long as it takes, and so does an answer that covers
+  only part of a request. The mint is asked about a whole request at once.
+- A request the mint has signed nothing for may still arrive. For three
+  minutes after the mint first says so, that deposit or nutzap is not asked
+  for again. After that a swap's record is forgotten. A deposit's is kept
+  until the deposit is in, because a quote is issued only once and the old
+  request may still be the one the mint carries out.
+- While a nutzap's locking request is unsettled the zap is reported as
+  pending, never as failed, and nothing else is paid to the same target:
+  `useZaps` asks the wallet about an earlier nutzap before it picks any way
+  of paying. If the earlier one went through it is delivered, and reported
+  for the amount it was. A mint that cannot be asked holds a target up for an
+  hour at most; the record outlives that and the nutzap is still delivered if
+  the mint answers later.
 - A refusal by the mint does not prove the request failed: the library
   re-sends a request after a network error (on mints that advertise NUT-19),
   and the copy can be refused when the first went through. The wallet asks
   what was signed even then.
-- Ecash is not brought into a mint that does not offer NUT-09: such a mint
-  cannot be added, deposited to, or collect nutzaps. Ecash already held there
-  can still be spent, without this protection.
+- Ecash is not brought into a mint that does not offer NUT-09, nor locked
+  there for a nutzap: such a mint cannot be added, deposited to, sent
+  nutzaps from, or collect them, and is left out of the account's kind 10019.
+  Ecash already held there can still pay a Lightning invoice, without this
+  protection.
+- A request to a mint is given a minute; a Lightning payment, which a mint
+  answers only once it has settled, is given five.
 
 What is not recovered: the unused part of a fee reserve when the answer to a
 Lightning payment is lost.
