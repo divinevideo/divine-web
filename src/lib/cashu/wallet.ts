@@ -582,7 +582,7 @@ export class CashuWallet {
   addMint(input: string): Promise<void> {
     return this.exclusive(async () => {
       const mint = normalizeMintUrl(input, this.deps.mintUrlOptions);
-      // Fails for an unreachable mint or one without a supported sat keyset.
+      // Fails for an unreachable mint, one without a supported sat keyset, or one that cannot restore ecash.
       await this.deps.mint.describe(mint);
 
       if (this.status === 'needs-mint') {

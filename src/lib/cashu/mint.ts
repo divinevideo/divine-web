@@ -100,6 +100,7 @@ export interface MintInfoSummary {
 
 /** Everything wallet.ts needs from a mint. Network or unknown failures throw. */
 export interface MintOps {
+  /** Vet a mint before it is added. Throws for one this wallet cannot use safely. */
   describe(mintUrl: string): Promise<MintInfoSummary>;
   createDeposit(mintUrl: string, amount: number): Promise<DepositQuote>;
   getDepositState(mintUrl: string, quote: string): Promise<QuoteState>;
@@ -231,6 +232,10 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
   return {
     async describe(mintUrl) {
       const { wallet } = await connect(mintUrl);
+      // Without NUT-09 the wallet could not rebuild ecash after a lost answer.
+      if (!wallet.getMintInfo().isSupported(9).supported) {
+        throw new UnsupportedMintError('This mint cannot restore ecash after a lost answer, which this wallet relies on');
+      }
       return { keysetId: wallet.keysetId, feePpk: wallet.getKeyset().fee };
     },
 
