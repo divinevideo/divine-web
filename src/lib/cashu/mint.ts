@@ -60,6 +60,39 @@ export type MeltResult =
   /** The mint answered with a protocol error; whether it spent the inputs must be checked. */
   | { outcome: 'rejected'; message: string };
 
+/**
+ * The outputs of a request that creates ecash, in the library's storage form.
+ *
+ * Saved before the request is sent. If the response is lost, the mint can be
+ * asked which of these it signed, and the ecash rebuilt from them. They hold
+ * the secrets of that ecash, so they are stored as carefully as proofs.
+ */
+export interface SavedOutputs {
+  /** Outputs that come back to this wallet. */
+  keep: unknown[];
+  /** Outputs handed on: the exact amount for a payment, or ecash locked to someone else. */
+  send: unknown[];
+}
+
+/**
+ * Called once a request's outputs exist and before the request is sent, with
+ * the outputs and the secrets of the proofs the request spends. If it rejects,
+ * the request is not sent.
+ */
+export type BeforeSend = (outputs: SavedOutputs, spends: string[]) => Promise<void>;
+
+/**
+ * The mint answered a request and refused it, so it signed none of the
+ * request's outputs. Any other failure leaves the outcome open: the request
+ * may have been carried out and only the answer lost.
+ */
+export class MintRefusedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'MintRefusedError';
+  }
+}
+
 export interface MintInfoSummary {
   keysetId: string;
   feePpk: number;
@@ -70,16 +103,48 @@ export interface MintOps {
   describe(mintUrl: string): Promise<MintInfoSummary>;
   createDeposit(mintUrl: string, amount: number): Promise<DepositQuote>;
   getDepositState(mintUrl: string, quote: string): Promise<QuoteState>;
-  mintDeposit(mintUrl: string, amount: number, quote: string): Promise<WireProof[]>;
+  /**
+   * The four methods below create ecash. Each calls `beforeSend` before its
+   * request leaves, and throws `MintRefusedError` when the mint refuses it.
+   *
+   * `privkey` signs the request for a quote that was locked to a key (NUT-20).
+   */
+  mintDeposit(
+    mintUrl: string,
+    amount: number,
+    quote: string,
+    options?: { beforeSend?: BeforeSend; privkey?: string },
+  ): Promise<WireProof[]>;
   quoteMelt(mintUrl: string, invoice: string): Promise<MeltQuote>;
-  /** Swap so `send` is exactly `amount` after the fee of spending it; `keep` is the rest. */
-  split(mintUrl: string, proofs: WireProof[], amount: number): Promise<{ send: WireProof[]; keep: WireProof[] }>;
+  /**
+   * Swap so `send` is exactly `amount` after the fee of spending it; `keep` is
+   * the rest. When proofs already held add up to that exactly, they are
+   * returned as they are and no request is made.
+   */
+  split(
+    mintUrl: string,
+    proofs: WireProof[],
+    amount: number,
+    beforeSend?: BeforeSend,
+  ): Promise<{ send: WireProof[]; keep: WireProof[] }>;
   melt(mintUrl: string, quote: MeltQuote, proofs: WireProof[]): Promise<MeltResult>;
   getMeltState(mintUrl: string, quote: string): Promise<QuoteState>;
   /** Swap into proofs locked to `lockPubkey`; the recipient nets `amount` after their swap fee. */
-  sendLocked(mintUrl: string, proofs: WireProof[], amount: number, lockPubkey: string): Promise<{ send: WireProof[]; keep: WireProof[] }>;
+  sendLocked(
+    mintUrl: string,
+    proofs: WireProof[],
+    amount: number,
+    lockPubkey: string,
+    beforeSend?: BeforeSend,
+  ): Promise<{ send: WireProof[]; keep: WireProof[] }>;
   /** Swap received proofs into fresh unlocked ones, signing with `privkey` when they are locked. */
-  receive(mintUrl: string, proofs: WireProof[], privkey?: string): Promise<WireProof[]>;
+  receive(mintUrl: string, proofs: WireProof[], privkey?: string, beforeSend?: BeforeSend): Promise<WireProof[]>;
+  /**
+   * The ecash the mint issued for outputs saved earlier: empty lists when it
+   * has signed none of them. Works however long ago the request was made.
+   * Throws when the mint could not be asked; that is not an empty answer.
+   */
+  restoreOutputs(mintUrl: string, outputs: SavedOutputs): Promise<{ keep: WireProof[]; send: WireProof[] }>;
   checkStates(mintUrl: string, proofs: WireProof[]): Promise<ProofState[]>;
   /** True only when every proof carries a DLEQ that verifies against the mint's keys. */
   verifyDleq(mintUrl: string, proofs: WireProof[]): Promise<boolean>;
@@ -98,6 +163,48 @@ function toLib(lib: CashuLib, proofs: WireProof[]): Proof[] {
 }
 
 const toNumber = (value: { toString(): string } | number): number => Number(value.toString());
+
+const spentSecrets = (preview: { inputs: Proof[] }): string[] => preview.inputs.map((proof) => proof.secret);
+
+/** Await a request that was sent, marking a refusal by the mint as one. */
+async function sent<T>(lib: CashuLib, request: Promise<T>): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    throw lib.isMintOperationError(error) ? new MintRefusedError(error.message) : error;
+  }
+}
+
+/**
+ * Proofs already held that add up to exactly `amount` plus the fee for
+ * spending them, when there are such. They are handed over as they are: no
+ * request to the mint, no swap fee, and nothing to record.
+ */
+function selectExact(
+  lib: CashuLib,
+  wallet: LibWallet,
+  proofs: Proof[],
+  amount: number,
+): { send: WireProof[]; keep: WireProof[] } | null {
+  try {
+    const { send, keep } = wallet.sendOffline(amount, proofs, { includeFees: true, exactMatch: true, requireDleq: false });
+    const total = send.reduce((sum, proof) => sum + toNumber(proof.amount), 0);
+    if (send.length === 0 || total !== amount + toNumber(wallet.getFeesForProofs(send))) return null;
+    return { send: toWire(lib, send), keep: toWire(lib, keep) };
+  } catch {
+    return null;
+  }
+}
+
+function savedOutputs(
+  lib: CashuLib,
+  preview: { sendOutputs?: Parameters<CashuLib['OutputData']['serialize']>[0][]; keepOutputs?: Parameters<CashuLib['OutputData']['serialize']>[0][] },
+): SavedOutputs {
+  return {
+    keep: (preview.keepOutputs ?? []).map((output) => lib.OutputData.serialize(output)),
+    send: (preview.sendOutputs ?? []).map((output) => lib.OutputData.serialize(output)),
+  };
+}
 
 export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): MintOps {
   const wallets = new Map<string, Promise<LibWallet>>();
@@ -138,9 +245,19 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
       return (await wallet.checkMintQuoteBolt11(quote)).state as QuoteState;
     },
 
-    async mintDeposit(mintUrl, amount, quote) {
+    async mintDeposit(mintUrl, amount, quote, options = {}) {
       const { lib, wallet } = await connect(mintUrl);
-      return toWire(lib, await wallet.mintProofsBolt11(amount, quote));
+      const preview = await wallet.prepareMint(
+        'bolt11',
+        amount,
+        { quote },
+        options.privkey ? { privkey: options.privkey } : undefined,
+      );
+      await options.beforeSend?.(
+        { keep: preview.outputData.map((output) => lib.OutputData.serialize(output)), send: [] },
+        [],
+      );
+      return toWire(lib, await sent(lib, wallet.completeMint(preview)));
     },
 
     async quoteMelt(mintUrl, invoice) {
@@ -149,9 +266,14 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
       return { quote: quote.quote, amount: toNumber(quote.amount), feeReserve: toNumber(quote.fee_reserve) };
     },
 
-    async split(mintUrl, proofs, amount) {
+    async split(mintUrl, proofs, amount, beforeSend) {
       const { lib, wallet } = await connect(mintUrl);
-      const { send, keep } = await wallet.send(amount, toLib(lib, proofs), { includeFees: true });
+      const exact = selectExact(lib, wallet, toLib(lib, proofs), amount);
+      if (exact) return exact;
+      const preview = await wallet.prepareSwapToSend(amount, toLib(lib, proofs), { includeFees: true });
+      await beforeSend?.(savedOutputs(lib, preview), spentSecrets(preview));
+      // `keep` includes the proofs the swap did not need as inputs.
+      const { send, keep } = await sent(lib, wallet.completeSwap(preview));
       return { send: toWire(lib, send), keep: toWire(lib, keep) };
     },
 
@@ -180,21 +302,43 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
       return (await wallet.checkMeltQuoteBolt11(quote)).state as QuoteState;
     },
 
-    async sendLocked(mintUrl, proofs, amount, lockPubkey) {
+    async sendLocked(mintUrl, proofs, amount, lockPubkey, beforeSend) {
       const { lib, wallet } = await connect(mintUrl);
       const options = new lib.LockBuilder().addMainPubkey(normalizeLockPubkey(lockPubkey)).toOptions();
-      const { send, keep } = await wallet.send(
+      const preview = await wallet.prepareSwapToSend(
         amount,
         toLib(lib, proofs),
         { includeFees: true },
         { send: { type: 'p2pk', options } },
       );
+      await beforeSend?.(savedOutputs(lib, preview), spentSecrets(preview));
+      const { send, keep } = await sent(lib, wallet.completeSwap(preview));
       return { send: toWire(lib, send), keep: toWire(lib, keep) };
     },
 
-    async receive(mintUrl, proofs, privkey) {
+    async receive(mintUrl, proofs, privkey, beforeSend) {
       const { lib, wallet } = await connect(mintUrl);
-      return toWire(lib, await wallet.receive(toLib(lib, proofs), privkey ? { privkey } : undefined));
+      const preview = await wallet.prepareSwapToReceive(toLib(lib, proofs), privkey ? { privkey } : undefined);
+      await beforeSend?.(savedOutputs(lib, preview), spentSecrets(preview));
+      const { send, keep } = await sent(lib, wallet.completeSwap(preview, privkey));
+      return toWire(lib, [...keep, ...send]);
+    },
+
+    async restoreOutputs(mintUrl, outputs) {
+      const { lib, wallet } = await connect(mintUrl);
+      const restore = async (saved: unknown[]): Promise<WireProof[]> => {
+        if (saved.length === 0) return [];
+        const data = saved.map((entry) => lib.OutputData.deserialize(entry as Parameters<typeof lib.OutputData.deserialize>[0]));
+        const response = await wallet.mint.restore({ outputs: data.map((output) => output.blindedMessage) });
+        const signed = new Map(response.outputs.map((output, index) => [output.B_, response.signatures[index]]));
+        const proofs: Proof[] = [];
+        for (const output of data) {
+          const signature = signed.get(output.blindedMessage.B_);
+          if (signature) proofs.push(output.toProof(signature, wallet.getKeyset(output.blindedMessage.id)));
+        }
+        return toWire(lib, proofs);
+      };
+      return { keep: await restore(outputs.keep), send: await restore(outputs.send) };
     },
 
     async checkStates(mintUrl, proofs) {

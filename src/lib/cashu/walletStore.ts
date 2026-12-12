@@ -3,7 +3,7 @@
 
 import type { NostrEvent } from '@nostrify/nostrify';
 
-import type { MeltQuote } from './mint';
+import type { MeltQuote, SavedOutputs } from './mint';
 import type { WireProof } from './nip60';
 import type { NutzapTarget } from './nip61';
 
@@ -45,6 +45,29 @@ export interface PendingNutzap {
   createdAt: number;
 }
 
+/**
+ * A request to a mint that creates ecash, recorded before it is sent.
+ *
+ * It is removed in the same write that stores the request's result, so a
+ * record that is still here means the result never arrived. The ecash can then
+ * be rebuilt from `outputs` if the mint did act on the request.
+ */
+export interface PendingOperation {
+  id: string;
+  kind: 'deposit' | 'split' | 'lock' | 'receive';
+  mint: string;
+  outputs: SavedOutputs;
+  /** Secrets of the proofs the request spends; gone from the wallet if the mint acted on it. */
+  spends: string[];
+  createdAt: number;
+  /** For a deposit: the quote it collects. */
+  quote?: string;
+  /** For a lock: what is needed to announce the nutzap once its ecash is known. */
+  nutzap?: Pick<PendingNutzap, 'mintUrl' | 'target' | 'comment' | 'relays'>;
+  /** For a receive: the nutzap event being collected. */
+  nutzapId?: string;
+}
+
 /** A signed nutzap event that no relay has accepted yet. */
 export interface UndeliveredNutzap {
   event: NostrEvent;
@@ -70,6 +93,8 @@ export interface WalletState {
   pendingMelts: PendingMelt[];
   pendingNutzaps: PendingNutzap[];
   outbox: UndeliveredNutzap[];
+  /** Requests to a mint whose result has not been stored yet. */
+  pendingOps: PendingOperation[];
   /** IDs of the 7375 events that currently hold each mint's proofs. */
   tokenEvents: Record<string, string[]>;
   /** 7375 event IDs already decrypted and merged, so each is decrypted once. */
@@ -101,6 +126,7 @@ export function emptyWalletState(): WalletState {
     pendingMelts: [],
     pendingNutzaps: [],
     outbox: [],
+    pendingOps: [],
     tokenEvents: {},
     seenTokenEvents: [],
     redeemedNutzaps: [],
