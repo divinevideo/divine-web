@@ -34,7 +34,7 @@ interface WalletEntry {
 
 const entries = new Map<string, WalletEntry>();
 
-function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr): WalletEntry {
+function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, isHosted: boolean): WalletEntry {
   // One account is active at a time. Dropping the others keeps their decrypted wallet keys out of memory.
   for (const other of entries.keys()) {
     if (other !== pubkey) entries.delete(other);
@@ -67,6 +67,10 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr): W
       store: createLocalWalletStore(pubkey),
       relayUrl: PRIMARY_RELAY.url,
       defaultMints: getDefaultCashuMints(),
+      // A hosted key was made by Divine, so it has no wallet from another app
+      // on relays this app does not read. Any other key might; it gets a wallet
+      // only when its owner adds a mint.
+      autoCreate: isHosted,
       nutzapsEnabled: isNutzapSendEnabled(),
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
@@ -104,7 +108,7 @@ export interface UseCashuWalletResult {
  * signing in never raises approval prompts nobody asked for.
  */
 export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWalletResult {
-  const { user, signer } = useCurrentUser();
+  const { user, signer, isHostedAccount } = useCurrentUser();
   const { nostr } = useNostr();
   const minor = useProtectedMinorStatus();
 
@@ -123,7 +127,7 @@ export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWa
       return;
     }
     let cancelled = false;
-    getWalletEntry(pubkey, signer, nostr as unknown as AppNostr).wallet
+    getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet
       .then((instance) => {
         if (!cancelled) setWallet(instance);
       })
@@ -133,7 +137,7 @@ export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWa
     return () => {
       cancelled = true;
     };
-  }, [available, pubkey, signer, nostr]);
+  }, [available, pubkey, signer, nostr, isHostedAccount]);
 
   const snapshot = useSyncExternalStore(
     wallet?.subscribe ?? noSubscription,

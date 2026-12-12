@@ -35,6 +35,9 @@ import {
 import type { PendingDeposit, PendingNutzap, WalletState, WalletStore } from './walletStore';
 
 const RELAY_TIMEOUT_MS = 8000;
+/** How long an unpaid deposit record is kept when the mint gave no expiry. */
+const DEPOSIT_RECORD_SECONDS = 24 * 60 * 60;
+const DEPOSIT_EXPIRY_GRACE_SECONDS = 60 * 60;
 const MAX_REMEMBERED_IDS = 2000;
 
 export interface WalletNostrClient {
@@ -60,7 +63,16 @@ export interface CashuWalletDeps {
   relayUrl: string;
   /** Mints to start a new wallet with. Empty means the user adds one first. */
   defaultMints?: string[];
-  /** Send NIP-61 nutzaps. Off until the relay accepts kind 9321. */
+  /**
+   * Create a wallet from `defaultMints` without being asked. Only for accounts
+   * whose key cannot already have a wallet on relays this app does not read.
+   */
+  autoCreate?: boolean;
+  /**
+   * Send, advertise and collect NIP-61 nutzaps. Off until the relay accepts
+   * kind 9321: advertising a wallet there before then invites ecash that can
+   * never be delivered.
+   */
   nutzapsEnabled?: boolean;
   mintUrlOptions?: NormalizeMintUrlOptions;
   now?: () => number;
@@ -104,6 +116,7 @@ export interface PayResult {
     | 'insufficient-balance'
     | 'mint-rejected'
     | 'no-shared-mint'
+    | 'amount-mismatch'
     | 'mint-without-dleq'
     | 'payment-pending'
     | 'delivery-pending';
@@ -115,7 +128,7 @@ export interface PayResult {
 function isPermanentRelayRejection(error: unknown): boolean {
   const causes = error instanceof Error && 'errors' in error && Array.isArray(error.errors) ? error.errors : [error];
   return causes.length > 0 && causes.every((cause) => (
-    cause instanceof Error && /^(invalid|blocked|restricted|error|kind)\b|not allowed/i.test(cause.message)
+    cause instanceof Error && /^(invalid|blocked|restricted)\b|not allowed/i.test(cause.message)
   ));
 }
 
@@ -177,7 +190,7 @@ export class CashuWallet {
       balances,
       total: Object.values(balances).reduce((sum, value) => sum + value, 0),
       pendingTotal: state.pendingMelts.reduce((sum, melt) => sum + sumProofs(melt.proofs), 0),
-      deposits: state.deposits,
+      deposits: state.deposits.filter((deposit) => !deposit.hidden),
       undeliveredNutzaps: state.outbox.length + state.pendingNutzaps.length,
     };
   }
@@ -301,6 +314,7 @@ export class CashuWallet {
     // Housekeeping is best-effort: a failure here must not hide a loaded wallet.
     await this.settle(() => this.ensureNutzapInfo());
     await this.settle(() => this.resolvePendingMelts());
+    await this.settle(() => this.collectDeposits());
     await this.settle(() => this.mergeRemoteTokens());
     await this.settle(() => this.pruneSpent());
     await this.settle(() => this.flushOutbox());
@@ -317,7 +331,7 @@ export class CashuWallet {
 
   private startingMints(): string[] {
     const local = this.readState().mints;
-    const candidates = local.length > 0 ? local : this.deps.defaultMints ?? [];
+    const candidates = local.length > 0 ? local : this.deps.autoCreate ? this.deps.defaultMints ?? [] : [];
     const mints: string[] = [];
     for (const candidate of candidates) {
       try {
@@ -347,8 +361,13 @@ export class CashuWallet {
   private async resolveWallet(): Promise<WalletMeta | null> {
     const remote = newestOf(await this.readOwn([KIND_WALLET], 5));
     const local = this.readState().walletEvent;
-    const current = newerOf(remote, local);
-    if (!current) return null;
+    let current = newerOf(remote, local);
+    if (!current) {
+      // Nothing here. The account may still have a wallet from another app on
+      // its other relays; look before concluding there is none.
+      current = await this.findWalletElsewhere();
+      if (!current) return null;
+    }
 
     const meta = await this.decryptWalletEvent(current);
 
@@ -366,11 +385,13 @@ export class CashuWallet {
       this.update((state) => {
         state.walletEvent = current;
       });
-    } else if (remote?.id !== local.id) {
-      // The relay does not serve our event yet, or never got it. Sending the
-      // same signed event again is harmless and needs nothing from the signer.
+    }
+    if (remote?.id !== current.id) {
+      // The relay does not serve this event yet, never got it, or it came from
+      // another relay. Sending the same signed event is harmless and needs
+      // nothing from the signer.
       void this.deps.nostr
-        .event(local, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] })
+        .event(current, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] })
         .catch((error) => console.warn('[cashu] Wallet event not confirmed by the relay yet', error));
     }
 
@@ -385,6 +406,22 @@ export class CashuWallet {
     }
     this.retiredPrivkeys = retired;
     return meta;
+  }
+
+  /**
+   * A wallet event for this account on the app's other relays, if one answers.
+   * Best effort: those relays are not required to respond.
+   */
+  private async findWalletElsewhere(): Promise<NostrEvent | undefined> {
+    try {
+      const events = await this.deps.nostr.query(
+        [{ kinds: [KIND_WALLET], authors: [this.deps.pubkey], limit: 5 }],
+        { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS) },
+      );
+      return newestOf(events.filter((event) => event.kind === KIND_WALLET && event.pubkey === this.deps.pubkey));
+    } catch {
+      return undefined;
+    }
   }
 
   /**
@@ -415,7 +452,7 @@ export class CashuWallet {
 
   /** Publish 10019 when it is missing or no longer matches the wallet. */
   private async ensureNutzapInfo(): Promise<void> {
-    if (!this.privkey) return;
+    if (!this.privkey || !this.deps.nutzapsEnabled) return;
     const state = this.readState();
     if (state.mints.length === 0) return;
     const pubkeyXOnly = walletPubkeyXOnly(this.privkey);
@@ -486,12 +523,19 @@ export class CashuWallet {
 
   // --- proofs ------------------------------------------------------------
 
-  private addProofs(mint: string, proofs: WireProof[]): void {
-    if (proofs.length === 0) return;
+  /**
+   * Add proofs to the wallet. `also` runs in the same write, so the record that
+   * led to these proofs is cleared together with their arrival or not at all.
+   */
+  private addProofs(mint: string, proofs: WireProof[], also?: (state: WalletState) => void): void {
+    if (proofs.length === 0 && !also) return;
     this.update((state) => {
-      if (!state.mints.includes(mint)) state.mints.push(mint);
-      state.proofs[mint] = dedupeProofs([...(state.proofs[mint] ?? []), ...proofs]);
-      if (!state.dirtyMints.includes(mint)) state.dirtyMints.push(mint);
+      if (proofs.length > 0) {
+        if (!state.mints.includes(mint)) state.mints.push(mint);
+        state.proofs[mint] = dedupeProofs([...(state.proofs[mint] ?? []), ...proofs]);
+        if (!state.dirtyMints.includes(mint)) state.dirtyMints.push(mint);
+      }
+      also?.(state);
     });
   }
 
@@ -624,6 +668,7 @@ export class CashuWallet {
         request: quote.request,
         amount,
         createdAt: this.now(),
+        ...(quote.expiry ? { expiry: quote.expiry } : {}),
       };
       this.update((state) => {
         state.deposits.push(deposit);
@@ -634,38 +679,65 @@ export class CashuWallet {
 
   /** Collect a deposit once its invoice is paid. Resolves true when the sats are in the wallet. */
   checkDeposit(quote: string): Promise<boolean> {
-    return this.exclusive(async () => {
-      const deposit = this.readState().deposits.find((pending) => pending.quote === quote);
-      if (!deposit) return false;
-      const state = await this.deps.mint.getDepositState(deposit.mint, quote);
-      if (state === 'ISSUED') {
-        this.update((next) => {
-          next.deposits = next.deposits.filter((pending) => pending.quote !== quote);
-        });
-        return false;
-      }
-      if (state !== 'PAID') return false;
-
-      const proofs = await this.deps.mint.mintDeposit(deposit.mint, deposit.amount, quote);
-      this.update((next) => {
-        next.deposits = next.deposits.filter((pending) => pending.quote !== quote);
-      });
-      this.addProofs(deposit.mint, proofs);
-      this.syncInBackground();
-      return true;
-    });
+    return this.exclusive(() => this.collectDeposit(quote));
   }
 
-  cancelDeposit(quote: string): void {
-    this.update((state) => {
+  private async collectDeposit(quote: string): Promise<boolean> {
+    const deposit = this.readState().deposits.find((pending) => pending.quote === quote);
+    if (!deposit) return false;
+    const drop = (state: WalletState) => {
       state.deposits = state.deposits.filter((pending) => pending.quote !== quote);
+    };
+
+    const quoteState = await this.deps.mint.getDepositState(deposit.mint, quote);
+    if (quoteState === 'ISSUED') {
+      // The mint has already issued this deposit's ecash. If it is not in the
+      // wallet, the response carrying it was lost and it cannot be recovered here.
+      console.warn('[cashu] Deposit was already issued by the mint');
+      this.update(drop);
+      return false;
+    }
+    if (quoteState !== 'PAID') {
+      // Unpaid: the invoice can still be paid, so the record stays until the quote runs out.
+      const expiresAt = deposit.expiry ?? deposit.createdAt + DEPOSIT_RECORD_SECONDS;
+      if (this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS) this.update(drop);
+      return false;
+    }
+
+    const proofs = await this.deps.mint.mintDeposit(deposit.mint, deposit.amount, quote);
+    this.addProofs(deposit.mint, proofs, drop);
+    this.syncInBackground();
+    return true;
+  }
+
+  /** Check every open deposit, shown or dismissed. */
+  private async collectDeposits(): Promise<void> {
+    for (const deposit of this.readState().deposits) {
+      await this.settle(() => this.collectDeposit(deposit.quote));
+    }
+  }
+
+  /**
+   * Stop showing a deposit. Its record is kept and still checked, because the
+   * invoice may already be paid or be paid later.
+   */
+  dismissDeposit(quote: string): void {
+    this.update((state) => {
+      state.deposits = state.deposits.map((pending) => (
+        pending.quote === quote ? { ...pending, hidden: true } : pending
+      ));
     });
   }
 
   // --- paying a Lightning invoice ----------------------------------------
 
-  /** Pay a BOLT11 invoice from the wallet's balance. */
-  payInvoice(invoice: string): Promise<PayResult> {
+  /**
+   * Pay a BOLT11 invoice from the wallet's balance.
+   *
+   * `maxAmount` is the most the caller agreed to pay, in sats, before fees. An
+   * invoice the mint prices above it is refused before anything is committed.
+   */
+  payInvoice(invoice: string, options: { maxAmount?: number } = {}): Promise<PayResult> {
     return this.exclusive(async () => {
       if (this.status !== 'ready') return { status: 'failed', reason: 'not-ready' };
 
@@ -686,6 +758,9 @@ export class CashuWallet {
         } catch (error) {
           lastMessage = error instanceof Error ? error.message : undefined;
           continue;
+        }
+        if (options.maxAmount !== undefined && quote.amount > options.maxAmount) {
+          return { status: 'failed', reason: 'amount-mismatch' };
         }
         const need = quote.amount + quote.feeReserve;
         if (balance < need) continue;
@@ -715,10 +790,9 @@ export class CashuWallet {
 
         if (result.outcome === 'paid') {
           const change = result.change;
-          this.update((next) => {
+          this.addProofs(mint, change, (next) => {
             next.pendingMelts = next.pendingMelts.filter((melt) => melt.quote.quote !== quote.quote);
           });
-          this.addProofs(mint, change);
           this.syncInBackground();
           return { status: 'paid', spent: sumProofs(sending) - sumProofs(change) };
         }
@@ -726,9 +800,9 @@ export class CashuWallet {
           return { status: 'unknown', reason: 'payment-pending' };
         }
 
-        // The mint refused. It is a failure only if the proofs are provably untouched.
-        const restored = await this.restoreIfUnspent(quote.quote).catch(() => false);
-        if (!restored) return { status: 'unknown', reason: 'payment-pending' };
+        // The mint refused. It is a failure only once the mint confirms it did not pay.
+        const settled = await this.settleUnpaidMelt(quote.quote).catch(() => 'pending' as const);
+        if (settled === 'pending') return { status: 'unknown', reason: 'payment-pending' };
         this.syncInBackground();
         return { status: 'failed', reason: 'mint-rejected', message: result.message };
       }
@@ -737,19 +811,30 @@ export class CashuWallet {
     });
   }
 
-  /** Return a pending melt's proofs to the wallet when the mint confirms it did not pay or spend them. */
-  private async restoreIfUnspent(quoteId: string): Promise<boolean> {
+  /**
+   * Close out a pending melt the mint says it did not pay.
+   *
+   * `restored`: the proofs are untouched and back in the wallet. `spent`: the
+   * mint did not pay, but the proofs were spent some other way, so there is
+   * nothing to return. `pending`: not provable yet.
+   */
+  private async settleUnpaidMelt(quoteId: string): Promise<'restored' | 'spent' | 'pending'> {
     const melt = this.readState().pendingMelts.find((pending) => pending.quote.quote === quoteId);
-    if (!melt) return false;
-    const quoteState = await this.deps.mint.getMeltState(melt.mint, quoteId);
-    if (quoteState !== 'UNPAID') return false;
+    if (!melt) return 'pending';
+    if ((await this.deps.mint.getMeltState(melt.mint, quoteId)) !== 'UNPAID') return 'pending';
     const states = await this.deps.mint.checkStates(melt.mint, melt.proofs);
-    if (!states.every((state) => state === 'UNSPENT')) return false;
-    this.update((next) => {
+    const drop = (next: WalletState) => {
       next.pendingMelts = next.pendingMelts.filter((pending) => pending.quote.quote !== quoteId);
-    });
-    this.addProofs(melt.mint, melt.proofs);
-    return true;
+    };
+    if (states.every((state) => state === 'UNSPENT')) {
+      this.addProofs(melt.mint, melt.proofs, drop);
+      return 'restored';
+    }
+    if (states.every((state) => state === 'SPENT')) {
+      this.update(drop);
+      return 'spent';
+    }
+    return 'pending';
   }
 
   /**
@@ -761,6 +846,7 @@ export class CashuWallet {
       if (this.status !== 'ready') return;
       const state = this.readState();
       if (state.pendingMelts.length > 0) await this.settle(() => this.resolvePendingMelts());
+      if (state.deposits.length > 0) await this.collectDeposits();
       if (state.pendingNutzaps.length + state.outbox.length > 0) await this.settle(() => this.flushOutbox());
     });
   }
@@ -769,15 +855,18 @@ export class CashuWallet {
   private async resolvePendingMelts(): Promise<void> {
     for (const melt of this.readState().pendingMelts) {
       const quoteId = melt.quote.quote;
-      const quoteState = await this.deps.mint.getMeltState(melt.mint, quoteId);
-      if (quoteState === 'PAID') {
-        // Paid; any unused fee reserve from this path is not recoverable in this first pass.
-        this.update((next) => {
-          next.pendingMelts = next.pendingMelts.filter((pending) => pending.quote.quote !== quoteId);
-        });
-      } else if (quoteState === 'UNPAID') {
-        await this.restoreIfUnspent(quoteId);
-      }
+      // One melt the mint cannot answer for must not hold up the rest.
+      await this.settle(async () => {
+        const quoteState = await this.deps.mint.getMeltState(melt.mint, quoteId);
+        if (quoteState === 'PAID') {
+          // Paid; any unused fee reserve from this path is not recoverable in this first pass.
+          this.update((next) => {
+            next.pendingMelts = next.pendingMelts.filter((pending) => pending.quote.quote !== quoteId);
+          });
+        } else if (quoteState === 'UNPAID') {
+          await this.settleUnpaidMelt(quoteId);
+        }
+      });
     }
   }
 
@@ -810,12 +899,18 @@ export class CashuWallet {
       try {
         split = await this.deps.mint.sendLocked(mint, held, amount, info.lockPubkey);
       } catch (error) {
-        // The swap may or may not have gone through. Ask the mint which proofs it still honours.
-        await this.settle(() => this.pruneSpent());
-        const untouched = sumProofs(this.readState().proofs[mint] ?? []) === sumProofs(held);
-        return untouched
-          ? { status: 'failed', reason: 'mint-rejected', message: error instanceof Error ? error.message : undefined }
-          : { status: 'unknown', reason: 'payment-pending' };
+        // The swap may or may not have gone through. Only the mint can say.
+        let states;
+        try {
+          states = await this.deps.mint.checkStates(mint, held);
+        } catch {
+          return { status: 'unknown', reason: 'payment-pending' };
+        }
+        if (states.every((state) => state === 'UNSPENT')) {
+          return { status: 'failed', reason: 'mint-rejected', message: error instanceof Error ? error.message : undefined };
+        }
+        this.setProofs(mint, held.filter((_, index) => states[index] === 'UNSPENT'));
+        return { status: 'unknown', reason: 'payment-pending' };
       }
 
       // The locked proofs can now only be spent by the recipient. Record them
@@ -893,7 +988,7 @@ export class CashuWallet {
   /** Swap nutzaps addressed to us into the wallet. Resolves with the sats collected. */
   claimNutzaps(): Promise<number> {
     return this.exclusive(async () => {
-      if (this.status !== 'ready' || !this.privkey) return 0;
+      if (!this.deps.nutzapsEnabled || this.status !== 'ready' || !this.privkey) return 0;
       // The current key, then any key of ours a newer wallet replaced.
       const keys = [this.privkey, ...this.retiredPrivkeys];
       const signal = AbortSignal.timeout(RELAY_TIMEOUT_MS);

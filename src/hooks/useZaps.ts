@@ -27,6 +27,17 @@ function isUnknownOutcome(error: unknown): boolean {
   return error instanceof Error && /timed? ?out|timeout/i.test(error.message);
 }
 
+/**
+ * Whether a Nostr Wallet Connect error proves the invoice was not paid.
+ *
+ * The request travels over a relay, so most errors (a dropped connection, a
+ * failed publish, an unparseable reply) leave the outcome open. Only a failure
+ * before the request was sent, or the wallet's own refusal, is definite.
+ */
+function isDefiniteNwcFailure(error: unknown): boolean {
+  return error instanceof Error && /couldn't load the wallet tools|failed to create nwc client|insufficient balance|invalid invoice or connection/i.test(error.message);
+}
+
 export function useZaps(
   target: ZapTarget | null,
   webln: WebLNProvider | null,
@@ -125,7 +136,7 @@ export function useZaps(
 
       // 3. Pay it. Move to the next way of paying only after a definite failure.
       if (wallet && walletSnapshot.status === 'ready' && walletSnapshot.total > amount) {
-        const paid = await wallet.payInvoice(newInvoice);
+        const paid = await wallet.payInvoice(newInvoice, { maxAmount: amount });
         if (paid.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
         if (paid.status === 'unknown') return stopAsPending();
       }
@@ -137,7 +148,7 @@ export function useZaps(
           return succeed(t('zapDialog.zappedDescription', { amount }));
         } catch (error) {
           console.error('NWC payment failed:', error);
-          if (isUnknownOutcome(error)) return stopAsPending();
+          if (!isDefiniteNwcFailure(error)) return stopAsPending();
           toast({
             title: t('zapDialog.nwcFailedTitle'),
             description: t('zapDialog.railFailedDescription', { error: error instanceof Error ? error.message : '' }),

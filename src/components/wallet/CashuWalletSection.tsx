@@ -1,7 +1,7 @@
 // ABOUTME: The built-in Divine wallet panel: balance, mint, and topping up with a Lightning invoice
 // ABOUTME: First-pass UI inside the existing wallet modal
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Copy, Check, Lightning, Plus } from '@phosphor-icons/react';
 import QRCode from 'qrcode';
@@ -9,6 +9,7 @@ import QRCode from 'qrcode';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { getDefaultCashuMints } from '@/config/wallet';
 import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { useToast } from '@/hooks/useToast';
 
@@ -28,7 +29,7 @@ export function CashuWalletSection() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const { available, wallet, snapshot, load } = useCashuWallet();
-  const [mintUrl, setMintUrl] = useState('');
+  const [mintUrl, setMintUrl] = useState(() => getDefaultCashuMints()[0] ?? '');
   const [isAddingMint, setIsAddingMint] = useState(false);
   const [depositAmount, setDepositAmount] = useState<string>(String(DEFAULT_DEPOSIT_SATS));
   const [isCreatingDeposit, setIsCreatingDeposit] = useState(false);
@@ -36,6 +37,10 @@ export function CashuWalletSection() {
   const [copied, setCopied] = useState(false);
 
   const deposit = snapshot.deposits[snapshot.deposits.length - 1];
+  const depositQuote = deposit?.quote;
+  const depositRequest = deposit?.request;
+  const depositSats = deposit?.amount;
+  const checking = useRef(false);
 
   useEffect(() => {
     if (available) void load();
@@ -43,19 +48,24 @@ export function CashuWalletSection() {
 
   // Collect the deposit as soon as its invoice is paid.
   useEffect(() => {
-    if (!wallet || !deposit) return;
+    if (!wallet || !depositQuote) return;
     let stopped = false;
     const check = async () => {
+      // One check at a time: a slow mint or signer must not pile up a queue.
+      if (checking.current) return;
+      checking.current = true;
       try {
-        const landed = await wallet.checkDeposit(deposit.quote);
+        const landed = await wallet.checkDeposit(depositQuote);
         if (landed && !stopped) {
           toast({
             title: t('walletModal.depositLandedTitle'),
-            description: t('walletModal.depositLandedDescription', { amount: deposit.amount.toLocaleString() }),
+            description: t('walletModal.depositLandedDescription', { amount: (depositSats ?? 0).toLocaleString() }),
           });
         }
       } catch (error) {
         console.warn('[cashu] Deposit check failed', error);
+      } finally {
+        checking.current = false;
       }
     };
     const timer = setInterval(check, DEPOSIT_POLL_MS);
@@ -63,13 +73,13 @@ export function CashuWalletSection() {
       stopped = true;
       clearInterval(timer);
     };
-  }, [wallet, deposit, toast, t]);
+  }, [wallet, depositQuote, depositSats, toast, t]);
 
   useEffect(() => {
     let cancelled = false;
     setQrCodeUrl('');
-    if (!deposit) return;
-    QRCode.toDataURL(deposit.request.toUpperCase(), { width: 512, margin: 2 })
+    if (!depositRequest) return;
+    QRCode.toDataURL(depositRequest.toUpperCase(), { width: 512, margin: 2 })
       .then((url) => {
         if (!cancelled) setQrCodeUrl(url);
       })
@@ -77,7 +87,7 @@ export function CashuWalletSection() {
     return () => {
       cancelled = true;
     };
-  }, [deposit]);
+  }, [depositRequest]);
 
   if (!available) return null;
 
@@ -203,7 +213,7 @@ export function CashuWalletSection() {
                   {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 </Button>
               </div>
-              <Button variant="ghost" size="sm" className="w-full" onClick={() => wallet?.cancelDeposit(deposit.quote)}>
+              <Button variant="ghost" size="sm" className="w-full" onClick={() => wallet?.dismissDeposit(deposit.quote)}>
                 {t('walletModal.cancelDeposit')}
               </Button>
             </div>

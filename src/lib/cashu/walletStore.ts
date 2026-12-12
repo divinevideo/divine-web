@@ -14,6 +14,10 @@ export interface PendingDeposit {
   request: string;
   amount: number;
   createdAt: number;
+  /** When the mint stops honouring the quote (unix seconds), if it said. */
+  expiry?: number;
+  /** Dismissed by the user. Still checked until it is collected or expires: its invoice may already be paid. */
+  hidden?: boolean;
 }
 
 /** Proofs handed to a mint for a Lightning payment whose outcome is not known yet. */

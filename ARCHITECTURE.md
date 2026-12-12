@@ -572,8 +572,8 @@ nothing requests.
 | Build variable | Effect |
 |---|---|
 | `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu and the zap button on video cards. |
-| `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs a new wallet starts with. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. |
-| `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint. Keep off until the Divine relay accepts kind 9321: the ecash is locked to the recipient before the event announcing it is published. |
+| `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. When set, hosted accounts get a wallet with these mints at sign-in; any other account sees the first one prefilled in the add-mint form, because its key may already have a wallet on relays this app does not read. |
+| `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint, publishes the account's kind 10019 so others can send them, and collects incoming ones. Keep off until the Divine relay accepts kind 9321: until then a nutzap cannot be delivered there, and advertising a wallet would invite ecash that never arrives. |
 
 - [`src/lib/cashu/`](./src/lib/cashu) is the engine. `wallet.ts` holds the
   rules that keep ecash from being lost; `mint.ts` is the only file that
@@ -588,16 +588,24 @@ nothing requests.
   zap dialog opens, so signing in raises no approval prompts.
 - [`src/hooks/useZaps.ts`](./src/hooks/useZaps.ts) pays a zap by the first of:
   nutzap, Divine wallet, Nostr Wallet Connect, WebLN, then a QR invoice. It
-  moves to the next only after a definite failure. A timeout or any other
-  unknown outcome stops there, so the same invoice is never paid twice.
+  moves to the next only after a definite failure: for the Divine wallet, one
+  the mint confirms; for Nostr Wallet Connect, a failure before the request
+  was sent or the wallet's own refusal. Anything else stops there, so the same
+  invoice is not paid twice. The invoice a creator's Lightning service returns
+  is decoded and refused unless it is for exactly the amount asked
+  ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
+  wallet is given that amount as a ceiling.
 
 Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
-encrypted to self, and kind 10019), plus a per-account record in
+encrypted to self, and kind 10019 when nutzaps are on), plus a per-account record in
 `localStorage` that is written before anything is published. That local
 record is not encrypted and is not cleared on sign-out. A wallet key is
 created only when the relay has positively answered that the account has no
 kind 17375 event and this browser has not already created one; an unanswered
-read or an undecryptable event leaves the wallet untouched.
+read or an undecryptable event leaves the wallet untouched. Before creating,
+the app's other relays are asked too, and a wallet found there is adopted and
+copied to the Divine relay as is. That second check is best effort: a wallet
+held only by a relay that does not answer is not seen.
 
 The Divine relay acknowledges an event about two and a half minutes before it
 serves it back (measured December 2026), so a just-created wallet cannot be

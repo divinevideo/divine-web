@@ -92,7 +92,8 @@ describe('useZaps', () => {
       expect.objectContaining({ kind: 9734, content: 'Nice one' }),
       expect.anything(),
     );
-    expect(mocks.wallet.payInvoice).toHaveBeenCalledWith('lnbc1invoice');
+    // The wallet is told the most it may pay: the amount the user chose.
+    expect(mocks.wallet.payInvoice).toHaveBeenCalledWith('lnbc1invoice', { maxAmount: 21 });
     expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
     expect(webln.sendPayment).not.toHaveBeenCalled();
     expect(onSuccess).toHaveBeenCalledTimes(1);
@@ -140,6 +141,20 @@ describe('useZaps', () => {
     mocks.hasWallet = false;
     mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
     mocks.nwcSendPayment.mockRejectedValue(new Error('Payment timed out. Please try again.'));
+    const webln = weblnWith(async () => ({}));
+    const { result } = setup(webln);
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(result.current.invoice).toBeNull();
+    expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+  });
+
+  it('does not pay again through WebLN after an NWC error that leaves the outcome open', async () => {
+    mocks.hasWallet = false;
+    mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+    mocks.nwcSendPayment.mockRejectedValue(new Error('Payment failed: relay connection closed'));
     const webln = weblnWith(async () => ({}));
     const { result } = setup(webln);
 

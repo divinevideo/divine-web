@@ -21,6 +21,12 @@ class FakeMint implements MintOps {
   readonly melts = new Map<string, QuoteState>();
   meltBehaviour: 'paid' | 'pending' | 'rejected' | 'throw' = 'paid';
   withDleq = true;
+  /** Fail the next swap that locks ecash, as a dropped connection would. */
+  failLockedSwap = false;
+  failStateChecks = false;
+  /** Issue the deposit at the mint but lose the response. */
+  loseMintResponse = false;
+  unknownMeltQuotes = new Set<string>();
 
   private proof(amount: number, secret = `secret-${++this.counter}`): WireProof {
     return {
@@ -57,6 +63,7 @@ class FakeMint implements MintOps {
 
   async mintDeposit(_mint: string, amount: number, quote: string) {
     this.deposits.get(quote)!.state = 'ISSUED';
+    if (this.loseMintResponse) throw new TypeError('Failed to fetch');
     return [this.proof(amount)];
   }
 
@@ -86,10 +93,12 @@ class FakeMint implements MintOps {
   }
 
   async getMeltState(_mint: string, quote: string) {
+    if (this.unknownMeltQuotes.has(quote)) throw new Error('quote not found');
     return this.melts.get(quote) ?? 'UNPAID';
   }
 
   async sendLocked(_mint: string, proofs: WireProof[], amount: number, lockPubkey: string) {
+    if (this.failLockedSwap) throw new TypeError('Failed to fetch');
     const total = sumProofs(proofs);
     if (total < amount) throw new Error('Not enough funds');
     this.spend(proofs);
@@ -107,6 +116,7 @@ class FakeMint implements MintOps {
   }
 
   async checkStates(_mint: string, proofs: WireProof[]): Promise<ProofState[]> {
+    if (this.failStateChecks) throw new TypeError('Failed to fetch');
     return proofs.map((proof) => (this.spent.has(proof.secret) ? 'SPENT' : 'UNSPENT'));
   }
 
@@ -141,8 +151,16 @@ class FakeRelay implements WalletNostrClient {
     return this.match(filters);
   });
 
+  /** Events held only by the account's other relays. */
+  elsewhere: NostrEvent[] = [];
+
   // The pooled query answers with whatever it has, even when the relay failed.
-  query = vi.fn(async (filters: NostrFilter[]) => (this.failReads ? [] : this.match(filters)));
+  query = vi.fn(async (filters: NostrFilter[], options?: { relays?: string[] }) => {
+    const here = this.failReads ? [] : this.match(filters);
+    if (options?.relays) return here;
+    const kinds = new Set(filters.flatMap((filter) => filter.kinds ?? []));
+    return [...here, ...this.elsewhere.filter((event) => kinds.has(event.kind))];
+  });
 
   event = vi.fn(async (event: NostrEvent) => {
     if (this.rejectedKinds.has(event.kind)) throw new Error('blocked: kind not allowed');
@@ -192,6 +210,8 @@ function setup(overrides: Partial<ConstructorParameters<typeof CashuWallet>[0]> 
     store,
     relayUrl: RELAY,
     defaultMints: [MINT],
+    autoCreate: true,
+    nutzapsEnabled: true,
     ...overrides,
   });
   return { wallet, mint, relay, store, signer };
@@ -412,6 +432,40 @@ describe('wallet creation', () => {
     await expect(s.wallet.addMint('https://mint-2.example.com/?ref=1')).rejects.toThrow('query');
   });
 
+  it('does not create a wallet unasked for a key that may have one elsewhere', async () => {
+    const s = setup({ autoCreate: false });
+    await s.wallet.load();
+    expect(s.wallet.getSnapshot().status).toBe('needs-mint');
+    expect(s.relay.event).not.toHaveBeenCalled();
+
+    await s.wallet.addMint(MINT);
+    expect(s.wallet.getSnapshot().status).toBe('ready');
+  });
+
+  it('adopts a wallet found on the account\'s other relays instead of creating one', async () => {
+    const s = setup();
+    const existing = await s.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 });
+    s.relay.elsewhere.push(existing);
+    await s.wallet.load();
+    await idle(s.wallet);
+
+    expect(s.wallet.getSnapshot()).toMatchObject({ status: 'ready', mints: [v.MINT_1, v.MINT_2] });
+    // The same signed event is copied to the Divine relay; no new key is made.
+    expect(s.relay.ofKind(KIND_WALLET)).toEqual([existing]);
+    expect(parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO)[0])!.lockPubkey).toBe(`02${v.WALLET_XONLY_ODD}`);
+  });
+
+  it('does not advertise or collect nutzaps while they are switched off', async () => {
+    const s = setup({ nutzapsEnabled: false });
+    s.relay.events.push(v.V9_NUTZAP);
+    await s.wallet.load();
+
+    expect(s.wallet.getSnapshot().status).toBe('ready');
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toHaveLength(0);
+    expect(await s.wallet.claimNutzaps()).toBe(0);
+    expect(s.mint.spent.size).toBe(0);
+  });
+
   it('is unavailable on a signer without NIP-44', async () => {
     const base = signerFor(v.NOSTR_PRIVKEY);
     const signer: NostrSigner = { getPublicKey: () => base.getPublicKey(), signEvent: (event) => base.signEvent(event) };
@@ -436,6 +490,61 @@ describe('deposits', () => {
     s.mint.payDeposit(deposit.quote);
     expect(await s.wallet.checkDeposit(deposit.quote)).toBe(true);
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 100, balances: { [MINT]: 100 }, deposits: [] });
+  });
+
+  it('keeps a dismissed deposit on record and collects it once it is paid', async () => {
+    const s = setup();
+    await s.wallet.load();
+    const deposit = await s.wallet.startDeposit(100);
+
+    s.wallet.dismissDeposit(deposit.quote);
+    expect(s.wallet.getSnapshot().deposits).toEqual([]);
+    expect(s.store.read().deposits).toHaveLength(1);
+
+    // The invoice was paid after all, from another wallet.
+    s.mint.payDeposit(deposit.quote);
+    await s.wallet.refresh();
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 100, deposits: [] });
+    expect(s.store.read().deposits).toEqual([]);
+  });
+
+  it('collects a paid deposit on the next load, without the wallet panel open', async () => {
+    const s = setup();
+    await s.wallet.load();
+    const deposit = await s.wallet.startDeposit(100);
+    s.mint.payDeposit(deposit.quote);
+
+    const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+    await reloaded.wallet.load();
+    expect(reloaded.wallet.getSnapshot()).toMatchObject({ total: 100, deposits: [] });
+  });
+
+  it('keeps an unpaid deposit until its quote has expired, then forgets it', async () => {
+    let clock = Date.parse('2026-12-12T00:00:00Z');
+    const s = setup({ now: () => clock });
+    await s.wallet.load();
+    const deposit = await s.wallet.startDeposit(100);
+
+    clock += 2 * 60 * 60 * 1000;
+    expect(await s.wallet.checkDeposit(deposit.quote)).toBe(false);
+    expect(s.store.read().deposits).toHaveLength(1);
+
+    clock += 24 * 60 * 60 * 1000;
+    expect(await s.wallet.checkDeposit(deposit.quote)).toBe(false);
+    expect(s.store.read().deposits).toEqual([]);
+  });
+
+  it('cannot recover a deposit whose ecash the mint issued but whose response was lost', async () => {
+    // Known gap of this first pass: the outputs are not saved before the request.
+    const s = setup();
+    await s.wallet.load();
+    const deposit = await s.wallet.startDeposit(100);
+    s.mint.payDeposit(deposit.quote);
+    s.mint.loseMintResponse = true;
+
+    await expect(s.wallet.checkDeposit(deposit.quote)).rejects.toThrow('Failed to fetch');
+    expect(await s.wallet.checkDeposit(deposit.quote)).toBe(false);
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 0, deposits: [] });
   });
 
   it('publishes the proofs as an encrypted token event', async () => {
@@ -514,6 +623,21 @@ describe('paying an invoice', () => {
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 10, pendingTotal: 0 });
   });
 
+  it('refuses an invoice priced above what the caller agreed to, before committing anything', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 5000);
+    const split = vi.spyOn(s.mint, 'split');
+    const melt = vi.spyOn(s.mint, 'melt');
+
+    expect(await s.wallet.payInvoice('lnbc:4900', { maxAmount: 21 })).toEqual({ status: 'failed', reason: 'amount-mismatch' });
+    expect(split).not.toHaveBeenCalled();
+    expect(melt).not.toHaveBeenCalled();
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 5000, pendingTotal: 0 });
+
+    expect((await s.wallet.payInvoice('lnbc:21', { maxAmount: 21 })).status).toBe('paid');
+  });
+
   it('fails when the wallet is not loaded', async () => {
     const s = setup();
     expect(await s.wallet.payInvoice('lnbc:10')).toEqual({ status: 'failed', reason: 'not-ready' });
@@ -564,6 +688,34 @@ describe('paying an invoice', () => {
     const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
     await reloaded.wallet.load();
     expect(reloaded.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 0 });
+  });
+
+  it('settles each set-aside payment on its own, so one the mint cannot answer for does not block the rest', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.mint.meltBehaviour = 'throw';
+    await s.wallet.payInvoice('lnbc:10');
+    await s.wallet.payInvoice('lnbc:20');
+    const [first] = [...s.mint.melts.keys()];
+    s.mint.unknownMeltQuotes.add(first);
+    expect(s.wallet.getSnapshot().pendingTotal).toBe(34);
+
+    await s.wallet.refresh();
+    // The second payment's 22 sats came back; the first stays set aside.
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 12 });
+  });
+
+  it('drops a set-aside payment whose proofs were spent some other way', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.mint.meltBehaviour = 'throw';
+    await s.wallet.payInvoice('lnbc:10');
+    for (const proof of s.store.read().pendingMelts[0].proofs) s.mint.spent.add(proof.secret);
+
+    await s.wallet.refresh();
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 0 });
   });
 
   it('fails cleanly when the mint refuses and the proofs are untouched', async () => {
@@ -685,6 +837,19 @@ describe('nutzaps', () => {
     await s.wallet.refresh();
     expect(s.wallet.getSnapshot().undeliveredNutzaps).toBe(0);
     expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+  });
+
+  it('reports a failed locking swap as a failure only when the mint confirms the funds are untouched', async () => {
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.mint.failLockedSwap = true;
+
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'failed', reason: 'mint-rejected' });
+
+    s.mint.failStateChecks = true;
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toEqual({ status: 'unknown', reason: 'payment-pending' });
+    expect(s.wallet.getSnapshot().total).toBe(100);
   });
 
   it('does not lock funds on a mint that gives no DLEQ', async () => {

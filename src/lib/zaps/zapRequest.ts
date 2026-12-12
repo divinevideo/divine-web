@@ -1,6 +1,7 @@
 // ABOUTME: NIP-57 zap requests and LNURL invoices for a video or profile target
 // ABOUTME: Works from profile metadata alone, so it does not need the creator's raw kind 0 event
 
+import { decode as decodeBolt11 } from 'light-bolt11-decoder';
 import { nip57, type Event, type EventTemplate } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -72,7 +73,24 @@ export function buildZapRequest(params: {
   };
 }
 
-/** Ask the creator's Lightning service for an invoice carrying the signed zap request. */
+/** Millisats an invoice asks for, or null when it names no amount or cannot be decoded. */
+export function invoiceAmountMsat(invoice: string): number | null {
+  try {
+    const sections = decodeBolt11(invoice.trim()).sections as Array<{ name: string; value?: unknown }>;
+    const amount = Number(sections.find((section) => section.name === 'amount')?.value);
+    return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ask the creator's Lightning service for an invoice carrying the signed zap request.
+ *
+ * The service is chosen by the creator, so its answer is not trusted: an
+ * invoice for any amount other than the one asked for is refused here, before
+ * any wallet can be asked to pay it.
+ */
 export async function fetchZapInvoice(
   endpoint: string,
   amountMsat: number,
@@ -90,6 +108,9 @@ export async function fetchZapInvoice(
   }
   if (typeof data.pr !== 'string' || !data.pr) {
     throw new Error(typeof data.reason === 'string' ? data.reason : 'Lightning service did not return a valid invoice');
+  }
+  if (invoiceAmountMsat(data.pr) !== amountMsat) {
+    throw new Error('Lightning service returned an invoice for a different amount');
   }
   return data.pr;
 }
