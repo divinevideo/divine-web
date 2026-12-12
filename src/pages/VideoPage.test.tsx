@@ -1135,30 +1135,29 @@ describe('VideoPage', () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
 
-    render(
-      <VideoPlaybackContext.Provider
-        value={{
-          activeVideoId: 'video-1',
-          userPausedVideoId: null,
-          getActiveVideoId: () => 'video-1',
-          setActiveVideo: vi.fn(),
-          handOffPlayback,
-          setUserPaused: vi.fn(),
-          registerVideo: vi.fn(),
-          unregisterVideo: vi.fn(),
-          updateVideoVisibility: vi.fn(),
-          setVisibilitySuspended,
-          globalMuted: false,
-          setGlobalMuted: vi.fn(),
-        }}
-      >
+    const playback = {
+      userPausedVideoId: null,
+      getActiveVideoId: () => 'video-1',
+      setActiveVideo: vi.fn(),
+      handOffPlayback,
+      setUserPaused: vi.fn(),
+      registerVideo: vi.fn(),
+      unregisterVideo: vi.fn(),
+      updateVideoVisibility: vi.fn(),
+      setVisibilitySuspended,
+      globalMuted: false,
+      setGlobalMuted: vi.fn(),
+    };
+    const tree = (activeVideoId: string) => (
+      <VideoPlaybackContext.Provider value={{ ...playback, activeVideoId }}>
         <MemoryRouter initialEntries={[`/video/video-1?source=profile&pubkey=${profilePubkey}`]}>
           <Routes>
             <Route path="/video/:id" element={<VideoPage />} />
           </Routes>
         </MemoryRouter>
-      </VideoPlaybackContext.Provider>,
+      </VideoPlaybackContext.Provider>
     );
+    const { rerender } = render(tree('video-1'));
 
     const autoPlayButton = screen.getByRole('button', { name: 'Auto-play' });
     expect(autoPlayButton).toHaveAttribute('aria-pressed', 'false');
@@ -1182,5 +1181,8 @@ describe('VideoPage', () => {
     expect(setVisibilitySuspended).toHaveBeenCalledWith(true);
     expect(handOffPlayback).toHaveBeenCalledWith('video-2');
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+
+    rerender(tree('video-2'));
+    expect(setVisibilitySuspended).not.toHaveBeenCalledWith(false);
   });
 });

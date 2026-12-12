@@ -752,6 +752,8 @@ not grant media access.
 Search results and confirmed-collaboration listings also apply the preference.
 `VideoPage` omits hidden neighboring videos from its context feed and skips
 them during next/previous navigation, preserving original source indices.
+Inline auto-play suspends visibility-based playback selection during the scroll
+to the next clip, even when the playback context updates to that clip.
 The explicitly selected video remains visible even when hidden from browsing,
 so direct links still reach the age gate rather than becoming unavailable.
 Scroll progress counts the unfiltered rendered window to re-arm scroll pagination.

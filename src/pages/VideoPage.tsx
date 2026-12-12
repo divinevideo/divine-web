@@ -766,6 +766,7 @@ function VideoPageContent({ context, restorations }: {
   const pendingAdvanceAfterIdRef = useRef<string | null>(null);
   const [autoPlayEnabled, setAutoPlayEnabled] = useState(false);
   const playbackContext = useContext(VideoPlaybackContext);
+  const setVisibilitySuspended = playbackContext?.setVisibilitySuspended;
   const { enterFullscreen } = useFullscreenFeed();
 
   const inlineActiveVideoId = playbackContext?.activeVideoId && !playbackContext.activeVideoId.startsWith('fullscreen:')
@@ -795,7 +796,7 @@ function VideoPageContent({ context, restorations }: {
   });
 
   const advanceToInlineVideo = useCallback((nextVideo: ParsedVideoData) => {
-    playbackContext?.setVisibilitySuspended(true);
+    setVisibilitySuspended?.(true);
     if (playbackContext?.handOffPlayback) {
       playbackContext.handOffPlayback(nextVideo.id);
     } else {
@@ -810,9 +811,9 @@ function VideoPageContent({ context, restorations }: {
     }
     autoScrollReleaseTimerRef.current = setTimeout(() => {
       autoScrollReleaseTimerRef.current = null;
-      playbackContext?.setVisibilitySuspended(false);
+      setVisibilitySuspended?.(false);
     }, 600);
-  }, [playbackContext]);
+  }, [playbackContext, setVisibilitySuspended]);
 
   const handleInlineAdvance = useCallback((endedVideoId: string) => {
     if (!autoPlayEnabled) {
@@ -867,9 +868,10 @@ function VideoPageContent({ context, restorations }: {
   useEffect(() => () => {
     if (autoScrollReleaseTimerRef.current) {
       clearTimeout(autoScrollReleaseTimerRef.current);
-      playbackContext?.setVisibilitySuspended(false);
+      autoScrollReleaseTimerRef.current = null;
+      setVisibilitySuspended?.(false);
     }
-  }, [playbackContext]);
+  }, [setVisibilitySuspended]);
 
   const handlePlayAll = useCallback(() => {
     const startVideo = visibleVideos[activeVisibleIndex] ?? currentVideo ?? prefetchVideos[0];
