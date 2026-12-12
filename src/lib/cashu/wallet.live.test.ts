@@ -20,6 +20,9 @@ const RELAY = 'wss://relay.invalid';
 function memoryRelay(): WalletNostrClient & { events: NostrEvent[] } {
   const relay = {
     events: [] as NostrEvent[],
+    async readComplete(filters: NostrFilter[]) {
+      return relay.query(filters);
+    },
     async query(filters: NostrFilter[]) {
       return relay.events.filter((event) => filters.some((filter) => (
         (!filter.kinds || filter.kinds.includes(event.kind)) &&

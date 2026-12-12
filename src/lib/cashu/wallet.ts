@@ -32,15 +32,20 @@ import {
   type NutzapInfo,
   type NutzapTarget,
 } from './nip61';
-import type { PendingDeposit, WalletState, WalletStore } from './walletStore';
+import type { PendingDeposit, PendingNutzap, WalletState, WalletStore } from './walletStore';
 
 const RELAY_TIMEOUT_MS = 8000;
 const MAX_REMEMBERED_IDS = 2000;
 
 export interface WalletNostrClient {
+  /**
+   * Stored events from one relay, resolving only after that relay's EOSE.
+   * Must throw when the relay closes the read, drops, or does not answer in time.
+   */
+  readComplete: (filters: NostrFilter[], relayUrl: string, signal: AbortSignal) => Promise<NostrEvent[]>;
   query: (
     filters: NostrFilter[],
-    options?: { signal?: AbortSignal; requireComplete?: boolean; relays?: string[] },
+    options?: { signal?: AbortSignal; relays?: string[] },
   ) => Promise<NostrEvent[]>;
   event: (event: NostrEvent, options?: { signal?: AbortSignal; relays?: string[] }) => Promise<unknown>;
 }
@@ -161,7 +166,7 @@ export class CashuWallet {
       total: Object.values(balances).reduce((sum, value) => sum + value, 0),
       pendingTotal: state.pendingMelts.reduce((sum, melt) => sum + sumProofs(melt.proofs), 0),
       deposits: state.deposits,
-      undeliveredNutzaps: state.outbox.length,
+      undeliveredNutzaps: state.outbox.length + state.pendingNutzaps.length,
     };
   }
 
@@ -198,13 +203,12 @@ export class CashuWallet {
   // --- relay helpers -----------------------------------------------------
 
   private async readOwn(kinds: number[], limit: number): Promise<NostrEvent[]> {
-    const signal = AbortSignal.timeout(RELAY_TIMEOUT_MS);
-    const events = await this.deps.nostr.query(
+    const events = await this.deps.nostr.readComplete(
       [{ kinds, authors: [this.deps.pubkey], limit }],
-      { signal, requireComplete: true, relays: [this.deps.relayUrl] },
+      this.deps.relayUrl,
+      AbortSignal.timeout(RELAY_TIMEOUT_MS),
     );
-    signal.throwIfAborted();
-    return events.filter((event) => event.pubkey === this.deps.pubkey);
+    return events.filter((event) => event.pubkey === this.deps.pubkey && kinds.includes(event.kind));
   }
 
   private async publish(
@@ -600,10 +604,17 @@ export class CashuWallet {
         let split;
         try {
           quote = await this.deps.mint.quoteMelt(mint, invoice);
-          const need = quote.amount + quote.feeReserve;
-          if (balance < need) continue;
+        } catch (error) {
+          lastMessage = error instanceof Error ? error.message : undefined;
+          continue;
+        }
+        const need = quote.amount + quote.feeReserve;
+        if (balance < need) continue;
+        try {
           split = await this.deps.mint.split(mint, this.readState().proofs[mint] ?? [], need);
         } catch (error) {
+          // A swap that failed part-way may have spent the inputs. Drop any the mint no longer honours.
+          await this.settle(() => this.pruneSpent());
           lastMessage = error instanceof Error ? error.message : undefined;
           continue;
         }
@@ -662,6 +673,19 @@ export class CashuWallet {
     return true;
   }
 
+  /**
+   * Settle anything left in flight: payments whose outcome was unknown and
+   * nutzaps not yet signed or delivered. Cheap when there is nothing pending.
+   */
+  refresh(): Promise<void> {
+    return this.exclusive(async () => {
+      if (this.status !== 'ready') return;
+      const state = this.readState();
+      if (state.pendingMelts.length > 0) await this.settle(() => this.resolvePendingMelts());
+      if (state.pendingNutzaps.length + state.outbox.length > 0) await this.settle(() => this.flushOutbox());
+    });
+  }
+
   /** Settle payments left in an unknown state by an earlier session. */
   private async resolvePendingMelts(): Promise<void> {
     for (const melt of this.readState().pendingMelts) {
@@ -707,35 +731,65 @@ export class CashuWallet {
       try {
         split = await this.deps.mint.sendLocked(mint, held, amount, info.lockPubkey);
       } catch (error) {
-        return { status: 'failed', reason: 'mint-rejected', message: error instanceof Error ? error.message : undefined };
+        // The swap may or may not have gone through. Ask the mint which proofs it still honours.
+        await this.settle(() => this.pruneSpent());
+        const untouched = sumProofs(this.readState().proofs[mint] ?? []) === sumProofs(held);
+        return untouched
+          ? { status: 'failed', reason: 'mint-rejected', message: error instanceof Error ? error.message : undefined }
+          : { status: 'unknown', reason: 'payment-pending' };
       }
 
-      // The locked proofs can now only be spent by the recipient. Sign the
-      // event and save it before publishing, so a failed publish can be retried.
-      const event = await this.deps.signer.signEvent({
-        kind: KIND_NUTZAP,
-        content: comment,
-        created_at: this.now(),
-        tags: buildNutzapTags({
-          proofs: split.send.map((proof) => JSON.stringify(proof)),
-          mintUrl: shared.url,
-          target,
-          relayHint: this.deps.relayUrl,
-        }),
-      });
+      // The locked proofs can now only be spent by the recipient. Record them
+      // before asking the signer for anything: a signer that times out or
+      // refuses must not be able to strand them.
+      const pending: PendingNutzap = {
+        id: crypto.randomUUID(),
+        mint,
+        mintUrl: shared.url,
+        proofs: split.send,
+        target,
+        comment,
+        relays: Array.from(new Set([...info.relays, this.deps.relayUrl])),
+        createdAt: this.now(),
+      };
       this.setProofs(mint, split.keep, (next) => {
-        next.outbox.push(event);
+        next.pendingNutzaps.push(pending);
       });
 
-      const delivered = await this.deliver(event, info.relays);
+      const delivered = await this.announce(pending);
       this.syncInBackground();
       const spent = sumProofs(held) - sumProofs(split.keep);
       return delivered ? { status: 'paid', spent } : { status: 'unknown', reason: 'delivery-pending', spent };
     });
   }
 
-  private async deliver(event: NostrEvent, recipientRelays: string[] = []): Promise<boolean> {
-    const relays = Array.from(new Set([...recipientRelays, this.deps.relayUrl]));
+  /** Sign the 9321 for ecash that is already locked, then deliver it. False leaves it queued. */
+  private async announce(pending: PendingNutzap): Promise<boolean> {
+    let event: NostrEvent;
+    try {
+      event = await this.deps.signer.signEvent({
+        kind: KIND_NUTZAP,
+        content: pending.comment,
+        created_at: this.now(),
+        tags: buildNutzapTags({
+          proofs: pending.proofs.map((proof) => JSON.stringify(proof)),
+          mintUrl: pending.mintUrl,
+          target: pending.target,
+          relayHint: this.deps.relayUrl,
+        }),
+      });
+    } catch (error) {
+      console.warn('[cashu] Nutzap not signed yet; it stays queued', error);
+      return false;
+    }
+    this.update((state) => {
+      state.pendingNutzaps = state.pendingNutzaps.filter((queued) => queued.id !== pending.id);
+      state.outbox.push({ event, relays: pending.relays });
+    });
+    return this.deliver(event, pending.relays);
+  }
+
+  private async deliver(event: NostrEvent, relays: string[]): Promise<boolean> {
     try {
       await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays });
     } catch (error) {
@@ -743,14 +797,17 @@ export class CashuWallet {
       return false;
     }
     this.update((state) => {
-      state.outbox = state.outbox.filter((queued) => queued.id !== event.id);
+      state.outbox = state.outbox.filter((queued) => queued.event.id !== event.id);
     });
     return true;
   }
 
   private async flushOutbox(): Promise<void> {
-    for (const event of this.readState().outbox) {
-      await this.deliver(event);
+    for (const pending of this.readState().pendingNutzaps) {
+      await this.announce(pending);
+    }
+    for (const queued of this.readState().outbox) {
+      await this.deliver(queued.event, queued.relays);
     }
   }
 

@@ -5,6 +5,7 @@ import type { NostrEvent } from '@nostrify/nostrify';
 
 import type { MeltQuote } from './mint';
 import type { WireProof } from './nip60';
+import type { NutzapTarget } from './nip61';
 
 export interface PendingDeposit {
   mint: string;
@@ -23,6 +24,29 @@ export interface PendingMelt {
   createdAt: number;
 }
 
+/**
+ * Ecash already locked to a recipient whose announcing 9321 event is not signed yet.
+ * Written the moment the mint returns, so a failed or refused signature cannot strand it.
+ */
+export interface PendingNutzap {
+  id: string;
+  mint: string;
+  /** Mint URL exactly as written in the recipient's 10019. */
+  mintUrl: string;
+  proofs: WireProof[];
+  target: NutzapTarget;
+  comment: string;
+  /** Relays the recipient reads nutzaps from. */
+  relays: string[];
+  createdAt: number;
+}
+
+/** A signed nutzap event that no relay has accepted yet. */
+export interface UndeliveredNutzap {
+  event: NostrEvent;
+  relays: string[];
+}
+
 export interface WalletState {
   version: 1;
   mints: string[];
@@ -30,8 +54,8 @@ export interface WalletState {
   proofs: Record<string, WireProof[]>;
   deposits: PendingDeposit[];
   pendingMelts: PendingMelt[];
-  /** Signed nutzap events whose proofs are already locked to the recipient but not yet delivered. */
-  outbox: NostrEvent[];
+  pendingNutzaps: PendingNutzap[];
+  outbox: UndeliveredNutzap[];
   /** IDs of the 7375 events that currently hold each mint's proofs. */
   tokenEvents: Record<string, string[]>;
   /** 7375 event IDs already decrypted and merged, so each is decrypted once. */
@@ -54,6 +78,7 @@ export function emptyWalletState(): WalletState {
     proofs: {},
     deposits: [],
     pendingMelts: [],
+    pendingNutzaps: [],
     outbox: [],
     tokenEvents: {},
     seenTokenEvents: [],

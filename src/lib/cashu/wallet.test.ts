@@ -121,14 +121,21 @@ class FakeRelay implements WalletNostrClient {
   rejectedKinds = new Set<number>();
   failReads = false;
 
-  query = vi.fn(async (filters: NostrFilter[]) => {
-    if (this.failReads) throw new DOMException('The operation timed out.', 'TimeoutError');
+  private match(filters: NostrFilter[]): NostrEvent[] {
     return this.events.filter((event) => filters.some((filter) => (
       (!filter.kinds || filter.kinds.includes(event.kind)) &&
       (!filter.authors || filter.authors.includes(event.pubkey)) &&
       (!filter['#p'] || event.tags.some((tag) => tag[0] === 'p' && filter['#p']!.includes(tag[1])))
     )));
+  }
+
+  readComplete = vi.fn(async (filters: NostrFilter[], _relayUrl: string, _signal: AbortSignal) => {
+    if (this.failReads) throw new Error('Relay ended the read before sending all stored events');
+    return this.match(filters);
   });
+
+  // The pooled query answers with whatever it has, even when the relay failed.
+  query = vi.fn(async (filters: NostrFilter[]) => (this.failReads ? [] : this.match(filters)));
 
   event = vi.fn(async (event: NostrEvent) => {
     if (this.rejectedKinds.has(event.kind)) throw new Error('blocked: kind not allowed');
@@ -208,22 +215,35 @@ describe('wallet creation', () => {
     expect(info.relays).toEqual([RELAY]);
   });
 
-  it('reads the wallet from the Divine relay with a completeness requirement', async () => {
+  it('checks for an existing wallet with a read that must be answered by the Divine relay', async () => {
     const s = setup();
     await s.wallet.load();
-    expect(s.relay.query.mock.calls[0]).toEqual([
+    expect(s.relay.readComplete.mock.calls[0]).toEqual([
       [{ kinds: [KIND_WALLET], authors: [v.NOSTR_PUBKEY], limit: 5 }],
-      expect.objectContaining({ requireComplete: true, relays: [RELAY] }),
+      RELAY,
+      expect.any(AbortSignal),
     ]);
   });
 
-  it('never creates a wallet when the read fails', async () => {
+  it('never creates a wallet when the relay does not answer, even though a pooled query would look empty', async () => {
     const s = setup();
     s.relay.failReads = true;
     await s.wallet.load();
 
+    expect(await s.relay.query([{ kinds: [KIND_WALLET] }])).toEqual([]);
     expect(s.wallet.getSnapshot().status).toBe('error');
     expect(s.relay.event).not.toHaveBeenCalled();
+  });
+
+  it('loads on a later attempt once the relay answers', async () => {
+    const s = setup();
+    s.relay.failReads = true;
+    await s.wallet.load();
+    s.relay.failReads = false;
+    await s.wallet.load();
+
+    expect(s.wallet.getSnapshot().status).toBe('ready');
+    expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(1);
   });
 
   it('never replaces a wallet it cannot decrypt', async () => {
@@ -514,6 +534,55 @@ describe('nutzaps', () => {
     const reloaded = sender({ relay: s.relay, mint: s.mint, store: s.store });
     await reloaded.wallet.load();
     expect(reloaded.wallet.getSnapshot().undeliveredNutzaps).toBe(0);
+    expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+  });
+
+  it('keeps locked ecash and the change when the signer fails, and announces it on the next load', async () => {
+    const base = signerFor(v.SENDER_PRIVKEY);
+    let refuseNutzaps = false;
+    const signer: NostrSigner = {
+      getPublicKey: () => base.getPublicKey(),
+      nip44: base.nip44,
+      signEvent: (event) => (
+        refuseNutzaps && event.kind === KIND_NUTZAP ? Promise.reject(new Error('Request timeout')) : base.signEvent(event)
+      ),
+    };
+    const s = sender({ signer });
+    await s.wallet.load();
+    await fund(s, 100);
+    refuseNutzaps = true;
+
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, 'Nice loop!')).toEqual({
+      status: 'unknown',
+      reason: 'delivery-pending',
+      spent: 21,
+    });
+    // The change is spendable and the locked ecash is on record, not lost.
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 79, undeliveredNutzaps: 1 });
+    expect(s.store.read().pendingNutzaps[0]).toMatchObject({ mint: MINT, mintUrl: MINT, comment: 'Nice loop!', target });
+    expect(sumProofs(s.store.read().pendingNutzaps[0].proofs)).toBe(21);
+    expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(0);
+
+    refuseNutzaps = false;
+    const reloaded = sender({ signer, relay: s.relay, mint: s.mint, store: s.store });
+    await reloaded.wallet.load();
+    expect(reloaded.wallet.getSnapshot()).toMatchObject({ total: 79, undeliveredNutzaps: 0 });
+    const [nutzap] = s.relay.ofKind(KIND_NUTZAP);
+    expect(nutzap.content).toBe('Nice loop!');
+    expect(lockedXOnlyKey(JSON.parse(nutzap.tags.find((tag) => tag[0] === 'proof')![1]).secret)).toBe(v.WALLET_XONLY_ODD);
+  });
+
+  it('settles a queued nutzap without a reload when asked to refresh', async () => {
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+    s.relay.rejectedKinds.add(KIND_NUTZAP);
+    await s.wallet.sendNutzap(recipientInfo(), 21, target, '');
+    expect(s.wallet.getSnapshot().undeliveredNutzaps).toBe(1);
+
+    s.relay.rejectedKinds.delete(KIND_NUTZAP);
+    await s.wallet.refresh();
+    expect(s.wallet.getSnapshot().undeliveredNutzaps).toBe(0);
     expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
   });
 

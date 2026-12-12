@@ -1,10 +1,11 @@
 // ABOUTME: Zap trigger for a video or profile; renders from props alone
 // ABOUTME: The dialog, wallet detection and relay reads load only after the first tap
 
-import { lazy, Suspense, useState } from 'react';
+import { lazy, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lightning as Zap } from '@phosphor-icons/react';
 
+import { LazyOverlay } from '@/components/LazyOverlay';
 import { Button } from '@/components/ui/button';
 import { isCashuWalletEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -51,9 +52,9 @@ function EnabledZapButton({ target, className }: ZapButtonProps) {
         <Zap className="h-4 w-4" />
       </Button>
       {everOpened && (
-        <Suspense fallback={null}>
+        <LazyOverlay open={open} onClose={() => setOpen(false)}>
           <ZapDialog target={target} open={open} onOpenChange={setOpen} />
-        </Suspense>
+        </LazyOverlay>
       )}
     </>
   );

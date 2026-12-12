@@ -561,6 +561,49 @@ startup. HubSpot email forms load after a visitor requests one. Sentry handles
 error tracking. Media assets come from cdn.divine.video. Content moderation
 uses moderation-api.divine.video.
 
+### Built-in wallet and zaps
+
+A first-pass Cashu ecash wallet and zap button, switched off unless the build
+sets `VITE_CASHU_WALLET_ENABLED=true`. With the variable unset, the wallet
+engine, the Cashu library, the wallet panel and the zap button are not in the
+production build. The zap dialog is still emitted as its own chunk, which
+nothing requests.
+
+| Build variable | Effect |
+|---|---|
+| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu and the zap button on video cards. |
+| `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs a new wallet starts with. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. |
+| `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint. Keep off until the Divine relay accepts kind 9321: the ecash is locked to the recipient before the event announcing it is published. |
+
+- [`src/lib/cashu/`](./src/lib/cashu) is the engine. `wallet.ts` holds the
+  rules that keep ecash from being lost; `mint.ts` is the only file that
+  imports `@cashu/cashu-ts` (pinned to an exact version, loaded on demand);
+  `nip60.ts` and `nip61.ts` encode the wallet, token and nutzap events;
+  `relayRead.ts` is a relay read that succeeds only on the relay's own EOSE.
+  `testVectors.ts` holds the interop vectors shared with the mobile client.
+- [`src/hooks/useCashuWallet.ts`](./src/hooks/useCashuWallet.ts) gives React
+  one wallet per signed-in account. It is unavailable to protected minors and
+  while that status is unknown. Hosted and local-key accounts load their wallet
+  at sign-in; extension and bunker accounts load it when the wallet panel or a
+  zap dialog opens, so signing in raises no approval prompts.
+- [`src/hooks/useZaps.ts`](./src/hooks/useZaps.ts) pays a zap by the first of:
+  nutzap, Divine wallet, Nostr Wallet Connect, WebLN, then a QR invoice. It
+  moves to the next only after a definite failure. A timeout or any other
+  unknown outcome stops there, so the same invoice is never paid twice.
+
+Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
+encrypted to self, and kind 10019), plus a per-account record in
+`localStorage` that is written before anything is published. That local
+record is not encrypted and is not cleared on sign-out. A wallet key is
+created only when the relay has positively answered that the account has no
+kind 17375 event; an unanswered read or an undecryptable event leaves the
+wallet untouched.
+
+The wallet calls hosts outside `*.divine.video`: the HTTPS API of each mint the
+user adds, and the creator's LNURL-pay service when zapping over Lightning.
+Kinds 17375, 7375, 10019 and 9321 are read from the relay over WebSocket
+because the REST API does not serve them.
+
 ### Browser performance monitoring
 
 Sentry uses React Router instrumentation to group page loads and in-app navigation by route template. `PagePerformanceProvider` records primary-content readiness for browsing pages, while `observeVideoStartup` records the first visible player's startup after play intent. Empty, error, timeout and cancelled outcomes remain distinct. The Sentry transport allows route templates and timing data in transaction and standalone span envelopes. Performance uploads run on the production apex hosts and in explicitly enabled local development. Preview builds use the standalone browser audit with telemetry disabled.

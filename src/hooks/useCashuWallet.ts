@@ -9,6 +9,7 @@ import { PRIMARY_RELAY } from '@/config/relays';
 import { getDefaultCashuMints, isCashuWalletEnabled, isNutzapSendEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
+import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import type { CashuWallet, WalletNostrClient, WalletSnapshot } from '@/lib/cashu/wallet';
 
 const EMPTY_SNAPSHOT: WalletSnapshot = Object.freeze({
@@ -21,16 +22,23 @@ const EMPTY_SNAPSHOT: WalletSnapshot = Object.freeze({
   undeliveredNutzaps: 0,
 });
 
+/** The app's relay pool: pooled queries and publishes, plus direct access to one relay. */
+type AppNostr = Pick<WalletNostrClient, 'query' | 'event'> & RelaySource;
+
 interface WalletEntry {
   wallet: Promise<CashuWallet>;
   /** The signer is rebuilt when a hosted session renews; the wallet always uses the latest. */
   signer: { current: NostrSigner };
-  nostr: { current: WalletNostrClient };
+  nostr: { current: AppNostr };
 }
 
 const entries = new Map<string, WalletEntry>();
 
-function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: WalletNostrClient): WalletEntry {
+function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr): WalletEntry {
+  // One account is active at a time. Dropping the others keeps their decrypted wallet keys out of memory.
+  for (const other of entries.keys()) {
+    if (other !== pubkey) entries.delete(other);
+  }
   let entry = entries.get(pubkey);
   if (!entry) {
     const signerRef = { current: signer };
@@ -43,6 +51,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: WalletNostrC
       },
     };
     const liveNostr: WalletNostrClient = {
+      readComplete: (filters, relayUrl, signal) => readUntilEose(nostrRef.current, relayUrl, filters, signal),
       query: (filters, options) => nostrRef.current.query(filters, options),
       event: (event, options) => nostrRef.current.event(event, options),
     };
@@ -70,7 +79,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: WalletNostrC
   return entry;
 }
 
-/** Forget every wallet instance. Local balances stay in storage; decrypted keys do not stay in memory. */
+/** Forget every wallet instance. Balances stay in local storage; decrypted wallet keys leave memory. */
 export function resetCashuWallets(): void {
   entries.clear();
 }
@@ -109,10 +118,12 @@ export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWa
   useEffect(() => {
     if (!available || !pubkey || !signer) {
       setWallet(null);
+      // Signed out, or not allowed a wallet: forget any wallet held for a previous account.
+      if (!pubkey) resetCashuWallets();
       return;
     }
     let cancelled = false;
-    getWalletEntry(pubkey, signer, nostr as unknown as WalletNostrClient).wallet
+    getWalletEntry(pubkey, signer, nostr as unknown as AppNostr).wallet
       .then((instance) => {
         if (!cancelled) setWallet(instance);
       })
@@ -132,6 +143,8 @@ export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWa
   const load = useCallback(async () => {
     if (!wallet) return;
     await wallet.load();
+    // Settle anything a previous attempt left in flight.
+    void wallet.refresh();
     // Collect any nutzaps that arrived while this account was away.
     void wallet.claimNutzaps().catch((error) => console.warn('[cashu] Nutzap collection failed', error));
   }, [wallet]);
