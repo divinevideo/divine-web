@@ -149,4 +149,20 @@ describe('ProfilePage infinite scroll', () => {
     // Rendering the whole page pulls in a large module graph; the default 5s
     // budget is tight for it when the suite runs in parallel.
   }, 20_000);
+
+  it('renders a Play all compilation launcher in the default grid view', async () => {
+    const { ProfilePage } = await import('./ProfilePage');
+
+    render(
+      <TestApp>
+        <ProfilePage pubkeyOverride={PUBKEY} />
+      </TestApp>,
+    );
+
+    const playAllButton = screen.getByRole('button', { name: /common\.playAll|play all/i });
+    expect(playAllButton).toBeInTheDocument();
+
+    fireEvent.click(playAllButton);
+    expect(window.location.search).toContain('play=compilation');
+  }, 20_000);
 });

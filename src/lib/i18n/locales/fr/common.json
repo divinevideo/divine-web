@@ -2,7 +2,8 @@
   "common": {
     "language": "Langue",
     "moreOptions": "Plus d'options",
-    "playAll": "Tout lire"
+    "playAll": "Tout lire",
+    "autoPlay": "Lecture auto"
   },
   "nav": {
     "home": "Accueil",

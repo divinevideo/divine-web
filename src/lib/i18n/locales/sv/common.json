@@ -2,7 +2,8 @@
   "common": {
     "language": "Sprak",
     "moreOptions": "Fler alternativ",
-    "playAll": "Spela alla"
+    "playAll": "Spela alla",
+    "autoPlay": "Spela automatiskt"
   },
   "nav": {
     "home": "Hem",

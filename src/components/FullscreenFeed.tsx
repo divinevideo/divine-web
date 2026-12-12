@@ -4,6 +4,7 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { Play, Repeat, SkipBack, SkipForward } from '@phosphor-icons/react';
 import { FullscreenVideoItem } from '@/components/FullscreenVideoItem';
 import { useVideoPlayback } from '@/hooks/useVideoPlayback';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
@@ -17,6 +18,7 @@ import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
+import { cn } from '@/lib/utils';
 import { supportsDivineVideoInteractions, type ParsedVideoData } from '@/types/video';
 
 interface FullscreenFeedProps {
@@ -26,6 +28,7 @@ interface FullscreenFeedProps {
   onLoadMore?: () => void;
   hasMore?: boolean;
   autoAdvance?: boolean;
+  onAutoAdvanceChange?: (enabled: boolean) => void;
   onVideoChange?: (videoId: string) => void;
 }
 
@@ -36,15 +39,19 @@ function FullscreenVideoWithMetrics({
   video,
   index: _index,
   isActive,
+  prepareMedia = false,
   onBack,
   onEnded,
+  onPlaybackReady,
   loopPlayback = true,
 }: {
   video: ParsedVideoData;
   index: number;
   isActive: boolean;
+  prepareMedia?: boolean;
   onBack: () => void;
   onEnded?: () => void;
+  onPlaybackReady?: () => void;
   loopPlayback?: boolean;
 }) {
   const { t } = useTranslation();
@@ -162,6 +169,7 @@ function FullscreenVideoWithMetrics({
     <FullscreenVideoItem
       video={videoForItem}
       isActive={isActive}
+      prepareMedia={prepareMedia}
       onBack={onBack}
       onLike={handleLike}
       onRepost={handleRepost}
@@ -175,6 +183,7 @@ function FullscreenVideoWithMetrics({
       commentCount={(video.commentCount ?? 0) + (socialMetrics.data?.commentCount ?? 0)}
       viewCount={displayCount}
       onEnded={onEnded}
+      onPlaybackReady={onPlaybackReady}
       loopPlayback={loopPlayback}
       playbackId={getFullscreenPlaybackId(video.id)}
     />
@@ -192,17 +201,51 @@ export function FullscreenFeed({
   onLoadMore,
   hasMore,
   autoAdvance = false,
+  onAutoAdvanceChange,
   onVideoChange,
 }: FullscreenFeedProps) {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const [currentIndex, setCurrentIndex] = useState(startIndex);
+  const [isAutoAdvance, setIsAutoAdvance] = useState(autoAdvance);
+  const [activeClipReady, setActiveClipReady] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [awaitingNextPage, setAwaitingNextPage] = useState(false);
-  const { setGlobalMuted, globalMuted, setVisibilitySuspended } = useVideoPlayback();
+  const { setGlobalMuted, globalMuted, setVisibilitySuspended, handOffPlayback } = useVideoPlayback();
   const previousMutedState = useRef(globalMuted);
   const onVideoChangeRef = useRef(onVideoChange);
   const lastReportedVideoIdRef = useRef<string>();
+  const programmaticScrollIndexRef = useRef<number | null>(null);
+  const programmaticScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setIsAutoAdvance(autoAdvance);
+  }, [autoAdvance]);
+
+  useEffect(() => {
+    if (currentIndex !== startIndex) {
+      setActiveClipReady(true);
+      return;
+    }
+    const timer = setTimeout(() => setActiveClipReady(true), 250);
+    return () => clearTimeout(timer);
+  }, [currentIndex, startIndex]);
+
+  useEffect(() => () => {
+    if (programmaticScrollTimerRef.current) {
+      clearTimeout(programmaticScrollTimerRef.current);
+    }
+  }, []);
+
   const scrollToIndex = useCallback((index: number) => {
+    programmaticScrollIndexRef.current = index;
+    if (programmaticScrollTimerRef.current) {
+      clearTimeout(programmaticScrollTimerRef.current);
+    }
+    programmaticScrollTimerRef.current = setTimeout(() => {
+      programmaticScrollIndexRef.current = null;
+      programmaticScrollTimerRef.current = null;
+    }, 120);
     const targetElement = containerRef.current?.children[index] as HTMLElement | undefined;
     targetElement?.scrollIntoView({ behavior: 'instant' });
   }, []);
@@ -220,7 +263,16 @@ export function FullscreenFeed({
   }, [setVisibilitySuspended]);
 
   const activeVideoId = videos[currentIndex]?.id ?? null;
-  useVideoPrefetch(activeVideoId, videos, activeVideoId ? getFullscreenPlaybackId(activeVideoId) : null);
+  const prefetchOptions = useMemo(
+    () => (isAutoAdvance ? { prefetchCount: 3, resolveBunny: true } : undefined),
+    [isAutoAdvance],
+  );
+  useVideoPrefetch(
+    activeVideoId,
+    videos,
+    activeVideoId ? getFullscreenPlaybackId(activeVideoId) : null,
+    prefetchOptions,
+  );
 
   // Unmute when entering fullscreen, restore on exit
   useEffect(() => {
@@ -267,10 +319,23 @@ export function FullscreenFeed({
 
   const selectIndex = useCallback((index: number) => {
     setCurrentIndex(index);
-    if (!awaitingNextPage && hasMore && onLoadMore && index >= videos.length - 3) {
+    const prefetchThreshold = isAutoAdvance ? 5 : 3;
+    if (!awaitingNextPage && hasMore && onLoadMore && index >= videos.length - prefetchThreshold) {
       onLoadMore();
     }
-  }, [awaitingNextPage, hasMore, onLoadMore, videos.length]);
+  }, [awaitingNextPage, hasMore, isAutoAdvance, onLoadMore, videos.length]);
+
+  const jumpToIndex = useCallback((targetIndex: number) => {
+    if (targetIndex < 0 || targetIndex >= videos.length) {
+      return;
+    }
+    const targetVideo = videos[targetIndex];
+    if (targetVideo) {
+      handOffPlayback?.(getFullscreenPlaybackId(targetVideo.id));
+    }
+    selectIndex(targetIndex);
+    scrollToIndex(targetIndex);
+  }, [handOffPlayback, scrollToIndex, selectIndex, videos]);
 
   // Handle scroll to detect current video
   const handleScroll = useCallback(() => {
@@ -279,9 +344,18 @@ export function FullscreenFeed({
     const container = containerRef.current;
     const scrollTop = container.scrollTop;
     const viewportHeight = container.clientHeight;
+    if (viewportHeight <= 0) return;
 
     // Calculate which video is most visible
     const newIndex = Math.round(scrollTop / viewportHeight);
+
+    if (programmaticScrollIndexRef.current !== null) {
+      if (newIndex === programmaticScrollIndexRef.current) {
+        programmaticScrollIndexRef.current = null;
+      } else {
+        return;
+      }
+    }
 
     if (newIndex !== currentIndex && newIndex >= 0 && newIndex < videos.length) {
       selectIndex(newIndex);
@@ -294,19 +368,12 @@ export function FullscreenFeed({
     }
 
     setAwaitingNextPage(false);
-    setCurrentIndex(index => Math.min(index + 1, videos.length - 1));
-    scrollToIndex(currentIndex + 1);
-  }, [awaitingNextPage, currentIndex, scrollToIndex, videos.length]);
+    jumpToIndex(currentIndex + 1);
+  }, [awaitingNextPage, currentIndex, jumpToIndex, videos.length]);
 
-  const handleAdvance = useCallback(() => {
-    if (!autoAdvance) {
-      return;
-    }
-
+  const handleNext = useCallback(() => {
     if (currentIndex < videos.length - 1) {
-      const nextIndex = currentIndex + 1;
-      selectIndex(nextIndex);
-      scrollToIndex(nextIndex);
+      jumpToIndex(currentIndex + 1);
       return;
     }
 
@@ -314,7 +381,31 @@ export function FullscreenFeed({
       setAwaitingNextPage(true);
       onLoadMore();
     }
-  }, [autoAdvance, awaitingNextPage, currentIndex, hasMore, onLoadMore, scrollToIndex, selectIndex, videos.length]);
+  }, [awaitingNextPage, currentIndex, hasMore, jumpToIndex, onLoadMore, videos.length]);
+
+  const handlePrevious = useCallback(() => {
+    if (currentIndex > 0) {
+      jumpToIndex(currentIndex - 1);
+    }
+  }, [currentIndex, jumpToIndex]);
+
+  const handleAdvance = useCallback(() => {
+    if (!isAutoAdvance) {
+      return;
+    }
+    handleNext();
+  }, [handleNext, isAutoAdvance]);
+
+  const handleToggleAutoAdvance = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = !isAutoAdvance;
+    setIsAutoAdvance(next);
+    onAutoAdvanceChange?.(next);
+  }, [isAutoAdvance, onAutoAdvanceChange]);
+
+  const handleActiveClipReady = useCallback(() => {
+    setActiveClipReady(true);
+  }, []);
 
   // Handle keyboard navigation
   useEffect(() => {
@@ -330,27 +421,25 @@ export function FullscreenFeed({
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowDown' || e.key === 'j') {
-        // Next video
         if (currentIndex < videos.length - 1) {
           e.preventDefault();
-          const nextIndex = currentIndex + 1;
-          selectIndex(nextIndex);
-          scrollToIndex(nextIndex);
+          jumpToIndex(currentIndex + 1);
         }
       } else if (e.key === 'ArrowUp' || e.key === 'k') {
-        // Previous video
         if (currentIndex > 0) {
           e.preventDefault();
-          const prevIndex = currentIndex - 1;
-          setCurrentIndex(prevIndex);
-          scrollToIndex(prevIndex);
+          jumpToIndex(currentIndex - 1);
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, onClose, scrollToIndex, selectIndex, videos.length]);
+  }, [currentIndex, jumpToIndex, onClose, videos.length]);
+
+  const showCompilationHud = videos.length > 1 || isAutoAdvance || Boolean(hasMore);
+  const hasPreviousClip = currentIndex > 0;
+  const hasNextClip = currentIndex < videos.length - 1 || Boolean(hasMore);
 
   // Portal content
   const content = (
@@ -359,6 +448,60 @@ export function FullscreenFeed({
         mounted ? 'opacity-100' : 'opacity-0'
       }`}
     >
+      {showCompilationHud && (
+        <div
+          className="absolute top-safe-offset-4 left-1/2 -translate-x-1/2 z-[60] flex items-center gap-1 rounded-full bg-black/65 px-2 py-1 text-white backdrop-blur-sm border border-white/15"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {videos.length > 1 && (
+            <button
+              type="button"
+              onClick={handlePrevious}
+              disabled={!hasPreviousClip}
+              aria-label={t('videoPage.previousVideoAria')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 disabled:opacity-35 disabled:pointer-events-none"
+            >
+              <SkipBack className="h-4 w-4" weight="fill" />
+            </button>
+          )}
+          <span
+            className="px-1.5 text-xs font-medium tabular-nums text-white/90"
+            data-testid="fullscreen-clip-counter"
+          >
+            {currentIndex + 1} / {videos.length}{hasMore ? '+' : ''}
+          </span>
+          {(videos.length > 1 || hasMore) && (
+            <button
+              type="button"
+              onClick={handleNext}
+              disabled={!hasNextClip}
+              aria-label={t('videoPage.nextVideoAria')}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full text-white transition-colors hover:bg-white/15 disabled:opacity-35 disabled:pointer-events-none"
+            >
+              <SkipForward className="h-4 w-4" weight="fill" />
+            </button>
+          )}
+          <span className="mx-0.5 h-4 w-px bg-white/20" aria-hidden="true" />
+          <button
+            type="button"
+            aria-pressed={isAutoAdvance}
+            onClick={handleToggleAutoAdvance}
+            className={cn(
+              'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors',
+              isAutoAdvance
+                ? 'bg-brand-green text-brand-dark-green hover:bg-brand-green/90'
+                : 'text-white/90 hover:bg-white/15',
+            )}
+          >
+            {isAutoAdvance ? (
+              <Play className="h-3.5 w-3.5" weight="fill" />
+            ) : (
+              <Repeat className="h-3.5 w-3.5" />
+            )}
+            <span>{t('common.autoPlay')}</span>
+          </button>
+        </div>
+      )}
       <div
         ref={containerRef}
         className="h-screen w-full overflow-y-scroll snap-y snap-mandatory scrollbar-hide"
@@ -375,9 +518,11 @@ export function FullscreenFeed({
               video={video}
               index={index}
               isActive={index === currentIndex}
+              prepareMedia={index === currentIndex + 1 && activeClipReady}
               onBack={onClose}
               onEnded={handleAdvance}
-              loopPlayback={!autoAdvance}
+              onPlaybackReady={index === currentIndex ? handleActiveClipReady : undefined}
+              loopPlayback={!isAutoAdvance}
             />
           ) : (
             <div

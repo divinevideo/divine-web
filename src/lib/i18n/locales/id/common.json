@@ -2,7 +2,8 @@
   "common": {
     "language": "Bahasa",
     "moreOptions": "Opsi lainnya",
-    "playAll": "Putar semua"
+    "playAll": "Putar semua",
+    "autoPlay": "Putar otomatis"
   },
   "nav": {
     "home": "Beranda",

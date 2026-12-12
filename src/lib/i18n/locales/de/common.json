@@ -2,7 +2,8 @@
   "common": {
     "language": "Sprache",
     "moreOptions": "Weitere Optionen",
-    "playAll": "Alle abspielen"
+    "playAll": "Alle abspielen",
+    "autoPlay": "Automatisch abspielen"
   },
   "nav": {
     "home": "Startseite",

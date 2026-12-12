@@ -2,7 +2,8 @@
   "common": {
     "language": "语言",
     "moreOptions": "更多选项",
-    "playAll": "全部播放"
+    "playAll": "全部播放",
+    "autoPlay": "自动播放"
   },
   "nav": {
     "home": "首页",

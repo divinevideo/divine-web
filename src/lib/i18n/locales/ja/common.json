@@ -2,7 +2,8 @@
   "common": {
     "language": "言語",
     "moreOptions": "その他のオプション",
-    "playAll": "すべて再生"
+    "playAll": "すべて再生",
+    "autoPlay": "自動再生"
   },
   "nav": {
     "home": "ホーム",

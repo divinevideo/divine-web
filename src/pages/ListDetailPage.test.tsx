@@ -146,6 +146,7 @@ describe('ListDetailPage permissions', () => {
     expect(await screen.findByText('1 videos')).toBeInTheDocument();
     expect(screen.getByText('public-video')).toBeInTheDocument();
     expect(screen.queryByText('hidden-video')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /common\.playAll/i })).toBeInTheDocument();
   });
 
   it('lets the owner edit metadata, delete the list, and edit content', async () => {

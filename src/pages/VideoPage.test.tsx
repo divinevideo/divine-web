@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ContextType, HTMLAttributes, ReactNode } from 'react';
 import { nip19 } from 'nostr-tools';
 import VideoPage from './VideoPage';
+import { VideoPlaybackContext } from '@/contexts/VideoPlaybackContext';
 import { initializeI18n } from '@/lib/i18n';
 import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
 
@@ -51,6 +52,7 @@ vi.mock('@/hooks/useSubdomainNavigate', () => ({
 vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
   useVideoByIdFunnelcake: (options: {
     videoId: string;
+    pubkey?: string;
     query?: string;
     featuredTabId?: string;
     isVideoVisible?: (video: { id: string; pubkey: string; vineId: string | null }) => boolean;
@@ -101,7 +103,7 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
       ? { ...videos[0], ...recapFixture, vineId: recapFixture.id }
       : (videos.find((v) => v.id === options.videoId) ?? videos[1]);
 
-    if (options.query === 'twerking') {
+    if (options.query === 'twerking' || options.pubkey === 'e'.repeat(64)) {
       return {
         video,
         videos,
@@ -446,12 +448,37 @@ vi.mock('@/contexts/LoginDialogContext', () => ({
 }));
 
 vi.mock('@/components/VideoCard', () => ({
-  VideoCard: ({ video, onLike, onRepost, onPlaybackStarted, maxPlaybackDuration }: { video: { id: string }; onLike?: () => void; onRepost?: () => void; onPlaybackStarted?: () => void; maxPlaybackDuration?: number }) => (
-    <div data-testid="video-card" data-max-playback={String(maxPlaybackDuration ?? 'default')}>
+  VideoCard: ({
+    video,
+    onLike,
+    onRepost,
+    onPlaybackStarted,
+    onEnded,
+    loopPlayback,
+    prepareMedia,
+    maxPlaybackDuration,
+  }: {
+    video: { id: string };
+    onLike?: () => void;
+    onRepost?: () => void;
+    onPlaybackStarted?: () => void;
+    onEnded?: () => void;
+    loopPlayback?: boolean;
+    prepareMedia?: boolean;
+    maxPlaybackDuration?: number;
+  }) => (
+    <div
+      data-testid="video-card"
+      data-video-id={video.id}
+      data-loop-playback={String(loopPlayback ?? true)}
+      data-prepare-media={String(Boolean(prepareMedia))}
+      data-max-playback={String(maxPlaybackDuration ?? 'default')}
+    >
       {video.id}
       <button aria-label="Like video" onClick={onLike} />
       <button aria-label="Repost video" onClick={onRepost} />
       <button aria-label="Start video" onClick={onPlaybackStarted} />
+      <button aria-label={`End ${video.id}`} onClick={onEnded} />
     </div>
   ),
 }));
@@ -1087,5 +1114,73 @@ describe('VideoPage', () => {
       `/list/${'a'.repeat(64)}/favorites`,
       { ownerPubkey: 'a'.repeat(64) },
     );
+  });
+
+  it('launches fullscreen compilation from the current clip and keeps profile subdomain ownership', () => {
+    const profilePubkey = 'e'.repeat(64);
+    renderPage(`/video/video-1?source=profile&pubkey=${profilePubkey}`);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/video/video-1?source=profile&pubkey=${profilePubkey}&play=compilation&video=video-1`,
+      { ownerPubkey: profilePubkey },
+    );
+  });
+
+  it('toggles inline auto-play, pre-buffers the next card, and hands off playback on clip end', async () => {
+    const profilePubkey = 'e'.repeat(64);
+    const handOffPlayback = vi.fn().mockReturnValue(true);
+    const setVisibilitySuspended = vi.fn();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+
+    render(
+      <VideoPlaybackContext.Provider
+        value={{
+          activeVideoId: 'video-1',
+          userPausedVideoId: null,
+          getActiveVideoId: () => 'video-1',
+          setActiveVideo: vi.fn(),
+          handOffPlayback,
+          setUserPaused: vi.fn(),
+          registerVideo: vi.fn(),
+          unregisterVideo: vi.fn(),
+          updateVideoVisibility: vi.fn(),
+          setVisibilitySuspended,
+          globalMuted: false,
+          setGlobalMuted: vi.fn(),
+        }}
+      >
+        <MemoryRouter initialEntries={[`/video/video-1?source=profile&pubkey=${profilePubkey}`]}>
+          <Routes>
+            <Route path="/video/:id" element={<VideoPage />} />
+          </Routes>
+        </MemoryRouter>
+      </VideoPlaybackContext.Provider>,
+    );
+
+    const autoPlayButton = screen.getByRole('button', { name: 'Auto-play' });
+    expect(autoPlayButton).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(autoPlayButton);
+    expect(autoPlayButton).toHaveAttribute('aria-pressed', 'true');
+
+    // Trigger primary loaded so sibling cards render
+    fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards.length).toBeGreaterThanOrEqual(2);
+      expect(cards[0]).toHaveAttribute('data-loop-playback', 'false');
+      expect(cards[1]).toHaveAttribute('data-prepare-media', 'true');
+    });
+
+    scrollIntoView.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'End video-1' }));
+
+    expect(setVisibilitySuspended).toHaveBeenCalledWith(true);
+    expect(handOffPlayback).toHaveBeenCalledWith('video-2');
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
   });
 });

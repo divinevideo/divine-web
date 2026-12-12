@@ -12,7 +12,9 @@ const VISIBILITY_DEBOUNCE_MS = 40;
 export interface VideoPlaybackContextType {
   activeVideoId: string | null;
   userPausedVideoId: string | null;
+  getActiveVideoId?: () => string | null;
   setActiveVideo: (videoId: string | null) => void;
+  handOffPlayback?: (videoId: string) => boolean;
   setUserPaused: (videoId: string, paused: boolean) => void;
   registerVideo: (videoId: string, element: HTMLVideoElement) => void;
   unregisterVideo: (videoId: string) => void;
@@ -34,18 +36,56 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
   const registrationOrder = useRef<string[]>([]);
   const visibilityUpdateTimer = useRef<NodeJS.Timeout | null>(null);
   const visibilitySuspendedRef = useRef(false);
-  // Track activeVideoId in a ref to avoid stale closure issues in debounced callbacks
+  // Track activeVideoId and globalMuted in refs to avoid stale closure issues
   const activeVideoIdRef = useRef<string | null>(null);
   activeVideoIdRef.current = activeVideoId;
+  const globalMutedRef = useRef(globalMuted);
+  globalMutedRef.current = globalMuted;
+
+  const getActiveVideoId = useCallback(() => activeVideoIdRef.current, []);
 
   const activateVideo = useCallback((videoId: string | null) => {
     if (visibilityUpdateTimer.current) {
       clearTimeout(visibilityUpdateTimer.current);
       visibilityUpdateTimer.current = null;
     }
+    activeVideoIdRef.current = videoId;
     setUserPausedVideoId((pausedVideoId) => pausedVideoId === videoId ? pausedVideoId : null);
     setActiveVideoId(videoId);
   }, []);
+
+  const handOffPlayback = useCallback((nextVideoId: string): boolean => {
+    const previousId = activeVideoIdRef.current;
+    activateVideo(nextVideoId);
+
+    if (previousId && previousId !== nextVideoId) {
+      const previousEl = videoRefs.current.get(previousId);
+      if (previousEl && !previousEl.paused) {
+        previousEl.pause();
+      }
+    }
+
+    const nextEl = videoRefs.current.get(nextVideoId);
+    if (!nextEl || nextEl.readyState < 2) {
+      return false;
+    }
+
+    nextEl.muted = globalMutedRef.current;
+    if (nextEl.currentTime > 0.05) {
+      nextEl.currentTime = 0;
+    }
+
+    if (nextEl.paused) {
+      const playPromise = nextEl.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // VideoPlayer's active effect handles fallback / refusal reporting.
+        });
+      }
+    }
+
+    return true;
+  }, [activateVideo]);
 
   const pickMostVisibleVideo = useCallback(() => {
     let mostVisibleId: string | null = null;
@@ -166,7 +206,9 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({
     activeVideoId,
     userPausedVideoId,
+    getActiveVideoId,
     setActiveVideo,
+    handOffPlayback,
     setUserPaused,
     registerVideo,
     unregisterVideo,
@@ -176,7 +218,9 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
     setGlobalMuted,
   }), [
     activeVideoId,
+    getActiveVideoId,
     globalMuted,
+    handOffPlayback,
     registerVideo,
     setActiveVideo,
     setUserPaused,

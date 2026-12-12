@@ -41,13 +41,15 @@ export function getSubdomainAwareUrl(
     return { href: path, isExternal: false };
   }
 
+  const pathname = getPathWithoutQueryOrHash(path);
+
   // Check if path is the subdomain user's profile
-  if (isSubdomainUserProfilePath(path, user.npub)) {
+  if (isSubdomainUserProfilePath(pathname, user.npub)) {
     return { href: path, isExternal: false };
   }
 
   // Root path stays local (renders subdomain user's profile directly)
-  if (path === '/') {
+  if (pathname === '/') {
     return { href: path, isExternal: false };
   }
 
@@ -58,12 +60,17 @@ export function getSubdomainAwareUrl(
   };
 }
 
+function getPathWithoutQueryOrHash(path: string): string {
+  const withoutQueryOrHash = path.split(/[?#]/, 1)[0];
+  return withoutQueryOrHash || '/';
+}
+
 /**
  * Check if a path points to the subdomain user's profile.
  */
-function isSubdomainUserProfilePath(path: string, ownerNpub: string): boolean {
+function isSubdomainUserProfilePath(pathname: string, ownerNpub: string): boolean {
   // Match /profile/{npub} or /{npub}
-  const normalized = path.replace(/\/$/, '');
+  const normalized = pathname.replace(/\/$/, '');
   return normalized === `/profile/${ownerNpub}` || normalized === `/${ownerNpub}`;
 }
 

@@ -2,7 +2,8 @@
   "common": {
     "language": "Bahasa",
     "moreOptions": "Pilihan lanjut",
-    "playAll": "Mainkan semua"
+    "playAll": "Mainkan semua",
+    "autoPlay": "Main automatik"
   },
   "nav": {
     "home": "Utama",

@@ -7,6 +7,7 @@ import { AppProvider } from '@/components/AppProvider';
 import { LocaleDirectionProvider } from '@/components/LocaleDirectionProvider';
 import { NWCProvider } from '@/contexts/NWCContext';
 import { VideoPlaybackProvider } from '@/contexts/VideoPlaybackContext';
+import { FullscreenFeedProvider } from '@/contexts/FullscreenFeedContext';
 import { AppConfig } from '@/contexts/AppContext';
 import { PRIMARY_RELAY } from '@/config/relays';
 
@@ -38,9 +39,11 @@ export function TestApp({ children }: TestAppProps) {
               <NostrProvider>
                 <NWCProvider>
                   <VideoPlaybackProvider>
-                    <BrowserRouter>
-                      {children}
-                    </BrowserRouter>
+                    <FullscreenFeedProvider>
+                      <BrowserRouter>
+                        {children}
+                      </BrowserRouter>
+                    </FullscreenFeedProvider>
                   </VideoPlaybackProvider>
                 </NWCProvider>
               </NostrProvider>

@@ -6,6 +6,7 @@ import { initializeI18n } from '@/lib/i18n';
 
 const mockSetGlobalMuted = vi.fn();
 const mockSetVisibilitySuspended = vi.fn();
+const mockHandOffPlayback = vi.fn();
 const mockUseVideoPrefetch = vi.fn();
 
 vi.mock('@/hooks/useVideoPlayback', () => ({
@@ -13,6 +14,7 @@ vi.mock('@/hooks/useVideoPlayback', () => ({
     globalMuted: true,
     setGlobalMuted: mockSetGlobalMuted,
     setVisibilitySuspended: mockSetVisibilitySuspended,
+    handOffPlayback: mockHandOffPlayback,
   }),
 }));
 
@@ -75,14 +77,28 @@ vi.mock('@/components/FullscreenVideoItem', () => ({
   FullscreenVideoItem: ({
     video,
     isActive,
+    prepareMedia,
+    loopPlayback,
     onEnded,
+    onPlaybackReady,
   }: {
     video: { id: string };
     isActive: boolean;
+    prepareMedia?: boolean;
+    loopPlayback?: boolean;
     onEnded?: () => void;
+    onPlaybackReady?: () => void;
   }) => (
-    <div data-testid={`fullscreen-item-${video.id}`} data-active={String(isActive)}>
+    <div
+      data-testid={`fullscreen-item-${video.id}`}
+      data-active={String(isActive)}
+      data-prepare-media={String(Boolean(prepareMedia))}
+      data-loop-playback={String(Boolean(loopPlayback))}
+    >
       <textarea aria-label={`Comment on ${video.id}`} />
+      <button type="button" onClick={onPlaybackReady}>
+        ready-{video.id}
+      </button>
       <button type="button" onClick={onEnded}>
         end-{video.id}
       </button>
@@ -248,9 +264,64 @@ describe('FullscreenFeed', () => {
     const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
     render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} />);
 
-    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-a', videos, 'fullscreen:video-a');
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-a', videos, 'fullscreen:video-a', undefined);
 
     fireEvent.keyDown(window, { key: 'ArrowDown' });
-    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-b', videos, 'fullscreen:video-b');
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-b', videos, 'fullscreen:video-b', undefined);
+  });
+
+  it('pre-buffers the next fullscreen item and hands off playback synchronously on clip end', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
+
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith(
+      'video-a',
+      videos,
+      'fullscreen:video-a',
+      { prefetchCount: 3, resolveBunny: true },
+    );
+
+    // Wait for active clip ready before pre-buffering the next item
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'ready-video-a' }));
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'end-video-a' }));
+
+    expect(mockHandOffPlayback).toHaveBeenCalledWith('fullscreen:video-b');
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+    expect(screen.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-prepare-media', 'true');
+  });
+
+  it('exposes compilation HUD controls for clip counter, skipping, and auto-play toggling', () => {
+    const onAutoAdvanceChange = vi.fn();
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    render(
+      <FullscreenFeed
+        videos={videos}
+        startIndex={0}
+        onClose={vi.fn()}
+        autoAdvance={false}
+        onAutoAdvanceChange={onAutoAdvanceChange}
+      />,
+    );
+
+    expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('1 / 3');
+    const autoPlayToggle = screen.getByRole('button', { name: 'Auto-play' });
+    expect(autoPlayToggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-loop-playback', 'true');
+
+    fireEvent.click(autoPlayToggle);
+    expect(autoPlayToggle).toHaveAttribute('aria-pressed', 'true');
+    expect(onAutoAdvanceChange).toHaveBeenCalledWith(true);
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-loop-playback', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
+    expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('2 / 3');
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous video' }));
+    expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('1 / 3');
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-active', 'true');
   });
 });
