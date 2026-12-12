@@ -564,6 +564,139 @@ startup. HubSpot email forms load after a visitor requests one. Sentry handles
 error tracking. Media assets come from cdn.divine.video. Content moderation
 uses moderation-api.divine.video.
 
+### Built-in wallet and zaps
+
+A first-pass Cashu ecash wallet and zap button, switched off unless the build
+sets `VITE_CASHU_WALLET_ENABLED=true`. With the variable unset, the wallet
+engine, the Cashu library and the zap button are not in the production build,
+and no wallet code loads at startup: the wallet panel and the zap dialog are
+emitted as their own chunks, which nothing requests. Keep it that way. The
+account menu loads the panel with `lazy()`, and video cards take their zap
+target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts), which
+holds no Lightning or network code.
+
+| Build variable | Effect |
+|---|---|
+| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu and the zap button on video cards. |
+| `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. When set, a hosted account gets a wallet with these mints at sign-in, but only once every relay that might hold a wallet for it has answered that it holds none (see below); otherwise, and for any other account, the first mint is prefilled in the add-mint form. |
+| `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint, publishes the account's kind 10019 so others can send them, and collects incoming ones. Keep off until the Divine relay accepts kind 9321: until then a nutzap cannot be delivered there, and advertising a wallet would invite ecash that never arrives. |
+
+- [`src/lib/cashu/`](./src/lib/cashu) is the engine. `wallet.ts` holds the
+  rules that keep ecash from being lost; `mint.ts` is the only file that
+  imports `@cashu/cashu-ts` (pinned to an exact version, loaded on demand);
+  `walletStore.ts` is the per-account record in IndexedDB;
+  `nip60.ts` and `nip61.ts` encode the wallet, token and nutzap events;
+  `relayRead.ts` is a relay read that succeeds only on the relay's own EOSE.
+  `testVectors.ts` holds the interop vectors shared with the mobile client.
+- [`src/hooks/useCashuWallet.ts`](./src/hooks/useCashuWallet.ts) gives React
+  one wallet per signed-in account. It is unavailable to protected minors and
+  while that status is unknown. Hosted and local-key accounts load their wallet
+  at sign-in; extension and bunker accounts load it when the wallet panel or a
+  zap dialog opens, so signing in raises no approval prompts.
+- [`src/hooks/useZaps.ts`](./src/hooks/useZaps.ts) pays a zap by the first of:
+  nutzap, Divine wallet, Nostr Wallet Connect, WebLN, then a QR invoice. It
+  moves to the next only after a definite failure: for the Divine wallet, one
+  the mint confirms; for Nostr Wallet Connect, a failure before the request
+  was sent or a NIP-47 error code with which a wallet declines to attempt the
+  payment ([`src/lib/zaps/nwcOutcome.ts`](./src/lib/zaps/nwcOutcome.ts); the
+  wording of an error is never used). Anything else stops there, so the same
+  invoice is not paid twice. The invoice a creator's Lightning service returns
+  is decoded and refused unless it is for exactly the amount asked
+  ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
+  wallet is given that amount as a ceiling.
+
+Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
+encrypted to self, and kind 10019 when nutzaps are on), plus a per-account
+record in IndexedDB that is written before anything is published. IndexedDB
+rather than `localStorage` because each change is one read-modify-write
+transaction that every tab sees at once; wallet operations are also taken one
+at a time across tabs with a Web Lock, and in a browser without Web Locks the
+wallet is unavailable. A tab does not see another tab's change until it next
+does something itself. That local record is not encrypted and is not cleared
+on sign-out.
+
+A wallet key is created only when the relay has positively answered that the
+account has no kind 17375 event and this browser has not already created one;
+an unanswered read or an undecryptable event leaves the wallet untouched. A
+wallet is created without being asked only for a hosted account, and only
+after the account's relay list (kind 10002) has been read and every relay it
+names, along with the app's profile relays, has answered that it holds no
+wallet: a hosted key can be an imported key with a wallet already. A wallet
+found on one of those relays is adopted and copied to the Divine relay as is.
+If any of them does not answer, or the account names more relays than are
+checked, no wallet is created until the user adds a mint.
+
+A token event (kind 7375) is replaced or deleted only when every proof in it
+was read and is either in the wallet or confirmed spent. An event written by
+another app that holds anything this client could not read is used for what it
+can read and otherwise left alone.
+
+A deposit, a swap and a nutzap collection each ask a mint to sign new ecash.
+The outputs of such a request are stored before it is sent, and the record is
+removed in the same write that stores the result. If the answer never arrives,
+the wallet asks the mint which of those outputs it signed (NUT-09 restore) and
+rebuilds the ecash, at once or on a later load.
+
+- "The mint could not be asked" is never read as "nothing was issued". The
+  record stays, for as long as it takes, and so does an answer that covers
+  only part of a request. The mint is asked about a whole request at once.
+- A request the mint has signed nothing for may still arrive. For three
+  minutes after the mint first says so, that deposit or nutzap is not asked
+  for again. After that a swap's record is forgotten. A deposit's is kept
+  until the deposit is in, because a quote is issued only once and the old
+  request may still be the one the mint carries out. When collecting a
+  deposit the quote's state is asked first and the recorded requests second,
+  so a request that lands in between is seen.
+- While an earlier nutzap to a target is unsettled (its locking request not
+  heard back from, or locked and waiting for a signature, or signed and not
+  yet taken by a relay) the zap is reported as pending, never as failed, and
+  nothing else is paid to that target: `useZaps` asks the wallet about an
+  earlier nutzap before it picks any way of paying. A video is the same
+  target after an edit; it is told by its address. If the earlier nutzap went
+  through it is delivered, and reported for the amount it was. Finding that
+  nothing is in the way is one read of the stored record and does not wait
+  for the wallet's turn. A mint that cannot be asked holds a target up for an
+  hour at most; after that the user may pay another way, the record is kept,
+  and the nutzap is still delivered if the mint answers later, so both can
+  then go through.
+- A refusal by the mint does not prove the request failed: the library
+  re-sends a request after a network error (on mints that advertise NUT-19),
+  and the copy can be refused when the first went through. The wallet asks
+  what was signed even then.
+- Ecash is not brought into a mint that does not offer NUT-09, nor locked
+  there for a nutzap: such a mint cannot be added, deposited to, sent
+  nutzaps from, or collect them, and is taken out of the account's kind
+  10019. A mint this device does not hold is left in that event as it is:
+  another device or app may collect there. Ecash already held at a mint
+  without NUT-09 can still pay a Lightning invoice, without this protection.
+- A request to a mint is given a minute; a Lightning payment, which a mint
+  answers only once it has settled, is given five. On a mint that advertises
+  NUT-19 the library repeats a timed-out request, so a payment can keep the
+  wallet busy for several times that.
+- A mint that does not answer is tried twice in a pass over waiting records
+  or waiting nutzaps, not once for each.
+
+What is not recovered: the unused part of a fee reserve when the answer to a
+Lightning payment is lost.
+
+Use only fake-sats test mints with this build flag until this recovery work
+has been through its own review and someone has decided to hold real funds
+with it. It has been run against one mint implementation, on a test mint.
+
+The Divine relay acknowledges an event about two and a half minutes before it
+serves it back (measured December 2026), so a just-created wallet cannot be
+confirmed by reading it. The wallet therefore keeps its own signed kind 17375
+and 10019 events in the local record, treats them as existing, and re-sends
+them unchanged until the relay serves them. Two devices that both sign in for
+the first time inside that window each create a wallet; the newer one wins on
+the relay, and the other device keeps its replaced key so nutzaps already
+locked to it can still be collected.
+
+The wallet calls hosts outside `*.divine.video`: the HTTPS API of each mint the
+user adds, and the creator's LNURL-pay service when zapping over Lightning.
+Kinds 17375, 7375, 10019 and 9321 are read from the relay over WebSocket
+because the REST API does not serve them.
+
 ### Browser performance monitoring
 
 Sentry uses React Router instrumentation to group page loads and in-app navigation by route template. `PagePerformanceProvider` records primary-content readiness for browsing pages, while `observeVideoStartup` records the first visible player's startup after play intent. Empty, error, timeout and cancelled outcomes remain distinct. The Sentry transport allows route templates and timing data in transaction and standalone span envelopes. Performance uploads run on the production apex hosts and in explicitly enabled local development. Preview builds use the standalone browser audit with telemetry disabled.

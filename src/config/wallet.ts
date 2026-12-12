@@ -1,0 +1,30 @@
+// ABOUTME: Build-time switches for the built-in Cashu wallet and zaps
+// ABOUTME: Everything is off unless explicitly enabled, and no mint is assumed
+
+/** Shared with divine-mobile (coordination doc D2). */
+export const ZAP_PRESET_AMOUNTS = [21, 50, 100, 500, 1000] as const;
+
+/** Whether the built-in wallet and the zap button are shown at all. */
+export function isCashuWalletEnabled(): boolean {
+  return import.meta.env.VITE_CASHU_WALLET_ENABLED === 'true';
+}
+
+/**
+ * Whether zaps may be sent as NIP-61 nutzaps.
+ *
+ * A nutzap locks ecash to the recipient before the event announcing it is
+ * published, so it must stay off until the relay accepts kind 9321.
+ */
+export function isNutzapSendEnabled(): boolean {
+  return isCashuWalletEnabled() && import.meta.env.VITE_CASHU_NUTZAPS_ENABLED === 'true';
+}
+
+/**
+ * Mints a new wallet starts with, comma-separated in `VITE_CASHU_DEFAULT_MINTS`.
+ * Empty by default: a mint holds users' funds, so choosing one is a product decision.
+ */
+export function getDefaultCashuMints(): string[] {
+  const raw: unknown = import.meta.env.VITE_CASHU_DEFAULT_MINTS;
+  if (typeof raw !== 'string') return [];
+  return raw.split(',').map((mint) => mint.trim()).filter(Boolean);
+}

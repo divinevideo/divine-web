@@ -1,0 +1,576 @@
+// The mint layer run with the real Cashu library against an in-process mint,
+// so the rules it carries (store the outputs first, rebuild from them later)
+// are tested in CI and not only by the opt-in live test.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as cashu from '@cashu/cashu-ts';
+import { bytesToHex } from '@noble/hashes/utils';
+
+import {
+  MintRefusedError,
+  MintUnreachableError,
+  UnsupportedMintError,
+  createMintOps,
+  isAlreadySpentRefusal,
+  isMintUnreachable,
+  isStillWorkingRefusal,
+  type SavedOutputs,
+} from './mint';
+import { sumProofs } from './nip60';
+
+const MINT = 'https://mint.example.com';
+
+interface BlindedOutput {
+  amount: number | string;
+  B_: string;
+  id: string;
+}
+
+/** The fields of the library's request bodies that this mint reads. */
+interface WireBody {
+  amount?: number | string;
+  quote?: string;
+  outputs?: BlindedOutput[];
+  inputs?: Array<{ secret: string }>;
+  Ys?: string[];
+}
+
+interface Keyset {
+  id: string;
+  active: boolean;
+  keys: Record<string, string>;
+  priv: Record<string, Uint8Array>;
+}
+
+/** A mint that signs with the library's own cryptography and answers over a stubbed `fetch`. */
+class HttpMint {
+  keysets: Keyset[] = [];
+  signedByOutput = new Map<string, { id: string; amount: number; C_: string; dleq: { e: string; s: string } }>();
+  spent = new Set<string>();
+  quotes = new Map<string, { amount: number; state: string }>();
+  requests: string[] = [];
+  /** Path whose answer is dropped after the mint has acted. */
+  losesAnswersTo: string | null = null;
+  supportsRestore = true;
+  restoresDleq = true;
+  /** Answer restore with at most this many of the outputs it signed, as a mint part-way through a request might. */
+  restoresAtMost = Infinity;
+  /** Active keysets of a version this wallet does not use, listed beside the mint's own. */
+  foreignKeysets: Array<{ id: string; unit: string; active: boolean; input_fee_ppk: number }> = [];
+  /** Paths the mint never answers. */
+  hangsOn: string | null = null;
+  /** Runs as a request arrives, before it is answered. */
+  onRequest?: (path: string) => Promise<void>;
+
+  /** Retire every keyset and announce one of a version this wallet refuses as the only active one. */
+  moveToUnsupportedKeyset(): void {
+    this.keysets.forEach((keyset) => {
+      keyset.active = false;
+    });
+    this.foreignKeysets = [{ id: `02${'ab'.repeat(32)}`, unit: 'sat', active: true, input_fee_ppk: 0 }];
+  }
+
+  /** Add a keyset and retire the ones before it. */
+  rotateKeyset(seed: number): void {
+    const pair = cashu.createNewMintKeys(8, new Uint8Array(32).fill(seed));
+    this.keysets.forEach((keyset) => {
+      keyset.active = false;
+    });
+    this.keysets.push({ id: pair.keysetId, active: true, keys: cashu.serializeMintKeys(pair.pubKeys), priv: pair.privKeys });
+  }
+
+  private refuse(code: number, detail: string): never {
+    throw Object.assign(new Error(detail), { code });
+  }
+
+  private sign(output: BlindedOutput) {
+    const keyset = this.keysets.find((candidate) => candidate.id === output.id)!;
+    if (!keyset.active) this.refuse(12002, 'Keyset is inactive, cannot sign messages');
+    const priv = keyset.priv[String(output.amount)];
+    const blinded = cashu.pointFromHex(output.B_);
+    const dleq = cashu.createDLEQProof(blinded, priv);
+    const signature = {
+      id: output.id,
+      amount: Number(output.amount),
+      C_: cashu.createBlindSignature(blinded, priv, output.id).C_.toHex(true),
+      dleq: { e: bytesToHex(dleq.e), s: bytesToHex(dleq.s) },
+    };
+    this.signedByOutput.set(output.B_, signature);
+    return signature;
+  }
+
+  private pointOf(secret: string): string {
+    return cashu.hashToCurve(new TextEncoder().encode(secret)).toHex(true);
+  }
+
+  handle(method: string, path: string, body: WireBody = {}): unknown {
+    this.requests.push(`${method} ${path}`);
+    const bolt11 = [{ method: 'bolt11', unit: 'sat' }];
+    if (path === '/v1/info') {
+      return {
+        name: 'in-process mint',
+        pubkey: `02${'ab'.repeat(32)}`,
+        version: 'test/0',
+        nuts: {
+          4: { methods: bolt11, disabled: false },
+          5: { methods: bolt11, disabled: false },
+          7: { supported: true },
+          8: { supported: true },
+          9: { supported: this.supportsRestore },
+          10: { supported: true },
+          11: { supported: true },
+          12: { supported: true },
+        },
+      };
+    }
+    if (path === '/v1/keysets') {
+      return {
+        keysets: [
+          ...this.keysets.map(({ id, active }) => ({ id, unit: 'sat', active, input_fee_ppk: 0 })),
+          ...this.foreignKeysets,
+        ],
+      };
+    }
+    if (path === '/v1/keys') {
+      return { keysets: this.keysets.filter((keyset) => keyset.active).map(({ id, keys }) => ({ id, unit: 'sat', keys })) };
+    }
+    if (path.startsWith('/v1/keys/')) {
+      const keyset = this.keysets.find((candidate) => candidate.id === path.slice('/v1/keys/'.length))!;
+      return { keysets: [{ id: keyset.id, unit: 'sat', keys: keyset.keys }] };
+    }
+    if (path === '/v1/mint/quote/bolt11' && method === 'POST') {
+      const quote = `quote-${this.quotes.size + 1}`;
+      this.quotes.set(quote, { amount: Number(body.amount), state: 'PAID' });
+      // The library checks the invoice against the quote: this one is for 100 sats.
+      return { quote, request: 'lnbc1u1ptest', state: 'PAID', expiry: 9999999999, amount: Number(body.amount), unit: 'sat' };
+    }
+    if (path.startsWith('/v1/mint/quote/bolt11/')) {
+      const quote = path.split('/').pop()!;
+      const { amount, state } = this.quotes.get(quote)!;
+      return { quote, request: 'lnbc1u1ptest', state, expiry: 9999999999, amount, unit: 'sat' };
+    }
+    if (path === '/v1/mint/bolt11') {
+      const quote = this.quotes.get(body.quote!)!;
+      if (quote.state !== 'PAID') this.refuse(20002, 'Quote has already been issued');
+      quote.state = 'ISSUED';
+      return { signatures: (body.outputs ?? []).map((output) => this.sign(output)) };
+    }
+    if (path === '/v1/swap') {
+      const points = (body.inputs ?? []).map((input) => this.pointOf(input.secret));
+      if (points.some((point) => this.spent.has(point))) this.refuse(11001, 'Proofs already spent');
+      points.forEach((point) => this.spent.add(point));
+      return { signatures: (body.outputs ?? []).map((output) => this.sign(output)) };
+    }
+    if (path === '/v1/restore') {
+      const outputs = (body.outputs ?? []).filter((output) => this.signedByOutput.has(output.B_)).slice(0, this.restoresAtMost);
+      const signatures = outputs.map((output) => {
+        const { dleq, ...bare } = this.signedByOutput.get(output.B_)!;
+        return this.restoresDleq ? { ...bare, dleq } : bare;
+      });
+      return { outputs, signatures };
+    }
+    if (path.startsWith('/v1/melt/quote/bolt11/')) {
+      return { quote: path.split('/').pop(), amount: 10, fee_reserve: 2, state: 'UNPAID', expiry: 9999999999, unit: 'sat', request: 'lnbc100n1ptest' };
+    }
+    if (path === '/v1/checkstate') {
+      return { states: (body.Ys ?? []).map((Y) => ({ Y, state: this.spent.has(Y) ? 'SPENT' : 'UNSPENT', witness: null })) };
+    }
+    throw new Error(`unhandled ${method} ${path}`);
+  }
+
+  sent(path: string): number {
+    return this.requests.filter((request) => request === `POST ${path}`).length;
+  }
+}
+
+let mint: HttpMint;
+
+beforeEach(() => {
+  mint = new HttpMint();
+  mint.rotateKeyset(1);
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    await mint.onRequest?.(url.pathname);
+    if (mint.hangsOn === url.pathname) {
+      // No answer ever comes; the request ends only if the caller gives up on it.
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')));
+      });
+    }
+    let payload: unknown;
+    try {
+      payload = mint.handle((init?.method ?? 'GET').toUpperCase(), url.pathname, init?.body ? JSON.parse(String(init.body)) : undefined);
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (typeof code !== 'number') throw error;
+      return new Response(JSON.stringify({ code, detail: (error as Error).message }), { status: 400 });
+    }
+    if (mint.losesAnswersTo === url.pathname) throw new TypeError('fetch failed');
+    return new Response(JSON.stringify(payload), { status: 200, headers: { 'content-type': 'application/json' } });
+  });
+  return () => vi.unstubAllGlobals();
+});
+
+/** What storage does to a record: only plain data survives. */
+const stored = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+
+async function funded(amount = 100) {
+  const ops = createMintOps();
+  const quote = await ops.createDeposit(MINT, amount);
+  return { ops, held: await ops.mintDeposit(MINT, amount, quote.quote) };
+}
+
+/** A deposit the mint issued whose answer never arrived; resolves with the outputs stored for it. */
+async function depositWithLostAnswer(): Promise<SavedOutputs> {
+  const ops = createMintOps();
+  const quote = await ops.createDeposit(MINT, 100);
+  let saved: SavedOutputs | undefined;
+  mint.losesAnswersTo = '/v1/mint/bolt11';
+  await expect(ops.mintDeposit(MINT, 100, quote.quote, {
+    beforeSend: async (outputs) => {
+      saved = stored(outputs);
+    },
+  })).rejects.toThrow();
+  mint.losesAnswersTo = null;
+  expect(mint.quotes.get(quote.quote)!.state).toBe('ISSUED');
+  return saved!;
+}
+
+describe('storing a request before it is sent', () => {
+  it('hands over the outputs before the request for a deposit leaves', async () => {
+    const ops = createMintOps();
+    const quote = await ops.createDeposit(MINT, 100);
+    let sentWhenCalled = -1;
+    await ops.mintDeposit(MINT, 100, quote.quote, {
+      beforeSend: async (outputs, spends) => {
+        sentWhenCalled = mint.sent('/v1/mint/bolt11');
+        expect(outputs.keep.length).toBeGreaterThan(0);
+        expect(spends).toEqual([]);
+      },
+    });
+    expect(sentWhenCalled).toBe(0);
+    expect(mint.sent('/v1/mint/bolt11')).toBe(1);
+  });
+
+  it('hands over the outputs and the spent inputs before a swap leaves', async () => {
+    const { ops, held } = await funded();
+    let sentWhenCalled = -1;
+    let spends: string[] = [];
+    await ops.split(MINT, held, 23, async (_outputs, inputs) => {
+      sentWhenCalled = mint.sent('/v1/swap');
+      spends = inputs;
+    });
+    expect(sentWhenCalled).toBe(0);
+    expect(spends.length).toBeGreaterThan(0);
+    expect(spends.every((secret) => held.some((proof) => proof.secret === secret))).toBe(true);
+  });
+
+  it('sends nothing when the outputs could not be stored', async () => {
+    const { ops, held } = await funded();
+    const quote = await ops.createDeposit(MINT, 100);
+    const cannotStore = async () => {
+      throw new Error('storage is full');
+    };
+    const lockKey = `02${bytesToHex(cashu.getPubKeyFromPrivKey(new Uint8Array(32).fill(7))).slice(-64)}`;
+
+    await expect(ops.mintDeposit(MINT, 100, quote.quote, { beforeSend: cannotStore })).rejects.toThrow('storage is full');
+    await expect(ops.split(MINT, held, 23, cannotStore)).rejects.toThrow('storage is full');
+    await expect(ops.sendLocked(MINT, held, 21, lockKey, cannotStore)).rejects.toThrow('storage is full');
+    await expect(ops.receive(MINT, held, undefined, cannotStore)).rejects.toThrow('storage is full');
+
+    expect(mint.sent('/v1/mint/bolt11')).toBe(1); // the funding deposit only
+    expect(mint.sent('/v1/swap')).toBe(0);
+    expect(await ops.checkStates(MINT, held)).toEqual(held.map(() => 'UNSPENT'));
+  });
+});
+
+describe('rebuilding ecash from stored outputs', () => {
+  it('rebuilds a deposit in a later session, with a DLEQ that verifies', async () => {
+    const saved = await depositWithLostAnswer();
+    const later = createMintOps();
+    const restored = await later.restoreOutputs(MINT, saved);
+
+    expect(restored.send).toEqual([]);
+    expect(sumProofs(restored.keep)).toBe(100);
+    expect(await later.verifyDleq(MINT, restored.keep)).toBe(true);
+    expect(await later.checkStates(MINT, restored.keep)).toEqual(restored.keep.map(() => 'UNSPENT'));
+  });
+
+  it('returns nothing for a request the mint never acted on', async () => {
+    const { ops, held } = await funded();
+    let saved: SavedOutputs | undefined;
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/swap')) throw new TypeError('fetch failed');
+      return original(input, init);
+    });
+    await expect(ops.split(MINT, held, 23, async (outputs) => {
+      saved = stored(outputs);
+    })).rejects.toThrow();
+    vi.stubGlobal('fetch', original);
+
+    expect(await createMintOps().restoreOutputs(MINT, saved!)).toEqual({ keep: [], send: [], complete: false });
+  });
+
+  it('rebuilds both halves of a swap; with the untouched inputs they add up to what was held', async () => {
+    const { ops, held } = await funded();
+    let saved: SavedOutputs | undefined;
+    let spends: string[] = [];
+    mint.losesAnswersTo = '/v1/swap';
+    await expect(ops.split(MINT, held, 23, async (outputs, inputs) => {
+      saved = stored(outputs);
+      spends = inputs;
+    })).rejects.toThrow();
+    mint.losesAnswersTo = null;
+
+    const restored = await createMintOps().restoreOutputs(MINT, saved!);
+    const untouched = held.filter((proof) => !spends.includes(proof.secret));
+    expect(sumProofs(restored.send)).toBe(23);
+    expect(sumProofs(restored.keep) + sumProofs(restored.send) + sumProofs(untouched)).toBe(100);
+    expect(await ops.checkStates(MINT, untouched)).toEqual(untouched.map(() => 'UNSPENT'));
+  });
+
+  it('rebuilds ecash locked for a nutzap, still locked and still carrying its DLEQ', async () => {
+    const { ops, held } = await funded();
+    const lockKey = `02${bytesToHex(cashu.getPubKeyFromPrivKey(new Uint8Array(32).fill(7))).slice(-64)}`;
+    let saved: SavedOutputs | undefined;
+    mint.losesAnswersTo = '/v1/swap';
+    await expect(ops.sendLocked(MINT, held, 21, lockKey, async (outputs) => {
+      saved = stored(outputs);
+    })).rejects.toThrow();
+    mint.losesAnswersTo = null;
+
+    const later = createMintOps();
+    const restored = await later.restoreOutputs(MINT, saved!);
+    expect(sumProofs(restored.send)).toBe(21);
+    expect(restored.send.every((proof) => proof.secret.includes(lockKey))).toBe(true);
+    expect(await later.verifyDleq(MINT, restored.send)).toBe(true);
+  });
+
+  it('asks about both halves of a swap in one request, so the answer describes one moment', async () => {
+    const { ops, held } = await funded();
+    let saved: SavedOutputs | undefined;
+    mint.losesAnswersTo = '/v1/swap';
+    await expect(ops.split(MINT, held, 23, async (outputs) => {
+      saved = stored(outputs);
+    })).rejects.toThrow();
+    mint.losesAnswersTo = null;
+    expect(saved!.keep.length).toBeGreaterThan(0);
+    expect(saved!.send.length).toBeGreaterThan(0);
+
+    const restored = await createMintOps().restoreOutputs(MINT, saved!);
+    expect(mint.sent('/v1/restore')).toBe(1);
+    expect(restored.complete).toBe(true);
+  });
+
+  it('says so when the mint reports only some of a request\'s outputs as signed', async () => {
+    const { ops, held } = await funded();
+    let saved: SavedOutputs | undefined;
+    mint.losesAnswersTo = '/v1/swap';
+    await expect(ops.split(MINT, held, 23, async (outputs) => {
+      saved = stored(outputs);
+    })).rejects.toThrow();
+    mint.losesAnswersTo = null;
+    mint.restoresAtMost = 1;
+
+    const restored = await createMintOps().restoreOutputs(MINT, saved!);
+    expect(restored.keep.length + restored.send.length).toBe(1);
+    expect(restored.complete).toBe(false);
+  });
+
+  it('still rebuilds, and can check the result, after the mint moves to a keyset version this wallet does not use', async () => {
+    const saved = await depositWithLostAnswer();
+    mint.moveToUnsupportedKeyset();
+
+    const later = createMintOps();
+    const restored = await later.restoreOutputs(MINT, saved);
+    expect(sumProofs(restored.keep)).toBe(100);
+    expect(await later.checkStates(MINT, restored.keep)).toEqual(restored.keep.map(() => 'UNSPENT'));
+    expect(await later.verifyDleq(MINT, restored.keep)).toBe(true);
+    // Ecash is not brought in there, though what it issued earlier can still be rebuilt.
+    expect(await later.canReceive(MINT)).toBe(false);
+
+    // New ecash is still not made there.
+    await expect(later.createDeposit(MINT, 100)).rejects.toBeInstanceOf(UnsupportedMintError);
+    await expect(later.split(MINT, restored.keep, 23)).rejects.toBeInstanceOf(UnsupportedMintError);
+  });
+
+  it('still rebuilds after the mint has retired the keyset the outputs were made for', async () => {
+    const saved = await depositWithLostAnswer();
+    mint.rotateKeyset(2);
+
+    const later = createMintOps();
+    const restored = await later.restoreOutputs(MINT, saved);
+    expect(sumProofs(restored.keep)).toBe(100);
+    expect(await later.verifyDleq(MINT, restored.keep)).toBe(true);
+  });
+
+  it('passes on ecash a mint restores without a DLEQ, which then does not verify', async () => {
+    const saved = await depositWithLostAnswer();
+    mint.restoresDleq = false;
+
+    const later = createMintOps();
+    const restored = await later.restoreOutputs(MINT, saved);
+    expect(sumProofs(restored.keep)).toBe(100);
+    expect(await later.verifyDleq(MINT, restored.keep)).toBe(false);
+  });
+});
+
+describe('telling a refusal from a lost answer', () => {
+  it('reports a mint\'s refusal as one, with the mint\'s error code', async () => {
+    const { ops, held } = await funded();
+    await ops.receive(MINT, held);
+
+    const refusal = await ops.receive(MINT, held).then(() => null, (error: unknown) => error);
+    expect(refusal).toBeInstanceOf(MintRefusedError);
+    expect(refusal).toMatchObject({ code: 11001 });
+    expect(isAlreadySpentRefusal(refusal)).toBe(true);
+  });
+
+  it('does not report a lost answer as a refusal', async () => {
+    const { ops, held } = await funded();
+    mint.losesAnswersTo = '/v1/swap';
+    const failure = await ops.split(MINT, held, 23).then(() => null, (error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(MintRefusedError);
+  });
+
+  it('tells a mint that did not answer from every other kind of failure', async () => {
+    const { ops, held } = await funded();
+    mint.losesAnswersTo = '/v1/swap';
+    const lost = await ops.split(MINT, held, 23).then(() => null, (error: unknown) => error);
+    mint.losesAnswersTo = null;
+    expect(isMintUnreachable(lost)).toBe(true);
+
+    // The swap above did reach the mint, so its inputs are spent and using them again is refused.
+    const refused = await ops.receive(MINT, held).then(() => null, (error: unknown) => error);
+    expect(refused).toBeInstanceOf(MintRefusedError);
+    expect(isMintUnreachable(refused)).toBe(false);
+
+    // A failure inside the wallet's own code, before any request, says nothing about the mint.
+    expect(isMintUnreachable(new SyntaxError('Unexpected token in proof'))).toBe(false);
+    expect(isMintUnreachable(new TypeError('x is not a function'))).toBe(false);
+    expect(isMintUnreachable(new UnsupportedMintError('no'))).toBe(false);
+    expect(isMintUnreachable(new MintUnreachableError('Failed to fetch'))).toBe(true);
+
+    // The library's own types, as they reach the wallet from calls that are not wrapped:
+    // a gateway error is the mint not answering, the mint's refusal is an answer.
+    expect(isMintUnreachable(new cashu.HttpResponseError('Bad Gateway', 502))).toBe(true);
+    expect(isMintUnreachable(new cashu.MintOperationError(11001, 'Proofs already spent'))).toBe(false);
+  });
+});
+
+describe('reading what a refusal means', () => {
+  it.each([
+    [11001, 'Proofs already spent', { spent: true, working: false }],
+    [11002, 'Proofs are being processed', { spent: false, working: true }],
+    [11004, 'Outputs are being processed', { spent: false, working: true }],
+    [20005, 'Quote is being processed', { spent: false, working: true }],
+    [20002, 'Quote has already been issued', { spent: false, working: false }],
+    [11003, 'Outputs already signed', { spent: false, working: false }],
+  ])('goes by the mint\'s error code %i', (code, message, expected) => {
+    const refusal = new MintRefusedError(message, code);
+    expect({ spent: isAlreadySpentRefusal(refusal), working: isStillWorkingRefusal(refusal) }).toEqual(expected);
+  });
+
+  it('falls back on the wording for a mint that gives no code it knows', () => {
+    expect(isAlreadySpentRefusal(new MintRefusedError('Token already spent.'))).toBe(true);
+    expect(isStillWorkingRefusal(new MintRefusedError('Token pending'))).toBe(true);
+    expect(isStillWorkingRefusal(new MintRefusedError('quote is pending', 99999))).toBe(true);
+  });
+
+  it('reads nothing into an error that is not a refusal', () => {
+    expect(isAlreadySpentRefusal(new Error('Token already spent'))).toBe(false);
+    expect(isStillWorkingRefusal(new TypeError('pending'))).toBe(false);
+  });
+});
+
+describe('a mint that does not answer', () => {
+  it('is given a minute for a swap, not the library\'s five', async () => {
+    const { ops, held } = await funded();
+    mint.hangsOn = '/v1/swap';
+    vi.useFakeTimers();
+    try {
+      let outcome: 'waiting' | 'given up' = 'waiting';
+      void ops.split(MINT, held, 23).catch(() => {
+        outcome = 'given up';
+      });
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(outcome).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(outcome).toBe('given up');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is given the full five minutes for a Lightning payment, and a minute again after it', async () => {
+    const { ops, held } = await funded();
+    mint.hangsOn = '/v1/melt/bolt11';
+    vi.useFakeTimers();
+    try {
+      let outcome: 'waiting' | 'given up' = 'waiting';
+      // Another wallet object makes its first connection (an account switch) while the
+      // payment is being set up. The limit is shared by the page, and must not be put back.
+      mint.onRequest = async (path) => {
+        if (!path.startsWith('/v1/melt/quote/')) return;
+        mint.onRequest = undefined;
+        await createMintOps().describe(MINT);
+      };
+      void ops.melt(MINT, { quote: 'melt-1', amount: 10, feeReserve: 2 }, held).catch(() => {
+        outcome = 'given up';
+      });
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(outcome).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(181_000);
+      expect(outcome).toBe('given up');
+
+      mint.hangsOn = '/v1/swap';
+      let swap: 'waiting' | 'given up' = 'waiting';
+      void ops.split(MINT, held, 23).catch(() => {
+        swap = 'given up';
+      });
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(swap).toBe('given up');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('a swap the wallet does not need', () => {
+  it('hands over proofs that already add up to the amount, without a request or a record', async () => {
+    const { ops, held } = await funded(); // 64 + 32 + 4
+    let recorded = false;
+    const { send, keep } = await ops.split(MINT, held, 36, async () => {
+      recorded = true;
+    });
+
+    expect(sumProofs(send)).toBe(36);
+    expect(sumProofs(keep)).toBe(64);
+    expect(recorded).toBe(false);
+    expect(mint.sent('/v1/swap')).toBe(0);
+  });
+});
+
+describe('a mint that cannot restore ecash', () => {
+  it('is refused for anything that would bring ecash in, before a request is made', async () => {
+    const { held } = await funded();
+    mint.supportsRestore = false;
+    const unable = createMintOps();
+    const before = mint.requests.filter((request) => request.startsWith('POST')).length;
+
+    await expect(unable.describe(MINT)).rejects.toBeInstanceOf(UnsupportedMintError);
+    await expect(unable.createDeposit(MINT, 100)).rejects.toBeInstanceOf(UnsupportedMintError);
+    await expect(unable.mintDeposit(MINT, 100, 'quote-1')).rejects.toBeInstanceOf(UnsupportedMintError);
+    await expect(unable.receive(MINT, held)).rejects.toBeInstanceOf(UnsupportedMintError);
+    // Nor is ecash locked there for someone else: a lost answer would strand it.
+    const lockKey = `02${bytesToHex(cashu.getPubKeyFromPrivKey(new Uint8Array(32).fill(7))).slice(-64)}`;
+    await expect(unable.sendLocked(MINT, held, 21, lockKey)).rejects.toBeInstanceOf(UnsupportedMintError);
+    expect(mint.requests.filter((request) => request.startsWith('POST')).length).toBe(before);
+    expect(await unable.canReceive(MINT)).toBe(false);
+
+    // Ecash already held there can still be split to pay an invoice.
+    const { send } = await unable.split(MINT, held, 23);
+    expect(sumProofs(send)).toBe(23);
+  });
+});
