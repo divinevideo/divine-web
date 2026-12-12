@@ -20,7 +20,7 @@ const SPA_OUTPUT_RELATIVE_PATH = 'src/data/iconicClassics.generated.json';
 const PUBLIC_OUTPUT_RELATIVE_PATH = 'public/iconic-classics.json';
 
 const VALID_INT_STRING = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/;
-const CONTENT_LOOPS_PATTERN = /([0-9,]+)\s*loops/i;
+const CONTENT_LOOPS_PATTERN = /(?<![\w.,+-])([0-9,]+)\s*loops\b/i;
 
 function parsePositiveInt(value) {
   if (typeof value === 'number') {

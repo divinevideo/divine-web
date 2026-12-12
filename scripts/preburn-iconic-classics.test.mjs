@@ -171,6 +171,8 @@ describe('sortIconicClassicsByLoops', () => {
     expect(getArchivedLoopCount({ loops: 100, tags: [['loops', 'not-a-number']] })).toBe(100);
     expect(getArchivedLoopCount({ loops: 5000, tags: [['loops', '1,,0,000']] })).toBe(5000);
     expect(getArchivedLoopCount({ loops: 5000, tags: [['loops', '1,00']] })).toBe(5000);
+    expect(getArchivedLoopCount({ content: 'Original stats: -9,000 loops', loops: 100 })).toBe(100);
+    expect(getArchivedLoopCount({ content: 'Original stats: 1.5 loops', loops: 100 })).toBe(100);
     expect(getArchivedLoopCount({ loops: -5, tags: [['loops', '-10']] })).toBe(0);
     expect(getArchivedLoopCount({ loops: Number.NaN, tags: [] })).toBe(0);
   });
