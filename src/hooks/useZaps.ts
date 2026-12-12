@@ -110,7 +110,9 @@ export function useZaps(
       // 1. Nutzap: ecash straight to the creator's wallet, no Lightning hop.
       if (wallet && nutzapInfo && wallet.canNutzap(nutzapInfo, amount)) {
         const sent = await wallet.sendNutzap(nutzapInfo, amount, target, comment);
-        if (sent.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
+        if (sent.status === 'paid') {
+          return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
+        }
         if (sent.status === 'unknown') return stopAsPending();
       }
 

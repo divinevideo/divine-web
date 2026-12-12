@@ -38,6 +38,7 @@ export function CashuWalletSection() {
 
   const deposit = snapshot.deposits[snapshot.deposits.length - 1];
   const depositQuote = deposit?.quote;
+  const depositMint = deposit?.mint;
   const depositRequest = deposit?.request;
   const depositSats = deposit?.amount;
   const checking = useRef(false);
@@ -55,7 +56,7 @@ export function CashuWalletSection() {
       if (checking.current) return;
       checking.current = true;
       try {
-        const landed = await wallet.checkDeposit(depositQuote);
+        const landed = await wallet.checkDeposit(depositQuote, depositMint);
         if (landed && !stopped) {
           toast({
             title: t('walletModal.depositLandedTitle'),
@@ -73,7 +74,7 @@ export function CashuWalletSection() {
       stopped = true;
       clearInterval(timer);
     };
-  }, [wallet, depositQuote, depositSats, toast, t]);
+  }, [wallet, depositQuote, depositMint, depositSats, toast, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -213,7 +214,7 @@ export function CashuWalletSection() {
                   {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 </Button>
               </div>
-              <Button variant="ghost" size="sm" className="w-full" onClick={() => void wallet?.dismissDeposit(deposit.quote)}>
+              <Button variant="ghost" size="sm" className="w-full" onClick={() => void wallet?.dismissDeposit(deposit.quote, deposit.mint)}>
                 {t('walletModal.cancelDeposit')}
               </Button>
             </div>

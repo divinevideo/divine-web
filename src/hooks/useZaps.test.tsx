@@ -222,6 +222,23 @@ describe('useZaps', () => {
     expect(mocks.resolveZapEndpoint).not.toHaveBeenCalled();
   });
 
+  it('pays nothing while an earlier nutzap to the target is unresolved, even with nutzaps off and no wallet balance', async () => {
+    // The check does not depend on whether a nutzap could be sent now.
+    mocks.walletSnapshot = { status: 'idle', total: 0 };
+    mocks.wallet.settleEarlierNutzap.mockResolvedValue({ status: 'unknown', reason: 'delivery-pending', delivered: 21 });
+    mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+    const webln = weblnWith(async () => ({}));
+    const { result } = setup(webln);
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(mocks.wallet.settleEarlierNutzap).toHaveBeenCalledWith(TARGET);
+    expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+    expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+  });
+
   describe('when the creator can take a nutzap', () => {
     /** A hook whose creator has published where to send nutzaps, and a wallet that can send one. */
     async function setupWithNutzaps(sent: object) {
@@ -282,6 +299,14 @@ describe('useZaps', () => {
       expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
       expect(mocks.toast).toHaveBeenCalledWith({ title: 'zapDialog.zappedTitle', description: 'zapDialog.zappedFromWalletDescription' });
       expect(mocks.t).toHaveBeenCalledWith('zapDialog.zappedFromWalletDescription', { amount: 21 });
+    });
+
+    it('shows the amount an earlier nutzap carried when the wallet delivers that one instead', async () => {
+      const { result } = await setupWithNutzaps({ status: 'paid', delivered: 21 });
+      await act(() => result.current.zap(50, ''));
+
+      expect(mocks.t).toHaveBeenCalledWith('zapDialog.zappedFromWalletDescription', { amount: 21 });
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
     });
 
     it('pays over Lightning when the nutzap definitely did not go out', async () => {

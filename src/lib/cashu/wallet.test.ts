@@ -145,8 +145,16 @@ class FakeMint implements MintOps {
     return { quote, request: `lnbc-deposit-${amount}` };
   }
 
+  /** Runs once the mint has read a quote's state and before the wallet has the answer. */
+  afterDepositState?: () => void;
+  /** While set, a quote's state is not answered until it resolves. */
+  holdDepositState?: Promise<void>;
+
   async getDepositState(_mint: string, quote: string) {
-    return this.deposits.get(quote)!.state;
+    await this.holdDepositState;
+    const { state } = this.deposits.get(quote)!;
+    this.afterDepositState?.();
+    return state;
   }
 
   async mintDeposit(_mint: string, amount: number, quote: string, options: { beforeSend?: BeforeSend } = {}) {
@@ -225,7 +233,8 @@ class FakeMint implements MintOps {
     return { keep, send, complete: keep.length === outputs.keep.length && send.length === outputs.send.length };
   }
 
-  async canRestore(mint: string) {
+  async canReceive(mint: string) {
+    if (this.restoreDownAt.has(mint)) throw new TypeError('Failed to fetch');
     return !this.withoutRestore.has(mint);
   }
 
@@ -236,7 +245,11 @@ class FakeMint implements MintOps {
     ));
   }
 
-  async verifyDleq(_mint: string, proofs: WireProof[]) {
+  verifyCalls = 0;
+
+  async verifyDleq(mint: string, proofs: WireProof[]) {
+    this.verifyCalls += 1;
+    if (this.restoreDownAt.has(mint)) throw new TypeError('Failed to fetch');
     return proofs.every((proof) => !!proof.dleq);
   }
 }
@@ -713,6 +726,74 @@ describe('wallet creation', () => {
     await alone.wallet.load();
     expect(alone.wallet.getSnapshot().status).toBe('ready');
     expect(alone.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
+  });
+
+  describe('keeping the published nutzap details as they are when there is no reason to change them', () => {
+    const published = async (s: Setup) => s.relay.ofKind(KIND_NUTZAP_INFO).map((event) => event.id);
+    const reload = async (s: Setup) => {
+      const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store, defaultMints: [MINT, v.MINT_2] });
+      await reloaded.wallet.load();
+      return reloaded;
+    };
+
+    it('does not re-sign them or drop a mint while that mint cannot be asked', async () => {
+      const s = setup({ defaultMints: [MINT, v.MINT_2] });
+      await s.wallet.load();
+      const before = await published(s);
+
+      s.mint.restoreDownAt.add(v.MINT_2);
+      await reload(s);
+      expect(await published(s)).toEqual(before);
+    });
+
+    it('leaves in a mint this device does not hold, which another device or app may collect at', async () => {
+      const s = setup({ defaultMints: [MINT] });
+      await s.wallet.load();
+      const [ours] = s.relay.ofKind(KIND_NUTZAP_INFO);
+      const wider = await s.signer.signEvent({
+        kind: KIND_NUTZAP_INFO,
+        content: '',
+        tags: [...ours.tags, ['mint', 'https://mint.elsewhere.example', 'sat']],
+        created_at: ours.created_at + 10,
+      });
+      await s.relay.event(wider);
+
+      const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store, defaultMints: [MINT] });
+      await reloaded.wallet.load();
+      expect(await published(s)).toEqual([wider.id]);
+    });
+
+    it('takes out a mint once it is known that nutzaps cannot be collected there', async () => {
+      const s = setup({ defaultMints: [MINT, v.MINT_2] });
+      await s.wallet.load();
+      s.mint.withoutRestore.add(v.MINT_2);
+
+      await reload(s);
+      const [info] = s.relay.ofKind(KIND_NUTZAP_INFO);
+      expect(parseNutzapInfo(info)!.mints.map((mint) => mint.normalized)).toEqual([MINT]);
+    });
+
+    it('replaces details that name a key this wallet does not hold', async () => {
+      const s = setup({ defaultMints: [MINT] });
+      await s.wallet.load();
+      const [ours] = s.relay.ofKind(KIND_NUTZAP_INFO);
+      const stale = await s.signer.signEvent({
+        kind: KIND_NUTZAP_INFO,
+        content: '',
+        tags: ours.tags.map((tag) => (tag[0] === 'pubkey' ? ['pubkey', `02${'ab'.repeat(32)}`] : tag)),
+        created_at: ours.created_at + 10,
+      });
+      await s.relay.event(stale);
+      await s.store.update((state) => {
+        delete state.nutzapInfoEvent;
+      });
+
+      const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store, defaultMints: [MINT] });
+      await reloaded.wallet.load();
+      const [info] = s.relay.ofKind(KIND_NUTZAP_INFO);
+      expect(info.id).not.toBe(stale.id);
+      expect(parseNutzapInfo(info)!.lockPubkey).toBe(parseNutzapInfo(ours)!.lockPubkey);
+    });
   });
 
   it('does not advertise or collect nutzaps while they are switched off', async () => {
@@ -1308,6 +1389,31 @@ describe('nutzaps', () => {
     expect(await recipient.wallet.claimNutzaps()).toBe(21);
   });
 
+  it('finds an older nutzap behind two separate seconds that each hold a whole page', async () => {
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+    const recipient = setup({ relay: s.relay, mint: s.mint, defaultMints: [] });
+    s.relay.events.push(await recipient.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 }));
+    await recipient.wallet.load();
+    const info = parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
+    await s.wallet.sendNutzap(info, 21, target, '');
+
+    const later = Math.floor(Date.now() / 1000) + 100;
+    for (const second of [later + 50, later]) {
+      for (let i = 0; i < 120; i++) {
+        s.relay.events.push(await s.signer.signEvent({
+          kind: KIND_NUTZAP,
+          content: `${second}-${i}`,
+          tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
+          created_at: second,
+        }));
+      }
+    }
+
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
+  });
+
   it('gives up paging on a relay that keeps answering with the same page', async () => {
     const s = sender();
     const recipient = setup({ relay: s.relay, mint: s.mint });
@@ -1346,11 +1452,15 @@ describe('a request to the mint whose answer never arrived', () => {
   const amounts = (proofs: WireProof[] = []) => proofs.map((proof) => proof.amount).sort((a, b) => a - b);
 
   /** A store whose writes can be made to fail, as blocked or full storage would. */
-  function flakyStore(): WalletStore & { failWrites: boolean } {
+  function flakyStore(): WalletStore & { failWrites: boolean; failReads: boolean } {
     const inner = createMemoryWalletStore();
-    const store: WalletStore & { failWrites: boolean } = {
+    const store: WalletStore & { failWrites: boolean; failReads: boolean } = {
       failWrites: false,
-      read: inner.read,
+      failReads: false,
+      read: async () => {
+        if (store.failReads) throw new Error('Wallet storage is unreadable');
+        return inner.read();
+      },
       update: async (change) => {
         if (store.failWrites) throw new Error('Wallet storage write failed');
         return inner.update(change);
@@ -1546,6 +1656,70 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(s.wallet.getSnapshot().total).toBe(100);
     });
 
+    it('is not lost when the old request lands between the wallet\'s two questions to the mint', async () => {
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const s = setup({ now: () => clock });
+      const quote = await paidDeposit(s);
+      s.mint.fault = 'dropped';
+      await expect(s.wallet.checkDeposit(quote)).rejects.toThrow('Failed to fetch');
+      const [first] = (await s.store.read()).pendingOps;
+      // The wait for the first request runs out and a second is lost as well.
+      clock += 4 * MINUTE;
+      await expect(s.wallet.checkDeposit(quote)).rejects.toThrow('Failed to fetch');
+      s.mint.fault = 'none';
+
+      // The mint answers "paid", and the first request is carried out before the wallet has acted on that.
+      s.mint.afterDepositState = () => {
+        s.mint.afterDepositState = undefined;
+        s.mint.land(first);
+        s.mint.deposits.get(quote)!.state = 'ISSUED';
+      };
+      expect(await s.wallet.checkDeposit(quote)).toBe(false);
+      expect((await s.store.read()).deposits).toHaveLength(1);
+
+      // Next time the mint says "issued", and the request that holds the ecash is still on record.
+      expect(await s.wallet.checkDeposit(quote)).toBe(true);
+      expect(s.wallet.getSnapshot()).toMatchObject({ total: 100, deposits: [] });
+      expect((await s.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('does not keep asking about a request whose wait is over while the quote is still unissued', async () => {
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const s = setup({ now: () => clock });
+      const quote = await paidDeposit(s);
+      s.mint.fault = 'dropped';
+      await expect(s.wallet.checkDeposit(quote)).rejects.toThrow('Failed to fetch');
+      clock += 4 * MINUTE;
+      // A second request is lost too, leaving one record whose wait is over and one still waiting.
+      await expect(s.wallet.checkDeposit(quote)).rejects.toThrow('Failed to fetch');
+      expect((await s.store.read()).pendingOps.map((operation) => !!operation.stale)).toEqual([true, false]);
+
+      // Each check asks about the one still waiting, and a load does not ask about the other either.
+      s.mint.restoreCalls = 0;
+      expect(await s.wallet.checkDeposit(quote)).toBe(false);
+      expect(s.mint.restoreCalls).toBe(1);
+      s.mint.payDeposit(quote);
+      s.mint.restoreCalls = 0;
+      await s.wallet.refresh();
+      expect(s.mint.restoreCalls).toBe(2); // the waiting one twice: in the pass over all records, and for the deposit
+    });
+
+    it('checks and hides the deposit at the mint named when two mints share a quote ID', async () => {
+      const s = setup({ defaultMints: [MINT, v.MINT_2] });
+      const quote = await paidDeposit(s);
+      const other = { mint: v.MINT_2, quote, request: 'lnbc-other', amount: 100, createdAt: Math.floor(Date.now() / 1000) };
+      await s.store.update((state) => {
+        state.deposits.unshift(other);
+      });
+
+      await s.wallet.dismissDeposit(quote, MINT);
+      expect((await s.store.read()).deposits.map((deposit) => [deposit.mint, !!deposit.hidden])).toEqual([[v.MINT_2, false], [MINT, true]]);
+
+      expect(await s.wallet.checkDeposit(quote, MINT)).toBe(true);
+      expect(s.wallet.getSnapshot().balances).toMatchObject({ [MINT]: 100, [v.MINT_2]: 0 });
+      expect((await s.store.read()).deposits).toEqual([other]);
+    });
+
     it('leaves another mint\'s deposit alone when the two share a quote ID', async () => {
       const s = setup();
       const quote = await paidDeposit(s);
@@ -1656,6 +1830,8 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(await s.wallet.payInvoice('lnbc:20')).toMatchObject({ status: 'failed' });
       expect(amounts((await s.store.read()).proofs[MINT])).toEqual([30, 50]);
       expect((await s.store.read()).pendingOps).toMatchObject([{ kind: 'split' }]);
+      // Only a nutzap's own request counts as an undelivered nutzap.
+      expect(s.wallet.getSnapshot().undeliveredNutzaps).toBe(0);
 
       s.mint.fault = 'none';
       clock += 4 * MINUTE;
@@ -1694,8 +1870,9 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(s.wallet.getSnapshot().balances[v.MINT_2]).toBe(5);
     });
 
-    it('starts each pass at a different record, so records that can never be settled do not shut out one that can', async () => {
-      const s = setup();
+    it('starts each pass at a record picked at random, so records that can never be settled do not shut out one that can', async () => {
+      let pick = 0;
+      const s = setup({ random: () => pick });
       await s.wallet.load();
       await s.store.update((state) => {
         for (const secret of ['bad-1', 'bad-2', 'good']) {
@@ -1712,9 +1889,11 @@ describe('a request to the mint whose answer never arrived', () => {
       s.mint.unanswerable.add('bad-1').add('bad-2');
       s.mint.signed.add('good');
 
-      // First pass: the two bad records use up the mint's two attempts.
+      // Starting at the first record, the two bad ones use up the mint's two attempts.
       await s.wallet.refresh();
       expect(s.wallet.getSnapshot().total).toBe(0);
+      // Starting at the last, the good one is reached.
+      pick = 0.9;
       await s.wallet.refresh();
       expect(s.wallet.getSnapshot().total).toBe(5);
       expect((await s.store.read()).pendingOps.map((operation) => operation.id)).toEqual(['bad-1', 'bad-2']);
@@ -1876,6 +2055,86 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(await s.wallet.settleEarlierNutzap(target)).toBeNull();
     });
 
+    it('holds the target while a signed nutzap has not reached a relay, and delivers that one when it can', async () => {
+      const s = sender();
+      await s.wallet.load();
+      await fund(s, 100);
+      s.relay.rejectedKinds.add(KIND_NUTZAP);
+      expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown', reason: 'delivery-pending' });
+      expect((await s.store.read()).outbox).toHaveLength(1);
+      const before = s.mint.arrived;
+
+      // A second tap does not lock a second nutzap.
+      expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toEqual({ status: 'unknown', reason: 'delivery-pending', delivered: 21 });
+      expect(await s.wallet.settleEarlierNutzap(target)).toEqual({ status: 'unknown', reason: 'delivery-pending', delivered: 21 });
+      expect(s.mint.arrived).toBe(before);
+      expect((await s.store.read()).outbox).toHaveLength(1);
+      expect(s.wallet.getSnapshot().total).toBe(79);
+
+      s.relay.rejectedKinds.clear();
+      expect(await s.wallet.settleEarlierNutzap(target)).toEqual({ status: 'paid', delivered: 21 });
+      expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+      expect(await s.wallet.settleEarlierNutzap(target)).toBeNull();
+    });
+
+    it('treats an edited video as the same target, and another video or creator as a different one', async () => {
+      const s = sender();
+      await s.wallet.load();
+      await fund(s, 100);
+      s.relay.rejectedKinds.add(KIND_NUTZAP);
+      await s.wallet.sendNutzap(recipientInfo(), 21, target, '');
+
+      // An edit gives a video a new event ID; its address stays the same.
+      const edited = { pubkey: target.pubkey, event: { ...target.event, id: 'ee'.repeat(32) } };
+      expect(await s.wallet.settleEarlierNutzap(edited)).toMatchObject({ status: 'unknown' });
+
+      const anotherVideo = { pubkey: target.pubkey, event: { ...target.event, id: 'dd'.repeat(32), dTag: 'another-video' } };
+      expect(await s.wallet.settleEarlierNutzap(anotherVideo)).toBeNull();
+      expect(await s.wallet.settleEarlierNutzap({ pubkey: target.pubkey })).toBeNull();
+      expect(await s.wallet.settleEarlierNutzap({ pubkey: v.SENDER_PUBKEY, event: target.event })).toBeNull();
+    });
+
+    it('answers at once, without waiting for the wallet\'s turn, when nothing is in the way', async () => {
+      const s = sender();
+      await s.wallet.load();
+      const deposit = await s.wallet.startDeposit(100);
+      // A slow mint keeps the wallet busy.
+      let release!: () => void;
+      s.mint.holdDepositState = new Promise((resolve) => {
+        release = resolve;
+      });
+      const busy = s.wallet.checkDeposit(deposit.quote);
+
+      expect(await s.wallet.settleEarlierNutzap(target)).toBeNull();
+
+      release();
+      expect(await busy).toBe(false);
+    });
+
+    it('goes by what is on record, and takes nothing as in the way when the record cannot be read', async () => {
+      const store = flakyStore();
+      const s = sender({ store });
+      await s.wallet.load();
+      store.failReads = true;
+      expect(await s.wallet.settleEarlierNutzap(target)).toBeNull();
+    });
+
+    it('reports an earlier nutzap as paid when the recipient has already collected it', async () => {
+      const s = sender();
+      await s.wallet.load();
+      await fund(s, 100);
+      s.mint.fault = 'answer-lost';
+      s.mint.failRestore = true;
+      await s.wallet.sendNutzap(recipientInfo(), 21, target, '');
+      const [operation] = (await s.store.read()).pendingOps;
+      (operation.outputs.send as Array<{ secret: string }>).forEach((output) => s.mint.spent.add(output.secret));
+      s.mint.fault = 'none';
+      s.mint.failRestore = false;
+
+      expect(await s.wallet.settleEarlierNutzap(target)).toEqual({ status: 'paid' });
+      expect(s.relay.ofKind(KIND_NUTZAP)).toEqual([]);
+    });
+
     it('says so when an earlier nutzap that went through still cannot be delivered', async () => {
       const s = sender();
       await s.wallet.load();
@@ -1933,10 +2192,35 @@ describe('a request to the mint whose answer never arrived', () => {
       await fund(s, 100);
       expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown', reason: 'delivery-pending' });
 
+      // It answers for its own target only.
+      expect(await s.wallet.settleEarlierNutzap({ pubkey: v.SENDER_PUBKEY })).toBeNull();
+
       refuseNutzaps = false;
       expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toEqual({ status: 'paid', delivered: 21 });
       expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
       expect(s.wallet.getSnapshot()).toMatchObject({ total: 79, undeliveredNutzaps: 0 });
+    });
+
+    it('does not answer for one target with a nutzap that is queued for another', async () => {
+      const base = signerFor(v.SENDER_PRIVKEY);
+      const signer: NostrSigner = {
+        getPublicKey: () => base.getPublicKey(),
+        nip44: base.nip44,
+        signEvent: (event) => (event.kind === KIND_NUTZAP ? Promise.reject(new Error('Request timeout')) : base.signEvent(event)),
+      };
+      const s = sender({ signer });
+      await s.wallet.load();
+      await fund(s, 100);
+      // One nutzap is locked and waiting for a signature.
+      expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown', reason: 'delivery-pending' });
+      // Another, for a different video, has a locking request that was never heard back from.
+      const other = { pubkey: v.NOSTR_PUBKEY, event: { id: 'cc'.repeat(32), kind: 34236, dTag: 'another-video' } };
+      s.mint.fault = 'dropped';
+      expect(await s.wallet.sendNutzap(recipientInfo(), 5, other, '')).toEqual({ status: 'unknown', reason: 'payment-pending' });
+      s.mint.fault = 'none';
+
+      // Asked about the second, the wallet answers about the second.
+      expect(await s.wallet.settleEarlierNutzap(other)).toEqual({ status: 'unknown', reason: 'payment-pending' });
     });
 
     it('is delivered on the next load when the mint could not be asked at the time', async () => {
@@ -2054,6 +2338,27 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(await recipient.wallet.claimNutzaps()).toBe(21);
       expect(recipient.wallet.getSnapshot().total).toBe(21);
       expect((await recipient.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('tries a mint that does not answer twice in a pass, not once for every nutzap waiting there', async () => {
+      const s = sender();
+      await s.wallet.load();
+      await fund(s, 100);
+      const recipient = setup({ relay: s.relay, mint: s.mint, defaultMints: [] });
+      s.relay.events.push(await recipient.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 }));
+      await recipient.wallet.load();
+      const info = parseNutzapInfo(s.relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
+      for (let i = 0; i < 6; i++) {
+        expect(await s.wallet.sendNutzap(info, 5, { pubkey: v.NOSTR_PUBKEY, event: { id: `${i}`.repeat(64), kind: 34236, dTag: `video-${i}` } }, '')).toMatchObject({ status: 'paid' });
+      }
+
+      s.mint.restoreDownAt.add(MINT);
+      s.mint.verifyCalls = 0;
+      expect(await recipient.wallet.claimNutzaps()).toBe(0);
+      expect(s.mint.verifyCalls).toBe(2);
+
+      s.mint.restoreDownAt.clear();
+      expect(await recipient.wallet.claimNutzaps()).toBe(30);
     });
 
     it('leaves no record behind when the mint refuses it, however often it is tried', async () => {

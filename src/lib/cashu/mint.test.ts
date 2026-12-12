@@ -56,6 +56,8 @@ class HttpMint {
   foreignKeysets: Array<{ id: string; unit: string; active: boolean; input_fee_ppk: number }> = [];
   /** Paths the mint never answers. */
   hangsOn: string | null = null;
+  /** Runs as a request arrives, before it is answered. */
+  onRequest?: (path: string) => Promise<void>;
 
   /** Retire every keyset and announce one of a version this wallet refuses as the only active one. */
   moveToUnsupportedKeyset(): void {
@@ -185,6 +187,7 @@ beforeEach(() => {
   mint.rotateKeyset(1);
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    await mint.onRequest?.(url.pathname);
     if (mint.hangsOn === url.pathname) {
       // No answer ever comes; the request ends only if the caller gives up on it.
       return new Promise<Response>((_resolve, reject) => {
@@ -381,7 +384,8 @@ describe('rebuilding ecash from stored outputs', () => {
     expect(sumProofs(restored.keep)).toBe(100);
     expect(await later.checkStates(MINT, restored.keep)).toEqual(restored.keep.map(() => 'UNSPENT'));
     expect(await later.verifyDleq(MINT, restored.keep)).toBe(true);
-    expect(await later.canRestore(MINT)).toBe(true);
+    // Ecash is not brought in there, though what it issued earlier can still be rebuilt.
+    expect(await later.canReceive(MINT)).toBe(false);
 
     // New ecash is still not made there.
     await expect(later.createDeposit(MINT, 100)).rejects.toBeInstanceOf(UnsupportedMintError);
@@ -479,6 +483,13 @@ describe('a mint that does not answer', () => {
     vi.useFakeTimers();
     try {
       let outcome: 'waiting' | 'given up' = 'waiting';
+      // Another wallet object makes its first connection (an account switch) while the
+      // payment is being set up. The limit is shared by the page, and must not be put back.
+      mint.onRequest = async (path) => {
+        if (!path.startsWith('/v1/melt/quote/')) return;
+        mint.onRequest = undefined;
+        await createMintOps().describe(MINT);
+      };
       void ops.melt(MINT, { quote: 'melt-1', amount: 10, feeReserve: 2 }, held).catch(() => {
         outcome = 'given up';
       });
@@ -530,7 +541,7 @@ describe('a mint that cannot restore ecash', () => {
     const lockKey = `02${bytesToHex(cashu.getPubKeyFromPrivKey(new Uint8Array(32).fill(7))).slice(-64)}`;
     await expect(unable.sendLocked(MINT, held, 21, lockKey)).rejects.toBeInstanceOf(UnsupportedMintError);
     expect(mint.requests.filter((request) => request.startsWith('POST')).length).toBe(before);
-    expect(await unable.canRestore(MINT)).toBe(false);
+    expect(await unable.canReceive(MINT)).toBe(false);
 
     // Ecash already held there can still be split to pay an invoice.
     const { send } = await unable.split(MINT, held, 23);

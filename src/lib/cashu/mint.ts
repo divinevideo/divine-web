@@ -193,8 +193,11 @@ export interface MintOps {
    * and not others, which a mint that carries a request out in full never does.
    */
   restoreOutputs(mintUrl: string, outputs: SavedOutputs): Promise<RestoredOutputs>;
-  /** Whether the mint can restore ecash at all (NUT-09). */
-  canRestore(mintUrl: string): Promise<boolean>;
+  /**
+   * Whether this wallet will bring ecash into the mint: it can restore ecash
+   * (NUT-09) and its current keyset is one this wallet uses.
+   */
+  canReceive(mintUrl: string): Promise<boolean>;
   checkStates(mintUrl: string, proofs: WireProof[]): Promise<ProofState[]>;
   /** True only when every proof carries a DLEQ that verifies against the mint's keys. */
   verifyDleq(mintUrl: string, proofs: WireProof[]): Promise<boolean>;
@@ -256,6 +259,9 @@ function savedOutputs(
   };
 }
 
+/** Library instances whose request timeout has been set. */
+const timeoutSet = new WeakSet<CashuLib>();
+
 export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): MintOps {
   const wallets = new Map<string, Promise<LibWallet>>();
 
@@ -273,7 +279,12 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     let pending = wallets.get(mintUrl);
     if (!pending) {
       pending = (async () => {
-        lib.setGlobalRequestOptions({ requestTimeout: MINT_REQUEST_TIMEOUT_MS });
+        // Set once for the page: the setting is shared by every wallet object,
+        // and setting it again here would cut short a payment another one has in flight.
+        if (!timeoutSet.has(lib)) {
+          timeoutSet.add(lib);
+          lib.setGlobalRequestOptions({ requestTimeout: MINT_REQUEST_TIMEOUT_MS });
+        }
         const wallet = new lib.Wallet(mintUrl, { unit: WALLET_UNIT });
         await wallet.loadMint();
         return wallet;
@@ -445,9 +456,9 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
       };
     },
 
-    async canRestore(mintUrl) {
+    async canReceive(mintUrl) {
       const { wallet } = await connect(mintUrl, { anyKeyset: true });
-      return wallet.getMintInfo().isSupported(9).supported;
+      return wallet.getMintInfo().isSupported(9).supported && hasSupportedKeyset(wallet);
     },
 
     async checkStates(mintUrl, proofs) {

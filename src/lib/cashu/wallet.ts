@@ -63,8 +63,8 @@ const OPERATION_GRACE_SECONDS = 3 * 60;
  * record is still kept, and the nutzap delivered if the mint ever answers.
  */
 const NUTZAP_HOLD_SECONDS = 60 * 60;
-/** Failed attempts at one mint after which the rest of its records wait for the next pass. */
-const RECOVERY_FAILURES_PER_MINT = 2;
+/** Failed attempts at one mint after which the rest of what is waiting on it is left for the next pass. */
+const FAILURES_PER_MINT = 2;
 
 /** What asking the mint about a recorded request found. */
 type Resolution =
@@ -79,15 +79,59 @@ type Resolution =
   /** There is no such record: the request was never sent. */
   | { status: 'absent' };
 
+/**
+ * Whether two zaps are for the same thing: the same creator and, for a video,
+ * the same video. A video is told by its address where it has one, since an
+ * edit gives it a new event ID.
+ */
+function sameTarget(a: NutzapTarget | undefined, b: NutzapTarget): boolean {
+  if (!a || a.pubkey !== b.pubkey) return false;
+  if (!a.event || !b.event) return !a.event && !b.event;
+  if (a.event.dTag !== undefined && b.event.dTag !== undefined) {
+    return a.event.kind === b.event.kind && a.event.dTag === b.event.dTag;
+  }
+  return a.event.id === b.event.id;
+}
+
+/** The target a signed nutzap event was made for, read back from its tags. */
+function targetOfNutzap(event: NostrEvent): NutzapTarget | undefined {
+  const tag = (name: string) => event.tags.find((candidate) => candidate[0] === name)?.[1];
+  const pubkey = tag('p');
+  if (!pubkey) return undefined;
+  const id = tag('e');
+  if (!id) return { pubkey };
+  // kind:pubkey:d-tag, and a d-tag may itself contain colons.
+  const address = tag('a')?.split(':');
+  return {
+    pubkey,
+    event: {
+      id,
+      kind: Number(tag('k') ?? address?.[0]),
+      ...(address && address.length >= 3 ? { dTag: address.slice(2).join(':') } : {}),
+    },
+  };
+}
+
+/** Sats carried by a signed nutzap event. */
+function amountOfNutzap(event: NostrEvent): number {
+  return event.tags
+    .filter((tag) => tag[0] === 'proof')
+    .reduce((sum, tag) => {
+      try {
+        return sum + Number((JSON.parse(tag[1]) as { amount?: unknown }).amount ?? 0);
+      } catch {
+        return sum;
+      }
+    }, 0);
+}
+
 function forgetOperation(state: WalletState, id: string): void {
   state.pendingOps = state.pendingOps.filter((pending) => pending.id !== id);
 }
 
 /** Forget every request made for a deposit quote, once the quote is settled one way or the other. */
 export function forgetDepositOperations(state: WalletState, mint: string, quote: string): void {
-  state.pendingOps = state.pendingOps.filter((pending) => (
-    !(pending.kind === 'deposit' && pending.mint === mint && pending.quote === quote)
-  ));
+  state.pendingOps = state.pendingOps.filter((pending) => !(pending.mint === mint && pending.quote === quote));
 }
 
 export interface WalletNostrClient {
@@ -137,6 +181,8 @@ export interface CashuWalletDeps {
   locks?: Pick<LockManager, 'request'> | null;
   mintUrlOptions?: NormalizeMintUrlOptions;
   now?: () => number;
+  /** A number from 0 up to 1, for picking where a pass over waiting records starts. */
+  random?: () => number;
 }
 
 export type WalletStatus =
@@ -221,8 +267,6 @@ export class CashuWallet {
   /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
   private confirmedNoWalletElsewhere = false;
   private syncBlocked = false;
-  /** Counts recovery passes, so each starts at a different record. */
-  private recoveryPass = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private loading: Promise<void> | null = null;
   private snapshot: WalletSnapshot;
@@ -586,20 +630,23 @@ export class CashuWallet {
     const current = newest ? parseNutzapInfo(newest, this.deps.mintUrlOptions) : null;
     const listed = new Set((current?.mints ?? []).map((mint) => mint.normalized));
 
-    // Only mints that nutzaps can be collected at: one that cannot restore
-    // ecash is not collected from, so ecash sent there would sit unseen. A mint
-    // that cannot be asked right now is left as the current event has it.
-    const mints: string[] = [];
+    // A mint goes on the list when nutzaps can be collected at it, and comes
+    // off when it is known that they cannot: ecash sent there would sit unseen.
+    // A mint that cannot be asked right now is left as it is, and so is a mint
+    // this device does not hold: another device or app may collect there.
+    const collectable: string[] = [];
+    const unusable = new Set<string>();
     for (const mint of state.mints) {
-      const able = await this.deps.mint.canRestore(mint).catch(() => listed.has(mint));
-      if (able) mints.push(mint);
+      const able = await this.deps.mint.canReceive(mint).catch(() => null);
+      if (able) collectable.push(mint);
+      if (able === false) unusable.add(mint);
     }
+    const mints = Array.from(new Set([...[...listed].filter((mint) => !unusable.has(mint)), ...collectable]));
     if (mints.length === 0 && listed.size === 0) return;
 
     const upToDate = current !== null &&
       current.lockPubkey.slice(2) === pubkeyXOnly &&
-      listed.size === mints.length &&
-      mints.every((mint) => listed.has(mint));
+      mints.length === listed.size;
 
     if (upToDate && newest) {
       if (newest.id !== remote?.id) {
@@ -835,14 +882,17 @@ export class CashuWallet {
    *
    * A mint that fails twice in a pass is left alone until the next one, so a
    * mint that is down costs two attempts and not one per record. Each pass
-   * starts at a different record, so one bad record cannot shut out the others.
+   * starts at a record picked at random, so records that can never be settled
+   * cannot shut out one that can. A deposit's request that the mint had signed
+   * nothing for is not asked about here: it can only matter once its quote is
+   * issued, and whatever collects the deposit asks then.
    */
   private async recoverOperations(): Promise<void> {
-    const operations = (await this.readState()).pendingOps;
-    const start = operations.length > 0 ? this.recoveryPass++ % operations.length : 0;
+    const operations = (await this.readState()).pendingOps.filter((pending) => !pending.stale);
+    const start = Math.floor((this.deps.random ?? Math.random)() * operations.length);
     const failures = new Map<string, number>();
     for (const operation of [...operations.slice(start), ...operations.slice(0, start)]) {
-      if ((failures.get(operation.mint) ?? 0) >= RECOVERY_FAILURES_PER_MINT) continue;
+      if ((failures.get(operation.mint) ?? 0) >= FAILURES_PER_MINT) continue;
       try {
         await this.resolveOperation(operation.id);
       } catch (error) {
@@ -1030,21 +1080,22 @@ export class CashuWallet {
       forgetDepositOperations(state, deposit.mint, quote);
     };
 
-    // An earlier request for this deposit may have gone through with its answer lost.
     const forThisDeposit = (operation: PendingOperation) => (
       operation.kind === 'deposit' && operation.quote === quote && operation.mint === deposit.mint
     );
-    const earlier = await this.settleEarlier(forThisDeposit);
-    if (earlier === 'recovered') {
-      this.syncInBackground();
-      return true;
-    }
-    if (earlier === 'open') return false;
 
+    // The quote is asked about first and the recorded requests second. In
+    // that order a request that lands in between is seen by the second
+    // question; the other way round, neither would see it.
     const quoteState = await this.deps.mint.getDepositState(deposit.mint, quote);
     if (quoteState === 'ISSUED') {
-      // Every request recorded for this deposit has just been asked about, and
-      // none was the one the mint issued to. There is nothing to rebuild it from.
+      // A quote is issued once: one of the requests recorded for it holds the ecash, or none does.
+      if ((await this.settleEarlier(forThisDeposit)) === 'recovered') {
+        this.syncInBackground();
+        return true;
+      }
+      // Asked after the mint said it had issued, and none of them was signed.
+      // There is nothing here to rebuild the ecash from.
       console.warn('[cashu] Deposit was already issued by the mint');
       await this.update(drop);
       return false;
@@ -1055,6 +1106,16 @@ export class CashuWallet {
       if (this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS) await this.update(drop);
       return false;
     }
+
+    // Paid and not issued. A request still within its wait holds a new one
+    // back. One whose wait is over need not be asked about again until the
+    // quote is issued.
+    const waiting = await this.settleEarlier((operation) => forThisDeposit(operation) && !operation.stale);
+    if (waiting === 'recovered') {
+      this.syncInBackground();
+      return true;
+    }
+    if (waiting === 'open') return false;
 
     const operationId = crypto.randomUUID();
     let proofs: WireProof[];
@@ -1084,11 +1145,11 @@ export class CashuWallet {
    * Stop showing a deposit. Its record is kept and still checked, because the
    * invoice may already be paid or be paid later.
    */
-  dismissDeposit(quote: string): Promise<void> {
+  dismissDeposit(quote: string, mint?: string): Promise<void> {
     return this.exclusive(async () => {
       await this.update((state) => {
         state.deposits = state.deposits.map((pending) => (
-          pending.quote === quote ? { ...pending, hidden: true } : pending
+          pending.quote === quote && (mint === undefined || pending.mint === mint) ? { ...pending, hidden: true } : pending
         ));
       });
     });
@@ -1268,36 +1329,61 @@ export class CashuWallet {
    * This does not depend on the balance or on the wallet being loaded: a
    * nutzap that went through has already taken its ecash out of the wallet.
    */
-  settleEarlierNutzap(target: NutzapTarget): Promise<PayResult | null> {
+  async settleEarlierNutzap(target: NutzapTarget): Promise<PayResult | null> {
+    // Nearly every zap has nothing in its way, and finding that out is one
+    // read of the stored record. It is done without waiting for the wallet's
+    // turn, so a zap paid some other way never queues behind a slow mint.
+    try {
+      if (!this.hasEarlierNutzap(await this.deps.store.read(), target)) return null;
+    } catch (error) {
+      // Storage that cannot be read has no record to go by.
+      console.warn('[cashu] Could not look for an earlier nutzap', error);
+      return null;
+    }
     return this.exclusive(async () => {
       try {
         return await this.earlierNutzapTo(target);
       } catch (error) {
-        // Storage that cannot be read has no record to go by.
-        console.warn('[cashu] Could not look for an earlier nutzap', error);
-        return null;
+        console.warn('[cashu] Could not settle an earlier nutzap', error);
+        return { status: 'unknown', reason: 'payment-pending' };
       }
     });
   }
 
+  /** Whether the record holds a nutzap to this target in any of the three states one can be left in. */
+  private hasEarlierNutzap(state: WalletState, target: NutzapTarget): boolean {
+    return state.pendingOps.some((pending) => pending.kind === 'lock' && sameTarget(pending.nutzap?.target, target)) ||
+      state.pendingNutzaps.some((queued) => sameTarget(queued.target, target)) ||
+      state.outbox.some((queued) => sameTarget(targetOfNutzap(queued.event), target));
+  }
+
   private async earlierNutzapTo(target: NutzapTarget): Promise<PayResult | null> {
-    const sameTarget = (candidate: NutzapTarget | undefined) => (
-      candidate?.pubkey === target.pubkey && candidate.event?.id === target.event?.id
-    );
-    const deliver = async (queued: PendingNutzap): Promise<PayResult> => {
+    const state = await this.readState();
+    if (!this.hasEarlierNutzap(state, target)) return null;
+
+    // Signed and waiting for a relay to take it.
+    const signed = state.outbox.find((queued) => sameTarget(targetOfNutzap(queued.event), target));
+    if (signed) {
+      const delivered = amountOfNutzap(signed.event);
+      return (await this.deliver(signed.event, signed.relays))
+        ? { status: 'paid', delivered }
+        : { status: 'unknown', reason: 'delivery-pending', delivered };
+    }
+
+    const announce = async (queued: PendingNutzap): Promise<PayResult> => {
       const delivered = sumProofs(queued.proofs);
       const announced = await this.announce(queued);
       this.syncInBackground();
       return announced ? { status: 'paid', delivered } : { status: 'unknown', reason: 'delivery-pending', delivered };
     };
 
-    const state = await this.readState();
-    // Locked already and only waiting to be announced.
-    const waiting = state.pendingNutzaps.find((queued) => sameTarget(queued.target));
-    if (waiting) return deliver(waiting);
+    // Locked already and only waiting to be signed.
+    const waiting = state.pendingNutzaps.find((queued) => sameTarget(queued.target, target));
+    if (waiting) return announce(waiting);
 
+    // The locking request itself was never heard back from.
     let open = false;
-    for (const operation of state.pendingOps.filter((pending) => pending.kind === 'lock' && sameTarget(pending.nutzap?.target))) {
+    for (const operation of state.pendingOps.filter((pending) => pending.kind === 'lock' && sameTarget(pending.nutzap?.target, target))) {
       let resolution: Resolution;
       try {
         resolution = await this.resolveOperation(operation.id);
@@ -1311,7 +1397,7 @@ export class CashuWallet {
         // The earlier attempt did go through. Deliver that one rather than send a second.
         const queued = (await this.readState()).pendingNutzaps.find((candidate) => candidate.id === operation.id);
         // Nothing queued means the recipient has collected it already.
-        return queued ? deliver(queued) : { status: 'paid' };
+        return queued ? announce(queued) : { status: 'paid' };
       }
     }
     return open ? { status: 'unknown', reason: 'payment-pending' } : null;
@@ -1480,11 +1566,19 @@ export class CashuWallet {
       let collected = 0;
       // A collection whose answer was lost comes first: asking again would
       // only be told the nutzap is already spent.
+      // A mint that fails twice is left for the next pass, here and below.
+      const failures = new Map<string, number>();
+      const down = (mint: string) => (failures.get(mint) ?? 0) >= FAILURES_PER_MINT;
+      const failed = (mint: string) => failures.set(mint, (failures.get(mint) ?? 0) + 1);
       for (const operation of (await this.readState()).pendingOps.filter((pending) => pending.kind === 'receive')) {
-        await this.settle(async () => {
+        if (down(operation.mint)) continue;
+        try {
           const resolution = await this.resolveOperation(operation.id);
           if (resolution.status === 'recovered') collected += resolution.amount;
-        });
+        } catch (error) {
+          console.warn('[cashu] Could not ask the mint about an earlier collection', error);
+          failed(operation.mint);
+        }
       }
 
       for (const event of events) {
@@ -1498,7 +1592,7 @@ export class CashuWallet {
           mints: state.mints,
           walletPubkeyXOnly: walletPubkeyXOnly(key),
         }));
-        if (!nutzap || !privkey) continue;
+        if (!nutzap || !privkey || down(nutzap.mint)) continue;
 
         const operationId = crypto.randomUUID();
         try {
@@ -1515,6 +1609,8 @@ export class CashuWallet {
           });
           collected += sumProofs(proofs);
         } catch (error) {
+          // Anything but the mint's own refusal means the mint did not answer.
+          if (!(error instanceof MintRefusedError)) failed(nutzap.mint);
           const settled = await this.settleFailedRequest(operationId, error);
           if (settled.status === 'recovered') {
             collected += settled.amount;
