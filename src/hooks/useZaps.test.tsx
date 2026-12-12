@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebLNProvider } from 'webln';
 
+import { V9_NUTZAP_INFO } from '@/lib/cashu/testVectors';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { useZaps } from './useZaps';
 
@@ -24,12 +25,18 @@ const mocks = vi.hoisted(() => ({
   resolveZapEndpoint: vi.fn(async () => 'https://pay.example.com/cb' as string | null),
   fetchZapInvoice: vi.fn(async () => 'lnbc1invoice'),
   signEvent: vi.fn(async (event: object) => ({ ...event, id: 'id', pubkey: 'bb'.repeat(32), sig: 'sig' })),
+  nutzapsEnabled: false,
+  nostrQuery: vi.fn(async (): Promise<unknown[]> => []),
 }));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: vi.fn(async () => []) } }) }));
+vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: mocks.nostrQuery } }) }));
+vi.mock('@/config/wallet', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/config/wallet')>()),
+  isNutzapSendEnabled: () => mocks.nutzapsEnabled,
+}));
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
 vi.mock('@/hooks/useAuthor', () => ({
@@ -76,6 +83,9 @@ beforeEach(() => {
   mocks.walletSnapshot = { status: 'ready', total: 1000 };
   mocks.nwcConnection = null;
   mocks.resolveZapEndpoint.mockResolvedValue('https://pay.example.com/cb');
+  mocks.nutzapsEnabled = false;
+  mocks.nostrQuery.mockResolvedValue([]);
+  mocks.wallet.canNutzap.mockReturnValue(false);
 });
 
 describe('useZaps', () => {
@@ -207,5 +217,52 @@ describe('useZaps', () => {
     await act(() => result.current.zap(0, ''));
     await act(() => result.current.zap(1.5, ''));
     expect(mocks.resolveZapEndpoint).not.toHaveBeenCalled();
+  });
+
+  describe('when the creator can take a nutzap', () => {
+    /** A hook whose creator has published where to send nutzaps, and a wallet that can send one. */
+    async function setupWithNutzaps(sent: object) {
+      mocks.nutzapsEnabled = true;
+      mocks.nostrQuery.mockResolvedValue([V9_NUTZAP_INFO]);
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.sendNutzap.mockResolvedValue(sent);
+      const webln = weblnWith(async () => ({}));
+      const rendered = setup(webln);
+      // The creator's nutzap details are read once; wait until the hook has them.
+      await waitFor(() => expect(mocks.nostrQuery).toHaveBeenCalled());
+      await waitFor(() => expect(rendered.result.current.isResolvingRecipient).toBe(false));
+      return { ...rendered, webln };
+    }
+
+    it('sends the nutzap and asks for no invoice', async () => {
+      const { result, onSuccess } = await setupWithNutzaps({ status: 'paid', spent: 21 });
+      await act(() => result.current.zap(21, 'Nice loop!'));
+
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+      expect(onSuccess).toHaveBeenCalled();
+      expect(toastTitles()).toEqual(['zapDialog.zappedTitle']);
+    });
+
+    it('does not pay over Lightning as well while the nutzap may still go through', async () => {
+      const { result, webln } = await setupWithNutzaps({ status: 'unknown', reason: 'payment-pending' });
+      await act(() => result.current.zap(21, ''));
+
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+      expect(mocks.wallet.payInvoice).not.toHaveBeenCalled();
+      expect(webln.sendPayment).not.toHaveBeenCalled();
+      expect(result.current.invoice).toBeNull();
+      expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+    });
+
+    it('pays over Lightning when the nutzap definitely did not go out', async () => {
+      const { result } = await setupWithNutzaps({ status: 'failed', reason: 'mint-rejected' });
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+      await act(() => result.current.zap(21, ''));
+
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+      expect(mocks.wallet.payInvoice).toHaveBeenCalledTimes(1);
+      expect(toastTitles()).toEqual(['zapDialog.zappedTitle']);
+    });
   });
 });

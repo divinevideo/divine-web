@@ -9,6 +9,11 @@ import { WALLET_UNIT, parseWireProof, type WireProof } from './nip60';
 type CashuLib = typeof import('@cashu/cashu-ts');
 
 const LIB_LOAD_TIMEOUT_MS = 15000;
+/**
+ * How long one attempt at a request to a mint may take. The library's default
+ * is five minutes, during which the wallet (in every tab) would be waiting.
+ */
+const MINT_REQUEST_TIMEOUT_MS = 60_000;
 
 let libPromise: Promise<CashuLib> | null = null;
 
@@ -87,10 +92,35 @@ export type BeforeSend = (outputs: SavedOutputs, spends: string[]) => Promise<vo
  * may have been carried out and only the answer lost.
  */
 export class MintRefusedError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The mint's numeric error code (see the Cashu NUTs' error code table), when it gave one. */
+    readonly code?: number,
+  ) {
     super(message);
     this.name = 'MintRefusedError';
   }
+}
+
+// Cashu error codes. Not every mint version uses the table's numbers, so the
+// wording is checked as well.
+const CODE_PROOFS_SPENT = 11001;
+const CODES_STILL_WORKING = [11002 /* proofs pending */, 11004 /* outputs pending */, 20005 /* quote pending */];
+
+/**
+ * The mint refused because it is still working on these proofs, outputs or
+ * this quote. That is not its final word on the request: an earlier copy of it
+ * may be the one in progress.
+ */
+export function isStillWorkingRefusal(error: unknown): boolean {
+  if (!(error instanceof MintRefusedError)) return false;
+  return (error.code !== undefined && CODES_STILL_WORKING.includes(error.code)) || /pending/i.test(error.message);
+}
+
+/** The mint refused because the proofs offered have already been spent. */
+export function isAlreadySpentRefusal(error: unknown): boolean {
+  if (!(error instanceof MintRefusedError)) return false;
+  return error.code === CODE_PROOFS_SPENT || /already spent/i.test(error.message);
 }
 
 export interface MintInfoSummary {
@@ -172,7 +202,7 @@ async function sent<T>(lib: CashuLib, request: Promise<T>): Promise<T> {
   try {
     return await request;
   } catch (error) {
-    throw lib.isMintOperationError(error) ? new MintRefusedError(error.message) : error;
+    throw lib.isMintOperationError(error) ? new MintRefusedError(error.message, error.code) : error;
   }
 }
 
@@ -210,37 +240,55 @@ function savedOutputs(
 export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): MintOps {
   const wallets = new Map<string, Promise<LibWallet>>();
 
-  async function connect(mintUrl: string): Promise<{ lib: CashuLib; wallet: LibWallet }> {
+  /**
+   * `forRestore` skips the check on the mint's current keyset: rebuilding
+   * ecash from outputs made earlier uses the keyset they were made for.
+   */
+  async function connect(
+    mintUrl: string,
+    { forRestore = false }: { forRestore?: boolean } = {},
+  ): Promise<{ lib: CashuLib; wallet: LibWallet }> {
     const lib = await load();
     let pending = wallets.get(mintUrl);
     if (!pending) {
       pending = (async () => {
+        lib.setGlobalRequestOptions({ requestTimeout: MINT_REQUEST_TIMEOUT_MS });
         const wallet = new lib.Wallet(mintUrl, { unit: WALLET_UNIT });
         await wallet.loadMint();
-        // Version 02 keysets are a different protocol (D12). Refuse rather than guess.
-        if (!isSupportedKeysetId(wallet.keysetId)) {
-          throw new UnsupportedMintError('This mint uses a keyset version this wallet does not support yet');
-        }
         return wallet;
       })();
       wallets.set(mintUrl, pending);
       pending.catch(() => wallets.delete(mintUrl));
     }
-    return { lib, wallet: await pending };
+    const wallet = await pending;
+    // Version 02 keysets are a different protocol (D12). Refuse rather than guess.
+    if (!forRestore && !isSupportedKeysetId(wallet.keysetId)) {
+      throw new UnsupportedMintError('This mint uses a keyset version this wallet does not support yet');
+    }
+    return { lib, wallet };
+  }
+
+  /**
+   * Refuse to bring ecash into a mint that cannot restore it (NUT-09): a lost
+   * answer there could not be recovered. Ecash already held at such a mint can
+   * still be spent.
+   */
+  function requireRestore(wallet: LibWallet): void {
+    if (!wallet.getMintInfo().isSupported(9).supported) {
+      throw new UnsupportedMintError('This mint cannot restore ecash after a lost answer, which this wallet relies on');
+    }
   }
 
   return {
     async describe(mintUrl) {
       const { wallet } = await connect(mintUrl);
-      // Without NUT-09 the wallet could not rebuild ecash after a lost answer.
-      if (!wallet.getMintInfo().isSupported(9).supported) {
-        throw new UnsupportedMintError('This mint cannot restore ecash after a lost answer, which this wallet relies on');
-      }
+      requireRestore(wallet);
       return { keysetId: wallet.keysetId, feePpk: wallet.getKeyset().fee };
     },
 
     async createDeposit(mintUrl, amount) {
       const { wallet } = await connect(mintUrl);
+      requireRestore(wallet);
       const quote = await wallet.createMintQuoteBolt11(amount);
       return { quote: quote.quote, request: quote.request, expiry: quote.expiry ?? undefined };
     },
@@ -252,6 +300,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
 
     async mintDeposit(mintUrl, amount, quote, options = {}) {
       const { lib, wallet } = await connect(mintUrl);
+      requireRestore(wallet);
       const preview = await wallet.prepareMint(
         'bolt11',
         amount,
@@ -323,6 +372,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
 
     async receive(mintUrl, proofs, privkey, beforeSend) {
       const { lib, wallet } = await connect(mintUrl);
+      requireRestore(wallet);
       const preview = await wallet.prepareSwapToReceive(toLib(lib, proofs), privkey ? { privkey } : undefined);
       await beforeSend?.(savedOutputs(lib, preview), spentSecrets(preview));
       const { send, keep } = await sent(lib, wallet.completeSwap(preview, privkey));
@@ -330,7 +380,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async restoreOutputs(mintUrl, outputs) {
-      const { lib, wallet } = await connect(mintUrl);
+      const { lib, wallet } = await connect(mintUrl, { forRestore: true });
       const restore = async (saved: unknown[]): Promise<WireProof[]> => {
         if (saved.length === 0) return [];
         const data = saved.map((entry) => lib.OutputData.deserialize(entry as Parameters<typeof lib.OutputData.deserialize>[0]));
@@ -339,7 +389,10 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
         const proofs: Proof[] = [];
         for (const output of data) {
           const signature = signed.get(output.blindedMessage.B_);
-          if (signature) proofs.push(output.toProof(signature, wallet.getKeyset(output.blindedMessage.id)));
+          if (!signature) continue;
+          // The keyset may have been retired since; a fresh wallet holds keys for current ones only.
+          await wallet.keyChain.ensureKeysetKeys(output.blindedMessage.id);
+          proofs.push(output.toProof(signature, wallet.getKeyset(output.blindedMessage.id)));
         }
         return toWire(lib, proofs);
       };

@@ -73,6 +73,8 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       autoCreate: isHosted,
       lookupRelays: getRelayUrls(PROFILE_RELAYS),
       nutzapsEnabled: isNutzapSendEnabled(),
+      // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
+      locks: navigator.locks ?? null,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
     entry = { wallet, signer: signerRef, nostr: nostrRef };

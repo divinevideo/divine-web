@@ -60,6 +60,8 @@ export interface PendingOperation {
   /** Secrets of the proofs the request spends; gone from the wallet if the mint acted on it. */
   spends: string[];
   createdAt: number;
+  /** When the mint first answered that it had signed none of the outputs. */
+  emptySince?: number;
   /** For a deposit: the quote it collects. */
   quote?: string;
   /** For a lock: what is needed to announce the nutzap once its ecash is known. */
@@ -181,7 +183,19 @@ export function createIndexedDbWalletStore(
 ): WalletStore {
   let opening: Promise<IDBDatabase> | null = null;
   const db = () => {
-    opening ??= openWalletDb(factory).catch((error) => {
+    opening ??= openWalletDb(factory).then((database) => {
+      // A connection the browser closes, or one another tab needs out of the
+      // way to upgrade the database, is reopened on the next use.
+      const reopen = () => {
+        opening = null;
+      };
+      database.onclose = reopen;
+      database.onversionchange = () => {
+        database.close();
+        reopen();
+      };
+      return database;
+    }, (error) => {
       opening = null;
       throw error;
     });
