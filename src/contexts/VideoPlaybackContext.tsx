@@ -8,16 +8,19 @@ import { verboseLog } from '@/lib/debug';
 // Older entries are pruned when this limit is exceeded
 const MAX_VIDEO_REFS = 30;
 const VISIBILITY_DEBOUNCE_MS = 40;
+type VisibilitySuspensionOwner = 'fullscreen' | 'inline-auto-play';
 
 export interface VideoPlaybackContextType {
   activeVideoId: string | null;
   userPausedVideoId: string | null;
+  getActiveVideoId?: () => string | null;
   setActiveVideo: (videoId: string | null) => void;
+  handOffPlayback?: (videoId: string) => boolean;
   setUserPaused: (videoId: string, paused: boolean) => void;
   registerVideo: (videoId: string, element: HTMLVideoElement) => void;
   unregisterVideo: (videoId: string) => void;
   updateVideoVisibility: (videoId: string, visibilityRatio: number) => void;
-  setVisibilitySuspended: (suspended: boolean) => void;
+  setVisibilitySuspended: (suspended: boolean, owner?: VisibilitySuspensionOwner) => void;
   globalMuted: boolean;
   setGlobalMuted: (muted: boolean) => void;
 }
@@ -33,19 +36,57 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
   // Track registration order for LRU-style pruning
   const registrationOrder = useRef<string[]>([]);
   const visibilityUpdateTimer = useRef<NodeJS.Timeout | null>(null);
-  const visibilitySuspendedRef = useRef(false);
-  // Track activeVideoId in a ref to avoid stale closure issues in debounced callbacks
+  const visibilitySuspensions = useRef(new Set<VisibilitySuspensionOwner>());
+  // Track activeVideoId and globalMuted in refs to avoid stale closure issues
   const activeVideoIdRef = useRef<string | null>(null);
   activeVideoIdRef.current = activeVideoId;
+  const globalMutedRef = useRef(globalMuted);
+  globalMutedRef.current = globalMuted;
+
+  const getActiveVideoId = useCallback(() => activeVideoIdRef.current, []);
 
   const activateVideo = useCallback((videoId: string | null) => {
     if (visibilityUpdateTimer.current) {
       clearTimeout(visibilityUpdateTimer.current);
       visibilityUpdateTimer.current = null;
     }
+    activeVideoIdRef.current = videoId;
     setUserPausedVideoId((pausedVideoId) => pausedVideoId === videoId ? pausedVideoId : null);
     setActiveVideoId(videoId);
   }, []);
+
+  const handOffPlayback = useCallback((nextVideoId: string): boolean => {
+    const previousId = activeVideoIdRef.current;
+    activateVideo(nextVideoId);
+
+    if (previousId && previousId !== nextVideoId) {
+      const previousEl = videoRefs.current.get(previousId);
+      if (previousEl && !previousEl.paused) {
+        previousEl.pause();
+      }
+    }
+
+    const nextEl = videoRefs.current.get(nextVideoId);
+    if (!nextEl || nextEl.readyState < 2) {
+      return false;
+    }
+
+    nextEl.muted = globalMutedRef.current;
+    if (nextEl.currentTime > 0.05) {
+      nextEl.currentTime = 0;
+    }
+
+    if (nextEl.paused) {
+      const playPromise = nextEl.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          // VideoPlayer's active effect handles fallback / refusal reporting.
+        });
+      }
+    }
+
+    return true;
+  }, [activateVideo]);
 
   const pickMostVisibleVideo = useCallback(() => {
     let mostVisibleId: string | null = null;
@@ -67,13 +108,22 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
     }
   }, [activateVideo]);
 
-  const setVisibilitySuspended = useCallback((suspended: boolean) => {
-    visibilitySuspendedRef.current = suspended;
+  const setVisibilitySuspended = useCallback((suspended: boolean, owner: VisibilitySuspensionOwner = 'fullscreen') => {
+    const holds = visibilitySuspensions.current;
+    const wasSuspended = holds.size > 0;
+    if (suspended) {
+      holds.add(owner);
+    } else {
+      holds.delete(owner);
+    }
+    const isSuspended = holds.size > 0;
+    if (wasSuspended === isSuspended) return;
+
     if (visibilityUpdateTimer.current) {
       clearTimeout(visibilityUpdateTimer.current);
       visibilityUpdateTimer.current = null;
     }
-    if (!suspended) {
+    if (!isSuspended) {
       pickMostVisibleVideo();
     }
   }, [pickMostVisibleVideo]);
@@ -135,7 +185,7 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
       videoVisibility.current.delete(videoId);
     }
 
-    if (visibilitySuspendedRef.current) {
+    if (visibilitySuspensions.current.size > 0) {
       return;
     }
 
@@ -154,7 +204,7 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
 
     visibilityUpdateTimer.current = setTimeout(() => {
       visibilityUpdateTimer.current = null;
-      if (visibilitySuspendedRef.current) return;
+      if (visibilitySuspensions.current.size > 0) return;
       pickMostVisibleVideo();
     }, VISIBILITY_DEBOUNCE_MS);
   }, [activateVideo, pickMostVisibleVideo]);
@@ -166,7 +216,9 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
   const value = useMemo(() => ({
     activeVideoId,
     userPausedVideoId,
+    getActiveVideoId,
     setActiveVideo,
+    handOffPlayback,
     setUserPaused,
     registerVideo,
     unregisterVideo,
@@ -176,7 +228,9 @@ export function VideoPlaybackProvider({ children }: { children: ReactNode }) {
     setGlobalMuted,
   }), [
     activeVideoId,
+    getActiveVideoId,
     globalMuted,
+    handOffPlayback,
     registerVideo,
     setActiveVideo,
     setUserPaused,

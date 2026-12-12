@@ -354,7 +354,10 @@ tracks the active playback ID so inline and fullscreen players cannot release ea
 other’s requests. Clips that start with HLS only receive an image hint. Video
 warming stops during buffering and respects Save-Data.
 Fullscreen mounts only the active clip and its immediate neighbors and
-defers media setup for neighbors until they first become active.
+defers media setup for neighbors until they first become active. With Auto-play
+on, the next clip buffers early so the advance is instant: in fullscreen once
+the active clip has loaded or started, and in the video page's scrolling feed
+as soon as Auto-play is on. Neither buffers early under Save-Data.
 The SPA updates discovery titles and canonical URLs on client navigation through
 `DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
 from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.
@@ -752,6 +755,10 @@ not grant media access.
 Search results and confirmed-collaboration listings also apply the preference.
 `VideoPage` omits hidden neighboring videos from its context feed and skips
 them during next/previous navigation, preserving original source indices.
+Inline auto-play holds visibility-based playback selection until scroll end (or a
+timeout where scroll end is unavailable). Releasing it cannot release a fullscreen
+session's separate hold. Auto-play does not retry a failed page automatically
+while the active clip and pagination position are unchanged.
 The explicitly selected video remains visible even when hidden from browsing,
 so direct links still reach the age gate rather than becoming unavailable.
 Scroll progress counts the unfiltered rendered window to re-arm scroll pagination.

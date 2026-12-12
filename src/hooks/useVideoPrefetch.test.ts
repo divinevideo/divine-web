@@ -257,4 +257,62 @@ describe('useVideoPrefetch', () => {
     notifyActiveVideoBuffering('fullscreen:video-1', false);
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(nextUrl, expect.anything());
   });
+
+  it('resolves Bunny playback paths before warming when resolveBunny is enabled', async () => {
+    const { resetBunnyPlaybackSelectionCache } = await import('@/lib/bunnyPlayback');
+    resetBunnyPlaybackSelectionCache();
+    const hash = 'b'.repeat(64);
+    const original = `https://media.divine.video/${hash}`;
+
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === `https://media.divine.video/api/bunny-playback/${hash}`) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          text: async () => JSON.stringify({
+            version: 1,
+            host: 'media-bunny.divine.video',
+            paths: [`/${hash}/480p.mp4`],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'video/mp4' },
+        body: {
+          getReader: () => {
+            let readOnce = false;
+            return {
+              read: vi.fn(async () => {
+                if (readOnce) return { done: true, value: undefined };
+                readOnce = true;
+                return { done: false, value: new Uint8Array(64) };
+              }),
+              cancel: vi.fn(async () => undefined),
+            };
+          },
+        },
+      };
+    });
+
+    renderHook(() => useVideoPrefetch(
+      'video-1',
+      [
+        makeVideo({ id: 'video-1' }),
+        makeVideo({ id: 'archive-next', videoUrl: original, isVineMigrated: true }),
+      ],
+      'video-1',
+      { resolveBunny: true, prefetchCount: 3 },
+    ));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        `https://media-bunny.divine.video/${hash}/480p.mp4`,
+        expect.objectContaining({ cache: 'force-cache', mode: 'cors' }),
+      );
+    });
+    resetBunnyPlaybackSelectionCache();
+  });
 });

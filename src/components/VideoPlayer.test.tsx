@@ -2005,5 +2005,62 @@ describe('VideoPlayer', () => {
 
       expect(changes).toEqual([true]);
     });
+
+    it('preloads src with preload="auto" while inactive when prepareMedia is enabled', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(),
+        activeVideoId: 'fullscreen:active-clip',
+      });
+      const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+
+      const { container } = render(
+        <VideoPlayer
+          videoId="next-clip"
+          playbackId="fullscreen:next-clip"
+          src="https://example.com/next-clip.mp4"
+          manageVisibility={false}
+          prepareMedia
+        />,
+      );
+
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected video element');
+
+      await waitFor(() => {
+        expect(video.src).toBe('https://example.com/next-clip.mp4');
+      });
+      expect(video.preload).toBe('auto');
+      expect(playSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not pause a synchronously handed-off player before React commits activeVideoId', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(),
+        activeVideoId: 'fullscreen:prev-clip',
+        getActiveVideoId: () => 'fullscreen:next-clip',
+      });
+      const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+
+      const { container } = render(
+        <VideoPlayer
+          videoId="next-clip"
+          playbackId="fullscreen:next-clip"
+          src="https://example.com/next-clip.mp4"
+          manageVisibility={false}
+          prepareMedia
+        />,
+      );
+
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected video element');
+      pauseSpy.mockClear();
+
+      fireEvent.play(video);
+      fireEvent.playing(video);
+
+      expect(pauseSpy).not.toHaveBeenCalled();
+    });
   });
 });

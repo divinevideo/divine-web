@@ -1,13 +1,15 @@
 // ABOUTME: Page component for viewing individual video lists
 // ABOUTME: Shows list details, videos in the list, and allows editing for list owners
 
-import { useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNostr } from '@nostrify/react';
 import { useQuery } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAuthor } from '@/hooks/useAuthor';
+import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
+import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useRemoveVideoFromList, useDeleteVideoList } from '@/hooks/useVideoLists';
 import { parseVideoListFromEvent, type PlayOrder, type VideoList } from '@/lib/parseVideoListFromEvent';
 import { EditListDialog } from '@/components/EditListDialog';
@@ -15,13 +17,14 @@ import { DeleteListDialog } from '@/components/DeleteListDialog';
 import { VideoGrid } from '@/components/VideoGrid';
 import { AgeRestrictedPreferenceCard } from '@/components/AgeRestrictedPreferenceCard';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useContentModeration } from '@/hooks/useModeration';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { ArrowLeft, List, VideoCamera as Video, Clock, PencilSimple as Edit, ShareNetwork as Share2, Users, Shuffle, ArrowsDownUp as ArrowUpDown, DotsThreeVertical as MoreVertical, Trash as Trash2 } from '@phosphor-icons/react';
+import { ArrowLeft, List, VideoCamera as Video, Clock, PencilSimple as Edit, ShareNetwork as Share2, Users, Shuffle, ArrowsDownUp as ArrowUpDown, DotsThreeVertical as MoreVertical, Trash as Trash2, Play } from '@phosphor-icons/react';
 import { genUserName } from '@/lib/genUserName';
 import { formatDistanceToNow } from '@/lib/dateFormat';
 import { useToast } from '@/hooks/useToast';
@@ -33,6 +36,7 @@ import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { fetchListVideos } from '@/lib/listVideos';
 import { resolveListPermissions } from '@/lib/listPermissions';
+import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
 
 const PlayOrderIcon = ({ order }: { order?: PlayOrder }) => {
   switch (order) {
@@ -72,9 +76,11 @@ function getReadableAuthorName(profileName: string | undefined, pubkey: string):
 
 export default function ListDetailPage() {
   const { shouldHideVideo } = useAgeRestrictedPreference();
+  const { checkContent } = useContentModeration();
   const { t } = useTranslation();
   const { pubkey, listId } = useParams<{ pubkey: string; listId: string }>();
-  const navigate = useNavigate();
+  const location = useLocation();
+  const navigate = useSubdomainNavigate();
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const listLookupRelays = getEventLookupRelayUrls({
@@ -196,7 +202,28 @@ export default function ListDetailPage() {
     enabled: !!list
   });
 
-  const visibleVideos = videos?.filter(video => !shouldHideVideo(video)) ?? [];
+  const visibleVideos = useMemo(
+    () => videos?.filter(video => !shouldHideVideo(video)) ?? [],
+    [shouldHideVideo, videos],
+  );
+  // The grid shows every member, but Play all skips what the viewer muted, as
+  // VideoFeed's compilation does.
+  const compilationVideos = useMemo(
+    () => visibleVideos.filter(video => !checkContent({
+      pubkey: video.pubkey,
+      eventId: video.id,
+      hashtags: video.hashtags,
+      text: video.content,
+    }).shouldFilter),
+    [checkContent, visibleVideos],
+  );
+  const compilationUrl = compilationVideos.length > 0
+    ? buildCompilationPlaybackUrl(`${location.pathname}${location.search}`, { start: 0 })
+    : null;
+  useCompilationFullscreen({
+    videos: compilationVideos,
+    enabled: Boolean(list),
+  });
   const navigationIndices = new Map(videos?.map((video, index) => [video.id, index]));
 
   // Fetch author info
@@ -343,6 +370,17 @@ export default function ListDetailPage() {
                 />
               )}
               <div className="flex flex-wrap justify-end gap-2">
+                {compilationUrl && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate(compilationUrl, { ownerPubkey: listOwnerPubkey || list.pubkey })}
+                  >
+                    <Play className="mr-2 h-4 w-4" weight="fill" />
+                    {t('common.playAll')}
+                  </Button>
+                )}
                 {permissions.canEditMetadata && (
                   <>
                     <Button variant="outline" size="sm" onClick={() => setShowEditDialog(true)}>

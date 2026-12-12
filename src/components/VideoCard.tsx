@@ -115,6 +115,9 @@ interface VideoCardProps {
   onLoadedData?: () => void;
   onEnterFullscreen?: () => void;
   onPlaybackStarted?: () => void;
+  onEnded?: () => void;
+  loopPlayback?: boolean;
+  prepareMedia?: boolean;
   maxPlaybackDuration?: number;
   isLiked?: boolean;
   isReposted?: boolean;
@@ -151,6 +154,9 @@ export function VideoCard({
   onLoadedData,
   onEnterFullscreen,
   onPlaybackStarted,
+  onEnded,
+  loopPlayback = true,
+  prepareMedia = false,
   maxPlaybackDuration,
   isLiked = false,
   isReposted = false,
@@ -489,6 +495,7 @@ export function VideoCard({
       setIsPlaying(false);
       setShowThumbnailDuringStartup(false);
     }
+    onEnded?.();
   };
 
   useEffect(() => {
@@ -760,6 +767,8 @@ export function VideoCard({
                     poster={video.thumbnailUrl}
                     blurhash={video.blurhash}
                     isPriority={isPriority}
+                    prepareMedia={prepareMedia}
+                    loopPlayback={loopPlayback}
                     className="w-full h-full"
                     onLoadStart={() => setVideoError(false)}
                     onError={handleVideoError}

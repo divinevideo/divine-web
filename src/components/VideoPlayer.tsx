@@ -82,6 +82,7 @@ interface VideoPlayerProps {
   poster?: string;
   blurhash?: string; // Blurhash for progressive loading placeholder
   isPriority?: boolean; // First video in feed - skip observer wait, preload immediately
+  prepareMedia?: boolean; // Pre-resolve and buffer media while inactive for instant handoff
   className?: string;
   autoPlay?: boolean;
   muted?: boolean;
@@ -149,6 +150,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       poster,
       blurhash,
       isPriority,
+      prepareMedia = false,
       className,
       autoPlay: _autoPlay = true,
       muted: _muted = true,
@@ -289,6 +291,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const resolvedPlaybackId = playbackId ?? videoId;
     const {
       activeVideoId,
+      getActiveVideoId,
       globalMuted,
       registerVideo,
       setUserPaused,
@@ -308,6 +311,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const registerVideoRef = useRef(registerVideo);
     const unregisterVideoRef = useRef(unregisterVideo);
     const updateVideoVisibilityRef = useRef(updateVideoVisibility);
+    const getActiveVideoIdRef = useRef(getActiveVideoId);
     const resolvedPlaybackIdRef = useRef(resolvedPlaybackId);
     const globalMutedRef = useRef(globalMuted);
     const manageVisibilityRef = useRef(manageVisibility);
@@ -316,12 +320,15 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     registerVideoRef.current = registerVideo;
     unregisterVideoRef.current = unregisterVideo;
     updateVideoVisibilityRef.current = updateVideoVisibility;
+    getActiveVideoIdRef.current = getActiveVideoId;
     resolvedPlaybackIdRef.current = resolvedPlaybackId;
     globalMutedRef.current = globalMuted;
     manageVisibilityRef.current = manageVisibility;
 
     const allowWarming = useCallback(() => {
-      if (isActiveRef.current) notifyActiveVideoBuffering(resolvedPlaybackIdRef.current, false);
+      if (isActiveRef.current || getActiveVideoIdRef.current?.() === resolvedPlaybackIdRef.current) {
+        notifyActiveVideoBuffering(resolvedPlaybackIdRef.current, false);
+      }
     }, []);
 
     const allowWarmingAfterPlayRefusal = useCallback(() => {
@@ -365,7 +372,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       triggerOnce: true,
       skip: !manageVisibility,
     });
-    const shouldPrepareMedia = Boolean(isPriority || isActive || hasLoadedOnce || (manageVisibility && (inView || isNearView)));
+    const shouldPrepareMedia = Boolean(isPriority || isActive || prepareMedia || hasLoadedOnce || (manageVisibility && (inView || isNearView)));
     const isVisibleForLoading = isPriority || isActive || (manageVisibility && inView);
 
     const isBunnySelectionPending = Boolean(
@@ -534,12 +541,14 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
             });
           }
-        } else if (!isActive) {
+        } else if (!isActive && getActiveVideoIdRef.current?.() !== resolvedPlaybackId) {
           // ALWAYS pause when not active, regardless of loading state
           // This ensures only one video can play at a time
           verboseLog(`[VideoPlayer ${videoId}] Stopping playback`);
           videoRef.current.pause();
-          videoRef.current.currentTime = 0;
+          if (videoRef.current.currentTime > 0) {
+            videoRef.current.currentTime = 0;
+          }
         }
       }
     }, [isActive, isUserPaused, videoId, hasError]);
@@ -994,7 +1003,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       verboseLog(`[VideoPlayer ${videoId}] Play event fired, isActive: ${isActive}`);
       // If this video started playing but it's not the active video, pause it immediately
       // This prevents multiple videos from playing simultaneously
-      if (!isEffectivelyActive && videoRef.current) {
+      const isCurrentlyActive = isEffectivelyActive || getActiveVideoIdRef.current?.() === resolvedPlaybackId;
+      if (!isCurrentlyActive && videoRef.current) {
         verboseLog(`[VideoPlayer ${videoId}] Not active, pausing immediately`);
         videoRef.current.pause();
         return;
@@ -1007,7 +1017,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // and would kick off next-video prefetches while video #1 is still loading).
     const handlePlaying = () => {
       verboseLog(`[VideoPlayer ${videoId}] Playing event fired, isActive: ${isActive}`);
-      if (!isEffectivelyActive) {
+      const isCurrentlyActive = isEffectivelyActive || getActiveVideoIdRef.current?.() === resolvedPlaybackId;
+      if (!isCurrentlyActive) {
         verboseLog(`[VideoPlayer ${videoId}] Not active on playing, pausing immediately`);
         videoRef.current?.pause();
         return;
@@ -1547,7 +1558,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           // Preload active/priority/in-view videos aggressively, warm MP4 headers
           // (`metadata`) when approaching the viewport, and keep far cards at `none`.
           preload={
-            isPriority || isActive || hasLoadedOnce || (manageVisibility && inView)
+            isPriority || isActive || prepareMedia || hasLoadedOnce || (manageVisibility && inView)
               ? 'auto'
               : (manageVisibility && isNearView ? 'metadata' : preload)
           }

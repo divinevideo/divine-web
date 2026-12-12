@@ -2,7 +2,8 @@
   "common": {
     "language": "Ngôn ngữ",
     "moreOptions": "Tùy chọn khác",
-    "playAll": "Phát tất cả"
+    "playAll": "Phát tất cả",
+    "autoPlay": "Tự động phát"
   },
   "nav": {
     "home": "Trang chủ",

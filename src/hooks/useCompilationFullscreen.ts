@@ -28,6 +28,8 @@ export function useCompilationFullscreen({
   const { setVideosForFullscreen, updateVideos, enterFullscreen } = useFullscreenFeed();
   const hasOpenedRef = useRef(false);
   const isFetchingRequestedVideoRef = useRef(false);
+  const fetchNextPageRef = useRef(fetchNextPage);
+  fetchNextPageRef.current = fetchNextPage;
 
   useEffect(() => {
     if (!enabled) {
@@ -60,7 +62,7 @@ export function useCompilationFullscreen({
     if (request.videoId && startIndex < 0) {
       if (hasNextPage && !isFetchingRequestedVideoRef.current) {
         isFetchingRequestedVideoRef.current = true;
-        void fetchNextPage?.();
+        void fetchNextPageRef.current?.();
       }
       return;
     }
@@ -72,5 +74,5 @@ export function useCompilationFullscreen({
 
     enterFullscreen([...videos], Math.max(startIndex, 0));
     hasOpenedRef.current = true;
-  }, [enabled, enterFullscreen, fetchNextPage, hasNextPage, request, videos]);
+  }, [enabled, enterFullscreen, hasNextPage, request, videos]);
 }

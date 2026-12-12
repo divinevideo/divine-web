@@ -2,7 +2,8 @@
   "common": {
     "language": "Wika",
     "moreOptions": "Iba pang opsyon",
-    "playAll": "I-play Lahat"
+    "playAll": "I-play Lahat",
+    "autoPlay": "Auto-play"
   },
   "nav": {
     "home": "Tahanan",

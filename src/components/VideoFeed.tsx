@@ -319,7 +319,13 @@ export function VideoFeed({
         type="button"
         variant="ghost"
         size="sm"
-        onClick={() => navigate(compilationUrl)}
+        onClick={() => {
+          if (feedType === 'profile' && pubkey) {
+            navigate(compilationUrl, { ownerPubkey: pubkey });
+          } else {
+            navigate(compilationUrl);
+          }
+        }}
         className="gap-2"
       >
         <Play className="h-4 w-4" />
