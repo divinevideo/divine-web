@@ -6,6 +6,7 @@ import { fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { VideoPlayer } from './VideoPlayer';
 import { resetBunnyPlaybackSelectionCache, selectBunnyPlaybackPaths } from '@/lib/bunnyPlayback';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
+import { buildPlaybackUrls } from '@/lib/divineMediaUrls';
 import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -328,7 +329,8 @@ describe('VideoPlayer Bunny playback integration', () => {
     }));
     vi.stubGlobal('fetch', fetchMock);
 
-    // Realistic browser behavior: play() on a sourceless <video> rejects with NotSupportedError.
+    // Make a play() that reaches the element before its src fail loudly. (Chrome itself
+    // leaves such a play() pending until a source is attached, then settles it.)
     const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
       if (!this.getAttribute('src')) {
         return Promise.reject(new DOMException('No supported source', 'NotSupportedError'));
@@ -583,5 +585,81 @@ describe('VideoPlayer Bunny playback integration', () => {
     await waitFor(() => {
       expect(warmFetch).toHaveBeenCalledWith(bunny720p, expect.anything());
     });
+  });
+
+  it('keeps canonical 720p available when a tap during the pending lookup fails on the Bunny source', async () => {
+    const hash = 'b'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const canonical720p = `${canonicalOriginal}/720p.mp4`;
+    const bunny720p = `https://media-bunny.divine.video/${hash}/720p.mp4`;
+
+    let resolveSelection!: (resp: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => {
+      resolveSelection = resolve;
+    })));
+
+    // Chrome leaves play() on a <video> with no src pending. It settles once the
+    // load effect attaches a source, rejecting with NotSupportedError if that fails.
+    let rejectPendingPlay: ((error: DOMException) => void) | undefined;
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: HTMLMediaElement) {
+      if (this.getAttribute('src')) return Promise.resolve();
+      return new Promise<void>((_resolve, reject) => {
+        rejectPendingPlay = reject;
+      });
+    });
+
+    const { container } = render(
+      <VideoPlayer videoId="bunny-tap-while-pending" src={canonicalOriginal} />,
+    );
+    const video = container.querySelector('video');
+    if (!video) throw new Error('expected video element');
+    expect(video.getAttribute('src')).toBeNull();
+
+    fireEvent.click(video);
+    expect(rejectPendingPlay).toBeDefined();
+
+    resolveSelection(selectionResponse([`/${hash}/720p.mp4`]));
+    await waitFor(() => {
+      expect(video.src).toBe(bunny720p);
+    });
+
+    // The Bunny source fails: the element reports the error and the tapped play() rejects.
+    rejectPendingPlay?.(new DOMException('Failed to load because no supported source was found.', 'NotSupportedError'));
+    fireEvent.error(video);
+
+    await waitFor(() => {
+      expect(video.src).toBe(canonical720p);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+    expect(checkMediaAuth).not.toHaveBeenCalled();
+    expect(buildPlaybackUrls(canonicalOriginal)[0]).toBe(canonical720p);
+  });
+
+  it('starts an HLS stream Bunny cannot rewrite without waiting for the lookup', async () => {
+    const hash = 'c'.repeat(64);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    // The low-bandwidth tier picks a variant playlist; only the master playlist has a Bunny copy.
+    const variantHls = `${canonicalOriginal}/hls/stream_480p.m3u8`;
+    hlsMockState.isSupported.mockReturnValue(true);
+
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <VideoPlayer
+        videoId="bunny-variant-hls"
+        src={canonicalOriginal}
+        hlsUrl={variantHls}
+        isPriority
+      />,
+    );
+
+    await waitFor(() => {
+      expect(hlsMockState.instances).toHaveLength(1);
+      expect(hlsMockState.instances[0].loadSource).toHaveBeenCalledWith(variantHls);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
