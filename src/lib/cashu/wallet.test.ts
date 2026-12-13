@@ -3504,6 +3504,29 @@ describe('Lightning address', () => {
         expect(x.relay.ofKind(KIND_TOKEN).length).toBeGreaterThan(before);
       });
 
+      it('recovers signed ecash via restore when the mint no longer serves the quote', async () => {
+        const { x, land } = await withStaleRequest();
+        land('q1', true);
+        // The mint has purged the quote record, so getDeposit throws "quote not found",
+        // but NUT-09 restore still holds the signed outputs.
+        x.mint.deposits.delete('q1');
+
+        await x.wallet.refresh();
+
+        expect(x.wallet.getSnapshot().total).toBe(21);
+        expect((await x.store.read()).pendingOps).toEqual([]);
+      });
+
+      it('keeps the record when the quote is unavailable and restore finds nothing', async () => {
+        const { x } = await withStaleRequest();
+        x.mint.deposits.delete('q1');
+
+        await x.wallet.refresh();
+
+        expect(x.wallet.getSnapshot().total).toBe(0);
+        expect((await x.store.read()).pendingOps).toHaveLength(1);
+      });
+
       it('is recovered for one quote when the mint cannot be asked about another', async () => {
         const { x, land } = await withStaleRequest(['qa', 'qb']);
         land('qb', true);

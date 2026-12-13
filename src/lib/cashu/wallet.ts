@@ -1738,12 +1738,22 @@ export class CashuWallet {
     for (const { mint, quote } of await this.quotesWithOnlyRecords()) {
       if ((unreachable.get(mint) ?? 0) >= FAILURES_PER_MINT) continue;
       try {
-        // Until the quote is issued, none of its requests can hold ecash.
-        if ((await this.deps.mint.getDeposit(mint, quote)).state !== 'ISSUED') continue;
+        let quoteIssued = false;
+        let quoteUnavailable = false;
+        try {
+          // Until the quote is issued, none of its requests can hold ecash.
+          quoteIssued = (await this.deps.mint.getDeposit(mint, quote)).state === 'ISSUED';
+        } catch (error) {
+          if (isMintUnreachable(error)) throw error;
+          // If the mint no longer serves the quote (e.g. purged after issue),
+          // NUT-09 can still restore saved outputs independently of the quote endpoint.
+          quoteUnavailable = true;
+        }
+        if (!quoteIssued && !quoteUnavailable) continue;
         const earlier = await this.askRecordedRequests(mint, quote, true);
         if (earlier.recovered !== null) {
           recovered += earlier.recovered;
-        } else if (!earlier.open) {
+        } else if (quoteIssued && !earlier.open) {
           // Asked after the mint said it had issued, and none was signed.
           await this.update((next) => forgetDepositOperations(next, mint, quote));
         }
