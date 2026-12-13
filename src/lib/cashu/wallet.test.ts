@@ -1998,6 +1998,24 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(s.wallet.getSnapshot().total).toBe(59);
     });
 
+    it('publishes ecash recovered immediately when the Lightning payment cannot proceed', async () => {
+      const s = setup();
+      await s.wallet.load();
+      await fund(s, 50);
+      await idle(s.wallet);
+      const [before] = s.relay.ofKind(KIND_TOKEN);
+      s.mint.fault = 'answer-lost';
+
+      expect(await s.wallet.payInvoice('lnbc:20')).toMatchObject({ status: 'failed' });
+      await idle(s.wallet);
+
+      const [after] = s.relay.ofKind(KIND_TOKEN);
+      expect(after.id).not.toBe(before.id);
+      const content = parseTokenContent(await decrypt(s.signer, after.content))!;
+      expect(content.del).toEqual([before.id]);
+      expect(sumProofs(content.proofs)).toBe(50);
+    });
+
     it('leaves the ecash untouched when it never reached the mint', async () => {
       let clock = Date.parse('2026-12-12T00:00:00Z');
       const s = setup({ now: () => clock });

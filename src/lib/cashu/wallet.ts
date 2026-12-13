@@ -1220,7 +1220,8 @@ export class CashuWallet {
           // ordinary ecash. If that cannot be told yet, drop any inputs the mint
           // no longer honours; the record of the swap stays to be settled later.
           const settled = await this.settleFailedRequest(operationId, error);
-          if (settled.status !== 'recovered') await this.settle(() => this.pruneSpent());
+          if (settled.status === 'recovered') this.syncInBackground();
+          else await this.settle(() => this.pruneSpent());
           lastMessage = error instanceof Error ? error.message : undefined;
           continue;
         }
