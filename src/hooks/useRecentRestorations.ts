@@ -136,6 +136,19 @@ export function useRecentRestorations(options: { visitKey?: string; batch?: numb
     };
   }, [apiUrl, hasPages, options.batch, options.enabled, queryClient, visitQueryKey]);
   // Fetch-state changes re-render without new pages; don't rescan up to 1,000 clips.
+  const isVideoAllowed = useCallback((video: ParsedVideoData) => {
+    if (filterBlockedVideos([video], blockedPubkeys).length === 0) return false;
+    const moderation = checkContent({
+      pubkey: video.pubkey,
+      eventId: video.id,
+      hashtags: video.hashtags,
+      text: video.content,
+    });
+    if (moderation.shouldFilter) return false;
+    if (shouldHideVideo(video)) return false;
+    return true;
+  }, [blockedPubkeys, checkContent, shouldHideVideo]);
+
   const selectVideos = useCallback((pages: Array<{ videos: ParsedVideoData[] }> | undefined) => {
     const seen = new Set<string>();
     let hasAgeHiddenVideos = false;
@@ -174,6 +187,7 @@ export function useRecentRestorations(options: { visitKey?: string; batch?: numb
   return {
     query,
     videos,
+    isVideoAllowed,
     fetchNextVideos,
     visitKey,
     hasAgeHiddenVideos,

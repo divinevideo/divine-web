@@ -323,10 +323,12 @@ describe('Restorations playback', () => {
     expect(client.getQueryData<{ pages: Array<{ batch: number }> }>(gridQuery!.queryKey)?.pages[0].batch).toBe(batch + 3600);
   });
 
-  it('does not re-insert a muted restoration clip from archive fallback and keeps pagination active', async () => {
+  it('does not re-insert a muted restoration clip from archive fallback even while the batch is loading', async () => {
     const mutedId = videoId(0);
+    let resolveBatch!: (response: Response) => void;
+    const pendingBatch = new Promise<Response>((resolve) => { resolveBatch = resolve; });
     const fetchPage = vi.fn()
-      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0, 'Muted video'), rawVideo(1)] }))
+      .mockReturnValueOnce(pendingBatch)
       .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
     vi.stubGlobal('fetch', fetchPage);
 
@@ -361,6 +363,9 @@ describe('Restorations playback', () => {
       </QueryClientProvider>,
     );
 
+    // Filtered before the batch even resolves so the muted clip never flashes on screen.
+    expect(screen.queryByRole('article', { name: 'Muted video' })).toBeNull();
+    resolveBatch(Response.json({ batch, next_offset: 24, data: [rawVideo(0, 'Muted video'), rawVideo(1)] }));
     expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
     expect(screen.queryByRole('article', { name: 'Muted video' })).toBeNull();
     expect(fetchPage).toHaveBeenCalledTimes(1);

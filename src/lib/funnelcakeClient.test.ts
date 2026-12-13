@@ -603,6 +603,47 @@ describe('funnelcakeClient', () => {
       );
       expect(timeoutSpy).toHaveBeenCalledWith(15000);
     });
+
+    it.each<
+      [string, { age_restricted?: boolean; moderation_status?: string; stats: { age_restricted?: boolean; moderation_status?: string } }]
+    >([
+      ['top-level age_restricted', { age_restricted: true, stats: {} }],
+      ['top-level moderation_status', { moderation_status: 'age_restricted', stats: {} }],
+      ['stats.age_restricted', { stats: { age_restricted: true } }],
+      ['stats.moderation_status', { stats: { moderation_status: 'age_restricted' } }],
+    ])('preserves %s from /api/videos/{id} into transformFunnelcakeVideo', async (_label, variant) => {
+      const id = 'd'.repeat(64);
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        ...(variant.age_restricted ? { age_restricted: true } : {}),
+        ...(variant.moderation_status ? { moderation_status: variant.moderation_status } : {}),
+        event: {
+          id,
+          pubkey: TEST_PUBKEY,
+          kind: 34236,
+          created_at: 1_700_000_000,
+          content: 'Restricted clip',
+          tags: [
+            ['d', 'restricted-id'],
+            ['title', 'Restricted classic'],
+            ['imeta', 'url https://media.example/restricted.mp4', 'm video/mp4', 'image https://media.example/restricted.jpg'],
+          ],
+          sig: '0'.repeat(128),
+        },
+        stats: {
+          reactions: 0,
+          comments: 0,
+          reposts: 0,
+          engagement_score: 0,
+          trending_score: 0,
+          ...variant.stats,
+        },
+      }));
+
+      const raw = await fetchVideoById(API_URL, 'restricted-id');
+      expect(raw).not.toBeNull();
+      const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      expect(transformFunnelcakeVideo(raw!)?.ageRestricted).toBe(true);
+    });
   });
 
   describe('notification auth requests', () => {

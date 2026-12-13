@@ -796,7 +796,11 @@ interface VideoByIdResponse {
     embedded_loops?: number;
     author_name?: string;
     author_avatar?: string;
+    age_restricted?: boolean;
+    moderation_status?: string;
   };
+  age_restricted?: boolean;
+  moderation_status?: string;
 }
 
 /**
@@ -842,6 +846,13 @@ export async function fetchVideoById(
           || event.tags.some(t => t[0] === 'l' && t[1] === 'vine-archive');
         const metadata = extractVideoMetadata(event);
 
+        const moderationStatus = response.moderation_status ?? stats.moderation_status;
+        const ageRestricted =
+          response.age_restricted === true
+          || response.moderation_status === 'age_restricted'
+          || stats.age_restricted === true
+          || stats.moderation_status === 'age_restricted';
+
         return {
           id: event.id,
           pubkey: event.pubkey,
@@ -864,6 +875,8 @@ export async function fetchVideoById(
           platform,
           classic: isClassicVine,
           tags: event.tags,
+          ...(ageRestricted ? { age_restricted: true } : {}),
+          ...(moderationStatus ? { moderation_status: moderationStatus } : {}),
         };
       }
     } catch (err) {

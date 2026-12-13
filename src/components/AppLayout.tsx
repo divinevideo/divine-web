@@ -195,7 +195,12 @@ export function AppLayout() {
     }
 
     const nextParams = new URLSearchParams(liveParams);
-    nextParams.set('video', videoId);
+    if (currentRequest.exactEventId || nextParams.has('event')) {
+      nextParams.set('event', videoId);
+      nextParams.delete('video');
+    } else {
+      nextParams.set('video', videoId);
+    }
     nextParams.delete('start');
     const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
     if (nextSearch === window.location.search) {

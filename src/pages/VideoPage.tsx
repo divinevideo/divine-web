@@ -250,6 +250,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     currentIndex: context?.currentIndex,
     enabled: Boolean(lookupId) && !isRestorations,
     isVideoVisible,
+    preserveContextVideos: Boolean(archiveEventId),
   });
   const {
     video: funnelcakeVideo,
@@ -307,9 +308,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Loop counts are parsed from content field by funnelcakeTransform
   // WebSocket is only used as fallback when Funnelcake fails
   // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails,
-  // unless the restoration batch explicitly filtered that exact event.
+  // unless the restoration batch filters or disallows that clip (including while the batch is still loading).
   const fallbackArchiveVideo = archiveVideo && archiveVideo.id === archiveEventId
-    && !(isRestorations && exactRestorationWasFiltered)
+    && !(isRestorations && (exactRestorationWasFiltered || !restorations.isVideoAllowed(archiveVideo)))
     ? archiveVideo
     : undefined;
   const currentVideo = funnelcakeVideo || wsVideo || fallbackArchiveVideo;

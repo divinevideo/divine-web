@@ -278,10 +278,10 @@ describe('VideoPage author-named video links', () => {
     expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
   });
 
-  it('keeps the resolved archive clip in contextual feed mode when the context list omits it', async () => {
+  it('keeps the resolved archive clip and source search queue when both archive lookups succeed via REST', async () => {
     const resolvedEventId = 'd'.repeat(64);
     mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
-      if (lookupId === 'legacy12345') {
+      if (lookupId === 'legacy12345' || lookupId === resolvedEventId) {
         return {
           id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
           d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
@@ -296,21 +296,14 @@ describe('VideoPage author-named video links', () => {
         d_tag: 'unrelated-clip', video_url: 'https://media.example/unrelated.mp4',
       }],
     });
-    relayEvents.push({
-      ...videoEvent(SQUATTER, 'f'.repeat(64)),
-      tags: [
-        ['d', 'unrelated-clip'],
-        ['title', 'Unrelated search clip'],
-        ['imeta', 'url https://media.example/unrelated.mp4', 'm video/mp4'],
-      ],
-    });
 
     client = renderAt('/v/legacy12345?source=search&q=classic');
 
     await waitFor(() => {
       const cards = screen.getAllByTestId('video-card');
       expect(cards).toHaveLength(2);
-      expect(cards.some((card) => card.textContent?.includes(resolvedEventId))).toBe(true);
+      expect(cards[0]).toHaveTextContent(resolvedEventId);
+      expect(cards[1]).toHaveTextContent('f'.repeat(64));
     });
 
     // Play all keeps the pinned archive clip on the current page's queue instead of

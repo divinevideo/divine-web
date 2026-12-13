@@ -37,6 +37,8 @@ interface UseVideoByIdOptions {
   currentIndex?: number; // Optional global index from feed context for neighbor windowing
   enabled?: boolean;
   isVideoVisible?: (video: ParsedVideoData) => boolean;
+  /** Keep contextual neighbor videos even when the target video was resolved via single-video fallback. */
+  preserveContextVideos?: boolean;
 }
 
 interface UseVideoByIdResult {
@@ -220,7 +222,7 @@ async function fetchVisiblePagePastBlocked(
  * The single video lookup is faster than WebSocket queries.
  */
 export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoByIdResult {
-  const { videoId, author, routeTarget, pubkey, hashtag, query, featuredTabId, sortMode = 'relevance', currentIndex, enabled = true, isVideoVisible } = options;
+  const { videoId, author, routeTarget, pubkey, hashtag, query, featuredTabId, sortMode = 'relevance', currentIndex, enabled = true, isVideoVisible, preserveContextVideos = false } = options;
   const isTarget = (video: ParsedVideoData) => routeTarget
     ? matchesVideoTarget(video, routeTarget)
     : matchesVideoRoute(video, videoId, author);
@@ -481,7 +483,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   });
 
   const video = contextVideo || singleVideoQuery.data || null;
-  const videos = contextVideo ? contextVideos : null;
+  const videos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const featuredPagesLoaded = featuredVideosData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
     if (!featuredTabId) return 'not-featured';

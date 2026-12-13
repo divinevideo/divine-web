@@ -399,6 +399,21 @@ describe('AppLayout', () => {
     expect(window.location.search).toBe('?q=x&play=compilation&video=video-2');
   });
 
+  it('updates the exact-event param as compilation advances so reopening resumes on the current clip', async () => {
+    const user = userEvent.setup();
+    const replaceStateSpy = vi.fn(originalReplaceState.bind(window.history));
+    window.history.replaceState = replaceStateSpy;
+
+    renderLayout('/v/legacy123?source=search&q=classic&play=compilation&event=video-1');
+    const reportVideo2Button = await screen.findByRole('button', { name: 'report video 2' });
+    replaceStateSpy.mockClear();
+
+    await user.click(reportVideo2Button);
+
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?source=search&q=classic&play=compilation&event=video-2');
+  });
+
   it('clears compilation playback params when fullscreen closes', async () => {
     const user = userEvent.setup();
     const replaceStateSpy = vi.fn(originalReplaceState.bind(window.history));
