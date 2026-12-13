@@ -2812,6 +2812,18 @@ describe('Lightning address', () => {
       expect(s.server.registration?.mintUrl).toBe(MINT);
     });
 
+    it('keeps the registered mint for a new key when that mint cannot answer', async () => {
+      const s = await ready();
+      await s.wallet.addMint(v.MINT_2);
+      s.server.allowedMints = [MINT, v.MINT_2];
+      s.server.registration = { mintUrl: MINT, walletPubkey: 'ee'.repeat(32), address: 'alice@divine.video' };
+      s.mint.restoreDownAt.add(MINT);
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.registration).toMatchObject({ mintUrl: MINT, walletPubkey: s.key });
+    });
+
     it('replaces a registration that names another key', async () => {
       const s = await ready();
       s.server.registration = { mintUrl: MINT, walletPubkey: 'ee'.repeat(32), address: 'alice@divine.video' };

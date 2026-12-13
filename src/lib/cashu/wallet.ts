@@ -1779,10 +1779,11 @@ export class CashuWallet {
     const currentCapability = mintInUse ? await this.deps.mint.canReceive(currentMint).catch(() => null) : false;
     if (current?.walletPubkey === walletPubkey && mintInUse && currentCapability !== false) return;
 
-    // Keep the registered mint when only the key changed.
+    // Keep the registered mint when only the key changed. One that could not
+    // be asked keeps it too, as it does when the key is unchanged.
     const candidates = mintInUse ? [currentMint, ...mints.filter((mint) => mint !== currentMint)] : mints;
     for (const mint of candidates) {
-      const canReceive = mint === currentMint ? currentCapability : await this.deps.mint.canReceive(mint).catch(() => false);
+      const canReceive = mint === currentMint ? currentCapability !== false : await this.deps.mint.canReceive(mint).catch(() => false);
       if (!canReceive) continue;
       const outcome = await api.register(mint, walletPubkey);
       // Any other answer is the same for every mint.
