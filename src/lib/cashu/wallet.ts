@@ -1769,12 +1769,14 @@ export class CashuWallet {
     const current = await api.getRegistration();
     const currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
     const mintInUse = currentMint !== null && mints.includes(currentMint);
-    if (current?.walletPubkey === walletPubkey && mintInUse) return;
+    const currentCapability = mintInUse ? await this.deps.mint.canReceive(currentMint).catch(() => null) : false;
+    if (current?.walletPubkey === walletPubkey && mintInUse && currentCapability !== false) return;
 
     // Keep the registered mint when only the key changed.
     const candidates = mintInUse ? [currentMint, ...mints.filter((mint) => mint !== currentMint)] : mints;
     for (const mint of candidates) {
-      if (!(await this.deps.mint.canReceive(mint).catch(() => false))) continue;
+      const canReceive = mint === currentMint ? currentCapability : await this.deps.mint.canReceive(mint).catch(() => false);
+      if (!canReceive) continue;
       const outcome = await api.register(mint, walletPubkey);
       // Any other answer is the same for every mint.
       if (outcome.status !== 'mint-not-allowed') return;

@@ -2716,6 +2716,32 @@ describe('Lightning address', () => {
       expect(s.server.calls.filter((call) => call.startsWith('register'))).toHaveLength(1);
     });
 
+    it('moves an existing address to a collectable mint if its mint loses restore support', async () => {
+      const s = await ready();
+      await s.wallet.addMint(v.MINT_2);
+      s.server.allowedMints = [MINT, v.MINT_2];
+      await s.wallet.syncLightningAddress();
+      expect(s.server.registration?.mintUrl).toBe(MINT);
+
+      s.mint.withoutRestore.add(MINT);
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.registration?.mintUrl).toBe(v.MINT_2);
+    });
+
+    it('keeps the current registration when its mint cannot answer', async () => {
+      const s = await ready();
+      await s.wallet.addMint(v.MINT_2);
+      s.server.allowedMints = [MINT, v.MINT_2];
+      await s.wallet.syncLightningAddress();
+      expect(s.server.registration?.mintUrl).toBe(MINT);
+
+      s.mint.restoreDownAt.add(MINT);
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.registration?.mintUrl).toBe(MINT);
+    });
+
     it('replaces a registration that names another key', async () => {
       const s = await ready();
       s.server.registration = { mintUrl: MINT, walletPubkey: 'ee'.repeat(32), address: 'alice@divine.video' };

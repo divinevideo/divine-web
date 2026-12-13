@@ -619,6 +619,7 @@ holds no Lightning or network code.
   invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
   and lists the quote to the account; it never holds the money. The wallet
   registers only mints it can collect from, with NUT-09 and a supported keyset.
+  If the registered mint no longer qualifies, the wallet tries its other mints.
   It treats the list as data: it acts on a quote only on a mint it already uses,
   for a key it holds, and only after the mint itself reports the quote locked
   to that key. The amount is the mint's. A quote is reported back, which takes
