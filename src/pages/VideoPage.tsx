@@ -951,18 +951,12 @@ function VideoPageContent({ context, restorations }: {
     const liveActiveId = toInlineVideoId(playback?.getActiveVideoId?.() ?? playback?.activeVideoId);
     const startVideo = visibleVideos.find(video => video.id === liveActiveId)
       ?? visibleVideos[activeVisibleIndex] ?? currentVideo ?? prefetchVideos[0];
-    const resolvedIndex = startVideo
-      ? prefetchVideos.findIndex(video => video.id === startVideo.id)
-      : 0;
-    const startIndex = resolvedIndex >= 0 ? resolvedIndex : 0;
-
     let cleanBasePath: string | null = null;
     if (effectiveNavigationContext?.source === 'profile' && effectiveNavigationContext.pubkey) {
       cleanBasePath = isSubdomainOwner(effectiveNavigationContext.pubkey)
         ? '/'
         : buildProfileLinkPath({
             pubkey: effectiveNavigationContext.pubkey,
-            nip05: authorData.data?.metadata?.nip05,
             fallbackRoute: 'profile',
           });
     } else if (effectiveNavigationContext?.source === 'hashtag' && effectiveNavigationContext.hashtag) {
@@ -975,11 +969,14 @@ function VideoPageContent({ context, restorations }: {
       const params = new URLSearchParams();
       if (effectiveNavigationContext.query) params.set('q', effectiveNavigationContext.query);
       params.set('filter', 'videos');
-      if (effectiveNavigationContext.sortMode) params.set('sort', effectiveNavigationContext.sortMode);
       const query = params.toString();
       cleanBasePath = query ? `/search?${query}` : '/search';
     } else if (effectiveNavigationContext?.source === 'trending') {
       cleanBasePath = '/trending';
+    } else if (effectiveNavigationContext?.source === 'popular') {
+      cleanBasePath = '/popular';
+    } else if (effectiveNavigationContext?.source === 'classics' || effectiveNavigationContext?.source === 'foryou') {
+      cleanBasePath = `/discovery/${effectiveNavigationContext.source}`;
     } else if (effectiveNavigationContext?.source === 'discovery') {
       cleanBasePath = '/discovery';
     } else if (effectiveNavigationContext?.source === 'home') {
@@ -988,10 +985,8 @@ function VideoPageContent({ context, restorations }: {
 
     if (cleanBasePath) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
-        start: startIndex,
-        extraParams: effectiveNavigationContext?.source === 'profile' && effectiveNavigationContext.sortMode
-          ? { sort: effectiveNavigationContext.sortMode }
-          : undefined,
+        videoId: startVideo?.id,
+        extraParams: { sort: effectiveNavigationContext?.sortMode },
       });
       const ownerPubkey = profileContextPubkey
         ?? (effectiveNavigationContext?.source === 'video-list' ? effectiveNavigationContext.pubkey : undefined);
@@ -1012,7 +1007,6 @@ function VideoPageContent({ context, restorations }: {
     navigate(`${pathname}?${legacyParams.toString()}`);
   }, [
     activeVisibleIndex,
-    authorData.data?.metadata?.nip05,
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,

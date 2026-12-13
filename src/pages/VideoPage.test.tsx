@@ -1219,15 +1219,15 @@ describe('VideoPage', () => {
     );
   });
 
-  it('launches fullscreen compilation from the current clip with a clean /play#anchor url and keeps profile subdomain ownership', () => {
+  it('launches fullscreen compilation from the current clip with a clip ID on the source /play route and keeps profile subdomain ownership', () => {
     const profilePubkey = 'e'.repeat(64);
     const expectedNpub = nip19.npubEncode(profilePubkey);
-    renderPage(`/video/video-1?source=profile&pubkey=${profilePubkey}`);
+    renderPage(`/video/video-1?source=profile&pubkey=${profilePubkey}&index=45`);
 
     fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
 
     expect(mockNavigate).toHaveBeenCalledWith(
-      `/profile/${expectedNpub}/play#1`,
+      `/profile/${expectedNpub}/play#video-1`,
       { ownerPubkey: profilePubkey },
     );
   });
@@ -1473,7 +1473,7 @@ describe('VideoPage', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
 
       expect(mockNavigate).toHaveBeenCalledWith(
-        `/profile/${expectedNpub}/play#2`,
+        `/profile/${expectedNpub}/play#video-2`,
         { ownerPubkey: 'e'.repeat(64) },
       );
     });
