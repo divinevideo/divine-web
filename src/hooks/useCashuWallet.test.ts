@@ -1,5 +1,5 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetCashuWallets, useCashuWallet } from '@/hooks/useCashuWallet';
 
@@ -57,6 +57,11 @@ beforeEach(() => {
   mocks.minor = { isKnown: true, state: 'not_protected' };
 });
 
+// A test that stubs a global and then fails must not hand the stub to the tests after it.
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 it('never exposes the previous wallet while the next account loads', async () => {
   const { result, rerender } = renderHook(() => useCashuWallet());
   await waitFor(() => expect(result.current.wallet).not.toBeNull());
@@ -86,7 +91,6 @@ it('tells the wallet whether this browser can take wallet operations one at a ti
   const second = renderHook(() => useCashuWallet());
   await waitFor(() => expect(second.result.current.wallet).not.toBeNull());
   expect(mocks.walletDeps.at(-1)).toHaveProperty('locks', locks);
-  vi.unstubAllGlobals();
 });
 
 describe('Lightning address', () => {
