@@ -397,6 +397,8 @@ describe('rebuilding ecash from stored outputs', () => {
     mint.moveToUnsupportedKeyset();
 
     const later = createMintOps();
+    await expect(later.getDepositState(MINT, 'quote-1')).resolves.toBe('ISSUED');
+    await expect(later.getDeposit(MINT, 'quote-1')).resolves.toMatchObject({ state: 'ISSUED' });
     const restored = await later.restoreOutputs(MINT, saved);
     expect(sumProofs(restored.keep)).toBe(100);
     expect(await later.checkStates(MINT, restored.keep)).toEqual(restored.keep.map(() => 'UNSPENT'));

@@ -372,12 +372,12 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async getDepositState(mintUrl, quote) {
-      const { wallet } = await connect(mintUrl);
+      const { wallet } = await connect(mintUrl, { anyKeyset: true });
       return (await wallet.checkMintQuoteBolt11(quote)).state as QuoteState;
     },
 
     async getDeposit(mintUrl, quote) {
-      const { wallet } = await connect(mintUrl);
+      const { wallet } = await connect(mintUrl, { anyKeyset: true });
       const current = await wallet.checkMintQuoteBolt11(quote);
       const lockXOnly = typeof current.pubkey === 'string' ? toXOnly(current.pubkey) : null;
       return {
