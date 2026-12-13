@@ -1374,7 +1374,8 @@ export class CashuWallet {
    *
    * Null when nothing is in the way. `unknown`: the earlier one may still go
    * out, so nothing else should be paid. `paid`: it had gone through and has
-   * now been delivered; `delivered` is what the recipient was sent.
+   * now been delivered, including a locked or signed nutzap cleared while
+   * waiting for the wallet lock. `delivered` is what the recipient was sent.
    *
    * This does not depend on the balance or on the wallet being loaded: a
    * nutzap that went through has already taken its ecash out of the wallet.
@@ -1383,8 +1384,10 @@ export class CashuWallet {
     // Nearly every zap has nothing in its way, and finding that out is one
     // read of the stored record. It is done without waiting for the wallet's
     // turn, so a zap paid some other way never queues behind a slow mint.
+    let observed: WalletState;
     try {
-      if (!this.hasEarlierNutzap(await this.deps.store.read(), target)) return null;
+      observed = await this.deps.store.read();
+      if (!this.hasEarlierNutzap(observed, target)) return null;
     } catch (error) {
       // Storage that cannot be read has no record to go by.
       console.warn('[cashu] Could not look for an earlier nutzap', error);
@@ -1392,7 +1395,14 @@ export class CashuWallet {
     }
     return this.exclusive(async () => {
       try {
-        return await this.earlierNutzapTo(target);
+        const state = await this.readState();
+        if (this.hasEarlierNutzap(state, target)) return await this.earlierNutzapTo(target, state);
+
+        const signed = observed.outbox.find((queued) => sameTarget(targetOfNutzap(queued.event), target));
+        if (signed) return { status: 'paid', delivered: amountOfNutzap(signed.event) };
+        const locked = observed.pendingNutzaps.find((queued) => sameTarget(queued.target, target));
+        if (locked) return { status: 'paid', delivered: sumProofs(locked.proofs) };
+        return { status: 'unknown', reason: 'payment-pending' };
       } catch (error) {
         console.warn('[cashu] Could not settle an earlier nutzap', error);
         return { status: 'unknown', reason: 'payment-pending' };
@@ -1407,10 +1417,7 @@ export class CashuWallet {
       state.outbox.some((queued) => sameTarget(targetOfNutzap(queued.event), target));
   }
 
-  private async earlierNutzapTo(target: NutzapTarget): Promise<PayResult | null> {
-    const state = await this.readState();
-    if (!this.hasEarlierNutzap(state, target)) return null;
-
+  private async earlierNutzapTo(target: NutzapTarget, state: WalletState): Promise<PayResult | null> {
     // Signed and waiting for a relay to take it.
     const signed = state.outbox.find((queued) => sameTarget(targetOfNutzap(queued.event), target));
     if (signed) {
@@ -1465,7 +1472,7 @@ export class CashuWallet {
 
       // First, an earlier nutzap to the same target whose fate is still open:
       // it must not be doubled.
-      const earlier = await this.earlierNutzapTo(target);
+      const earlier = await this.earlierNutzapTo(target, state);
       if (earlier) return earlier;
 
       const held = (await this.readState()).proofs[mint] ?? [];

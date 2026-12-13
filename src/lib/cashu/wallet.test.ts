@@ -2388,6 +2388,36 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(await s.wallet.settleEarlierNutzap(target)).toBeNull();
     });
 
+    it('counts a pending nutzap delivered during refresh as the payment for a retry', async () => {
+      const s = sender();
+      await s.wallet.load();
+      await fund(s, 100);
+      s.relay.rejectedKinds.add(KIND_NUTZAP);
+      expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown' });
+      s.relay.rejectedKinds.delete(KIND_NUTZAP);
+
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      let delivering = () => {};
+      const atRelay = new Promise<void>((resolve) => { delivering = resolve; });
+      const publish = s.relay.event.getMockImplementation()!;
+      s.relay.event.mockImplementation(async (event) => {
+        if (event.kind === KIND_NUTZAP) {
+          delivering();
+          await held;
+        }
+        await publish(event);
+      });
+      const refresh = s.wallet.refresh();
+      await atRelay;
+      const retry = s.wallet.settleEarlierNutzap(target);
+      release();
+
+      await refresh;
+      expect(await retry).toEqual({ status: 'paid', delivered: 21 });
+      expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+    });
+
     it('reports an earlier nutzap as paid when the recipient has already collected it', async () => {
       const s = sender();
       await s.wallet.load();
