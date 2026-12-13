@@ -58,8 +58,6 @@ export interface LightningAddressApi {
   /** The account's registration, or null when it has none. Throws when unsure. */
   getRegistration(): Promise<LightningRegistration | null>;
   register(mintUrl: string, walletPubkey: string): Promise<RegisterOutcome>;
-  /** Stop the account's address resolving. Quotes already issued stay listed. */
-  unregister(): Promise<void>;
   /** One page of quotes the account has not reported yet, oldest first. */
   listQuotes(cursor?: string): Promise<{ quotes: LightningQuote[]; nextCursor: string | null }>;
   /** Tell the server these quotes need no more attention. At most 200 per call. */
@@ -160,11 +158,6 @@ export function createLightningAddressApi(options: {
       if (status === 409 && body.code === 'no_active_username') return { status: 'no-username' };
       if (status === 503) return { status: 'unavailable' };
       throw new LightningAddressError(`Registration was refused (${status})`);
-    },
-
-    async unregister() {
-      const { status } = await request('DELETE', '/api/lightning/wallet');
-      if (status !== 200) throw new LightningAddressError(`Registration could not be removed (${status})`);
     },
 
     async listQuotes(cursor) {

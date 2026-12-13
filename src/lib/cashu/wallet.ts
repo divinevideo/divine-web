@@ -290,8 +290,12 @@ function remember(ids: string[], added: string[]): string[] {
 export class CashuWallet {
   private status: WalletStatus = 'idle';
   private privkey: string | null = null;
-  /** Keys of wallets of ours that were replaced; nutzaps locked to them can still be collected. */
+  /** Keys of wallets of ours that were replaced; nutzaps and quotes locked to them can still be collected. */
   private retiredPrivkeys: string[] = [];
+  /** Mints carried by each retired wallet key, kept collectable across reloads even when holding 0 proofs. */
+  private retiredMintsByKey = new Map<string, string[]>();
+  /** Whether the current wallet event was observed on a relay rather than existing only in local storage. */
+  private walletConfirmedOnRelay = false;
   /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
   private confirmedNoWalletElsewhere = false;
   private syncBlocked = false;
@@ -533,16 +537,22 @@ export class CashuWallet {
     const remote = newestOf(await this.readOwn([KIND_WALLET], 5));
     const local = (await this.readState()).walletEvent;
     let current = newerOf(remote, local);
+    let fromElsewhere = false;
     if (!current) {
       // Nothing here. The account may still have a wallet from another app on
       // its other relays; look before concluding there is none.
       const elsewhere = await this.findWalletElsewhere();
       this.confirmedNoWalletElsewhere = elsewhere.confirmedNone;
       current = elsewhere.event;
-      if (!current) return null;
+      fromElsewhere = current !== undefined;
+      if (!current) {
+        this.walletConfirmedOnRelay = false;
+        return null;
+      }
     }
 
     const meta = await this.decryptWalletEvent(current);
+    this.walletConfirmedOnRelay = remote?.id === current.id || (!local && fromElsewhere);
 
     if (local && current.id !== local.id) {
       // Another device wrote a newer wallet. If it holds a different key, ours
@@ -568,16 +578,23 @@ export class CashuWallet {
         .catch((error) => console.warn('[cashu] Wallet event not confirmed by the relay yet', error));
     }
 
-    const retired: string[] = [];
+    const retiredMintsByKey = new Map<string, Set<string>>();
     for (const event of (await this.readState()).retiredWalletEvents) {
       try {
         const old = await this.decryptWalletEvent(event);
-        if (old.privkey !== meta.privkey) retired.push(old.privkey);
+        if (old.privkey !== meta.privkey) {
+          const mints = retiredMintsByKey.get(old.privkey) ?? new Set<string>();
+          for (const mint of old.mints) mints.add(mint);
+          retiredMintsByKey.set(old.privkey, mints);
+        }
       } catch {
         // An unreadable retired wallet only means its nutzaps cannot be collected here.
       }
     }
-    this.retiredPrivkeys = retired;
+    this.retiredPrivkeys = Array.from(retiredMintsByKey.keys());
+    this.retiredMintsByKey = new Map(
+      Array.from(retiredMintsByKey.entries()).map(([key, mints]) => [key, Array.from(mints)]),
+    );
     return meta;
   }
 
@@ -647,6 +664,7 @@ export class CashuWallet {
       state.walletEvent = event;
       state.mints = Array.from(new Set([...state.mints, ...meta.mints]));
     });
+    this.walletConfirmedOnRelay = false;
     try {
       await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
     } catch (error) {
@@ -1436,7 +1454,7 @@ export class CashuWallet {
     const signed = state.outbox.find((queued) => sameTarget(targetOfNutzap(queued.event), target));
     if (signed) {
       const delivered = amountOfNutzap(signed.event);
-      return (await this.deliver(signed.event, signed.relays))
+      return (await this.deliver(signed.event, signed.relays, signed.operationId))
         ? { status: 'paid', delivered }
         : { status: 'unknown', reason: 'delivery-pending', delivered };
     }
@@ -1574,14 +1592,12 @@ export class CashuWallet {
     }
     await this.update((state) => {
       state.pendingNutzaps = state.pendingNutzaps.filter((queued) => queued.id !== pending.id);
-      state.outbox.push({ event, relays: pending.relays });
+      state.outbox.push({ event, relays: pending.relays, operationId: pending.id });
     });
-    const delivered = await this.deliver(event, pending.relays);
-    if (delivered) this.settledLockOps.set(pending.id, { status: 'delivered', delivered: sumProofs(pending.proofs) });
-    return delivered;
+    return this.deliver(event, pending.relays, pending.id);
   }
 
-  private async deliver(event: NostrEvent, relays: string[]): Promise<boolean> {
+  private async deliver(event: NostrEvent, relays: string[], operationId?: string): Promise<boolean> {
     try {
       await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays });
     } catch (error) {
@@ -1591,6 +1607,9 @@ export class CashuWallet {
     await this.update((state) => {
       state.outbox = state.outbox.filter((queued) => queued.event.id !== event.id);
     });
+    if (operationId) {
+      this.settledLockOps.set(operationId, { status: 'delivered', delivered: amountOfNutzap(event) });
+    }
     return true;
   }
 
@@ -1599,7 +1618,7 @@ export class CashuWallet {
       await this.announce(pending);
     }
     for (const queued of (await this.readState()).outbox) {
-      await this.deliver(queued.event, queued.relays);
+      await this.deliver(queued.event, queued.relays, queued.operationId);
     }
   }
 
@@ -1664,7 +1683,9 @@ export class CashuWallet {
         const nutzap = parseNutzap(event, this.deps.mintUrlOptions);
         const privkey = nutzap && keys.find((key) => isRedeemableNutzap(nutzap, {
           pubkey: this.deps.pubkey,
-          mints: state.mints,
+          mints: key === this.privkey
+            ? state.mints
+            : Array.from(new Set([...state.mints, ...(this.retiredMintsByKey.get(key) ?? [])])),
           walletPubkeyXOnly: walletPubkeyXOnly(key),
         }));
         if (!nutzap || !privkey || down(nutzap.mint)) continue;
@@ -1750,22 +1771,31 @@ export class CashuWallet {
    */
   private async settleQuoteRecords(): Promise<number> {
     let recovered = 0;
-    const unreachable = new Map<string, number>();
+    const quoteUnreachable = new Map<string, number>();
+    const restoreUnreachable = new Map<string, number>();
     for (const { mint, quote } of await this.quotesWithOnlyRecords()) {
-      if ((unreachable.get(mint) ?? 0) >= FAILURES_PER_MINT) continue;
-      try {
-        let quoteIssued = false;
-        let quoteUnavailable = false;
+      const quoteDown = (quoteUnreachable.get(mint) ?? 0) >= FAILURES_PER_MINT;
+      const restoreDown = (restoreUnreachable.get(mint) ?? 0) >= FAILURES_PER_MINT;
+      if (quoteDown && restoreDown) continue;
+      let quoteIssued = false;
+      let quoteInconclusive = quoteDown;
+      if (!quoteDown) {
         try {
           // Until the quote is issued, none of its requests can hold ecash.
           quoteIssued = (await this.deps.mint.getDeposit(mint, quote)).state === 'ISSUED';
         } catch (error) {
-          if (isMintUnreachable(error)) throw error;
-          // If the mint no longer serves the quote (e.g. purged after issue),
-          // NUT-09 can still restore saved outputs independently of the quote endpoint.
-          quoteUnavailable = true;
+          if (isMintUnreachable(error)) {
+            quoteUnreachable.set(mint, (quoteUnreachable.get(mint) ?? 0) + 1);
+          }
+          // Even when the quote endpoint fails or purged the quote, NUT-09
+          // can still restore saved outputs independently.
+          quoteInconclusive = true;
+          console.warn('[cashu] Could not check quote status while settling a recorded request', error);
         }
-        if (!quoteIssued && !quoteUnavailable) continue;
+      }
+      if (!quoteIssued && !quoteInconclusive) continue;
+      if (restoreDown) continue;
+      try {
         const earlier = await this.askRecordedRequests(mint, quote, true);
         if (earlier.recovered !== null) {
           recovered += earlier.recovered;
@@ -1774,7 +1804,9 @@ export class CashuWallet {
           await this.update((next) => forgetDepositOperations(next, mint, quote));
         }
       } catch (error) {
-        if (isMintUnreachable(error)) unreachable.set(mint, (unreachable.get(mint) ?? 0) + 1);
+        if (isMintUnreachable(error)) {
+          restoreUnreachable.set(mint, (restoreUnreachable.get(mint) ?? 0) + 1);
+        }
         console.warn('[cashu] Could not settle a request recorded for a Lightning address quote', error);
       }
     }
@@ -1816,6 +1848,13 @@ export class CashuWallet {
         activePrivkey = reconciled.privkey;
         walletPubkey = walletPubkeyXOnly(activePrivkey);
       }
+      if (current.walletPubkey !== walletPubkey) {
+        // Do not overwrite another device's registration while our wallet event
+        // is still only local (e.g. relay lag), unless the server names one of
+        // our own retired keys that already lost to this wallet.
+        const isRetiredKey = this.retiredPrivkeys.some((key) => walletPubkeyXOnly(key) === current.walletPubkey);
+        if (!this.walletConfirmedOnRelay && !isRetiredKey) return;
+      }
     }
     const { mints } = await this.readState();
     const currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
@@ -1833,12 +1872,10 @@ export class CashuWallet {
       // Any other answer is the same for every mint.
       if (outcome.status !== 'mint-not-allowed') return;
     }
-
-    // Confirmed incompatible registered mint with no eligible replacement: stop
-    // issuing new uncollectable invoices while leaving existing quotes listed.
-    if (mintInUse && currentCapability === false) {
-      await api.unregister();
-    }
+    // When the registered mint loses capability and no replacement qualifies,
+    // leave teardown to a future conditional DELETE (matching mint/key) rather
+    // than sending an unconditional DELETE that could erase another device's
+    // concurrent migration to a healthy mint.
   }
 
   private async collectLightningPayments(api: LightningAddressApi): Promise<number> {
@@ -1871,11 +1908,16 @@ export class CashuWallet {
     let collected = 0;
     for (const quote of quotes) {
       // The list is the server's word. A quote is acted on only on a mint this
-      // wallet already uses and for a key it holds.
+      // wallet (or the retired wallet key that owns the quote) uses, and for a
+      // key it holds.
       const mint = tryNormalizeMintUrl(quote.mintUrl, this.deps.mintUrlOptions);
-      if (!mint || !mints.includes(mint)) continue;
+      if (!mint) continue;
       const privkey = keys.find((key) => walletPubkeyXOnly(key) === quote.walletPubkey);
       if (!privkey) continue;
+      const allowedMints = privkey === this.privkey
+        ? mints
+        : Array.from(new Set([...mints, ...(this.retiredMintsByKey.get(privkey) ?? [])]));
+      if (!allowedMints.includes(mint)) continue;
       // A mint that is down is left alone for the rest of the run: each try can take a minute.
       if ((unreachable.get(mint) ?? 0) >= FAILURES_PER_MINT) continue;
       try {

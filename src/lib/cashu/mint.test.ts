@@ -605,6 +605,19 @@ describe('a mint that cannot restore ecash', () => {
     await expect(ops.mintDeposit(MINT, 100, quote.quote)).rejects.toBeInstanceOf(UnsupportedMintError);
     expect(mint.sent('/v1/mint/bolt11')).toBe(before);
   });
+
+  it('notices on a warm mint client when all supported sat keysets are retired mid-session', async () => {
+    const ops = createMintOps();
+    expect(await ops.canReceive(MINT)).toBe(true);
+    const quote = await ops.createDeposit(MINT, 100);
+
+    mint.moveToUnsupportedKeyset();
+    const before = mint.sent('/v1/mint/bolt11');
+
+    expect(await ops.canReceive(MINT)).toBe(false);
+    await expect(ops.mintDeposit(MINT, 100, quote.quote)).rejects.toBeInstanceOf(UnsupportedMintError);
+    expect(mint.sent('/v1/mint/bolt11')).toBe(before);
+  });
 });
 
 describe('a quote locked to a wallet key', () => {
@@ -696,5 +709,98 @@ describe('a quote locked to a wallet key', () => {
     expect((await ops.getDeposit(MINT, 'q-unpaid-issued-counter')).state).toBe('ISSUED');
     expect((await ops.getDeposit(MINT, 'q-unpaid-bad-counter')).state).toBe('PENDING');
     expect((await ops.getDeposit(MINT, 'q-really-unpaid')).state).toBe('UNPAID');
+  });
+
+  it('uses remaining paid minus issued balance for partial issuance and treats contradictory or null-state counters as PENDING', async () => {
+    const { xOnly } = keyWithParity(2);
+    const ops = createMintOps();
+
+    mint.quotes.set('q-partial-issued-state', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21, amount_issued: 8 },
+    });
+    mint.quotes.set('q-partial-paid-state', {
+      amount: 21,
+      state: 'PAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21, amount_issued: 8 },
+    });
+    mint.quotes.set('q-contradictory', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 10, amount_issued: 21 },
+    });
+    mint.quotes.set('q-issued-bad-counter', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: null, amount_issued: 0 },
+    });
+    mint.quotes.set('q-null-state', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { state: null, amount_paid: 0, amount_issued: 0 },
+    });
+
+    expect(await ops.getDeposit(MINT, 'q-partial-issued-state')).toMatchObject({ state: 'PAID', amount: 13 });
+    expect(await ops.getDeposit(MINT, 'q-partial-paid-state')).toMatchObject({ state: 'PAID', amount: 13 });
+    expect((await ops.getDeposit(MINT, 'q-contradictory')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-issued-bad-counter')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-null-state')).state).toBe('PENDING');
+  });
+
+  it('uses no-store caching and keeps 429/5xx JSON errors and body-read aborts unreachable on quote reads', async () => {
+    const { xOnly } = keyWithParity(2);
+    const quote = mint.lockedQuote(100, `02${xOnly}`);
+    const ops = createMintOps();
+    const baseFetch = globalThis.fetch;
+    let mode: 'normal' | 'rate-limit' | 'server-error' | 'body-abort' = 'normal';
+    let seenCache: RequestCache | undefined;
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname === `/v1/mint/quote/bolt11/${quote}`) {
+        seenCache = init?.cache;
+        if (mode === 'rate-limit') {
+          return new Response(JSON.stringify({ code: 42900, detail: 'Slow down' }), { status: 429 });
+        }
+        if (mode === 'server-error') {
+          return new Response(JSON.stringify({ code: 50300, detail: 'Overloaded' }), { status: 503 });
+        }
+        if (mode === 'body-abort') {
+          return {
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            text: async () => {
+              throw new DOMException('Body stream aborted', 'AbortError');
+            },
+          } as unknown as Response;
+        }
+      }
+      return baseFetch(input, init);
+    });
+
+    expect((await ops.getDeposit(MINT, quote)).state).toBe('PAID');
+    expect(seenCache).toBe('no-store');
+
+    mode = 'rate-limit';
+    const rateLimited = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);
+    expect(rateLimited).toBeInstanceOf(cashu.HttpResponseError);
+    expect(isMintUnreachable(rateLimited)).toBe(true);
+
+    mode = 'server-error';
+    const serverErr = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);
+    expect(serverErr).toBeInstanceOf(cashu.HttpResponseError);
+    expect(isMintUnreachable(serverErr)).toBe(true);
+
+    mode = 'body-abort';
+    const aborted = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);
+    expect(aborted).toBeInstanceOf(cashu.NetworkError);
+    expect(isMintUnreachable(aborted)).toBe(true);
   });
 });

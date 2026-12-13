@@ -409,11 +409,6 @@ class FakeLightningServer implements LightningAddressApi {
     return { status: 'registered', registration: this.registration };
   }
 
-  async unregister() {
-    this.calls.push('unregister');
-    this.registration = null;
-  }
-
   async listQuotes(cursor?: string) {
     if (this.calls.filter((call) => call.startsWith('list')).length >= this.failListAfter) throw new Error('server error');
     this.calls.push(`list ${cursor ?? 'start'}`);
@@ -2527,6 +2522,49 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(await retry2).toBeNull();
     });
 
+    it('reports paid to a waiting retry when a recovered lock op fails initial relay delivery and flushOutbox delivers it', async () => {
+      const s = sender();
+      await s.wallet.load();
+      await fund(s, 100);
+      s.mint.fault = 'answer-lost';
+      s.mint.failRestore = true;
+      expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown' });
+      s.mint.fault = 'none';
+      s.mint.failRestore = false;
+
+      let atRestore = () => {};
+      const restoring = new Promise<void>((resolve) => { atRestore = resolve; });
+      let releaseRestore = () => {};
+      const holdRestore = new Promise<void>((resolve) => { releaseRestore = resolve; });
+      const origRestore = s.mint.restoreOutputs.bind(s.mint);
+      s.mint.restoreOutputs = async (...args) => {
+        atRestore();
+        await holdRestore;
+        return origRestore(...args);
+      };
+
+      // Fail the first KIND_NUTZAP publish inside announce(), then succeed when flushOutbox() retries.
+      let nutzapPublishes = 0;
+      const origEvent = s.relay.event.getMockImplementation()!;
+      s.relay.event.mockImplementation(async (event) => {
+        if (event.kind === KIND_NUTZAP && ++nutzapPublishes === 1) {
+          throw new Error('temporary relay failure');
+        }
+        return origEvent(event);
+      });
+
+      const refresh = s.wallet.refresh();
+      await restoring;
+      // Retry observes the pending lock op before refresh recovers/signs/delivers it.
+      const retry = s.wallet.settleEarlierNutzap(target);
+      releaseRestore();
+      await refresh;
+
+      expect(await retry).toEqual({ status: 'paid', delivered: 21 });
+      expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+      expect((await s.store.read()).outbox).toEqual([]);
+    });
+
     it('reports an earlier nutzap as paid when the recipient has already collected it', async () => {
       const s = sender();
       await s.wallet.load();
@@ -2868,7 +2906,7 @@ describe('Lightning address', () => {
       expect(s.server.registration?.mintUrl).toBe(v.MINT_2);
     });
 
-    it('unregisters the address when the registered mint loses restore support and no replacement qualifies', async () => {
+    it('leaves the registration alone without an unconditional delete when no replacement mint qualifies', async () => {
       const s = await ready();
       await s.wallet.syncLightningAddress();
       expect(s.server.registration?.mintUrl).toBe(MINT);
@@ -2876,8 +2914,8 @@ describe('Lightning address', () => {
       s.mint.withoutRestore.add(MINT);
       await s.wallet.syncLightningAddress();
 
-      expect(s.server.registration).toBeNull();
-      expect(s.server.calls).toContain('unregister');
+      expect(s.server.registration?.mintUrl).toBe(MINT);
+      expect(s.server.calls.filter((call) => call.startsWith('register'))).toHaveLength(1);
     });
 
     it('keeps the current registration when its mint cannot answer', async () => {
@@ -2947,6 +2985,47 @@ describe('Lightning address', () => {
 
       expect(server.registration?.walletPubkey).toBe(winningKey);
       expect(server.calls.filter((call) => call.startsWith('register'))).toHaveLength(beforeRegisters);
+    });
+
+    it('does not overwrite another device registration while the relay is still lagging behind local wallet creation', async () => {
+      const relay = new FakeRelay();
+      relay.lagging = true;
+      const mint = new FakeMint();
+      const server = new FakeLightningServer();
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const now = () => clock;
+
+      const readKey = async (instance: Setup) => walletPubkeyXOnly(
+        parseWalletContent(await decrypt(instance.signer, (await instance.store.read()).walletEvent!.content))!.privkey,
+      );
+
+      const loser = setup({ relay, mint, lightningAddress: server, now });
+      await loser.wallet.load();
+      const losingKey = await readKey(loser);
+
+      clock += 5000;
+      const winner = setup({ relay, mint, lightningAddress: server, now });
+      await winner.wallet.load();
+      const winningKey = await readKey(winner);
+      expect(winningKey).not.toBe(losingKey);
+
+      // Winner registers while the relay is still lagging (neither wallet is served yet).
+      await winner.wallet.syncLightningAddress();
+      expect(server.registration?.walletPubkey).toBe(winningKey);
+
+      // Loser syncs while the relay still returns no wallet event: it must not
+      // clobber the server registration with its unconfirmed local key.
+      const beforeRegisters = server.calls.filter((call) => call.startsWith('register')).length;
+      await loser.wallet.syncLightningAddress();
+
+      expect(server.registration?.walletPubkey).toBe(winningKey);
+      expect(server.calls.filter((call) => call.startsWith('register'))).toHaveLength(beforeRegisters);
+
+      // Once the relay catches up, loser reconciles to the winning key.
+      relay.catchUp();
+      await loser.wallet.syncLightningAddress();
+      expect(await readKey(loser)).toBe(winningKey);
+      expect(server.registration?.walletPubkey).toBe(winningKey);
     });
 
     it('replaces a registration on a mint the wallet does not use', async () => {
@@ -3240,6 +3319,37 @@ describe('Lightning address', () => {
 
       expect(await reloaded.wallet.syncLightningAddress()).toBe(21);
       expect(server.registration!.walletPubkey).toBe(currentKey);
+    });
+
+    it('still collects a quote on a retired wallet mint after reload when that mint holds zero local proofs', async () => {
+      const relay = new FakeRelay();
+      relay.lagging = true;
+      const mint = new FakeMint();
+      let clock = NOW;
+      const now = () => clock;
+
+      // Losing device uses MINT_2; winning device only uses MINT.
+      const loser = setup({ relay, mint, now, defaultMints: [v.MINT_2] });
+      await loser.wallet.load();
+      const losingKey = walletPubkeyXOnly(parseWalletContent(await decrypt(loser.signer, (await loser.store.read()).walletEvent!.content))!.privkey);
+
+      clock += 5000;
+      await setup({ relay, mint, now, defaultMints: [MINT] }).wallet.load();
+      relay.catchUp();
+      clock += 60_000;
+
+      const server = new FakeLightningServer();
+      const reloaded = setup({ relay, mint, now, store: loser.store, lightningAddress: server, defaultMints: [v.MINT_2] });
+      await reloaded.wallet.load();
+      expect(reloaded.wallet.getSnapshot().mints).toEqual([MINT]);
+
+      // A quote was issued on the retired wallet's mint (MINT_2) for the retired key.
+      mint.lockedQuote('q-retired-mint', 21, losingKey);
+      server.add('q-retired-mint', losingKey, { mintUrl: v.MINT_2 });
+
+      expect(await reloaded.wallet.syncLightningAddress()).toBe(21);
+      expect(reloaded.wallet.getSnapshot().balances[v.MINT_2]).toBe(21);
+      expect(server.reported).toEqual([{ mintUrl: v.MINT_2, quoteId: 'q-retired-mint' }]);
     });
 
     it('reports in batches the server accepts', async () => {
@@ -3574,6 +3684,17 @@ describe('Lightning address', () => {
         // The mint has purged the quote record, so getDeposit throws "quote not found",
         // but NUT-09 restore still holds the signed outputs.
         x.mint.deposits.delete('q1');
+
+        await x.wallet.refresh();
+
+        expect(x.wallet.getSnapshot().total).toBe(21);
+        expect((await x.store.read()).pendingOps).toEqual([]);
+      });
+
+      it('recovers signed ecash via restore even when the quote endpoint fails as unreachable', async () => {
+        const { x, land } = await withStaleRequest();
+        land('q1', true);
+        x.mint.failDepositChecks = true;
 
         await x.wallet.refresh();
 

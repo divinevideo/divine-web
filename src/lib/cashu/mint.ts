@@ -77,6 +77,7 @@ export type ProofState = 'UNSPENT' | 'PENDING' | 'SPENT';
 export type QuoteState = 'UNPAID' | 'PENDING' | 'PAID' | 'ISSUED';
 
 interface RawQuoteFields {
+  hasState: boolean;
   state?: unknown;
   amount_paid?: unknown;
   amount_issued?: unknown;
@@ -92,33 +93,51 @@ function parseQuoteCounter(value: unknown): number | undefined | 'invalid' {
 }
 
 /**
- * Resolve a mint quote's state from the raw response before SDK normalization.
- * `cashu-ts` rewrites non-standard states like `PENDING` to `UNPAID` when both
- * counters are 0, and leaves `UNPAID` untouched even when `amount_paid > 0`.
- * Reporting a quote as unpaid removes it from the server's list, so only an
- * explicit, internally consistent unpaid answer resolves to `UNPAID`.
+ * Resolve a mint quote's state and remaining mintable amount from the raw response
+ * before SDK normalization. `cashu-ts` rewrites non-standard states like `PENDING`
+ * to `UNPAID` when both counters are 0, and leaves `UNPAID` untouched even when
+ * `amount_paid > 0`. Reporting a quote as unpaid removes it from the server's list,
+ * so contradictory or partial responses are never downgraded to `UNPAID` or `ISSUED`.
  */
-function resolveDepositQuoteState(raw: RawQuoteFields | undefined, normalizedState: string): QuoteState {
+function resolveDepositQuote(
+  raw: RawQuoteFields | undefined,
+  normalizedState: string,
+  fallbackAmount: number,
+): { state: QuoteState; amount: number } {
   const rawState = typeof raw?.state === 'string' ? raw.state : undefined;
   const paid = parseQuoteCounter(raw?.amount_paid);
   const issued = parseQuoteCounter(raw?.amount_issued);
 
+  if (paid === 'invalid' || issued === 'invalid') {
+    return { state: 'PENDING', amount: fallbackAmount };
+  }
+
+  if (typeof paid === 'number' && typeof issued === 'number') {
+    if (issued > paid) return { state: 'PENDING', amount: fallbackAmount };
+    if (paid > issued) return { state: 'PAID', amount: paid - issued };
+    if (paid > 0) return { state: 'ISSUED', amount: fallbackAmount };
+  } else if (typeof paid === 'number' && paid > 0) {
+    return { state: rawState === 'ISSUED' ? 'ISSUED' : 'PAID', amount: paid };
+  } else if (typeof issued === 'number' && issued > 0) {
+    return { state: 'PENDING', amount: fallbackAmount };
+  }
+
   if (rawState === 'PAID' || rawState === 'ISSUED') {
-    return rawState;
+    return { state: rawState, amount: fallbackAmount };
   }
-
-  if (typeof paid === 'number' && paid > 0) {
-    if (issued === undefined || (typeof issued === 'number' && paid > issued)) return 'PAID';
-    if (typeof issued === 'number' && issued >= paid) return 'ISSUED';
-    return 'PENDING';
+  if (rawState === 'UNPAID') {
+    return { state: 'UNPAID', amount: fallbackAmount };
   }
-  if (typeof issued === 'number' && issued > 0) return 'PENDING';
-  if (paid === 'invalid' || issued === 'invalid') return 'PENDING';
-
-  if (rawState !== undefined && rawState !== 'UNPAID') return 'PENDING';
-  if (rawState === 'UNPAID' || (rawState === undefined && paid === 0 && issued === 0)) return 'UNPAID';
-
-  return normalizedState === 'PAID' || normalizedState === 'ISSUED' ? normalizedState : 'PENDING';
+  if (raw && !raw.hasState && paid === 0 && issued === 0) {
+    return { state: 'UNPAID', amount: fallbackAmount };
+  }
+  if (raw !== undefined) {
+    return { state: 'PENDING', amount: fallbackAmount };
+  }
+  return {
+    state: normalizedState === 'PAID' || normalizedState === 'ISSUED' ? normalizedState : 'PENDING',
+    amount: fallbackAmount,
+  };
 }
 
 function createQuoteCapturingRequest(
@@ -132,17 +151,19 @@ function createQuoteCapturingRequest(
     redirect?: RequestRedirect;
   }): Promise<T> => {
     let response: Response;
+    let text: string;
     try {
       response = await fetch(options.endpoint, {
         method: options.method ?? 'GET',
         headers: options.headers,
         redirect: options.redirect,
+        cache: 'no-store',
         signal: AbortSignal.timeout(MINT_REQUEST_TIMEOUT_MS),
       });
+      text = await response.text();
     } catch (error) {
       throw new lib.NetworkError(error instanceof Error ? error.message : 'Network error', { cause: error });
     }
-    const text = await response.text();
     let body: unknown;
     try {
       body = text ? JSON.parse(text) : undefined;
@@ -151,7 +172,8 @@ function createQuoteCapturingRequest(
     }
     if (!response.ok) {
       const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : undefined;
-      if (typeof record?.code === 'number') {
+      const isTransientStatus = response.status >= 500 || response.status === 408 || response.status === 429;
+      if (!isTransientStatus && typeof record?.code === 'number') {
         throw new lib.MintOperationError(record.code, typeof record.detail === 'string' ? record.detail : text);
       }
       throw new lib.HttpResponseError(
@@ -161,7 +183,12 @@ function createQuoteCapturingRequest(
     }
     if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
       const record = body as Record<string, unknown>;
-      onRaw({ state: record.state, amount_paid: record.amount_paid, amount_issued: record.amount_issued });
+      onRaw({
+        hasState: 'state' in record,
+        state: record.state,
+        amount_paid: record.amount_paid,
+        amount_issued: record.amount_issued,
+      });
     }
     return body as T;
   };
@@ -404,10 +431,8 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
   ): Promise<{ lib: CashuLib; wallet: LibWallet }> {
     const lib = await load();
     loadedLib = lib;
-    let pending = wallets.get(mintUrl);
-    let freshlyLoaded = false;
+    let pending = refresh ? undefined : wallets.get(mintUrl);
     if (!pending) {
-      freshlyLoaded = true;
       pending = (async () => {
         // Set once for the page: the setting is shared by every wallet object,
         // and setting it again here would cut short a payment another one has in flight.
@@ -419,13 +444,14 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
         await wallet.loadMint();
         return wallet;
       })();
-      wallets.set(mintUrl, pending);
-      pending.catch(() => wallets.delete(mintUrl));
+      if (refresh) {
+        pending.then(() => wallets.set(mintUrl, pending!), () => {});
+      } else {
+        wallets.set(mintUrl, pending);
+        pending.catch(() => wallets.delete(mintUrl));
+      }
     }
     const wallet = await pending;
-    if (refresh && !freshlyLoaded) {
-      await wallet.loadMint(true);
-    }
     // Version 02 keysets are a different protocol (D12). Refuse rather than guess.
     if (!anyKeyset && !hasSupportedKeyset(wallet)) {
       throw new UnsupportedMintError('This mint uses a keyset version this wallet does not support yet');
@@ -433,10 +459,11 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     return { lib, wallet };
   }
 
-  /** The library has no current keyset to offer when the mint's only active ones are of a kind it does not know. */
+  /** The library has no active supported keyset to offer when the mint's only active ones are unknown or retired. */
   function hasSupportedKeyset(wallet: LibWallet): boolean {
     try {
-      return isSupportedKeysetId(wallet.keysetId);
+      const keyset = wallet.getKeyset();
+      return keyset.isActive && isSupportedKeysetId(keyset.id);
     } catch {
       return false;
     }
@@ -482,9 +509,10 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
         }),
       );
       const lockXOnly = typeof current.pubkey === 'string' ? toXOnly(current.pubkey) : null;
+      const resolved = resolveDepositQuote(raw, current.state, toNumber(current.amount));
       return {
-        state: resolveDepositQuoteState(raw, current.state),
-        amount: toNumber(current.amount),
+        state: resolved.state,
+        amount: resolved.amount,
         ...(current.expiry ? { expiry: current.expiry } : {}),
         ...(lockXOnly ? { lockXOnly } : {}),
       };

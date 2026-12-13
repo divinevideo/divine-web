@@ -614,39 +614,46 @@ holds no Lightning or network code.
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
   wallet is given that amount as a ceiling.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
-  is the client for the name server's Lightning address API, and
+  is the client for the name server's Lightning address API (4 endpoints:
+  `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,
+  `POST /api/lightning/quotes/collected`), and
   `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
   invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
   and lists the quote to the account; it never holds the money. The wallet
   registers only mints it can collect from, refreshing mint capabilities
-  (NUT-09 and a supported keyset) before registering or minting. If the
-  registered mint no longer qualifies, the wallet moves the address to another
-  eligible mint or unregisters it when none qualifies (leaving existing quotes
-  listed). Before overwriting a different registered key, it reconciles kind
-  17375 from the relay so a stale browser cannot clobber a winning key. It
-  treats the list as data: it acts on a quote only on a mint it already uses,
-  for a key it holds, and only after the mint itself reports the quote locked
-  to that key. The amount is the mint's. A quote is reported back, which takes
-  it off the list, only after its ecash is saved, when the mint says it was
-  already issued, or when the mint returns an explicit, consistent unpaid
-  answer an hour after its invoice expired. Minting a paid quote is recorded
-  before the request is sent, like any other request that creates ecash, so a
-  lost answer is recovered the same way. Such a record has no deposit of the
-  wallet's own behind it, and the server stops listing a quote once any holder
-  of the key reports it, so the record itself is what brings the question back:
-  on load, on refresh and before each sync, the wallet asks the mint about
-  every quote it holds only a record for, settles the records once the quote is
-  issued, and still attempts NUT-09 restore if the mint no longer serves the
-  quote (keeping the record if restore is inconclusive). Each run handles at
-  most five pages of the list (1,000 quotes) and caps unreachable quote checks
-  at two per mint per pass; a longer list is continued by the next run, until
-  the page is reloaded. The sync runs when an already-ready wallet loads (at
-  sign-in, and when the wallet panel or a zap dialog opens); adding a first
-  mint makes the wallet ready and registers on the next load. A payment that
-  arrives in between shows up at the next sync. Extension and bunker accounts
-  are left out for now: every run signs at least two requests, and those
-  signers would ask the user to approve each one. Nothing shows the address in
-  the app yet.
+  (NUT-09 and an active supported sat keyset) before registering or minting. If
+  the registered mint no longer qualifies, the wallet fails over to another
+  eligible mint; when no replacement qualifies, it avoids sending an
+  unconditional `DELETE` (which lacks a server-side precondition and could race
+  another device's migration to a healthy mint). Before overwriting a different
+  registered key, it reconciles kind 17375 from the relay and waits for relay
+  confirmation (unless the server names a retired key of ours) so a stale
+  browser cannot clobber a winning key while the relay lags. It treats the list
+  as data: it acts on a quote only on a mint the active wallet or the quote's
+  retired wallet uses, for a key it holds, and only after the mint itself
+  reports the quote locked to that key. The amount is the mint's (using
+  remaining `amount_paid - amount_issued` when partial-issuance counters are
+  present). A quote is reported back, which takes it off the list, only after
+  its ecash is saved, when the mint says it was already issued, or when the
+  mint returns an explicit, consistent unpaid answer an hour after its invoice
+  expired. Minting a paid quote is recorded before the request is sent, like
+  any other request that creates ecash, so a lost answer is recovered the same
+  way. Such a record has no deposit of the wallet's own behind it, and the
+  server stops listing a quote once any holder of the key reports it, so the
+  record itself is what brings the question back: on load, on refresh and
+  before each sync, the wallet asks the mint about every quote it holds only a
+  record for, settles the records once the quote is issued, and still attempts
+  NUT-09 restore if the quote endpoint fails or purged the quote (tracking
+  quote-endpoint and restore-endpoint failures independently and keeping the
+  record if restore is inconclusive). Each run handles at most five pages of
+  the list (1,000 quotes) and caps unreachable quote checks at two per mint per
+  pass; a longer list is continued by the next run, until the page is reloaded.
+  The sync runs when an already-ready wallet loads (at sign-in, and when the
+  wallet panel or a zap dialog opens); adding a first mint makes the wallet
+  ready and registers on the next load. A payment that arrives in between shows
+  up at the next sync. Extension and bunker accounts are left out for now:
+  every run signs at least two requests, and those signers would ask the user
+  to approve each one. Nothing shows the address in the app yet.
 
 Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
 encrypted to self, and kind 10019 when nutzaps are on), plus a per-account

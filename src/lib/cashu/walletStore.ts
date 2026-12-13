@@ -81,6 +81,8 @@ export interface PendingOperation {
 export interface UndeliveredNutzap {
   event: NostrEvent;
   relays: string[];
+  /** Lock operation that produced these proofs, so late delivery can report `paid` to waiting retries. */
+  operationId?: string;
 }
 
 export interface WalletState {
