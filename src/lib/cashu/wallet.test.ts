@@ -1323,6 +1323,19 @@ describe('nutzaps', () => {
     return setup({ pubkey: v.SENDER_PUBKEY, signer, nutzapsEnabled: true, ...overrides });
   }
 
+  function addUnredeemableNutzaps(relay: FakeRelay, count: number, timestamp: (index: number) => number) {
+    for (let index = 0; index < count; index++) {
+      const createdAt = timestamp(index);
+      relay.events.push({
+        ...v.V9_NUTZAP,
+        id: (BigInt(createdAt) * 1_000_000n + BigInt(index)).toString(16).padStart(64, '0'),
+        content: '',
+        tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
+        created_at: createdAt,
+      });
+    }
+  }
+
   it('does not send nutzaps unless they are switched on', async () => {
     const s = sender({ nutzapsEnabled: false });
     await s.wallet.load();
@@ -1477,14 +1490,7 @@ describe('nutzaps', () => {
 
     // 150 newer events addressed to the recipient that are not redeemable nutzaps.
     const now = Math.floor(Date.now() / 1000);
-    for (let i = 0; i < 150; i++) {
-      s.relay.events.push(await s.signer.signEvent({
-        kind: KIND_NUTZAP,
-        content: '',
-        tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
-        created_at: now + 100 + Math.floor(i / 3),
-      }));
-    }
+    addUnredeemableNutzaps(s.relay, 150, (index) => now + 100 + Math.floor(index / 3));
 
     expect(await recipient.wallet.claimNutzaps()).toBe(21);
   });
@@ -1501,14 +1507,7 @@ describe('nutzaps', () => {
 
     // More events than fit in a page, all newer and all in the same second.
     const second = Math.floor(Date.now() / 1000) + 100;
-    for (let i = 0; i < 120; i++) {
-      s.relay.events.push(await s.signer.signEvent({
-        kind: KIND_NUTZAP,
-        content: String(i),
-        tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
-        created_at: second,
-      }));
-    }
+    addUnredeemableNutzaps(s.relay, 120, () => second);
 
     expect(await recipient.wallet.claimNutzaps()).toBe(21);
   });
@@ -1525,14 +1524,7 @@ describe('nutzaps', () => {
 
     const later = Math.floor(Date.now() / 1000) + 100;
     for (const second of [later + 50, later]) {
-      for (let i = 0; i < 120; i++) {
-        s.relay.events.push(await s.signer.signEvent({
-          kind: KIND_NUTZAP,
-          content: `${second}-${i}`,
-          tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
-          created_at: second,
-        }));
-      }
+      addUnredeemableNutzaps(s.relay, 120, () => second);
     }
 
     expect(await recipient.wallet.claimNutzaps()).toBe(21);
@@ -1542,14 +1534,7 @@ describe('nutzaps', () => {
     const s = sender();
     const recipient = setup({ relay: s.relay, mint: s.mint });
     await recipient.wallet.load();
-    for (let i = 0; i < 120; i++) {
-      s.relay.events.push(await s.signer.signEvent({
-        kind: KIND_NUTZAP,
-        content: String(i),
-        tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
-        created_at: 1765000000 + i,
-      }));
-    }
+    addUnredeemableNutzaps(s.relay, 120, (index) => 1765000000 + index);
     s.relay.ignoresUntil = true;
     s.relay.query.mockClear();
 
