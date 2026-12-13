@@ -1246,6 +1246,28 @@ describe('paying an invoice', () => {
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 12 });
   });
 
+  it('keeps melts from different mints separate when their quote IDs match', async () => {
+    const s = setup({ defaultMints: [MINT, v.MINT_2] });
+    await s.wallet.load();
+    await fund(s, 100);
+    const deposit = await s.wallet.startDeposit(50, v.MINT_2);
+    s.mint.payDeposit(deposit.quote);
+    expect(await s.wallet.checkDeposit(deposit.quote, v.MINT_2)).toBe(true);
+    vi.spyOn(s.mint, 'quoteMelt').mockImplementation(async (_mint, invoice) => ({
+      quote: 'same-quote', amount: Number(invoice.split(':')[1]), feeReserve: 2,
+    }));
+
+    s.mint.meltBehaviour = 'throw';
+    expect(await s.wallet.payInvoice('lnbc:55')).toMatchObject({ status: 'unknown' });
+    s.mint.meltBehaviour = 'paid';
+    expect(await s.wallet.payInvoice('lnbc:45')).toMatchObject({ status: 'paid' });
+    expect(s.wallet.getSnapshot().pendingTotal).toBe(57);
+
+    vi.spyOn(s.mint, 'getMeltState').mockResolvedValue('UNPAID');
+    await s.wallet.refresh();
+    expect(s.wallet.getSnapshot()).toMatchObject({ pendingTotal: 0, balances: { [MINT]: 100, [v.MINT_2]: 4 } });
+  });
+
   it('drops a set-aside payment whose proofs were spent some other way', async () => {
     const s = setup();
     await s.wallet.load();

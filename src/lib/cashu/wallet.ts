@@ -141,6 +141,10 @@ export function forgetDepositOperations(state: WalletState, mint: string, quote:
   state.pendingOps = state.pendingOps.filter((pending) => !(pending.mint === mint && pending.quote === quote));
 }
 
+function forgetMelt(state: WalletState, mint: string, quote: string): void {
+  state.pendingMelts = state.pendingMelts.filter((pending) => !(pending.mint === mint && pending.quote.quote === quote));
+}
+
 export interface WalletNostrClient {
   /**
    * Stored events from one relay, resolving only after that relay's EOSE.
@@ -1240,7 +1244,7 @@ export class CashuWallet {
         if (result.outcome === 'paid') {
           const change = result.change;
           await this.addProofs(mint, change, (next) => {
-            next.pendingMelts = next.pendingMelts.filter((melt) => melt.quote.quote !== quote.quote);
+            forgetMelt(next, mint, quote.quote);
           });
           this.syncInBackground();
           return { status: 'paid', spent: sumProofs(sending) - sumProofs(change) };
@@ -1250,7 +1254,7 @@ export class CashuWallet {
         }
 
         // The mint refused. It is a failure only once the mint confirms it did not pay.
-        const settled = await this.settleUnpaidMelt(quote.quote).catch(() => 'pending' as const);
+        const settled = await this.settleUnpaidMelt(mint, quote.quote).catch(() => 'pending' as const);
         if (settled === 'pending') return { status: 'unknown', reason: 'payment-pending' };
         this.syncInBackground();
         return { status: 'failed', reason: 'mint-rejected', message: result.message };
@@ -1267,14 +1271,12 @@ export class CashuWallet {
    * mint did not pay, but the proofs were spent some other way, so there is
    * nothing to return. `pending`: not provable yet.
    */
-  private async settleUnpaidMelt(quoteId: string): Promise<'restored' | 'spent' | 'pending'> {
-    const melt = (await this.readState()).pendingMelts.find((pending) => pending.quote.quote === quoteId);
+  private async settleUnpaidMelt(mint: string, quoteId: string): Promise<'restored' | 'spent' | 'pending'> {
+    const melt = (await this.readState()).pendingMelts.find((pending) => pending.mint === mint && pending.quote.quote === quoteId);
     if (!melt) return 'pending';
     if ((await this.deps.mint.getMeltState(melt.mint, quoteId)) !== 'UNPAID') return 'pending';
     const states = await this.deps.mint.checkStates(melt.mint, melt.proofs);
-    const drop = (next: WalletState) => {
-      next.pendingMelts = next.pendingMelts.filter((pending) => pending.quote.quote !== quoteId);
-    };
+    const drop = (next: WalletState) => forgetMelt(next, mint, quoteId);
     if (states.some((state) => state === 'PENDING')) return 'pending';
     // The mint did not pay and holds none of these in flight: whatever is
     // unspent comes back, and anything spent some other way is gone.
@@ -1313,10 +1315,10 @@ export class CashuWallet {
         if (quoteState === 'PAID') {
           // Paid; any unused fee reserve from this path is not recoverable in this first pass.
           await this.update((next) => {
-            next.pendingMelts = next.pendingMelts.filter((pending) => pending.quote.quote !== quoteId);
+            forgetMelt(next, melt.mint, quoteId);
           });
         } else if (quoteState === 'UNPAID') {
-          await this.settleUnpaidMelt(quoteId);
+          await this.settleUnpaidMelt(melt.mint, quoteId);
         }
       });
     }

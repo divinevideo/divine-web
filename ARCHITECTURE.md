@@ -683,7 +683,8 @@ rebuilds the ecash, at once or on a later load.
 - A mint that does not answer is tried twice in a pass over waiting records
   or waiting nutzaps, not once for each.
 
-What is not recovered: the unused part of a fee reserve when the answer to a
+Deposit and Lightning payment quotes are tracked per mint because different
+mints can issue the same quote ID. What is not recovered: the unused part of a fee reserve when the answer to a
 Lightning payment is lost.
 
 Use only fake-sats test mints with this build flag until this recovery work
