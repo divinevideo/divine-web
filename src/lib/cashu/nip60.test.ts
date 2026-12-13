@@ -59,12 +59,22 @@ describe('7375 token content (Vector 2)', () => {
 
   it('parses mint, unit, integer amounts and del', () => {
     const content = parseTokenContent(v.V2_PLAINTEXT);
-    expect(content).toEqual({ mint: v.MINT_1, unit: 'sat', proofs: v.V2_PROOFS, del: [v.V2_DEL] });
+    expect(content).toEqual({ mint: v.MINT_1, unit: 'sat', proofs: v.V2_PROOFS, del: [v.V2_DEL], skipped: 0 });
     expect(sumProofs(content!.proofs)).toBe(24);
   });
 
   it('encodes to the exact shared plaintext', () => {
     expect(encodeTokenContent({ mint: v.MINT_1, unit: 'sat', proofs: v.V2_PROOFS, del: [v.V2_DEL] })).toBe(v.V2_PLAINTEXT);
+  });
+
+  it('counts the proofs it could not use, so the event holding them is never treated as fully read', () => {
+    const content = parseTokenContent(JSON.stringify({
+      mint: v.MINT_1,
+      unit: 'sat',
+      proofs: [v.V2_PROOFS[0], { ...v.V2_PROOFS[1], id: `02${v.V7_ID_V2.slice(2)}` }, { amount: 4 }],
+    }));
+    expect(content?.proofs).toEqual([v.V2_PROOFS[0]]);
+    expect(content?.skipped).toBe(2);
   });
 
   it('omits del when nothing was replaced, and defaults the unit to sat when reading', () => {

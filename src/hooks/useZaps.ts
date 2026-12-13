@@ -17,6 +17,7 @@ import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
 import { KIND_NUTZAP_INFO } from '@/lib/cashu/nip60';
 import { parseNutzapInfo, type NutzapInfo } from '@/lib/cashu/nip61';
+import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps/zapRequest';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
 
@@ -26,17 +27,6 @@ const INVOICE_TIMEOUT_MS = 15000;
 /** A timeout says nothing about whether the wallet paid; it must not be treated as a failure. */
 function isUnknownOutcome(error: unknown): boolean {
   return error instanceof Error && /timed? ?out|timeout/i.test(error.message);
-}
-
-/**
- * Whether a Nostr Wallet Connect error proves the invoice was not paid.
- *
- * The request travels over a relay, so most errors (a dropped connection, a
- * failed publish, an unparseable reply) leave the outcome open. Only a failure
- * before the request was sent, or the wallet's own refusal, is definite.
- */
-function isDefiniteNwcFailure(error: unknown): boolean {
-  return error instanceof Error && /couldn't load the wallet tools|failed to create nwc client|insufficient balance|invalid invoice or connection/i.test(error.message);
 }
 
 export function useZaps(
@@ -109,10 +99,20 @@ export function useZaps(
     setIsZapping(true);
     setInvoice(null);
     try {
+      // An earlier nutzap to this target that was never heard back from comes
+      // first, whatever the balance is now: it may already have gone through.
+      const earlier = wallet ? await wallet.settleEarlierNutzap(target) : null;
+      if (earlier?.status === 'paid') {
+        return succeed(t('zapDialog.zappedFromWalletDescription', { amount: earlier.delivered ?? amount }));
+      }
+      if (earlier) return stopAsPending();
+
       // 1. Nutzap: ecash straight to the creator's wallet, no Lightning hop.
       if (wallet && nutzapInfo && wallet.canNutzap(nutzapInfo, amount)) {
         const sent = await wallet.sendNutzap(nutzapInfo, amount, target, comment);
-        if (sent.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
+        if (sent.status === 'paid') {
+          return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
+        }
         if (sent.status === 'unknown') return stopAsPending();
       }
 
@@ -149,7 +149,8 @@ export function useZaps(
           return succeed(t('zapDialog.zappedDescription', { amount }));
         } catch (error) {
           console.error('NWC payment failed:', error);
-          if (!isDefiniteNwcFailure(error)) return stopAsPending();
+          // Over a relay, most failures leave the outcome open. Only a definite one may fall through.
+          if (!(error instanceof NwcPaymentError && error.outcome === 'failed')) return stopAsPending();
           toast({
             title: t('zapDialog.nwcFailedTitle'),
             description: t('zapDialog.railFailedDescription', { error: error instanceof Error ? error.message : '' }),

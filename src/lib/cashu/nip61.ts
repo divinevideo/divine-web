@@ -32,12 +32,12 @@ export interface NutzapTarget {
 
 export function buildNutzapInfoTags(params: {
   relays: string[];
-  mints: string[];
+  mints: Array<Pick<NutzapMint, 'url' | 'units'>>;
   pubkeyXOnly: string;
 }): string[][] {
   return [
     ...params.relays.map((relay) => ['relay', relay]),
-    ...params.mints.map((mint) => ['mint', mint, WALLET_UNIT]),
+    ...params.mints.map(({ url, units }) => ['mint', url, ...units]),
     ['pubkey', params.pubkeyXOnly],
   ];
 }

@@ -121,8 +121,18 @@ export function encodeTokenContent(content: TokenContent): string {
   });
 }
 
-/** Null when the payload is not a token event for a mint and unit we handle. */
-export function parseTokenContent(plaintext: string, options?: NormalizeMintUrlOptions): TokenContent | null {
+/** A token event as read: its usable proofs, and how many entries could not be used. */
+export interface ParsedTokenContent extends TokenContent {
+  /**
+   * Proofs in the event this client could not parse (a keyset version it does
+   * not support, a field it does not understand). An event with any of these
+   * still holds ecash for some other client and must never be replaced or deleted.
+   */
+  skipped: number;
+}
+
+/** Null when the payload is not a token event for a mint we can name. */
+export function parseTokenContent(plaintext: string, options?: NormalizeMintUrlOptions): ParsedTokenContent | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(plaintext);
@@ -145,6 +155,7 @@ export function parseTokenContent(plaintext: string, options?: NormalizeMintUrlO
     unit: typeof raw.unit === 'string' && raw.unit ? raw.unit : WALLET_UNIT,
     proofs,
     ...(del.length ? { del } : {}),
+    skipped: raw.proofs.length - proofs.length,
   };
 }
 

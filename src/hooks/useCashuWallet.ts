@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { useNostr } from '@nostrify/react';
 import type { NostrSigner } from '@nostrify/nostrify';
 
-import { PRIMARY_RELAY } from '@/config/relays';
+import { PRIMARY_RELAY, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { getDefaultCashuMints, isCashuWalletEnabled, isNutzapSendEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
@@ -59,19 +59,22 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       import('@/lib/cashu/wallet'),
       import('@/lib/cashu/mint'),
       import('@/lib/cashu/walletStore'),
-    ]).then(([{ CashuWallet }, { createMintOps }, { createLocalWalletStore }]) => new CashuWallet({
+    ]).then(([{ CashuWallet }, { createMintOps }, { createIndexedDbWalletStore }]) => new CashuWallet({
       pubkey,
       signer: liveSigner,
       nostr: liveNostr,
       mint: createMintOps(),
-      store: createLocalWalletStore(pubkey),
+      store: createIndexedDbWalletStore(pubkey),
       relayUrl: PRIMARY_RELAY.url,
       defaultMints: getDefaultCashuMints(),
-      // A hosted key was made by Divine, so it has no wallet from another app
-      // on relays this app does not read. Any other key might; it gets a wallet
-      // only when its owner adds a mint.
+      // Hosted accounts get a wallet without asking, but only after the wallet
+      // has checked the account's own relays for one: a hosted key can be an
+      // imported key. Any other account gets one when its owner adds a mint.
       autoCreate: isHosted,
+      lookupRelays: getRelayUrls(PROFILE_RELAYS),
       nutzapsEnabled: isNutzapSendEnabled(),
+      // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
+      locks: navigator.locks ?? null,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
     entry = { wallet, signer: signerRef, nostr: nostrRef };
@@ -83,7 +86,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
   return entry;
 }
 
-/** Forget every wallet instance. Balances stay in local storage; decrypted wallet keys leave memory. */
+/** Forget the cached wallet instances. Balances stay in IndexedDB. */
 export function resetCashuWallets(): void {
   entries.clear();
 }

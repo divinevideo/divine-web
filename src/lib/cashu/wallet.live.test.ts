@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { NSecSigner, type NostrEvent, type NostrFilter } from '@nostrify/nostrify';
 import { generateSecretKey, getPublicKey } from 'nostr-tools';
 
-import { createMintOps } from './mint';
+import { createMintOps, type MintOps } from './mint';
 import { KIND_NUTZAP, KIND_NUTZAP_INFO } from './nip60';
 import { parseNutzapInfo } from './nip61';
 import { CashuWallet, type WalletNostrClient } from './wallet';
@@ -48,12 +48,24 @@ function memoryRelay(): WalletNostrClient & { events: NostrEvent[] } {
 describe.skipIf(!LIVE_MINT)('wallet against a live test mint', () => {
   const mint = createMintOps();
   const relay = memoryRelay();
+  /** Network faults, by URL path: answers that are lost after the mint has acted, and paths that cannot be reached. */
+  const net: { losesAnswersTo: string | null; cannotReach: string | null } = { losesAnswersTo: null, cannotReach: null };
 
   beforeAll(() => {
     // Under jsdom the library's AbortSignal is jsdom's, which Node's fetch refuses.
     // Drop it here; a browser has one AbortSignal and no such mismatch.
     const nativeFetch = globalThis.fetch;
-    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => nativeFetch(input, { ...init, signal: undefined }));
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (net.cannotReach && url.includes(net.cannotReach)) throw new TypeError('fetch failed');
+      const response = await nativeFetch(input, { ...init, signal: undefined });
+      if (net.losesAnswersTo && url.includes(net.losesAnswersTo)) {
+        // The mint has received and answered the request; the answer goes nowhere.
+        await response.arrayBuffer();
+        throw new TypeError('fetch failed');
+      }
+      return response;
+    });
     return () => vi.unstubAllGlobals();
   });
 
@@ -61,14 +73,15 @@ describe.skipIf(!LIVE_MINT)('wallet against a live test mint', () => {
     const secret = generateSecretKey();
     const pubkey = getPublicKey(secret);
     const signer = new NSecSigner(secret);
-    const open = (walletStore: WalletStore = store) => new CashuWallet({
+    const open = (walletStore: WalletStore = store, ops: MintOps = mint) => new CashuWallet({
       pubkey,
       signer,
       nostr: relay,
-      mint,
+      mint: ops,
       store: walletStore,
       relayUrl: RELAY,
       defaultMints: [LIVE_MINT!],
+      autoCreate: true,
       nutzapsEnabled: true,
     });
     return { pubkey, open };
@@ -138,4 +151,66 @@ describe.skipIf(!LIVE_MINT)('wallet against a live test mint', () => {
     await secondDevice.load();
     expect(secondDevice.getSnapshot().total).toBe(expected);
   }, 120_000);
+
+  it('recovers ecash the mint issued when the answer never arrived', async () => {
+    const store = createMemoryWalletStore();
+    const alice = account(store);
+    const bob = account();
+    const firstSession = alice.open();
+    const bobWallet = bob.open();
+    await firstSession.load();
+    await bobWallet.load();
+
+    const unspentAtMint = async (walletStore: WalletStore) => {
+      const proofs = (await walletStore.read()).proofs[LIVE_MINT!] ?? [];
+      return (await mint.checkStates(LIVE_MINT!, proofs)).every((state) => state === 'UNSPENT');
+    };
+
+    // A deposit whose answer is lost, with the mint unreachable for the rest of the session.
+    const deposit = await firstSession.startDeposit(64);
+    for (let attempt = 0; attempt < 20 && (await mint.getDepositState(LIVE_MINT!, deposit.quote)) !== 'PAID'; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    net.losesAnswersTo = '/v1/mint/bolt11';
+    net.cannotReach = '/v1/restore';
+    await expect(firstSession.checkDeposit(deposit.quote)).rejects.toThrow();
+    net.losesAnswersTo = null;
+    net.cannotReach = null;
+    expect(await mint.getDepositState(LIVE_MINT!, deposit.quote)).toBe('ISSUED');
+    expect(firstSession.getSnapshot().total).toBe(0);
+    const saved = await store.read();
+    expect(saved.pendingOps).toHaveLength(1);
+
+    // A later session. Nothing in memory carries over, and the record has been through storage as plain data.
+    const laterStore = createMemoryWalletStore(JSON.parse(JSON.stringify(saved)));
+    const aliceWallet = alice.open(laterStore, createMintOps());
+    await aliceWallet.load();
+    expect(aliceWallet.getSnapshot()).toMatchObject({ total: 64, deposits: [] });
+    expect((await laterStore.read()).pendingOps).toEqual([]);
+    expect(await unspentAtMint(laterStore)).toBe(true);
+
+    // A locking swap whose answer is lost is settled on the spot, and the nutzap goes out.
+    const bobInfo = parseNutzapInfo(relay.events.find((event) => event.kind === KIND_NUTZAP_INFO && event.pubkey === bob.pubkey)!)!;
+    net.losesAnswersTo = '/v1/swap';
+    const sent = await aliceWallet.sendNutzap(bobInfo, 21, { pubkey: bob.pubkey }, 'recovered');
+    net.losesAnswersTo = null;
+    expect(sent, JSON.stringify(sent)).toMatchObject({ status: 'paid' });
+    const nutzap = relay.events.find((event) => event.kind === KIND_NUTZAP && event.pubkey === alice.pubkey)!;
+    expect(nutzap.tags.filter((tag) => tag[0] === 'proof').every((tag) => JSON.parse(tag[1]).dleq?.r)).toBe(true);
+    expect(aliceWallet.getSnapshot().total).toBe(64 - sent.spent!);
+    expect(sent.spent).toBeGreaterThanOrEqual(21);
+    expect(sent.spent).toBeLessThanOrEqual(24);
+    expect(await unspentAtMint(laterStore)).toBe(true);
+    expect((await laterStore.read()).pendingOps).toEqual([]);
+
+    // Bob's collection loses its answer too. He still ends up with the sats, once.
+    net.losesAnswersTo = '/v1/swap';
+    const collected = await bobWallet.claimNutzaps();
+    net.losesAnswersTo = null;
+    console.info(`[live] recovery: deposit 64 restored, nutzap spent ${sent.spent}, recipient collected ${collected}`);
+    expect(collected).toBe(21);
+    expect(bobWallet.getSnapshot().total).toBe(21);
+    expect(await bobWallet.claimNutzaps()).toBe(0);
+    expect(bobWallet.getSnapshot().total).toBe(21);
+  }, 180_000);
 });
