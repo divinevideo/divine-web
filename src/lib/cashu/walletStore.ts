@@ -219,7 +219,11 @@ export function createIndexedDbWalletStore(
     } catch {
       throw new Error('Wallet storage is unreadable');
     }
-    return withDefaults(parsed);
+    const state = withDefaults(parsed);
+    const previouslyTracked = new Set(Object.values(state.tokenEvents).flat());
+    state.seenTokenEvents = state.seenTokenEvents.filter((id) => !previouslyTracked.has(id));
+    state.tokenEvents = {};
+    return state;
   };
 
   async function transact(mode: IDBTransactionMode, change?: (state: WalletState) => void): Promise<WalletState> {

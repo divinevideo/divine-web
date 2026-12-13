@@ -635,7 +635,8 @@ mint list together before publishing the event.
 A token event (kind 7375) is replaced or deleted only when every proof in it
 was read and is either in the wallet or confirmed spent. An event written by
 another app that holds anything this client could not read is used for what it
-can read and otherwise left alone.
+can read and otherwise left alone. On import from `localStorage`, token events
+previously marked for deletion are checked again under this rule.
 
 A deposit, a swap and a nutzap collection each ask a mint to sign new ecash.
 The outputs of such a request are stored before it is sent, and the record is

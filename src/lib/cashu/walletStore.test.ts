@@ -175,6 +175,28 @@ describe('IndexedDB wallet store', () => {
     expect((await store.read()).proofs.m.map((p) => p.secret)).toEqual(['a', 'b']);
   });
 
+  it('rechecks token events from the old record before allowing the wallet to delete them', async () => {
+    const { factory } = fakeIndexedDb();
+    const old = {
+      ...emptyWalletState(),
+      proofs: { m: [proof('a')] },
+      tokenEvents: { m: ['previous-token'] },
+      seenTokenEvents: ['previous-token', 'unrelated-token'],
+      dirtyMints: ['m'],
+    };
+    const legacy = fakeLegacy({ [legacyWalletStorageKey(PUBKEY)]: JSON.stringify(old) });
+    const store = createIndexedDbWalletStore(PUBKEY, factory, legacy);
+
+    await store.update(() => undefined);
+
+    expect(await store.read()).toMatchObject({
+      proofs: old.proofs,
+      tokenEvents: {},
+      seenTokenEvents: ['unrelated-token'],
+      dirtyMints: ['m'],
+    });
+  });
+
   it('keeps the old record when the first write here fails', async () => {
     const fake = fakeIndexedDb();
     const old = { ...emptyWalletState(), proofs: { m: [proof('a')] } };
