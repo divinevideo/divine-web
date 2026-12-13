@@ -5,7 +5,7 @@ import { hexToBytes } from '@noble/hashes/utils';
 import { lockedXOnlyKey, walletPubkeyXOnly } from './keys';
 import type { LightningAddressApi, LightningQuote, LightningQuoteRef, LightningRegistration, RegisterOutcome } from './lightningAddress';
 import { MintRefusedError, MintUnreachableError, UnsupportedMintError, type BeforeSend, type DepositStatus, type MeltResult, type MintOps, type ProofState, type QuoteState, type SavedOutputs } from './mint';
-import { KIND_NUTZAP, KIND_NUTZAP_INFO, KIND_TOKEN, KIND_WALLET, parseTokenContent, parseWalletContent, sumProofs, type WireProof } from './nip60';
+import { KIND_NUTZAP, KIND_NUTZAP_INFO, KIND_TOKEN, KIND_WALLET, encodeWalletContent, parseTokenContent, parseWalletContent, sumProofs, type WireProof } from './nip60';
 import { parseNutzapInfo } from './nip61';
 import * as v from './testVectors';
 import { CashuWallet, type WalletNostrClient } from './wallet';
@@ -3009,9 +3009,8 @@ describe('Lightning address', () => {
       const winningKey = await readKey(winner);
       expect(winningKey).not.toBe(losingKey);
 
-      // Winner registers while the relay is still lagging (neither wallet is served yet).
-      await winner.wallet.syncLightningAddress();
-      expect(server.registration?.walletPubkey).toBe(winningKey);
+      // Winner's wallet is already registered on the server while loser's relay reads still lag.
+      server.registration = { mintUrl: MINT, walletPubkey: winningKey, address: 'alice@divine.video' };
 
       // Loser syncs while the relay still returns no wallet event: it must not
       // clobber the server registration with its unconfirmed local key.
@@ -3026,6 +3025,82 @@ describe('Lightning address', () => {
       await loser.wallet.syncLightningAddress();
       expect(await readKey(loser)).toBe(winningKey);
       expect(server.registration?.walletPubkey).toBe(winningKey);
+    });
+
+    it('prevents a delayed first registration paused on mint capability check from overwriting a newer wallet', async () => {
+      const relay = new FakeRelay();
+      const mint = new FakeMint();
+      const server = new FakeLightningServer();
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const now = () => clock;
+
+      const readKey = async (instance: Setup) => walletPubkeyXOnly(
+        parseWalletContent(await decrypt(instance.signer, (await instance.store.read()).walletEvent!.content))!.privkey,
+      );
+
+      // Older device loads and confirms its wallet first.
+      const older = setup({ relay, mint, lightningAddress: server, now });
+      await older.wallet.load();
+      const olderKey = await readKey(older);
+
+      // Pause older's mint capability check after it reads an empty registration.
+      let paused = () => {};
+      const atCanReceive = new Promise<void>((resolve) => { paused = resolve; });
+      let resumeCanReceive = () => {};
+      const holdCanReceive = new Promise<void>((resolve) => { resumeCanReceive = resolve; });
+      const origCanReceive = mint.canReceive.bind(mint);
+      let pauseOnce = true;
+      mint.canReceive = async (url) => {
+        if (pauseOnce) {
+          pauseOnce = false;
+          paused();
+          await holdCanReceive;
+        }
+        return origCanReceive(url);
+      };
+
+      const olderSync = older.wallet.syncLightningAddress();
+      await atCanReceive;
+
+      // Meanwhile a newer wallet is written to the relay and registers first.
+      clock += 5000;
+      const newerStore = createMemoryWalletStore();
+      const newerPrivkey = '99'.repeat(32);
+      const newerKey = walletPubkeyXOnly(newerPrivkey);
+      expect(newerKey).not.toBe(olderKey);
+      const newerEvent = await older.signer.signEvent({
+        kind: KIND_WALLET,
+        created_at: Math.floor(clock / 1000),
+        tags: [],
+        content: await older.signer.nip44!.encrypt(v.NOSTR_PUBKEY, encodeWalletContent({ privkey: newerPrivkey, mints: [MINT] })),
+      });
+      await relay.event(newerEvent);
+      const newer = setup({ relay, mint, store: newerStore, lightningAddress: server, now });
+      await newer.wallet.load();
+      await newer.wallet.syncLightningAddress();
+      expect(server.registration?.walletPubkey).toBe(newerKey);
+
+      // Older device resumes its capability check and must not overwrite newerKey.
+      resumeCanReceive();
+      await olderSync;
+      expect(server.registration?.walletPubkey).toBe(newerKey);
+      expect(await readKey(older)).toBe(newerKey);
+    });
+
+    it('registers only durable kind-17375 mints and never an ephemeral local-only balance mint', async () => {
+      const s = await ready();
+      // Local store has proofs on MINT_2, but durable kind 17375 only lists MINT.
+      await s.store.update((state) => {
+        state.mints.push(v.MINT_2);
+        state.proofs[v.MINT_2] = [{ id: 'k', amount: 10, secret: 'ephemeral-proof', C: '02' + '0'.repeat(64) }];
+      });
+      s.server.allowedMints = [v.MINT_2];
+
+      await s.wallet.syncLightningAddress();
+
+      // Only durable MINT was tried; ephemeral MINT_2 was never registered.
+      expect(s.server.calls.filter((call) => call.startsWith('register'))).toEqual([`register ${MINT}`]);
+      expect(s.server.registration).toBeNull();
     });
 
     it('replaces a registration on a mint the wallet does not use', async () => {
@@ -3210,6 +3285,17 @@ describe('Lightning address', () => {
       const s = await ready();
       arrange(s.mint, s.key);
       s.server.add('q1', s.key, { expiresAt: nowSeconds - 86_400 });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+      expect(s.server.reported).toEqual([]);
+      expect(s.mint.arrived).toBe(0);
+    });
+
+    it('never reports an unexpired quote whose mint status is inconclusive (PENDING)', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q-contradictory', 21, s.key, 'PENDING');
+      s.server.add('q-contradictory', s.key, { expiresAt: nowSeconds + 3600 });
 
       expect(await s.wallet.syncLightningAddress()).toBe(0);
 

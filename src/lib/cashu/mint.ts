@@ -112,23 +112,34 @@ function resolveDepositQuote(
     return { state: 'PENDING', amount: fallbackAmount };
   }
 
-  if (typeof paid === 'number' && typeof issued === 'number') {
-    if (issued > paid) return { state: 'PENDING', amount: fallbackAmount };
-    if (paid > issued) return { state: 'PAID', amount: paid - issued };
-    if (paid > 0) return { state: 'ISSUED', amount: fallbackAmount };
-  } else if (typeof paid === 'number' && paid > 0) {
-    return { state: rawState === 'ISSUED' ? 'ISSUED' : 'PAID', amount: paid };
-  } else if (typeof issued === 'number' && issued > 0) {
-    return { state: 'PENDING', amount: fallbackAmount };
+  const hasCounters = paid !== undefined || issued !== undefined;
+  if (hasCounters) {
+    if (typeof paid === 'number' && typeof issued === 'number') {
+      if (issued > paid) return { state: 'PENDING', amount: fallbackAmount };
+      if (paid > issued) return { state: 'PAID', amount: paid - issued };
+      if (paid > 0) return { state: 'ISSUED', amount: fallbackAmount };
+      // Both counters are 0: a response claiming PAID or ISSUED contradicts the counters.
+      if (rawState === 'UNPAID' || (raw && !raw.hasState)) {
+        return { state: 'UNPAID', amount: fallbackAmount };
+      }
+      return { state: 'PENDING', amount: fallbackAmount };
+    }
+    if (typeof paid === 'number') {
+      if (paid > 0) {
+        return { state: rawState === 'ISSUED' ? 'ISSUED' : 'PAID', amount: paid };
+      }
+      return { state: rawState === 'UNPAID' ? 'UNPAID' : 'PENDING', amount: fallbackAmount };
+    }
+    if (typeof issued === 'number') {
+      if (issued > 0) return { state: 'PENDING', amount: fallbackAmount };
+      return { state: rawState === 'UNPAID' ? 'UNPAID' : 'PENDING', amount: fallbackAmount };
+    }
   }
 
   if (rawState === 'PAID' || rawState === 'ISSUED') {
     return { state: rawState, amount: fallbackAmount };
   }
   if (rawState === 'UNPAID') {
-    return { state: 'UNPAID', amount: fallbackAmount };
-  }
-  if (raw && !raw.hasState && paid === 0 && issued === 0) {
     return { state: 'UNPAID', amount: fallbackAmount };
   }
   if (raw !== undefined) {

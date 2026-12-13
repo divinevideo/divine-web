@@ -90,6 +90,16 @@ export default defineConfig(() => ({
   },
   plugins: [
     react(),
+    {
+      name: 'dev-csp-loopback-connect',
+      apply: 'serve',
+      transformIndexHtml(html) {
+        return html.replace(
+          /connect-src 'self'/,
+          "connect-src 'self' http://localhost:* http://127.0.0.1:*",
+        );
+      },
+    },
   ],
   test: {
     projects: [path.resolve(__dirname, "vite.config.ts")],

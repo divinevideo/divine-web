@@ -292,8 +292,10 @@ export class CashuWallet {
   private privkey: string | null = null;
   /** Keys of wallets of ours that were replaced; nutzaps and quotes locked to them can still be collected. */
   private retiredPrivkeys: string[] = [];
-  /** Mints carried by each retired wallet key, kept collectable across reloads even when holding 0 proofs. */
+  /** Mints carried by replaced wallet events, keyed by privkey, kept collectable across zero-balance reloads. */
   private retiredMintsByKey = new Map<string, string[]>();
+  /** Mints persisted in the active kind 17375 wallet event (excludes ephemeral local-only balance mints). */
+  private durableMints: string[] = [];
   /** Whether the current wallet event was observed on a relay rather than existing only in local storage. */
   private walletConfirmedOnRelay = false;
   /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
@@ -473,6 +475,7 @@ export class CashuWallet {
 
   private async finishLoad(meta: WalletMeta): Promise<void> {
     this.privkey = meta.privkey;
+    this.durableMints = [...meta.mints];
     const mints = meta.mints;
     await this.update((state) => {
       // Keep any local-only mint that still holds proofs.
@@ -552,14 +555,17 @@ export class CashuWallet {
     }
 
     const meta = await this.decryptWalletEvent(current);
+    this.durableMints = [...meta.mints];
     this.walletConfirmedOnRelay = remote?.id === current.id || (!local && fromElsewhere);
 
     if (local && current.id !== local.id) {
-      // Another device wrote a newer wallet. If it holds a different key, ours
-      // lost a first-login race: keep it so nutzaps already locked to it stay collectable.
+      // Another device wrote a newer wallet. Keep the replaced event if it held
+      // a different key OR a mint dropped by the newer wallet so quotes and
+      // nutzaps already locked to that key-and-mint pair stay collectable.
       const replaced = await this.decryptWalletEvent(local);
+      const droppedMint = replaced.mints.some((mint) => !meta.mints.includes(mint));
       await this.update((state) => {
-        if (replaced.privkey !== meta.privkey && !state.retiredWalletEvents.some((event) => event.id === local.id)) {
+        if ((replaced.privkey !== meta.privkey || droppedMint) && !state.retiredWalletEvents.some((event) => event.id === local.id)) {
           state.retiredWalletEvents.push(local);
         }
         state.walletEvent = current;
@@ -579,19 +585,19 @@ export class CashuWallet {
     }
 
     const retiredMintsByKey = new Map<string, Set<string>>();
+    const retiredPrivkeys = new Set<string>();
     for (const event of (await this.readState()).retiredWalletEvents) {
       try {
         const old = await this.decryptWalletEvent(event);
-        if (old.privkey !== meta.privkey) {
-          const mints = retiredMintsByKey.get(old.privkey) ?? new Set<string>();
-          for (const mint of old.mints) mints.add(mint);
-          retiredMintsByKey.set(old.privkey, mints);
-        }
+        const mints = retiredMintsByKey.get(old.privkey) ?? new Set<string>();
+        for (const mint of old.mints) mints.add(mint);
+        retiredMintsByKey.set(old.privkey, mints);
+        if (old.privkey !== meta.privkey) retiredPrivkeys.add(old.privkey);
       } catch {
         // An unreadable retired wallet only means its nutzaps cannot be collected here.
       }
     }
-    this.retiredPrivkeys = Array.from(retiredMintsByKey.keys());
+    this.retiredPrivkeys = Array.from(retiredPrivkeys);
     this.retiredMintsByKey = new Map(
       Array.from(retiredMintsByKey.entries()).map(([key, mints]) => [key, Array.from(mints)]),
     );
@@ -664,6 +670,7 @@ export class CashuWallet {
       state.walletEvent = event;
       state.mints = Array.from(new Set([...state.mints, ...meta.mints]));
     });
+    this.durableMints = [...meta.mints];
     this.walletConfirmedOnRelay = false;
     try {
       await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
@@ -1683,9 +1690,7 @@ export class CashuWallet {
         const nutzap = parseNutzap(event, this.deps.mintUrlOptions);
         const privkey = nutzap && keys.find((key) => isRedeemableNutzap(nutzap, {
           pubkey: this.deps.pubkey,
-          mints: key === this.privkey
-            ? state.mints
-            : Array.from(new Set([...state.mints, ...(this.retiredMintsByKey.get(key) ?? [])])),
+          mints: Array.from(new Set([...state.mints, ...(this.retiredMintsByKey.get(key) ?? [])])),
           walletPubkeyXOnly: walletPubkeyXOnly(key),
         }));
         if (!nutzap || !privkey || down(nutzap.mint)) continue;
@@ -1827,47 +1832,103 @@ export class CashuWallet {
     return [...quotes.values()];
   }
 
-  /** Make the server's registration name this wallet's key and one of its mints. */
+  /** Re-read kind 17375 from the relay and refresh durable wallet metadata under the lock. */
+  private reconcileActiveWallet(): Promise<WalletMeta | null> {
+    return this.exclusive(async () => {
+      const meta = await this.resolveWallet();
+      if (!meta) return null;
+      this.privkey = meta.privkey;
+      this.durableMints = [...meta.mints];
+      await this.update((state) => {
+        const withFunds = state.mints.filter((mint) => (state.proofs[mint]?.length ?? 0) > 0);
+        state.mints = Array.from(new Set([...meta.mints, ...withFunds]));
+      });
+      return meta;
+    });
+  }
+
+  /**
+   * Check kind 17375 against the relay before registration. Takes the wallet
+   * lock only when the relay serves a different event that requires updating
+   * local wallet state, so registration does not block behind an in-flight melt.
+   */
+  private async confirmWalletForRegistration(): Promise<{ privkey: string; mints: string[]; confirmedOnRelay: boolean } | null> {
+    const remote = newestOf(await this.readOwn([KIND_WALLET], 5));
+    const local = (await this.readState()).walletEvent;
+    if (remote && local && remote.id === local.id) {
+      const meta = await this.decryptWalletEvent(remote);
+      this.walletConfirmedOnRelay = true;
+      this.durableMints = [...meta.mints];
+      return { privkey: meta.privkey, mints: meta.mints, confirmedOnRelay: true };
+    }
+    if (!remote && local) {
+      const meta = await this.decryptWalletEvent(local);
+      return { privkey: meta.privkey, mints: meta.mints, confirmedOnRelay: false };
+    }
+    const meta = await this.reconcileActiveWallet();
+    if (!meta) return null;
+    return { privkey: meta.privkey, mints: meta.mints, confirmedOnRelay: this.walletConfirmedOnRelay };
+  }
+
+  /** Make the server's registration name this wallet's key and one of its durable mints. */
   private async registerLightningAddress(api: LightningAddressApi, privkey: string): Promise<void> {
     let activePrivkey = privkey;
     let walletPubkey = walletPubkeyXOnly(activePrivkey);
-    const current = await api.getRegistration();
-    if (current && current.walletPubkey !== walletPubkey) {
-      // Another device may have won a first-sign-in race since this wallet loaded.
-      // Reconcile kind 17375 before overwriting a different registered key.
-      const reconciled = await this.exclusive(async () => {
-        const meta = await this.resolveWallet();
-        if (!meta) return null;
-        this.privkey = meta.privkey;
-        await this.update((state) => {
-          state.mints = Array.from(new Set([...state.mints, ...meta.mints]));
-        });
-        return meta;
-      });
-      if (reconciled) {
-        activePrivkey = reconciled.privkey;
-        walletPubkey = walletPubkeyXOnly(activePrivkey);
-      }
-      if (current.walletPubkey !== walletPubkey) {
-        // Do not overwrite another device's registration while our wallet event
-        // is still only local (e.g. relay lag), unless the server names one of
-        // our own retired keys that already lost to this wallet.
-        const isRetiredKey = this.retiredPrivkeys.some((key) => walletPubkeyXOnly(key) === current.walletPubkey);
-        if (!this.walletConfirmedOnRelay && !isRetiredKey) return;
-      }
+    let current = await api.getRegistration();
+    let currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
+    let mintInUse = currentMint !== null && this.durableMints.includes(currentMint);
+    let currentCapability: boolean | null = mintInUse
+      ? await this.deps.mint.canReceive(currentMint!).catch(() => null)
+      : false;
+    if (current?.walletPubkey === walletPubkey && mintInUse && currentCapability !== false) return;
+
+    // Before any first registration or key/mint update, reconcile kind 17375 so
+    // an unconfirmed local wallet never registers ahead of or overwrites a newer wallet.
+    const confirmed = await this.confirmWalletForRegistration();
+    if (!confirmed) return;
+    activePrivkey = confirmed.privkey;
+    walletPubkey = walletPubkeyXOnly(activePrivkey);
+    const isCurrentKeyRetired = current
+      ? this.retiredPrivkeys.some((key) => walletPubkeyXOnly(key) === current!.walletPubkey)
+      : false;
+    if (!confirmed.confirmedOnRelay && (!current || (current.walletPubkey !== walletPubkey && !isCurrentKeyRetired))) {
+      return;
     }
-    const { mints } = await this.readState();
-    const currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
-    const mintInUse = currentMint !== null && mints.includes(currentMint);
-    const currentCapability = mintInUse ? await this.deps.mint.canReceive(currentMint).catch(() => null) : false;
+
+    const mints = [...confirmed.mints];
+    mintInUse = currentMint !== null && mints.includes(currentMint);
+    currentCapability = mintInUse ? await this.deps.mint.canReceive(currentMint!).catch(() => null) : false;
     if (current?.walletPubkey === walletPubkey && mintInUse && currentCapability !== false) return;
 
     // Keep the registered mint when only the key changed. One that could not
     // be asked keeps it too, as it does when the key is unchanged.
-    const candidates = mintInUse ? [currentMint, ...mints.filter((mint) => mint !== currentMint)] : mints;
+    const candidates = mintInUse ? [currentMint!, ...mints.filter((mint) => mint !== currentMint)] : mints;
     for (const mint of candidates) {
       const canReceive = mint === currentMint ? currentCapability !== false : await this.deps.mint.canReceive(mint).catch(() => false);
       if (!canReceive) continue;
+
+      // Re-verify the server registration and relay wallet after mint network I/O
+      // so a slow capability check cannot clobber a newer device's registration.
+      const latest = await api.getRegistration();
+      if (latest?.walletPubkey !== current?.walletPubkey || latest?.mintUrl !== current?.mintUrl) {
+        current = latest;
+        currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
+        const fresh = await this.confirmWalletForRegistration();
+        if (!fresh) return;
+        activePrivkey = fresh.privkey;
+        walletPubkey = walletPubkeyXOnly(activePrivkey);
+        const latestIsRetired = current
+          ? this.retiredPrivkeys.some((key) => walletPubkeyXOnly(key) === current!.walletPubkey)
+          : false;
+        if (!fresh.confirmedOnRelay && (!current || (current.walletPubkey !== walletPubkey && !latestIsRetired))) {
+          return;
+        }
+        if (current && current.walletPubkey === walletPubkey && currentMint && fresh.mints.includes(currentMint)) {
+          return;
+        }
+        if (!fresh.mints.includes(mint)) continue;
+      }
+
       const outcome = await api.register(mint, walletPubkey);
       // Any other answer is the same for every mint.
       if (outcome.status !== 'mint-not-allowed') return;
@@ -1914,9 +1975,7 @@ export class CashuWallet {
       if (!mint) continue;
       const privkey = keys.find((key) => walletPubkeyXOnly(key) === quote.walletPubkey);
       if (!privkey) continue;
-      const allowedMints = privkey === this.privkey
-        ? mints
-        : Array.from(new Set([...mints, ...(this.retiredMintsByKey.get(privkey) ?? [])]));
+      const allowedMints = Array.from(new Set([...mints, ...(this.retiredMintsByKey.get(privkey) ?? [])]));
       if (!allowedMints.includes(mint)) continue;
       // A mint that is down is left alone for the rest of the run: each try can take a minute.
       if ((unreachable.get(mint) ?? 0) >= FAILURES_PER_MINT) continue;
