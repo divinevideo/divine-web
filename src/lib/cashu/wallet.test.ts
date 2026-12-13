@@ -2565,6 +2565,54 @@ describe('a request to the mint whose answer never arrived', () => {
       expect((await s.store.read()).outbox).toEqual([]);
     });
 
+    it('shares settled nutzap lock outcomes across tabs via storage so a waiting tab never double-pays', async () => {
+      // Shared mutex mimicking browser Web Locks across two tabs.
+      let chain = Promise.resolve();
+      const locks: Pick<LockManager, 'request'> = {
+        request: ((_name: string, callback: () => Promise<unknown>) => {
+          const next = chain.then(callback, callback);
+          chain = next.then(() => undefined, () => undefined);
+          return next;
+        }) as unknown as LockManager['request'],
+      };
+      const sharedStore = createMemoryWalletStore();
+      const tabA = sender({ store: sharedStore, locks });
+      const tabB = sender({ relay: tabA.relay, mint: tabA.mint, store: sharedStore, locks });
+      await tabA.wallet.load();
+      await tabB.wallet.load();
+      await fund(tabA, 100);
+      tabA.mint.fault = 'answer-lost';
+      tabA.mint.failRestore = true;
+      expect(await tabA.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown' });
+      tabA.mint.fault = 'none';
+      tabA.mint.failRestore = false;
+
+      let atRestore = () => {};
+      const restoring = new Promise<void>((resolve) => { atRestore = resolve; });
+      let releaseRestore = () => {};
+      const holdRestore = new Promise<void>((resolve) => { releaseRestore = resolve; });
+      const origRestore = tabA.mint.restoreOutputs.bind(tabA.mint);
+      let pauseOnce = true;
+      tabA.mint.restoreOutputs = async (...args) => {
+        if (pauseOnce) {
+          pauseOnce = false;
+          atRestore();
+          await holdRestore;
+        }
+        return origRestore(...args);
+      };
+
+      const refreshA = tabA.wallet.refresh();
+      await restoring;
+      // Tab B observes the pendingOp in shared storage before acquiring the shared lock.
+      const retryB = tabB.wallet.settleEarlierNutzap(target);
+      releaseRestore();
+      await refreshA;
+
+      expect(await retryB).toEqual({ status: 'paid', delivered: 21 });
+      expect(tabA.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+    });
+
     it('reports an earlier nutzap as paid when the recipient has already collected it', async () => {
       const s = sender();
       await s.wallet.load();
@@ -3407,6 +3455,121 @@ describe('Lightning address', () => {
       // Quote stays listed on the server and op-2 stays on record until remaining balance is issued.
       expect(s.server.reported).toEqual([]);
       expect((await s.store.read()).pendingOps.map((op) => op.id)).toEqual(['op-2']);
+    });
+
+    it('restores all signed requests on a fully issued quote before clearing or reporting it', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q-two-signed', 21, s.key, 'ISSUED');
+      s.server.add('q-two-signed', s.key);
+      s.mint.signed.add('part-8');
+      s.mint.signed.add('part-13');
+      await s.store.update((state) => {
+        state.pendingOps.push(
+          {
+            id: 'op-1',
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q-two-signed',
+            outputs: { keep: [{ amount: 8, secret: 'part-8' }], send: [] },
+            spends: [],
+            createdAt: nowSeconds,
+          },
+          {
+            id: 'op-2',
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q-two-signed',
+            outputs: { keep: [{ amount: 13, secret: 'part-13' }], send: [] },
+            spends: [],
+            createdAt: nowSeconds,
+          },
+        );
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+      expect(s.wallet.getSnapshot().total).toBe(21);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q-two-signed' }]);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+    });
+
+    it('keeps sibling pending requests during refresh when one request for a partially paid quote is recovered', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q-refresh-partial', 13, s.key, 'PAID');
+      s.mint.signed.add('part-8');
+      await s.store.update((state) => {
+        state.pendingOps.push(
+          {
+            id: 'op-1',
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q-refresh-partial',
+            outputs: { keep: [{ amount: 8, secret: 'part-8' }], send: [] },
+            spends: [],
+            createdAt: nowSeconds,
+          },
+          {
+            id: 'op-2',
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q-refresh-partial',
+            outputs: { keep: [{ amount: 13, secret: 'part-13' }], send: [] },
+            spends: [],
+            createdAt: nowSeconds,
+            emptySince: nowSeconds,
+            stale: true,
+          },
+        );
+      });
+
+      await s.wallet.refresh();
+
+      expect(s.wallet.getSnapshot().total).toBe(8);
+      expect((await s.store.read()).pendingOps.map((op) => op.id)).toEqual(['op-2']);
+    });
+
+    it('keeps a quote listed after a successful mint when the follow-up status still shows a remaining balance', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q-partial-mint', 8, s.key, 'PAID');
+      s.server.add('q-partial-mint', s.key);
+      const origMint = s.mint.mintDeposit.bind(s.mint);
+      s.mint.mintDeposit = async (mintUrl, amount, quoteId, options) => {
+        const proofs = await origMint(mintUrl, amount, quoteId, options);
+        // Simulate mint keeping quote PAID with 13 sats remaining after issuing 8 sats.
+        s.mint.deposits.set(quoteId, { amount: 13, state: 'PAID', lockXOnly: s.key });
+        return proofs;
+      };
+
+      expect(await s.wallet.syncLightningAddress()).toBe(8);
+      expect(s.wallet.getSnapshot().total).toBe(8);
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('caps unreachable restore calls per request across stale records for one quote', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q-many-stale', 21, s.key, 'ISSUED');
+      await s.store.update((state) => {
+        for (let index = 0; index < 6; index++) {
+          state.pendingOps.push({
+            id: `stale-${index}`,
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q-many-stale',
+            outputs: { keep: [{ amount: 21, secret: `stale-secret-${index}` }], send: [] },
+            spends: [],
+            createdAt: nowSeconds,
+            emptySince: nowSeconds,
+            stale: true,
+          });
+        }
+      });
+      s.mint.failDepositChecks = true;
+      s.mint.failRestore = true;
+      s.mint.restoreCalls = 0;
+
+      await s.wallet.refresh();
+
+      expect(s.mint.restoreCalls).toBe(2);
+      expect((await s.store.read()).pendingOps).toHaveLength(6);
     });
 
     it('never reports an unexpired quote whose mint status is inconclusive (PENDING)', async () => {

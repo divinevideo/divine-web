@@ -636,11 +636,12 @@ holds no Lightning or network code.
   active wallet or a replaced wallet event for that key uses, for a key it
   holds, and only after the mint itself reports the quote locked to that key.
   The amount is the mint's (using remaining `amount_paid - amount_issued` when
-  partial-issuance counters are present). A quote is reported back, which takes
-  it off the list, only after its ecash is saved, when the mint gives an
-  internally consistent `ISSUED` answer, or when the mint returns an explicit,
-  consistent unpaid answer an hour after its invoice expired. Minting a paid
-  quote is recorded before the request is sent, like any other request that
+  both counters are present). A quote is reported back, which takes it off the
+  list, only after its ecash is saved and a fresh mint read confirms `ISSUED`
+  with all recorded requests settled, when the mint already gives an internally
+  consistent `ISSUED` answer with all recorded requests settled, or when the
+  mint returns an explicit, consistent unpaid answer an hour after its invoice
+  expired. Minting a paid quote is recorded before the request is sent, like any other request that
   creates ecash, so a lost answer is recovered the same way. Such a record has
   no deposit of the wallet's own behind it, and the server stops listing a quote
   once any holder of the key reports it, so the record itself is what brings
