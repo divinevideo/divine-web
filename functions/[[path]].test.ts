@@ -409,6 +409,40 @@ describe('functions/[[path]]', () => {
     expect(await response.text()).toContain('<div id="root"></div>');
   });
 
+  it('suppresses clip-specific media metadata on /v/ previews for age-restricted videos', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/index.html')) {
+        return new Response(INDEX_HTML, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });
+      }
+      return new Response(JSON.stringify({
+        age_restricted: true,
+        event: {
+          id: 'd'.repeat(64),
+          content: 'Restricted clip',
+          tags: [
+            ['title', 'Restricted classic'],
+            ['imeta', 'url https://media.example/restricted.mp4', 'm video/mp4', 'image https://media.example/restricted.jpg'],
+          ],
+        },
+        stats: { author_name: 'Creator' },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+
+    const response = await onRequest({
+      request: new Request('https://divine.video/v/legacy-restricted'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+    expect(html).not.toContain('https://media.example/restricted.jpg');
+    expect(html).not.toContain('https://media.example/restricted.mp4');
+    expect(html).not.toContain('twitter:player');
+  });
+
   it.each([
     ['/t/funny', '#funny videos on Divine', 'https://divine.video/t/funny'],
     ['/search?q=cats', '&quot;cats&quot; on Divine', 'https://divine.video/search?q=cats'],

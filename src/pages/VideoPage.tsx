@@ -313,7 +313,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     && (routeTarget.eventId || routeTarget.relayHints?.length)
     ? getVideoShareUrl(currentVideo, routeTarget)
     : undefined;
-  const videos = funnelcakeVideos || wsVideos;
+  const rawVideos = funnelcakeVideos || wsVideos;
+  const videos = useMemo(() => {
+    if (!fallbackArchiveVideo || !rawVideos?.length) return rawVideos;
+    return rawVideos.some(isRouteVideo) ? rawVideos : [fallbackArchiveVideo, ...rawVideos];
+  }, [fallbackArchiveVideo, isRouteVideo, rawVideos]);
   const isLoading = !fallbackArchiveVideo && (funnelcakeLoading || (!funnelcakeVideo && wsLoading));
 
   usePageContentReady(isLoading ? null : currentVideo ? 'ready' : 'error');

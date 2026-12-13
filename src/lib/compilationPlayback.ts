@@ -6,6 +6,7 @@ export interface CompilationPlaybackParams {
 }
 
 const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/;
+const HEX_64_PATTERN = /^[0-9a-f]{64}$/i;
 const COMPILATION_PLAY_PATH_PATTERNS = [
   /^\/$/,
   /^\/discovery(?:\/[^/]+)?$/,
@@ -204,6 +205,9 @@ export function needsMoreVideosForCompilationStart(
   videos: ReadonlyArray<{ id: string; vineId?: string | null }>,
 ): boolean {
   if (request.videoId) {
+    if (HEX_64_PATTERN.test(request.videoId)) {
+      return !videos.some((video) => video.id === request.videoId);
+    }
     return getCompilationStartIndex(request, videos) < 0;
   }
   if (request.start !== undefined) {

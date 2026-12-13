@@ -276,6 +276,33 @@ describe('VideoPage author-named video links', () => {
     expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
   });
 
+  it('keeps the resolved archive clip in contextual feed mode when the context list omits it', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy12345') {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+          classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+    mockSearchVideos.mockResolvedValue({
+      videos: [{
+        id: 'f'.repeat(64), pubkey: 'b'.repeat(64), kind: 34236, created_at: 1_700_000_005,
+        d_tag: 'unrelated-clip', video_url: 'https://media.example/unrelated.mp4',
+      }],
+    });
+
+    client = renderAt('/v/legacy12345?source=search&q=classic');
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards.some((card) => card.textContent?.includes(resolvedEventId))).toBe(true);
+    });
+  });
+
   it('waits for an uncached archive lookup to resume before deciding whether the clip exists', async () => {
     const archiveEventId = 'd'.repeat(64);
     mockFetchVideoById.mockResolvedValue({

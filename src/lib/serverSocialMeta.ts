@@ -32,6 +32,8 @@ export interface VideoApiResponse {
   stats?: {
     author_name?: string;
   };
+  age_restricted?: boolean;
+  moderation_status?: string;
 }
 
 export interface ProfileApiResponse {
@@ -256,7 +258,11 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
     200
   );
 
-  const media = parseImeta(payload.event.tags);
+  const isAgeRestricted =
+    payload.age_restricted === true
+    || payload.moderation_status === 'age_restricted'
+    || payload.event.tags.some((tag) => tag[0] === 'content-warning');
+  const media = isAgeRestricted ? {} : parseImeta(payload.event.tags);
 
   const hasPlayableVideo = Boolean(media.url);
 
@@ -266,7 +272,7 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
     ogType: 'video.other',
     url: url.toString(),
     image: media.image || DEFAULT_OG_IMAGE,
-    imageAlt: title,
+    imageAlt: isAgeRestricted ? 'Divine' : title,
     twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
     videoUrl: media.url,
     videoMimeType: media.mimeType,

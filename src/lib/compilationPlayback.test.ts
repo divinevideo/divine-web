@@ -149,6 +149,15 @@ describe('compilationPlayback', () => {
     ];
     expect(getCompilationStartIndex({ play: true, videoId: 'exact-event-id' }, colliding)).toBe(1);
 
+    // 64-hex event IDs keep paginating even if an earlier clip's vineId matches the hex ID.
+    const hexEventId = 'd'.repeat(64);
+    const page1WithCollision = [{ id: 'a'.repeat(64), vineId: hexEventId }];
+    expect(needsMoreVideosForCompilationStart({ play: true, videoId: hexEventId }, page1WithCollision)).toBe(true);
+    expect(needsMoreVideosForCompilationStart(
+      { play: true, videoId: hexEventId },
+      [...page1WithCollision, { id: hexEventId, vineId: 'classic-d' }],
+    )).toBe(false);
+
     expect(needsMoreVideosForCompilationStart({ play: true, start: 1 }, videos)).toBe(false);
     expect(needsMoreVideosForCompilationStart({ play: true, start: 5 }, videos)).toBe(true);
     expect(needsMoreVideosForCompilationStart({ play: true, videoId: 'missing' }, videos)).toBe(true);
