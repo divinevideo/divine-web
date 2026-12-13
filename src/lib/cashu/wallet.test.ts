@@ -2463,6 +2463,70 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
     });
 
+    it('distinguishes a pending lock op cleared as delivered vs unsigned while a retry waits for the lock', async () => {
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const now = () => clock;
+
+      // Case 1: lock op is recovered and delivered during refresh while retry waits on the lock.
+      const s1 = sender({ now });
+      await s1.wallet.load();
+      await fund(s1, 100);
+      s1.mint.fault = 'answer-lost';
+      s1.mint.failRestore = true;
+      expect(await s1.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown' });
+      s1.mint.fault = 'none';
+      s1.mint.failRestore = false;
+
+      let atRestore = () => {};
+      const restoring = new Promise<void>((resolve) => { atRestore = resolve; });
+      let releaseRestore = () => {};
+      const holdRestore = new Promise<void>((resolve) => { releaseRestore = resolve; });
+      const origRestore = s1.mint.restoreOutputs.bind(s1.mint);
+      s1.mint.restoreOutputs = async (...args) => {
+        atRestore();
+        await holdRestore;
+        return origRestore(...args);
+      };
+
+      const refresh1 = s1.wallet.refresh();
+      await restoring;
+      const retry1 = s1.wallet.settleEarlierNutzap(target);
+      releaseRestore();
+      await refresh1;
+      expect(await retry1).toEqual({ status: 'paid', delivered: 21 });
+      expect(s1.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+
+      // Case 2: lock op was never carried out and refresh drops it as unsigned while retry waits on the lock.
+      const s2 = sender({ now });
+      await s2.wallet.load();
+      await fund(s2, 100);
+      s2.mint.fault = 'dropped';
+      s2.mint.failRestore = true;
+      expect(await s2.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown' });
+      s2.mint.fault = 'none';
+      s2.mint.failRestore = false;
+      await s2.wallet.refresh();
+      clock += 200_000;
+
+      let atRestore2 = () => {};
+      const restoring2 = new Promise<void>((resolve) => { atRestore2 = resolve; });
+      let releaseRestore2 = () => {};
+      const holdRestore2 = new Promise<void>((resolve) => { releaseRestore2 = resolve; });
+      const origRestore2 = s2.mint.restoreOutputs.bind(s2.mint);
+      s2.mint.restoreOutputs = async (...args) => {
+        atRestore2();
+        await holdRestore2;
+        return origRestore2(...args);
+      };
+
+      const refresh2 = s2.wallet.refresh();
+      await restoring2;
+      const retry2 = s2.wallet.settleEarlierNutzap(target);
+      releaseRestore2();
+      await refresh2;
+      expect(await retry2).toBeNull();
+    });
+
     it('reports an earlier nutzap as paid when the recipient has already collected it', async () => {
       const s = sender();
       await s.wallet.load();

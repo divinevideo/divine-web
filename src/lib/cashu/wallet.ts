@@ -303,6 +303,8 @@ export class CashuWallet {
   private snapshot: WalletSnapshot;
   /** The stored state as last read or written; what snapshots are built from between reads. */
   private lastState: WalletState = emptyWalletState();
+  /** Outcomes of nutzap lock operations settled in this session, for retries that saw the op before taking the lock. */
+  private readonly settledLockOps = new Map<string, { status: 'unsigned' } | { status: 'delivered'; delivered: number }>();
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly deps: CashuWalletDeps) {
@@ -832,6 +834,7 @@ export class CashuWallet {
         }
       }
       await this.update((state) => forgetOperation(state, id));
+      if (operation.kind === 'lock') this.settledLockOps.set(id, { status: 'unsigned' });
       return { status: 'unsigned' };
     }
 
@@ -865,6 +868,10 @@ export class CashuWallet {
         state.pendingNutzaps.push({ id, mint, proofs: locked, ...operation.nutzap, createdAt: operation.createdAt });
       }
     });
+    if (operation.kind === 'lock' && locked.length === 0) {
+      // Every locked proof was already spent by the recipient.
+      this.settledLockOps.set(id, { status: 'delivered', delivered: sumProofs(restored.send) });
+    }
     return { status: 'recovered', amount: sumProofs(mine) };
   }
 
@@ -1402,6 +1409,13 @@ export class CashuWallet {
         if (signed) return { status: 'paid', delivered: amountOfNutzap(signed.event) };
         const locked = observed.pendingNutzaps.find((queued) => sameTarget(queued.target, target));
         if (locked) return { status: 'paid', delivered: sumProofs(locked.proofs) };
+        const lockOps = observed.pendingOps.filter((pending) => pending.kind === 'lock' && sameTarget(pending.nutzap?.target, target));
+        if (lockOps.length > 0) {
+          const outcomes = lockOps.map((pending) => this.settledLockOps.get(pending.id));
+          const delivered = outcomes.find((outcome): outcome is { status: 'delivered'; delivered: number } => outcome?.status === 'delivered');
+          if (delivered) return { status: 'paid', delivered: delivered.delivered };
+          if (outcomes.every((outcome) => outcome?.status === 'unsigned')) return null;
+        }
         return { status: 'unknown', reason: 'payment-pending' };
       } catch (error) {
         console.warn('[cashu] Could not settle an earlier nutzap', error);
@@ -1562,7 +1576,9 @@ export class CashuWallet {
       state.pendingNutzaps = state.pendingNutzaps.filter((queued) => queued.id !== pending.id);
       state.outbox.push({ event, relays: pending.relays });
     });
-    return this.deliver(event, pending.relays);
+    const delivered = await this.deliver(event, pending.relays);
+    if (delivered) this.settledLockOps.set(pending.id, { status: 'delivered', delivered: sumProofs(pending.proofs) });
+    return delivered;
   }
 
   private async deliver(event: NostrEvent, relays: string[]): Promise<boolean> {
