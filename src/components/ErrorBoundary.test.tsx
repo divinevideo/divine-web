@@ -1,0 +1,111 @@
+// ABOUTME: Tests for ErrorBoundary fallbacks and its module-load recovery hook
+// ABOUTME: A null fallback renders nothing so a broken lazy dialog leaves the page up
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { ErrorBoundary } from './ErrorBoundary';
+
+const recovery = vi.hoisted(() => ({ reloadAfterModuleLoadFailure: vi.fn() }));
+
+const reporting = vi.hoisted(() => ({ captureException: vi.fn(), trackError: vi.fn() }));
+
+vi.mock('@/lib/moduleLoadRecovery', () => recovery);
+vi.mock('@/lib/sentry', () => ({ captureException: reporting.captureException }));
+vi.mock('@/lib/analytics', () => ({ trackError: reporting.trackError }));
+
+// A fresh error per test: the boundary reports each error object once per page.
+let chunkError: TypeError;
+
+function BrokenChunk(): never {
+  throw chunkError;
+}
+
+describe('ErrorBoundary', () => {
+  beforeEach(() => {
+    recovery.reloadAfterModuleLoadFailure.mockClear();
+    reporting.captureException.mockClear();
+    reporting.trackError.mockClear();
+    chunkError = new TypeError(
+      'Failed to fetch dynamically imported module: https://divine.video/assets/VideoCommentsModal-abc123.js',
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders nothing for a null fallback and leaves its siblings alone', () => {
+    render(
+      <div>
+        <p>feed card</p>
+        <ErrorBoundary fallback={null}>
+          <BrokenChunk />
+        </ErrorBoundary>
+      </div>,
+    );
+
+    expect(screen.getByText('feed card')).toBeInTheDocument();
+    expect(screen.queryByText('Something went wrong')).not.toBeInTheDocument();
+  });
+
+  it('still hands a failed chunk to the reload-once recovery', () => {
+    render(
+      <ErrorBoundary fallback={null}>
+        <BrokenChunk />
+      </ErrorBoundary>,
+    );
+
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledWith(chunkError, window);
+  });
+
+  // React.lazy caches a failed import and rethrows the same rejection each time the
+  // lazy component renders, so every reopen of a broken dialog reaches a fresh boundary.
+  it('reports an error once even when a reopened lazy dialog throws it again', () => {
+    const cachedRejection = new TypeError(
+      'Failed to fetch dynamically imported module: https://divine.video/assets/ReportContentDialog-abc123.js',
+    );
+    function CachedRejection(): never {
+      throw cachedRejection;
+    }
+
+    render(<ErrorBoundary fallback={null}><CachedRejection /></ErrorBoundary>).unmount();
+    render(<ErrorBoundary fallback={null}><CachedRejection /></ErrorBoundary>);
+
+    expect(reporting.captureException).toHaveBeenCalledTimes(1);
+    expect(reporting.trackError).toHaveBeenCalledTimes(1);
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports each distinct error', () => {
+    function Throws({ error }: { error: Error }): never {
+      throw error;
+    }
+
+    render(<ErrorBoundary fallback={null}><Throws error={new Error('first')} /></ErrorBoundary>);
+    render(<ErrorBoundary fallback={null}><Throws error={new Error('second')} /></ErrorBoundary>);
+
+    expect(reporting.captureException).toHaveBeenCalledTimes(2);
+  });
+
+  it('still reports a thrown string, every time it is thrown', () => {
+    function ThrowsString(): never {
+      throw 'chunk failed';
+    }
+
+    render(<ErrorBoundary fallback={null}><ThrowsString /></ErrorBoundary>).unmount();
+    render(<ErrorBoundary fallback={null}><ThrowsString /></ErrorBoundary>);
+
+    expect(reporting.captureException).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the full-page error screen when no fallback is given', () => {
+    render(
+      <ErrorBoundary>
+        <BrokenChunk />
+      </ErrorBoundary>,
+    );
+
+    expect(screen.getByText('Something went wrong')).toBeInTheDocument();
+  });
+});

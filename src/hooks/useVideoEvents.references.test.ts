@@ -6,10 +6,16 @@ import type { NostrEvent } from '@nostrify/nostrify';
 import { VIDEO_REFERENCE_KINDS } from '@/types/video';
 import { useVideoEvents } from './useVideoEvents';
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }));
+const { query, debugWarn } = vi.hoisted(() => ({ query: vi.fn(), debugWarn: vi.fn() }));
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query } }) }));
 vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => ({ user: null }) }));
 vi.mock('@/hooks/useFollowList', () => ({ useFollowList: () => ({ data: [] }) }));
+vi.mock('@/lib/debug', () => ({
+  debugLog: vi.fn(),
+  debugError: vi.fn(),
+  debugWarn,
+  verboseLog: vi.fn(),
+}));
 
 function Wrapper({ children }: { children: React.ReactNode }) {
   const [client] = React.useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
@@ -24,7 +30,10 @@ function event(kind: number, id: string, dTag?: string): NostrEvent {
 }
 
 describe('explicit video reference lookups', () => {
-  beforeEach(() => query.mockReset());
+  beforeEach(() => {
+    query.mockReset();
+    debugWarn.mockReset();
+  });
 
   it.each([undefined, 'shared'])('keeps separate regular events by ID with d tag %s', async (dTag) => {
     const ids = ['b'.repeat(64), 'c'.repeat(64)];
@@ -55,5 +64,21 @@ describe('explicit video reference lookups', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual([]);
     expect(query.mock.calls[0][0][0].kinds).toEqual([34236]);
+  });
+
+  it('logs zero-event queries through debugWarn instead of console.warn', async () => {
+    const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    query.mockResolvedValue([]);
+
+    try {
+      const { result } = renderHook(() => useVideoEvents({ feedType: 'profile', pubkey: 'a'.repeat(64) }), { wrapper: Wrapper });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(debugWarn).toHaveBeenCalledWith('[useVideoEvents] WARNING: Query returned 0 events');
+      expect(consoleWarnSpy).not.toHaveBeenCalled();
+    } finally {
+      consoleWarnSpy.mockRestore();
+      consoleLogSpy.mockRestore();
+    }
   });
 });

@@ -1,7 +1,7 @@
 // ABOUTME: Public detail page for a NIP-51 people list with member videos as primary content
 
 import { ArrowLeft, Clock, PencilSimple, ShareNetwork, Trash, UsersThree, VideoCamera } from '@phosphor-icons/react';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from '@/lib/dateFormat';
 import { nip19 } from 'nostr-tools';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';

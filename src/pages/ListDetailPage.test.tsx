@@ -17,6 +17,29 @@ const { mockCurrentUser, mockDeleteVideoList, mockQuery, mockFetchListVideos } =
 }));
 
 vi.mock('@/lib/listVideos', () => ({ fetchListVideos: mockFetchListVideos }));
+
+// Play all: capture the list the page hands the compilation, and mute by event id.
+const { compilationVideoIds, mutedEventIds } = vi.hoisted(() => ({
+  compilationVideoIds: { value: [] as string[] },
+  mutedEventIds: new Set<string>(),
+}));
+
+vi.mock('@/hooks/useCompilationFullscreen', () => ({
+  useCompilationFullscreen: ({ videos }: { videos: Array<{ id: string }> }) => {
+    compilationVideoIds.value = videos.map(video => video.id);
+  },
+}));
+
+vi.mock('@/hooks/useModeration', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useModeration')>()),
+  useContentModeration: () => ({
+    checkContent: ({ eventId }: { eventId?: string }) => ({
+      shouldFilter: Boolean(eventId && mutedEventIds.has(eventId)),
+      reasons: [],
+      matchingItems: [],
+    }),
+  }),
+}));
 vi.mock('@/components/VideoGrid', () => ({
   VideoGrid: ({ videos }: { videos: Array<{ id: string }> }) => <div>{videos.map(video => <span key={video.id}>{video.id}</span>)}</div>,
 }));
@@ -132,6 +155,8 @@ describe('ListDetailPage permissions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    compilationVideoIds.value = [];
+    mutedEventIds.clear();
     mockFetchListVideos.mockResolvedValue([]);
   });
 
@@ -146,6 +171,30 @@ describe('ListDetailPage permissions', () => {
     expect(await screen.findByText('1 videos')).toBeInTheDocument();
     expect(screen.getByText('public-video')).toBeInTheDocument();
     expect(screen.queryByText('hidden-video')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /common\.playAll/i })).toBeInTheDocument();
+  });
+
+  it('leaves clips the viewer muted out of Play all without changing the grid', async () => {
+    mutedEventIds.add('muted-video');
+    mockFetchListVideos.mockResolvedValue([
+      { id: 'kept-video', ageRestricted: false },
+      { id: 'muted-video', ageRestricted: false },
+    ]);
+    renderPage(OWNER);
+
+    expect(await screen.findByText('2 videos')).toBeInTheDocument();
+    expect(screen.getByText('muted-video')).toBeInTheDocument();
+    expect(compilationVideoIds.value).toEqual(['kept-video']);
+    expect(screen.getByRole('button', { name: /common\.playAll/i })).toBeInTheDocument();
+  });
+
+  it('hides Play all when every clip in the list is muted', async () => {
+    mutedEventIds.add('muted-video');
+    mockFetchListVideos.mockResolvedValue([{ id: 'muted-video', ageRestricted: false }]);
+    renderPage(OWNER);
+
+    expect(await screen.findByText('1 videos')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /common\.playAll/i })).not.toBeInTheDocument();
   });
 
   it('lets the owner edit metadata, delete the list, and edit content', async () => {

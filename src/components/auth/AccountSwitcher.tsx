@@ -1,7 +1,8 @@
 // NOTE: This file is stable and usually should not be modified.
 // It is important that all functionality in this file is preserved, and should only be modified if explicitly requested.
 
-import { CaretDown as ChevronDown, SignOut as LogOut, User as UserIcon, UserPlus, User, Gear as Settings, LinkSimple as Link2, CloudArrowUp as Server, Export } from '@phosphor-icons/react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { CaretDown as ChevronDown, SignOut as LogOut, User as UserIcon, UserPlus, User, Gear as Settings, LinkSimple as Link2, CloudArrowUp as Server, Export, Wallet } from '@phosphor-icons/react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
@@ -14,7 +15,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.tsx';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar.tsx';
-// import { WalletModal } from '@/components/WalletModal';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { LazyOverlay } from '@/components/LazyOverlay';
+import { isCashuWalletEnabled } from '@/config/wallet';
+import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
 import { useNostrLogin } from '@nostrify/react/login';
 import { useLoggedInAccounts, type Account } from '@/hooks/useLoggedInAccounts';
 import { useDivineSession } from '@/hooks/useDivineSession';
@@ -28,6 +32,52 @@ import { RelaySelector } from '@/components/RelaySelector';
 import { AccountSupporterStatus } from '@/components/AccountSupporterStatus';
 import { LocalNsecBanner } from './LocalNsecBanner';
 
+// The wallet panel and everything it pulls in stay out of the startup bundle; they load
+// only where the built-in wallet is switched on.
+const loadWalletModal = () => import('@/components/WalletModal');
+const WalletModal = lazy(() => loadWalletModal().then((m) => ({ default: m.WalletModal })));
+// Suspends and fails exactly as the panel's code does, but renders nothing, so LazyOverlay can
+// show its loading and reload dialogs for a tap that arrives before the panel can open.
+const WalletPanelLoadState = lazy(() => loadWalletModal().then(() => ({ default: () => null })));
+
+const WALLET_ITEM_CLASS = 'flex items-center gap-2 cursor-pointer p-2 rounded-md';
+
+/**
+ * The account menu's wallet item. A tap that arrives before the panel's code is remembered:
+ * the panel opens as soon as the code is there, and until then, or if it cannot load,
+ * LazyOverlay shows that it is loading or offers a reload.
+ */
+function WalletMenuEntry({ label }: { label: string }) {
+  const [tappedEarly, setTappedEarly] = useState(false);
+  const renderItem = (onSelect: (event: Event) => void, busy?: boolean) => (
+    <DropdownMenuItem className={WALLET_ITEM_CLASS} aria-busy={busy} onSelect={onSelect}>
+      <Wallet className='w-4 h-4' />
+      <span>{label}</span>
+    </DropdownMenuItem>
+  );
+  const renderEarly = (busy: boolean) => (
+    <>
+      {renderItem((event) => {
+        event.preventDefault();
+        setTappedEarly(true);
+      }, busy)}
+      {tappedEarly ? (
+        <LazyOverlay onClose={() => setTappedEarly(false)}>
+          <WalletPanelLoadState />
+        </LazyOverlay>
+      ) : null}
+    </>
+  );
+
+  return (
+    <ErrorBoundary fallback={renderEarly(false)}>
+      <Suspense fallback={renderEarly(true)}>
+        <WalletModal defaultOpen={tappedEarly}>{renderItem((event) => event.preventDefault())}</WalletModal>
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
 interface AccountSwitcherProps {
   onAddAccountClick: () => void;
 }
@@ -38,6 +88,12 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
   const { currentUser, otherUsers, setLogin, removeLogin } = useLoggedInAccounts();
   const { clearSession } = useDivineSession();
   const navigate = useNavigate();
+  const hasCurrentUser = !!currentUser;
+
+  useEffect(() => {
+    // Fetched once the page is idle, so the first tap on the wallet item opens the panel at once.
+    if (hasCurrentUser && isCashuWalletEnabled()) prefetchWhenIdle([loadWalletModal]);
+  }, [hasCurrentUser]);
 
   if (!currentUser) return null;
 
@@ -163,16 +219,8 @@ export function AccountSwitcher({ onAddAccountClick }: AccountSwitcherProps) {
               <DropdownMenuSeparator />
             </>
           ) : null}
-          {/* Wallet Settings temporarily hidden */}
-          {/* <WalletModal>
-            <DropdownMenuItem
-              className='flex items-center gap-2 cursor-pointer p-2 rounded-md'
-              onSelect={(e) => e.preventDefault()}
-            >
-              <Wallet className='w-4 h-4' />
-              <span>Wallet Settings</span>
-            </DropdownMenuItem>
-          </WalletModal> */}
+          {/* Wallet entry point; shown only where the built-in wallet is switched on */}
+          {isCashuWalletEnabled() ? <WalletMenuEntry label={t('walletModal.walletSettings')} /> : null}
           {!isJwtCurrentUser ? (
             <DropdownMenuItem
               onClick={onAddAccountClick}

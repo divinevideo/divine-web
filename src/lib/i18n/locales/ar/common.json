@@ -2,7 +2,8 @@
   "common": {
     "language": "اللغة",
     "moreOptions": "خيارات إضافية",
-    "playAll": "تشغيل الكل"
+    "playAll": "تشغيل الكل",
+    "autoPlay": "تشغيل تلقائي"
   },
   "nav": {
     "home": "الرئيسية",
@@ -363,7 +364,22 @@
     "defaultComment": "Zapped with MKStack!",
     "invoiceCopiedTitle": "تم نسخ الفاتورة.",
     "invoiceCopiedDescription": "الصقها في محفظتك.",
-    "close": "إغلاق"
+    "close": "إغلاق",
+    "zapButtonLabel": "أرسل Zap لهذا المبدع",
+    "walletBalance": "محفظة Divine: {{amount}} sats",
+    "loginTitle": "سجّل الدخول أولاً.",
+    "loginDescription": "يجب أن تسجّل الدخول لإرسال Zap.",
+    "zappedTitle": "تم الإرسال.",
+    "zappedDescription": "{{amount}} sats في الطريق.",
+    "zappedFromWalletDescription": "{{amount}} sats مباشرة من محفظة Divine الخاصة بك.",
+    "pendingTitle": "الـZap ما زال في الطريق.",
+    "pendingDescription": "لا نعرف بعد إن كان قد وصل. لا تدفع مرة أخرى. تحقق من رصيدك بعد دقيقة.",
+    "cannotReceiveTitle": "لا يمكن استقبال الـzaps هنا بعد.",
+    "cannotReceiveDescription": "هذا المبدع لم يُعدّ بعد طريقة لاستقبال الـzaps.",
+    "nwcFailedTitle": "فشل الدفع عبر NWC",
+    "weblnFailedTitle": "فشل الدفع عبر WebLN",
+    "railFailedDescription": "{{error}}. نجرّب طريقة دفع أخرى.",
+    "failedTitle": "فشل الـZap"
   },
   "walletModal": {
     "walletSettings": "إعدادات المحفظة",
@@ -400,7 +416,28 @@
     "connectionUriRequiredTitle": "رابط الاتصال مطلوب",
     "connectionUriRequiredDescription": "يرجى إدخال رابط اتصال NWC صالح.",
     "activeWalletChangedTitle": "تم تغيير المحفظة النشطة",
-    "activeWalletChangedDescription": "المحفظة المختارة أصبحت نشطة الآن للـzaps."
+    "activeWalletChangedDescription": "المحفظة المختارة أصبحت نشطة الآن للـzaps.",
+    "divineWallet": "محفظة Divine",
+    "divineWalletDescription": "ecash للـzaps، مدمجة. اشحنها عبر Lightning.",
+    "walletLoading": "جارٍ فتح محفظتك...",
+    "walletUnavailable": "طريقة تسجيل الدخول هذه لا تستطيع فتح محفظة.",
+    "walletError": "تعذّرت قراءة محفظتك، لذلك لم نغيّر فيها شيئاً. حاول مرة أخرى بعد قليل.",
+    "retry": "حاول مرة أخرى",
+    "mintUrlLabel": "رابط الـmint",
+    "addMint": "إضافة mint",
+    "mintHelp": "الـmint يحفظ الـsats التي تقوم عليها محفظتك. أضف فقط ما تثق به.",
+    "mintAddFailedTitle": "هذا الـmint لم يعمل.",
+    "pendingAmount": "{{amount}} sats ما زالت قيد التسوية",
+    "depositAmountLabel": "المبلغ بوحدة sats",
+    "deposit": "إضافة sats",
+    "depositInvoiceHelp": "ادفع فاتورة Lightning هذه لإضافة {{amount}} sats. ستظهر هنا فور وصولها.",
+    "depositQrAlt": "رمز QR لفاتورة الإيداع",
+    "copyInvoice": "نسخ الفاتورة",
+    "cancelDeposit": "إلغاء",
+    "depositLandedTitle": "وصلت الـsats.",
+    "depositLandedDescription": "تمت إضافة {{amount}} sats إلى محفظتك.",
+    "depositFailedTitle": "تعذّر إنشاء هذه الفاتورة.",
+    "localOnlyNote": "حالياً رصيدك محفوظ في هذا المتصفح. مسح بيانات الموقع يحذفه."
   },
   "profileHeader": {
     "copyNpubTitle": "نسخ npub",
@@ -733,7 +770,21 @@
     "blockedUsersTitle_zero": "لا مستخدمين محظورين ({{count}})",
     "blockedUsersTitle_two": "مستخدمان محظوران ({{count}})",
     "blockedUsersTitle_few": "مستخدمون محظورون ({{count}})",
-    "blockedUsersTitle_many": "مستخدمون محظورون ({{count}})"
+    "blockedUsersTitle_many": "مستخدمون محظورون ({{count}})",
+    "nsfwCardTitle": "محتوى للبالغين (NSFW)",
+    "nsfwCardDescription": "إدارة الوصول إلى محتوى NSFW (+18) لتطبيقات Divine على الجوال (بما في ذلك iOS) ومزامنة تأكيد عمر 18+.",
+    "nsfwConfirmAdultLabel": "أؤكد أن عمري 18 عاماً أو أكثر",
+    "nsfwConfirmAdultHint": "مطلوب لفتح إعدادات محتوى NSFW لحسابك.",
+    "nsfwFilterShow": "إظهار",
+    "nsfwFilterWarn": "تحذير",
+    "nsfwFilterHide": "تصفية",
+    "nsfwLockedForMinor": "إعدادات محتوى البالغين مقفلة لحسابك.",
+    "nsfwSignerUnsupported": "سجّل الدخول بموقّع يدعم NIP-44 لمزامنة إعدادات NSFW عبر الأجهزة.",
+    "nsfwSavedToast": "تم تحديث تفضيلات NSFW",
+    "nsfwSaveFailedToast": "تعذّر حفظ تفضيلات NSFW. يرجى المحاولة مرة أخرى.",
+    "nsfwStatusUnknown": "تعذّر تأكيد حالة حسابك. يرجى المحاولة مرة أخرى.",
+    "nsfwLoadFailed": "تعذّر تحميل تفضيلاتك المتزامنة. حاول مرة أخرى قبل تغيير الإعدادات.",
+    "nsfwRetryButton": "حاول مرة أخرى"
   },
   "linkedAccountsSettings": {
     "copy": "نسخ",
@@ -1643,6 +1694,11 @@
   },
   "uiSheet": {
     "close": "إغلاق"
+  },
+  "lazyOverlay": {
+    "loading": "جارٍ التحميل…",
+    "loadFailed": "تعذّر تحميل هذا المحتوى.",
+    "reloadPage": "إعادة تحميل الصفحة"
   },
   "uiDialog": {
     "close": "إغلاق"

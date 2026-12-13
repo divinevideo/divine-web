@@ -21,7 +21,20 @@ describe('applyStaticResponseHeaders', () => {
 
     expect(headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
     expect(headers.get('Surrogate-Control')).toBeNull();
-    expect(headers.get('Vary')).toContain('X-Original-Host');
+    expect(headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host, Accept-Encoding');
+  });
+
+  it('adds Accept-Encoding to Vary when static-publish only emits collection Vary', () => {
+    const headers = applyStaticResponseHeaders(new Headers({
+      'Content-Type': 'application/javascript',
+      'Cache-Control': 'max-age=31536000',
+      'Content-Encoding': 'br',
+      'Vary': 'X-Publisher-Server-Collection',
+    }), { isHtml: false });
+
+    expect(headers.get('Vary')).toBe(
+      'X-Publisher-Server-Collection, X-Original-Host, X-Forwarded-Host, Accept-Encoding',
+    );
   });
 
   it('adds both host headers to Vary without dropping existing tokens', () => {
@@ -33,7 +46,7 @@ describe('applyStaticResponseHeaders', () => {
     expect(headers.get('Vary')).toBe('Accept-Encoding, X-Original-Host, X-Forwarded-Host');
   });
 
-  it('strips compression-coupled headers when the body was decoded for rewriting', () => {
+  it('strips compression-coupled headers and omits Accept-Encoding Vary when decoded', () => {
     // Regression for #435: feed injection reads the body back as a plain string, so the
     // returned bytes are identity-encoded and must not advertise the original br/gzip.
     const headers = applyStaticResponseHeaders(new Headers({
@@ -47,6 +60,7 @@ describe('applyStaticResponseHeaders', () => {
     expect(headers.get('Content-Length')).toBeNull();
     expect(headers.get('ETag')).toBeNull();
     expect(headers.get('Cache-Control')).toBe('no-store');
+    expect(headers.get('Vary')).toBe('X-Original-Host, X-Forwarded-Host');
   });
 
   it('keeps Content-Encoding intact when the body is passed through untouched', () => {

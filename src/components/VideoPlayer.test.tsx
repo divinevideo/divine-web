@@ -80,6 +80,15 @@ vi.mock('@/lib/analytics', () => ({
   trackFirstVideoPlayback: vi.fn(),
 }));
 
+vi.mock('@/lib/bunnyPlayback', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/bunnyPlayback')>();
+  return {
+    ...actual,
+    getCachedBunnyPlaybackPaths: vi.fn(() => actual.EMPTY_BUNNY_PATHS),
+    selectBunnyPlaybackPaths: vi.fn().mockResolvedValue(actual.EMPTY_BUNNY_PATHS),
+  };
+});
+
 vi.mock('@/components/AgeRestrictedMediaPlaceholder', () => ({
   AgeRestrictedMediaPlaceholder: ({
     actionLabel,
@@ -1995,6 +2004,105 @@ describe('VideoPlayer', () => {
       fireEvent.pause(video);
 
       expect(changes).toEqual([true]);
+    });
+
+    it('preloads src with preload="auto" while inactive when prepareMedia is enabled', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(),
+        activeVideoId: 'fullscreen:active-clip',
+      });
+      const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+
+      const { container } = render(
+        <VideoPlayer
+          videoId="next-clip"
+          playbackId="fullscreen:next-clip"
+          src="https://example.com/next-clip.mp4"
+          manageVisibility={false}
+          prepareMedia
+        />,
+      );
+
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected video element');
+
+      await waitFor(() => {
+        expect(video.src).toBe('https://example.com/next-clip.mp4');
+      });
+      expect(video.preload).toBe('auto');
+      expect(playSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not pause a synchronously handed-off player before React commits activeVideoId', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(),
+        activeVideoId: 'fullscreen:prev-clip',
+        getActiveVideoId: () => 'fullscreen:next-clip',
+      });
+      const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+
+      const { container } = render(
+        <VideoPlayer
+          videoId="next-clip"
+          playbackId="fullscreen:next-clip"
+          src="https://example.com/next-clip.mp4"
+          manageVisibility={false}
+          prepareMedia
+        />,
+      );
+
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected video element');
+      pauseSpy.mockClear();
+
+      fireEvent.play(video);
+      fireEvent.playing(video);
+
+      expect(pauseSpy).not.toHaveBeenCalled();
+    });
+
+    it('falls back to muted playback when unmuted autoplay is blocked on cold load', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const mockSetGlobalMuted = vi.fn();
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(),
+        activeVideoId: 'fullscreen:shared-clip',
+        globalMuted: false,
+        setGlobalMuted: mockSetGlobalMuted,
+      });
+
+      const mutedAtCalls: boolean[] = [];
+      const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play')
+        .mockImplementationOnce(function (this: HTMLMediaElement) {
+          mutedAtCalls.push(this.muted);
+          return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+        })
+        .mockImplementation(function (this: HTMLMediaElement) {
+          mutedAtCalls.push(this.muted);
+          return Promise.resolve();
+        });
+
+      const { container } = render(
+        <VideoPlayer
+          videoId="shared-clip"
+          playbackId="fullscreen:shared-clip"
+          src="https://example.com/shared-clip.mp4"
+          retryMutedAutoplay
+          manageVisibility={false}
+        />,
+      );
+
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected video element');
+
+      await waitFor(() => {
+        expect(mockSetGlobalMuted).toHaveBeenCalledWith(true);
+      });
+      expect(video.muted).toBe(true);
+      expect(mutedAtCalls.slice(0, 2)).toEqual([false, true]);
+      expect(playSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
   });
 });

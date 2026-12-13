@@ -1,3 +1,4 @@
+import { API_CONFIG } from '@/config/api';
 import { DIVINE_LOGIN_ORIGIN } from '@/lib/divineLoginOrigin';
 
 type SentryExceptionValue = {
@@ -37,6 +38,7 @@ type BreadcrumbLike = {
   data?: Record<string, unknown>;
 };
 
+const ALLOWED_PRODUCTION_SENTRY_ROOT_DOMAINS = ['divine.video', 'dvine.video'] as const;
 const MEDIA_HOSTNAME = 'media.divine.video';
 const FUNNELCAKE_API_HOSTNAMES = new Set([
   'api.divine.video',
@@ -47,11 +49,70 @@ const FUNNELCAKE_RELAY_HOSTNAMES = new Set([
   'relay.staging.divine.video',
 ]);
 const HEX_64_RE = /^[a-f0-9]{64}$/i;
+const HEX_64_WITH_EXT_RE = /^[a-f0-9]{64}(\.[a-z0-9]+)?$/i;
+const NOSTR_BECH32_RE = /^(?:npub|naddr|note|nevent|nprofile)1[a-z0-9]+$/i;
+const NUMERIC_SEGMENT_RE = /^\d+$/ ;
 const HTTP_CLIENT_MESSAGE_RE = /^HTTP Client Error with status code:\s*(\d{3})$/i;
 const OPTIONAL_IMAGE_EXTENSION_RE = /\.(?:avif|gif|jpe?g|png|webp)$/i;
 const OPTIONAL_PREVIEW_PATH_SEGMENT_RE = /\/(?:poster|preview|thumbnail|thumb)(?:\/|$)/i;
 const SUBTITLE_PATH_RE = /(?:\/vtt(?:\/|$)|\.vtt$)/i;
 const HLS_MANIFEST_PATH_RE = /\/hls\/[^/]+\.m3u8$/i;
+const NIP05_WELL_KNOWN_PATH = '/.well-known/nostr.json';
+
+/**
+ * Returns true only for Divine-owned public production hostnames
+ * (divine.video, *.divine.video, dvine.video, *.dvine.video).
+ * Rejects suffix spoofs, preview/edgecompute hosts, and third-party proxies.
+ */
+export function isAllowedProductionSentryHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/\.$/, '');
+  if (!normalized) {
+    return false;
+  }
+
+  return ALLOWED_PRODUCTION_SENTRY_ROOT_DOMAINS.some((domain) => {
+    if (normalized === domain) {
+      return true;
+    }
+    if (!normalized.endsWith(`.${domain}`)) {
+      return false;
+    }
+    const prefix = normalized.slice(0, -(domain.length + 1));
+    return prefix.length > 0
+      && !prefix.startsWith('.')
+      && !prefix.endsWith('.')
+      && !prefix.includes('..');
+  });
+}
+
+function safeOrigin(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+function normalizePathname(pathname: string): string {
+  return pathname.replace(/\/+$/, '') || '/';
+}
+
+function parseHttpClientEventUrl(event: SentryEventLike): URL | null {
+  if (!isHttpClientEvent(event)) {
+    return null;
+  }
+
+  const requestUrl = toSafeString(event.request?.url);
+  if (!requestUrl) {
+    return null;
+  }
+
+  try {
+    return new URL(requestUrl);
+  } catch {
+    return null;
+  }
+}
 
 function toSafeString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
@@ -168,40 +229,167 @@ function isKeyExportUrl(value: string): boolean {
   }
 }
 
-/**
- * Filters raw "HTTP Client Error" events for Funnelcake REST API requests.
- *
- * Only suppress endpoints whose call sites emit a replacement
- * FunnelcakeFallbackError. Other Funnelcake REST failures must keep their raw
- * HTTP-client event so Sentry does not lose the only signal for that failure.
- */
-export function shouldDropFunnelcakeHttpClientEvent(event: SentryEventLike): boolean {
-  if (!isHttpClientEvent(event)) {
-    return false;
-  }
+function isFunnelcakeVideoStatsPath(pathname: string): boolean {
+  const segments = normalizePathname(pathname).split('/').filter(Boolean);
+  return segments.length === 4
+    && segments[0] === 'api'
+    && segments[1] === 'videos'
+    && segments[2].length > 0
+    && segments[2] !== 'stats'
+    && segments[2] !== 'bulk'
+    && segments[3] === 'stats';
+}
 
-  const requestUrl = toSafeString(event.request?.url);
-  if (!requestUrl) {
-    return false;
-  }
-
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(requestUrl);
-  } catch {
-    return false;
-  }
-
-  if (!isFunnelcakeFallbackReportedPath(parsedUrl.pathname)) {
-    return false;
-  }
-
+function isFunnelcakeHost(parsedUrl: URL): boolean {
   if (FUNNELCAKE_API_HOSTNAMES.has(parsedUrl.hostname)) {
     return true;
   }
 
   return FUNNELCAKE_RELAY_HOSTNAMES.has(parsedUrl.hostname)
     && parsedUrl.pathname.startsWith('/api/');
+}
+
+function normalizeHttpClientPathSegment(segment: string): string {
+  const hexMatch = segment.match(HEX_64_WITH_EXT_RE);
+  if (hexMatch) {
+    return hexMatch[1] ? `:sha256${hexMatch[1].toLowerCase()}` : ':sha256';
+  }
+
+  if (NOSTR_BECH32_RE.test(segment)) {
+    return ':nostr_id';
+  }
+
+  if (NUMERIC_SEGMENT_RE.test(segment)) {
+    return ':id';
+  }
+
+  return segment;
+}
+
+function normalizeHttpClientPath(pathname: string): string {
+  const segments = normalizePathname(pathname).split('/').filter(Boolean);
+  if (segments.length === 0) {
+    return '/';
+  }
+
+  const normalized = segments.map((segment, index) => {
+    if (index === 2 && segments[0] === 'api' && segments[1] === 'users' && segment !== 'bulk') {
+      return ':id';
+    }
+
+    if (
+      index === 2
+      && segments[0] === 'api'
+      && segments[1] === 'videos'
+      && segment !== 'bulk'
+      && segment !== 'stats'
+    ) {
+      return ':id';
+    }
+
+    return normalizeHttpClientPathSegment(segment);
+  });
+
+  return `/${normalized.join('/')}`;
+}
+
+/**
+ * Returns a normalized Sentry fingerprint for httpClientIntegration events so
+ * per-hash / per-video / per-user failures group into one issue per route+status.
+ */
+export function getHttpClientEventFingerprint(event: SentryEventLike): string[] | null {
+  const parsedUrl = parseHttpClientEventUrl(event);
+  if (!parsedUrl) {
+    return null;
+  }
+
+  const statusCode = extractStatusCode(event);
+  if (statusCode === null) {
+    return null;
+  }
+
+  const method = toSafeString(event.request?.method)?.toUpperCase() ?? 'UNKNOWN';
+  const normalizedPath = normalizeHttpClientPath(parsedUrl.pathname);
+
+  return ['http-client', method, parsedUrl.hostname.toLowerCase(), normalizedPath, String(statusCode)];
+}
+
+/**
+ * Filters raw "HTTP Client Error" events for Funnelcake REST API requests.
+ *
+ * Only suppress endpoints whose call sites emit a replacement
+ * FunnelcakeFallbackError, plus expected 404 responses on per-video stats rows.
+ * Other Funnelcake REST failures must keep their raw HTTP-client event so
+ * Sentry does not lose the only signal for that failure.
+ */
+export function shouldDropFunnelcakeHttpClientEvent(event: SentryEventLike): boolean {
+  const parsedUrl = parseHttpClientEventUrl(event);
+  if (!parsedUrl || !isFunnelcakeHost(parsedUrl)) {
+    return false;
+  }
+
+  if (isFunnelcakeFallbackReportedPath(parsedUrl.pathname)) {
+    return true;
+  }
+
+  return isFunnelcakeVideoStatsPath(parsedUrl.pathname) && extractStatusCode(event) === 404;
+}
+
+/**
+ * Filters narrow, expected session/verifier HTTP client responses on
+ * Divine-owned backend services while keeping sign-in/refresh (`/api/oauth/token`),
+ * signing (`/api/nostr`), supporters (`/v1/me`), unexpected 4xx, and all 5xx visible.
+ */
+export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike): boolean {
+  const parsedUrl = parseHttpClientEventUrl(event);
+  if (!parsedUrl) {
+    return false;
+  }
+
+  const statusCode = extractStatusCode(event);
+  if (statusCode === null) {
+    return false;
+  }
+
+  const normalizedPath = normalizePathname(parsedUrl.pathname);
+  const loginOrigin = safeOrigin(DIVINE_LOGIN_ORIGIN);
+  // Expired sessions trigger routine 401s on /api/user/account; live-token
+  // signing errors remain visible via /api/nostr 401s.
+  if (
+    loginOrigin
+    && parsedUrl.origin === loginOrigin
+    && normalizedPath === '/api/user/account'
+    && statusCode === 401
+  ) {
+    return true;
+  }
+
+  const verificationOrigin = safeOrigin(API_CONFIG.verificationService.baseUrl);
+  if (
+    verificationOrigin
+    && parsedUrl.origin === verificationOrigin
+    && normalizedPath === API_CONFIG.verificationService.endpoints.verify
+    && statusCode === 400
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Filters httpClientIntegration errors from external third-party NIP-05 hosts
+ * (`/.well-known/nostr.json`) that Divine does not control, while keeping
+ * Divine-owned NIP-05 failures visible.
+ */
+export function shouldDropThirdPartyNip05HttpClientEvent(event: SentryEventLike): boolean {
+  const parsedUrl = parseHttpClientEventUrl(event);
+  if (!parsedUrl) {
+    return false;
+  }
+
+  return parsedUrl.pathname === NIP05_WELL_KNOWN_PATH
+    && !isAllowedProductionSentryHostname(parsedUrl.hostname);
 }
 
 export function shouldDropHandledKeyExportHttpClientEvent(event: SentryEventLike): boolean {
@@ -254,26 +442,15 @@ export function shouldDropKeyExportReplayEvent(event: ReplayRecordingEventLike):
  * Keep narrow allowlists to avoid hiding actionable production failures:
  * - 401/403 on gated media assets
  * - 404/422 on optional subtitles and preview/poster images
+ * - 404 on GET/HEAD HLS manifest probes (falling back to progressive MP4)
  * - 422 on HLS manifest HEAD probes
+ *
+ * Non-HLS HEAD/GET 404s (e.g. post-playback-failure checkMediaAuth probes for
+ * missing originals), 416s, and 5xx remain visible and group by normalized path.
  */
 export function shouldDropHandledMediaHttpClientEvent(event: SentryEventLike): boolean {
-  if (!isHttpClientEvent(event)) {
-    return false;
-  }
-
-  const requestUrl = toSafeString(event.request?.url);
-  if (!requestUrl) {
-    return false;
-  }
-
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(requestUrl);
-  } catch {
-    return false;
-  }
-
-  if (parsedUrl.hostname !== MEDIA_HOSTNAME) {
+  const parsedUrl = parseHttpClientEventUrl(event);
+  if (!parsedUrl || parsedUrl.hostname !== MEDIA_HOSTNAME) {
     return false;
   }
 
@@ -290,15 +467,15 @@ export function shouldDropHandledMediaHttpClientEvent(event: SentryEventLike): b
     return false;
   }
 
-  if (isSubtitlePath(parsedUrl.pathname)) {
+  if (isSubtitlePath(parsedUrl.pathname) || isOptionalPreviewPath(parsedUrl.pathname)) {
     return true;
   }
 
-  if (isOptionalPreviewPath(parsedUrl.pathname)) {
-    return true;
+  const method = toSafeString(event.request?.method)?.toUpperCase();
+
+  if (statusCode === 404) {
+    return (method === 'GET' || method === 'HEAD') && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
   }
 
-  return statusCode === 422
-    && event.request?.method === 'HEAD'
-    && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
+  return method === 'HEAD' && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
 }

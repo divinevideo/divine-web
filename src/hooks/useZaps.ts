@@ -1,321 +1,189 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
-import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useAuthor } from '@/hooks/useAuthor';
-import { useAppContext } from '@/hooks/useAppContext';
-import { useToast } from '@/hooks/useToast';
-import { useNWC } from '@/hooks/useNWCContext';
-import type { NWCConnection } from '@/hooks/useNWC';
-import { nip57 } from 'nostr-tools';
-import type { Event } from 'nostr-tools';
-import type { WebLNProvider } from 'webln';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+// ABOUTME: Sends a zap to a creator, choosing how to pay: nutzap, Divine wallet, NWC, WebLN, or a QR invoice
+// ABOUTME: Never tries a second way of paying once a payment's outcome is unknown
+
+import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import type { NostrEvent } from '@nostrify/nostrify';
+import type { WebLNProvider } from 'webln';
+
+import { PRIMARY_RELAY } from '@/config/relays';
+import { isNutzapSendEnabled } from '@/config/wallet';
+import { useAppContext } from '@/hooks/useAppContext';
+import { useAuthor } from '@/hooks/useAuthor';
+import { useCashuWallet } from '@/hooks/useCashuWallet';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useNWC } from '@/hooks/useNWCContext';
+import { useToast } from '@/hooks/useToast';
+import { KIND_NUTZAP_INFO } from '@/lib/cashu/nip60';
+import { parseNutzapInfo, type NutzapInfo } from '@/lib/cashu/nip61';
+import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
+import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps/zapRequest';
+import type { ZapTarget } from '@/lib/zaps/zapTarget';
+
+const NUTZAP_INFO_TIMEOUT_MS = 5000;
+const INVOICE_TIMEOUT_MS = 15000;
+
+/** A timeout says nothing about whether the wallet paid; it must not be treated as a failure. */
+function isUnknownOutcome(error: unknown): boolean {
+  return error instanceof Error && /timed? ?out|timeout/i.test(error.message);
+}
 
 export function useZaps(
-  target: Event | Event[],
+  target: ZapTarget | null,
   webln: WebLNProvider | null,
-  _nwcConnection: NWCConnection | null,
-  onZapSuccess?: () => void
+  onZapSuccess?: () => void,
 ) {
+  const { t } = useTranslation();
   const { nostr } = useNostr();
   const { toast } = useToast();
   const { user, signer } = useCurrentUser();
   const { config } = useAppContext();
-  const queryClient = useQueryClient();
-
-  // Handle the case where an empty array is passed (from ZapButton when external data is provided)
-  const actualTarget = Array.isArray(target) ? (target.length > 0 ? target[0] : null) : target;
-
-  const author = useAuthor(actualTarget?.pubkey);
+  const author = useAuthor(target?.pubkey);
   const { sendPayment, getActiveConnection } = useNWC();
+  const { wallet, snapshot: walletSnapshot } = useCashuWallet();
   const [isZapping, setIsZapping] = useState(false);
   const [invoice, setInvoice] = useState<string | null>(null);
 
-  // Cleanup state when component unmounts
-  useEffect(() => {
-    return () => {
-      setIsZapping(false);
-      setInvoice(null);
-    };
+  const recipient = target?.pubkey;
+  const lud16 = author.data?.metadata?.lud16;
+  const lud06 = author.data?.metadata?.lud06;
+  const hasLightningAddress = !!(lud16 || lud06);
+
+  // The API does not serve kind 10019 yet, so this is one relay read per
+  // opened zap dialog. It is never issued per feed card.
+  const nutzapInfoQuery = useQuery<NutzapInfo | null>({
+    queryKey: ['nutzap-info', recipient ?? ''],
+    enabled: !!recipient && isNutzapSendEnabled(),
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const events = await nostr.query(
+        [{ kinds: [KIND_NUTZAP_INFO], authors: [recipient!], limit: 1 }],
+        { signal: AbortSignal.any([signal, AbortSignal.timeout(NUTZAP_INFO_TIMEOUT_MS)]), relays: [PRIMARY_RELAY.url] },
+      );
+      const newest = events.sort((a, b) => b.created_at - a.created_at)[0];
+      return newest ? parseNutzapInfo(newest, { allowInsecureLocal: import.meta.env.DEV }) : null;
+    },
+  });
+  const nutzapInfo = nutzapInfoQuery.data ?? null;
+
+  const isResolvingRecipient = author.isLoading || (nutzapInfoQuery.isLoading && nutzapInfoQuery.fetchStatus !== 'idle');
+  const canReceive = hasLightningAddress || nutzapInfo !== null;
+
+  useEffect(() => () => {
+    setIsZapping(false);
+    setInvoice(null);
   }, []);
 
-  const { data: zapEvents, ...query } = useQuery<NostrEvent[], Error>({
-    queryKey: ['zaps', actualTarget?.id],
-    staleTime: 30000, // 30 seconds
-    refetchInterval: (query) => {
-      // Only refetch if the query is currently being observed (component is mounted)
-      return query.getObserversCount() > 0 ? 60000 : false;
-    },
-    queryFn: async (c) => {
-      if (!actualTarget) return [];
-
-      const signal = AbortSignal.any([c.signal, AbortSignal.timeout(5000)]);
-
-      // Query for zap receipts for this specific event
-      if (actualTarget.kind >= 30000 && actualTarget.kind < 40000) {
-        // Addressable event
-        const identifier = actualTarget.tags.find((t) => t[0] === 'd')?.[1] || '';
-        const events = await nostr.query([{
-          kinds: [9735],
-          '#a': [`${actualTarget.kind}:${actualTarget.pubkey}:${identifier}`],
-        }], { signal });
-        return events;
-      } else {
-        // Regular event
-        const events = await nostr.query([{
-          kinds: [9735],
-          '#e': [actualTarget.id],
-        }], { signal });
-        return events;
-      }
-    },
-    enabled: !!actualTarget?.id,
-  });
-
-  // Process zap events into simple counts and totals
-  const { zapCount, totalSats, zaps } = useMemo(() => {
-    if (!zapEvents || !Array.isArray(zapEvents) || !actualTarget) {
-      return { zapCount: 0, totalSats: 0, zaps: [] };
-    }
-
-    let count = 0;
-    let sats = 0;
-
-    zapEvents.forEach(zap => {
-      count++;
-
-      // Try multiple methods to extract the amount:
-
-      // Method 1: amount tag (from zap request, sometimes copied to receipt)
-      const amountTag = zap.tags.find(([name]) => name === 'amount')?.[1];
-      if (amountTag) {
-        const millisats = parseInt(amountTag);
-        sats += Math.floor(millisats / 1000);
-        return;
-      }
-
-      // Method 2: Extract from bolt11 invoice
-      const bolt11Tag = zap.tags.find(([name]) => name === 'bolt11')?.[1];
-      if (bolt11Tag) {
-        try {
-          const invoiceSats = nip57.getSatoshisAmountFromBolt11(bolt11Tag);
-          sats += invoiceSats;
-          return;
-        } catch (error) {
-          console.warn('Failed to parse bolt11 amount:', error);
-        }
-      }
-
-      // Method 3: Parse from description (zap request JSON)
-      const descriptionTag = zap.tags.find(([name]) => name === 'description')?.[1];
-      if (descriptionTag) {
-        try {
-          const zapRequest = JSON.parse(descriptionTag);
-          const requestAmountTag = zapRequest.tags?.find(([name]: string[]) => name === 'amount')?.[1];
-          if (requestAmountTag) {
-            const millisats = parseInt(requestAmountTag);
-            sats += Math.floor(millisats / 1000);
-            return;
-          }
-        } catch (error) {
-          console.warn('Failed to parse description JSON:', error);
-        }
-      }
-
-      console.warn('Could not extract amount from zap receipt:', zap.id);
-    });
-
-
-    return { zapCount: count, totalSats: sats, zaps: zapEvents };
-  }, [zapEvents, actualTarget]);
-
   const zap = async (amount: number, comment: string) => {
-    if (amount <= 0) {
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
+
+    if (!user || !signer) {
+      toast({ title: t('zapDialog.loginTitle'), description: t('zapDialog.loginDescription'), variant: 'destructive' });
       return;
     }
+    if (!target) return;
+
+    const succeed = (description: string) => {
+      setInvoice(null);
+      toast({ title: t('zapDialog.zappedTitle'), description });
+      onZapSuccess?.();
+    };
+    const stopAsPending = () => {
+      setInvoice(null);
+      toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
+      onZapSuccess?.();
+    };
 
     setIsZapping(true);
-    setInvoice(null); // Clear any previous invoice at the start
-
-    if (!user) {
-      toast({
-        title: 'Log in first.',
-        description: 'You need to be signed in to send a zap.',
-        variant: 'destructive',
-      });
-      setIsZapping(false);
-      return;
-    }
-
-    if (!actualTarget) {
-      toast({
-        title: 'Event not found',
-        description: 'Could not find the event to zap.',
-        variant: 'destructive',
-      });
-      setIsZapping(false);
-      return;
-    }
-
+    setInvoice(null);
     try {
-      if (!author.data || !author.data?.metadata || !author.data?.event ) {
+      // An earlier nutzap to this target that was never heard back from comes
+      // first, whatever the balance is now: it may already have gone through.
+      const earlier = wallet ? await wallet.settleEarlierNutzap(target) : null;
+      if (earlier?.status === 'paid') {
+        return succeed(t('zapDialog.zappedFromWalletDescription', { amount: earlier.delivered ?? amount }));
+      }
+      if (earlier) return stopAsPending();
+
+      // 1. Nutzap: ecash straight to the creator's wallet, no Lightning hop.
+      if (wallet && nutzapInfo && wallet.canNutzap(nutzapInfo, amount)) {
+        const sent = await wallet.sendNutzap(nutzapInfo, amount, target, comment);
+        if (sent.status === 'paid') {
+          return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
+        }
+        if (sent.status === 'unknown') return stopAsPending();
+      }
+
+      // 2. Lightning zap: get an invoice for a signed zap request.
+      const endpoint = await resolveZapEndpoint({ lud16, lud06 });
+      if (!endpoint) {
         toast({
-          title: 'Author not found',
-          description: 'Could not find the author of this item.',
+          title: t('zapDialog.cannotReceiveTitle'),
+          description: t('zapDialog.cannotReceiveDescription'),
           variant: 'destructive',
         });
-        setIsZapping(false);
         return;
       }
+      const amountMsat = amount * 1000;
+      const zapRequest = await signer.signEvent(buildZapRequest({
+        target,
+        amountMsat,
+        relays: [PRIMARY_RELAY.url, config.relayUrl],
+        comment,
+      }));
+      const newInvoice = await fetchZapInvoice(endpoint, amountMsat, zapRequest, AbortSignal.timeout(INVOICE_TIMEOUT_MS));
 
-      const { lud06, lud16 } = author.data.metadata;
-      if (!lud06 && !lud16) {
-        toast({
-          title: 'Lightning address not found',
-          description: 'The author does not have a lightning address configured.',
-          variant: 'destructive',
-        });
-        setIsZapping(false);
-        return;
+      // 3. Pay it. Move to the next way of paying only after a definite failure.
+      if (wallet && walletSnapshot.status === 'ready' && walletSnapshot.total > amount) {
+        const paid = await wallet.payInvoice(newInvoice, { maxAmount: amount });
+        if (paid.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
+        if (paid.status === 'unknown') return stopAsPending();
       }
 
-      // Get zap endpoint using the old reliable method
-      const zapEndpoint = await nip57.getZapEndpoint(author.data.event);
-      if (!zapEndpoint) {
-        toast({
-          title: 'Zap endpoint not found',
-          description: 'Could not find a zap endpoint for the author.',
-          variant: 'destructive',
-        });
-        setIsZapping(false);
-        return;
+      const nwcConnection = getActiveConnection();
+      if (nwcConnection?.connectionString && nwcConnection.isConnected) {
+        try {
+          await sendPayment(nwcConnection, newInvoice);
+          return succeed(t('zapDialog.zappedDescription', { amount }));
+        } catch (error) {
+          console.error('NWC payment failed:', error);
+          // Over a relay, most failures leave the outcome open. Only a definite one may fall through.
+          if (!(error instanceof NwcPaymentError && error.outcome === 'failed')) return stopAsPending();
+          toast({
+            title: t('zapDialog.nwcFailedTitle'),
+            description: t('zapDialog.railFailedDescription', { error: error instanceof Error ? error.message : '' }),
+            variant: 'destructive',
+          });
+        }
       }
 
-      // Create zap request - use appropriate event format based on kind
-      // For addressable events (30000-39999), pass the object to get 'a' tag
-      // For all other events, pass the ID string to get 'e' tag
-      const event = (actualTarget.kind >= 30000 && actualTarget.kind < 40000)
-        ? actualTarget
-        : actualTarget.id;
-
-      const zapAmount = amount * 1000; // convert to millisats
-
-      const zapRequest = nip57.makeZapRequest({
-        pubkey: actualTarget.pubkey,
-        event: event as unknown as Event, // Can be string (event ID) or Event object for addressable events
-        amount: zapAmount,
-        relays: [config.relayUrl],
-        comment
-      });
-
-      // Sign the zap request (but don't publish to relays - only send to LNURL endpoint)
-      if (!signer) {
-        throw new Error('No signer available');
+      if (webln) {
+        try {
+          await webln.sendPayment(newInvoice);
+          return succeed(t('zapDialog.zappedDescription', { amount }));
+        } catch (error) {
+          console.error('WebLN payment failed:', error);
+          if (isUnknownOutcome(error)) return stopAsPending();
+          toast({
+            title: t('zapDialog.weblnFailedTitle'),
+            description: t('zapDialog.railFailedDescription', { error: error instanceof Error ? error.message : '' }),
+            variant: 'destructive',
+          });
+        }
       }
-      const signedZapRequest = await signer.signEvent(zapRequest);
 
-      try {
-        const res = await fetch(`${zapEndpoint}?amount=${zapAmount}&nostr=${encodeURI(JSON.stringify(signedZapRequest))}`);
-            const responseData = await res.json();
-
-            if (!res.ok) {
-              throw new Error(`HTTP ${res.status}: ${responseData.reason || 'Unknown error'}`);
-            }
-
-            const newInvoice = responseData.pr;
-            if (!newInvoice || typeof newInvoice !== 'string') {
-              throw new Error('Lightning service did not return a valid invoice');
-            }
-
-            // Get the current active NWC connection dynamically
-            const currentNWCConnection = getActiveConnection();
-
-            // Try NWC first if available and properly connected
-            if (currentNWCConnection && currentNWCConnection.connectionString && currentNWCConnection.isConnected) {
-              try {
-                await sendPayment(currentNWCConnection, newInvoice);
-
-                // Clear states immediately on success
-                setIsZapping(false);
-                setInvoice(null);
-
-                toast({
-                  title: 'Zapped.',
-                  description: `${amount} sats, sent via NWC.`,
-                });
-
-                // Invalidate zap queries to refresh counts
-                queryClient.invalidateQueries({ queryKey: ['zaps'] });
-
-                // Close dialog last to ensure clean state
-                onZapSuccess?.();
-                return;
-              } catch (nwcError) {
-                console.error('NWC payment failed, falling back:', nwcError);
-
-                // Show specific NWC error to user for debugging
-                const errorMessage = nwcError instanceof Error ? nwcError.message : 'Unknown NWC error';
-                toast({
-                  title: 'NWC payment failed',
-                  description: `${errorMessage}. Falling back to other payment methods...`,
-                  variant: 'destructive',
-                });
-              }
-            }
-            
-            if (webln) {  // Try WebLN next
-              try {
-                await webln.sendPayment(newInvoice);
-
-                // Clear states immediately on success
-                setIsZapping(false);
-                setInvoice(null);
-
-                toast({
-                  title: 'Zapped.',
-                  description: `${amount} sats, on the way.`,
-                });
-
-                // Invalidate zap queries to refresh counts
-                queryClient.invalidateQueries({ queryKey: ['zaps'] });
-
-                // Close dialog last to ensure clean state
-                onZapSuccess?.();
-              } catch (weblnError) {
-                console.error('webln payment failed, falling back:', weblnError);
-
-                // Show specific WebLN error to user for debugging
-                const errorMessage = weblnError instanceof Error ? weblnError.message : 'Unknown WebLN error';
-                toast({
-                  title: 'WebLN payment failed',
-                  description: `${errorMessage}. Falling back to other payment methods...`,
-                  variant: 'destructive',
-                });
-
-                setInvoice(newInvoice);
-                setIsZapping(false);
-              }
-            } else { // Default - show QR code and manual Lightning URI
-              setInvoice(newInvoice);
-              setIsZapping(false);
-            }
-          } catch (err) {
-            console.error('Zap error:', err);
-            toast({
-              title: 'Zap failed',
-              description: (err as Error).message,
-              variant: 'destructive',
-            });
-            setIsZapping(false);
-          }
-    } catch (err) {
-      console.error('Zap error:', err);
+      // 4. No wallet paid it: show the invoice to pay by hand.
+      setInvoice(newInvoice);
+    } catch (error) {
+      console.error('Zap error:', error);
       toast({
-        title: 'Zap failed',
-        description: (err as Error).message,
+        title: t('zapDialog.failedTitle'),
+        description: error instanceof Error ? error.message : undefined,
         variant: 'destructive',
       });
+    } finally {
       setIsZapping(false);
     }
   };
@@ -325,14 +193,13 @@ export function useZaps(
   }, []);
 
   return {
-    zaps,
-    zapCount,
-    totalSats,
-    ...query,
     zap,
     isZapping,
     invoice,
     setInvoice,
     resetInvoice,
+    canReceive,
+    isResolvingRecipient,
+    walletBalance: walletSnapshot.status === 'ready' ? walletSnapshot.total : null,
   };
 }

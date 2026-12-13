@@ -26,7 +26,7 @@ import { feedUrls } from '@/lib/feedUrls';
 import { usePlatformStats } from '@/hooks/usePlatformStats';
 import { LanguageMenu } from '@/components/LanguageMenu';
 import { SocialLinks } from '@/components/SocialLinks';
-import { getTranslatedCategoryLabel } from '@/lib/constants/categories';
+import { getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
 import { getSupportDmConversationPath } from '@/lib/dmAccessPolicy';
 import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/mobileStoreLinks';
 import { SmartLink } from '@/components/SmartLink';

@@ -2,7 +2,8 @@
   "common": {
     "language": "言語",
     "moreOptions": "その他のオプション",
-    "playAll": "すべて再生"
+    "playAll": "すべて再生",
+    "autoPlay": "自動再生"
   },
   "nav": {
     "home": "ホーム",
@@ -347,7 +348,22 @@
     "defaultComment": "MKStackからZap！",
     "invoiceCopiedTitle": "インボイスをコピーしました。",
     "invoiceCopiedDescription": "ウォレットに貼り付けてください。",
-    "close": "閉じる"
+    "close": "閉じる",
+    "zapButtonLabel": "このクリエイターにZapを送る",
+    "walletBalance": "Divineウォレット: {{amount}} sats",
+    "loginTitle": "まずログインしてください。",
+    "loginDescription": "Zapを送るにはログインが必要です。",
+    "zappedTitle": "Zapしました。",
+    "zappedDescription": "{{amount}} satsを送信中です。",
+    "zappedFromWalletDescription": "{{amount}} satsをDivineウォレットから直接送りました。",
+    "pendingTitle": "Zapはまだ送信中です。",
+    "pendingDescription": "届いたかどうかまだ確認できません。もう一度支払わないでください。1分後に残高を確認してください。",
+    "cannotReceiveTitle": "まだZapを受け取れません。",
+    "cannotReceiveDescription": "このクリエイターはZapの受け取り方法をまだ設定していません。",
+    "nwcFailedTitle": "NWCでの支払いに失敗しました",
+    "weblnFailedTitle": "WebLNでの支払いに失敗しました",
+    "railFailedDescription": "{{error}}。別の支払い方法を試します。",
+    "failedTitle": "Zapに失敗しました"
   },
   "walletModal": {
     "walletSettings": "ウォレット設定",
@@ -380,7 +396,28 @@
     "connectionUriRequiredTitle": "接続URIが必要です",
     "connectionUriRequiredDescription": "有効なNWC接続URIを入力してください。",
     "activeWalletChangedTitle": "アクティブなウォレットを変更しました",
-    "activeWalletChangedDescription": "選択したウォレットがZapに使用されます。"
+    "activeWalletChangedDescription": "選択したウォレットがZapに使用されます。",
+    "divineWallet": "Divineウォレット",
+    "divineWalletDescription": "Zap用のecashを内蔵。Lightningでチャージできます。",
+    "walletLoading": "ウォレットを開いています...",
+    "walletUnavailable": "このログイン方法ではウォレットを開けません。",
+    "walletError": "ウォレットを読み込めなかったため、何も変更していません。少し待ってからもう一度お試しください。",
+    "retry": "もう一度試す",
+    "mintUrlLabel": "MintのURL",
+    "addMint": "Mintを追加",
+    "mintHelp": "Mintはウォレットのsatsを預かります。信頼できるものだけを追加してください。",
+    "mintAddFailedTitle": "そのMintは使えませんでした。",
+    "pendingAmount": "{{amount}} satsを処理中",
+    "depositAmountLabel": "金額(sats)",
+    "deposit": "satsを追加",
+    "depositInvoiceHelp": "このLightningインボイスを支払うと{{amount}} satsが追加されます。着金するとここに表示されます。",
+    "depositQrAlt": "入金用インボイスのQRコード",
+    "copyInvoice": "インボイスをコピー",
+    "cancelDeposit": "キャンセル",
+    "depositLandedTitle": "satsが届きました。",
+    "depositLandedDescription": "{{amount}} satsをウォレットに追加しました。",
+    "depositFailedTitle": "インボイスを作成できませんでした。",
+    "localOnlyNote": "現在、残高はこのブラウザに保存されています。サイトデータを消去すると失われます。"
   },
   "profileHeader": {
     "copyNpubTitle": "npubをコピー",
@@ -685,7 +722,21 @@
     "noBlockedUsers": "ブロック中のユーザーはいません。",
     "toastUnblockedTitle": "ブロック解除しました",
     "toastUnblockedDescription": "ブロック済みユーザーから削除しました。動画が再び表示されることがあります。",
-    "toastUnblockFailed": "ブロック解除に失敗しました。もう一度試してください。"
+    "toastUnblockFailed": "ブロック解除に失敗しました。もう一度試してください。",
+    "nsfwCardTitle": "成人向けコンテンツ（NSFW）",
+    "nsfwCardDescription": "サインイン済みのDivineモバイルアプリ（iOSを含む）での18歳以上向けNSFWコンテンツへのアクセスを管理し、18歳以上の確認を同期します。",
+    "nsfwConfirmAdultLabel": "18歳以上であることを確認します",
+    "nsfwConfirmAdultHint": "アカウントのNSFWコンテンツ設定を利用するには確認が必要です。",
+    "nsfwFilterShow": "表示",
+    "nsfwFilterWarn": "警告",
+    "nsfwFilterHide": "非表示",
+    "nsfwLockedForMinor": "このアカウントでは成人向けコンテンツ設定がロックされています。",
+    "nsfwSignerUnsupported": "デバイス間でNSFW設定を同期するには、NIP-44対応のサイナーでログインしてください。",
+    "nsfwSavedToast": "NSFW設定を更新しました",
+    "nsfwSaveFailedToast": "NSFW設定を保存できませんでした。もう一度お試しください。",
+    "nsfwStatusUnknown": "アカウントのステータスを確認できませんでした。もう一度お試しください。",
+    "nsfwLoadFailed": "同期された設定を読み込めませんでした。変更する前にもう一度お試しください。",
+    "nsfwRetryButton": "再試行"
   },
   "linkedAccountsSettings": {
     "copy": "コピー",
@@ -1543,6 +1594,11 @@
   },
   "uiSheet": {
     "close": "クローズ"
+  },
+  "lazyOverlay": {
+    "loading": "読み込み中…",
+    "loadFailed": "読み込めませんでした。",
+    "reloadPage": "ページを再読み込み"
   },
   "uiDialog": {
     "close": "クローズ"

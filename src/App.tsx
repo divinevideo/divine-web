@@ -20,6 +20,8 @@ import { NostrLoginProvider } from '@nostrify/react/login';
 import { AppProvider } from '@/components/AppProvider';
 import { LocaleDirectionProvider } from '@/components/LocaleDirectionProvider';
 import { NWCProvider } from '@/contexts/NWCContext';
+import { isCashuWalletEnabled } from '@/config/wallet';
+import { CashuWalletAutoInit } from '@/components/wallet/CashuWalletAutoInit';
 import { AppConfig } from '@/contexts/AppContext';
 import { VideoPlaybackProvider } from '@/contexts/VideoPlaybackContext';
 import { FullscreenFeedProvider } from '@/contexts/FullscreenFeedContext';
@@ -70,6 +72,7 @@ export function App() {
                 <EventCachePreloader />
                 <SentryUserSync />
                 <NWCProvider>
+                  {isCashuWalletEnabled() ? <CashuWalletAutoInit /> : null}
                   <VideoPlaybackProvider>
                     <FullscreenFeedProvider>
                       <TooltipProvider>

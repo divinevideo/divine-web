@@ -2,7 +2,7 @@
 // ABOUTME: Uses video provider hook with automatic Funnelcake/WebSocket selection
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { performanceMonitor } from '@/lib/performanceMonitoring';
@@ -10,9 +10,6 @@ import { VideoCamera as Video, CircleNotch as Loader2, Play } from '@phosphor-ic
 import { VideoCardWithMetrics } from '@/components/VideoCardWithMetrics';
 import { MobileAppLink } from '@/components/MobileAppLink';
 import { VideoGrid } from '@/components/VideoGrid';
-const AddToListDialog = lazy(() =>
-  import('@/components/AddToListDialog').then((m) => ({ default: m.AddToListDialog }))
-);
 import { useVideoProvider } from '@/hooks/useVideoProvider';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
@@ -91,7 +88,6 @@ export function VideoFeed({
   const { t } = useTranslation();
   const location = useLocation();
   const [showCommentsForVideo, setShowCommentsForVideo] = useState<string | null>(null);
-  const [showListDialog, setShowListDialog] = useState<{ videoId: string; videoPubkey: string } | null>(null);
   const [firstPlayedVideoId, setFirstPlayedVideoId] = useState<string | null>(null);
   const mountTimeRef = useRef<number | null>(null);
   // The impression effect re-runs on every appended page; this keeps the
@@ -312,9 +308,7 @@ export function VideoFeed({
   const compilationUrl = filteredVideos.length > 0
     ? buildCompilationPlaybackUrl(currentSurface, {
         start: 0,
-        extraParams: {
-          sort: sortMode,
-        },
+        extraParams: sortMode ? { sort: sortMode } : undefined,
       })
     : null;
   const compilationLauncher = compilationUrl ? (
@@ -323,7 +317,13 @@ export function VideoFeed({
         type="button"
         variant="ghost"
         size="sm"
-        onClick={() => navigate(compilationUrl)}
+        onClick={() => {
+          if (feedType === 'profile' && pubkey) {
+            navigate(compilationUrl, { ownerPubkey: pubkey });
+          } else {
+            navigate(compilationUrl);
+          }
+        }}
         className="gap-2"
       >
         <Play className="h-4 w-4" />
@@ -360,6 +360,8 @@ export function VideoFeed({
     videos: filteredVideos,
     fetchNextPage,
     hasNextPage: hasNextPage ?? false,
+    isFetchingNextPage,
+    pageProgress: data?.pages.length,
   });
 
   // Stable callbacks for comment handling - MUST be before any early returns
@@ -554,6 +556,8 @@ export function VideoFeed({
 
   // Only create VideoCard components for videos in the visible range
   // Use infinite scroll component for smooth pagination
+  const navigationContext = { source: feedType, hashtag, pubkey, featuredTabId, sortMode };
+
   // Grid mode uses VideoGrid component for thumbnail display
   if (viewMode === 'grid') {
     return (
@@ -590,27 +594,10 @@ export function VideoFeed({
             videos={filteredVideos}
             navigationIndices={navigationIndices}
             loading={false}
-            navigationContext={{
-              source: feedType,
-              hashtag,
-              pubkey,
-              featuredTabId,
-            }}
+            navigationContext={navigationContext}
           />
         </InfiniteScroll>
         {recoveryPagingControl}
-
-        {/* Add to List Dialog */}
-        {showListDialog && (
-          <Suspense fallback={null}>
-            <AddToListDialog
-              videoId={showListDialog.videoId}
-              videoPubkey={showListDialog.videoPubkey}
-              open={true}
-              onClose={() => setShowListDialog(null)}
-            />
-          </Suspense>
-        )}
       </div>
     );
   }
@@ -662,12 +649,7 @@ export function VideoFeed({
                 onEnterFullscreen={() => handleEnterFullscreen(index)}
                 onPlaybackStarted={() => handlePlaybackStarted(video)}
                 accent={accent}
-                navigationContext={{
-                  source: feedType,
-                  hashtag,
-                  pubkey,
-                  featuredTabId,
-                }}
+                navigationContext={navigationContext}
               />
               {firstPlayedVideoId === video.id && <MobileAppLink />}
             </div>
@@ -675,18 +657,6 @@ export function VideoFeed({
         </div>
       </InfiniteScroll>
       {recoveryPagingControl}
-
-      {/* Add to List Dialog */}
-      {showListDialog && (
-        <Suspense fallback={null}>
-          <AddToListDialog
-            videoId={showListDialog.videoId}
-            videoPubkey={showListDialog.videoPubkey}
-            open={true}
-            onClose={() => setShowListDialog(null)}
-          />
-        </Suspense>
-      )}
     </div>
   );
 }

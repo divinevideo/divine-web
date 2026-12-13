@@ -143,6 +143,18 @@ describe('AppRouter', () => {
     await initializeI18n({ force: true, languages: ['en-US'] });
   });
 
+  it('keeps a shared home compilation URL available while signing in', async () => {
+    mockUseCurrentUser.mockReturnValue({ user: undefined, isAuthPending: false });
+    window.history.pushState({}, '', '/home/play?sort=top#3');
+
+    renderRouter();
+
+    expect(await screen.findByTestId('home-page')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/home/play');
+    expect(window.location.search).toBe('?sort=top');
+    expect(window.location.hash).toBe('#3');
+  });
+
   it('opens the privacy page from the privacy-policy URL', async () => {
     window.history.pushState({}, '', '/privacy-policy?utm_source=store#retention');
 

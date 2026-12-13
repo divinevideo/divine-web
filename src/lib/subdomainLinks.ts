@@ -2,6 +2,7 @@
 // ABOUTME: On subdomains, links to the owner's content stay local; everything else links to apex domain
 
 import { getSubdomainUser } from '@/hooks/useSubdomainUser';
+import { stripCompilationPlayPath } from '@/lib/compilationPlayback';
 
 /**
  * Check if a pubkey (hex or npub) belongs to the subdomain user.
@@ -41,13 +42,16 @@ export function getSubdomainAwareUrl(
     return { href: path, isExternal: false };
   }
 
-  // Check if path is the subdomain user's profile
-  if (isSubdomainUserProfilePath(path, user.npub)) {
+  const pathname = getPathWithoutQueryOrHash(path);
+  const basePathname = stripCompilationPlayPath(pathname);
+
+  // Check if path is the subdomain user's profile (including /play)
+  if (isSubdomainUserProfilePath(basePathname, user.npub)) {
     return { href: path, isExternal: false };
   }
 
-  // Root path stays local (renders subdomain user's profile directly)
-  if (path === '/') {
+  // Root path and root /play stay local (renders subdomain user's profile / compilation directly)
+  if (basePathname === '/') {
     return { href: path, isExternal: false };
   }
 
@@ -58,12 +62,17 @@ export function getSubdomainAwareUrl(
   };
 }
 
+function getPathWithoutQueryOrHash(path: string): string {
+  const withoutQueryOrHash = path.split(/[?#]/, 1)[0];
+  return withoutQueryOrHash || '/';
+}
+
 /**
  * Check if a path points to the subdomain user's profile.
  */
-function isSubdomainUserProfilePath(path: string, ownerNpub: string): boolean {
+function isSubdomainUserProfilePath(pathname: string, ownerNpub: string): boolean {
   // Match /profile/{npub} or /{npub}
-  const normalized = path.replace(/\/$/, '');
+  const normalized = pathname.replace(/\/$/, '');
   return normalized === `/profile/${ownerNpub}` || normalized === `/${ownerNpub}`;
 }
 

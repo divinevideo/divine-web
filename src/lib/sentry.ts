@@ -7,15 +7,23 @@ import { createRoutesFromChildren, matchRoutes, useLocation, useNavigationType }
 
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
 import {
+  getHttpClientEventFingerprint,
+  isAllowedProductionSentryHostname,
   shouldDropHandledKeyExportHttpClientEvent,
+  shouldDropHandledServiceHttpClientEvent,
   shouldDropKeyExportBreadcrumb,
   shouldDropKeyExportReplayEvent,
   shouldDropFunnelcakeHttpClientEvent,
   shouldDropHandledMediaHttpClientEvent,
+  shouldDropThirdPartyNip05HttpClientEvent,
 } from '@/lib/sentryHttpClientFilter';
 import { makeSentryPerformanceTransport } from '@/lib/sentryPerformanceTransport';
 
+export { isAllowedProductionSentryHostname };
+
 const BENIGN_SUBTITLE_VTT_STATUS_CODES = new Set([404, 410, 422]);
+const ABORTED_AGGREGATE_EXCEPTION_VALUE_RE =
+  /signal has been aborted|Fetch is aborted|operation was aborted/i;
 
 // A one-time sign-in code that /app/callback can be opened with. stripSignInCode
 // removes it from the address bar, but the browser's navigation timing entry
@@ -133,6 +141,42 @@ export function shouldDropBenignSubtitleVttEvent(event: unknown): boolean {
   return BENIGN_SUBTITLE_VTT_STATUS_CODES.has(statusCode);
 }
 
+/**
+ * Returns a stable fingerprint for AggregateError events that include a chained
+ * abort exception (for example multi-relay Promise.any failures where a relay
+ * hit AbortSignal.timeout in useNostrPublish). Keeping these events preserves
+ * failed publish/report visibility while avoiding per-event alert sprawl.
+ */
+export function getAggregateErrorFingerprint(event: unknown): string[] | null {
+  const eventObject = toObject(event);
+  const exception = eventObject ? toObject(eventObject.exception) : null;
+  const values = Array.isArray(exception?.values) ? exception.values : [];
+  if (values.length === 0) {
+    return null;
+  }
+
+  let hasAggregateError = false;
+  let hasAbortedException = false;
+
+  for (const item of values) {
+    const entry = toObject(item);
+    if (!entry) continue;
+
+    const type = typeof entry.type === 'string' ? entry.type : '';
+    const value = typeof entry.value === 'string' ? entry.value : '';
+
+    if (type === 'AggregateError') {
+      hasAggregateError = true;
+    }
+
+    if (type === 'AbortError' || ABORTED_AGGREGATE_EXCEPTION_VALUE_RE.test(value)) {
+      hasAbortedException = true;
+    }
+  }
+
+  return hasAggregateError && hasAbortedException ? ['aggregate-error', 'aborted'] : null;
+}
+
 function isPlainData(value: object): boolean {
   const proto = Object.getPrototypeOf(value);
   return Array.isArray(value) || proto === Object.prototype || proto === null;
@@ -191,6 +235,10 @@ export function initializeSentry() {
   const isDev = import.meta.env.DEV;
   if (isDev && !import.meta.env.VITE_SENTRY_DEV_ENABLED) {
     console.log('[Sentry] Skipped initialization in development');
+    return;
+  }
+
+  if (!isDev && !isAllowedProductionSentryHostname(window.location.hostname)) {
     return;
   }
 
@@ -317,11 +365,26 @@ export function initializeSentry() {
       // Browser user-script bridge errors
       'feature named `performanceMetrics` was not found',
       /^feature named `pageContext` was not found$/,
+      // WebKit / iOS Chrome / browser extension DOM & script noise
+      'The object can not be found here.',
+      "Can't find variable: EmptyRanges",
+      /^\[ImageFilter\]: Failed to load image:/,
+      'ObjectMultiplex',
+      'ucConfig is not defined',
+      '[Banished ClickHijack]',
+      'Failed to get ServiceWorkerRegistration objects: The document is in an invalid state',
+      // Third-party headless scrapers (e.g. Quillbot) shim window.WebSocket with a
+      // constructor that throws this message from an anonymous script frame.
+      'Blocked by scraper security policy',
     ],
 
     // Don't send PII
     beforeSend(event) {
       if (shouldDropHandledKeyExportHttpClientEvent(event)) {
+        return null;
+      }
+
+      if (shouldDropHandledServiceHttpClientEvent(event)) {
         return null;
       }
 
@@ -335,8 +398,24 @@ export function initializeSentry() {
         return null;
       }
 
+      if (shouldDropThirdPartyNip05HttpClientEvent(event)) {
+        return null;
+      }
+
       if (shouldDropBenignSubtitleVttEvent(event)) {
         return null;
+      }
+
+      if (!event.fingerprint || event.fingerprint.length === 0) {
+        const httpClientFingerprint = getHttpClientEventFingerprint(event);
+        if (httpClientFingerprint) {
+          event.fingerprint = httpClientFingerprint;
+        } else {
+          const aggregateFingerprint = getAggregateErrorFingerprint(event);
+          if (aggregateFingerprint) {
+            event.fingerprint = aggregateFingerprint;
+          }
+        }
       }
 
       // Scrub any potential PII from the event
@@ -372,15 +451,26 @@ export function captureException(error: Error, context?: Record<string, unknown>
   });
 }
 
+export interface CaptureNonFatalErrorOptions {
+  fingerprint?: string[];
+}
+
 /**
  * Capture a warning-level non-fatal exception manually
  */
-export function captureNonFatalError(error: Error, context?: Record<string, unknown>) {
+export function captureNonFatalError(
+  error: Error,
+  context?: Record<string, unknown>,
+  options?: CaptureNonFatalErrorOptions,
+) {
   Sentry.withScope((scope) => {
     scope.setLevel('warning');
     scope.setTag('error_type', 'non_fatal');
     if (context) {
       scope.setExtras(context);
+    }
+    if (options?.fingerprint && options.fingerprint.length > 0) {
+      scope.setFingerprint(options.fingerprint);
     }
     Sentry.captureException(error);
   });

@@ -1,3 +1,5 @@
+import { debugLog, debugWarn } from '@/lib/debug';
+
 type ServiceWorkerRegistrationLike = {
   scope?: string;
   unregister: () => boolean | Promise<boolean>;
@@ -36,7 +38,10 @@ function getBrowserCleanupDependencies(): CleanupDependencies {
   return {
     serviceWorker: 'serviceWorker' in navigator ? navigator.serviceWorker : undefined,
     caches: 'caches' in window ? window.caches : undefined,
-    logger: console,
+    logger: {
+      log: debugLog,
+      warn: debugWarn,
+    },
   };
 }
 

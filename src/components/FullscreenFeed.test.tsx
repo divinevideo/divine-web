@@ -1,11 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { FullscreenFeed } from './FullscreenFeed';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 import { initializeI18n } from '@/lib/i18n';
 
 const mockSetGlobalMuted = vi.fn();
 const mockSetVisibilitySuspended = vi.fn();
+// The provider's live active playback id; a handoff moves it synchronously.
+const playbackState = { activeId: null as string | null };
+const mockHandOffPlayback = vi.fn((playbackId: string) => {
+  playbackState.activeId = playbackId;
+  return true;
+});
 const mockUseVideoPrefetch = vi.fn();
 
 vi.mock('@/hooks/useVideoPlayback', () => ({
@@ -13,6 +19,8 @@ vi.mock('@/hooks/useVideoPlayback', () => ({
     globalMuted: true,
     setGlobalMuted: mockSetGlobalMuted,
     setVisibilitySuspended: mockSetVisibilitySuspended,
+    handOffPlayback: mockHandOffPlayback,
+    getActiveVideoId: () => playbackState.activeId,
   }),
 }));
 
@@ -57,9 +65,11 @@ vi.mock('@/hooks/useToast', () => ({
   }),
 }));
 
+const mockShareDirect = vi.fn();
+
 vi.mock('@/hooks/useShare', () => ({
   useShare: () => ({
-    share: vi.fn(),
+    share: mockShareDirect,
   }),
 }));
 
@@ -75,14 +85,28 @@ vi.mock('@/components/FullscreenVideoItem', () => ({
   FullscreenVideoItem: ({
     video,
     isActive,
+    prepareMedia,
+    loopPlayback,
     onEnded,
+    onPlaybackReady,
   }: {
     video: { id: string };
     isActive: boolean;
+    prepareMedia?: boolean;
+    loopPlayback?: boolean;
     onEnded?: () => void;
+    onPlaybackReady?: () => void;
   }) => (
-    <div data-testid={`fullscreen-item-${video.id}`} data-active={String(isActive)}>
+    <div
+      data-testid={`fullscreen-item-${video.id}`}
+      data-active={String(isActive)}
+      data-prepare-media={String(Boolean(prepareMedia))}
+      data-loop-playback={String(Boolean(loopPlayback))}
+    >
       <textarea aria-label={`Comment on ${video.id}`} />
+      <button type="button" onClick={onPlaybackReady}>
+        ready-{video.id}
+      </button>
       <button type="button" onClick={onEnded}>
         end-{video.id}
       </button>
@@ -109,6 +133,7 @@ function makeVideo(id: string): ParsedVideoData {
 describe('FullscreenFeed', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    playbackState.activeId = null;
     Element.prototype.scrollIntoView = vi.fn();
     const storage = new Map<string, string>();
     Object.defineProperty(window, 'localStorage', {
@@ -154,7 +179,7 @@ describe('FullscreenFeed', () => {
     );
 
     expect(onVideoChange).toHaveBeenCalledTimes(1);
-    expect(onVideoChange).toHaveBeenLastCalledWith('video-a');
+    expect(onVideoChange).toHaveBeenLastCalledWith('video-a', 0);
 
     rerender(
       <FullscreenFeed
@@ -171,7 +196,7 @@ describe('FullscreenFeed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'end-video-a' }));
 
     expect(onVideoChange).toHaveBeenCalledTimes(2);
-    expect(onVideoChange).toHaveBeenLastCalledWith('video-b');
+    expect(onVideoChange).toHaveBeenLastCalledWith('video-b', 1);
   });
 
   it('requests only one additional page while waiting at the loaded tail', () => {
@@ -248,9 +273,134 @@ describe('FullscreenFeed', () => {
     const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
     render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} />);
 
-    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-a', videos, 'fullscreen:video-a');
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-a', videos, 'fullscreen:video-a', undefined);
 
     fireEvent.keyDown(window, { key: 'ArrowDown' });
-    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-b', videos, 'fullscreen:video-b');
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith('video-b', videos, 'fullscreen:video-b', undefined);
+  });
+
+  it('pre-buffers the next fullscreen item and hands off playback synchronously on clip end', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-a';
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
+
+    expect(mockUseVideoPrefetch).toHaveBeenLastCalledWith(
+      'video-a',
+      videos,
+      'fullscreen:video-a',
+      { prefetchCount: 3, resolveBunny: true },
+    );
+
+    // Wait for active clip ready before pre-buffering the next item
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'ready-video-a' }));
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'end-video-a' }));
+
+    expect(mockHandOffPlayback).toHaveBeenCalledWith('fullscreen:video-b');
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+    // The clip after next waits until the handed-off clip itself is ready.
+    expect(screen.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-prepare-media', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'ready-video-b' }));
+    expect(screen.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-prepare-media', 'true');
+  });
+
+  it('keeps the compilation HUD out of the row holding each clip\'s back, subtitles and mute buttons', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b')];
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} />);
+
+    // FullscreenVideoItem places those buttons at top-safe-offset-4. Layout is
+    // not measurable in jsdom; the overlap was measured in Chrome at 320-375px.
+    const hud = screen.getByTestId('fullscreen-clip-counter').parentElement;
+    expect(hud?.className).not.toMatch(/\btop-safe-offset-4\b/);
+  });
+
+  it('waits for the active clip to load or start, not a timer, before buffering the next one', async () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-a';
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
+
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+  });
+
+  it('ignores a ready report from a clip that is no longer active', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-b';
+    render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'ready-video-a' }));
+
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+  });
+
+  it('does not buffer the next clip under Save-Data', () => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } });
+    try {
+      const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+      playbackState.activeId = 'fullscreen:video-a';
+      render(<FullscreenFeed videos={videos} startIndex={0} onClose={vi.fn()} autoAdvance />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'ready-video-a' }));
+
+      expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+    } finally {
+      delete (navigator as Navigator & { connection?: unknown }).connection;
+    }
+  });
+
+  it('exposes compilation HUD controls for clip counter, skipping, and auto-play toggling', () => {
+    const onAutoAdvanceChange = vi.fn();
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-a';
+    render(
+      <FullscreenFeed
+        videos={videos}
+        startIndex={0}
+        onClose={vi.fn()}
+        autoAdvance={false}
+        onAutoAdvanceChange={onAutoAdvanceChange}
+      />,
+    );
+
+    expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('1 / 3');
+    const autoPlayToggle = screen.getByRole('button', { name: 'Auto-play' });
+    expect(autoPlayToggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-loop-playback', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'ready-video-a' }));
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'false');
+
+    fireEvent.click(autoPlayToggle);
+    expect(autoPlayToggle).toHaveAttribute('aria-pressed', 'true');
+    expect(onAutoAdvanceChange).toHaveBeenCalledWith(true, 0);
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-loop-playback', 'false');
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'true');
+
+    window.history.pushState(null, '', '/play#1');
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    expect(mockShareDirect).toHaveBeenCalledWith({
+      url: `${window.location.origin}/play#1`,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
+    expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('2 / 3');
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    expect(mockShareDirect).toHaveBeenLastCalledWith({
+      url: `${window.location.origin}/play#2`,
+    });
+    window.history.replaceState(null, '', '/discovery/classics/play?verified=1&unwatched=1#2');
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    expect(mockShareDirect).toHaveBeenLastCalledWith({
+      url: `${window.location.origin}/discovery/classics/play?verified=1#video-b`,
+    });
+    window.history.pushState(null, '', '/');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous video' }));
+    expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('1 / 3');
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-active', 'true');
   });
 });

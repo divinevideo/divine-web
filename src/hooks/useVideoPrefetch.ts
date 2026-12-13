@@ -5,10 +5,22 @@ import { useEffect, useMemo } from 'react';
 import type { ParsedVideoData } from '@/types/video';
 import { debugLog } from '@/lib/debug';
 import { buildPlaybackUrls, getInitialHlsUrl } from '@/lib/divineMediaUrls';
+import {
+  applyBunnyPlaybackSelection,
+  extractBunnyParentHash,
+  getCachedBunnyPlaybackPaths,
+  isBunnySelectionCircuitOpen,
+  selectBunnyPlaybackPaths,
+} from '@/lib/bunnyPlayback';
 import { getContentWarningBackdropUrl } from '@/lib/contentWarnings';
 import { canWarmAfterPlayback, subscribeActiveVideoBuffering, warmVideoUrls } from '@/lib/videoPreloader';
 
-const PREFETCH_COUNT = 2;
+const DEFAULT_PREFETCH_COUNT = 2;
+
+export interface UseVideoPrefetchOptions {
+  prefetchCount?: number;
+  resolveBunny?: boolean;
+}
 
 function preconnectToMediaDomains() {
   const existingPreconnect = document.querySelector('link[href="https://media.divine.video"]');
@@ -34,12 +46,53 @@ function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
 
     if (!isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
       // Prefetch the URL the player will request first, not the original blob.
-      const [playbackUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
-      videoUrls.push(playbackUrl);
+      const [canonicalUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
+      videoUrls.push(canonicalUrl);
     }
     if (thumbnailUrl) imageUrls.push(thumbnailUrl);
   }
   return { imageUrls, videoUrls };
+}
+
+/** Rewrites canonical video URLs to warm Bunny equivalents right before warming starts. */
+function resolveWarmVideoUrls(canonicalUrls: string[]): string[] {
+  return canonicalUrls.map((canonicalUrl) => {
+    const parentHash = extractBunnyParentHash(canonicalUrl);
+    const cachedBunnyPaths = parentHash ? getCachedBunnyPlaybackPaths(parentHash) : undefined;
+    if (cachedBunnyPaths && cachedBunnyPaths.size > 0) {
+      return applyBunnyPlaybackSelection([canonicalUrl], cachedBunnyPaths)[0];
+    }
+    return canonicalUrl;
+  });
+}
+
+async function resolveWarmVideoUrlsWithBunny(
+  canonicalUrls: string[],
+  signal: AbortSignal,
+): Promise<string[]> {
+  const resolved: string[] = [];
+  for (const canonicalUrl of canonicalUrls) {
+    if (signal.aborted) {
+      return resolved;
+    }
+    const parentHash = extractBunnyParentHash(canonicalUrl);
+    if (!parentHash) {
+      resolved.push(canonicalUrl);
+      continue;
+    }
+
+    let bunnyPaths = getCachedBunnyPlaybackPaths(parentHash);
+    if (bunnyPaths === undefined && !isBunnySelectionCircuitOpen()) {
+      bunnyPaths = await selectBunnyPlaybackPaths(parentHash);
+    }
+
+    if (bunnyPaths && bunnyPaths.size > 0) {
+      resolved.push(applyBunnyPlaybackSelection([canonicalUrl], bunnyPaths)[0]);
+    } else {
+      resolved.push(canonicalUrl);
+    }
+  }
+  return resolved;
 }
 
 function appendImagePrefetchLinks(urls: string[]): HTMLLinkElement[] {
@@ -62,15 +115,18 @@ export function useVideoPrefetch(
   activeVideoId: string | null,
   videos: ParsedVideoData[],
   playbackId = activeVideoId,
+  options?: UseVideoPrefetchOptions,
 ) {
+  const prefetchCount = options?.prefetchCount ?? DEFAULT_PREFETCH_COUNT;
+  const resolveBunny = options?.resolveBunny ?? false;
   const { imageKey, videoKey } = useMemo(() => {
     const activeIndex = activeVideoId ? videos.findIndex(v => v.id === activeVideoId) : -1;
     const nextVideos = activeIndex === -1
       ? []
-      : videos.slice(activeIndex + 1, activeIndex + 1 + PREFETCH_COUNT);
+      : videos.slice(activeIndex + 1, activeIndex + 1 + prefetchCount);
     const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos);
     return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoUrls) };
-  }, [activeVideoId, videos]);
+  }, [activeVideoId, prefetchCount, videos]);
 
   useEffect(() => {
     preconnectToMediaDomains();
@@ -95,8 +151,17 @@ export function useVideoPrefetch(
     const startWarming = () => {
       stopWarming();
       if (!canWarmAfterPlayback(playbackId)) return;
-      warmController = new AbortController();
-      void warmVideoUrls(videoUrls, warmController.signal);
+      const controller = new AbortController();
+      warmController = controller;
+      if (resolveBunny) {
+        void (async () => {
+          const urlsToWarm = await resolveWarmVideoUrlsWithBunny(videoUrls, controller.signal);
+          if (controller.signal.aborted || !canWarmAfterPlayback(playbackId)) return;
+          await warmVideoUrls(urlsToWarm, controller.signal);
+        })();
+      } else {
+        void warmVideoUrls(resolveWarmVideoUrls(videoUrls), controller.signal);
+      }
     };
 
     debugLog(`[VideoPrefetch] Warming ${videoUrls.length} upcoming videos`);
@@ -124,5 +189,5 @@ export function useVideoPrefetch(
       unsubscribeBuffering();
       stopWarming();
     };
-  }, [videoKey, playbackId]);
+  }, [videoKey, playbackId, resolveBunny]);
 }

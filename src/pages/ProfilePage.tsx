@@ -3,13 +3,13 @@
 
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useState, useMemo, useEffect } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { nip19 } from 'nostr-tools';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { useHead, useSeoMeta } from '@unhead/react';
 import { feedUrls } from '@/lib/feedUrls';
-import { SquaresFour as Grid, List, CircleNotch as Loader2 } from '@phosphor-icons/react';
+import { SquaresFour as Grid, List, CircleNotch as Loader2, Play } from '@phosphor-icons/react';
 import { PROFILE_SORT_MODES } from '@/lib/constants/sortModes';
 import InfiniteScroll from 'react-infinite-scroll-component';
 import { ProfileHeader } from '@/components/ProfileHeader';
@@ -25,6 +25,10 @@ import { getSubdomainUser } from '@/hooks/useSubdomainUser';
 import { useResolveSubdomainPubkey } from '@/hooks/useResolveSubdomainPubkey';
 import { useNip05Pubkey } from '@/hooks/useNip05Pubkey';
 import { useVideoProvider } from '@/hooks/useVideoProvider';
+import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useContentModeration } from '@/hooks/useModeration';
+import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
+import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useFunnelcakeProfile } from '@/hooks/useFunnelcakeProfile';
 import { useProfileJoinedDate } from '@/hooks/useProfileJoinedDate';
 import { useClassicVineArchiveStats } from '@/hooks/useClassicVineArchiveStats';
@@ -46,13 +50,21 @@ import { resolveDisplayName } from '@/lib/resolveDisplayName';
 import { parseLegacySocials } from '@/lib/legacySocials';
 import { buildProfileStats } from '@/lib/profileStats';
 import { buildProfileLinkPath } from '@/lib/profileLinks';
+import { buildCompilationPlaybackUrl, isCompilationPlayPath } from '@/lib/compilationPlayback';
 import type { SortMode } from '@/types/nostr';
 
 export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverride?: string; initialMetadata?: NostrMetadata } = {}) {
   const { t } = useTranslation();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const navigate = useSubdomainNavigate();
   const { npub, nip19: nip19Param } = useParams<{ npub?: string; nip19?: string }>();
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [sortMode, setSortMode] = useState<SortMode | undefined>(undefined);
+  const [sortMode, setSortMode] = useState<SortMode | undefined>(
+    () => (searchParams.get('sort') === 'top' ? 'top' : undefined),
+  );
+  const { shouldHideVideo } = useAgeRestrictedPreference();
+  const { checkContent } = useContentModeration();
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [safetyDialogOpen, setSafetyDialogOpen] = useState(false);
   const [pendingFollowAction, setPendingFollowAction] = useState<boolean | null>(null);
@@ -135,6 +147,36 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     });
   }, [videosData]);
 
+  // The grid shows every clip, but Play all skips what the viewer muted, as
+  // VideoFeed's compilation does in the list view.
+  const compilationVideos = useMemo(
+    () => videos.filter(video => !shouldHideVideo(video) && !checkContent({
+      pubkey: video.pubkey,
+      eventId: video.id,
+      hashtags: video.hashtags,
+      text: video.content,
+    }).shouldFilter),
+    [checkContent, shouldHideVideo, videos],
+  );
+  const currentSurface = `${location.pathname}${location.search}`;
+  const compilationUrl = compilationVideos.length > 0
+    ? buildCompilationPlaybackUrl(currentSurface, {
+        start: 0,
+        extraParams: {
+          sort: sortMode,
+        },
+      })
+    : null;
+
+  useCompilationFullscreen({
+    videos: compilationVideos,
+    fetchNextPage,
+    hasNextPage: hasNextPage ?? false,
+    isFetchingNextPage,
+    pageProgress: videosData?.pages.length,
+    enabled: viewMode === 'grid' && !!pubkey,
+  });
+
   // Data source priority:
   // 1. Funnelcake (fast REST API) - use if available
   // 2. Nostr relays (WebSocket) - fallback for users not in Funnelcake
@@ -187,14 +229,16 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     if (!friendlyPath.startsWith('/u/')) return;
 
     const { pathname, search, hash } = window.location;
-    if (pathname === friendlyPath) return;
+    const playSuffix = isCompilationPlayPath(pathname) ? '/play' : '';
+    const nextPath = `${friendlyPath}${playSuffix}`;
+    if (pathname === nextPath) return;
     if (pathname.startsWith('/u/')) return;
     if (!pathname.startsWith('/profile/')) return;
 
-    debugLog('[ProfilePage] Rewriting URL to vanity form:', friendlyPath);
+    debugLog('[ProfilePage] Rewriting URL to vanity form:', nextPath);
     // Keep the already-loaded profile mounted; a router navigation would remount
     // through UniversalUserPage and repeat the same lookup.
-    window.history.replaceState(null, '', `${friendlyPath}${search}${hash}`);
+    window.history.replaceState(null, '', `${nextPath}${search}${hash}`);
   }, [nip05, subdomainUser, nip05Validation.isValid, pubkey]);
 
   // Use actual loaded video count once all pages are loaded (API video_count may be inflated by dups)
@@ -373,7 +417,11 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
         });
       }
     } catch (error) {
-      console.error('Failed to update follow status:', error);
+      if (error instanceof FollowRaceError || error instanceof ContactListUnavailableError) {
+        debugLog('[ProfilePage] Handled follow status guard error:', error);
+      } else {
+        console.error('Failed to update follow status:', error);
+      }
       if (!(error instanceof FollowRaceError)) {
         // Suppress the stale-UI follow race because the user is already in the desired state.
         const message = error instanceof Error && !(error instanceof ContactListUnavailableError)
@@ -444,7 +492,7 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
         {/* Content Section */}
         <div className="space-y-4">
           {/* View Mode Toggle + Sort */}
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-xl font-semibold">{t('profilePage.videosHeading')}</h2>
               <p className="text-muted-foreground text-sm">
@@ -454,7 +502,19 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              {viewMode === 'grid' && compilationUrl && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate(compilationUrl, { ownerPubkey: pubkey })}
+                  className="gap-1.5"
+                >
+                  <Play className="h-4 w-4" weight="fill" />
+                  {t('common.playAll')}
+                </Button>
+              )}
               {/* Sort Mode */}
               <div className="flex items-center gap-1">
                 {PROFILE_SORT_MODES.map(mode => {

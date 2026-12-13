@@ -2,7 +2,8 @@
   "common": {
     "language": "Langue",
     "moreOptions": "Plus d'options",
-    "playAll": "Tout lire"
+    "playAll": "Tout lire",
+    "autoPlay": "Lecture auto"
   },
   "nav": {
     "home": "Accueil",
@@ -347,7 +348,22 @@
     "defaultComment": "Zappé avec MKStack !",
     "invoiceCopiedTitle": "Facture copiée.",
     "invoiceCopiedDescription": "Colle-la dans ton portefeuille.",
-    "close": "Fermer"
+    "close": "Fermer",
+    "zapButtonLabel": "Envoyer un zap à ce créateur",
+    "walletBalance": "Portefeuille Divine : {{amount}} sats",
+    "loginTitle": "Connecte-toi d'abord.",
+    "loginDescription": "Tu dois être connecté pour envoyer un zap.",
+    "zappedTitle": "Zappé.",
+    "zappedDescription": "{{amount}} sats, en route.",
+    "zappedFromWalletDescription": "{{amount}} sats, directement depuis ton portefeuille Divine.",
+    "pendingTitle": "Zap encore en route.",
+    "pendingDescription": "On ne sait pas encore s'il est arrivé. Ne paie pas une deuxième fois. Vérifie ton solde dans une minute.",
+    "cannotReceiveTitle": "Pas encore de zaps ici.",
+    "cannotReceiveDescription": "Ce créateur n'a pas encore configuré de moyen de recevoir des zaps.",
+    "nwcFailedTitle": "Échec du paiement NWC",
+    "weblnFailedTitle": "Échec du paiement WebLN",
+    "railFailedDescription": "{{error}}. On essaie un autre moyen de paiement.",
+    "failedTitle": "Échec du zap"
   },
   "walletModal": {
     "walletSettings": "Paramètres du portefeuille",
@@ -380,7 +396,28 @@
     "connectionUriRequiredTitle": "URI de connexion requise",
     "connectionUriRequiredDescription": "Saisis une URI de connexion NWC valide.",
     "activeWalletChangedTitle": "Portefeuille actif changé",
-    "activeWalletChangedDescription": "Le portefeuille sélectionné est maintenant actif pour les zaps."
+    "activeWalletChangedDescription": "Le portefeuille sélectionné est maintenant actif pour les zaps.",
+    "divineWallet": "Portefeuille Divine",
+    "divineWalletDescription": "De l'ecash pour les zaps, intégré. Recharge-le avec Lightning.",
+    "walletLoading": "Ouverture de ton portefeuille...",
+    "walletUnavailable": "Ce mode de connexion ne peut pas ouvrir de portefeuille.",
+    "walletError": "Impossible de lire ton portefeuille, donc on n'y a pas touché. Réessaie dans un instant.",
+    "retry": "Réessayer",
+    "mintUrlLabel": "URL du mint",
+    "addMint": "Ajouter un mint",
+    "mintHelp": "Un mint détient les sats de ton portefeuille. N'ajoute qu'un mint de confiance.",
+    "mintAddFailedTitle": "Ce mint n'a pas fonctionné.",
+    "pendingAmount": "{{amount}} sats en cours de règlement",
+    "depositAmountLabel": "Montant en sats",
+    "deposit": "Ajouter des sats",
+    "depositInvoiceHelp": "Paie cette facture Lightning pour ajouter {{amount}} sats. Ils apparaîtront ici dès qu'elle sera réglée.",
+    "depositQrAlt": "QR code de la facture de dépôt",
+    "copyInvoice": "Copier la facture",
+    "cancelDeposit": "Annuler",
+    "depositLandedTitle": "Les sats sont arrivés.",
+    "depositLandedDescription": "{{amount}} sats ajoutés à ton portefeuille.",
+    "depositFailedTitle": "Impossible de créer cette facture.",
+    "localOnlyNote": "Pour l'instant, ton solde vit dans ce navigateur. Effacer les données du site le supprime."
   },
   "profileHeader": {
     "copyNpubTitle": "Copier le npub",
@@ -692,7 +729,21 @@
     "mutedHereTitle_many": "Coupés ici ({{count}})",
     "mutedElsewhereTitle_many": "Coupés ou bloqués ailleurs ({{count}})",
     "reportHistoryDescription_many": "Contenu que tu as signalé ({{count}})",
-    "blockedUsersTitle_many": "Utilisateurs bloqués ({{count}})"
+    "blockedUsersTitle_many": "Utilisateurs bloqués ({{count}})",
+    "nsfwCardTitle": "Contenu pour adultes (NSFW)",
+    "nsfwCardDescription": "Gérez l’accès au contenu NSFW (18+) pour vos applications mobiles Divine connectées (y compris iOS) et synchronisez votre confirmation 18+.",
+    "nsfwConfirmAdultLabel": "Je confirme avoir 18 ans ou plus",
+    "nsfwConfirmAdultHint": "Requis pour déverrouiller les paramètres de contenu NSFW de votre compte.",
+    "nsfwFilterShow": "Afficher",
+    "nsfwFilterWarn": "Avertir",
+    "nsfwFilterHide": "Masquer",
+    "nsfwLockedForMinor": "Les paramètres de contenu pour adultes sont verrouillés pour votre compte.",
+    "nsfwSignerUnsupported": "Connectez-vous avec un signataire compatible NIP-44 pour synchroniser les paramètres NSFW sur vos appareils.",
+    "nsfwSavedToast": "Préférences NSFW mises à jour",
+    "nsfwSaveFailedToast": "Impossible d’enregistrer les préférences NSFW. Veuillez réessayer.",
+    "nsfwStatusUnknown": "Impossible de confirmer le statut de votre compte. Veuillez réessayer.",
+    "nsfwLoadFailed": "Impossible de charger vos préférences synchronisées. Réessayez avant de modifier les paramètres.",
+    "nsfwRetryButton": "Réessayer"
   },
   "linkedAccountsSettings": {
     "copy": "Copier",
@@ -1552,6 +1603,11 @@
   },
   "uiSheet": {
     "close": "Fermer"
+  },
+  "lazyOverlay": {
+    "loading": "Chargement…",
+    "loadFailed": "Impossible de charger ce contenu.",
+    "reloadPage": "Recharger la page"
   },
   "uiDialog": {
     "close": "Fermer"
