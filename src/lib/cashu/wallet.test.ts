@@ -566,6 +566,39 @@ describe('wallet creation', () => {
     expect(s.relay.ofKind(KIND_WALLET)).toHaveLength(1);
   });
 
+  it('adds a mint from a tab that was still waiting while another tab created the wallet', async () => {
+    const first = setup({ defaultMints: [] });
+    const second = setup({ defaultMints: [], relay: first.relay, store: first.store });
+    await first.wallet.load();
+    await second.wallet.load();
+    await first.wallet.addMint(MINT);
+    const [initial] = first.relay.ofKind(KIND_WALLET);
+
+    await second.wallet.addMint(v.MINT_2);
+
+    const [updated] = first.relay.ofKind(KIND_WALLET);
+    const initialMeta = parseWalletContent(await decrypt(first.signer, initial.content))!;
+    expect(parseWalletContent(await decrypt(first.signer, updated.content))).toEqual({
+      privkey: initialMeta.privkey,
+      mints: [MINT, v.MINT_2],
+    });
+    expect(second.wallet.getSnapshot()).toMatchObject({ status: 'ready', mints: [MINT, v.MINT_2] });
+  });
+
+  it('reports a rejected signature when adding a mint, and allows the same mint to be retried', async () => {
+    const s = setup();
+    await s.wallet.load();
+    vi.spyOn(s.signer, 'signEvent').mockRejectedValueOnce(new Error('Signature rejected'));
+
+    await expect(s.wallet.addMint(v.MINT_2)).rejects.toThrow('Signature rejected');
+    expect(s.wallet.getSnapshot().mints).toEqual([MINT]);
+
+    await s.wallet.addMint(v.MINT_2);
+
+    const [updated] = s.relay.ofKind(KIND_WALLET);
+    expect(parseWalletContent(await decrypt(s.signer, updated.content))?.mints).toEqual([MINT, v.MINT_2]);
+  });
+
   it('keeps the same key when a mint is added', async () => {
     const s = setup();
     await s.wallet.load();

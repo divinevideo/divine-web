@@ -628,7 +628,9 @@ names, along with the app's profile relays, has answered that it holds no
 wallet: a hosted key can be an imported key with a wallet already. A wallet
 found on one of those relays is adopted and copied to the Divine relay as is.
 If any of them does not answer, or the account names more relays than are
-checked, no wallet is created until the user adds a mint.
+checked, no wallet is created until the user adds a mint. Adding a mint
+checks again for an existing wallet, then stores the signed wallet event and
+mint list together before publishing the event.
 
 A token event (kind 7375) is replaced or deleted only when every proof in it
 was read and is either in the wallet or confirmed spent. An event written by

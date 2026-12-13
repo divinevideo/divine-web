@@ -436,6 +436,10 @@ export class CashuWallet {
       }
     }
 
+    await this.finishLoad(meta);
+  }
+
+  private async finishLoad(meta: WalletMeta): Promise<void> {
     this.privkey = meta.privkey;
     const mints = meta.mints;
     await this.update((state) => {
@@ -602,7 +606,7 @@ export class CashuWallet {
    * Saved before publishing so that whatever happens to the publish, this
    * browser never signs a second, different wallet for the account.
    */
-  private async publishWalletEvent(meta: WalletMeta): Promise<void> {
+  private async publishWalletEvent(meta: WalletMeta, deferRelayFailure = false): Promise<void> {
     const previous = (await this.readState()).walletEvent;
     const event = await this.deps.signer.signEvent({
       kind: KIND_WALLET,
@@ -612,8 +616,14 @@ export class CashuWallet {
     });
     await this.update((state) => {
       state.walletEvent = event;
+      state.mints = Array.from(new Set([...state.mints, ...meta.mints]));
     });
-    await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
+    try {
+      await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
+    } catch (error) {
+      if (!deferRelayFailure) throw error;
+      console.warn('[cashu] Wallet event with the new mint not confirmed by the relay yet', error);
+    }
   }
 
   private async createWallet(mints: string[]): Promise<WalletMeta> {
@@ -685,36 +695,24 @@ export class CashuWallet {
       // Fails for an unreachable mint, one without a supported sat keyset, or one that cannot restore ecash.
       await this.deps.mint.describe(mint);
 
-      if (this.status === 'needs-mint') {
-        await this.update((state) => {
-          if (!state.mints.includes(mint)) state.mints.push(mint);
-        });
-        this.status = 'idle';
-        await this.loadInner();
+      const needsMint = this.status === 'needs-mint';
+      if (!needsMint && this.status !== 'ready') throw new Error('Wallet is not ready');
+
+      const current = await this.resolveWallet();
+      if (!current) {
+        if (!needsMint) throw new Error('Wallet is not ready');
+        await this.finishLoad(await this.createWallet([mint]));
         return;
       }
-      if (this.status !== 'ready' || !this.privkey) {
-        throw new Error('Wallet is not ready');
-      }
-      if ((await this.readState()).mints.includes(mint)) return;
 
-      // Re-read first: the mint list is replaced whole, and the key must be the one already published.
-      const current = await this.resolveWallet();
-      if (!current) throw new Error('Wallet is not ready');
-      // Another device may have replaced the wallet since this one loaded. Its key is the wallet's key now.
-      this.privkey = current.privkey;
-      const mints = Array.from(new Set([...current.mints, mint]));
-      try {
-        await this.publishWalletEvent({ privkey: current.privkey, mints });
-      } catch (error) {
-        // The new wallet event is already saved here and is re-sent on the next
-        // load, so the mint is added either way. Say so rather than report a failure.
-        console.warn('[cashu] Wallet event with the new mint not confirmed by the relay yet', error);
+      const meta = { privkey: current.privkey, mints: Array.from(new Set([...current.mints, mint])) };
+      if (!current.mints.includes(mint)) await this.publishWalletEvent(meta, true);
+      if (needsMint) {
+        await this.finishLoad(meta);
+      } else {
+        this.privkey = meta.privkey;
+        await this.settle(() => this.ensureNutzapInfo());
       }
-      await this.update((state) => {
-        state.mints = Array.from(new Set([...state.mints, ...mints]));
-      });
-      await this.settle(() => this.ensureNutzapInfo());
     });
   }
 
