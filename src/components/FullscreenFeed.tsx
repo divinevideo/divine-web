@@ -17,10 +17,7 @@ import { useToast } from '@/hooks/useToast';
 import { useShare } from '@/hooks/useShare';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import {
-  buildCompilationPlayPath,
-  clearCompilationPlaybackParams,
-  formatCompilationAnchor,
-  isCompilationPlayPath,
+  buildCompilationPlaybackUrl,
   supportsCompilationPlayPath,
 } from '@/lib/compilationPlayback';
 import { getVideoShareData } from '@/lib/shareUtils';
@@ -221,25 +218,10 @@ function getCompilationShareUrl(activeIndex: number, activeVideoId?: string): st
   }
 
   const { origin, pathname, search } = window.location;
-  const anchor = formatCompilationAnchor({ index: activeIndex });
-
-  if (isCompilationPlayPath(pathname)) {
-    return `${origin}${pathname}${search}${anchor}`;
-  }
-
-  if (supportsCompilationPlayPath(pathname)) {
-    const params = new URLSearchParams(search);
-    clearCompilationPlaybackParams(params);
-    const cleanSearch = params.toString() ? `?${params.toString()}` : '';
-    return `${origin}${buildCompilationPlayPath(pathname)}${cleanSearch}${anchor}`;
-  }
-
-  const params = new URLSearchParams(search);
-  params.set('play', 'compilation');
-  if (activeVideoId) {
-    params.set('video', activeVideoId);
-  }
-  return `${origin}${pathname}?${params.toString()}`;
+  const start = supportsCompilationPlayPath(pathname)
+    ? { start: activeIndex }
+    : { videoId: activeVideoId, start: activeIndex };
+  return `${origin}${buildCompilationPlaybackUrl(`${pathname}${search}`, start)}`;
 }
 
 export function FullscreenFeed({

@@ -64,6 +64,7 @@ interface MockFullscreenFeedProps {
   videos: ParsedVideoData[];
   onClose: () => void;
   onVideoChange?: (videoId: string, index: number) => void;
+  onAutoAdvanceChange?: (enabled: boolean, index: number) => void;
 }
 
 vi.mock('@/components/FullscreenFeed', () => ({
@@ -79,7 +80,7 @@ vi.mock('@/components/FullscreenFeed', () => ({
   },
 }));
 
-function MockFullscreenFeed({ videos, onClose, onVideoChange }: MockFullscreenFeedProps) {
+function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChange }: MockFullscreenFeedProps) {
   const lastReportedVideoIdRef = useRef<string>();
 
   useEffect(() => {
@@ -94,6 +95,9 @@ function MockFullscreenFeed({ videos, onClose, onVideoChange }: MockFullscreenFe
 
   return (
     <div>
+      <button type="button" onClick={() => onAutoAdvanceChange?.(false, 0)}>
+        disable autoplay
+      </button>
       <button type="button" onClick={onClose}>
         close fullscreen
       </button>
@@ -435,4 +439,16 @@ describe('AppLayout', () => {
     expect(window.location.pathname).toBe('/u/alice');
     expect(window.location.hash).toBe('');
   });
+  it('removes compilation from the live URL when autoplay is turned off', async () => {
+    const user = userEvent.setup();
+    renderLayout('/search/play?q=loops#1');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    await user.click(screen.getByRole('button', { name: 'report video 2' }));
+
+    expect(window.location.pathname).toBe('/search');
+    expect(window.location.search).toBe('?q=loops');
+    expect(window.location.hash).toBe('');
+  });
+
 });

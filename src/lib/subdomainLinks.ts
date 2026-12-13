@@ -3,6 +3,7 @@ import { stripCompilationPlayPath } from '@/lib/compilationPlayback';
 // ABOUTME: On subdomains, links to the owner's content stay local; everything else links to apex domain
 
 import { getSubdomainUser } from '@/hooks/useSubdomainUser';
+import { stripCompilationPlayPath } from '@/lib/compilationPlayback';
 
 /**
  * Check if a pubkey (hex or npub) belongs to the subdomain user.

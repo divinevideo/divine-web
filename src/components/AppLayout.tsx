@@ -200,55 +200,26 @@ export function AppLayout() {
   }, []);
 
   const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean, activeIndex?: number) => {
-    const livePathname = window.location.pathname;
-    const liveParams = new URLSearchParams(window.location.search);
+    const { pathname, search, hash } = window.location;
+    const params = new URLSearchParams(search);
+    const canUsePlayPath = supportsCompilationPlayPath(pathname);
+    const wasPlayPath = isCompilationPlayPath(pathname);
+    const nextPath = enabled && canUsePlayPath
+      ? buildCompilationPlayPath(pathname)
+      : stripCompilationPlayPath(pathname);
+    const nextHash = enabled && canUsePlayPath ? formatCompilationAnchor({ index: activeIndex ?? 0 }) : wasPlayPath ? '' : hash;
 
-    if (enabled) {
-      const canUsePlayPath = supportsCompilationPlayPath(livePathname);
-      if (canUsePlayPath) {
-        const nextPath = buildCompilationPlayPath(livePathname);
-        const nextParams = new URLSearchParams(liveParams);
-        clearCompilationPlaybackParams(nextParams);
-        const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
-        const nextHash = formatCompilationAnchor({ index: activeIndex ?? 0 });
-        const nextUrl = `${nextPath}${nextSearch}${nextHash}`;
-        if (nextUrl === `${livePathname}${window.location.search}${window.location.hash}`) {
-          return;
-        }
-        window.history.replaceState(window.history.state, '', nextUrl);
-        return;
-      }
-
-      const nextParams = new URLSearchParams(liveParams);
-      nextParams.set('play', 'compilation');
-      const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
-      if (nextSearch === window.location.search) {
-        return;
-      }
-      window.history.replaceState(
-        window.history.state,
-        '',
-        `${livePathname}${nextSearch}${window.location.hash}`,
-      );
-      return;
+    if (!enabled || canUsePlayPath) {
+      clearCompilationPlaybackParams(params);
+    } else {
+      params.set('play', 'compilation');
     }
 
-    if (isCompilationPlayPath(livePathname)) {
-      return;
+    const nextSearch = params.size ? `?${params.toString()}` : '';
+    const nextUrl = `${nextPath}${nextSearch}${nextHash}`;
+    if (nextUrl !== `${pathname}${search}${hash}`) {
+      window.history.replaceState(window.history.state, '', nextUrl);
     }
-
-    const nextParams = new URLSearchParams(liveParams);
-    clearCompilationPlaybackParams(nextParams);
-    const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
-    if (nextSearch === window.location.search) {
-      return;
-    }
-
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${livePathname}${nextSearch}${window.location.hash}`,
-    );
   }, []);
 
   return (
