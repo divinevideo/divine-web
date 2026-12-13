@@ -56,7 +56,7 @@ class FakeMint implements MintOps {
   /** How a `busy` refusal is told apart: by the mint's error code, or only by its wording. */
   busyBy: 'code' | 'wording' = 'code';
   /** Runs while a request is on its way, before the network or the mint decides what becomes of it. */
-  inTransit?: () => void;
+  inTransit?: () => void | Promise<void>;
   /** Requests that create ecash which reached the mint. */
   arrived = 0;
   failStateChecks = false;
@@ -101,7 +101,7 @@ class FakeMint implements MintOps {
     check?: () => void,
   ): Promise<{ keep: WireProof[]; send: WireProof[] }> {
     await beforeSend?.(outputs, inputs.map((proof) => proof.secret));
-    this.inTransit?.();
+    await this.inTransit?.();
     if (this.fault === 'dropped') throw new MintUnreachableError('Failed to fetch');
     this.arrived += 1;
     if (this.fault === 'refused') throw new MintRefusedError('Request refused');
@@ -1843,11 +1843,14 @@ describe('a request to the mint whose answer never arrived', () => {
       s.mint.fault = 'dropped';
       await expect(s.wallet.checkDeposit(quote)).rejects.toThrow('Failed to fetch');
 
+      const [first] = (await s.store.read()).pendingOps;
       clock += 4 * MINUTE;
       s.mint.fault = 'none';
-      s.mint.inTransit = () => {
-        // The first request's record is still held while the second is on its way.
-        expect(s.wallet.getSnapshot().deposits).toHaveLength(1);
+      s.mint.inTransit = async () => {
+        const requests = (await s.store.read()).pendingOps;
+        expect(requests).toHaveLength(2);
+        expect(requests[0]).toMatchObject({ id: first.id, stale: true });
+        expect(requests[1]).toMatchObject({ mint: MINT, quote });
       };
       expect(await s.wallet.checkDeposit(quote)).toBe(true);
       expect(s.mint.arrived).toBe(1);

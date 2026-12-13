@@ -893,15 +893,28 @@ export class CashuWallet {
   }
 
   /**
-   * Settle earlier requests for the same deposit or nutzap before making a
-   * new one. `recovered`: one had gone through and its ecash is now in the
-   * wallet. `open`: one may still go through, so a new request must wait.
-   * Throws when the mint could not be asked.
+   * Ask the mint about the requests on record for a quote, after the quote
+   * itself was asked about. In that order a request that lands in between is
+   * seen here; the other way round, neither question would see it.
+   *
+   * `recovered` is the ecash rebuilt from the one that was carried out, or
+   * null when none was; recovering one clears every record made for the
+   * quote. `open` says one may still go through. Throws when the mint could
+   * not answer for one and none was recovered.
    */
-  private async settleEarlier(match: (operation: PendingOperation) => boolean): Promise<'recovered' | 'open' | 'clear'> {
-    let outcome: 'open' | 'clear' = 'clear';
+  private async askRecordedRequests(
+    mint: string,
+    quote: string,
+    issued: boolean,
+  ): Promise<{ recovered: number | null; open: boolean }> {
+    const earlier = (await this.readState()).pendingOps.filter((operation) => (
+      operation.kind === 'deposit' && operation.mint === mint && operation.quote === quote &&
+      // A request whose wait is over need not be asked about again until the quote is issued.
+      (issued || !operation.stale)
+    ));
+    let open = false;
     let failure: unknown;
-    for (const operation of (await this.readState()).pendingOps.filter(match)) {
+    for (const operation of earlier) {
       let resolution: Resolution;
       try {
         resolution = await this.resolveOperation(operation.id);
@@ -910,11 +923,11 @@ export class CashuWallet {
         failure ??= error;
         continue;
       }
-      if (resolution.status === 'recovered') return 'recovered';
-      if (resolution.status === 'open') outcome = 'open';
+      if (resolution.status === 'recovered') return { recovered: resolution.amount, open: false };
+      if (resolution.status === 'open') open = true;
     }
     if (failure !== undefined) throw failure;
-    return outcome;
+    return { recovered: null, open };
   }
 
   /**
@@ -1120,17 +1133,13 @@ export class CashuWallet {
       forgetDepositOperations(state, deposit.mint, quote);
     };
 
-    const forThisDeposit = (operation: PendingOperation) => (
-      operation.kind === 'deposit' && operation.quote === quote && operation.mint === deposit.mint
-    );
-
     // The quote is asked about first and the recorded requests second. In
     // that order a request that lands in between is seen by the second
     // question; the other way round, neither would see it.
     const quoteState = await this.deps.mint.getDepositState(deposit.mint, quote);
     if (quoteState === 'ISSUED') {
       // A quote is issued once: one of the requests recorded for it holds the ecash, or none does.
-      if ((await this.settleEarlier(forThisDeposit)) === 'recovered') {
+      if ((await this.askRecordedRequests(deposit.mint, quote, true)).recovered !== null) {
         this.syncInBackground();
         return true;
       }
@@ -1150,12 +1159,12 @@ export class CashuWallet {
     // Paid and not issued. A request still within its wait holds a new one
     // back. One whose wait is over need not be asked about again until the
     // quote is issued.
-    const waiting = await this.settleEarlier((operation) => forThisDeposit(operation) && !operation.stale);
-    if (waiting === 'recovered') {
+    const earlier = await this.askRecordedRequests(deposit.mint, quote, false);
+    if (earlier.recovered !== null) {
       this.syncInBackground();
       return true;
     }
-    if (waiting === 'open') return false;
+    if (earlier.open) return false;
 
     const operationId = crypto.randomUUID();
     let proofs: WireProof[];
@@ -1751,45 +1760,6 @@ export class CashuWallet {
       quotes.set(JSON.stringify([mint, quote]), { mint, quote });
     }
     return [...quotes.values()];
-  }
-
-  /**
-   * Ask the mint about the requests on record for a quote, after the quote
-   * itself was asked about. In that order a request that lands in between is
-   * seen here; the other way round, neither question would see it.
-   *
-   * `recovered` is the ecash rebuilt from the one that was carried out, or
-   * null when none was; recovering one clears every record made for the
-   * quote. `open` says one may still go through. Throws when the mint could
-   * not answer for one and none was recovered.
-   */
-  private async askRecordedRequests(
-    mint: string,
-    quote: string,
-    issued: boolean,
-  ): Promise<{ recovered: number | null; open: boolean }> {
-    const earlier = (await this.readState()).pendingOps.filter((operation) => (
-      operation.kind === 'deposit' && operation.mint === mint && operation.quote === quote &&
-      // A request whose wait is over need not be asked about again until the quote is issued.
-      (issued || !operation.stale)
-    ));
-    let recovered: number | null = null;
-    let open = false;
-    let failure: unknown;
-    for (const operation of earlier) {
-      let resolution: Resolution;
-      try {
-        resolution = await this.resolveOperation(operation.id);
-      } catch (error) {
-        // One request that cannot be answered for must not hide another that holds the ecash.
-        failure ??= error;
-        continue;
-      }
-      if (resolution.status === 'recovered') recovered = (recovered ?? 0) + resolution.amount;
-      if (resolution.status === 'open') open = true;
-    }
-    if (recovered === null && failure !== undefined) throw failure;
-    return { recovered, open };
   }
 
   /** Make the server's registration name this wallet's key and one of its mints. */
