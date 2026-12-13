@@ -680,8 +680,9 @@ rebuilds the ecash, at once or on a later load.
   answers only once it has settled, is given five. On a mint that advertises
   NUT-19 the library repeats a timed-out request, so a payment can keep the
   wallet busy for several times that.
-- A mint that does not answer is tried twice in a pass over waiting records
-  or waiting nutzaps, not once for each.
+- Connection failures, timeouts, server errors, and rate limits count toward
+  the two-failure limit per mint when processing waiting records and nutzaps.
+  Other client errors leave the remaining records eligible.
 
 Deposit and Lightning payment quotes are tracked per mint because different
 mints can issue the same quote ID. What is not recovered: the unused part of a fee reserve when the answer to a

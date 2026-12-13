@@ -64,17 +64,13 @@ export class MintUnreachableError extends Error {
   }
 }
 
-/**
- * Whether an error means the mint did not answer: no connection, a timeout, or
- * an HTTP error that is not the mint's own refusal. Anything else, such as the
- * library failing on bad input before a request is made, says nothing about
- * whether the mint is up.
- */
+/** Whether to throttle further work at the mint after a connection, server or rate-limit error. */
 export function isMintUnreachable(error: unknown): boolean {
   if (error instanceof MintUnreachableError) return true;
   if (!loadedLib) return false;
-  return error instanceof loadedLib.NetworkError ||
-    (error instanceof loadedLib.HttpResponseError && !loadedLib.isMintOperationError(error));
+  if (error instanceof loadedLib.NetworkError) return true;
+  if (!(error instanceof loadedLib.HttpResponseError) || loadedLib.isMintOperationError(error)) return false;
+  return error.status >= 500 || error.status === 408 || error.status === 429;
 }
 
 export type ProofState = 'UNSPENT' | 'PENDING' | 'SPENT';

@@ -455,6 +455,8 @@ describe('telling a refusal from a lost answer', () => {
     // The library's own types, as they reach the wallet from calls that are not wrapped:
     // a gateway error is the mint not answering, the mint's refusal is an answer.
     expect(isMintUnreachable(new cashu.HttpResponseError('Bad Gateway', 502))).toBe(true);
+    expect(isMintUnreachable(new cashu.HttpResponseError('Unprocessable Entity', 422))).toBe(false);
+    expect(isMintUnreachable(new cashu.HttpResponseError('Too Many Requests', 429))).toBe(true);
     expect(isMintUnreachable(new cashu.MintOperationError(11001, 'Proofs already spent'))).toBe(false);
   });
 });
