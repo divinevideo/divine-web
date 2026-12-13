@@ -119,9 +119,8 @@ export interface SavedOutputs {
 export type BeforeSend = (outputs: SavedOutputs, spends: string[]) => Promise<void>;
 
 /**
- * The mint answered a request and refused it, so it signed none of the
- * request's outputs. Any other failure leaves the outcome open: the request
- * may have been carried out and only the answer lost.
+ * The mint refused an attempt. An earlier attempt may still have succeeded
+ * if the library retried after a lost response.
  */
 export class MintRefusedError extends Error {
   constructor(
@@ -327,11 +326,6 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     return { lib, wallet };
   }
 
-  /**
-   * Refuse to bring ecash into a mint that cannot restore it (NUT-09), or to
-   * lock ecash there for someone else: a lost answer could not be recovered.
-   * Ecash already held at such a mint can still be paid out over Lightning.
-   */
   /** The library has no current keyset to offer when the mint's only active ones are of a kind it does not know. */
   function hasSupportedKeyset(wallet: LibWallet): boolean {
     try {
@@ -341,6 +335,11 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     }
   }
 
+  /**
+   * Refuse to bring ecash into a mint that cannot restore it (NUT-09), or to
+   * lock ecash there for someone else: a lost answer could not be recovered.
+   * Ecash already held at such a mint can still be paid out over Lightning.
+   */
   function requireRestore(wallet: LibWallet): void {
     if (!wallet.getMintInfo().isSupported(9).supported) {
       throw new UnsupportedMintError('This mint cannot restore ecash after a lost answer, which this wallet relies on');

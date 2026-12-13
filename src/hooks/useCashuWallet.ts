@@ -86,7 +86,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
   return entry;
 }
 
-/** Forget every wallet instance. Balances stay in local storage; decrypted wallet keys leave memory. */
+/** Forget the cached wallet instances. Balances stay in IndexedDB. */
 export function resetCashuWallets(): void {
   entries.clear();
 }
