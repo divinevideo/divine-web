@@ -4,7 +4,7 @@
 
 import { type ComponentProps, type ComponentType, lazy, Suspense, useContext, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { useLocation, useParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { isPopularRestorationsEnabled } from '@/config/feed';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
@@ -27,7 +27,7 @@ import { getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
 import { cn } from '@/lib/utils';
 import { trackEvent } from '@/lib/analytics';
 import { DEFAULT_FEATURED_TAB_EMOJI } from '@/lib/featuredTabsTransform';
-import { stripCompilationPlayPath } from '@/lib/compilationPlayback';
+import { isCompilationPlayPath, stripCompilationPlayPath } from '@/lib/compilationPlayback';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 
 const HashtagExplorer = lazy(() =>
@@ -97,8 +97,10 @@ function DiscoveryTabContent({
   ...props
 }: ComponentProps<typeof TabsContent> & { activeTab: string }) {
   const { tab } = useParams<{ tab: string }>();
+  const { pathname } = useLocation();
   const reportReady = useContext(PagePerformanceContext);
   const effectiveTab = tab?.toLowerCase() || activeTab;
+  if (isCompilationPlayPath(pathname) && effectiveTab !== props.value) return null;
   return (
     <PagePerformanceContext.Provider value={effectiveTab === props.value ? reportReady : null}>
       <TabsContent {...props} />
@@ -167,8 +169,17 @@ export function DiscoveryPage() {
   const defaultTab = isLoggedIn ? 'foryou' : 'classics';
   const initialTab = allowedTabs.includes(normalizedTab) ? normalizedTab : defaultTab;
   const [activeTab, setActiveTab] = useState(initialTab);
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [unwatchedOnly, setUnwatchedOnly] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const verifiedOnly = searchParams.get('verified') === '1';
+  const unwatchedOnly = searchParams.get('unwatched') === '1';
+  const setFilter = (name: 'verified' | 'unwatched', enabled: boolean) => {
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (enabled) next.set(name, '1');
+      else next.delete(name);
+      return next;
+    }, { replace: true });
+  };
   // Held through a token renewal so the feed doesn't re-filter under the viewer.
   const { scope: watchHistoryScope } = useWatchHistoryScope();
 
@@ -180,13 +191,14 @@ export function DiscoveryPage() {
   useEffect(() => {
     // Handle legacy 'top' route by redirecting to 'classics'
     if (routeTab === 'top') {
-      navigate('/discovery/classics', { replace: true });
+      const playSuffix = isCompilationPlayPath(pathname) ? '/play' : '';
+      navigate(`/discovery/classics${playSuffix}${location.search}${location.hash}`, { replace: true });
       return;
     }
     if (allowedTabs.includes(normalizedTab)) {
       setActiveTab(normalizedTab);
     }
-  }, [routeTab, normalizedTab, allowedTabs, navigate]);
+  }, [routeTab, normalizedTab, allowedTabs, navigate, pathname, location.search, location.hash]);
 
   useEffect(() => {
     if (!isFeaturedConfigResolved || isAuthPending) return;
@@ -266,12 +278,12 @@ export function DiscoveryPage() {
                 <div className="flex flex-wrap items-start gap-x-4 gap-y-3 sm:flex-col">
                   <VerifiedOnlyToggle
                     enabled={verifiedOnly}
-                    onToggle={setVerifiedOnly}
+                    onToggle={enabled => setFilter('verified', enabled)}
                     descriptionId={verifiedOnly ? 'verified-only-hint' : undefined}
                   />
                   {activeTab === 'classics' && (
                     <div className="flex items-center gap-2">
-                      <Switch id="unwatched-classics" checked={unwatchedOnly} onCheckedChange={setUnwatchedOnly} aria-describedby="unwatched-classics-hint" />
+                      <Switch id="unwatched-classics" checked={unwatchedOnly} onCheckedChange={enabled => setFilter('unwatched', enabled)} aria-describedby="unwatched-classics-hint" />
                       <Label htmlFor="unwatched-classics" className="cursor-pointer text-sm text-foreground">
                         {t('discovery.unwatchedOnly')}
                       </Label>
@@ -316,7 +328,7 @@ export function DiscoveryPage() {
           onValueChange={(val) => {
             if (allowedTabs.includes(val)) {
               setActiveTab(val);
-              navigate(`/discovery/${val}`);
+              navigate(`/discovery/${val}${location.search}`);
             }
           }}
           className="space-y-6"

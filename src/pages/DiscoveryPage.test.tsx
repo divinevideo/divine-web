@@ -428,6 +428,41 @@ describe('DiscoveryPage', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+  it('waits for the featured feed before honoring its compilation link', () => {
+    mockFeaturedResolved.current = false;
+    const tree = () => (
+      <MemoryRouter initialEntries={['/discovery/seasonal-theme/play#2']}>
+        <Routes>
+          <Route path="/discovery/:tab/play" element={<DiscoveryPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree());
+
+    expect(screen.queryByTestId('video-feed-classics')).not.toBeInTheDocument();
+
+    mockFeaturedResolved.current = true;
+    mockFeaturedTab.current = {
+      id: 'ft_1234abcd', slug: 'seasonal-theme', label: 'Seasonal',
+      pillLabel: null, sponsorName: null, emoji: null,
+    };
+    rerender(tree());
+
+    expect(screen.getByTestId('video-feed-featured')).toBeInTheDocument();
+  });
+
+  it('preserves the clip anchor on the legacy Top compilation route', () => {
+    render(
+      <MemoryRouter initialEntries={['/discovery/top/play?verified=1#2']}>
+        <Routes>
+          <Route path="/discovery/:tab/play" element={<DiscoveryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(mockNavigate).toHaveBeenCalledWith('/discovery/classics/play?verified=1#2', { replace: true });
+  });
+
   it('keeps the active featured route while the cached config is temporarily unresolved', () => {
     mockFeaturedTab.current = {
       id: 'ft_1234abcd',
