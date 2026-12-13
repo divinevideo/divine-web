@@ -1,4 +1,5 @@
 import { useState, forwardRef } from 'react';
+import { CashuWalletSection } from '@/components/wallet/CashuWalletSection';
 import { useTranslation } from 'react-i18next';
 import { Wallet, Plus, Trash as Trash2, Lightning as Zap, Globe, Wallet as WalletMinimal, CheckCircle, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,8 @@ import type { NWCConnection, NWCInfo } from '@/hooks/useNWC';
 interface WalletModalProps {
   children?: React.ReactNode;
   className?: string;
+  /** Start open: the account menu passes on a tap that arrived while this panel's code was loading. */
+  defaultOpen?: boolean;
 }
 
 // Extracted AddWalletContent to prevent re-renders
@@ -212,9 +215,9 @@ const WalletContent = forwardRef<HTMLDivElement, {
 });
 WalletContent.displayName = 'WalletContent';
 
-export function WalletModal({ children, className }: WalletModalProps) {
+export function WalletModal({ children, className, defaultOpen = false }: WalletModalProps) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [connectionUri, setConnectionUri] = useState('');
   const [alias, setAlias] = useState('');
@@ -338,7 +341,8 @@ export function WalletModal({ children, className }: WalletModalProps) {
                 {t('walletModal.lightningWalletDescription')}
               </DrawerDescription>
             </DrawerHeader>
-            <div className="overflow-y-auto">
+            <div className="overflow-y-auto space-y-6">
+              <CashuWalletSection />
               <WalletContent {...walletContentProps} />
             </div>
           </DrawerContent>
@@ -394,6 +398,7 @@ export function WalletModal({ children, className }: WalletModalProps) {
               {t('walletModal.lightningWalletDescription')}
             </DialogDescription>
           </DialogHeader>
+          <CashuWalletSection />
           <WalletContent {...walletContentProps} />
         </DialogContent>
       </Dialog>

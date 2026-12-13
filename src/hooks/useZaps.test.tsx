@@ -1,0 +1,209 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WebLNProvider } from 'webln';
+
+import { useZaps } from './useZaps';
+
+const CREATOR = 'aa'.repeat(32);
+const TARGET = { pubkey: CREATOR, event: { id: 'cc'.repeat(32), kind: 34236, dTag: 'loop-1' } };
+
+const mocks = vi.hoisted(() => ({
+  toast: vi.fn(),
+  wallet: {
+    canNutzap: vi.fn(() => false),
+    sendNutzap: vi.fn(),
+    payInvoice: vi.fn(),
+  },
+  walletSnapshot: { status: 'ready', total: 1000 },
+  hasWallet: true,
+  nwcConnection: null as null | { connectionString: string; isConnected: boolean },
+  nwcSendPayment: vi.fn(),
+  resolveZapEndpoint: vi.fn(async () => 'https://pay.example.com/cb' as string | null),
+  fetchZapInvoice: vi.fn(async () => 'lnbc1invoice'),
+  signEvent: vi.fn(async (event: object) => ({ ...event, id: 'id', pubkey: 'bb'.repeat(32), sig: 'sig' })),
+}));
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: vi.fn(async () => []) } }) }));
+vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
+vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
+vi.mock('@/hooks/useAuthor', () => ({
+  useAuthor: () => ({ data: { metadata: { lud16: 'creator@pay.example.com' } }, isLoading: false }),
+}));
+vi.mock('@/hooks/useCurrentUser', () => ({
+  useCurrentUser: () => ({ user: { pubkey: 'bb'.repeat(32) }, signer: { signEvent: mocks.signEvent } }),
+}));
+vi.mock('@/hooks/useNWCContext', () => ({
+  useNWC: () => ({ sendPayment: mocks.nwcSendPayment, getActiveConnection: () => mocks.nwcConnection }),
+}));
+vi.mock('@/hooks/useCashuWallet', () => ({
+  useCashuWallet: () => ({
+    wallet: mocks.hasWallet ? mocks.wallet : null,
+    snapshot: mocks.walletSnapshot,
+    available: mocks.hasWallet,
+    load: vi.fn(),
+  }),
+}));
+vi.mock('@/lib/zaps/zapRequest', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/zaps/zapRequest')>()),
+  resolveZapEndpoint: mocks.resolveZapEndpoint,
+  fetchZapInvoice: mocks.fetchZapInvoice,
+}));
+
+function wrapper({ children }: { children: ReactNode }) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+}
+
+function setup(webln: WebLNProvider | null = null) {
+  const onSuccess = vi.fn();
+  const hook = renderHook(() => useZaps(TARGET, webln, onSuccess), { wrapper });
+  return { ...hook, onSuccess };
+}
+
+const weblnWith = (sendPayment: () => Promise<unknown>) => ({ sendPayment: vi.fn(sendPayment) }) as unknown as WebLNProvider;
+const toastTitles = () => mocks.toast.mock.calls.map(([options]) => options.title);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  mocks.hasWallet = true;
+  mocks.walletSnapshot = { status: 'ready', total: 1000 };
+  mocks.nwcConnection = null;
+  mocks.resolveZapEndpoint.mockResolvedValue('https://pay.example.com/cb');
+});
+
+describe('useZaps', () => {
+  it('pays the zap invoice from the Divine wallet and uses no other wallet', async () => {
+    mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+    mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+    const webln = weblnWith(async () => ({}));
+    const { result, onSuccess } = setup(webln);
+
+    await act(() => result.current.zap(21, 'Nice one'));
+
+    expect(mocks.fetchZapInvoice).toHaveBeenCalledWith(
+      'https://pay.example.com/cb',
+      21000,
+      expect.objectContaining({ kind: 9734, content: 'Nice one' }),
+      expect.anything(),
+    );
+    // The wallet is told the most it may pay: the amount the user chose.
+    expect(mocks.wallet.payInvoice).toHaveBeenCalledWith('lnbc1invoice', { maxAmount: 21 });
+    expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(toastTitles()).toEqual(['zapDialog.zappedTitle']);
+    expect(result.current.invoice).toBeNull();
+  });
+
+  it('stops, and tries no other wallet, when the Divine wallet cannot tell whether it paid', async () => {
+    mocks.wallet.payInvoice.mockResolvedValue({ status: 'unknown', reason: 'payment-pending' });
+    mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+    const webln = weblnWith(async () => ({}));
+    const { result } = setup(webln);
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(result.current.invoice).toBeNull();
+    expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+  });
+
+  it('falls back to NWC after the Divine wallet fails before committing anything', async () => {
+    mocks.wallet.payInvoice.mockResolvedValue({ status: 'failed', reason: 'insufficient-balance' });
+    mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+    mocks.nwcSendPayment.mockResolvedValue({ preimage: '00' });
+    const { result, onSuccess } = setup();
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice');
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the Divine wallet when its balance cannot cover the zap', async () => {
+    mocks.walletSnapshot = { status: 'ready', total: 21 };
+    const { result } = setup();
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(mocks.wallet.payInvoice).not.toHaveBeenCalled();
+    expect(result.current.invoice).toBe('lnbc1invoice');
+  });
+
+  it('does not pay again through WebLN after an NWC payment times out', async () => {
+    mocks.hasWallet = false;
+    mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+    mocks.nwcSendPayment.mockRejectedValue(new Error('Payment timed out. Please try again.'));
+    const webln = weblnWith(async () => ({}));
+    const { result } = setup(webln);
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(result.current.invoice).toBeNull();
+    expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+  });
+
+  it('does not pay again through WebLN after an NWC error that leaves the outcome open', async () => {
+    mocks.hasWallet = false;
+    mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+    mocks.nwcSendPayment.mockRejectedValue(new Error('Payment failed: relay connection closed'));
+    const webln = weblnWith(async () => ({}));
+    const { result } = setup(webln);
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(result.current.invoice).toBeNull();
+    expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+  });
+
+  it('moves on to WebLN after NWC definitely fails, then shows the invoice if that fails too', async () => {
+    mocks.hasWallet = false;
+    mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+    mocks.nwcSendPayment.mockRejectedValue(new Error('Insufficient balance in connected wallet.'));
+    const webln = weblnWith(async () => {
+      throw new Error('User rejected');
+    });
+    const { result, onSuccess } = setup(webln);
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(webln.sendPayment).toHaveBeenCalledWith('lnbc1invoice');
+    expect(result.current.invoice).toBe('lnbc1invoice');
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual(['zapDialog.nwcFailedTitle', 'zapDialog.weblnFailedTitle']);
+  });
+
+  it('says so when the creator has no way to receive a zap', async () => {
+    mocks.resolveZapEndpoint.mockResolvedValue(null);
+    const { result } = setup();
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+    expect(mocks.wallet.payInvoice).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual(['zapDialog.cannotReceiveTitle']);
+  });
+
+  it('reports the creator as able to receive and exposes the wallet balance', async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+    expect(result.current.canReceive).toBe(true);
+    expect(result.current.walletBalance).toBe(1000);
+  });
+
+  it('ignores a zero or fractional amount', async () => {
+    const { result } = setup();
+    await act(() => result.current.zap(0, ''));
+    await act(() => result.current.zap(1.5, ''));
+    expect(mocks.resolveZapEndpoint).not.toHaveBeenCalled();
+  });
+});
