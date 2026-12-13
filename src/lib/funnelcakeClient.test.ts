@@ -826,6 +826,26 @@ describe('funnelcakeClient', () => {
       });
     });
 
+    it('marks an internal timeout that the engine reports as a plain AbortError', async () => {
+      const timeout = new AbortController();
+      const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+      vi.mocked(global.fetch).mockImplementationOnce(async () => {
+        timeout.abort();
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      });
+
+      try {
+        await expect(fetchRecommendations(API_URL, { pubkey: TEST_PUBKEY })).rejects.toMatchObject({
+          name: 'FunnelcakeApiError',
+          statusCode: null,
+          isTimeout: true,
+        });
+        expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
     it('marks a timeout while reading an HTTP error response', async () => {
       const timeout = new AbortController();
       const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
@@ -892,6 +912,43 @@ describe('funnelcakeClient', () => {
       expect(init).toEqual(expect.objectContaining({
         signal: expect.any(AbortSignal),
       }));
+    });
+
+    it('records an already-expired caller deadline as a timeout', async () => {
+      const callerDeadline = AbortSignal.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+      vi.mocked(global.fetch).mockImplementationOnce(async (_url, init) => {
+        throw init?.signal?.reason;
+      });
+
+      await expect(searchProfiles(API_URL, {
+        query: 'jack',
+        signal: callerDeadline,
+      })).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        statusCode: null,
+        isTimeout: true,
+      });
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+    });
+
+    it('records a caller deadline when reading the response body reports a plain AbortError', async () => {
+      const callerDeadline = new AbortController();
+      const response = new Response();
+      vi.spyOn(response, 'json').mockImplementation(async () => {
+        callerDeadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      });
+      vi.mocked(global.fetch).mockResolvedValueOnce(response);
+
+      await expect(searchProfiles(API_URL, {
+        query: 'jack',
+        signal: callerDeadline.signal,
+      })).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        statusCode: null,
+        isTimeout: true,
+      });
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
     });
   });
 
