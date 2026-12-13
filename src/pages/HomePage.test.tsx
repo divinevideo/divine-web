@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/config';
 import { initializeI18n } from '@/lib/i18n';
@@ -39,7 +40,7 @@ describe('HomePage', () => {
   });
 
   it('renders the logged-out home prompt in the active locale', () => {
-    render(<HomePage />);
+    render(<MemoryRouter><HomePage /></MemoryRouter>);
 
     expect(screen.getByRole('heading', { name: 'Bienvenido a tu feed principal' })).toBeInTheDocument();
     expect(screen.getByText('Inicia sesion para ver videos de las personas que sigues')).toBeInTheDocument();

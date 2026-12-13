@@ -1,18 +1,17 @@
 // ABOUTME: Trending feed page showing popular videos with multiple sort modes
 // ABOUTME: Supports NIP-50 search modes: hot, top, rising, controversial
 
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Rss } from '@phosphor-icons/react';
 import { useHead } from '@unhead/react';
 import { VideoFeed } from '@/components/VideoFeed';
 import { feedUrls } from '@/lib/feedUrls';
-import type { SortMode } from '@/types/nostr';
+import { useFeedSort } from '@/hooks/useFeedSort';
 import { EXTENDED_SORT_MODES as SORT_MODES } from '@/lib/constants/sortModes';
 
 export function TrendingPage() {
   const { t } = useTranslation();
-  const [sortMode, setSortMode] = useState<SortMode>('hot');
+  const [sortMode, setSortMode] = useFeedSort(SORT_MODES, 'hot');
 
   // RSS auto-discovery link for feed readers
   useHead({
@@ -54,8 +53,8 @@ export function TrendingPage() {
               const isSelected = sortMode === mode.value;
               return (
                 <button
-                  key={mode.value}
-                  onClick={() => setSortMode(mode.value as SortMode)}
+                  key={mode.value ?? 'recent'}
+                  onClick={() => setSortMode(mode.value)}
                   className={`
                     flex items-center gap-2 px-4 py-2 rounded-lg font-medium transition-all
                     ${isSelected
