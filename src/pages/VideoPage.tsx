@@ -4,7 +4,7 @@ import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useContext, useEffect, useCallback, useState, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSeoMeta, useHead } from '@unhead/react';
-import { Hash, User, X, CircleNotch as Loader2 } from '@phosphor-icons/react';
+import { Hash, User, X, CircleNotch as Loader2, Play, Repeat } from '@phosphor-icons/react';
 import InfiniteScroll from 'react-infinite-scroll-component';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -23,10 +23,13 @@ import { useRepostVideo } from '@/hooks/usePublishVideo';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useVideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
-import { VideoPlaybackContext } from '@/contexts/VideoPlaybackContext';
+import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
+import { VideoPlaybackContext, type VideoPlaybackContextType } from '@/contexts/VideoPlaybackContext';
+import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/useToast';
+import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
 import { genUserName } from '@/lib/genUserName';
 import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
@@ -35,6 +38,7 @@ import { matchesVideoTarget, parseVideoRouteId } from '@/lib/videoRoute';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
+import { isSaveDataEnabled } from '@/lib/videoPreloader';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
 import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
@@ -56,15 +60,19 @@ interface VideoPageCardActions {
   handleCloseComments: () => void;
 }
 
-function VideoCardWithMetrics({ video, shareUrl, isPriority, userInteractions, actions, showComments, navigationContext, onPlaybackStarted, maxPlaybackDuration }: {
+function VideoCardWithMetrics({ video, shareUrl, isPriority, prepareMedia, loopPlayback = true, userInteractions, actions, showComments, navigationContext, onEnterFullscreen, onPlaybackStarted, onEnded, maxPlaybackDuration }: {
   video: ParsedVideoData;
   shareUrl?: string;
   isPriority?: boolean;
+  prepareMedia?: boolean;
+  loopPlayback?: boolean;
   userInteractions?: UserInteractions;
   actions: VideoPageCardActions;
   showComments: boolean;
   navigationContext: VideoNavigationContext | null;
+  onEnterFullscreen?: () => void;
   onPlaybackStarted?: () => void;
+  onEnded?: () => void;
   maxPlaybackDuration?: number;
 }) {
   const supportsDivineInteractions = supportsDivineVideoInteractions(video);
@@ -84,24 +92,54 @@ function VideoCardWithMetrics({ video, shareUrl, isPriority, userInteractions, a
     } else await actions.handleRepost(video);
   };
   return (
-    <VideoCard video={videoForCard} shareUrl={shareUrl} isPriority={isPriority} className="max-w-xl mx-auto" layout="vertical"
+    <VideoCard video={videoForCard} shareUrl={shareUrl} isPriority={isPriority} prepareMedia={prepareMedia} loopPlayback={loopPlayback} className="max-w-xl mx-auto" layout="vertical"
       onLike={handleVideoLike} onRepost={handleVideoRepost}
       onOpenComments={() => actions.handleOpenComments(video)} onCloseComments={actions.handleCloseComments}
       isLiked={userInteractions?.hasLiked || false} isReposted={userInteractions?.hasReposted || false}
       likeCount={video.likeCount ?? 0} repostCount={video.repostCount ?? 0} commentCount={video.commentCount ?? 0}
       viewCount={displayCount} showComments={showComments} navigationContext={navigationContext || undefined}
-      onPlaybackStarted={onPlaybackStarted} maxPlaybackDuration={maxPlaybackDuration} />
+      onEnterFullscreen={onEnterFullscreen} onPlaybackStarted={onPlaybackStarted} onEnded={onEnded} maxPlaybackDuration={maxPlaybackDuration} />
   );
+}
+
+/** The page's active inline clip, or null while fullscreen holds playback. */
+function toInlineVideoId(playbackId: string | null | undefined): string | null {
+  return playbackId && !playbackId.startsWith('fullscreen:') ? playbackId : null;
 }
 
 /**
  * Warms the clips after the active one. It reads playback state itself so the
  * page doesn't re-render on every activation, pause or mute change.
  */
-function NavigationPrefetcher({ videos }: { videos: ParsedVideoData[] }) {
-  const activePlaybackId = useContext(VideoPlaybackContext)?.activeVideoId;
-  const inlineActiveVideoId = activePlaybackId?.startsWith('fullscreen:') ? null : (activePlaybackId ?? null);
-  useVideoPrefetch(inlineActiveVideoId, videos);
+function NavigationPrefetcher({ videos, autoPlay = false }: { videos: ParsedVideoData[]; autoPlay?: boolean }) {
+  const inlineActiveVideoId = toInlineVideoId(useContext(VideoPlaybackContext)?.activeVideoId);
+  const prefetchOptions = useMemo(
+    () => (autoPlay ? { prefetchCount: 3, resolveBunny: true } : undefined),
+    [autoPlay],
+  );
+  useVideoPrefetch(inlineActiveVideoId, videos, inlineActiveVideoId, prefetchOptions);
+  return null;
+}
+
+/**
+ * Hands playback state to the page's Auto-play handlers. Like
+ * NavigationPrefetcher, it reads the context itself so the page doesn't
+ * re-render on every activation, pause or mute change: the latest value goes
+ * into `playbackRef`, and the active inline clip is reported only while
+ * `onInlineActiveChange` is set.
+ */
+function PlaybackStateMirror({ playbackRef, onInlineActiveChange }: {
+  playbackRef: React.MutableRefObject<VideoPlaybackContextType | null>;
+  onInlineActiveChange?: (videoId: string | null) => void;
+}) {
+  const playback = useContext(VideoPlaybackContext) ?? null;
+  const inlineActiveVideoId = toInlineVideoId(playback?.activeVideoId);
+  useEffect(() => {
+    playbackRef.current = playback;
+  });
+  useEffect(() => {
+    onInlineActiveChange?.(inlineActiveVideoId);
+  }, [inlineActiveVideoId, onInlineActiveChange]);
   return null;
 }
 
@@ -137,7 +175,7 @@ function VideoPageContent({ context, restorations }: {
   const [playedVideoId, setPlayedVideoId] = useState<string | null>(null);
   const { toast } = useToast();
   const { id: routeId } = useParams<{ id: string }>();
-  const { pathname, state } = useLocation();
+  const { pathname, search, state } = useLocation();
   const id = decodeRouteIdentifier(pathname, routeId);
   const [searchParams] = useSearchParams();
   const legacyAuthor = searchParams.get('author');
@@ -747,9 +785,169 @@ function VideoPageContent({ context, restorations }: {
 
   const videoCardActions = { handleLike, handleUnlike, handleRepost, handleUnrepost, handleOpenComments, handleCloseComments };
 
-  // Ref for scrolling to the initial video
+  // Ref for scrolling to the initial video and inline auto-play cards
   const initialVideoRef = useRef<HTMLDivElement>(null);
   const hasScrolledRef = useRef(false);
+  const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const cancelAutoScrollRef = useRef<(() => void) | null>(null);
+  const pendingAdvanceAfterIdRef = useRef<string | null>(null);
+  const autoPlayLoadAttemptRef = useRef<string | null>(null);
+  const [autoPlayEnabled, setAutoPlayEnabled] = useState(false);
+  // Filled by PlaybackStateMirror; the page itself stays off the context.
+  const playbackRef = useRef<VideoPlaybackContextType | null>(null);
+  const [autoPlayActiveVideoId, setAutoPlayActiveVideoId] = useState<string | null>(null);
+  const { enterFullscreen } = useFullscreenFeed();
+
+  // Tracked only with Auto-play on. Play all reads the live clip when clicked.
+  const inlineActiveVideoId = autoPlayEnabled ? autoPlayActiveVideoId : null;
+  const toggleAutoPlay = useCallback(() => {
+    // Seed the active clip so the first Auto-play render already has it.
+    setAutoPlayActiveVideoId(toInlineVideoId(playbackRef.current?.activeVideoId));
+    setAutoPlayEnabled(prev => !prev);
+  }, []);
+  const activeVisibleIndex = useMemo(() => {
+    if (inlineActiveVideoId) {
+      const idx = visibleVideos.findIndex(video => video.id === inlineActiveVideoId);
+      if (idx >= 0) return idx;
+    }
+    if (currentVideo) {
+      const idx = visibleVideos.findIndex(video => video.id === currentVideo.id);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }, [currentVideo, inlineActiveVideoId, visibleVideos]);
+
+  const showFeedMode = Boolean(context && (videos?.length ?? 0) > 0);
+  // Auto-play buffers the card after the active one, except under Save-Data.
+  const bufferNextCard = autoPlayEnabled && !isSaveDataEnabled();
+  const compilationFetchNextPage = isUsingFunnelcakeVideos ? fetchNextFunnelcakePage : undefined;
+  const compilationHasNextPage = isUsingFunnelcakeVideos && funnelcakeHasNextPage;
+
+  useCompilationFullscreen({
+    videos: prefetchVideos,
+    fetchNextPage: compilationFetchNextPage,
+    hasNextPage: compilationHasNextPage,
+    enabled: showFeedMode,
+  });
+
+  const requestAutoPlayMore = useCallback(() => {
+    if (!hasMoreFeedVideos || (!hasMoreToShow && isFetchingNextFunnelcakePage)) return;
+    const key = JSON.stringify([pathname, search, inlineActiveVideoId, scrollDataLength]);
+    if (autoPlayLoadAttemptRef.current === key) return;
+    autoPlayLoadAttemptRef.current = key;
+    void showMoreVideos();
+  }, [hasMoreFeedVideos, hasMoreToShow, inlineActiveVideoId, isFetchingNextFunnelcakePage, pathname, scrollDataLength, search, showMoreVideos]);
+
+  const advanceToInlineVideo = useCallback((nextVideo: ParsedVideoData) => {
+    const nextCardEl = cardRefs.current.get(nextVideo.id);
+    cancelAutoScrollRef.current?.();
+    const playback = playbackRef.current;
+    playback?.setVisibilitySuspended(Boolean(nextCardEl), 'inline-auto-play');
+
+    if (playback?.handOffPlayback) {
+      playback.handOffPlayback(nextVideo.id);
+    } else {
+      playback?.setActiveVideo(nextVideo.id);
+    }
+
+    if (!nextCardEl) return;
+
+    const scrollDocument = nextCardEl.ownerDocument;
+    const cancel = () => {
+      clearTimeout(fallback);
+      scrollDocument.removeEventListener('scrollend', finish);
+      cancelAutoScrollRef.current = null;
+    };
+    const finish = () => {
+      cancel();
+      playbackRef.current?.setVisibilitySuspended(false, 'inline-auto-play');
+    };
+    const fallback = setTimeout(finish, 1500);
+    cancelAutoScrollRef.current = cancel;
+    scrollDocument.addEventListener('scrollend', finish);
+    nextCardEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const handleInlineAdvance = useCallback((endedVideoId: string) => {
+    if (!autoPlayEnabled) {
+      return;
+    }
+    const liveActiveId = playbackRef.current?.getActiveVideoId?.() ?? inlineActiveVideoId;
+    if (liveActiveId && liveActiveId !== endedVideoId) {
+      return;
+    }
+    const endedIndex = visibleVideos.findIndex(video => video.id === endedVideoId);
+    if (endedIndex < 0) {
+      return;
+    }
+
+    const nextVideo = visibleVideos[endedIndex + 1];
+    if (nextVideo) {
+      pendingAdvanceAfterIdRef.current = null;
+      advanceToInlineVideo(nextVideo);
+      return;
+    }
+
+    if (hasMoreFeedVideos) {
+      pendingAdvanceAfterIdRef.current = endedVideoId;
+      requestAutoPlayMore();
+    }
+  }, [advanceToInlineVideo, autoPlayEnabled, hasMoreFeedVideos, inlineActiveVideoId, requestAutoPlayMore, visibleVideos]);
+
+  useEffect(() => {
+    if (!autoPlayEnabled || !showFeedMode) {
+      pendingAdvanceAfterIdRef.current = null;
+      autoPlayLoadAttemptRef.current = null;
+      return;
+    }
+
+    if (activeVisibleIndex >= visibleVideos.length - 3) {
+      requestAutoPlayMore();
+    }
+  }, [activeVisibleIndex, autoPlayEnabled, requestAutoPlayMore, showFeedMode, visibleVideos.length]);
+
+  useEffect(() => {
+    const waitingAfterId = pendingAdvanceAfterIdRef.current;
+    if (!autoPlayEnabled || !waitingAfterId) {
+      return;
+    }
+    if ((playbackRef.current?.getActiveVideoId?.() ?? inlineActiveVideoId) !== waitingAfterId) {
+      pendingAdvanceAfterIdRef.current = null;
+      return;
+    }
+    const waitingIndex = visibleVideos.findIndex(video => video.id === waitingAfterId);
+    const nextVideo = waitingIndex >= 0 ? visibleVideos[waitingIndex + 1] : undefined;
+    if (nextVideo) {
+      pendingAdvanceAfterIdRef.current = null;
+      advanceToInlineVideo(nextVideo);
+    }
+  }, [advanceToInlineVideo, autoPlayEnabled, inlineActiveVideoId, visibleVideos]);
+
+  useEffect(() => () => {
+    if (!cancelAutoScrollRef.current) return;
+    cancelAutoScrollRef.current();
+    playbackRef.current?.setVisibilitySuspended(false, 'inline-auto-play');
+  }, []);
+
+  const handlePlayAll = useCallback(() => {
+    const playback = playbackRef.current;
+    const liveActiveId = toInlineVideoId(playback?.getActiveVideoId?.() ?? playback?.activeVideoId);
+    const startVideo = visibleVideos.find(video => video.id === liveActiveId)
+      ?? visibleVideos[activeVisibleIndex] ?? currentVideo ?? prefetchVideos[0];
+    const compilationUrl = buildCompilationPlaybackUrl(`${pathname}${search}`, {
+      videoId: startVideo?.id,
+    });
+    if (profileContextPubkey) {
+      navigate(compilationUrl, { ownerPubkey: profileContextPubkey });
+    } else {
+      navigate(compilationUrl);
+    }
+  }, [activeVisibleIndex, currentVideo, navigate, pathname, prefetchVideos, profileContextPubkey, search, visibleVideos]);
+
+  const handleEnterCardFullscreen = useCallback((videoId: string) => {
+    const startIndex = prefetchVideos.findIndex(video => video.id === videoId);
+    enterFullscreen(prefetchVideos, Math.max(startIndex, 0));
+  }, [enterFullscreen, prefetchVideos]);
 
   // Track when the primary video has loaded - delay rendering others until then
   const [primaryVideoLoaded, setPrimaryVideoLoaded] = useState(false);
@@ -820,7 +1018,6 @@ function VideoPageContent({ context, restorations }: {
 
   // Feed mode: show all videos in a scrollable list when we have context
   // Show feed mode immediately when we have context, even while loading
-  const showFeedMode = context && (videos?.length ?? 0) > 0;
   const showFeedLoading = context && isLoading && (!videos?.length || (isRestorations && !currentVideo));
 
   if (showFeedLoading) {
@@ -897,51 +1094,86 @@ function VideoPageContent({ context, restorations }: {
   if (showFeedMode) {
     return (
       <div className="container py-6">
-        <NavigationPrefetcher videos={prefetchVideos} />
-        {/* Header with close button */}
+        <NavigationPrefetcher videos={prefetchVideos} autoPlay={autoPlayEnabled} />
+        <PlaybackStateMirror
+          playbackRef={playbackRef}
+          onInlineActiveChange={autoPlayEnabled ? setAutoPlayActiveVideoId : undefined}
+        />
+        {/* Header with compilation controls and close button */}
         <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-sm border-b pb-3 mb-4 -mx-4 px-4">
-          <div className="flex items-center justify-between max-w-xl mx-auto">
+          <div className="flex items-center justify-between gap-2 max-w-xl mx-auto">
             <button
               onClick={handleGoBack}
-              className="text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-2 text-sm font-medium"
+              className="min-w-0 truncate text-muted-foreground hover:text-foreground transition-colors inline-flex items-center gap-2 text-sm font-medium"
             >
               {effectiveNavigationContext?.source === 'hashtag' && effectiveNavigationContext.hashtag && (
                 <>
-                  <Hash className="h-4 w-4" />
-                  #{effectiveNavigationContext.hashtag}
+                  <Hash className="h-4 w-4 shrink-0" />
+                  <span className="truncate">#{effectiveNavigationContext.hashtag}</span>
                 </>
               )}
               {effectiveNavigationContext?.source === 'profile' && authorName && (
                 <>
-                  <User className="h-4 w-4" />
-                  {t('videoPage.authorVideos', { name: authorName })}
+                  <User className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{t('videoPage.authorVideos', { name: authorName })}</span>
                 </>
               )}
-              {isRestorations && <span>{t('recentRestorations.title')}</span>}
+              {isRestorations && <span className="truncate">{t('recentRestorations.title')}</span>}
               {effectiveNavigationContext?.source === 'search' && (
-                <span>{effectiveNavigationContext.query ? t('videoPage.searchPrefix', { query: effectiveNavigationContext.query }) : t('videoPage.searchResults')}</span>
+                <span className="truncate">{effectiveNavigationContext.query ? t('videoPage.searchPrefix', { query: effectiveNavigationContext.query }) : t('videoPage.searchResults')}</span>
               )}
               {effectiveNavigationContext?.source === 'people-list' && (
-                <span>People list</span>
+                <span className="truncate">People list</span>
               )}
               {effectiveNavigationContext?.source === 'featured' && (
-                <span>{featuredTab?.label ?? t('videoPage.featuredVideos')}</span>
+                <span className="truncate">{featuredTab?.label ?? t('videoPage.featuredVideos')}</span>
               )}
               {effectiveNavigationContext?.source === 'video-list' && (
-                <span>{effectiveNavigationContext.listName || t('listDetailPage.videoList')}</span>
+                <span className="truncate">{effectiveNavigationContext.listName || t('listDetailPage.videoList')}</span>
               )}
               {(effectiveNavigationContext?.source === 'discovery' || effectiveNavigationContext?.source === 'trending' || effectiveNavigationContext?.source === 'home') && (
-                <span className="capitalize">{effectiveNavigationContext.source}</span>
+                <span className="capitalize truncate">{effectiveNavigationContext.source}</span>
               )}
             </button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleGoBack}
-              className="h-8 w-8"
-            >
-              <X className="h-4 w-4" />
-            </Button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {prefetchVideos.length > 1 && (
+                <>
+                  <Button
+                    type="button"
+                    variant={autoPlayEnabled ? 'default' : 'outline'}
+                    size="sm"
+                    aria-pressed={autoPlayEnabled}
+                    onClick={toggleAutoPlay}
+                    className="h-8 gap-1.5 px-2.5 text-xs"
+                  >
+                    {autoPlayEnabled ? (
+                      <Play className="h-3.5 w-3.5" weight="fill" />
+                    ) : (
+                      <Repeat className="h-3.5 w-3.5" />
+                    )}
+                    <span>{t('common.autoPlay')}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handlePlayAll}
+                    className="h-8 gap-1.5 px-2.5 text-xs"
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    <span>{t('common.playAll')}</span>
+                  </Button>
+                </>
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleGoBack}
+                className="h-8 w-8"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
         </div>
 
@@ -983,15 +1215,25 @@ function VideoPageContent({ context, restorations }: {
           }
           className="space-y-6 max-w-xl mx-auto"
         >
-          {visibleVideos.map((video) => {
+          {visibleVideos.map((video, visibleIndex) => {
             const isCurrentVideo = video.id === videos?.[currentIndex]?.id;
             // Only render current video immediately, others wait until primary is loaded
             const shouldRender = isCurrentVideo || primaryVideoLoaded;
+            const shouldPrepareNext = bufferNextCard && visibleIndex === activeVisibleIndex + 1;
 
             return (
               <div
                 key={video.id}
-                ref={isCurrentVideo ? initialVideoRef : undefined}
+                ref={(node) => {
+                  if (node) {
+                    cardRefs.current.set(video.id, node);
+                  } else {
+                    cardRefs.current.delete(video.id);
+                  }
+                  if (isCurrentVideo) {
+                    (initialVideoRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
+                  }
+                }}
                 className="scroll-mt-20"
               >
                 {shouldRender ? (
@@ -999,7 +1241,11 @@ function VideoPageContent({ context, restorations }: {
                     video={video}
                     shareUrl={isCurrentVideo ? routeShareUrl : undefined}
                     isPriority={isCurrentVideo}
+                    prepareMedia={shouldPrepareNext}
+                    loopPlayback={!autoPlayEnabled}
+                    onEnterFullscreen={() => handleEnterCardFullscreen(video.id)}
                     onPlaybackStarted={() => handleScrollPlaybackStarted(video.id)}
+                    onEnded={autoPlayEnabled ? () => handleInlineAdvance(video.id) : undefined}
                     actions={videoCardActions}
                     showComments={showCommentsForVideo === video.id}
                     navigationContext={effectiveNavigationContext}

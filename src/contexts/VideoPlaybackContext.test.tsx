@@ -23,6 +23,12 @@ function Harness() {
       >
         resume-visibility
       </button>
+      <button type="button" onClick={() => setVisibilitySuspended(true, 'inline-auto-play')}>
+        suspend-inline-scroll
+      </button>
+      <button type="button" onClick={() => setVisibilitySuspended(false, 'inline-auto-play')}>
+        resume-inline-scroll
+      </button>
       <button
         type="button"
         onClick={() => setUserPaused('fullscreen:video-1', true)}
@@ -107,6 +113,20 @@ describe('VideoPlaybackContext', () => {
     });
 
     expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-1');
+  });
+
+  it('does not resume inline visibility selection until fullscreen releases its own hold', () => {
+    render(<VideoPlaybackProvider><Harness /></VideoPlaybackProvider>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'suspend-inline-scroll' }));
+    fireEvent.click(screen.getByRole('button', { name: 'suspend-visibility' }));
+    fireEvent.click(screen.getByRole('button', { name: 'activate-fullscreen' }));
+    fireEvent.click(screen.getByRole('button', { name: 'inline-visible' }));
+    fireEvent.click(screen.getByRole('button', { name: 'resume-inline-scroll' }));
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'resume-visibility' }));
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('video-1');
   });
 
   it('keeps context actions stable across provider rerenders', () => {
@@ -206,5 +226,112 @@ describe('VideoPlaybackContext', () => {
     act(() => vi.advanceTimersByTime(150));
 
     expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-1');
+  });
+
+  it('hands off playback synchronously to a pre-buffered next video element', () => {
+    const firstPlay = vi.fn().mockResolvedValue(undefined);
+    const firstPause = vi.fn();
+    const secondPlay = vi.fn().mockResolvedValue(undefined);
+    const secondPause = vi.fn();
+
+    const firstVideo = document.createElement('video');
+    Object.defineProperty(firstVideo, 'paused', { configurable: true, value: false });
+    Object.defineProperty(firstVideo, 'readyState', { configurable: true, value: 4 });
+    firstVideo.play = firstPlay;
+    firstVideo.pause = firstPause;
+
+    const secondVideo = document.createElement('video');
+    Object.defineProperty(secondVideo, 'paused', { configurable: true, value: true });
+    Object.defineProperty(secondVideo, 'readyState', { configurable: true, value: 4 });
+    secondVideo.play = secondPlay;
+    secondVideo.pause = secondPause;
+
+    let observedActiveBeforeCommit: string | null = null;
+    let handOffResult = false;
+
+    function HandOffHarness() {
+      const { activeVideoId, getActiveVideoId, handOffPlayback, registerVideo, setActiveVideo, setGlobalMuted } = useVideoPlayback();
+      return (
+        <div>
+          <div data-testid="active-video-id">{activeVideoId ?? ''}</div>
+          <button
+            type="button"
+            onClick={() => {
+              registerVideo('fullscreen:video-1', firstVideo);
+              registerVideo('fullscreen:video-2', secondVideo);
+              setGlobalMuted(false);
+              setActiveVideo('fullscreen:video-1');
+            }}
+          >
+            setup
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              handOffResult = handOffPlayback?.('fullscreen:video-2') ?? false;
+              observedActiveBeforeCommit = getActiveVideoId?.() ?? null;
+            }}
+          >
+            handoff
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <VideoPlaybackProvider>
+        <HandOffHarness />
+      </VideoPlaybackProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'setup' }));
+    fireEvent.click(screen.getByRole('button', { name: 'handoff' }));
+
+    expect(handOffResult).toBe(true);
+    expect(observedActiveBeforeCommit).toBe('fullscreen:video-2');
+    expect(firstPause).toHaveBeenCalledTimes(1);
+    expect(secondVideo.muted).toBe(false);
+    expect(secondPlay).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-2');
+  });
+
+  it('activates the next video without calling play synchronously when it is not buffered yet', () => {
+    const unbufferedVideo = document.createElement('video');
+    Object.defineProperty(unbufferedVideo, 'paused', { configurable: true, value: true });
+    Object.defineProperty(unbufferedVideo, 'readyState', { configurable: true, value: 0 });
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    unbufferedVideo.play = playSpy;
+
+    let handOffResult = true;
+
+    function HandOffHarness() {
+      const { activeVideoId, handOffPlayback, registerVideo } = useVideoPlayback();
+      return (
+        <div>
+          <div data-testid="active-video-id">{activeVideoId ?? ''}</div>
+          <button
+            type="button"
+            onClick={() => {
+              registerVideo('fullscreen:video-2', unbufferedVideo);
+              handOffResult = handOffPlayback?.('fullscreen:video-2') ?? false;
+            }}
+          >
+            handoff-unbuffered
+          </button>
+        </div>
+      );
+    }
+
+    render(
+      <VideoPlaybackProvider>
+        <HandOffHarness />
+      </VideoPlaybackProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'handoff-unbuffered' }));
+
+    expect(handOffResult).toBe(false);
+    expect(playSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('active-video-id')).toHaveTextContent('fullscreen:video-2');
   });
 });

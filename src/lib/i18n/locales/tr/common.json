@@ -2,7 +2,8 @@
   "common": {
     "language": "Dil",
     "moreOptions": "Daha fazla secenek",
-    "playAll": "Hepsini oynat"
+    "playAll": "Hepsini oynat",
+    "autoPlay": "Otomatik oynat"
   },
   "nav": {
     "home": "Ana sayfa",

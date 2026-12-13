@@ -2,7 +2,8 @@
   "common": {
     "language": "Taal",
     "moreOptions": "Meer opties",
-    "playAll": "Alles afspelen"
+    "playAll": "Alles afspelen",
+    "autoPlay": "Automatisch afspelen"
   },
   "nav": {
     "home": "Home",

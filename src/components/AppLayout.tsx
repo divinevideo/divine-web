@@ -128,31 +128,58 @@ export function AppLayout() {
   const handleCloseFullscreen = useCallback(() => {
     exitFullscreen(requestId);
 
-    const currentRequest = parseCompilationPlaybackParams(searchParams);
-    if (!currentRequest.play) {
+    const liveParams = new URLSearchParams(window.location.search);
+    const currentRequest = parseCompilationPlaybackParams(liveParams);
+    if (!currentRequest.play && !parseCompilationPlaybackParams(searchParams).play) {
       return;
     }
 
-    const nextParams = new URLSearchParams(searchParams);
+    const nextParams = new URLSearchParams(liveParams);
     clearCompilationPlaybackParams(nextParams);
     setSearchParams(nextParams, { replace: true });
   }, [exitFullscreen, requestId, searchParams, setSearchParams]);
 
   const handleCompilationVideoChange = useCallback((videoId: string) => {
-    const currentRequest = parseCompilationPlaybackParams(searchParams);
+    const liveParams = new URLSearchParams(window.location.search);
+    const currentRequest = parseCompilationPlaybackParams(liveParams);
     if (!currentRequest.play) {
       return;
     }
 
-    const nextParams = new URLSearchParams(searchParams);
+    const nextParams = new URLSearchParams(liveParams);
     nextParams.set('video', videoId);
     nextParams.delete('start');
-    if (nextParams.toString() === searchParams.toString()) {
+    const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
+    if (nextSearch === window.location.search) {
       return;
     }
 
-    setSearchParams(nextParams, { replace: true });
-  }, [searchParams, setSearchParams]);
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${nextSearch}${window.location.hash}`,
+    );
+  }, []);
+
+  const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean) => {
+    const liveParams = new URLSearchParams(window.location.search);
+    const nextParams = new URLSearchParams(liveParams);
+    if (enabled) {
+      nextParams.set('play', 'compilation');
+    } else {
+      clearCompilationPlaybackParams(nextParams);
+    }
+    const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
+    if (nextSearch === window.location.search) {
+      return;
+    }
+
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${nextSearch}${window.location.hash}`,
+    );
+  }, []);
 
   return (
     <>
@@ -186,6 +213,7 @@ export function AppLayout() {
               onLoadMore={onLoadMore}
               hasMore={hasMore}
               autoAdvance={compilationRequest.play}
+              onAutoAdvanceChange={handleCompilationAutoAdvanceChange}
               onVideoChange={handleCompilationVideoChange}
             />
             <RunOnMount onMount={markFullscreenShown} />

@@ -2,7 +2,8 @@
   "common": {
     "language": "언어",
     "moreOptions": "추가 옵션",
-    "playAll": "모두 재생"
+    "playAll": "모두 재생",
+    "autoPlay": "자동 재생"
   },
   "nav": {
     "home": "홈",

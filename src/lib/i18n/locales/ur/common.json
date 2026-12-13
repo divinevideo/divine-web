@@ -2,7 +2,8 @@
   "common": {
     "language": "زبان",
     "moreOptions": "مزید آپشنز",
-    "playAll": "سب چلائیں"
+    "playAll": "سب چلائیں",
+    "autoPlay": "خودکار پلے"
   },
   "nav": {
     "home": "ہوم",

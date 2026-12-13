@@ -2,7 +2,8 @@
   "common": {
     "language": "Limba",
     "moreOptions": "Mai multe optiuni",
-    "playAll": "Redă tot"
+    "playAll": "Redă tot",
+    "autoPlay": "Redare automată"
   },
   "nav": {
     "home": "Acasa",

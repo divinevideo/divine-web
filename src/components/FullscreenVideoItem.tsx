@@ -50,10 +50,12 @@ import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath
 interface FullscreenVideoItemProps {
   video: ParsedVideoData;
   isActive: boolean;
+  prepareMedia?: boolean;
   playbackId?: string;
   trafficSource?: ViewTrafficSource;
   onBack: () => void;
   onEnded?: () => void;
+  onPlaybackReady?: () => void;
   loopPlayback?: boolean;
   onLike: () => void;
   onRepost: () => void;
@@ -74,9 +76,11 @@ const noop = () => {};
 export function FullscreenVideoItem({
   video,
   isActive,
+  prepareMedia = false,
   playbackId,
   onBack,
   onEnded,
+  onPlaybackReady,
   loopPlayback = true,
   onLike,
   onRepost,
@@ -121,7 +125,7 @@ export function FullscreenVideoItem({
     videoElementRef.current = node;
     setVideoElement(node);
   }, []);
-  const { globalMuted, setGlobalMuted, setActiveVideo, setUserPaused } = useVideoPlayback();
+  const { globalMuted, setGlobalMuted, setActiveVideo, getActiveVideoId, setUserPaused } = useVideoPlayback();
   const { cues: subtitleCues, hasSubtitles } = useSubtitles(video);
   // Subtitles default to ON when available, independent of mute state
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
@@ -185,10 +189,11 @@ export function FullscreenVideoItem({
 
   // Set this video as active when it becomes visible
   useEffect(() => {
-    if (isActive) {
-      setActiveVideo(playbackId ?? video.id);
+    const targetPlaybackId = playbackId ?? video.id;
+    if (isActive && getActiveVideoId?.() !== targetPlaybackId) {
+      setActiveVideo(targetPlaybackId);
     }
-  }, [isActive, playbackId, video.id, setActiveVideo]);
+  }, [isActive, playbackId, video.id, setActiveVideo, getActiveVideoId]);
 
   useEffect(() => {
     if (isActive && (isMediaCovered || videoError)) {
@@ -286,8 +291,11 @@ export function FullscreenVideoItem({
             poster={video.thumbnailUrl}
             blurhash={video.blurhash}
             isPriority={isActive}
+            prepareMedia={prepareMedia}
             manageVisibility={false}
             className="w-full h-full object-contain"
+            onLoadedData={onPlaybackReady}
+            onPlaybackStarted={onPlaybackReady}
             onError={() => setVideoError(true)}
             onEnded={onEnded}
             loopPlayback={loopPlayback}
