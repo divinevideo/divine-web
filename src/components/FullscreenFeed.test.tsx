@@ -392,6 +392,11 @@ describe('FullscreenFeed', () => {
     expect(mockShareDirect).toHaveBeenLastCalledWith({
       url: `${window.location.origin}/play#2`,
     });
+    window.history.replaceState(null, '', '/discovery/classics/play?verified=1&unwatched=1#2');
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    expect(mockShareDirect).toHaveBeenLastCalledWith({
+      url: `${window.location.origin}/discovery/classics/play?verified=1#video-b`,
+    });
     window.history.pushState(null, '', '/');
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous video' }));

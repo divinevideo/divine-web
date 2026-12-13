@@ -118,6 +118,8 @@ describe('compilationPlayback', () => {
     expect(parseCompilationAnchor('#1')).toEqual({ start: 0 });
     expect(parseCompilationAnchor('#12')).toEqual({ start: 11 });
     expect(parseCompilationAnchor('#0')).toEqual({ videoId: '0' });
+    expect(parseCompilationAnchor(formatCompilationAnchor({ videoId: '12345' })))
+      .toEqual({ videoId: '12345' });
     expect(parseCompilationAnchor('#eWzUVxe5tdm')).toEqual({ videoId: 'eWzUVxe5tdm' });
   });
 

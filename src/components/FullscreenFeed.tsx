@@ -219,9 +219,12 @@ function getCompilationShareUrl(activeIndex: number, activeVideoId?: string): st
   }
 
   const { origin, pathname, search } = window.location;
-  const start = supportsCompilationPlayPath(pathname)
-    ? { start: activeIndex }
-    : { videoId: activeVideoId, start: activeIndex };
+  const unwatched = new URLSearchParams(search).get('unwatched') === '1';
+  const start = unwatched
+    ? { videoId: activeVideoId, extraParams: { unwatched: undefined } }
+    : supportsCompilationPlayPath(pathname)
+      ? { start: activeIndex }
+      : { videoId: activeVideoId, start: activeIndex };
   return `${origin}${buildCompilationPlaybackUrl(`${pathname}${search}`, start)}`;
 }
 

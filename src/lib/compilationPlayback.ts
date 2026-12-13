@@ -70,7 +70,11 @@ export function formatCompilationAnchor(options: {
     return `#${options.index + 1}`;
   }
   if (options.videoId) {
-    return `#${encodeURIComponent(options.videoId)}`;
+    const id = encodeURIComponent(options.videoId);
+    if (POSITIVE_INTEGER_PATTERN.test(id)) {
+      return `#%${id.charCodeAt(0).toString(16)}${id.slice(1)}`;
+    }
+    return `#${id}`;
   }
   return '';
 }
