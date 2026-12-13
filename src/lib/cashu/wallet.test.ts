@@ -807,6 +807,28 @@ describe('wallet creation', () => {
       expect(await published(s)).toEqual([wider.id]);
     });
 
+    it('keeps the other app’s relay and mint units when adding a mint to the same nutzap key', async () => {
+      const s = setup({ defaultMints: [MINT] });
+      await s.wallet.load();
+      const [ours] = s.relay.ofKind(KIND_NUTZAP_INFO);
+      const foreignRelay = 'wss://elsewhere.example';
+      const foreignMint = 'https://mint.elsewhere.example/';
+      const wider = await s.signer.signEvent({
+        kind: KIND_NUTZAP_INFO,
+        content: '',
+        tags: [...ours.tags, ['relay', foreignRelay], ['mint', foreignMint, 'usd']],
+        created_at: ours.created_at + 10,
+      });
+      await s.relay.event(wider);
+
+      await s.wallet.addMint(v.MINT_2);
+
+      const [updated] = s.relay.ofKind(KIND_NUTZAP_INFO);
+      expect(updated.tags).toContainEqual(['mint', v.MINT_2, 'sat']);
+      expect(updated.tags).toContainEqual(['mint', foreignMint, 'usd']);
+      expect(updated.tags).toContainEqual(['relay', foreignRelay]);
+    });
+
     it('takes out a mint once it is known that nutzaps cannot be collected there', async () => {
       const s = setup({ defaultMints: [MINT, v.MINT_2] });
       await s.wallet.load();
@@ -837,7 +859,10 @@ describe('wallet creation', () => {
       const stale = await s.signer.signEvent({
         kind: KIND_NUTZAP_INFO,
         content: '',
-        tags: ours.tags.map((tag) => (tag[0] === 'pubkey' ? ['pubkey', `02${'ab'.repeat(32)}`] : tag)),
+        tags: [
+          ...ours.tags.map((tag) => (tag[0] === 'pubkey' ? ['pubkey', `02${'ab'.repeat(32)}`] : tag)),
+          ['mint', 'https://mint.elsewhere.example', 'sat'],
+        ],
         created_at: ours.created_at + 10,
       });
       await s.relay.event(stale);
@@ -850,6 +875,7 @@ describe('wallet creation', () => {
       const [info] = s.relay.ofKind(KIND_NUTZAP_INFO);
       expect(info.id).not.toBe(stale.id);
       expect(parseNutzapInfo(info)!.lockPubkey).toBe(parseNutzapInfo(ours)!.lockPubkey);
+      expect(parseNutzapInfo(info)!.mints.map((mint) => mint.normalized)).toEqual([MINT]);
     });
   });
 

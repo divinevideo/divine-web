@@ -643,28 +643,30 @@ export class CashuWallet {
     const local = state.nutzapInfoEvent;
     const newest = newerOf(remote, local);
     const current = newest ? parseNutzapInfo(newest, this.deps.mintUrlOptions) : null;
-    const listed = new Set((current?.mints ?? []).map((mint) => mint.normalized));
+    const sameKey = current?.lockPubkey.slice(2) === pubkeyXOnly;
+    const mints = new Map((sameKey ? current.mints : []).map((mint) => [mint.normalized, mint]));
+    const relays = new Set(sameKey ? current.relays : []);
+    let changed = !sameKey;
 
-    // A mint goes on the list when nutzaps can be collected at it, and comes
-    // off when it is known that they cannot: ecash sent there would sit unseen.
-    // A mint that cannot be asked right now is left as it is, and so is a mint
-    // this device does not hold: another device or app may collect there.
-    const collectable: string[] = [];
-    const unusable = new Set<string>();
     for (const mint of state.mints) {
       const able = await this.deps.mint.canReceive(mint).catch(() => null);
-      if (able) collectable.push(mint);
-      if (able === false) unusable.add(mint);
+      if (able === false && mints.delete(mint)) changed = true;
+      if (!able) continue;
+
+      const existing = mints.get(mint);
+      if (!existing || (existing.units.length > 0 && !existing.units.includes(WALLET_UNIT))) {
+        const units = [...(existing?.units ?? []), WALLET_UNIT];
+        mints.set(mint, { url: existing?.url ?? mint, normalized: mint, units });
+        changed = true;
+      }
+      if (!relays.has(this.deps.relayUrl)) {
+        relays.add(this.deps.relayUrl);
+        changed = true;
+      }
     }
-    const mints = Array.from(new Set([...[...listed].filter((mint) => !unusable.has(mint)), ...collectable]));
-    if (mints.length === 0 && listed.size === 0) return;
+    if (mints.size === 0 && !sameKey) return;
 
-    const upToDate = current !== null &&
-      current.lockPubkey.slice(2) === pubkeyXOnly &&
-      mints.length === listed.size &&
-      mints.every((mint) => listed.has(mint));
-
-    if (upToDate && newest) {
+    if (!changed && newest) {
       if (newest.id !== remote?.id) {
         // Ours is right but the relay does not serve it yet: send the same event again, unsigned work.
         await this.deps.nostr.event(newest, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
@@ -679,7 +681,7 @@ export class CashuWallet {
     const event = await this.deps.signer.signEvent({
       kind: KIND_NUTZAP_INFO,
       content: '',
-      tags: buildNutzapInfoTags({ relays: [this.deps.relayUrl], mints, pubkeyXOnly }),
+      tags: buildNutzapInfoTags({ relays: Array.from(relays), mints: Array.from(mints.values()), pubkeyXOnly }),
       created_at: Math.max(this.now(), (newest?.created_at ?? 0) + 1),
     });
     await this.update((next) => {

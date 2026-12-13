@@ -673,8 +673,8 @@ rebuilds the ecash, at once or on a later load.
 - Ecash is not brought into a mint that does not offer NUT-09, nor locked
   there for a nutzap: such a mint cannot be added, deposited to, sent
   nutzaps from, or collect them, and is taken out of the account's kind
-  10019. A mint this device does not hold is left in that event as it is:
-  another device or app may collect there. Ecash already held at a mint
+  10019. When updating an event for the same wallet key, the app preserves
+  other devices’ relay hints and mint units. Ecash already held at a mint
   without NUT-09 can still pay a Lightning invoice, without this protection.
 - A request to a mint is given a minute; a Lightning payment, which a mint
   answers only once it has settled, is given five. On a mint that advertises

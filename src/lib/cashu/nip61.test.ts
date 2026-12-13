@@ -13,7 +13,7 @@ describe('10019 nutzap info (Vector 9)', () => {
   });
 
   it('builds the shared tags from our wallet state', () => {
-    expect(buildNutzapInfoTags({ relays: [RELAY], mints: [v.MINT_1], pubkeyXOnly: v.WALLET_XONLY_ODD }))
+    expect(buildNutzapInfoTags({ relays: [RELAY], mints: [{ url: v.MINT_1, units: ['sat'] }], pubkeyXOnly: v.WALLET_XONLY_ODD }))
       .toEqual(v.V9_NUTZAP_INFO.tags);
   });
 
