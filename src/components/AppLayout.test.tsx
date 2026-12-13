@@ -439,6 +439,17 @@ describe('AppLayout', () => {
     expect(window.location.pathname).toBe('/u/alice');
     expect(window.location.hash).toBe('');
   });
+  it('dismisses a shown compilation after leaving its play route', async () => {
+    const user = userEvent.setup();
+    renderLayout('/u/alice/play#1');
+    await screen.findByRole('button', { name: 'close fullscreen' });
+
+    await user.click(screen.getByRole('link', { name: 'go elsewhere' }));
+
+    expect(mockExitFullscreen).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole('button', { name: 'close fullscreen' })).not.toBeInTheDocument();
+  });
+
   it('removes compilation from the live URL when autoplay is turned off', async () => {
     const user = userEvent.setup();
     renderLayout('/search/play?q=loops#1');

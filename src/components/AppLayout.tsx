@@ -90,12 +90,18 @@ export function AppLayout() {
     requestId: number;
     locationKey: string;
     pathname: string;
+    playPath: boolean;
   } | null>(null);
   const fullscreenShownRef = useRef<number | null>(null);
   if (!isOpen && fullscreenOrigin !== null) {
     setFullscreenOrigin(null);
   } else if (isOpen && fullscreenOrigin?.requestId !== requestId) {
-    setFullscreenOrigin({ requestId, locationKey: location.key, pathname: location.pathname });
+    setFullscreenOrigin({
+      requestId,
+      locationKey: location.key,
+      pathname: location.pathname,
+      playPath: isCompilationPlayPath(location.pathname),
+    });
   } else if (
     fullscreenOrigin !== null
     && fullscreenOrigin.locationKey !== location.key
@@ -107,7 +113,8 @@ export function AppLayout() {
   const fullscreenAbandoned = isOpen
     && fullscreenOrigin?.requestId === requestId
     && fullscreenOrigin.locationKey !== location.key
-    && fullscreenShownRef.current !== requestId;
+    && (fullscreenShownRef.current !== requestId
+      || (fullscreenOrigin.playPath && !isCompilationPlayPath(location.pathname)));
   const markFullscreenShown = useCallback(() => {
     fullscreenShownRef.current = requestId;
   }, [requestId]);
