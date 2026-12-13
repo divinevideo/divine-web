@@ -12,6 +12,8 @@ interface UseCompilationFullscreenOptions {
   videos: ReadonlyArray<ParsedVideoData>;
   fetchNextPage?: () => void | Promise<unknown>;
   hasNextPage?: boolean;
+  isFetchingNextPage?: boolean;
+  pageProgress?: number;
   enabled?: boolean;
 }
 
@@ -19,6 +21,8 @@ export function useCompilationFullscreen({
   videos,
   fetchNextPage,
   hasNextPage = false,
+  isFetchingNextPage = false,
+  pageProgress = videos.length,
   enabled = true,
 }: UseCompilationFullscreenOptions) {
   const location = useLocation();
@@ -32,7 +36,7 @@ export function useCompilationFullscreen({
   );
   const { setVideosForFullscreen, updateVideos, enterFullscreen } = useFullscreenFeed();
   const hasOpenedRef = useRef(false);
-  const fetchedAtLengthRef = useRef<number | null>(null);
+  const fetchedAtProgressRef = useRef<number | null>(null);
   const fetchNextPageRef = useRef(fetchNextPage);
   fetchNextPageRef.current = fetchNextPage;
 
@@ -55,31 +59,22 @@ export function useCompilationFullscreen({
   useEffect(() => {
     if (!enabled || !request.play) {
       hasOpenedRef.current = false;
-      fetchedAtLengthRef.current = null;
+      fetchedAtProgressRef.current = null;
       return;
     }
 
-    if (videos.length === 0) {
-      return;
-    }
+    if (hasOpenedRef.current) return;
 
-    if (needsMoreVideosForCompilationStart(request, videos)) {
-      if (hasNextPage && fetchedAtLengthRef.current !== videos.length) {
-        fetchedAtLengthRef.current = videos.length;
+    if (videos.length === 0 || needsMoreVideosForCompilationStart(request, videos)) {
+      if (hasNextPage && !isFetchingNextPage && fetchedAtProgressRef.current !== pageProgress) {
+        fetchedAtProgressRef.current = pageProgress;
         void fetchNextPageRef.current?.();
       }
-      if (hasNextPage || request.videoId) {
-        return;
-      }
-    }
-
-    fetchedAtLengthRef.current = null;
-    if (hasOpenedRef.current) {
-      return;
+      if (hasNextPage || videos.length === 0 || request.videoId) return;
     }
 
     const startIndex = getCompilationStartIndex(request, videos);
     enterFullscreen([...videos], Math.max(startIndex, 0));
     hasOpenedRef.current = true;
-  }, [enabled, enterFullscreen, hasNextPage, request, videos]);
+  }, [enabled, enterFullscreen, hasNextPage, isFetchingNextPage, pageProgress, request, videos]);
 }

@@ -172,6 +172,8 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     videos: compilationVideos,
     fetchNextPage,
     hasNextPage: hasNextPage ?? false,
+    isFetchingNextPage,
+    pageProgress: videosData?.pages.length,
     enabled: viewMode === 'grid' && !!pubkey,
   });
 

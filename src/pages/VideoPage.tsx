@@ -831,6 +831,8 @@ function VideoPageContent({ context, restorations }: {
     videos: prefetchVideos,
     fetchNextPage: compilationFetchNextPage,
     hasNextPage: compilationHasNextPage,
+    isFetchingNextPage: isFetchingNextFunnelcakePage,
+    pageProgress: loadedRestorationPages ?? funnelcakeFetchedCount,
     enabled: showFeedMode,
   });
 

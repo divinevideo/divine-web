@@ -362,6 +362,8 @@ export function VideoFeed({
     videos: filteredVideos,
     fetchNextPage,
     hasNextPage: hasNextPage ?? false,
+    isFetchingNextPage,
+    pageProgress: data?.pages.length,
   });
 
   // Stable callbacks for comment handling - MUST be before any early returns

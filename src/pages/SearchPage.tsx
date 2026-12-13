@@ -481,6 +481,8 @@ export function SearchPage() {
     videos: videoResults,
     fetchNextPage: fetchNextVideos,
     hasNextPage: hasNextVideos ?? false,
+    isFetchingNextPage: isFetchingNextVideos,
+    pageProgress: videoData?.pages.length,
     enabled: activeFilter === 'all' || activeFilter === 'videos',
   });
 
