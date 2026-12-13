@@ -48,6 +48,7 @@ import { supportsDivineVideoInteractions, type ParsedVideoData } from '@/types/v
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
 
 interface FullscreenVideoItemProps {
+  retryMutedAutoplay?: boolean;
   video: ParsedVideoData;
   isActive: boolean;
   prepareMedia?: boolean;
@@ -74,6 +75,7 @@ interface FullscreenVideoItemProps {
 const noop = () => {};
 
 export function FullscreenVideoItem({
+  retryMutedAutoplay,
   video,
   isActive,
   prepareMedia = false,
@@ -293,6 +295,7 @@ export function FullscreenVideoItem({
             isPriority={isActive}
             prepareMedia={prepareMedia}
             manageVisibility={false}
+            retryMutedAutoplay={retryMutedAutoplay}
             className="w-full h-full object-contain"
             onLoadedData={onPlaybackReady}
             onPlaybackStarted={onPlaybackReady}

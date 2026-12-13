@@ -2089,6 +2089,7 @@ describe('VideoPlayer', () => {
           videoId="shared-clip"
           playbackId="fullscreen:shared-clip"
           src="https://example.com/shared-clip.mp4"
+          retryMutedAutoplay
           manageVisibility={false}
         />,
       );

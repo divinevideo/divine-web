@@ -184,6 +184,7 @@ function FullscreenVideoWithMetrics({
       video={videoForItem}
       isActive={isActive}
       prepareMedia={prepareMedia}
+      retryMutedAutoplay={!loopPlayback}
       onBack={onBack}
       onLike={handleLike}
       onRepost={handleRepost}
