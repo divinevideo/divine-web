@@ -396,6 +396,19 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('property="og:description" content="Explore 895 dance videos on Divine."');
   });
 
+  it('serves the SPA shell for /v/ coordinates whose d-tag contains a dot', async () => {
+    const pubkey = 'a'.repeat(64);
+    const response = await onRequest({
+      request: new Request(`https://divine.video/v/34236:${pubkey}:clip.v1`),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/html');
+    expect(await response.text()).toContain('<div id="root"></div>');
+  });
+
   it.each([
     ['/t/funny', '#funny videos on Divine', 'https://divine.video/t/funny'],
     ['/search?q=cats', '&quot;cats&quot; on Divine', 'https://divine.video/search?q=cats'],

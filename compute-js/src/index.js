@@ -271,7 +271,7 @@ async function routeRequest(event) {
 
   // 6. Handle dynamic OG meta tags for crawler requests
   if (isCrawler && !serveSearchFeed) {
-    if (videoId && (!useVideoPageTemplate || (isLegacyAlias && !videoPageAssets))) {
+    if (videoId && (!useVideoPageTemplate || isLegacyAlias)) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
       const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
       if (ogResponse) {
@@ -1211,7 +1211,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     // The archive page itself needs no alternate, however its ID is spelled.
     const isOwnArchivePage = isLegacyAlias && decodeRouteId(videoId) === videoMeta?.originExternalId;
     const archiveUrl = videoMeta?.originExternalId && !isOwnArchivePage
-      ? videoPageCanonicalUrl(videoMeta.originExternalId, true)
+      ? videoPageCanonicalUrl(encodeURIComponent(videoMeta.originExternalId), true)
       : null;
 
     const hasPlayableVideo = Boolean(videoMeta?.videoUrl);

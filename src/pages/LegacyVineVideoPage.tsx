@@ -8,7 +8,7 @@ import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
 import { parseVideoRouteId } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
 import { VideoPage } from '@/pages/VideoPage';
-import { VIDEO_REFERENCE_KINDS } from '@/types/video';
+import { VIDEO_REFERENCE_KINDS, type ParsedVideoData } from '@/types/video';
 
 function couldNameVideoEvent(routeId: string): boolean {
   const reference = decode(routeId);
@@ -35,20 +35,21 @@ export function LegacyVineVideoPage() {
   // swap a playing one for NotFound when it fails and comes back as null.
   // Until then `video` may be cached from an earlier visit, so the fresh result
   // replaces it. Leaving the route ID drops the held event.
-  const [resolved, setResolved] = useState<{ routeId: string; eventId: string; settled: boolean } | null>(null);
+  const [resolved, setResolved] = useState<{ routeId: string; video: ParsedVideoData; settled: boolean } | null>(null);
   const held = resolved?.routeId === legacyVineId ? resolved : null;
-  const eventId = held?.settled ? held.eventId : video?.id ?? held?.eventId;
-  const current = eventId
-    ? { routeId: legacyVineId, eventId, settled: Boolean(held?.settled) || !isLookupPending }
+  const resolvedVideo = held?.settled ? held.video : video ?? held?.video;
+  const current = resolvedVideo
+    ? { routeId: legacyVineId, video: resolvedVideo, settled: Boolean(held?.settled) || !isLookupPending }
     : null;
   if (
     current?.routeId !== resolved?.routeId
-    || current?.eventId !== resolved?.eventId
+    || current?.video !== resolved?.video
     || current?.settled !== resolved?.settled
   ) {
     setResolved(current);
   }
-  const archiveEventId = current?.eventId;
+  const archiveVideo = current?.video;
+  const archiveEventId = archiveVideo?.id;
 
   usePageContentReady(!legacyVineId || (needsLookup && !isLookupPending && !archiveEventId) ? 'error' : null);
 
@@ -68,9 +69,9 @@ export function LegacyVineVideoPage() {
     );
   }
 
-  if (!archiveEventId) {
+  if (!archiveVideo || !archiveEventId) {
     return <NotFound />;
   }
 
-  return <VideoPage archiveEventId={archiveEventId} />;
+  return <VideoPage archiveEventId={archiveEventId} archiveVideo={archiveVideo} />;
 }

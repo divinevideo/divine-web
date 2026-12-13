@@ -149,8 +149,8 @@ function PlaybackStateMirror({ playbackRef, onInlineActiveChange }: {
 }
 
 type VideoPageProps =
-  | { videoId?: string; archiveEventId?: never }
-  | { videoId?: never; archiveEventId: string };
+  | { videoId?: string; archiveEventId?: never; archiveVideo?: never }
+  | { videoId?: never; archiveEventId: string; archiveVideo?: ParsedVideoData };
 
 export function VideoPage(props: VideoPageProps = {}) {
   const [searchParams] = useSearchParams();
@@ -176,7 +176,7 @@ function RestorationsVideoPage({ context, ...props }: VideoPageProps & { context
   return <VideoPageContent context={playbackContext} restorations={restorations} {...props} />;
 }
 
-function VideoPageContent({ context, restorations, videoId, archiveEventId }: VideoPageProps & {
+function VideoPageContent({ context, restorations, videoId, archiveEventId, archiveVideo }: VideoPageProps & {
   context: VideoNavigationContext | null;
   restorations?: ReturnType<typeof useRecentRestorations>;
 }) {
@@ -305,14 +305,16 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   // ALWAYS prefer Funnelcake REST API first - it's much faster
   // Loop counts are parsed from content field by funnelcakeTransform
   // WebSocket is only used as fallback when Funnelcake fails
-  const currentVideo = funnelcakeVideo || wsVideo;
+  // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails.
+  const fallbackArchiveVideo = archiveVideo && archiveVideo.id === archiveEventId ? archiveVideo : undefined;
+  const currentVideo = funnelcakeVideo || wsVideo || fallbackArchiveVideo;
   const hasLookupContext = searchParams.get('source') || (legacyAuthor && isHex64(legacyAuthor));
   const routeShareUrl = currentVideo && (!archiveEventId || hasLookupContext)
     && (routeTarget.eventId || routeTarget.relayHints?.length)
     ? getVideoShareUrl(currentVideo, routeTarget)
     : undefined;
   const videos = funnelcakeVideos || wsVideos;
-  const isLoading = funnelcakeLoading || (!funnelcakeVideo && wsLoading);
+  const isLoading = !fallbackArchiveVideo && (funnelcakeLoading || (!funnelcakeVideo && wsLoading));
 
   usePageContentReady(isLoading ? null : currentVideo ? 'ready' : 'error');
 
@@ -579,7 +581,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId }: Vi
   const originalVineId = currentVideo?.origin?.platform === 'vine' ? currentVideo.origin.externalId : undefined;
   const legacyVineId = archiveEventId ? decodeRouteIdentifier(pathname, legacyRouteId) : undefined;
   const archiveAlternateUrl = originalVineId && originalVineId !== legacyVineId
-    ? `${SITE_ORIGIN}/v/${originalVineId}`
+    ? `${SITE_ORIGIN}/v/${encodeURIComponent(originalVineId)}`
     : undefined;
   const previewImage = currentVideo?.thumbnailUrl || '/og.avif';
   useSeoMeta({

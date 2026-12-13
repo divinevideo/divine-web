@@ -142,6 +142,13 @@ describe('compilationPlayback', () => {
     expect(getCompilationStartIndex({ play: true, videoId: 'vine-b' }, videos)).toBe(1);
     expect(getCompilationStartIndex({ play: true, videoId: 'missing' }, videos)).toBe(-1);
 
+    // Exact event id match takes precedence over an earlier clip whose vineId matches it.
+    const colliding = [
+      { id: 'other-event', vineId: 'exact-event-id' },
+      { id: 'exact-event-id', vineId: 'classic-d' },
+    ];
+    expect(getCompilationStartIndex({ play: true, videoId: 'exact-event-id' }, colliding)).toBe(1);
+
     expect(needsMoreVideosForCompilationStart({ play: true, start: 1 }, videos)).toBe(false);
     expect(needsMoreVideosForCompilationStart({ play: true, start: 5 }, videos)).toBe(true);
     expect(needsMoreVideosForCompilationStart({ play: true, videoId: 'missing' }, videos)).toBe(true);

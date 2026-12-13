@@ -273,12 +273,13 @@ Cloudflare function also omits its oEmbed link. They fall back to generic
 metadata: the shell's, or for crawlers on Fastly its "Video on Divine" card.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
-`/video/:id`. Cloudflare Pages injects video metadata for both paths. For
-original Vine URLs, both edges and the app use the original path as the
-canonical link.
+`/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves
+the SPA shell for dotted video coordinate paths on both routes. For original
+Vine URLs, both edges and the app use the original path as the canonical link.
 The app resolves the exact Nostr event even when the Vine archive ID differs
-from the event ID and the `d` tag. Archive pages publish the same media
-previews as `/video/` pages.
+from the event ID and the `d` tag, and retains that resolved clip if a later
+event-ID lookup fails. Archive pages publish the same thumbnail card in the app
+and playable social-crawler metadata on both edges as `/video/` pages.
 
 ## Styling
 
@@ -356,8 +357,9 @@ Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
 preview bots continue to receive compact OG responses, with the hot route's own
 canonical URL. When the hot route's feed page can't render, search crawlers get
 its OG response too, rather than the SPA shell's homepage metadata.
-When the Fastly static asset index is unavailable, search crawlers at an
-original Vine URL receive its compact preview card.
+When edge video page rendering returns no page at an original Vine URL (for
+example, if the asset index or upstream lookup fails), search crawlers fall back
+to its compact preview card with the `/v/` canonical URL.
 On Fastly and Cloudflare Pages, `/embed/:id` tries the 720p MP4 of a Divine
 blob before the original. Direct social video metadata still names the original:
 unfurlers have no fallback source, and the video's age does not establish that

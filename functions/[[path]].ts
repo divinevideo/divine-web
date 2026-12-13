@@ -410,10 +410,11 @@ export async function onRequest(context: {
   // If the response is a 404 and not a file request (no extension or is .html),
   // serve index.html with a 200 status code
   if (response.status === 404) {
-    // Check if this is a route (not a static asset)
+    // Check if this is a route (not a static asset); video routes may carry dotted d-tags in coordinates.
     const hasExtension = path.includes('.') && !path.endsWith('.html');
+    const isVideoRoute = extractVideoId(path) !== null;
 
-    if (!hasExtension) {
+    if (!hasExtension || isVideoRoute) {
       // Fetch index.html from the static assets
       const indexUrl = new URL('/index.html', context.request.url);
       const indexResponse = await fetch(indexUrl);

@@ -192,6 +192,7 @@ describe('VideoPage author-named video links', () => {
     // The router matches /V/ too, but the edges only serve video pages at /v/.
     ['/V/legacy12345', 'https://media.example/classic.jpg', 'https://divine.video/v/legacy12345', null],
     [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
+    [`/video/${SHARED_D_TAG}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/literal%252Fid', 'literal%2Fid'],
     // A direct reference at /v/ resolves like /video/, so it keeps that metadata.
     [`/v/${authorNaddr()}`, 'https://media.example/classic.jpg', null, 'https://divine.video/v/legacy12345'],
   ])('applies the route metadata at %s after loading the clip', async (path, previewImage, canonicalUrl, alternateUrl, originId = 'legacy12345') => {
@@ -254,6 +255,25 @@ describe('VideoPage author-named video links', () => {
     }
 
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
+  });
+
+  it('keeps playing the resolved archive clip when the subsequent event-ID lookup returns null', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy12345') {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+          classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+
+    client = renderAt('/v/legacy12345');
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(resolvedEventId);
+    expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
   });
 
   it('waits for an uncached archive lookup to resume before deciding whether the clip exists', async () => {

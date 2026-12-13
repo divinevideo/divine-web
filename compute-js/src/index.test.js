@@ -230,6 +230,45 @@ describe('original classic video paths', () => {
     expect(response.headers.get('Content-Encoding')).toBe('gzip');
     expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(html);
   });
+
+  it('falls back to the compact archive card for search crawlers when template rendering fails after loading assets', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('upstream unavailable', { status: 503 }));
+
+    const response = await dispatch('/v/legacy12345', 'divine.video', {
+      'User-Agent': 'Googlebot/2.1',
+    });
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain('<link rel="canonical" href="https://divine.video/v/legacy12345" />');
+    expect(html).toContain('<meta property="og:url" content="https://divine.video/v/legacy12345" />');
+  });
+
+  it('percent-encodes special characters in generated /v/ alternate links', async () => {
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({
+      event: {
+        id: 'd'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: 'Encoded origin test',
+        tags: [
+          ['d', 'some-d-tag'],
+          ['title', 'Encoded origin clip'],
+          ['origin', 'vine', 'literal%2Fid'],
+        ],
+      },
+      stats: { loops: 10 },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+    const response = await dispatch('/video/some-d-tag', 'divine.video', {
+      'User-Agent': 'Twitterbot/1.0',
+    });
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain('href="https://divine.video/v/literal%252Fid"');
+  });
 });
 
 describe('subdomain misses never reach a shared cache', () => {

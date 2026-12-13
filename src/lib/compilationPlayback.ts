@@ -187,8 +187,12 @@ export function getCompilationStartIndex(
   }
 
   if (request.videoId) {
+    const exactMatch = videos.findIndex((video) => video.id === request.videoId);
+    if (exactMatch >= 0) {
+      return exactMatch;
+    }
     return videos.findIndex(
-      video => video.id === request.videoId || (video.vineId != null && video.vineId === request.videoId)
+      (video) => video.vineId != null && video.vineId === request.videoId
     );
   }
 
