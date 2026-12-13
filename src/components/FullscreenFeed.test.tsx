@@ -65,9 +65,11 @@ vi.mock('@/hooks/useToast', () => ({
   }),
 }));
 
+const mockShareDirect = vi.fn();
+
 vi.mock('@/hooks/useShare', () => ({
   useShare: () => ({
-    share: vi.fn(),
+    share: mockShareDirect,
   }),
 }));
 
@@ -177,7 +179,7 @@ describe('FullscreenFeed', () => {
     );
 
     expect(onVideoChange).toHaveBeenCalledTimes(1);
-    expect(onVideoChange).toHaveBeenLastCalledWith('video-a');
+    expect(onVideoChange).toHaveBeenLastCalledWith('video-a', 0);
 
     rerender(
       <FullscreenFeed
@@ -194,7 +196,7 @@ describe('FullscreenFeed', () => {
     fireEvent.click(screen.getByRole('button', { name: 'end-video-a' }));
 
     expect(onVideoChange).toHaveBeenCalledTimes(2);
-    expect(onVideoChange).toHaveBeenLastCalledWith('video-b');
+    expect(onVideoChange).toHaveBeenLastCalledWith('video-b', 1);
   });
 
   it('requests only one additional page while waiting at the loaded tail', () => {
@@ -372,13 +374,25 @@ describe('FullscreenFeed', () => {
 
     fireEvent.click(autoPlayToggle);
     expect(autoPlayToggle).toHaveAttribute('aria-pressed', 'true');
-    expect(onAutoAdvanceChange).toHaveBeenCalledWith(true);
+    expect(onAutoAdvanceChange).toHaveBeenCalledWith(true, 0);
     expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-loop-playback', 'false');
     expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'true');
+
+    window.history.pushState(null, '', '/play#1');
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    expect(mockShareDirect).toHaveBeenCalledWith({
+      url: `${window.location.origin}/play#1`,
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
     expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('2 / 3');
     expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+    expect(mockShareDirect).toHaveBeenLastCalledWith({
+      url: `${window.location.origin}/play#2`,
+    });
+    window.history.pushState(null, '', '/');
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous video' }));
     expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('1 / 3');

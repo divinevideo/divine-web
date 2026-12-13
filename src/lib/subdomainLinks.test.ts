@@ -22,16 +22,32 @@ describe('getSubdomainAwareUrl', () => {
     });
   });
 
-  it('keeps root compilation query URLs on the creator subdomain', () => {
+  it('keeps root compilation query and /play#anchor URLs on the creator subdomain', () => {
     expect(getSubdomainAwareUrl('/?play=compilation&start=0')).toEqual({
       href: '/?play=compilation&start=0',
       isExternal: false,
     });
+    expect(getSubdomainAwareUrl('/play')).toEqual({
+      href: '/play',
+      isExternal: false,
+    });
+    expect(getSubdomainAwareUrl('/play#3')).toEqual({
+      href: '/play#3',
+      isExternal: false,
+    });
+    expect(getSubdomainAwareUrl('/play?sort=top#1')).toEqual({
+      href: '/play?sort=top#1',
+      isExternal: false,
+    });
   });
 
-  it('keeps owner profile paths with query params or hashes on the creator subdomain', () => {
+  it('keeps owner profile paths with query params, /play, or hashes on the creator subdomain', () => {
     expect(getSubdomainAwareUrl(`/profile/${OWNER_NPUB}?play=compilation&start=0`)).toEqual({
       href: `/profile/${OWNER_NPUB}?play=compilation&start=0`,
+      isExternal: false,
+    });
+    expect(getSubdomainAwareUrl(`/profile/${OWNER_NPUB}/play#2`)).toEqual({
+      href: `/profile/${OWNER_NPUB}/play#2`,
       isExternal: false,
     });
     expect(getSubdomainAwareUrl(`/${OWNER_NPUB}/?play=compilation#top`)).toEqual({

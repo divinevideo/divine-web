@@ -260,12 +260,18 @@ export const PAGE_SEO: readonly PageSeoRow[] = [
 /** Static routes that deliberately have no row, with the reason. */
 export const EXCLUDED_ROUTES: Readonly<Record<string, string>> = {
   '/': 'data-driven: the edge renders the home preview',
+  '/play': 'data-driven: compilation playback inherits the underlying page preview',
   '/discovery': 'data-driven: the edge renders the discovery preview',
+  '/discovery/play': 'data-driven: compilation playback inherits the discovery preview',
   '/discovery/new': 'redirect to /discovery/hot',
+  '/trending/play': 'data-driven: compilation playback inherits the trending preview',
+  '/popular/play': 'data-driven: compilation playback inherits the popular preview',
   '/privacy-policy': 'redirect to /privacy',
   '/category': 'data-driven: the edge renders the category preview',
   '/search': 'data-driven: the edge renders the search preview',
+  '/search/play': 'data-driven: compilation playback inherits the search preview',
   '/home': 'logged-in only',
+  '/home/play': 'logged-in only',
   '/notifications': 'logged-in only',
   '/messages': 'logged-in only',
   '/chat': 'requires a verified community invite and login',

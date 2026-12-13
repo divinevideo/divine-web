@@ -4,7 +4,7 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { Play, Repeat, SkipBack, SkipForward } from '@phosphor-icons/react';
+import { Play, Repeat, Share, SkipBack, SkipForward } from '@phosphor-icons/react';
 import { FullscreenVideoItem } from '@/components/FullscreenVideoItem';
 import { useVideoPlayback } from '@/hooks/useVideoPlayback';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
@@ -14,7 +14,15 @@ import { useOptimisticRepost } from '@/hooks/useOptimisticRepost';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { useToast } from '@/hooks/useToast';
+import { useShare } from '@/hooks/useShare';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
+import {
+  buildCompilationPlayPath,
+  clearCompilationPlaybackParams,
+  formatCompilationAnchor,
+  isCompilationPlayPath,
+  supportsCompilationPlayPath,
+} from '@/lib/compilationPlayback';
 import { getVideoShareData } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
@@ -29,8 +37,8 @@ interface FullscreenFeedProps {
   onLoadMore?: () => void;
   hasMore?: boolean;
   autoAdvance?: boolean;
-  onAutoAdvanceChange?: (enabled: boolean) => void;
-  onVideoChange?: (videoId: string) => void;
+  onAutoAdvanceChange?: (enabled: boolean, activeIndex?: number) => void;
+  onVideoChange?: (videoId: string, index: number) => void;
 }
 
 const FULLSCREEN_RENDER_WINDOW = 1;
@@ -41,6 +49,7 @@ function FullscreenVideoWithMetrics({
   index: _index,
   isActive,
   prepareMedia = false,
+  shareUrlOverride,
   onBack,
   onEnded,
   onPlaybackReady,
@@ -50,6 +59,7 @@ function FullscreenVideoWithMetrics({
   index: number;
   isActive: boolean;
   prepareMedia?: boolean;
+  shareUrlOverride?: string;
   onBack: () => void;
   onEnded?: () => void;
   onPlaybackReady?: () => void;
@@ -58,6 +68,7 @@ function FullscreenVideoWithMetrics({
   const { t } = useTranslation();
   const { user } = useCurrentUser();
   const { toast } = useToast();
+  const { share: shareDirect } = useShare();
   const { share, prepare } = useShortLinkShare();
   const { toggleLike } = useOptimisticLike();
   const { toggleRepost } = useOptimisticRepost();
@@ -117,7 +128,12 @@ function FullscreenVideoWithMetrics({
     });
   };
 
-  const handleShare = () => share(getVideoShareData(video));
+  const handleShare = () => {
+    if (shareUrlOverride) {
+      return shareDirect({ url: shareUrlOverride });
+    }
+    return share(getVideoShareData(video));
+  };
 
   const handleDownload = async () => {
     if (!video.videoUrl) {
@@ -175,7 +191,11 @@ function FullscreenVideoWithMetrics({
       onLike={handleLike}
       onRepost={handleRepost}
       onShare={handleShare}
-      onShareIntent={() => { void prepare(getVideoShareData(video).url); }}
+      onShareIntent={() => {
+        if (!shareUrlOverride) {
+          void prepare(getVideoShareData(video).url);
+        }
+      }}
       onDownload={handleDownload}
       isLiked={userInteractions.data?.hasLiked || false}
       isReposted={userInteractions.data?.hasReposted || false}
@@ -195,6 +215,33 @@ function getFullscreenPlaybackId(videoId: string): string {
   return `fullscreen:${videoId}`;
 }
 
+function getCompilationShareUrl(activeIndex: number, activeVideoId?: string): string | undefined {
+  if (typeof window === 'undefined') {
+    return undefined;
+  }
+
+  const { origin, pathname, search } = window.location;
+  const anchor = formatCompilationAnchor({ index: activeIndex });
+
+  if (isCompilationPlayPath(pathname)) {
+    return `${origin}${pathname}${search}${anchor}`;
+  }
+
+  if (supportsCompilationPlayPath(pathname)) {
+    const params = new URLSearchParams(search);
+    clearCompilationPlaybackParams(params);
+    const cleanSearch = params.toString() ? `?${params.toString()}` : '';
+    return `${origin}${buildCompilationPlayPath(pathname)}${cleanSearch}${anchor}`;
+  }
+
+  const params = new URLSearchParams(search);
+  params.set('play', 'compilation');
+  if (activeVideoId) {
+    params.set('video', activeVideoId);
+  }
+  return `${origin}${pathname}?${params.toString()}`;
+}
+
 export function FullscreenFeed({
   videos,
   startIndex,
@@ -206,6 +253,7 @@ export function FullscreenFeed({
   onVideoChange,
 }: FullscreenFeedProps) {
   const { t } = useTranslation();
+  const { share: shareDirect } = useShare();
   const containerRef = useRef<HTMLDivElement>(null);
   const [currentIndex, setCurrentIndex] = useState(startIndex);
   const [isAutoAdvance, setIsAutoAdvance] = useState(autoAdvance);
@@ -307,7 +355,7 @@ export function FullscreenFeed({
     }
 
     lastReportedVideoIdRef.current = activeVideo.id;
-    onVideoChangeRef.current?.(activeVideo.id);
+    onVideoChangeRef.current?.(activeVideo.id, currentIndex);
   }, [currentIndex, videos]);
 
   const selectIndex = useCallback((index: number) => {
@@ -393,8 +441,19 @@ export function FullscreenFeed({
     e.stopPropagation();
     const next = !isAutoAdvance;
     setIsAutoAdvance(next);
-    onAutoAdvanceChange?.(next);
-  }, [isAutoAdvance, onAutoAdvanceChange]);
+    onAutoAdvanceChange?.(next, currentIndex);
+  }, [currentIndex, isAutoAdvance, onAutoAdvanceChange]);
+
+  const compilationShareUrl = isAutoAdvance
+    ? getCompilationShareUrl(currentIndex, activeVideoId ?? undefined)
+    : undefined;
+  const handleShareCompilation = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    const url = getCompilationShareUrl(currentIndex, activeVideoId ?? undefined);
+    if (url) {
+      void shareDirect({ url });
+    }
+  }, [activeVideoId, currentIndex, shareDirect]);
 
   // Only the active clip's report counts. Read the live id rather than
   // currentIndex: a handoff starts the next clip before its index renders.
@@ -502,6 +561,14 @@ export function FullscreenFeed({
             )}
             <span className="truncate">{t('common.autoPlay')}</span>
           </button>
+          <button
+            type="button"
+            onClick={handleShareCompilation}
+            aria-label={t('listDetailPage.share')}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15"
+          >
+            <Share className="h-4 w-4" />
+          </button>
         </div>
       )}
       <div
@@ -521,6 +588,7 @@ export function FullscreenFeed({
               index={index}
               isActive={index === currentIndex}
               prepareMedia={bufferNextClip && index === currentIndex + 1}
+              shareUrlOverride={compilationShareUrl}
               onBack={onClose}
               onEnded={handleAdvance}
               onPlaybackReady={() => handleClipReady(video.id)}

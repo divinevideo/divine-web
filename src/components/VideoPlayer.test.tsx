@@ -2062,5 +2062,46 @@ describe('VideoPlayer', () => {
 
       expect(pauseSpy).not.toHaveBeenCalled();
     });
+
+    it('falls back to muted playback when unmuted autoplay is blocked on cold load', async () => {
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const mockSetGlobalMuted = vi.fn();
+      vi.mocked(useVideoPlayback).mockReturnValue({
+        ...useVideoPlayback(),
+        activeVideoId: 'fullscreen:shared-clip',
+        globalMuted: false,
+        setGlobalMuted: mockSetGlobalMuted,
+      });
+
+      const mutedAtCalls: boolean[] = [];
+      const playSpy = vi.spyOn(HTMLMediaElement.prototype, 'play')
+        .mockImplementationOnce(function (this: HTMLMediaElement) {
+          mutedAtCalls.push(this.muted);
+          return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+        })
+        .mockImplementation(function (this: HTMLMediaElement) {
+          mutedAtCalls.push(this.muted);
+          return Promise.resolve();
+        });
+
+      const { container } = render(
+        <VideoPlayer
+          videoId="shared-clip"
+          playbackId="fullscreen:shared-clip"
+          src="https://example.com/shared-clip.mp4"
+          manageVisibility={false}
+        />,
+      );
+
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected video element');
+
+      await waitFor(() => {
+        expect(mockSetGlobalMuted).toHaveBeenCalledWith(true);
+      });
+      expect(video.muted).toBe(true);
+      expect(mutedAtCalls.slice(0, 2)).toEqual([false, true]);
+      expect(playSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
   });
 });

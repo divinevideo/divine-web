@@ -379,7 +379,7 @@ describe('VideoFeed', () => {
     const button = await screen.findByRole('button', { name: /play all/i });
     await user.click(button);
 
-    expect(mockNavigate).toHaveBeenCalledWith('/discovery/classics?play=compilation&start=0');
+    expect(mockNavigate).toHaveBeenCalledWith('/discovery/classics/play#1');
   });
 
   it.each(['home', 'popular', 'discovery'] as const)('omits age-restricted videos from the %s feed when hidden', (feedType) => {
@@ -499,7 +499,7 @@ describe('VideoFeed', () => {
     const button = await screen.findByRole('button', { name: /play all/i });
     await user.click(button);
 
-    expect(mockNavigate).toHaveBeenCalledWith('/discovery/hot?play=compilation&start=0&sort=hot');
+    expect(mockNavigate).toHaveBeenCalledWith('/discovery/hot/play?sort=hot#1');
   });
 
   it('auto-opens the existing fullscreen feed when compilation mode is present in the source url', () => {

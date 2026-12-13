@@ -42,14 +42,20 @@ export function getSubdomainAwareUrl(
   }
 
   const pathname = getPathWithoutQueryOrHash(path);
+  const normalizedPathname = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
+  const basePathname = normalizedPathname === '/play'
+    ? '/'
+    : normalizedPathname.endsWith('/play')
+      ? normalizedPathname.slice(0, -'/play'.length) || '/'
+      : normalizedPathname;
 
-  // Check if path is the subdomain user's profile
-  if (isSubdomainUserProfilePath(pathname, user.npub)) {
+  // Check if path is the subdomain user's profile (including /play)
+  if (isSubdomainUserProfilePath(basePathname, user.npub)) {
     return { href: path, isExternal: false };
   }
 
-  // Root path stays local (renders subdomain user's profile directly)
-  if (pathname === '/') {
+  // Root path and root /play stay local (renders subdomain user's profile / compilation directly)
+  if (basePathname === '/') {
     return { href: path, isExternal: false };
   }
 

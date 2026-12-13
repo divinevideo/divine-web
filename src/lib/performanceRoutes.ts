@@ -2,13 +2,14 @@ import { matchPath, parsePath } from 'react-router-dom';
 
 const legacyHashtagRoute = '/tag/:tag';
 const routes = [
-  '/', '/discovery', '/discovery/classics/restored', '/discovery/:tab', '/trending', '/popular', '/hashtags',
-  '/hashtag/:tag', legacyHashtagRoute, '/category', '/category/:name', '/t/:tag',
-  '/profile/:npub/lists', '/profile/:npub', '/u/:userId', '/video/:id', '/v/:legacyVineId',
-  '/search', '/leaderboard', '/merch', '/supporters', '/services',
-  '/list/:pubkey/:listId', '/people-lists/:pubkey/:listId', '/series/:pubkey',
+  '/', '/play', '/discovery', '/discovery/play', '/discovery/classics/restored', '/discovery/:tab', '/discovery/:tab/play',
+  '/trending', '/trending/play', '/popular', '/popular/play', '/hashtags',
+  '/hashtag/:tag', '/hashtag/:tag/play', legacyHashtagRoute, '/category', '/category/:name', '/category/:name/play', '/t/:tag',
+  '/profile/:npub/lists', '/profile/:npub', '/profile/:npub/play', '/u/:userId', '/u/:userId/play', '/video/:id', '/v/:legacyVineId',
+  '/search', '/search/play', '/leaderboard', '/merch', '/supporters', '/services',
+  '/list/:pubkey/:listId', '/list/:pubkey/:listId/play', '/people-lists/:pubkey/:listId', '/series/:pubkey',
   '/event/a/:kind/:pubkey/:identifier', '/event/:eventId',
-  '/home', '/notifications', '/messages/:conversationId', '/messages', '/analytics', '/lists',
+  '/home', '/home/play', '/notifications', '/messages/:conversationId', '/messages', '/analytics', '/lists',
   '/collabs', '/collabs/:tab', '/settings/moderation', '/settings/linked-accounts', '/settings/relays', '/debug-video',
   '/chat/:communityId/:channelId/thread/:threadId', '/chat/:communityId/:channelId',
   '/chat/invite', '/chat/:communityId', '/chat', '/invite/:code',

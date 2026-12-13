@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ArrowLeft, CircleNotch } from '@phosphor-icons/react';
@@ -12,8 +12,13 @@ import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import {
+  buildCompilationPlayPath,
   clearCompilationPlaybackParams,
+  formatCompilationAnchor,
+  isCompilationPlayPath,
   parseCompilationPlaybackParams,
+  stripCompilationPlayPath,
+  supportsCompilationPlayPath,
 } from '@/lib/compilationPlayback';
 
 const loadFullscreenFeed = () => import('@/components/FullscreenFeed');
@@ -66,9 +71,13 @@ export function AppLayout() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { isRecording } = useAppContext();
   const { state: fullscreenState, exitFullscreen, onLoadMore, hasMore } = useFullscreenFeed();
-  const compilationRequest = parseCompilationPlaybackParams(searchParams);
   const location = useLocation();
+  const navigate = useNavigate();
   const navigationType = useNavigationType();
+  const compilationRequest = parseCompilationPlaybackParams(searchParams, {
+    pathname: location.pathname,
+    hash: location.hash,
+  });
 
   // A fullscreen request belongs to the history entry it was opened on. If the viewer
   // leaves that entry (Back button, keyboard) before the lazy feed first shows, the
@@ -128,7 +137,21 @@ export function AppLayout() {
   const handleCloseFullscreen = useCallback(() => {
     exitFullscreen(requestId);
 
+    const livePathname = window.location.pathname;
     const liveParams = new URLSearchParams(window.location.search);
+    const liveIsPlayPath = isCompilationPlayPath(livePathname) || isCompilationPlayPath(location.pathname);
+
+    if (liveIsPlayPath) {
+      const targetPathname = stripCompilationPlayPath(
+        isCompilationPlayPath(livePathname) ? livePathname : location.pathname,
+      );
+      const nextParams = new URLSearchParams(liveParams);
+      clearCompilationPlaybackParams(nextParams);
+      const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
+      navigate(`${targetPathname}${nextSearch}`, { replace: true });
+      return;
+    }
+
     const currentRequest = parseCompilationPlaybackParams(liveParams);
     if (!currentRequest.play && !parseCompilationPlaybackParams(searchParams).play) {
       return;
@@ -137,9 +160,24 @@ export function AppLayout() {
     const nextParams = new URLSearchParams(liveParams);
     clearCompilationPlaybackParams(nextParams);
     setSearchParams(nextParams, { replace: true });
-  }, [exitFullscreen, requestId, searchParams, setSearchParams]);
+  }, [exitFullscreen, location.pathname, navigate, requestId, searchParams, setSearchParams]);
 
-  const handleCompilationVideoChange = useCallback((videoId: string) => {
+  const handleCompilationVideoChange = useCallback((videoId: string, index: number) => {
+    const livePathname = window.location.pathname;
+    if (isCompilationPlayPath(livePathname)) {
+      const nextHash = formatCompilationAnchor({ index });
+      if (nextHash === window.location.hash) {
+        return;
+      }
+
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${livePathname}${window.location.search}${nextHash}`,
+      );
+      return;
+    }
+
     const liveParams = new URLSearchParams(window.location.search);
     const currentRequest = parseCompilationPlaybackParams(liveParams);
     if (!currentRequest.play) {
@@ -157,18 +195,50 @@ export function AppLayout() {
     window.history.replaceState(
       window.history.state,
       '',
-      `${window.location.pathname}${nextSearch}${window.location.hash}`,
+      `${livePathname}${nextSearch}${window.location.hash}`,
     );
   }, []);
 
-  const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean) => {
+  const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean, activeIndex?: number) => {
+    const livePathname = window.location.pathname;
     const liveParams = new URLSearchParams(window.location.search);
-    const nextParams = new URLSearchParams(liveParams);
+
     if (enabled) {
+      const canUsePlayPath = supportsCompilationPlayPath(livePathname);
+      if (canUsePlayPath) {
+        const nextPath = buildCompilationPlayPath(livePathname);
+        const nextParams = new URLSearchParams(liveParams);
+        clearCompilationPlaybackParams(nextParams);
+        const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
+        const nextHash = formatCompilationAnchor({ index: activeIndex ?? 0 });
+        const nextUrl = `${nextPath}${nextSearch}${nextHash}`;
+        if (nextUrl === `${livePathname}${window.location.search}${window.location.hash}`) {
+          return;
+        }
+        window.history.replaceState(window.history.state, '', nextUrl);
+        return;
+      }
+
+      const nextParams = new URLSearchParams(liveParams);
       nextParams.set('play', 'compilation');
-    } else {
-      clearCompilationPlaybackParams(nextParams);
+      const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
+      if (nextSearch === window.location.search) {
+        return;
+      }
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${livePathname}${nextSearch}${window.location.hash}`,
+      );
+      return;
     }
+
+    if (isCompilationPlayPath(livePathname)) {
+      return;
+    }
+
+    const nextParams = new URLSearchParams(liveParams);
+    clearCompilationPlaybackParams(nextParams);
     const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
     if (nextSearch === window.location.search) {
       return;
@@ -177,7 +247,7 @@ export function AppLayout() {
     window.history.replaceState(
       window.history.state,
       '',
-      `${window.location.pathname}${nextSearch}${window.location.hash}`,
+      `${livePathname}${nextSearch}${window.location.hash}`,
     );
   }, []);
 

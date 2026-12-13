@@ -29,7 +29,11 @@ import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/useToast';
-import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
+import {
+  buildCompilationPlaybackUrl,
+  formatCompilationAnchor,
+} from '@/lib/compilationPlayback';
+import { isSubdomainOwner } from '@/lib/subdomainLinks';
 import { genUserName } from '@/lib/genUserName';
 import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
@@ -838,7 +842,7 @@ function VideoPageContent({ context, restorations }: {
     void showMoreVideos();
   }, [hasMoreFeedVideos, hasMoreToShow, inlineActiveVideoId, isFetchingNextFunnelcakePage, pathname, scrollDataLength, search, showMoreVideos]);
 
-  const advanceToInlineVideo = useCallback((nextVideo: ParsedVideoData) => {
+  const advanceToInlineVideo = useCallback((nextVideo: ParsedVideoData, nextIndex?: number) => {
     const nextCardEl = cardRefs.current.get(nextVideo.id);
     cancelAutoScrollRef.current?.();
     const playback = playbackRef.current;
@@ -848,6 +852,17 @@ function VideoPageContent({ context, restorations }: {
       playback.handOffPlayback(nextVideo.id);
     } else {
       playback?.setActiveVideo(nextVideo.id);
+    }
+
+    if (nextIndex !== undefined && typeof window !== 'undefined') {
+      const nextHash = formatCompilationAnchor({ index: nextIndex });
+      if (nextHash && nextHash !== window.location.hash) {
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${window.location.pathname}${window.location.search}${nextHash}`,
+        );
+      }
     }
 
     if (!nextCardEl) return;
@@ -884,7 +899,8 @@ function VideoPageContent({ context, restorations }: {
     const nextVideo = visibleVideos[endedIndex + 1];
     if (nextVideo) {
       pendingAdvanceAfterIdRef.current = null;
-      advanceToInlineVideo(nextVideo);
+      const prefetchIndex = prefetchVideos.findIndex(video => video.id === nextVideo.id);
+      advanceToInlineVideo(nextVideo, prefetchIndex >= 0 ? prefetchIndex : endedIndex + 1);
       return;
     }
 
@@ -892,7 +908,7 @@ function VideoPageContent({ context, restorations }: {
       pendingAdvanceAfterIdRef.current = endedVideoId;
       requestAutoPlayMore();
     }
-  }, [advanceToInlineVideo, autoPlayEnabled, hasMoreFeedVideos, inlineActiveVideoId, requestAutoPlayMore, visibleVideos]);
+  }, [advanceToInlineVideo, autoPlayEnabled, hasMoreFeedVideos, inlineActiveVideoId, prefetchVideos, requestAutoPlayMore, visibleVideos]);
 
   useEffect(() => {
     if (!autoPlayEnabled || !showFeedMode) {
@@ -919,9 +935,10 @@ function VideoPageContent({ context, restorations }: {
     const nextVideo = waitingIndex >= 0 ? visibleVideos[waitingIndex + 1] : undefined;
     if (nextVideo) {
       pendingAdvanceAfterIdRef.current = null;
-      advanceToInlineVideo(nextVideo);
+      const prefetchIndex = prefetchVideos.findIndex(video => video.id === nextVideo.id);
+      advanceToInlineVideo(nextVideo, prefetchIndex >= 0 ? prefetchIndex : waitingIndex + 1);
     }
-  }, [advanceToInlineVideo, autoPlayEnabled, inlineActiveVideoId, visibleVideos]);
+  }, [advanceToInlineVideo, autoPlayEnabled, inlineActiveVideoId, prefetchVideos, visibleVideos]);
 
   useEffect(() => () => {
     if (!cancelAutoScrollRef.current) return;
@@ -934,15 +951,78 @@ function VideoPageContent({ context, restorations }: {
     const liveActiveId = toInlineVideoId(playback?.getActiveVideoId?.() ?? playback?.activeVideoId);
     const startVideo = visibleVideos.find(video => video.id === liveActiveId)
       ?? visibleVideos[activeVisibleIndex] ?? currentVideo ?? prefetchVideos[0];
-    const compilationUrl = buildCompilationPlaybackUrl(`${pathname}${search}`, {
-      videoId: startVideo?.id,
-    });
-    if (profileContextPubkey) {
-      navigate(compilationUrl, { ownerPubkey: profileContextPubkey });
-    } else {
-      navigate(compilationUrl);
+    const resolvedIndex = startVideo
+      ? prefetchVideos.findIndex(video => video.id === startVideo.id)
+      : 0;
+    const startIndex = resolvedIndex >= 0 ? resolvedIndex : 0;
+
+    let cleanBasePath: string | null = null;
+    if (effectiveNavigationContext?.source === 'profile' && effectiveNavigationContext.pubkey) {
+      cleanBasePath = isSubdomainOwner(effectiveNavigationContext.pubkey)
+        ? '/'
+        : buildProfileLinkPath({
+            pubkey: effectiveNavigationContext.pubkey,
+            nip05: authorData.data?.metadata?.nip05,
+            fallbackRoute: 'profile',
+          });
+    } else if (effectiveNavigationContext?.source === 'hashtag' && effectiveNavigationContext.hashtag) {
+      cleanBasePath = `/hashtag/${encodeURIComponent(effectiveNavigationContext.hashtag)}`;
+    } else if (effectiveNavigationContext?.source === 'video-list' && effectiveNavigationContext.pubkey && effectiveNavigationContext.listId) {
+      cleanBasePath = buildListPath(effectiveNavigationContext.pubkey, effectiveNavigationContext.listId);
+    } else if (effectiveNavigationContext?.source === 'featured' && featuredTab?.slug) {
+      cleanBasePath = `/discovery/${featuredTab.slug}`;
+    } else if (effectiveNavigationContext?.source === 'search') {
+      const params = new URLSearchParams();
+      if (effectiveNavigationContext.query) params.set('q', effectiveNavigationContext.query);
+      params.set('filter', 'videos');
+      if (effectiveNavigationContext.sortMode) params.set('sort', effectiveNavigationContext.sortMode);
+      const query = params.toString();
+      cleanBasePath = query ? `/search?${query}` : '/search';
+    } else if (effectiveNavigationContext?.source === 'trending') {
+      cleanBasePath = '/trending';
+    } else if (effectiveNavigationContext?.source === 'discovery') {
+      cleanBasePath = '/discovery';
+    } else if (effectiveNavigationContext?.source === 'home') {
+      cleanBasePath = '/home';
     }
-  }, [activeVisibleIndex, currentVideo, navigate, pathname, prefetchVideos, profileContextPubkey, search, visibleVideos]);
+
+    if (cleanBasePath) {
+      const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
+        start: startIndex,
+        extraParams: effectiveNavigationContext?.source === 'profile' && effectiveNavigationContext.sortMode
+          ? { sort: effectiveNavigationContext.sortMode }
+          : undefined,
+      });
+      const ownerPubkey = profileContextPubkey
+        ?? (effectiveNavigationContext?.source === 'video-list' ? effectiveNavigationContext.pubkey : undefined);
+      if (ownerPubkey) {
+        navigate(compilationUrl, { ownerPubkey });
+      } else {
+        navigate(compilationUrl);
+      }
+      return;
+    }
+
+    const legacyParams = new URLSearchParams(search);
+    legacyParams.set('play', 'compilation');
+    if (startVideo?.id) {
+      legacyParams.set('video', startVideo.id);
+    }
+    legacyParams.delete('start');
+    navigate(`${pathname}?${legacyParams.toString()}`);
+  }, [
+    activeVisibleIndex,
+    authorData.data?.metadata?.nip05,
+    currentVideo,
+    effectiveNavigationContext,
+    featuredTab?.slug,
+    navigate,
+    pathname,
+    prefetchVideos,
+    profileContextPubkey,
+    search,
+    visibleVideos,
+  ]);
 
   const handleEnterCardFullscreen = useCallback((videoId: string) => {
     const startIndex = prefetchVideos.findIndex(video => video.id === videoId);

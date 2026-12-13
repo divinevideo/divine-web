@@ -50,7 +50,7 @@ import { resolveDisplayName } from '@/lib/resolveDisplayName';
 import { parseLegacySocials } from '@/lib/legacySocials';
 import { buildProfileStats } from '@/lib/profileStats';
 import { buildProfileLinkPath } from '@/lib/profileLinks';
-import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
+import { buildCompilationPlaybackUrl, isCompilationPlayPath } from '@/lib/compilationPlayback';
 import type { SortMode } from '@/types/nostr';
 
 export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverride?: string; initialMetadata?: NostrMetadata } = {}) {
@@ -227,14 +227,16 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     if (!friendlyPath.startsWith('/u/')) return;
 
     const { pathname, search, hash } = window.location;
-    if (pathname === friendlyPath) return;
+    const playSuffix = isCompilationPlayPath(pathname) ? '/play' : '';
+    const nextPath = `${friendlyPath}${playSuffix}`;
+    if (pathname === nextPath) return;
     if (pathname.startsWith('/u/')) return;
     if (!pathname.startsWith('/profile/')) return;
 
-    debugLog('[ProfilePage] Rewriting URL to vanity form:', friendlyPath);
+    debugLog('[ProfilePage] Rewriting URL to vanity form:', nextPath);
     // Keep the already-loaded profile mounted; a router navigation would remount
     // through UniversalUserPage and repeat the same lookup.
-    window.history.replaceState(null, '', `${friendlyPath}${search}${hash}`);
+    window.history.replaceState(null, '', `${nextPath}${search}${hash}`);
   }, [nip05, subdomainUser, nip05Validation.isValid, pubkey]);
 
   // Use actual loaded video count once all pages are loaded (API video_count may be inflated by dups)

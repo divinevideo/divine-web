@@ -192,7 +192,8 @@ describe('ProfilePage infinite scroll', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Grid view' }));
     fireEvent.click(screen.getByRole('button', { name: /common\.playAll|play all/i }));
-    expect(window.location.search).toContain('play=compilation');
+    expect(window.location.pathname).toBe('/play');
+    expect(window.location.hash).toBe('#1');
   }, 20_000);
 
   it('leaves clips the viewer muted out of the grid Play all compilation', async () => {

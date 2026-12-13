@@ -789,7 +789,7 @@ describe('SearchPage', () => {
     const button = await screen.findByRole('button', { name: /play all/i });
     await user.click(button);
 
-    expect(mockNavigate).toHaveBeenCalledWith('/search?q=twerking&filter=videos&play=compilation&start=0');
+    expect(mockNavigate).toHaveBeenCalledWith('/search/play?q=twerking&filter=videos#1');
   });
 
   it('uses the live search state for returnTo even before the debounced url sync runs', async () => {
@@ -817,7 +817,7 @@ describe('SearchPage', () => {
     await user.type(screen.getByRole('textbox'), 'twerking');
     await user.click(await screen.findByRole('button', { name: /play all/i }));
 
-    expect(mockNavigate).toHaveBeenCalledWith('/search?q=twerking&filter=videos&play=compilation&start=0');
+    expect(mockNavigate).toHaveBeenCalledWith('/search/play?q=twerking&filter=videos#1');
   });
 
   it('auto-opens the existing fullscreen feed when compilation mode is present in the search url', () => {

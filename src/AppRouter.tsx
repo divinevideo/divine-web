@@ -155,29 +155,39 @@ export function AppRouter() {
       {/* Public browsing routes - accessible without login */}
       <Route path="/discovery/new" element={<Navigate to="/discovery/hot" replace />} />
       <Route path="/discovery" element={<DiscoveryPage />} />
+      <Route path="/discovery/play" element={<DiscoveryPage />} />
       <Route path="/discovery/:tab" element={<DiscoveryPage />} />
+      <Route path="/discovery/:tab/play" element={<DiscoveryPage />} />
       <Route path="/discovery/classics/restored" element={isPopularRestorationsEnabled()
         ? <RecentRestorationsPage />
         : <Navigate to="/discovery/classics" replace />} />
       <Route path="/trending" element={<TrendingPage />} />
+      <Route path="/trending/play" element={<TrendingPage />} />
       <Route path="/popular" element={<PopularPage />} />
+      <Route path="/popular/play" element={<PopularPage />} />
       <Route path="/hashtags" element={<HashtagDiscoveryPage />} />
       <Route path="/hashtag/:tag" element={<HashtagPage />} />
+      <Route path="/hashtag/:tag/play" element={<HashtagPage />} />
       <Route path="/tag/:tag" element={<LegacyHashtagRedirect />} />
       <Route path="/category" element={<CategoriesIndexPage />} />
       <Route path="/category/:name" element={<CategoryPage />} />
+      <Route path="/category/:name/play" element={<CategoryPage />} />
       <Route path="/t/:tag" element={<TagPage />} />
       <Route path="/profile/:npub" element={<ProfilePage />} />
+      <Route path="/profile/:npub/play" element={<ProfilePage />} />
       <Route path="/profile/:npub/lists" element={<ProfileListsPage />} />
       <Route path="/video/:id" element={<VideoPage />} />
       <Route path="/v/:legacyVineId" element={<LegacyVineVideoPage />} />
       <Route path="/search" element={<SearchPage />} />
+      <Route path="/search/play" element={<SearchPage />} />
       <Route path="/leaderboard" element={<LeaderboardPage />} />
       <Route path="/merch" element={<MerchPage />} />
       <Route path="/supporters" element={<SupportersPage />} />
       <Route path="/services" element={<ServicesPage />} />
       <Route path="/u/:userId" element={<UniversalUserPage />} />
+      <Route path="/u/:userId/play" element={<UniversalUserPage />} />
       <Route path="/list/:pubkey/:listId" element={<ListDetailPage />} />
+      <Route path="/list/:pubkey/:listId/play" element={<ListDetailPage />} />
       <Route path="/people-lists/:pubkey/:listId" element={<PeopleListDetailPage />} />
       <Route path="/series/:pubkey" element={<CreatorSeriesPage />} />
       <Route path="/event/:eventId" element={<EventPage />} />
@@ -188,6 +198,7 @@ export function AppRouter() {
       {isLoggedIn && (
         <Route element={showsProtectedPage ? <Outlet /> : <SignInLoading />}>
           <Route path="/home" element={<HomePage />} />
+          <Route path="/home/play" element={<HomePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/messages" element={<MessagesPage />} />
           <Route path="/messages/:conversationId" element={<ConversationPage />} />
@@ -282,6 +293,7 @@ export function AppRouter() {
         <Route element={<AppLayout />}>
           {/* Home/landing route - render profile directly on subdomain */}
           <Route path="/" element={subdomainUser ? <ProfilePage /> : <Index />} />
+          <Route path="/play" element={subdomainUser ? <ProfilePage /> : <DiscoveryPage />} />
           {appShellRoutes}
         </Route>
       </SentryRoutes>
