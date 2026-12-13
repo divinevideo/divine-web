@@ -409,6 +409,11 @@ class FakeLightningServer implements LightningAddressApi {
     return { status: 'registered', registration: this.registration };
   }
 
+  async unregister() {
+    this.calls.push('unregister');
+    this.registration = null;
+  }
+
   async listQuotes(cursor?: string) {
     if (this.calls.filter((call) => call.startsWith('list')).length >= this.failListAfter) throw new Error('server error');
     this.calls.push(`list ${cursor ?? 'start'}`);
@@ -2797,6 +2802,18 @@ describe('Lightning address', () => {
       await s.wallet.syncLightningAddress();
 
       expect(s.server.registration?.mintUrl).toBe(v.MINT_2);
+    });
+
+    it('unregisters the address when the registered mint loses restore support and no replacement qualifies', async () => {
+      const s = await ready();
+      await s.wallet.syncLightningAddress();
+      expect(s.server.registration?.mintUrl).toBe(MINT);
+
+      s.mint.withoutRestore.add(MINT);
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.registration).toBeNull();
+      expect(s.server.calls).toContain('unregister');
     });
 
     it('keeps the current registration when its mint cannot answer', async () => {

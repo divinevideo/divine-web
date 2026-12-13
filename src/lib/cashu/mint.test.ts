@@ -592,6 +592,19 @@ describe('a mint that cannot restore ecash', () => {
     const { send } = await unable.split(MINT, held, 23);
     expect(sumProofs(send)).toBe(23);
   });
+
+  it('refreshes cached mint capabilities when a mint drops NUT-09 mid-session', async () => {
+    const ops = createMintOps();
+    expect(await ops.canReceive(MINT)).toBe(true);
+    const quote = await ops.createDeposit(MINT, 100);
+
+    mint.supportsRestore = false;
+    const before = mint.sent('/v1/mint/bolt11');
+
+    expect(await ops.canReceive(MINT)).toBe(false);
+    await expect(ops.mintDeposit(MINT, 100, quote.quote)).rejects.toBeInstanceOf(UnsupportedMintError);
+    expect(mint.sent('/v1/mint/bolt11')).toBe(before);
+  });
 });
 
 describe('a quote locked to a wallet key', () => {

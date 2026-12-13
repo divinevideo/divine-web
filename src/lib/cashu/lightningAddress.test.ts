@@ -229,6 +229,27 @@ describe('reportCollected', () => {
   });
 });
 
+describe('unregister', () => {
+  it('deletes the registration with a signed DELETE request and no payload tag', async () => {
+    const { api, calls } = harness(() => Response.json({ ok: true, removed: true }));
+
+    await api.unregister();
+
+    const [call] = calls;
+    expect(call.url).toBe(`${BASE}/api/lightning/wallet`);
+    expect(call.method).toBe('DELETE');
+    expect(call.body).toBeUndefined();
+    expect(tag(call.auth, 'u')).toBe(`${BASE}/api/lightning/wallet`);
+    expect(tag(call.auth, 'method')).toBe('DELETE');
+    expect(tag(call.auth, 'payload')).toBeUndefined();
+  });
+
+  it('throws when the server refuses to remove the registration', async () => {
+    const { api } = harness(() => Response.json({ ok: false }, { status: 500 }));
+    await expect(api.unregister()).rejects.toBeInstanceOf(LightningAddressError);
+  });
+});
+
 describe('a signer that refuses', () => {
   it('throws without sending a request', async () => {
     const fetchFn = vi.fn();

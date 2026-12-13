@@ -400,12 +400,14 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
    */
   async function connect(
     mintUrl: string,
-    { anyKeyset = false }: { anyKeyset?: boolean } = {},
+    { anyKeyset = false, refresh = false }: { anyKeyset?: boolean; refresh?: boolean } = {},
   ): Promise<{ lib: CashuLib; wallet: LibWallet }> {
     const lib = await load();
     loadedLib = lib;
     let pending = wallets.get(mintUrl);
+    let freshlyLoaded = false;
     if (!pending) {
+      freshlyLoaded = true;
       pending = (async () => {
         // Set once for the page: the setting is shared by every wallet object,
         // and setting it again here would cut short a payment another one has in flight.
@@ -421,6 +423,9 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
       pending.catch(() => wallets.delete(mintUrl));
     }
     const wallet = await pending;
+    if (refresh && !freshlyLoaded) {
+      await wallet.loadMint(true);
+    }
     // Version 02 keysets are a different protocol (D12). Refuse rather than guess.
     if (!anyKeyset && !hasSupportedKeyset(wallet)) {
       throw new UnsupportedMintError('This mint uses a keyset version this wallet does not support yet');
@@ -486,7 +491,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async mintDeposit(mintUrl, amount, quote, options = {}) {
-      const { lib, wallet } = await connect(mintUrl);
+      const { lib, wallet } = await connect(mintUrl, { refresh: true });
       requireRestore(wallet);
       const preview = await wallet.prepareMint(
         'bolt11',
@@ -603,7 +608,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async canReceive(mintUrl) {
-      const { wallet } = await connect(mintUrl, { anyKeyset: true });
+      const { wallet } = await connect(mintUrl, { anyKeyset: true, refresh: true });
       return wallet.getMintInfo().isSupported(9).supported && hasSupportedKeyset(wallet);
     },
 

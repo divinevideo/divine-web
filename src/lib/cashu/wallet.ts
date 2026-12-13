@@ -1789,6 +1789,12 @@ export class CashuWallet {
       // Any other answer is the same for every mint.
       if (outcome.status !== 'mint-not-allowed') return;
     }
+
+    // Confirmed incompatible registered mint with no eligible replacement: stop
+    // issuing new uncollectable invoices while leaving existing quotes listed.
+    if (mintInUse && currentCapability === false) {
+      await api.unregister();
+    }
   }
 
   private async collectLightningPayments(api: LightningAddressApi): Promise<number> {
