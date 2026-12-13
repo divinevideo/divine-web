@@ -93,6 +93,7 @@ export function AppLayout() {
     playPath: boolean;
   } | null>(null);
   const fullscreenShownRef = useRef<number | null>(null);
+  const closedRequestRef = useRef<number | null>(null);
   if (!isOpen && fullscreenOrigin !== null) {
     setFullscreenOrigin(null);
   } else if (isOpen && fullscreenOrigin?.requestId !== requestId) {
@@ -111,6 +112,7 @@ export function AppLayout() {
     setFullscreenOrigin({ ...fullscreenOrigin, locationKey: location.key });
   }
   const fullscreenAbandoned = isOpen
+    && closedRequestRef.current !== requestId
     && fullscreenOrigin?.requestId === requestId
     && fullscreenOrigin.locationKey !== location.key
     && (fullscreenShownRef.current !== requestId
@@ -142,6 +144,7 @@ export function AppLayout() {
   }, []);
 
   const handleCloseFullscreen = useCallback(() => {
+    closedRequestRef.current = requestId;
     exitFullscreen(requestId);
 
     const livePathname = window.location.pathname;
