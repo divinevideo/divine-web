@@ -1771,9 +1771,27 @@ export class CashuWallet {
 
   /** Make the server's registration name this wallet's key and one of its mints. */
   private async registerLightningAddress(api: LightningAddressApi, privkey: string): Promise<void> {
-    const walletPubkey = walletPubkeyXOnly(privkey);
-    const { mints } = await this.readState();
+    let activePrivkey = privkey;
+    let walletPubkey = walletPubkeyXOnly(activePrivkey);
     const current = await api.getRegistration();
+    if (current && current.walletPubkey !== walletPubkey) {
+      // Another device may have won a first-sign-in race since this wallet loaded.
+      // Reconcile kind 17375 before overwriting a different registered key.
+      const reconciled = await this.exclusive(async () => {
+        const meta = await this.resolveWallet();
+        if (!meta) return null;
+        this.privkey = meta.privkey;
+        await this.update((state) => {
+          state.mints = Array.from(new Set([...state.mints, ...meta.mints]));
+        });
+        return meta;
+      });
+      if (reconciled) {
+        activePrivkey = reconciled.privkey;
+        walletPubkey = walletPubkeyXOnly(activePrivkey);
+      }
+    }
+    const { mints } = await this.readState();
     const currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
     const mintInUse = currentMint !== null && mints.includes(currentMint);
     const currentCapability = mintInUse ? await this.deps.mint.canReceive(currentMint).catch(() => null) : false;

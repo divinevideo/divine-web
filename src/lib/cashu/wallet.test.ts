@@ -2850,6 +2850,41 @@ describe('Lightning address', () => {
       expect(s.server.registration.walletPubkey).toBe(s.key);
     });
 
+    it('reconciles a newer relay wallet before overwriting a different registered key', async () => {
+      const relay = new FakeRelay();
+      relay.lagging = true;
+      const mint = new FakeMint();
+      const server = new FakeLightningServer();
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const now = () => clock;
+
+      const readKey = async (instance: Setup) => walletPubkeyXOnly(
+        parseWalletContent(await decrypt(instance.signer, (await instance.store.read()).walletEvent!.content))!.privkey,
+      );
+
+      const loser = setup({ relay, mint, lightningAddress: server, now });
+      await loser.wallet.load();
+      const losingKey = await readKey(loser);
+
+      clock += 5000;
+      const winner = setup({ relay, mint, lightningAddress: server, now });
+      await winner.wallet.load();
+      const winningKey = await readKey(winner);
+      expect(winningKey).not.toBe(losingKey);
+
+      relay.catchUp();
+      await winner.wallet.syncLightningAddress();
+      expect(server.registration?.walletPubkey).toBe(winningKey);
+
+      // The stale browser syncs without reloading: it adopts the winning key
+      // instead of overwriting the server registration with its losing key.
+      const beforeRegisters = server.calls.filter((call) => call.startsWith('register')).length;
+      await loser.wallet.syncLightningAddress();
+
+      expect(server.registration?.walletPubkey).toBe(winningKey);
+      expect(server.calls.filter((call) => call.startsWith('register'))).toHaveLength(beforeRegisters);
+    });
+
     it('replaces a registration on a mint the wallet does not use', async () => {
       const s = await ready();
       s.server.registration = { mintUrl: v.MINT_2, walletPubkey: s.key, address: 'alice@divine.video' };
