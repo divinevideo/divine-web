@@ -3087,6 +3087,87 @@ describe('Lightning address', () => {
       expect(await readKey(older)).toBe(newerKey);
     });
 
+    it('rechecks the relay after canReceive even when the server still has no registration', async () => {
+      const relay = new FakeRelay();
+      const mint = new FakeMint();
+      const server = new FakeLightningServer();
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const now = () => clock;
+
+      const older = setup({ relay, mint, lightningAddress: server, now });
+      await older.wallet.load();
+
+      let paused = () => {};
+      const atCanReceive = new Promise<void>((resolve) => { paused = resolve; });
+      let resumeCanReceive = () => {};
+      const holdCanReceive = new Promise<void>((resolve) => { resumeCanReceive = resolve; });
+      const origCanReceive = mint.canReceive.bind(mint);
+      let pauseOnce = true;
+      mint.canReceive = async (url) => {
+        if (pauseOnce) {
+          pauseOnce = false;
+          paused();
+          await holdCanReceive;
+        }
+        return origCanReceive(url);
+      };
+
+      const olderSync = older.wallet.syncLightningAddress();
+      await atCanReceive;
+
+      // Newer wallet arrives on the relay while server.registration is STILL null.
+      clock += 5000;
+      const newerPrivkey = '88'.repeat(32);
+      const newerKey = walletPubkeyXOnly(newerPrivkey);
+      const newerEvent = await older.signer.signEvent({
+        kind: KIND_WALLET,
+        created_at: Math.floor(clock / 1000),
+        tags: [],
+        content: await older.signer.nip44!.encrypt(v.NOSTR_PUBKEY, encodeWalletContent({ privkey: newerPrivkey, mints: [MINT] })),
+      });
+      await relay.event(newerEvent);
+
+      resumeCanReceive();
+      await olderSync;
+
+      expect(server.registration?.walletPubkey).toBe(newerKey);
+    });
+
+    it('refreshes cached collection keys when another tab already reconciled a replacement wallet', async () => {
+      const relay = new FakeRelay();
+      const mint = new FakeMint();
+      const server = new FakeLightningServer();
+      const sharedStore = createMemoryWalletStore();
+      let clock = Date.parse('2026-12-12T00:00:00Z');
+      const now = () => clock;
+
+      const tabA = setup({ relay, mint, store: sharedStore, lightningAddress: server, now });
+      await tabA.wallet.load();
+
+      // A newer wallet is written on the relay and another tab reconciles it into shared storage.
+      clock += 5000;
+      const newerPrivkey = '77'.repeat(32);
+      const newerKey = walletPubkeyXOnly(newerPrivkey);
+      const newerEvent = await tabA.signer.signEvent({
+        kind: KIND_WALLET,
+        created_at: Math.floor(clock / 1000),
+        tags: [],
+        content: await tabA.signer.nip44!.encrypt(v.NOSTR_PUBKEY, encodeWalletContent({ privkey: newerPrivkey, mints: [MINT] })),
+      });
+      await relay.event(newerEvent);
+
+      const tabB = setup({ relay, mint, store: sharedStore, lightningAddress: server, now });
+      await tabB.wallet.load();
+      await tabB.wallet.syncLightningAddress();
+      expect(server.registration?.walletPubkey).toBe(newerKey);
+
+      // A payment arrives for newerKey; tabA (still open) must collect it without reloading.
+      mint.lockedQuote('q-tab-reconciled', 21, newerKey);
+      server.add('q-tab-reconciled', newerKey);
+      expect(await tabA.wallet.syncLightningAddress()).toBe(21);
+      expect(server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q-tab-reconciled' }]);
+    });
+
     it('registers only durable kind-17375 mints and never an ephemeral local-only balance mint', async () => {
       const s = await ready();
       // Local store has proofs on MINT_2, but durable kind 17375 only lists MINT.
@@ -3290,6 +3371,42 @@ describe('Lightning address', () => {
 
       expect(s.server.reported).toEqual([]);
       expect(s.mint.arrived).toBe(0);
+    });
+
+    it('keeps a partially issued quote listed and retains other recorded requests after recovering one request', async () => {
+      const s = await ready();
+      // Quote has 21 sats paid, 8 already issued (recovered below), and 13 still PAID/remaining.
+      s.mint.lockedQuote('q-partial', 13, s.key, 'PAID');
+      s.server.add('q-partial', s.key);
+      s.mint.signed.add('partial-8');
+      await s.store.update((state) => {
+        state.pendingOps.push(
+          {
+            id: 'op-1',
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q-partial',
+            outputs: { keep: [{ amount: 8, secret: 'partial-8' }], send: [] },
+            spends: [],
+            createdAt: nowSeconds,
+          },
+          {
+            id: 'op-2',
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q-partial',
+            outputs: { keep: [{ amount: 13, secret: 'partial-13' }], send: [] },
+            spends: [],
+            createdAt: nowSeconds,
+          },
+        );
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(8);
+      expect(s.wallet.getSnapshot().total).toBe(8);
+      // Quote stays listed on the server and op-2 stays on record until remaining balance is issued.
+      expect(s.server.reported).toEqual([]);
+      expect((await s.store.read()).pendingOps.map((op) => op.id)).toEqual(['op-2']);
     });
 
     it('never reports an unexpired quote whose mint status is inconclusive (PENDING)', async () => {

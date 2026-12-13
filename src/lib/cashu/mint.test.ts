@@ -757,6 +757,12 @@ describe('a quote locked to a wallet key', () => {
       pubkey: `02${xOnly}`,
       raw: { amount_paid: 0, amount_issued: 0 },
     });
+    mint.quotes.set('q-issued-only-paid-counter', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21 },
+    });
 
     expect(await ops.getDeposit(MINT, 'q-partial-issued-state')).toMatchObject({ state: 'PAID', amount: 13 });
     expect(await ops.getDeposit(MINT, 'q-partial-paid-state')).toMatchObject({ state: 'PAID', amount: 13 });
@@ -765,6 +771,7 @@ describe('a quote locked to a wallet key', () => {
     expect((await ops.getDeposit(MINT, 'q-null-state')).state).toBe('PENDING');
     expect((await ops.getDeposit(MINT, 'q-issued-zero-counters')).state).toBe('PENDING');
     expect((await ops.getDeposit(MINT, 'q-paid-zero-counters')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-issued-only-paid-counter')).state).toBe('PENDING');
   });
 
   it('uses no-store caching and keeps 429/5xx JSON errors and body-read aborts unreachable on quote reads', async () => {
