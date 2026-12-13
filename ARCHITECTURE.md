@@ -686,7 +686,7 @@ rebuilds the ecash, at once or on a later load.
 
 Deposit and Lightning payment quotes are tracked per mint because different
 mints can issue the same quote ID. What is not recovered: the unused part of a fee reserve when the answer to a
-Lightning payment is lost.
+Lightning payment is lost or its change cannot be saved after payment.
 
 Use only fake-sats test mints with this build flag until this recovery work
 has been through its own review and someone has decided to hold real funds

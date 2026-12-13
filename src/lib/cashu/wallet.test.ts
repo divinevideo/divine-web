@@ -1154,6 +1154,25 @@ describe('paying an invoice', () => {
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 89, pendingTotal: 0 });
   });
 
+  it('reports a paid invoice even when saving its change fails', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    await idle(s.wallet);
+    const melt = s.mint.melt.bind(s.mint);
+    vi.spyOn(s.mint, 'melt').mockImplementationOnce(async (...args) => {
+      const result = await melt(...args);
+      vi.spyOn(s.store, 'update').mockRejectedValueOnce(new Error('Wallet storage write failed'));
+      return result;
+    });
+
+    expect(await s.wallet.payInvoice('lnbc:10')).toEqual({ status: 'paid', spent: 11 });
+    expect((await s.store.read()).pendingMelts).toHaveLength(1);
+
+    await s.wallet.refresh();
+    expect(s.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 0 });
+  });
+
   it('fails before anything is committed when the balance is too small', async () => {
     const s = setup();
     await s.wallet.load();

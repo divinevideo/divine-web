@@ -1243,9 +1243,9 @@ export class CashuWallet {
 
         if (result.outcome === 'paid') {
           const change = result.change;
-          await this.addProofs(mint, change, (next) => {
+          await this.settle(() => this.addProofs(mint, change, (next) => {
             forgetMelt(next, mint, quote.quote);
-          });
+          }));
           this.syncInBackground();
           return { status: 'paid', spent: sumProofs(sending) - sumProofs(change) };
         }
