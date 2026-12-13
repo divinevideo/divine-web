@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import {
   getCompilationStartIndex,
+  needsMoreVideosForCompilationStart,
   parseCompilationPlaybackParams,
 } from '@/lib/compilationPlayback';
 import type { ParsedVideoData } from '@/types/video';
@@ -11,6 +12,8 @@ interface UseCompilationFullscreenOptions {
   videos: ReadonlyArray<ParsedVideoData>;
   fetchNextPage?: () => void | Promise<unknown>;
   hasNextPage?: boolean;
+  isFetchingNextPage?: boolean;
+  pageProgress?: number;
   enabled?: boolean;
 }
 
@@ -18,16 +21,22 @@ export function useCompilationFullscreen({
   videos,
   fetchNextPage,
   hasNextPage = false,
+  isFetchingNextPage = false,
+  pageProgress = videos.length,
   enabled = true,
 }: UseCompilationFullscreenOptions) {
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const request = useMemo(
-    () => parseCompilationPlaybackParams(searchParams),
-    [searchParams]
+    () => parseCompilationPlaybackParams(searchParams, {
+      pathname: location.pathname,
+      hash: location.hash,
+    }),
+    [location.hash, location.pathname, searchParams]
   );
   const { setVideosForFullscreen, updateVideos, enterFullscreen } = useFullscreenFeed();
   const hasOpenedRef = useRef(false);
-  const isFetchingRequestedVideoRef = useRef(false);
+  const fetchedAtProgressRef = useRef<number | null>(null);
   const fetchNextPageRef = useRef(fetchNextPage);
   fetchNextPageRef.current = fetchNextPage;
 
@@ -50,29 +59,22 @@ export function useCompilationFullscreen({
   useEffect(() => {
     if (!enabled || !request.play) {
       hasOpenedRef.current = false;
-      isFetchingRequestedVideoRef.current = false;
+      fetchedAtProgressRef.current = null;
       return;
     }
 
-    if (videos.length === 0) {
-      return;
+    if (hasOpenedRef.current) return;
+
+    if (videos.length === 0 || needsMoreVideosForCompilationStart(request, videos)) {
+      if (hasNextPage && !isFetchingNextPage && fetchedAtProgressRef.current !== pageProgress) {
+        fetchedAtProgressRef.current = pageProgress;
+        void fetchNextPageRef.current?.();
+      }
+      if (hasNextPage || videos.length === 0 || request.videoId) return;
     }
 
     const startIndex = getCompilationStartIndex(request, videos);
-    if (request.videoId && startIndex < 0) {
-      if (hasNextPage && !isFetchingRequestedVideoRef.current) {
-        isFetchingRequestedVideoRef.current = true;
-        void fetchNextPageRef.current?.();
-      }
-      return;
-    }
-
-    isFetchingRequestedVideoRef.current = false;
-    if (hasOpenedRef.current) {
-      return;
-    }
-
     enterFullscreen([...videos], Math.max(startIndex, 0));
     hasOpenedRef.current = true;
-  }, [enabled, enterFullscreen, hasNextPage, request, videos]);
+  }, [enabled, enterFullscreen, hasNextPage, isFetchingNextPage, pageProgress, request, videos]);
 }

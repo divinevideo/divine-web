@@ -63,7 +63,8 @@ vi.mock('@/lib/moduleLoadRecovery', () => ({
 interface MockFullscreenFeedProps {
   videos: ParsedVideoData[];
   onClose: () => void;
-  onVideoChange?: (videoId: string) => void;
+  onVideoChange?: (videoId: string, index: number) => void;
+  onAutoAdvanceChange?: (enabled: boolean, index: number) => void;
 }
 
 vi.mock('@/components/FullscreenFeed', () => ({
@@ -79,7 +80,7 @@ vi.mock('@/components/FullscreenFeed', () => ({
   },
 }));
 
-function MockFullscreenFeed({ videos, onClose, onVideoChange }: MockFullscreenFeedProps) {
+function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChange }: MockFullscreenFeedProps) {
   const lastReportedVideoIdRef = useRef<string>();
 
   useEffect(() => {
@@ -89,18 +90,21 @@ function MockFullscreenFeed({ videos, onClose, onVideoChange }: MockFullscreenFe
     }
 
     lastReportedVideoIdRef.current = activeVideoId;
-    onVideoChange?.(activeVideoId);
+    onVideoChange?.(activeVideoId, 0);
   }, [onVideoChange, videos]);
 
   return (
     <div>
+      <button type="button" onClick={() => onAutoAdvanceChange?.(false, 0)}>
+        disable autoplay
+      </button>
       <button type="button" onClick={onClose}>
         close fullscreen
       </button>
-      <button type="button" onClick={() => onVideoChange?.('video-1')}>
+      <button type="button" onClick={() => onVideoChange?.('video-1', 0)}>
         report video 1
       </button>
-      <button type="button" onClick={() => onVideoChange?.('video-2')}>
+      <button type="button" onClick={() => onVideoChange?.('video-2', 1)}>
         report video 2
       </button>
     </div>
@@ -410,4 +414,52 @@ describe('AppLayout', () => {
     expect(replaceStateSpy).toHaveBeenCalledTimes(1);
     expect(window.location.search).toBe('?q=x');
   });
+
+  it('updates the #anchor on /play routes as clips advance and strips /play on close', async () => {
+    const user = userEvent.setup();
+    const replaceStateSpy = vi.fn(originalReplaceState.bind(window.history));
+    window.history.replaceState = replaceStateSpy;
+
+    renderLayout('/u/alice/play#1');
+    const reportVideo1Button = await screen.findByRole('button', { name: 'report video 1' });
+    const reportVideo2Button = screen.getByRole('button', { name: 'report video 2' });
+    const closeButton = screen.getByRole('button', { name: 'close fullscreen' });
+    replaceStateSpy.mockClear();
+
+    await user.click(reportVideo1Button);
+    expect(replaceStateSpy).not.toHaveBeenCalled();
+
+    await user.click(reportVideo2Button);
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe('/u/alice/play');
+    expect(window.location.hash).toBe('#2');
+
+    await user.click(closeButton);
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe('/u/alice');
+    expect(window.location.hash).toBe('');
+  });
+  it('dismisses a shown compilation after leaving its play route', async () => {
+    const user = userEvent.setup();
+    renderLayout('/u/alice/play#1');
+    await screen.findByRole('button', { name: 'close fullscreen' });
+
+    await user.click(screen.getByRole('link', { name: 'go elsewhere' }));
+
+    expect(mockExitFullscreen).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole('button', { name: 'close fullscreen' })).not.toBeInTheDocument();
+  });
+
+  it('removes compilation from the live URL when autoplay is turned off', async () => {
+    const user = userEvent.setup();
+    renderLayout('/search/play?q=loops#1');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    await user.click(screen.getByRole('button', { name: 'report video 2' }));
+
+    expect(window.location.pathname).toBe('/search');
+    expect(window.location.search).toBe('?q=loops');
+    expect(window.location.hash).toBe('');
+  });
+
 });

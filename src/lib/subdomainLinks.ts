@@ -2,6 +2,7 @@
 // ABOUTME: On subdomains, links to the owner's content stay local; everything else links to apex domain
 
 import { getSubdomainUser } from '@/hooks/useSubdomainUser';
+import { stripCompilationPlayPath } from '@/lib/compilationPlayback';
 
 /**
  * Check if a pubkey (hex or npub) belongs to the subdomain user.
@@ -42,14 +43,15 @@ export function getSubdomainAwareUrl(
   }
 
   const pathname = getPathWithoutQueryOrHash(path);
+  const basePathname = stripCompilationPlayPath(pathname);
 
-  // Check if path is the subdomain user's profile
-  if (isSubdomainUserProfilePath(pathname, user.npub)) {
+  // Check if path is the subdomain user's profile (including /play)
+  if (isSubdomainUserProfilePath(basePathname, user.npub)) {
     return { href: path, isExternal: false };
   }
 
-  // Root path stays local (renders subdomain user's profile directly)
-  if (pathname === '/') {
+  // Root path and root /play stay local (renders subdomain user's profile / compilation directly)
+  if (basePathname === '/') {
     return { href: path, isExternal: false };
   }
 

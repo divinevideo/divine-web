@@ -85,6 +85,7 @@ interface VideoPlayerProps {
   prepareMedia?: boolean; // Pre-resolve and buffer media while inactive for instant handoff
   className?: string;
   autoPlay?: boolean;
+  retryMutedAutoplay?: boolean;
   muted?: boolean;
   loopPlayback?: boolean;
   maxPlaybackDuration?: number; // Seconds before looping back to start (default: MAX_PLAYBACK_DURATION)
@@ -155,6 +156,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       autoPlay: _autoPlay = true,
       muted: _muted = true,
       loopPlayback = true,
+      retryMutedAutoplay = false,
       maxPlaybackDuration = MAX_PLAYBACK_DURATION,
       onLoadStart,
       onLoadedData,
@@ -293,6 +295,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       activeVideoId,
       getActiveVideoId,
       globalMuted,
+      setGlobalMuted,
       registerVideo,
       setUserPaused,
       unregisterVideo,
@@ -334,6 +337,22 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const allowWarmingAfterPlayRefusal = useCallback(() => {
       if (videoRef.current && !authenticatedDownloadRef.current) allowWarming();
     }, [allowWarming]);
+
+    const retryMutedAutoplayRef = useRef(retryMutedAutoplay);
+    retryMutedAutoplayRef.current = retryMutedAutoplay;
+
+    const handleAutoplayBlocked = useCallback((onUnsupportedSource: () => void) => {
+      const video = videoRef.current;
+      if (retryMutedAutoplayRef.current && video && !video.muted && shouldBePlayingRef.current) {
+        video.muted = true;
+        setGlobalMuted?.(true);
+        video.play().catch(error => {
+          handlePlayRejection(error, allowWarmingAfterPlayRefusal, onUnsupportedSource);
+        });
+        return;
+      }
+      allowWarmingAfterPlayRefusal();
+    }, [allowWarmingAfterPlayRefusal, setGlobalMuted]);
 
     // Get responsive layout class
     const getLayoutClass = useCallback(() => {
@@ -538,7 +557,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             notifyActiveVideoBuffering(resolvedPlaybackId, true);
             videoRef.current.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start playback:`, error);
-              handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
+              handlePlayRejection(error, () => handleAutoplayBlocked(handleError), handleError);
             });
           }
         } else if (!isActive && getActiveVideoIdRef.current?.() !== resolvedPlaybackId) {
@@ -596,7 +615,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                 verboseLog(`[VideoPlayer ${videoId}] Video paused after mute change, resuming...`);
                 video.play().catch(error => {
                   verboseLog(`[VideoPlayer ${videoId}] Failed to resume after mute change:`, error);
-                  handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
+                  handlePlayRejection(error, () => handleAutoplayBlocked(handleError), handleError);
                 });
               }
               // Clear flag after we've handled playback
@@ -1167,7 +1186,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           if (shouldBePlayingRef.current && videoRef.current === video && video.paused) {
             video.play().catch((error) => {
               debugError(`[VideoPlayer ${videoId}] Failed to start HLS playback:`, error);
-              handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
+              handlePlayRejection(error, () => handleAutoplayBlocked(handleError), handleError);
             });
           }
         };
@@ -1439,7 +1458,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               notifyActiveVideoBuffering(resolvedPlaybackId, true);
               video.play().catch((error) => {
                 debugError(`[VideoPlayer ${videoId}] Failed to start playback after Bunny selection:`, error);
-                handlePlayRejection(error, allowWarmingAfterPlayRefusal, handleError);
+                handlePlayRejection(error, () => handleAutoplayBlocked(handleError), handleError);
               });
             }
           }

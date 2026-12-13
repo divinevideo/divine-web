@@ -16,6 +16,7 @@ import { debugLog } from '@/lib/debug';
 import { nip05CandidatesFromUrlSegment } from '@/lib/profileLinks';
 import { resolveNip05ToPubkey } from '@/lib/nip05Resolve';
 import { DIVINE_APEX_DOMAINS } from '@/lib/nip05Utils';
+import { isCompilationPlayPath } from '@/lib/compilationPlayback';
 import ProfilePage from './ProfilePage';
 
 const VINE_USER_ID_PATTERN = /^\d{15,20}$/;
@@ -369,8 +370,9 @@ export function UniversalUserPage() {
     if (!userId) return;
     const normalized = stripNip05Envelope(userId);
     if (normalized === null) return;
-    const { search, hash } = window.location;
-    navigate(`/u/${normalized}${search}${hash}`, { replace: true });
+    const { pathname, search, hash } = window.location;
+    const playSuffix = isCompilationPlayPath(pathname) ? '/play' : '';
+    navigate(`/u/${normalized}${playSuffix}${search}${hash}`, { replace: true });
   }, [userId, navigate]);
 
   if (data?.pubkey) {

@@ -1,7 +1,6 @@
 // ABOUTME: Home feed page showing videos from people you follow
 // ABOUTME: Requires user to be logged in and have a follow list
 
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { nip19 } from 'nostr-tools';
 import { useHead } from '@unhead/react';
@@ -13,6 +12,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ArrowsClockwise as RefreshCw } from '@phosphor-icons/react';
 import { feedUrls } from '@/lib/feedUrls';
+import { useFeedSort } from '@/hooks/useFeedSort';
 import type { SortMode } from '@/types/nostr';
 import { SORT_MODES } from '@/lib/constants/sortModes';
 
@@ -20,7 +20,7 @@ export function HomePage() {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
   const { data: followList, isLoading, isFetching, dataUpdatedAt } = useFollowList();
-  const [sortMode, setSortMode] = useState<SortMode | undefined>(undefined);
+  const [sortMode, setSortMode] = useFeedSort(SORT_MODES);
 
   // RSS auto-discovery link for feed readers
   const userNpub = user?.pubkey ? nip19.npubEncode(user.pubkey) : '';

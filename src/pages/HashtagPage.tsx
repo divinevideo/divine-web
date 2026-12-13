@@ -13,6 +13,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useFeedSort } from '@/hooks/useFeedSort';
 import type { SortMode } from '@/types/nostr';
 import { EXTENDED_SORT_MODES as SORT_MODES } from '@/lib/constants/sortModes';
 
@@ -23,7 +24,7 @@ export function HashtagPage() {
   const { tag } = useParams<{ tag: string }>();
   const normalizedTag = (tag || '').toLowerCase();
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
-  const [sortMode, setSortMode] = useState<SortMode>('hot');
+  const [sortMode, setSortMode] = useFeedSort(SORT_MODES, 'hot');
 
   // RSS auto-discovery link for feed readers
   useHead({
@@ -135,13 +136,13 @@ export function HashtagPage() {
             {/* Sort mode selector */}
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">{t('hashtagPage.sortLabel')}</span>
-              <Select value={sortMode} onValueChange={(value) => setSortMode(value as SortMode)}>
+              <Select value={sortMode ?? 'recent'} onValueChange={(value) => setSortMode(value === 'recent' ? undefined : value as SortMode)}>
                 <SelectTrigger className="w-[140px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {SORT_MODES.map(mode => (
-                    <SelectItem key={mode.value} value={mode.value as string}>
+                    <SelectItem key={mode.value ?? 'recent'} value={mode.value ?? 'recent'}>
                       <div className="flex items-center gap-2">
                         <mode.icon className="h-4 w-4" />
                         {mode.label}

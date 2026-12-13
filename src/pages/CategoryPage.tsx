@@ -13,6 +13,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useFeedSort } from '@/hooks/useFeedSort';
 import type { SortMode } from '@/types/nostr';
 import { EXTENDED_SORT_MODES as SORT_MODES } from '@/lib/constants/sortModes';
 import { getCategoryConfig } from '@/lib/constants/categories';
@@ -25,7 +26,7 @@ export function CategoryPage() {
   const categoryName = name || '';
   const config = getCategoryConfig(categoryName);
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
-  const [sortMode, setSortMode] = useState<SortMode | undefined>('classic');
+  const [sortMode, setSortMode] = useFeedSort(SORT_MODES, 'classic');
 
   const displayName = config?.label || categoryName;
   const emoji = config?.emoji || '';

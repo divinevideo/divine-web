@@ -2,7 +2,7 @@
 // ABOUTME: Uses Funnelcake v2 popular period feeds through the shared VideoFeed stack
 
 import { useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Clock, FilmSlate, Flame, Sparkle, TrendUp, type Icon } from '@phosphor-icons/react';
 import { VideoFeed } from '@/components/VideoFeed';
@@ -50,22 +50,32 @@ function buildCanonicalParams(source: PopularSource, period: PopularPeriod): URL
 export function PopularPage() {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const { pathname, hash } = useLocation();
+  const navigate = useNavigate();
 
   const source = parseSource(searchParams.get('source'));
   const period = parsePeriod(searchParams.get('period'));
 
-  const canonicalParams = useMemo(
-    () => buildCanonicalParams(source, period),
-    [source, period]
-  );
+  const canonicalParams = useMemo(() => {
+    const params = buildCanonicalParams(source, period);
+    if (searchParams.get('play') === 'compilation') {
+      for (const key of ['play', 'start', 'video']) {
+        const value = searchParams.get(key);
+        if (value !== null) params.set(key, value);
+      }
+    }
+    return params;
+  }, [source, period, searchParams]);
   const canonicalSearch = canonicalParams.toString();
 
   useEffect(() => {
     const currentSearch = searchParams.toString();
     if (currentSearch !== canonicalSearch) {
-      setSearchParams(canonicalParams, { replace: true });
+      const search = canonicalSearch ? `?${canonicalSearch}` : '';
+      const liveHash = window.location.pathname === pathname ? window.location.hash : hash;
+      navigate(`${pathname}${search}${liveHash}`, { replace: true });
     }
-  }, [canonicalParams, canonicalSearch, searchParams, setSearchParams]);
+  }, [canonicalSearch, hash, navigate, pathname, searchParams]);
 
   const updateSource = (nextSource: PopularSource) => {
     setSearchParams(buildCanonicalParams(nextSource, period));

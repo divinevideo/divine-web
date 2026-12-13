@@ -4,7 +4,7 @@
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useState, useEffect, useRef, useMemo, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { useNostr } from '@nostrify/react';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useSeoMeta } from '@unhead/react';
@@ -64,10 +64,11 @@ function getValidSearchSortMode(sortParam: string | null): SortMode | 'relevance
 
 export function SearchPage() {
   const { t } = useTranslation();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const compilationRequest = useMemo(
-    () => parseCompilationPlaybackParams(searchParams),
-    [searchParams]
+    () => parseCompilationPlaybackParams(searchParams, { pathname: location.pathname, hash: location.hash }),
+    [location.hash, location.pathname, searchParams]
   );
   const { nostr } = useNostr();
   const navigate = useSubdomainNavigate();
@@ -180,7 +181,7 @@ export function SearchPage() {
       if (searchableQuery) params.set('q', searchableQuery);
       if (sortMode !== 'hot') params.set('sort', sortMode);
       if (activeFilter !== 'all') params.set('filter', activeFilter);
-      if (compilationRequest.play) {
+      if (compilationRequest.play && !compilationRequest.isPlayPath) {
         params.set('play', 'compilation');
         if (compilationRequest.videoId) {
           params.set('video', compilationRequest.videoId);
@@ -190,7 +191,15 @@ export function SearchPage() {
       }
 
       if (params.toString() !== searchParams.toString()) {
-        setSearchParams(params, { replace: true });
+        if (compilationRequest.isPlayPath) {
+          const query = params.toString();
+          navigate(
+            `${location.pathname}${query ? `?${query}` : ''}${window.location.hash}`,
+            { replace: true },
+          );
+        } else {
+          setSearchParams(params, { replace: true });
+        }
       }
     }, isSecretKeyQuery ? 0 : 500);
 
@@ -201,10 +210,13 @@ export function SearchPage() {
     };
   }, [
     activeFilter,
+    compilationRequest.isPlayPath,
     compilationRequest.play,
     compilationRequest.start,
     compilationRequest.videoId,
     isSecretKeyQuery,
+    location.pathname,
+    navigate,
     searchParams,
     searchableQuery,
     setSearchParams,
@@ -469,6 +481,8 @@ export function SearchPage() {
     videos: videoResults,
     fetchNextPage: fetchNextVideos,
     hasNextPage: hasNextVideos ?? false,
+    isFetchingNextPage: isFetchingNextVideos,
+    pageProgress: videoData?.pages.length,
     enabled: activeFilter === 'all' || activeFilter === 'videos',
   });
 

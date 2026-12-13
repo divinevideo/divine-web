@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Outlet, useLocation, useNavigationType, useSearchParams } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ArrowLeft, CircleNotch } from '@phosphor-icons/react';
@@ -12,8 +12,13 @@ import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import {
+  buildCompilationPlayPath,
   clearCompilationPlaybackParams,
+  formatCompilationAnchor,
+  isCompilationPlayPath,
   parseCompilationPlaybackParams,
+  stripCompilationPlayPath,
+  supportsCompilationPlayPath,
 } from '@/lib/compilationPlayback';
 
 const loadFullscreenFeed = () => import('@/components/FullscreenFeed');
@@ -66,9 +71,13 @@ export function AppLayout() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { isRecording } = useAppContext();
   const { state: fullscreenState, exitFullscreen, onLoadMore, hasMore } = useFullscreenFeed();
-  const compilationRequest = parseCompilationPlaybackParams(searchParams);
   const location = useLocation();
+  const navigate = useNavigate();
   const navigationType = useNavigationType();
+  const compilationRequest = parseCompilationPlaybackParams(searchParams, {
+    pathname: location.pathname,
+    hash: location.hash,
+  });
 
   // A fullscreen request belongs to the history entry it was opened on. If the viewer
   // leaves that entry (Back button, keyboard) before the lazy feed first shows, the
@@ -81,12 +90,19 @@ export function AppLayout() {
     requestId: number;
     locationKey: string;
     pathname: string;
+    playPath: boolean;
   } | null>(null);
   const fullscreenShownRef = useRef<number | null>(null);
+  const closedRequestRef = useRef<number | null>(null);
   if (!isOpen && fullscreenOrigin !== null) {
     setFullscreenOrigin(null);
   } else if (isOpen && fullscreenOrigin?.requestId !== requestId) {
-    setFullscreenOrigin({ requestId, locationKey: location.key, pathname: location.pathname });
+    setFullscreenOrigin({
+      requestId,
+      locationKey: location.key,
+      pathname: location.pathname,
+      playPath: isCompilationPlayPath(location.pathname),
+    });
   } else if (
     fullscreenOrigin !== null
     && fullscreenOrigin.locationKey !== location.key
@@ -96,9 +112,11 @@ export function AppLayout() {
     setFullscreenOrigin({ ...fullscreenOrigin, locationKey: location.key });
   }
   const fullscreenAbandoned = isOpen
+    && closedRequestRef.current !== requestId
     && fullscreenOrigin?.requestId === requestId
     && fullscreenOrigin.locationKey !== location.key
-    && fullscreenShownRef.current !== requestId;
+    && (fullscreenShownRef.current !== requestId
+      || (fullscreenOrigin.playPath && !isCompilationPlayPath(location.pathname)));
   const markFullscreenShown = useCallback(() => {
     fullscreenShownRef.current = requestId;
   }, [requestId]);
@@ -126,9 +144,24 @@ export function AppLayout() {
   }, []);
 
   const handleCloseFullscreen = useCallback(() => {
+    closedRequestRef.current = requestId;
     exitFullscreen(requestId);
 
+    const livePathname = window.location.pathname;
     const liveParams = new URLSearchParams(window.location.search);
+    const liveIsPlayPath = isCompilationPlayPath(livePathname) || isCompilationPlayPath(location.pathname);
+
+    if (liveIsPlayPath) {
+      const targetPathname = stripCompilationPlayPath(
+        isCompilationPlayPath(livePathname) ? livePathname : location.pathname,
+      );
+      const nextParams = new URLSearchParams(liveParams);
+      clearCompilationPlaybackParams(nextParams);
+      const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
+      navigate(`${targetPathname}${nextSearch}`, { replace: true });
+      return;
+    }
+
     const currentRequest = parseCompilationPlaybackParams(liveParams);
     if (!currentRequest.play && !parseCompilationPlaybackParams(searchParams).play) {
       return;
@@ -137,9 +170,24 @@ export function AppLayout() {
     const nextParams = new URLSearchParams(liveParams);
     clearCompilationPlaybackParams(nextParams);
     setSearchParams(nextParams, { replace: true });
-  }, [exitFullscreen, requestId, searchParams, setSearchParams]);
+  }, [exitFullscreen, location.pathname, navigate, requestId, searchParams, setSearchParams]);
 
-  const handleCompilationVideoChange = useCallback((videoId: string) => {
+  const handleCompilationVideoChange = useCallback((videoId: string, index: number) => {
+    const livePathname = window.location.pathname;
+    if (isCompilationPlayPath(livePathname)) {
+      const nextHash = formatCompilationAnchor({ index });
+      if (nextHash === window.location.hash) {
+        return;
+      }
+
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${livePathname}${window.location.search}${nextHash}`,
+      );
+      return;
+    }
+
     const liveParams = new URLSearchParams(window.location.search);
     const currentRequest = parseCompilationPlaybackParams(liveParams);
     if (!currentRequest.play) {
@@ -157,28 +205,31 @@ export function AppLayout() {
     window.history.replaceState(
       window.history.state,
       '',
-      `${window.location.pathname}${nextSearch}${window.location.hash}`,
+      `${livePathname}${nextSearch}${window.location.hash}`,
     );
   }, []);
 
-  const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean) => {
-    const liveParams = new URLSearchParams(window.location.search);
-    const nextParams = new URLSearchParams(liveParams);
-    if (enabled) {
-      nextParams.set('play', 'compilation');
+  const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean, activeIndex?: number) => {
+    const { pathname, search, hash } = window.location;
+    const params = new URLSearchParams(search);
+    const canUsePlayPath = supportsCompilationPlayPath(pathname);
+    const wasPlayPath = isCompilationPlayPath(pathname);
+    const nextPath = enabled && canUsePlayPath
+      ? buildCompilationPlayPath(pathname)
+      : stripCompilationPlayPath(pathname);
+    const nextHash = enabled && canUsePlayPath ? formatCompilationAnchor({ index: activeIndex ?? 0 }) : wasPlayPath ? '' : hash;
+
+    if (!enabled || canUsePlayPath) {
+      clearCompilationPlaybackParams(params);
     } else {
-      clearCompilationPlaybackParams(nextParams);
-    }
-    const nextSearch = nextParams.toString() ? `?${nextParams.toString()}` : '';
-    if (nextSearch === window.location.search) {
-      return;
+      params.set('play', 'compilation');
     }
 
-    window.history.replaceState(
-      window.history.state,
-      '',
-      `${window.location.pathname}${nextSearch}${window.location.hash}`,
-    );
+    const nextSearch = params.size ? `?${params.toString()}` : '';
+    const nextUrl = `${nextPath}${nextSearch}${nextHash}`;
+    if (nextUrl !== `${pathname}${search}${hash}`) {
+      window.history.replaceState(window.history.state, '', nextUrl);
+    }
   }, []);
 
   return (
