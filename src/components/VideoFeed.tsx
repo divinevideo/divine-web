@@ -308,9 +308,7 @@ export function VideoFeed({
   const compilationUrl = filteredVideos.length > 0
     ? buildCompilationPlaybackUrl(currentSurface, {
         start: 0,
-        extraParams: {
-          sort: sortMode,
-        },
+        extraParams: sortMode ? { sort: sortMode } : undefined,
       })
     : null;
   const compilationLauncher = compilationUrl ? (
@@ -558,6 +556,8 @@ export function VideoFeed({
 
   // Only create VideoCard components for videos in the visible range
   // Use infinite scroll component for smooth pagination
+  const navigationContext = { source: feedType, hashtag, pubkey, featuredTabId, sortMode };
+
   // Grid mode uses VideoGrid component for thumbnail display
   if (viewMode === 'grid') {
     return (
@@ -594,12 +594,7 @@ export function VideoFeed({
             videos={filteredVideos}
             navigationIndices={navigationIndices}
             loading={false}
-            navigationContext={{
-              source: feedType,
-              hashtag,
-              pubkey,
-              featuredTabId,
-            }}
+            navigationContext={navigationContext}
           />
         </InfiniteScroll>
         {recoveryPagingControl}
@@ -654,12 +649,7 @@ export function VideoFeed({
                 onEnterFullscreen={() => handleEnterFullscreen(index)}
                 onPlaybackStarted={() => handlePlaybackStarted(video)}
                 accent={accent}
-                navigationContext={{
-                  source: feedType,
-                  hashtag,
-                  pubkey,
-                  featuredTabId,
-                }}
+                navigationContext={navigationContext}
               />
               {firstPlayedVideoId === video.id && <MobileAppLink />}
             </div>
