@@ -168,7 +168,9 @@ export function DiscoveryPage() {
   // Default to 'foryou' for logged-in users, 'classics' for anonymous
   const defaultTab = isLoggedIn ? 'foryou' : 'classics';
   const initialTab = allowedTabs.includes(normalizedTab) ? normalizedTab : defaultTab;
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [selectedTab, setActiveTab] = useState(initialTab);
+  const implicitCompilationTab = isCompilationPlayPath(pathname) && !routeTab;
+  const activeTab = implicitCompilationTab ? defaultTab : selectedTab;
   const [searchParams, setSearchParams] = useSearchParams();
   const verifiedOnly = searchParams.get('verified') === '1';
   const unwatchedOnly = searchParams.get('unwatched') === '1';
@@ -324,7 +326,7 @@ export function DiscoveryPage() {
         )}
 
         <Tabs
-          value={activeTab}
+          value={implicitCompilationTab && isAuthPending ? '' : activeTab}
           onValueChange={(val) => {
             if (allowedTabs.includes(val)) {
               setActiveTab(val);

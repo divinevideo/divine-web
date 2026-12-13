@@ -294,7 +294,10 @@ export function AppRouter() {
         <Route element={<AppLayout />}>
           {/* Home/landing route - render profile directly on subdomain */}
           <Route path="/" element={subdomainUser ? <ProfilePage /> : <Index />} />
-          <Route path="/play" element={subdomainUser ? <ProfilePage /> : <Index />} />
+          <Route
+            path="/play"
+            element={subdomainUser ? <ProfilePage /> : isAuthPending && !showsProtectedPage ? <SignInLoading /> : <Index />}
+          />
           {appShellRoutes}
         </Route>
       </SentryRoutes>
