@@ -49,7 +49,7 @@ class HttpMint {
   keysets: Keyset[] = [];
   signedByOutput = new Map<string, { id: string; amount: number; C_: string; dleq: { e: string; s: string } }>();
   spent = new Set<string>();
-  quotes = new Map<string, { amount: number; state: string; pubkey?: string }>();
+  quotes = new Map<string, { amount: number; state: string; pubkey?: string; raw?: Record<string, unknown> }>();
   requests: string[] = [];
   /** Path whose answer is dropped after the mint has acted. */
   losesAnswersTo: string | null = null;
@@ -155,8 +155,8 @@ class HttpMint {
     }
     if (path.startsWith('/v1/mint/quote/bolt11/')) {
       const quote = path.split('/').pop()!;
-      const { amount, state, pubkey } = this.quotes.get(quote)!;
-      return { quote, request: 'lnbc1u1ptest', state, expiry: 9999999999, amount, unit: 'sat', ...(pubkey ? { pubkey } : {}) };
+      const { amount, state, pubkey, raw } = this.quotes.get(quote)!;
+      return { quote, request: 'lnbc1u1ptest', state, expiry: 9999999999, amount, unit: 'sat', ...(pubkey ? { pubkey } : {}), ...raw };
     }
     if (path === '/v1/mint/bolt11') {
       const quote = this.quotes.get(body.quote!)!;
@@ -641,5 +641,47 @@ describe('a quote locked to a wallet key', () => {
     await expect(ops.mintDeposit(MINT, 21, quote)).rejects.toBeInstanceOf(MintRefusedError);
     await expect(ops.mintDeposit(MINT, 21, quote, { privkey: 'ee'.repeat(32) })).rejects.toBeInstanceOf(MintRefusedError);
     expect(mint.quotes.get(quote)!.state).toBe('PAID');
+  });
+
+  it('never downgrades a PENDING or paid-counter quote response to UNPAID', async () => {
+    const { xOnly } = keyWithParity(2);
+    const ops = createMintOps();
+
+    mint.quotes.set('q-pending', {
+      amount: 21,
+      state: 'PENDING',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 0, amount_issued: 0 },
+    });
+    mint.quotes.set('q-unpaid-paid-counter', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21, amount_issued: 0 },
+    });
+    mint.quotes.set('q-unpaid-issued-counter', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21, amount_issued: 21 },
+    });
+    mint.quotes.set('q-unpaid-bad-counter', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: null },
+    });
+    mint.quotes.set('q-really-unpaid', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 0, amount_issued: 0 },
+    });
+
+    expect((await ops.getDeposit(MINT, 'q-pending')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-unpaid-paid-counter')).state).toBe('PAID');
+    expect((await ops.getDeposit(MINT, 'q-unpaid-issued-counter')).state).toBe('ISSUED');
+    expect((await ops.getDeposit(MINT, 'q-unpaid-bad-counter')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-really-unpaid')).state).toBe('UNPAID');
   });
 });

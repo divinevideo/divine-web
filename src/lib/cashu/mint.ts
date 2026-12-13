@@ -76,6 +76,97 @@ export function isMintUnreachable(error: unknown): boolean {
 export type ProofState = 'UNSPENT' | 'PENDING' | 'SPENT';
 export type QuoteState = 'UNPAID' | 'PENDING' | 'PAID' | 'ISSUED';
 
+interface RawQuoteFields {
+  state?: unknown;
+  amount_paid?: unknown;
+  amount_issued?: unknown;
+}
+
+function parseQuoteCounter(value: unknown): number | undefined | 'invalid' {
+  if (value === undefined) return undefined;
+  if (typeof value === 'bigint') {
+    return value >= 0n && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : 'invalid';
+  }
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
+  return 'invalid';
+}
+
+/**
+ * Resolve a mint quote's state from the raw response before SDK normalization.
+ * `cashu-ts` rewrites non-standard states like `PENDING` to `UNPAID` when both
+ * counters are 0, and leaves `UNPAID` untouched even when `amount_paid > 0`.
+ * Reporting a quote as unpaid removes it from the server's list, so only an
+ * explicit, internally consistent unpaid answer resolves to `UNPAID`.
+ */
+function resolveDepositQuoteState(raw: RawQuoteFields | undefined, normalizedState: string): QuoteState {
+  const rawState = typeof raw?.state === 'string' ? raw.state : undefined;
+  const paid = parseQuoteCounter(raw?.amount_paid);
+  const issued = parseQuoteCounter(raw?.amount_issued);
+
+  if (rawState === 'PAID' || rawState === 'ISSUED') {
+    return rawState;
+  }
+
+  if (typeof paid === 'number' && paid > 0) {
+    if (issued === undefined || (typeof issued === 'number' && paid > issued)) return 'PAID';
+    if (typeof issued === 'number' && issued >= paid) return 'ISSUED';
+    return 'PENDING';
+  }
+  if (typeof issued === 'number' && issued > 0) return 'PENDING';
+  if (paid === 'invalid' || issued === 'invalid') return 'PENDING';
+
+  if (rawState !== undefined && rawState !== 'UNPAID') return 'PENDING';
+  if (rawState === 'UNPAID' || (rawState === undefined && paid === 0 && issued === 0)) return 'UNPAID';
+
+  return normalizedState === 'PAID' || normalizedState === 'ISSUED' ? normalizedState : 'PENDING';
+}
+
+function createQuoteCapturingRequest(
+  lib: CashuLib,
+  onRaw: (raw: RawQuoteFields) => void,
+) {
+  return async <T = unknown>(options: {
+    endpoint: string;
+    method?: string;
+    headers?: Record<string, string>;
+    redirect?: RequestRedirect;
+  }): Promise<T> => {
+    let response: Response;
+    try {
+      response = await fetch(options.endpoint, {
+        method: options.method ?? 'GET',
+        headers: options.headers,
+        redirect: options.redirect,
+        signal: AbortSignal.timeout(MINT_REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      throw new lib.NetworkError(error instanceof Error ? error.message : 'Network error', { cause: error });
+    }
+    const text = await response.text();
+    let body: unknown;
+    try {
+      body = text ? JSON.parse(text) : undefined;
+    } catch {
+      body = undefined;
+    }
+    if (!response.ok) {
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : undefined;
+      if (typeof record?.code === 'number') {
+        throw new lib.MintOperationError(record.code, typeof record.detail === 'string' ? record.detail : text);
+      }
+      throw new lib.HttpResponseError(
+        typeof record?.detail === 'string' ? record.detail : text || `HTTP ${response.status}`,
+        response.status,
+      );
+    }
+    if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
+      const record = body as Record<string, unknown>;
+      onRaw({ state: record.state, amount_paid: record.amount_paid, amount_issued: record.amount_issued });
+    }
+    return body as T;
+  };
+}
+
 export interface DepositQuote {
   quote: string;
   /** BOLT11 invoice to pay. */
@@ -377,11 +468,17 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async getDeposit(mintUrl, quote) {
-      const { wallet } = await connect(mintUrl, { anyKeyset: true });
-      const current = await wallet.checkMintQuoteBolt11(quote);
+      const { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
+      let raw: RawQuoteFields | undefined;
+      const current = await wallet.mint.checkMintQuoteBolt11(
+        quote,
+        createQuoteCapturingRequest(lib, (fields) => {
+          raw = fields;
+        }),
+      );
       const lockXOnly = typeof current.pubkey === 'string' ? toXOnly(current.pubkey) : null;
       return {
-        state: current.state as QuoteState,
+        state: resolveDepositQuoteState(raw, current.state),
         amount: toNumber(current.amount),
         ...(current.expiry ? { expiry: current.expiry } : {}),
         ...(lockXOnly ? { lockXOnly } : {}),
