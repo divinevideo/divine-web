@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   createLightningAddressApi: vi.fn((_options: { baseUrl: string }) => ({})),
   walletDeps: [] as Array<{ locks?: unknown; lightningAddress?: unknown }>,
   syncLightningAddress: vi.fn(async () => 0),
+  minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
 }));
 
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: mocks.nostr }) }));
@@ -25,7 +26,7 @@ vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({ user: { pubkey: mocks.pubkey, method: mocks.method }, signer: mocks.signer }),
 }));
 vi.mock('@/hooks/useProtectedMinorStatus', () => ({
-  useProtectedMinorStatus: () => ({ isKnown: true, state: 'not_protected' }),
+  useProtectedMinorStatus: () => mocks.minor,
 }));
 vi.mock('@/lib/cashu/wallet', () => ({
   CashuWallet: class {
@@ -53,6 +54,7 @@ beforeEach(() => {
   mocks.walletDeps.length = 0;
   mocks.createLightningAddressApi.mockClear();
   mocks.syncLightningAddress.mockClear();
+  mocks.minor = { isKnown: true, state: 'not_protected' };
 });
 
 it('never exposes the previous wallet while the next account loads', async () => {
@@ -117,6 +119,25 @@ describe('Lightning address', () => {
 
     await loadWallet();
 
+    expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a protected minor', { isKnown: true, state: 'protected' }],
+    ['an account whose minor status is not known yet', { isKnown: false, state: 'unknown' }],
+  ])('registers nothing for %s, which gets no wallet', async (_label, minor) => {
+    mocks.lightningAddressApiUrl = 'https://names.example';
+    mocks.minor = minor;
+
+    const { result } = renderHook(() => useCashuWallet({ autoLoad: true }));
+    await result.current.load();
+    // Give the effects a turn to load a wallet if they were going to.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(result.current.available).toBe(false);
+    expect(result.current.wallet).toBeNull();
+    expect(mocks.walletDeps).toHaveLength(0);
+    expect(mocks.createLightningAddressApi).not.toHaveBeenCalled();
     expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
   });
 });
