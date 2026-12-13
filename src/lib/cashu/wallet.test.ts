@@ -2418,6 +2418,46 @@ describe('a request to the mint whose answer never arrived', () => {
       expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
     });
 
+    it('counts a locked nutzap signed and delivered during refresh as the payment for a retry', async () => {
+      const base = signerFor(v.SENDER_PRIVKEY);
+      let refuseNutzaps = true;
+      let holdSigning: Promise<void> | null = null;
+      let signing = () => {};
+      const atSigner = new Promise<void>((resolve) => { signing = resolve; });
+      const signer: NostrSigner = {
+        getPublicKey: () => base.getPublicKey(),
+        nip44: base.nip44,
+        signEvent: async (event) => {
+          if (event.kind === KIND_NUTZAP) {
+            if (refuseNutzaps) throw new Error('Request timeout');
+            if (holdSigning) {
+              signing();
+              await holdSigning;
+            }
+          }
+          return base.signEvent(event);
+        },
+      };
+      const s = sender({ signer });
+      await s.wallet.load();
+      await fund(s, 100);
+      expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'unknown' });
+      expect((await s.store.read()).pendingNutzaps).toHaveLength(1);
+
+      // The retry looks while the nutzap is still only locked; refresh then signs and delivers it.
+      refuseNutzaps = false;
+      let release = () => {};
+      holdSigning = new Promise<void>((resolve) => { release = resolve; });
+      const refresh = s.wallet.refresh();
+      await atSigner;
+      const retry = s.wallet.settleEarlierNutzap(target);
+      release();
+
+      await refresh;
+      expect(await retry).toEqual({ status: 'paid', delivered: 21 });
+      expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(1);
+    });
+
     it('reports an earlier nutzap as paid when the recipient has already collected it', async () => {
       const s = sender();
       await s.wallet.load();
