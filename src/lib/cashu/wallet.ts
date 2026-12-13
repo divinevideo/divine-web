@@ -1324,6 +1324,7 @@ export class CashuWallet {
       }
       // Read again: settling a request can queue a nutzap or close a deposit.
       const state = (await this.readState());
+      this.emit(state);
       if (state.pendingMelts.length > 0) await this.settle(() => this.resolvePendingMelts());
       if (state.deposits.length > 0) await this.collectDeposits();
       if (state.pendingNutzaps.length + state.outbox.length > 0) await this.settle(() => this.flushOutbox());

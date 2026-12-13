@@ -2814,6 +2814,21 @@ describe('Lightning address', () => {
     });
   });
 
+  it('shows payments collected by another tab when this tab refreshes', async () => {
+    const s = await ready();
+    const other = setup({ relay: s.relay, mint: s.mint, store: s.store });
+    await other.wallet.load();
+    s.mint.lockedQuote('q1', 21, s.key);
+    s.server.add('q1', s.key);
+
+    expect(await s.wallet.syncLightningAddress()).toBe(21);
+    expect(other.wallet.getSnapshot().total).toBe(0);
+
+    await other.wallet.refresh();
+
+    expect(other.wallet.getSnapshot().total).toBe(21);
+  });
+
   describe('collecting', () => {
     it('mints a paid quote into the balance, then reports it', async () => {
       const s = await ready();
