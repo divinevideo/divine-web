@@ -57,6 +57,34 @@ function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): numb
   return typeof navigationIndex === 'number' ? navigationIndex : fallbackIndex;
 }
 
+function getVideoAddressKey(video: ParsedVideoData): string | null {
+  return video.vineId ? `${video.kind}:${video.pubkey}:${video.vineId}` : null;
+}
+
+function isSameVideoOrAddress(a: ParsedVideoData, b: ParsedVideoData): boolean {
+  if (a.id === b.id) return true;
+  const addrA = getVideoAddressKey(a);
+  return addrA !== null && addrA === getVideoAddressKey(b);
+}
+
+function mergeKnownRestrictions(
+  video: ParsedVideoData,
+  known?: ParsedVideoData,
+): ParsedVideoData {
+  if (!known || !isSameVideoOrAddress(video, known)) return video;
+  const mergedAgeRestricted = video.ageRestricted || known.ageRestricted;
+  const mergedWarnings = known.contentWarnings?.length
+    ? Array.from(new Set([...(video.contentWarnings ?? []), ...known.contentWarnings]))
+    : video.contentWarnings;
+  const warningsChanged = (mergedWarnings?.length ?? 0) !== (video.contentWarnings?.length ?? 0);
+  if (mergedAgeRestricted === video.ageRestricted && !warningsChanged) return video;
+  return {
+    ...video,
+    ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
+    ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
+  };
+}
+
 interface VideoPageCardActions {
   handleLike: (video: ParsedVideoData) => Promise<unknown>;
   handleUnlike: (id: string) => Promise<unknown>;
@@ -309,11 +337,20 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // WebSocket is only used as fallback when Funnelcake fails
   // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails,
   // unless the restoration batch filters or disallows that clip (including while the batch is still loading).
-  const fallbackArchiveVideo = archiveVideo && archiveVideo.id === archiveEventId
-    && !(isRestorations && (exactRestorationWasFiltered || !restorations.isVideoAllowed(archiveVideo)))
+  const knownArchiveRestrictions = archiveVideo && archiveVideo.id === archiveEventId
     ? archiveVideo
     : undefined;
-  const currentVideo = funnelcakeVideo || wsVideo || fallbackArchiveVideo;
+  const fallbackArchiveVideo = knownArchiveRestrictions
+    && !(isRestorations && (exactRestorationWasFiltered || !restorations.isVideoAllowed(knownArchiveRestrictions)))
+    ? knownArchiveRestrictions
+    : undefined;
+  const resolvedCurrentVideo = funnelcakeVideo || wsVideo || fallbackArchiveVideo;
+  const currentVideo = useMemo(
+    () => resolvedCurrentVideo
+      ? mergeKnownRestrictions(resolvedCurrentVideo, knownArchiveRestrictions)
+      : undefined,
+    [resolvedCurrentVideo, knownArchiveRestrictions],
+  );
   const hasLookupContext = searchParams.get('source') || (legacyAuthor && isHex64(legacyAuthor));
   const routeShareUrl = currentVideo && (!archiveEventId || hasLookupContext)
     && (routeTarget.eventId || routeTarget.relayHints?.length)
@@ -321,13 +358,61 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     : undefined;
   const rawVideos = funnelcakeVideos || wsVideos;
   const isUsingFunnelcakeVideos = Boolean(funnelcakeVideos);
-  const prependedFallbackArchive = Boolean(
-    fallbackArchiveVideo && rawVideos?.length && !rawVideos.some(isRouteVideo),
+  const isSameRouteOrArchive = useCallback(
+    (video: ParsedVideoData) =>
+      isRouteVideo(video) || (fallbackArchiveVideo ? isSameVideoOrAddress(video, fallbackArchiveVideo) : false),
+    [fallbackArchiveVideo, isRouteVideo],
   );
-  const videos = useMemo(() => {
-    if (!prependedFallbackArchive || !fallbackArchiveVideo || !rawVideos?.length) return rawVideos;
-    return [fallbackArchiveVideo, ...rawVideos];
-  }, [fallbackArchiveVideo, prependedFallbackArchive, rawVideos]);
+  const archivePinScope = useMemo(
+    () => fallbackArchiveVideo
+      ? JSON.stringify([
+          fallbackArchiveVideo.id,
+          effectiveNavigationContext?.source ?? null,
+          profileContextPubkey ?? null,
+          context?.hashtag ?? null,
+          context?.query ?? null,
+          context?.featuredTabId ?? null,
+          context?.sortMode ?? null,
+          context?.restorationBatch ?? null,
+        ])
+      : null,
+    [
+      fallbackArchiveVideo,
+      effectiveNavigationContext?.source,
+      profileContextPubkey,
+      context?.hashtag,
+      context?.query,
+      context?.featuredTabId,
+      context?.sortMode,
+      context?.restorationBatch,
+    ],
+  );
+  const [pinnedArchiveScope, setPinnedArchiveScope] = useState<string | null>(null);
+  const prependedFallbackArchive = Boolean(
+    fallbackArchiveVideo
+    && rawVideos?.length
+    && (pinnedArchiveScope === archivePinScope || !rawVideos.some(isSameRouteOrArchive)),
+  );
+  useEffect(() => {
+    if (prependedFallbackArchive && archivePinScope && pinnedArchiveScope !== archivePinScope) {
+      setPinnedArchiveScope(archivePinScope);
+    }
+  }, [prependedFallbackArchive, archivePinScope, pinnedArchiveScope]);
+  const applyArchiveQueue = useCallback((list: ParsedVideoData[] | undefined, pinArchive: boolean) => {
+    if (!list?.length) return list;
+    const mergedList = knownArchiveRestrictions
+      ? list.map((video) => mergeKnownRestrictions(video, knownArchiveRestrictions))
+      : list;
+    if (!pinArchive || !fallbackArchiveVideo) return mergedList;
+    return [
+      fallbackArchiveVideo,
+      ...mergedList.filter((video) => !isSameRouteOrArchive(video)),
+    ];
+  }, [fallbackArchiveVideo, isSameRouteOrArchive, knownArchiveRestrictions]);
+  const videos = useMemo(
+    () => applyArchiveQueue(rawVideos, prependedFallbackArchive),
+    [applyArchiveQueue, prependedFallbackArchive, rawVideos],
+  );
   const isLoading = !fallbackArchiveVideo && (funnelcakeLoading || (!funnelcakeVideo && wsLoading));
 
   usePageContentReady(isLoading ? null : currentVideo ? 'ready' : 'error');
@@ -370,9 +455,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       try {
         const fetched = await fetchNextFunnelcakePage();
         if (fetched) {
-          nextVideos = prependedFallbackArchive && fallbackArchiveVideo && !fetched.some(isRouteVideo)
-            ? [fallbackArchiveVideo, ...fetched]
-            : fetched;
+          nextVideos = applyArchiveQueue(fetched, prependedFallbackArchive) ?? fetched;
         }
       } catch {
         nextVideos = videos;
@@ -381,7 +464,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       }
     }
 
-    const nextIndex = nextVideos.findIndex((video, index) => index > currentIndex && !shouldHideVideo(video));
+    const activeIndexInNext = nextVideos.findIndex(isRouteVideo);
+    const baseIndex = activeIndexInNext >= 0 ? activeIndexInNext : currentIndex;
+    const nextIndex = nextVideos.findIndex((video, index) => index > baseIndex && !shouldHideVideo(video));
     const nextVideo = nextVideos[nextIndex];
     if (!nextVideo) {
       toast({
@@ -404,8 +489,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     funnelcakeHasNextPage,
     fetchNextFunnelcakePage,
     isFetchingNextFunnelcakePage,
+    applyArchiveQueue,
     prependedFallbackArchive,
-    fallbackArchiveVideo,
     isRouteVideo,
     currentIndex,
     navigate,

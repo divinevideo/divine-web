@@ -816,7 +816,8 @@ export async function fetchVideoById(
   apiUrl: string = API_CONFIG.funnelcake.baseUrl,
   identifier: string,
   pubkey?: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { throwOnError?: boolean },
 ): Promise<FunnelcakeVideoRaw | null> {
   debugLog(`[FunnelcakeClient] fetchVideoById: ${identifier}, pubkey: ${pubkey || 'none'}`);
 
@@ -883,6 +884,11 @@ export async function fetchVideoById(
       if (isAbortRequestError(err)) {
         throw err;
       }
+      const isDefinitiveMiss = err instanceof FunnelcakeApiError
+        && (err.statusCode === 404 || err.statusCode === 410);
+      if (options?.throwOnError && !isDefinitiveMiss && !pubkey) {
+        throw err;
+      }
 
       debugLog(`[FunnelcakeClient] Direct lookup failed, trying fallbacks`);
     }
@@ -907,7 +913,7 @@ export async function fetchVideoById(
     debugLog(`[FunnelcakeClient] Video not found: ${identifier}`);
     return null;
   } catch (err) {
-    if (isAbortRequestError(err)) {
+    if (isAbortRequestError(err) || options?.throwOnError) {
       throw err;
     }
 

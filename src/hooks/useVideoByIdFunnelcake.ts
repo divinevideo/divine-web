@@ -39,6 +39,8 @@ interface UseVideoByIdOptions {
   isVideoVisible?: (video: ParsedVideoData) => boolean;
   /** Keep contextual neighbor videos even when the target video was resolved via single-video fallback. */
   preserveContextVideos?: boolean;
+  /** Propagate transient lookup errors instead of collapsing them into null, so callers can distinguish definitive 404/410 removal. */
+  distinguishNotFound?: boolean;
 }
 
 interface UseVideoByIdResult {
@@ -54,6 +56,8 @@ interface UseVideoByIdResult {
   isLoading: boolean;
   /** The direct single-video lookup is in flight or paused offline, so `video` may be a cached copy. */
   isLookupPending: boolean;
+  /** True only when the direct single-video lookup succeeded with a definitive not-found (not a transient error). */
+  isDefinitiveNotFound: boolean;
   error: Error | null;
 }
 
@@ -222,7 +226,7 @@ async function fetchVisiblePagePastBlocked(
  * The single video lookup is faster than WebSocket queries.
  */
 export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoByIdResult {
-  const { videoId, author, routeTarget, pubkey, hashtag, query, featuredTabId, sortMode = 'relevance', currentIndex, enabled = true, isVideoVisible, preserveContextVideos = false } = options;
+  const { videoId, author, routeTarget, pubkey, hashtag, query, featuredTabId, sortMode = 'relevance', currentIndex, enabled = true, isVideoVisible, preserveContextVideos = false, distinguishNotFound = false } = options;
   const isTarget = (video: ParsedVideoData) => routeTarget
     ? matchesVideoTarget(video, routeTarget)
     : matchesVideoRoute(video, videoId, author);
@@ -467,7 +471,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       // With an author named, no pubkey goes to fetchVideoById: its own
       // author-list step matches a d tag from any account, and
       // fetchAuthorVideoByDTag below scans that list holding the author.
-      const raw = await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
+      const raw = distinguishNotFound
+        ? await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal, { throwOnError: true })
+        : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
 
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
       if (!author) return !routeTarget || (video && isTarget(video)) ? video : null;
@@ -558,6 +564,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     },
     isLoading,
     isLookupPending: singleVideoQuery.fetchStatus !== 'idle',
+    isDefinitiveNotFound: Boolean(
+      distinguishNotFound
+      && singleVideoQuery.isSuccess
+      && singleVideoQuery.data === null
+      && singleVideoQuery.fetchStatus === 'idle'
+    ),
     error,
   };
 }

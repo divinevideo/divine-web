@@ -325,8 +325,10 @@ describe('original classic video paths', () => {
     }
   });
 
-  it('keeps public /v/ preview media for warn-only content warnings like flashing-lights', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+  it('keeps public /v/ crawler metadata for warn-only content warnings while omitting inline <video> from the browser shell', async () => {
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    const payload = {
       event: {
         id: 'd'.repeat(64),
         pubkey: 'a'.repeat(64),
@@ -341,7 +343,11 @@ describe('original classic video paths', () => {
         ],
       },
       stats: { loops: 10 },
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
     try {
       const crawlerResp = await dispatch('/v/warn-only-clip', 'divine.video', {
         'User-Agent': 'Twitterbot/1.0',
@@ -350,6 +356,52 @@ describe('original classic video paths', () => {
       expect(crawlerResp.status).toBe(200);
       expect(crawlerHtml).toContain('https://media.example/strobe.jpg');
       expect(crawlerHtml).toContain('https://media.example/strobe.mp4');
+
+      const browserResp = await dispatch('/v/warn-only-clip', 'divine.video');
+      const browserHtml = await browserResp.text();
+      expect(browserResp.status).toBe(200);
+      expect(browserHtml).not.toContain('<video');
+      expect(browserHtml).toContain('https://media.example/strobe.jpg');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('skips the edge video shell for browser ?source=restorations navigations while keeping crawler metadata', async () => {
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    publisher.serveRequest = async () => new Response(INDEX_HTML, {
+      status: 200,
+      headers: { 'Content-Type': 'text/html' },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      event: {
+        id: 'e'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: 'Restored clip',
+        tags: [
+          ['d', 'restored-clip-1'],
+          ['title', 'Restored clip'],
+          ['imeta', 'url https://media.example/restored.mp4', 'm video/mp4', 'image https://media.example/restored.jpg'],
+        ],
+      },
+      stats: { loops: 10 },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    try {
+      const browserResp = await dispatch('/v/restored-clip-1?source=restorations&batch=batch-1', 'divine.video');
+      const browserHtml = await browserResp.text();
+      expect(browserResp.status).toBe(200);
+      expect(browserHtml).toBe(INDEX_HTML);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      const crawlerResp = await dispatch('/v/restored-clip-1?source=restorations&batch=batch-1', 'divine.video', {
+        'User-Agent': 'Twitterbot/1.0',
+      });
+      const crawlerHtml = await crawlerResp.text();
+      expect(crawlerResp.status).toBe(200);
+      expect(crawlerHtml).toContain('Restored clip');
     } finally {
       fetchSpy.mockRestore();
     }

@@ -6,6 +6,21 @@ import { cleanText, truncateText } from './ogTags.js';
 const DIVINE_ORIGINAL_BLOB_URL = /^https:\/\/media\.divine\.video\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
 const WARN_ONLY_CONTENT_WARNING_LABELS = new Set(['flashing-lights', 'spoiler', 'misleading']);
 
+export function hasAnyContentWarning(tags) {
+  if (!Array.isArray(tags)) return false;
+  for (const tag of tags) {
+    if (!Array.isArray(tag)) continue;
+    const [name, value, namespace] = tag;
+    if (name === 'l' && namespace === 'content-warning' && typeof value === 'string' && value.trim()) {
+      return true;
+    }
+    if (name === 'content-warning') {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Whether any NIP-32 / NIP-36 content-warning tag requires 18+ gating.
  * Mirrors `contentWarningsRequireAge(parseContentWarningLabels(tags))` in
@@ -175,5 +190,6 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
     originExternalId: getVineExternalId(event),
     created_at: createdAt,
     age_restricted: ageRestricted,
+    has_content_warning: hasAnyContentWarning(event.tags),
   };
 }

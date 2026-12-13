@@ -9,7 +9,7 @@ import {
 } from './shell.js';
 import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer, canPreviewFeedVideo } from './components.js';
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
-import { hasAgeRestrictedContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
+import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
 
 /**
  * The path a feed page is rendered and cached under. `/index.html` is the
@@ -112,9 +112,18 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
     || video.stats?.age_restricted === true
     || video.stats?.moderation_status === 'age_restricted'
     || hasAgeRestrictedContentWarning(video.tags || video.event?.tags);
+  const hasContentWarning =
+    isAgeRestricted
+    || video.has_content_warning === true
+    || hasAnyContentWarning(video.tags || video.event?.tags);
   const publicVideo = isAgeRestricted
     ? { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
     : video;
+  // Warn-only content warnings keep public crawler metadata, while deferring
+  // inline browser playback until the app renders the viewer reveal step.
+  const detailVideo = hasContentWarning
+    ? { ...publicVideo, video_url: undefined, videoUrl: undefined }
+    : publicVideo;
   const thumbnail = publicVideo.thumbnail || 'https://divine.video/og.png';
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
   const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
@@ -123,7 +132,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
   ${navbar({ currentPath: '/video' })}
   <div class="divine-content">
     <main class="divine-main">
-      ${videoDetail(publicVideo)}
+      ${videoDetail(detailVideo)}
     </main>
     ${footer()}
   </div>

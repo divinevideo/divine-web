@@ -48,9 +48,9 @@ function renderWithRoute(path: string, report = vi.fn()) {
   return render(routeTree(path, report));
 }
 
-function setLookupResult(result: { video: unknown; isLookupPending?: boolean }) {
+function setLookupResult(result: { video: unknown; isLookupPending?: boolean; isDefinitiveNotFound?: boolean }) {
   mockUseVideoByIdFunnelcake.mockReturnValue({
-    videos: null, windowOffset: 0, error: null, isLookupPending: false, ...result,
+    videos: null, windowOffset: 0, error: null, isLookupPending: false, isDefinitiveNotFound: false, ...result,
   });
 }
 
@@ -72,7 +72,9 @@ describe('LegacyVineVideoPage', () => {
     renderWithRoute('/v/legacy12345');
 
     expect(screen.getByText('Finding this Vine...')).toBeInTheDocument();
-    expect(mockUseVideoByIdFunnelcake).toHaveBeenCalledWith({ videoId: 'legacy12345', enabled: true });
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenCalledWith({
+      videoId: 'legacy12345', enabled: true, distinguishNotFound: true,
+    });
   });
 
   it.each(['', `author=${'c'.repeat(64)}`, 'source=hashtag&hashtag=loops'])(
@@ -102,6 +104,20 @@ describe('LegacyVineVideoPage', () => {
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
     expect(screen.queryByText('404')).not.toBeInTheDocument();
     expect(report).not.toHaveBeenCalledWith('error');
+  });
+
+  it('clears the held clip immediately when a later refetch confirms 404/410 removal', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
+    const report = vi.fn();
+    const view = renderWithRoute('/v/legacy12345', report);
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+
+    setLookupResult({ video: null, isDefinitiveNotFound: true });
+    view.rerender(routeTree('/v/legacy12345', report));
+
+    expect(screen.getByText('404')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Rendered video')).not.toBeInTheDocument();
+    expect(report).toHaveBeenCalledWith('error');
   });
 
   it('keeps the first resolved clip when a later lookup returns another event', () => {
@@ -160,7 +176,7 @@ describe('LegacyVineVideoPage', () => {
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(decodeURIComponent(reference));
     expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
     expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
-      videoId: decodeURIComponent(reference), enabled: false,
+      videoId: decodeURIComponent(reference), enabled: false, distinguishNotFound: true,
     });
     expect(report).not.toHaveBeenCalledWith('error');
   });
@@ -177,6 +193,8 @@ describe('LegacyVineVideoPage', () => {
 
     expect(screen.getByText('404')).toBeInTheDocument();
     expect(screen.queryByLabelText('Rendered video')).not.toBeInTheDocument();
-    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({ videoId: reference, enabled: true });
+    expect(mockUseVideoByIdFunnelcake).toHaveBeenLastCalledWith({
+      videoId: reference, enabled: true, distinguishNotFound: true,
+    });
   });
 });

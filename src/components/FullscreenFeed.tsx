@@ -18,6 +18,7 @@ import { useShare } from '@/hooks/useShare';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import {
   buildCompilationPlaybackUrl,
+  parseCompilationPlaybackParams,
   supportsCompilationPlayPath,
 } from '@/lib/compilationPlayback';
 import { getVideoShareData } from '@/lib/shareUtils';
@@ -218,13 +219,16 @@ function getCompilationShareUrl(activeIndex: number, activeVideoId?: string): st
     return undefined;
   }
 
-  const { origin, pathname, search } = window.location;
-  const unwatched = new URLSearchParams(search).get('unwatched') === '1';
+  const { origin, pathname, search, hash } = window.location;
+  const params = new URLSearchParams(search);
+  const unwatched = params.get('unwatched') === '1';
+  const currentRequest = parseCompilationPlaybackParams(params, { pathname, hash });
+  const exactEventId = Boolean(currentRequest.exactEventId || params.has('event'));
   const start = unwatched
-    ? { videoId: activeVideoId, extraParams: { unwatched: undefined } }
+    ? { videoId: activeVideoId, ...(exactEventId ? { exactEventId: true } : {}), extraParams: { unwatched: undefined } }
     : supportsCompilationPlayPath(pathname)
       ? { start: activeIndex }
-      : { videoId: activeVideoId, start: activeIndex };
+      : { videoId: activeVideoId, ...(exactEventId ? { exactEventId: true } : {}), start: activeIndex };
   return `${origin}${buildCompilationPlaybackUrl(`${pathname}${search}`, start)}`;
 }
 

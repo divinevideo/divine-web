@@ -25,19 +25,22 @@ export function LegacyVineVideoPage() {
   const directVideo = Boolean(target.address || (target.eventId && couldNameVideoEvent(legacyVineId)));
   const needsLookup = Boolean(legacyVineId && !directVideo);
 
-  const { video, isLookupPending } = useVideoByIdFunnelcake({
+  const { video, isLookupPending, isDefinitiveNotFound } = useVideoByIdFunnelcake({
     videoId: legacyVineId,
     enabled: needsLookup,
+    distinguishNotFound: true,
   });
 
-  // Once the lookup settles, the resolved event stays on screen. The lookup stays
-  // mounted under the player, and a background refetch must not switch clips, or
-  // swap a playing one for NotFound when it fails and comes back as null.
-  // Until then `video` may be cached from an earlier visit, so the fresh result
+  // Once the lookup settles, the resolved event stays on screen across transient
+  // refetch failures (so a network blip never drops a playing clip). A definitive
+  // 404/410 removal clears the held clip immediately. Until the initial lookup
+  // settles, `video` may be cached from an earlier visit so the fresh result
   // replaces it. Leaving the route ID drops the held event.
   const [resolved, setResolved] = useState<{ routeId: string; video: ParsedVideoData; settled: boolean } | null>(null);
   const held = resolved?.routeId === legacyVineId ? resolved : null;
-  const resolvedVideo = held?.settled ? held.video : video ?? held?.video;
+  const resolvedVideo = isDefinitiveNotFound
+    ? undefined
+    : (held?.settled ? held.video : video ?? held?.video);
   const current = resolvedVideo
     ? { routeId: legacyVineId, video: resolvedVideo, settled: Boolean(held?.settled) || !isLookupPending }
     : null;

@@ -248,9 +248,11 @@ async function routeRequest(event) {
     }
   }
 
-  // Serve full video pages to browsers and search crawlers.
+  // Serve full video pages to browsers and search crawlers, except browser
+  // restoration links where the SPA applies viewer mute/block/age filters first.
   const isCrawler = isSocialMediaCrawler(request);
-  const useVideoPageTemplate = !isCrawler || isSearchEngine;
+  const isRestorationBrowserRequest = !isCrawler && url.searchParams.get('source') === 'restorations';
+  const useVideoPageTemplate = (!isCrawler && !isRestorationBrowserRequest) || isSearchEngine;
   const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
   const isLegacyAlias = url.pathname.startsWith('/v/');
   const videoPageAssets = videoId && useVideoPageTemplate ? await getStaticAssets() : null;

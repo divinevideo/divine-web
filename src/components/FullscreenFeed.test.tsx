@@ -403,4 +403,29 @@ describe('FullscreenFeed', () => {
     expect(screen.getByTestId('fullscreen-clip-counter')).toHaveTextContent('1 / 3');
     expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-active', 'true');
   });
+
+  it('preserves exact event= query parameter when sharing from a compilation started with event=', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-a';
+    window.history.replaceState(null, '', '/v/legacy123?source=profile&pubkey=abc&play=compilation&event=video-a');
+    try {
+      render(
+        <FullscreenFeed
+          videos={videos}
+          startIndex={0}
+          onClose={vi.fn()}
+          autoAdvance
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+
+      expect(mockShareDirect).toHaveBeenLastCalledWith({
+        url: `${window.location.origin}/v/legacy123?source=profile&pubkey=abc&play=compilation&event=video-b`,
+      });
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
 });
