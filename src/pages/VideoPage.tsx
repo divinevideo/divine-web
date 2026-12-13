@@ -975,8 +975,6 @@ function VideoPageContent({ context, restorations }: {
       cleanBasePath = query ? `/search?${query}` : '/search';
     } else if (effectiveNavigationContext?.source === 'trending') {
       cleanBasePath = '/trending';
-    } else if (effectiveNavigationContext?.source === 'popular') {
-      cleanBasePath = '/popular';
     } else if (effectiveNavigationContext?.source === 'classics' || effectiveNavigationContext?.source === 'foryou') {
       cleanBasePath = `/discovery/${effectiveNavigationContext.source}`;
     } else if (effectiveNavigationContext?.source === 'discovery') {

@@ -16,7 +16,7 @@ vi.mock('@/components/VideoFeed', () => ({
 
 function LocationDisplay() {
   const location = useLocation();
-  return <div data-testid="location-display">{location.pathname}{location.search}</div>;
+  return <div data-testid="location-display">{location.pathname}{location.search}{location.hash}</div>;
 }
 
 async function renderPage(initialEntry = '/popular') {
@@ -73,6 +73,18 @@ describe('PopularPage', () => {
       popularSource: 'classic',
       popularPeriod: 'week',
     }));
+  });
+
+  it('retains a shared clip anchor when normalizing the Popular query', async () => {
+    await renderPage('/popular/play?source=classic&period=week&utm_source=share#3');
+
+    expect(screen.getByTestId('location-display')).toHaveTextContent('/popular/play?source=classic&period=week#3');
+  });
+
+  it('retains legacy compilation params when normalizing the Popular query', async () => {
+    await renderPage('/popular?source=classic&play=compilation&video=clip&utm_source=share');
+
+    expect(screen.getByTestId('location-display')).toHaveTextContent('/popular?source=classic&play=compilation&video=clip');
   });
 
   it('normalizes invalid params to defaults', async () => {
