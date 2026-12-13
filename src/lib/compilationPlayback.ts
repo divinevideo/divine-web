@@ -20,6 +20,10 @@ const COMPILATION_PLAY_PATH_PATTERNS = [
   /^\/home$/,
 ];
 
+function isCompilationSourcePath(pathname: string): boolean {
+  return COMPILATION_PLAY_PATH_PATTERNS.some(pattern => pattern.test(pathname.toLowerCase()));
+}
+
 function normalizePathname(pathname: string): string {
   if (!pathname || pathname === '/') {
     return '/';
@@ -29,12 +33,13 @@ function normalizePathname(pathname: string): string {
 
 export function isCompilationPlayPath(pathname: string): boolean {
   const normalized = normalizePathname(pathname);
-  return normalized === '/play' || normalized.endsWith('/play');
+  return normalized.toLowerCase().endsWith('/play')
+    && isCompilationSourcePath(normalized.slice(0, -'/play'.length) || '/');
 }
 
 export function supportsCompilationPlayPath(pathname: string): boolean {
   const basePath = stripCompilationPlayPath(normalizePathname(pathname));
-  return COMPILATION_PLAY_PATH_PATTERNS.some((pattern) => pattern.test(basePath));
+  return isCompilationSourcePath(basePath);
 }
 
 export function buildCompilationPlayPath(pathname: string): string {
@@ -47,10 +52,7 @@ export function buildCompilationPlayPath(pathname: string): string {
 
 export function stripCompilationPlayPath(pathname: string): string {
   const normalized = normalizePathname(pathname);
-  if (normalized === '/play') {
-    return '/';
-  }
-  if (normalized.endsWith('/play')) {
+  if (isCompilationPlayPath(normalized)) {
     return normalized.slice(0, -'/play'.length) || '/';
   }
   return pathname || '/';
@@ -81,7 +83,7 @@ export function parseCompilationAnchor(hash: string): {
   if (!raw) {
     return {};
   }
-  if (POSITIVE_INTEGER_PATTERN.test(raw)) {
+  if (POSITIVE_INTEGER_PATTERN.test(raw) && Number.isSafeInteger(Number(raw))) {
     return { start: Number(raw) - 1 };
   }
   try {
@@ -157,7 +159,7 @@ export function parseCompilationPlaybackParams(
     };
   }
 
-  const anchor = parseCompilationAnchor(location?.hash ?? '');
+  const anchor = isPlayPath ? parseCompilationAnchor(location?.hash ?? '') : {};
   const queryStartRaw = params.get('start');
   const parsedQueryStart = queryStartRaw !== null && queryStartRaw !== '' && Number.isFinite(Number(queryStartRaw))
     ? Number(queryStartRaw)
@@ -166,8 +168,8 @@ export function parseCompilationPlaybackParams(
 
   return {
     play: true,
-    start: anchor.start ?? parsedQueryStart,
-    videoId: anchor.videoId ?? queryVideoId,
+    start: anchor.videoId === undefined ? anchor.start ?? parsedQueryStart : undefined,
+    videoId: anchor.start === undefined ? anchor.videoId ?? queryVideoId : undefined,
     isPlayPath,
   };
 }
@@ -186,7 +188,7 @@ export function getCompilationStartIndex(
     );
   }
 
-  return Math.min(Math.max(request.start ?? 0, 0), videos.length - 1);
+  return Math.min(Math.max(Math.trunc(request.start ?? 0), 0), videos.length - 1);
 }
 
 export function needsMoreVideosForCompilationStart(

@@ -27,7 +27,7 @@ import { getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
 import { cn } from '@/lib/utils';
 import { trackEvent } from '@/lib/analytics';
 import { DEFAULT_FEATURED_TAB_EMOJI } from '@/lib/featuredTabsTransform';
-import { isCompilationPlayPath } from '@/lib/compilationPlayback';
+import { stripCompilationPlayPath } from '@/lib/compilationPlayback';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 
 const HashtagExplorer = lazy(() =>
@@ -230,14 +230,9 @@ export function DiscoveryPage() {
     navigate,
   ]);
 
-  // Redirect bare /discovery (and /discovery/play) to the default tab, but leave `/`
-  // and `/play` in place so homepage visits render immediately without an extra route swap.
   useEffect(() => {
-    if (!params.tab && pathname !== '/' && pathname !== '/play') {
-      const targetPath = isCompilationPlayPath(pathname)
-        ? `/discovery/${defaultTab}/play`
-        : `/discovery/${defaultTab}`;
-      navigate(`${targetPath}${location.search}${location.hash}`, { replace: true });
+    if (!params.tab && stripCompilationPlayPath(pathname) === pathname && pathname !== '/') {
+      navigate(`/discovery/${defaultTab}${location.search}${location.hash}`, { replace: true });
     }
   }, [params.tab, navigate, defaultTab, pathname, location.search, location.hash]);
 

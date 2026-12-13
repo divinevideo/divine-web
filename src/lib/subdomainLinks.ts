@@ -1,3 +1,4 @@
+import { stripCompilationPlayPath } from '@/lib/compilationPlayback';
 // ABOUTME: Utility for subdomain-aware URL building
 // ABOUTME: On subdomains, links to the owner's content stay local; everything else links to apex domain
 
@@ -42,12 +43,7 @@ export function getSubdomainAwareUrl(
   }
 
   const pathname = getPathWithoutQueryOrHash(path);
-  const normalizedPathname = pathname === '/' ? '/' : pathname.replace(/\/+$/, '');
-  const basePathname = normalizedPathname === '/play'
-    ? '/'
-    : normalizedPathname.endsWith('/play')
-      ? normalizedPathname.slice(0, -'/play'.length) || '/'
-      : normalizedPathname;
+  const basePathname = stripCompilationPlayPath(pathname);
 
   // Check if path is the subdomain user's profile (including /play)
   if (isSubdomainUserProfilePath(basePathname, user.npub)) {

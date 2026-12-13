@@ -142,6 +142,10 @@ routing resolves user profiles (e.g., `alice.divine.video/`) by reading the
 subdomain and loading the corresponding Nostr profile. Static hosts use
 `404.html` (copied from [`index.html`](./index.html) during build) as a
 catch-all fallback.
+Supported compilation routes append `/play` to the source path and use a
+one-based clip index or clip ID in the fragment. The root `/play` route uses
+the same feed as `/`, including the creator profile on a subdomain. Older
+`?play=compilation` links still open fullscreen on their source page.
 The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.

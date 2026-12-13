@@ -51,6 +51,10 @@ describe('compilationPlayback', () => {
     expect(isCompilationPlayPath('/u/alice/play')).toBe(true);
     expect(isCompilationPlayPath('/u/alice/play/')).toBe(true);
     expect(isCompilationPlayPath('/u/player')).toBe(false);
+    expect(isCompilationPlayPath('/u/play')).toBe(false);
+    expect(isCompilationPlayPath('/list/abc/play')).toBe(false);
+    expect(isCompilationPlayPath('/Profile/abc/PLAY')).toBe(true);
+    expect(buildCompilationPlaybackUrl('/u/play', { start: 0 })).toBe('/u/play/play#1');
 
     expect(buildCompilationPlayPath('/')).toBe('/play');
     expect(buildCompilationPlayPath('/play')).toBe('/play');
@@ -97,6 +101,14 @@ describe('compilationPlayback', () => {
       videoId: 'video-7',
       isPlayPath: false,
     });
+  });
+
+  it('uses a play-route anchor in preference to legacy params and ignores hashes on legacy routes', () => {
+    const params = new URLSearchParams('play=compilation&video=video-7');
+    expect(parseCompilationPlaybackParams(params, { pathname: '/search/play', hash: '#3' }))
+      .toMatchObject({ play: true, start: 2, videoId: undefined });
+    expect(parseCompilationPlaybackParams(params, { pathname: '/search', hash: '#results' }))
+      .toMatchObject({ play: true, videoId: 'video-7' });
   });
 
   it('formats and parses 1-based numeric anchors and clip id anchors', () => {
