@@ -1803,6 +1803,7 @@ export class CashuWallet {
     // Keep the registered mint when only the key changed.
     const candidates = mintInUse ? [currentMint, ...mints.filter((mint) => mint !== currentMint)] : mints;
     for (const mint of candidates) {
+      if (!(await this.deps.mint.canReceive(mint).catch(() => false))) continue;
       const outcome = await api.register(mint, walletPubkey);
       // Any other answer is the same for every mint.
       if (outcome.status !== 'mint-not-allowed') return;

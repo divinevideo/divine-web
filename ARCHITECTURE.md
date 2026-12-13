@@ -618,7 +618,8 @@ holds no Lightning or network code.
   `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
   invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
   and lists the quote to the account; it never holds the money. The wallet
-  treats that list as data: it acts on a quote only on a mint it already uses,
+  registers only mints it can collect from, with NUT-09 and a supported keyset.
+  It treats the list as data: it acts on a quote only on a mint it already uses,
   for a key it holds, and only after the mint itself reports the quote locked
   to that key. The amount is the mint's. A quote is reported back, which takes
   it off the list, only after its ecash is saved, when the mint says it was

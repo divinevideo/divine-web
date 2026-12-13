@@ -2742,6 +2742,18 @@ describe('Lightning address', () => {
       expect(s.server.registration).toMatchObject({ mintUrl: v.MINT_2, walletPubkey: s.key });
     });
 
+    it('registers only a mint where the wallet can collect the resulting ecash', async () => {
+      const s = await ready();
+      await s.wallet.addMint(v.MINT_2);
+      s.server.allowedMints = [MINT, v.MINT_2];
+      s.mint.withoutRestore.add(MINT);
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.calls.filter((call) => call.startsWith('register'))).toEqual([`register ${v.MINT_2}`]);
+      expect(s.server.registration?.mintUrl).toBe(v.MINT_2);
+    });
+
     it.each([
       ['the account has no username', (server: FakeLightningServer) => { server.hasUsername = false; }],
       ['the server has Lightning addresses switched off', (server: FakeLightningServer) => { server.enabled = false; }],
