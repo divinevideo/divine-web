@@ -194,11 +194,12 @@ export function AppRouter() {
       <Route path="/event/a/:kind/:pubkey/:identifier" element={<EventPage />} />
       <Route path="/:nip19" element={<NIP19Page />} />
 
+      <Route path="/home/play" element={isAuthPending && !showsProtectedPage ? <SignInLoading /> : <HomePage />} />
+
       {/* Protected routes - require login */}
       {isLoggedIn && (
         <Route element={showsProtectedPage ? <Outlet /> : <SignInLoading />}>
           <Route path="/home" element={<HomePage />} />
-          <Route path="/home/play" element={<HomePage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/messages" element={<MessagesPage />} />
           <Route path="/messages/:conversationId" element={<ConversationPage />} />
