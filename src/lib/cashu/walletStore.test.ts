@@ -197,6 +197,19 @@ describe('IndexedDB wallet store', () => {
     });
   });
 
+  it('reports a committed import even when clearing legacy storage fails', async () => {
+    const { factory } = fakeIndexedDb();
+    const old = { ...emptyWalletState(), proofs: { m: [proof('a')] } };
+    const legacy = fakeLegacy({ [legacyWalletStorageKey(PUBKEY)]: JSON.stringify(old) });
+    legacy.removeItem = () => { throw new DOMException('Storage access denied', 'SecurityError'); };
+    const store = createIndexedDbWalletStore(PUBKEY, factory, legacy);
+
+    await expect(store.update((state) => { state.proofs.m.push(proof('b')); })).resolves.toMatchObject({
+      proofs: { m: [proof('a'), proof('b')] },
+    });
+    expect((await store.read()).proofs.m).toEqual([proof('a'), proof('b')]);
+  });
+
   it('keeps the old record when the first write here fails', async () => {
     const fake = fakeIndexedDb();
     const old = { ...emptyWalletState(), proofs: { m: [proof('a')] } };

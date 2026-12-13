@@ -255,7 +255,13 @@ export function createIndexedDbWalletStore(
       };
       transaction.oncomplete = () => {
         // The old record is removed only once its contents are safely stored here.
-        if (imported && change) legacy?.removeItem(legacyWalletStorageKey(pubkey));
+        if (imported && change) {
+          try {
+            legacy?.removeItem(legacyWalletStorageKey(pubkey));
+          } catch (error) {
+            console.warn('[cashu] Could not clear legacy wallet storage after import', error);
+          }
+        }
         resolve(structuredClone(state));
       };
       transaction.onerror = () => reject(transaction.error ?? new Error('Wallet storage write failed'));
