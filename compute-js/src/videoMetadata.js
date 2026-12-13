@@ -4,6 +4,35 @@
 import { cleanText, truncateText } from './ogTags.js';
 
 const DIVINE_ORIGINAL_BLOB_URL = /^https:\/\/media\.divine\.video\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
+const WARN_ONLY_CONTENT_WARNING_LABELS = new Set(['flashing-lights', 'spoiler', 'misleading']);
+
+/**
+ * Whether any NIP-32 / NIP-36 content-warning tag requires 18+ gating.
+ * Mirrors `contentWarningsRequireAge(parseContentWarningLabels(tags))` in
+ * `src/lib/contentWarnings.ts` (warn-only labels stay public; everything else
+ * including empty/unknown labels fails closed as age-restricted).
+ */
+export function hasAgeRestrictedContentWarning(tags) {
+  if (!Array.isArray(tags)) return false;
+  for (const tag of tags) {
+    if (!Array.isArray(tag)) continue;
+    const [name, value, namespace] = tag;
+    if (name === 'l' && namespace === 'content-warning' && typeof value === 'string') {
+      const normalized = value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-');
+      if (normalized && !WARN_ONLY_CONTENT_WARNING_LABELS.has(normalized)) {
+        return true;
+      }
+    } else if (name === 'content-warning') {
+      const normalized = typeof value === 'string'
+        ? value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-')
+        : '';
+      if (!normalized || !WARN_ONLY_CONTENT_WARNING_LABELS.has(normalized)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 /**
  * The progressive 720p MP4 that the media server makes from an original Divine
@@ -120,7 +149,12 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
   const createdAt = typeof event.created_at === 'number' && Number.isFinite(event.created_at) && event.created_at > 0
     ? event.created_at
     : null;
-  const ageRestricted = stats.age_restricted === true || stats.moderation_status === 'age_restricted';
+  const ageRestricted =
+    result.age_restricted === true
+    || result.moderation_status === 'age_restricted'
+    || stats.age_restricted === true
+    || stats.moderation_status === 'age_restricted'
+    || hasAgeRestrictedContentWarning(event.tags);
 
   return {
     title: title || 'Video on Divine',

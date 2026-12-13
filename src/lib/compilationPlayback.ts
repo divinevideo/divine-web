@@ -2,11 +2,12 @@ export interface CompilationPlaybackParams {
   play: boolean;
   start?: number;
   videoId?: string;
+  exactEventId?: boolean;
   isPlayPath?: boolean;
 }
 
 const POSITIVE_INTEGER_PATTERN = /^[1-9]\d*$/;
-const HEX_64_PATTERN = /^[0-9a-f]{64}$/i;
+const EXACT_EVENT_ANCHOR_PREFIX = 'event:';
 const COMPILATION_PLAY_PATH_PATTERNS = [
   /^\/$/,
   /^\/discovery(?:\/[^/]+)?$/,
@@ -62,6 +63,7 @@ export function stripCompilationPlayPath(pathname: string): string {
 export function formatCompilationAnchor(options: {
   index?: number;
   videoId?: string;
+  exactEventId?: boolean;
 }): string {
   if (
     options.index !== undefined &&
@@ -72,7 +74,10 @@ export function formatCompilationAnchor(options: {
   }
   if (options.videoId) {
     const id = encodeURIComponent(options.videoId);
-    if (POSITIVE_INTEGER_PATTERN.test(id)) {
+    if (options.exactEventId) {
+      return `#${EXACT_EVENT_ANCHOR_PREFIX}${id}`;
+    }
+    if (POSITIVE_INTEGER_PATTERN.test(id) || options.videoId.startsWith(EXACT_EVENT_ANCHOR_PREFIX)) {
       return `#%${id.charCodeAt(0).toString(16)}${id.slice(1)}`;
     }
     return `#${id}`;
@@ -83,6 +88,7 @@ export function formatCompilationAnchor(options: {
 export function parseCompilationAnchor(hash: string): {
   start?: number;
   videoId?: string;
+  exactEventId?: boolean;
 } {
   const raw = hash.replace(/^#/, '').trim();
   if (!raw) {
@@ -90,6 +96,16 @@ export function parseCompilationAnchor(hash: string): {
   }
   if (POSITIVE_INTEGER_PATTERN.test(raw) && Number.isSafeInteger(Number(raw))) {
     return { start: Number(raw) - 1 };
+  }
+  if (raw.startsWith(EXACT_EVENT_ANCHOR_PREFIX)) {
+    const encodedId = raw.slice(EXACT_EVENT_ANCHOR_PREFIX.length);
+    if (encodedId) {
+      try {
+        return { videoId: decodeURIComponent(encodedId), exactEventId: true };
+      } catch {
+        return { videoId: encodedId, exactEventId: true };
+      }
+    }
   }
   try {
     return { videoId: decodeURIComponent(raw) };
@@ -102,6 +118,7 @@ export function clearCompilationPlaybackParams(params: URLSearchParams) {
   params.delete('play');
   params.delete('start');
   params.delete('video');
+  params.delete('event');
 }
 
 export function buildCompilationPlaybackUrl(
@@ -109,6 +126,7 @@ export function buildCompilationPlaybackUrl(
   options: {
     start?: number;
     videoId?: string;
+    exactEventId?: boolean;
     extraParams?: Record<string, string | number | undefined>;
   } = {}
 ): string {
@@ -130,7 +148,7 @@ export function buildCompilationPlaybackUrl(
   if (!supportsCompilationPlayPath(url.pathname)) {
     params.set('play', 'compilation');
     if (options.videoId) {
-      params.set('video', options.videoId);
+      params.set(options.exactEventId ? 'event' : 'video', options.videoId);
     } else if (options.start !== undefined) {
       params.set('start', String(options.start));
     }
@@ -143,6 +161,7 @@ export function buildCompilationPlaybackUrl(
   const hash = formatCompilationAnchor({
     index: options.start,
     videoId: options.videoId,
+    exactEventId: options.exactEventId,
   }) || url.hash;
 
   return `${playPath}${query ? `?${query}` : ''}${hash}`;
@@ -169,12 +188,18 @@ export function parseCompilationPlaybackParams(
   const parsedQueryStart = queryStartRaw !== null && queryStartRaw !== '' && Number.isFinite(Number(queryStartRaw))
     ? Number(queryStartRaw)
     : undefined;
+  const queryEventId = params.get('event') || undefined;
   const queryVideoId = params.get('video') || undefined;
+  const videoId = anchor.start === undefined ? anchor.videoId ?? queryEventId ?? queryVideoId : undefined;
+  const exactEventId = anchor.start === undefined
+    ? (anchor.videoId !== undefined ? Boolean(anchor.exactEventId) : Boolean(queryEventId))
+    : false;
 
   return {
     play: true,
     start: anchor.videoId === undefined ? anchor.start ?? parsedQueryStart : undefined,
-    videoId: anchor.start === undefined ? anchor.videoId ?? queryVideoId : undefined,
+    videoId,
+    ...(exactEventId ? { exactEventId: true } : {}),
     isPlayPath,
   };
 }
@@ -189,7 +214,7 @@ export function getCompilationStartIndex(
 
   if (request.videoId) {
     const exactMatch = videos.findIndex((video) => video.id === request.videoId);
-    if (exactMatch >= 0) {
+    if (exactMatch >= 0 || request.exactEventId) {
       return exactMatch;
     }
     return videos.findIndex(
@@ -205,7 +230,7 @@ export function needsMoreVideosForCompilationStart(
   videos: ReadonlyArray<{ id: string; vineId?: string | null }>,
 ): boolean {
   if (request.videoId) {
-    if (HEX_64_PATTERN.test(request.videoId)) {
+    if (request.exactEventId) {
       return !videos.some((video) => video.id === request.videoId);
     }
     return getCompilationStartIndex(request, videos) < 0;

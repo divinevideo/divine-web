@@ -322,4 +322,91 @@ describe('Restorations playback', () => {
     expect(new URL(fetchPage.mock.calls[1][0]).searchParams.get('batch')).toBe(String(batch));
     expect(client.getQueryData<{ pages: Array<{ batch: number }> }>(gridQuery!.queryKey)?.pages[0].batch).toBe(batch + 3600);
   });
+
+  it('does not re-insert a muted restoration clip from archive fallback and keeps pagination active', async () => {
+    const mutedId = videoId(0);
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0, 'Muted video'), rawVideo(1)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/legacy-muted?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={mutedId}
+                  archiveVideo={{
+                    id: mutedId,
+                    pubkey: 'a'.repeat(64),
+                    kind: 34236,
+                    createdAt: 1_700_000_000,
+                    content: 'Muted video',
+                    title: 'Muted video',
+                    videoUrl: 'https://media.example/muted.mp4',
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: 'legacy-muted',
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Muted video' })).toBeNull();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps restoration pagination active when pinning an un-filtered archive clip absent from page 1', async () => {
+    const pinnedId = '9'.repeat(64);
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/legacy-pinned?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={pinnedId}
+                  archiveVideo={{
+                    id: pinnedId,
+                    pubkey: 'a'.repeat(64),
+                    kind: 34236,
+                    createdAt: 1_700_000_000,
+                    content: 'Pinned archive clip',
+                    title: 'Pinned archive clip',
+                    videoUrl: 'https://media.example/pinned.mp4',
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: 'legacy-pinned',
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    // Seeking automatically fetches page 2 while keeping the pinned archive clip visible.
+    expect(await screen.findByRole('article', { name: 'Pinned archive clip' })).toBeVisible();
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
 });

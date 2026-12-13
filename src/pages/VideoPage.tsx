@@ -24,6 +24,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useVideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
+import { requiresAgeVerification } from '@/lib/contentWarnings';
 import { VideoPlaybackContext, type VideoPlaybackContextType } from '@/contexts/VideoPlaybackContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
@@ -305,8 +306,12 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // ALWAYS prefer Funnelcake REST API first - it's much faster
   // Loop counts are parsed from content field by funnelcakeTransform
   // WebSocket is only used as fallback when Funnelcake fails
-  // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails.
-  const fallbackArchiveVideo = archiveVideo && archiveVideo.id === archiveEventId ? archiveVideo : undefined;
+  // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails,
+  // unless the restoration batch explicitly filtered that exact event.
+  const fallbackArchiveVideo = archiveVideo && archiveVideo.id === archiveEventId
+    && !(isRestorations && exactRestorationWasFiltered)
+    ? archiveVideo
+    : undefined;
   const currentVideo = funnelcakeVideo || wsVideo || fallbackArchiveVideo;
   const hasLookupContext = searchParams.get('source') || (legacyAuthor && isHex64(legacyAuthor));
   const routeShareUrl = currentVideo && (!archiveEventId || hasLookupContext)
@@ -314,10 +319,14 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ? getVideoShareUrl(currentVideo, routeTarget)
     : undefined;
   const rawVideos = funnelcakeVideos || wsVideos;
+  const isUsingFunnelcakeVideos = Boolean(funnelcakeVideos);
+  const prependedFallbackArchive = Boolean(
+    fallbackArchiveVideo && rawVideos?.length && !rawVideos.some(isRouteVideo),
+  );
   const videos = useMemo(() => {
-    if (!fallbackArchiveVideo || !rawVideos?.length) return rawVideos;
-    return rawVideos.some(isRouteVideo) ? rawVideos : [fallbackArchiveVideo, ...rawVideos];
-  }, [fallbackArchiveVideo, isRouteVideo, rawVideos]);
+    if (!prependedFallbackArchive || !fallbackArchiveVideo || !rawVideos?.length) return rawVideos;
+    return [fallbackArchiveVideo, ...rawVideos];
+  }, [fallbackArchiveVideo, prependedFallbackArchive, rawVideos]);
   const isLoading = !fallbackArchiveVideo && (funnelcakeLoading || (!funnelcakeVideo && wsLoading));
 
   usePageContentReady(isLoading ? null : currentVideo ? 'ready' : 'error');
@@ -327,9 +336,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     if (!videos || !id) return -1;
     return videos.findIndex(isRouteVideo);
   }, [videos, id, isRouteVideo]);
-  const navigationIndexBase = videos === funnelcakeVideos ? funnelcakeWindowOffset : 0;
+  const navigationIndexBase = isUsingFunnelcakeVideos
+    ? funnelcakeWindowOffset - (prependedFallbackArchive ? 1 : 0)
+    : 0;
 
-  const isUsingFunnelcakeVideos = videos === funnelcakeVideos;
   const nextLoadedIndex = videos?.findIndex((video, index) => index > currentIndex && !shouldHideVideo(video)) ?? -1;
   const previousLoadedIndex = videos?.reduce((previous, video, index) =>
     index < currentIndex && !shouldHideVideo(video) ? index : previous, -1) ?? -1;
@@ -357,7 +367,12 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       if (isFetchingNextFunnelcakePage) return;
       nextNavigationInFlightRef.current = true;
       try {
-        nextVideos = await fetchNextFunnelcakePage() ?? videos;
+        const fetched = await fetchNextFunnelcakePage();
+        if (fetched) {
+          nextVideos = prependedFallbackArchive && fallbackArchiveVideo && !fetched.some(isRouteVideo)
+            ? [fallbackArchiveVideo, ...fetched]
+            : fetched;
+        }
       } catch {
         nextVideos = videos;
       } finally {
@@ -376,7 +391,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       return;
     }
 
-    const nextUrl = buildNavigationUrl(nextVideo, getNavigationIndex(nextVideo, navigationIndexBase + nextIndex));
+    const nextUrl = buildNavigationUrl(nextVideo, getNavigationIndex(nextVideo, Math.max(0, navigationIndexBase + nextIndex)));
     if (isRestorations) navigate(nextUrl, { replace: true, state });
     else navigate(nextUrl);
   }, [
@@ -388,6 +403,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     funnelcakeHasNextPage,
     fetchNextFunnelcakePage,
     isFetchingNextFunnelcakePage,
+    prependedFallbackArchive,
+    fallbackArchiveVideo,
+    isRouteVideo,
     currentIndex,
     navigate,
     state,
@@ -401,7 +419,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const goToPrevious = useCallback(() => {
     if (!hasPrevious || !videos) return;
     const prevVideo = videos[previousLoadedIndex];
-    const previousUrl = buildNavigationUrl(prevVideo, getNavigationIndex(prevVideo, navigationIndexBase + previousLoadedIndex));
+    const previousUrl = buildNavigationUrl(prevVideo, getNavigationIndex(prevVideo, Math.max(0, navigationIndexBase + previousLoadedIndex)));
     if (isRestorations) navigate(previousUrl, { replace: true, state });
     else navigate(previousUrl);
   }, [hasPrevious, isRestorations, videos, previousLoadedIndex, navigate, buildNavigationUrl, navigationIndexBase, state]);
@@ -587,7 +605,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const archiveAlternateUrl = originalVineId && originalVineId !== legacyVineId
     ? `${SITE_ORIGIN}/v/${encodeURIComponent(originalVineId)}`
     : undefined;
-  const previewImage = currentVideo?.thumbnailUrl || '/og.avif';
+  const previewImage = currentVideo && !requiresAgeVerification(currentVideo)
+    ? (currentVideo.thumbnailUrl || '/og.avif')
+    : '/og.avif';
   useSeoMeta({
     title: currentVideo?.title || t('videoPage.seoTitle'),
     description: currentVideo?.content || (authorName ? t('videoPage.seoDescriptionWithAuthor', { name: authorName }) : t('videoPage.seoDescription')),
@@ -1014,9 +1034,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       cleanBasePath = '/home';
     }
 
-    if (cleanBasePath) {
+    const startVideoInSourceFeed = !startVideo || !prependedFallbackArchive || Boolean(rawVideos?.some(video => video.id === startVideo.id));
+    if (cleanBasePath && startVideoInSourceFeed) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
         videoId: startVideo?.id,
+        exactEventId: Boolean(archiveEventId),
         extraParams: { sort: effectiveNavigationContext?.sortMode },
       });
       const ownerPubkey = profileContextPubkey
@@ -1032,19 +1054,27 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     const legacyParams = new URLSearchParams(search);
     legacyParams.set('play', 'compilation');
     if (startVideo?.id) {
-      legacyParams.set('video', startVideo.id);
+      if (archiveEventId) {
+        legacyParams.set('event', startVideo.id);
+        legacyParams.delete('video');
+      } else {
+        legacyParams.set('video', startVideo.id);
+      }
     }
     legacyParams.delete('start');
     navigate(`${pathname}?${legacyParams.toString()}`);
   }, [
     activeVisibleIndex,
+    archiveEventId,
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,
     navigate,
     pathname,
     prefetchVideos,
+    prependedFallbackArchive,
     profileContextPubkey,
+    rawVideos,
     search,
     visibleVideos,
   ]);

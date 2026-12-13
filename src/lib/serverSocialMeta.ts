@@ -7,6 +7,33 @@ const CATEGORY_LABEL_OVERRIDES: Record<string, string> = {
 };
 
 const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const WARN_ONLY_CONTENT_WARNING_LABELS = new Set(['flashing-lights', 'spoiler', 'misleading']);
+
+/**
+ * Mirrors `contentWarningsRequireAge(parseContentWarningLabels(tags))` in
+ * `src/lib/contentWarnings.ts` without pulling Vite path aliases into edge code.
+ */
+function hasAgeRestrictedContentWarning(tags: string[][] | undefined): boolean {
+  if (!Array.isArray(tags)) return false;
+  for (const tag of tags) {
+    if (!Array.isArray(tag)) continue;
+    const [name, value, namespace] = tag;
+    if (name === 'l' && namespace === 'content-warning' && typeof value === 'string') {
+      const normalized = value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-');
+      if (normalized && !WARN_ONLY_CONTENT_WARNING_LABELS.has(normalized)) {
+        return true;
+      }
+    } else if (name === 'content-warning') {
+      const normalized = typeof value === 'string'
+        ? value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-')
+        : '';
+      if (!normalized || !WARN_ONLY_CONTENT_WARNING_LABELS.has(normalized)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 export interface PageMeta {
   title: string;
@@ -31,6 +58,8 @@ export interface VideoApiResponse {
   };
   stats?: {
     author_name?: string;
+    age_restricted?: boolean;
+    moderation_status?: string;
   };
   age_restricted?: boolean;
   moderation_status?: string;
@@ -261,7 +290,9 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
   const isAgeRestricted =
     payload.age_restricted === true
     || payload.moderation_status === 'age_restricted'
-    || payload.event.tags.some((tag) => tag[0] === 'content-warning');
+    || payload.stats?.age_restricted === true
+    || payload.stats?.moderation_status === 'age_restricted'
+    || hasAgeRestrictedContentWarning(payload.event.tags);
   const media = isAgeRestricted ? {} : parseImeta(payload.event.tags);
 
   const hasPlayableVideo = Boolean(media.url);

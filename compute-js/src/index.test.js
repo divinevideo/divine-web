@@ -269,6 +269,91 @@ describe('original classic video paths', () => {
     expect(response.status).toBe(200);
     expect(html).toContain('href="https://divine.video/v/literal%252Fid"');
   });
+
+  it.each([
+    ['top-level age_restricted', { age_restricted: true, tags: [], stats: { loops: 10 } }],
+    ['stats.age_restricted', { tags: [], stats: { loops: 10, age_restricted: true } }],
+    ['NIP-32 nudity label', { tags: [['l', 'nudity', 'content-warning']], stats: { loops: 10 } }],
+    ['NIP-36 content-warning tag', { tags: [['content-warning']], stats: { loops: 10 } }],
+  ])('suppresses clip media on /v/ full template, crawler OG, and /embed/ for %s', async (_label, variant) => {
+    const restrictedId = `restricted-${_label.replace(/[^a-z0-9]/gi, '-')}`;
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    const payload = {
+      ...(variant.age_restricted ? { age_restricted: true } : {}),
+      event: {
+        id: 'd'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: 'Restricted classic',
+        tags: [
+          ['d', restrictedId],
+          ['title', 'Restricted classic'],
+          ['imeta', 'url https://media.example/secret.mp4', 'm video/mp4', 'image https://media.example/secret.jpg'],
+          ...variant.tags,
+        ],
+      },
+      stats: variant.stats,
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    try {
+      const fullResp = await dispatch(`/v/${restrictedId}`, 'divine.video');
+      const fullHtml = await fullResp.text();
+      expect(fullResp.status).toBe(200);
+      expect(fullHtml).not.toContain('https://media.example/secret.jpg');
+      expect(fullHtml).not.toContain('https://media.example/secret.mp4');
+      expect(fullHtml).not.toContain('"@type":"VideoObject"');
+
+      const crawlerResp = await dispatch(`/v/${restrictedId}`, 'divine.video', {
+        'User-Agent': 'Twitterbot/1.0',
+      });
+      const crawlerHtml = await crawlerResp.text();
+      expect(crawlerResp.status).toBe(200);
+      expect(crawlerHtml).toContain('property="og:image" content="https://divine.video/og.png"');
+      expect(crawlerHtml).not.toContain('https://media.example/secret.jpg');
+      expect(crawlerHtml).not.toContain('https://media.example/secret.mp4');
+      expect(crawlerHtml).not.toContain('twitter:player');
+
+      const embedResp = await dispatch(`/embed/${restrictedId}`, 'divine.video');
+      expect(embedResp.status).toBe(404);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('keeps public /v/ preview media for warn-only content warnings like flashing-lights', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      event: {
+        id: 'd'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: 'Strobe clip',
+        tags: [
+          ['d', 'warn-only-clip'],
+          ['title', 'Strobe clip'],
+          ['l', 'flashing-lights', 'content-warning'],
+          ['imeta', 'url https://media.example/strobe.mp4', 'm video/mp4', 'image https://media.example/strobe.jpg'],
+        ],
+      },
+      stats: { loops: 10 },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    try {
+      const crawlerResp = await dispatch('/v/warn-only-clip', 'divine.video', {
+        'User-Agent': 'Twitterbot/1.0',
+      });
+      const crawlerHtml = await crawlerResp.text();
+      expect(crawlerResp.status).toBe(200);
+      expect(crawlerHtml).toContain('https://media.example/strobe.jpg');
+      expect(crawlerHtml).toContain('https://media.example/strobe.mp4');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });
 
 describe('subdomain misses never reach a shared cache', () => {

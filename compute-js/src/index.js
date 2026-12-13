@@ -227,7 +227,7 @@ async function routeRequest(event) {
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
       }
-      if (!videoMeta?.videoUrl) {
+      if (!videoMeta?.videoUrl || videoMeta.age_restricted) {
         return new Response('Video not found', { status: 404 });
       }
       const html = renderEmbedPage({
@@ -1202,10 +1202,11 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       console.error('Failed to fetch video metadata:', e.message);
     }
 
-    // Default meta values if video not found
+    // Default meta values if video not found; suppress clip media on age-restricted videos
+    const isAgeRestricted = videoMeta?.age_restricted === true;
     const title = videoMeta?.title || 'Video on Divine';
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
-    const thumbnail = videoMeta?.thumbnail || DEFAULT_OG_IMAGE;
+    const thumbnail = isAgeRestricted ? DEFAULT_OG_IMAGE : (videoMeta?.thumbnail || DEFAULT_OG_IMAGE);
     const authorName = videoMeta?.authorName || '';
     const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
     // The archive page itself needs no alternate, however its ID is spelled.
@@ -1214,7 +1215,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       ? videoPageCanonicalUrl(encodeURIComponent(videoMeta.originExternalId), true)
       : null;
 
-    const hasPlayableVideo = Boolean(videoMeta?.videoUrl);
+    const hasPlayableVideo = !isAgeRestricted && Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
       url: videoMeta.videoUrl,
       type: videoMeta.videoMime || 'video/mp4',
@@ -1232,8 +1233,8 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       ogType: 'video.other',
       twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
       twitterCreator: authorName,
-      imageWidth: videoMeta?.imageWidth || 1200,
-      imageHeight: videoMeta?.imageHeight || 630,
+      imageWidth: isAgeRestricted ? 1200 : (videoMeta?.imageWidth || 1200),
+      imageHeight: isAgeRestricted ? 630 : (videoMeta?.imageHeight || 630),
       video: videoBlock,
       alternate: archiveUrl ? [{
         rel: 'alternate',

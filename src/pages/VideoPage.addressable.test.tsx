@@ -2,7 +2,7 @@
 // kind:pubkey:d coordinate) opens that author's video and no one else's.
 // The data hooks are real; only the Funnelcake client and the relay are faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { createHead, UnheadProvider } from '@unhead/react/client';
@@ -15,7 +15,7 @@ import { initializeI18n } from '@/lib/i18n';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import type { ParsedVideoData } from '@/types/video';
 
-const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockSearchVideos, mockQuery } = vi.hoisted(() => ({
+const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockSearchVideos, mockQuery, mockNavigate } = vi.hoisted(() => ({
   AUTHOR: 'a'.repeat(64),
   SQUATTER: 'b'.repeat(64),
   // Divine's d tag is the sha256 of the uploaded file, so two accounts that
@@ -25,6 +25,7 @@ const { AUTHOR, SQUATTER, SHARED_D_TAG, relayEvents, mockFetchVideoById, mockSea
   mockFetchVideoById: vi.fn(),
   mockSearchVideos: vi.fn(),
   mockQuery: vi.fn(),
+  mockNavigate: vi.fn(),
 }));
 
 function videoEvent(pubkey: string, id: string): NostrEvent {
@@ -72,7 +73,7 @@ vi.mock('@/hooks/useFollowList', () => ({ useFollowList: () => ({ data: [] }) })
 vi.mock('@/hooks/usePeopleLists', () => ({ usePeopleList: () => ({ data: null, isLoading: false }) }));
 vi.mock('@/hooks/usePeopleListVideos', () => ({ usePeopleListVideos: () => ({ data: null, isLoading: false }) }));
 vi.mock('@/lib/funnelcakeFallbackReporting', () => ({ reportFunnelcakeFallback: vi.fn() }));
-vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => vi.fn() }));
+vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => mockNavigate }));
 vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useBatchedVideoInteractions', () => ({ useBatchedVideoInteractions: () => ({ interactions: new Map() }) }));
 vi.mock('@/hooks/useNostrPublish', () => ({ useNostrPublish: () => ({ mutateAsync: vi.fn() }) }));
@@ -123,6 +124,7 @@ describe('VideoPage author-named video links', () => {
     mockFetchVideoById.mockReset();
     mockSearchVideos.mockReset().mockResolvedValue({ videos: [] });
     mockQuery.mockReset();
+    mockNavigate.mockReset();
     mockQuery.mockImplementation(async (filters: NostrFilter[]) =>
       relayEvents.filter(event => filters.some(filter => matchesFilter(event, filter))));
     // The single-video REST lookup matches a d tag across every account and
@@ -294,12 +296,48 @@ describe('VideoPage author-named video links', () => {
         d_tag: 'unrelated-clip', video_url: 'https://media.example/unrelated.mp4',
       }],
     });
+    relayEvents.push({
+      ...videoEvent(SQUATTER, 'f'.repeat(64)),
+      tags: [
+        ['d', 'unrelated-clip'],
+        ['title', 'Unrelated search clip'],
+        ['imeta', 'url https://media.example/unrelated.mp4', 'm video/mp4'],
+      ],
+    });
 
     client = renderAt('/v/legacy12345?source=search&q=classic');
 
     await waitFor(() => {
       const cards = screen.getAllByTestId('video-card');
+      expect(cards).toHaveLength(2);
       expect(cards.some((card) => card.textContent?.includes(resolvedEventId))).toBe(true);
+    });
+
+    // Play all keeps the pinned archive clip on the current page's queue instead of
+    // navigating to /search/play where that clip does not exist.
+    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/v/legacy12345?source=search&q=classic&play=compilation&event=${resolvedEventId}`,
+    );
+  });
+
+  it('suppresses client og:image and twitter:image meta tags on /v/ for age-restricted archive clips', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/restricted.mp4',
+      thumbnail: 'https://media.example/restricted-thumb.jpg',
+      age_restricted: true, classic: true, platform: 'vine',
+    });
+
+    client = renderAt('/v/legacy-restricted');
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(resolvedEventId);
+    await waitFor(() => {
+      const ogImage = document.head.querySelector('meta[property="og:image"]');
+      const twitterImage = document.head.querySelector('meta[name="twitter:image"]');
+      expect(ogImage?.getAttribute('content')).toBe('/og.avif');
+      expect(twitterImage?.getAttribute('content')).toBe('/og.avif');
     });
   });
 

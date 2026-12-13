@@ -409,23 +409,29 @@ describe('functions/[[path]]', () => {
     expect(await response.text()).toContain('<div id="root"></div>');
   });
 
-  it('suppresses clip-specific media metadata on /v/ previews for age-restricted videos', async () => {
+  it.each([
+    ['top-level age_restricted', { age_restricted: true, tags: [], stats: { author_name: 'Creator' } }],
+    ['stats.age_restricted', { tags: [], stats: { author_name: 'Creator', age_restricted: true } }],
+    ['NIP-32 nudity label', { tags: [['l', 'nudity', 'content-warning']], stats: { author_name: 'Creator' } }],
+    ['NIP-36 content-warning tag', { tags: [['content-warning']], stats: { author_name: 'Creator' } }],
+  ])('suppresses clip-specific media metadata on /v/ previews for %s', async (_label, variant) => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/index.html')) {
         return new Response(INDEX_HTML, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });
       }
       return new Response(JSON.stringify({
-        age_restricted: true,
+        ...(variant.age_restricted ? { age_restricted: true } : {}),
         event: {
           id: 'd'.repeat(64),
           content: 'Restricted clip',
           tags: [
             ['title', 'Restricted classic'],
             ['imeta', 'url https://media.example/restricted.mp4', 'm video/mp4', 'image https://media.example/restricted.jpg'],
+            ...variant.tags,
           ],
         },
-        stats: { author_name: 'Creator' },
+        stats: variant.stats,
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }));
 
@@ -441,6 +447,38 @@ describe('functions/[[path]]', () => {
     expect(html).not.toContain('https://media.example/restricted.jpg');
     expect(html).not.toContain('https://media.example/restricted.mp4');
     expect(html).not.toContain('twitter:player');
+  });
+
+  it('keeps clip media metadata on /v/ previews for warn-only labels like flashing-lights', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/index.html')) {
+        return new Response(INDEX_HTML, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });
+      }
+      return new Response(JSON.stringify({
+        event: {
+          id: 'd'.repeat(64),
+          content: 'Strobe clip',
+          tags: [
+            ['title', 'Strobe classic'],
+            ['l', 'flashing-lights', 'content-warning'],
+            ['imeta', 'url https://media.example/strobe.mp4', 'm video/mp4', 'image https://media.example/strobe.jpg'],
+          ],
+        },
+        stats: { author_name: 'Creator' },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }));
+
+    const response = await onRequest({
+      request: new Request('https://divine.video/v/legacy-strobe'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain('https://media.example/strobe.jpg');
+    expect(html).toContain('https://media.example/strobe.mp4');
   });
 
   it.each([

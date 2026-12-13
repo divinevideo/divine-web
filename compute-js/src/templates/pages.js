@@ -9,7 +9,7 @@ import {
 } from './shell.js';
 import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer, canPreviewFeedVideo } from './components.js';
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
-import { videoPageCanonicalUrl } from '../videoMetadata.js';
+import { hasAgeRestrictedContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
 
 /**
  * The path a feed page is rendered and cached under. `/index.html` is the
@@ -106,7 +106,12 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
 export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticAssets = null }) {
   const title = video.title || 'Video on Divine';
   const description = video.description || video.content || 'Watch this short video on Divine';
-  const isAgeRestricted = video.age_restricted === true || video.moderation_status === 'age_restricted';
+  const isAgeRestricted =
+    video.age_restricted === true
+    || video.moderation_status === 'age_restricted'
+    || video.stats?.age_restricted === true
+    || video.stats?.moderation_status === 'age_restricted'
+    || hasAgeRestrictedContentWarning(video.tags || video.event?.tags);
   const publicVideo = isAgeRestricted
     ? { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
     : video;
