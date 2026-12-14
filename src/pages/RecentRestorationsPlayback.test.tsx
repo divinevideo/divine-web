@@ -414,4 +414,53 @@ describe('Restorations playback', () => {
     expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
     expect(fetchPage).toHaveBeenCalledTimes(2);
   });
+
+  it('hides a stale restoration batch row when archiveVideo flags it age-restricted and Hide age-restricted is enabled', async () => {
+    const restrictedRow = rawVideo(0, 'Stale unflagged restoration');
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [restrictedRow, rawVideo(1)],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/v/legacy-stale-age?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={restrictedRow.id}
+                    archiveVideo={{
+                      id: restrictedRow.id,
+                      pubkey: restrictedRow.pubkey,
+                      kind: 34236,
+                      createdAt: restrictedRow.created_at,
+                      content: 'Stale unflagged restoration',
+                      title: 'Stale unflagged restoration',
+                      videoUrl: restrictedRow.video_url,
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: restrictedRow.d_tag,
+                      ageRestricted: true,
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+      expect(screen.queryByRole('article', { name: 'Stale unflagged restoration' })).toBeNull();
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
 });

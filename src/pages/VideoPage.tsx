@@ -246,12 +246,25 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     (video.hasYearInReviewTag === true || hasYearInReviewVideoTag(video.originalEvent?.tags));
   const profileContextPubkey = context?.source === 'profile' ? context.pubkey : undefined;
 
+  const rawArchiveVideo = archiveVideo && archiveVideo.id === archiveEventId
+    ? archiveVideo
+    : undefined;
   const isRestorations = restorations !== undefined;
-  const restorationVideo = restorations?.videos.find(isRouteVideo) ?? null;
+  const reconciledRestorationVideos = useMemo(() => {
+    if (!restorations) return undefined;
+    if (!rawArchiveVideo) return restorations.videos;
+    return restorations.videos
+      .map((video) => mergeKnownRestrictions(video, rawArchiveVideo))
+      .filter((video) => restorations.isVideoAllowed(video));
+  }, [restorations, rawArchiveVideo]);
+  const restorationVideo = reconciledRestorationVideos?.find(isRouteVideo) ?? null;
   const restorationBatchMatches = !restorations?.batch || restorations.batch === context?.restorationBatch;
   const restorationPages = restorations?.query.data?.pages;
-  const exactRestorationWasFiltered = !restorationVideo && !routeTarget.address && restorationPages?.some(
-    page => page.videos.some(video => video.id === lookupId && isRouteVideo(video)),
+  const exactRestorationWasFiltered = !restorationVideo && !routeTarget.address && (
+    restorationPages?.some(
+      page => page.videos.some(video => video.id === lookupId && isRouteVideo(video)),
+    )
+    || Boolean(rawArchiveVideo && restorations && !restorations.isVideoAllowed(rawArchiveVideo))
   );
   const seekingRestoration = Boolean(
     restorations && restorationBatchMatches && !restorationVideo && !exactRestorationWasFiltered
@@ -302,7 +315,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   } = isRestorations ? {
     ...standardPlayback,
     video: restorationBatchMatches ? restorationVideo : null,
-    videos: restorations.videos,
+    videos: reconciledRestorationVideos ?? restorations.videos,
     windowOffset: 0,
     hasNextPage: restorations.query.hasNextPage && !restorations.expired,
     isFetchingNextPage: restorations.query.isFetchingNextPage,
@@ -344,9 +357,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // WebSocket is only used as fallback when Funnelcake fails
   // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails,
   // unless the restoration batch filters or disallows that clip (including while the batch is still loading).
-  const rawArchiveVideo = archiveVideo && archiveVideo.id === archiveEventId
-    ? archiveVideo
-    : undefined;
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay lookup for the same video.
   const knownArchiveRestrictions = useMemo(() => {
@@ -407,7 +417,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const prependedFallbackArchive = Boolean(
     fallbackArchiveVideo
     && rawVideos?.length
-    && (pinnedArchiveScope === archivePinScope || !rawVideos.some(isSameRouteOrArchive)),
+    && (pinnedArchiveScope === archivePinScope || !rawVideos.some(isRouteVideo)),
   );
   useEffect(() => {
     if (prependedFallbackArchive && archivePinScope && pinnedArchiveScope !== archivePinScope) {

@@ -18,6 +18,15 @@ function couldNameVideoEvent(routeId: string): boolean {
   ));
 }
 
+function hasSameArchiveVideo(a: ParsedVideoData | undefined, b: ParsedVideoData | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.id !== b.id) return false;
+  if (Boolean(a.ageRestricted) !== Boolean(b.ageRestricted)) return false;
+  const warningsA = a.contentWarnings ?? [];
+  const warningsB = b.contentWarnings ?? [];
+  return warningsA.length === warningsB.length && warningsA.every((label, index) => label === warningsB[index]);
+}
+
 export function LegacyVineVideoPage() {
   const { legacyVineId: routeId } = useParams<{ legacyVineId: string }>();
   const { pathname } = useLocation();
@@ -35,14 +44,15 @@ export function LegacyVineVideoPage() {
   // Once the lookup settles, the resolved event ID stays stable on screen across
   // transient refetch failures (so a network blip never drops a playing clip) or
   // lookups returning a different event. Same-event refetches refresh moderation
-  // fields, and a definitive 404/410 removal clears the held clip immediately.
+  // fields (avoiding state updates when only object identity changes), and a
+  // definitive 404/410 removal clears the held clip immediately.
   const [resolved, setResolved] = useState<{ routeId: string; video: ParsedVideoData; settled: boolean } | null>(null);
   const held = resolved?.routeId === legacyVineId ? resolved : null;
   const resolvedVideo = isDefinitiveNotFound
     ? undefined
     : held?.settled
-      ? (video && video.id === held.video.id ? video : held.video)
-      : (video ?? held?.video);
+      ? (video && video.id === held.video.id && !hasSameArchiveVideo(held.video, video) ? video : held.video)
+      : (video && held?.video && hasSameArchiveVideo(held.video, video) ? held.video : (video ?? held?.video));
   const current = resolvedVideo
     ? { routeId: legacyVineId, video: resolvedVideo, settled: Boolean(held?.settled) || !isLookupPending }
     : null;

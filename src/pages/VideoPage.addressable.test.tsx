@@ -445,6 +445,41 @@ describe('VideoPage author-named video links', () => {
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining(`/video/${otherClip1}`));
   });
 
+  it('pins the exact archive event at index 0 and deduplicates when page 1 contains a newer replacement at the same address', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const replacementEventId = '7'.repeat(64);
+    const otherClip = 'e'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-exact-vs-replacement' || lookupId === resolvedEventId) {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'shared-address-d', video_url: 'https://media.example/exact.mp4',
+          classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+    mockSearchVideos.mockResolvedValue({
+      videos: [
+        {
+          id: replacementEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
+          d_tag: 'shared-address-d', video_url: 'https://media.example/replacement.mp4',
+        },
+        {
+          id: otherClip, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_010,
+          d_tag: 'other-clip-d', video_url: 'https://media.example/other.mp4',
+        },
+      ],
+    });
+
+    client = renderAt('/v/legacy-exact-vs-replacement?source=search&q=classic');
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards.map(c => c.textContent)).toEqual([resolvedEventId, otherClip]);
+    });
+  });
+
   it('applies updated age-restriction from the event-ID lookup onto the pinned archive card in the queue', async () => {
     const resolvedEventId = 'd'.repeat(64);
     const otherClip = 'e'.repeat(64);
