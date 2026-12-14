@@ -277,8 +277,9 @@ Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 the SPA shell for dotted video coordinate paths on both routes. For original
 Vine URLs, both edges and the app use the original path as the canonical link.
 The app resolves the exact Nostr event even when the Vine archive ID differs
-from the event ID and the `d` tag, and retains that resolved clip if a later
-event-ID lookup fails. Archive pages publish the same thumbnail card in the app
+from the event ID and the `d` tag. Until the exact event is verified, the app
+withholds playback and preview media and offers a retry on failure. A failed
+background refresh keeps the previously verified clip and its restrictions. Archive pages publish the same thumbnail card in the app
 and playable social-crawler metadata on both edges as `/video/` pages.
 
 ## Styling

@@ -270,8 +270,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const isPinnedArchiveRemoved = Boolean(
     archiveEventId && standardPlayback.isDefinitiveNotFound,
   );
+  const archiveLookupFailed = Boolean(archiveEventId && standardPlayback.needsLookupRetry);
   const awaitingArchiveVerification = Boolean(
-    archiveEventId && standardPlayback.isInitialLookupPending,
+    archiveEventId && (standardPlayback.isInitialLookupPending || archiveLookupFailed),
   );
   const restorationVideosList = restorations?.videos;
   const restorationIsVideoAllowed = restorations?.isVideoAllowed;
@@ -395,7 +396,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     () => isFeaturedTabUnavailable ? { source: 'trending' } : context,
     [context, isFeaturedTabUnavailable]
   );
-  const shouldEnableWebsocketNavigation = !isRestorations && !isPinnedArchiveRemoved && !!lookupId && !funnelcakeLoading && (
+  const shouldEnableWebsocketNavigation = !isRestorations && !isPinnedArchiveRemoved && !awaitingArchiveVerification && !!lookupId && !funnelcakeLoading && (
     !funnelcakeVideo ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)
   );
@@ -542,7 +543,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   );
   const isLoading = awaitingArchiveVerification || (!fallbackArchiveVideo && !isPinnedArchiveRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading)));
 
-  usePageContentReady(isLoading ? null : currentVideo ? 'ready' : 'error');
+  usePageContentReady(archiveLookupFailed ? 'error' : isLoading ? null : currentVideo ? 'ready' : 'error');
 
   // Calculate navigation state from available videos
   const currentIndex = useMemo(() => {
@@ -1347,6 +1348,17 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
             <p className="text-destructive">{t('videoPage.noVideoId')}</p>
           </CardContent>
         </Card>
+      </div>
+    );
+  }
+
+  if (archiveLookupFailed) {
+    return (
+      <div className="container py-6 space-y-4" role="alert">
+        <p>{t('profilePage.failedToLoadVideos')}</p>
+        <Button variant="outline" disabled={standardPlayback.isLookupPending} onClick={standardPlayback.retryLookup}>
+          {t('profilePage.tryAgain')}
+        </Button>
       </div>
     );
   }

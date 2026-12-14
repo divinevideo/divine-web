@@ -271,23 +271,32 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
   });
 
-  it('keeps playing the resolved archive clip when the subsequent event-ID lookup fails transiently', async () => {
+  it('covers an unverified archive clip until retry succeeds and keeps it through a failed refresh', async () => {
     const resolvedEventId = 'd'.repeat(64);
+    const clip = {
+      id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+      thumbnail: 'https://media.example/classic.jpg', classic: true, platform: 'vine',
+    };
+    let available = false;
     mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
-      if (lookupId === 'legacy12345') {
-        return {
-          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
-          d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
-          classic: true, platform: 'vine',
-        };
-      }
+      if (lookupId === 'legacy12345' || available) return clip;
       throw new Error('Funnelcake temporarily unavailable (503)');
     });
+    mockSearchVideos.mockResolvedValue({ videos: [clip] });
+    client = renderAt('/v/legacy12345?source=search&q=classic');
 
-    client = renderAt('/v/legacy12345');
-
+    const retry = await screen.findByRole('button', { name: /try again/i });
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', '/og.avif');
+    available = true;
+    fireEvent.click(retry);
     expect(await screen.findByTestId('video-card')).toHaveTextContent(resolvedEventId);
-    expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
+
+    available = false;
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
+    expect(screen.getByTestId('video-card')).toHaveTextContent(resolvedEventId);
+    expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
   });
 
   it('clears playback and closes fullscreen when the pinned event lookup returns definitive removal while alias stays cached', async () => {
@@ -695,9 +704,8 @@ describe('VideoPage author-named video links', () => {
     cleanup();
     renderAt('/v/legacy-shared-cache', client);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('video-card')).toHaveTextContent(resolvedEventId);
-    });
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('video-card')).toBeNull();
     expect(screen.queryByText('Video not found')).not.toBeInTheDocument();
   });
 
@@ -939,7 +947,7 @@ describe('VideoPage author-named video links', () => {
     });
   });
 
-  it('preserves age-restriction metadata from archiveVideo when event-ID lookup falls back to relay wsVideo', async () => {
+  it('keeps the relay copy covered when the first exact lookup fails', async () => {
     const resolvedEventId = 'd'.repeat(64);
     relayEvents.push({
       id: resolvedEventId,
@@ -968,13 +976,9 @@ describe('VideoPage author-named video links', () => {
 
     client = renderAt('/v/legacy-restricted-ws');
 
-    const card = await screen.findByTestId('video-card');
-    expect(card).toHaveTextContent(resolvedEventId);
-    await waitFor(() => expect(mockQuery).toHaveBeenCalled());
-    await waitFor(() => {
-      expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
-      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
-    });
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', '/og.avif');
   });
 
   it('keeps a pinned archive clip stably at index 0 and deduplicates it when a later page returns the same address', async () => {

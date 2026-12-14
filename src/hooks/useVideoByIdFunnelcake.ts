@@ -69,6 +69,8 @@ interface UseVideoByIdResult {
   isLookupPending: boolean;
   /** True only before the first strict single-video lookup resolves or fails (false during background refetches). */
   isInitialLookupPending: boolean;
+  needsLookupRetry: boolean;
+  retryLookup: () => void;
   /** True only when the direct single-video lookup succeeded with a definitive not-found (not a transient error). */
   isDefinitiveNotFound: boolean;
   error: Error | null;
@@ -651,6 +653,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       && distinguishNotFound
       && singleVideoQuery.isPending
     ),
+    needsLookupRetry: Boolean(
+      enabled && distinguishNotFound && !singleVideoQuery.isPending
+      && !directVideo && !directPreservedRestrictions && !singleVideoQuery.data?.wasRemoved
+    ),
+    retryLookup: () => { void singleVideoQuery.refetch(); },
     isDefinitiveNotFound: Boolean(
       enabled
       && distinguishNotFound
