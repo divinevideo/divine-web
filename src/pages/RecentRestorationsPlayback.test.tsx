@@ -472,10 +472,9 @@ describe('Restorations playback', () => {
       d_tag: 'shared-vine-slug',
       age_restricted: true,
     };
-    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
-      batch,
-      next_offset: null,
-      data: [newerRestrictedRow, rawVideo(1)],
+    let resolveBatch!: (response: Response) => void;
+    const fetchPage = vi.fn(() => new Promise<Response>((resolve) => {
+      resolveBatch = resolve;
     }));
     vi.stubGlobal('fetch', fetchPage);
     localStorage.setItem('hide-age-restricted-videos', 'true');
@@ -510,6 +509,14 @@ describe('Restorations playback', () => {
           </MemoryRouter>
         </QueryClientProvider>,
       );
+
+      // Must stay in loading state until the restoration batch establishes eligibility.
+      expect(screen.queryByRole('article', { name: 'Older unflagged archive copy' })).toBeNull();
+      resolveBatch(Response.json({
+        batch,
+        next_offset: null,
+        data: [newerRestrictedRow, rawVideo(1)],
+      }));
 
       expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
       expect(screen.queryByRole('article', { name: 'Older unflagged archive copy' })).toBeNull();

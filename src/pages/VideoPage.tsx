@@ -405,7 +405,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   }, [archiveWithRestorationRestrictions, funnelcakeVideo, wsVideo, rawVideos]);
   const fallbackArchiveVideo = knownArchiveRestrictions
     && !(isRestorations && (
-      exactRestorationWasFiltered
+      restorations.query.isLoading
+      || seekingRestoration
+      || exactRestorationWasFiltered
       || (restorations.expired && !restorationVideo)
       || !restorations.isVideoAllowed(knownArchiveRestrictions)
     ))
