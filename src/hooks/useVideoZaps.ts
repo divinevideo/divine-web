@@ -2,7 +2,7 @@
 // ABOUTME: Uses Funnelcake GET /api/videos/{id}/zaps with keyset pagination, revision confirmation, and WS fallback
 
 import { useMemo, useRef } from 'react';
-import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -229,6 +229,7 @@ export function useVideoZaps(
   options: UseVideoZapsOptions = {},
 ): UseVideoZapsResult {
   const { nostr } = useNostr();
+  const queryClient = useQueryClient();
   const { snapshot: walletSnapshot } = useCashuWallet();
   const author = useAuthor(options.enabled !== false && target?.event ? target.pubkey : undefined);
   const apiUrl = API_CONFIG.funnelcake.baseUrl;
@@ -249,9 +250,13 @@ export function useVideoZaps(
 
   const allowedMints = useMemo(() => new Set(allowedMintsList), [allowedMintsList]);
   const verifyDleq = options.verifyDleq ?? verifyDleqLazy;
+  const rawQueryKey = useMemo(
+    () => ['video-zaps', videoId, target?.pubkey ?? '', targetCoordinate ?? ''] as const,
+    [videoId, target?.pubkey, targetCoordinate],
+  );
 
   const rawQuery = useInfiniteQuery<RawVideoZapsPage>({
-    queryKey: ['video-zaps', videoId, target?.pubkey ?? '', targetCoordinate ?? ''],
+    queryKey: rawQueryKey,
     enabled,
     initialPageParam: undefined as string | undefined,
     staleTime: 10_000,
@@ -322,6 +327,14 @@ export function useVideoZaps(
         } catch (err) {
           if (isAbortError(err)) throw err;
         }
+      }
+
+      // If this video already has cached paginated REST pages, treat a transient
+      // REST outage on refresh as an error so React Query keeps all loaded REST
+      // pages and their cursor intact instead of overwriting with a single WS page.
+      const existingData = queryClient.getQueryData<InfiniteData<RawVideoZapsPage>>(rawQueryKey);
+      if (existingData?.pages.some((page) => page.source === 'rest' && !page.denied)) {
+        throw new Error('Funnelcake API temporarily unavailable during zap refresh');
       }
 
       const filters: Array<Record<string, unknown>> = [

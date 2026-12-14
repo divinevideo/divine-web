@@ -1491,25 +1491,38 @@ describe('nutzaps', () => {
     expect(sendLockedSpy).not.toHaveBeenCalled();
 
     // 2. Routing expired before commit (including when clock advances during
-    // the wallet read / mint setup right before beforeSend): never call swap.
+    // the durable IndexedDB journal write right before swap dispatch): clear the
+    // unsent journal entry, never dispatch the swap, and keep balance intact.
     lockHeld = false;
     let clockMs = 1_000_000;
     const timed = sender({ now: () => clockMs });
     await timed.wallet.load();
     await fund(timed, 100);
+    const origUpdate = timed.store.update.bind(timed.store);
+    let advancedDuringJournal = false;
+    vi.spyOn(timed.store, 'update').mockImplementation(async (change) => {
+      const result = await origUpdate(change);
+      if (!advancedDuringJournal && result.pendingOps.some((op) => op.kind === 'lock')) {
+        advancedDuringJournal = true;
+        clockMs = 2_000_000;
+      }
+      return result;
+    });
+    const origSendLocked = timed.mint.sendLocked.bind(timed.mint);
     let swapSubmitted = false;
-    vi.spyOn(timed.mint, 'sendLocked').mockImplementationOnce(async (_m, _p, _a, _l, beforeSend) => {
-      clockMs = 2_000_000;
+    vi.spyOn(timed.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
       await beforeSend?.({ keep: [], send: [] }, []);
       swapSubmitted = true;
-      throw new Error('should not reach swap');
+      return origSendLocked(m, p, a, l);
     });
     const expiredSend = await timed.wallet.sendNutzap(recipientInfo(), 21, target, '', {
       refreshRouting: async () => ({ ...recipientInfo(), expiresAt: 1500 }),
     });
+    expect(advancedDuringJournal).toBe(true);
     expect(expiredSend).toEqual({ status: 'failed', reason: 'routing-expired' });
     expect(swapSubmitted).toBe(false);
     expect(timed.wallet.getSnapshot().total).toBe(100);
+    expect((await timed.store.read()).pendingOps).toHaveLength(0);
 
     // 3. Routing rotated while waiting on the wallet lock: locks to the rotated key.
     const rotatedKey = `02${v.WALLET_XONLY_EVEN}`;

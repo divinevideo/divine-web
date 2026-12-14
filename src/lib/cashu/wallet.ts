@@ -1650,13 +1650,19 @@ export class CashuWallet {
           amount,
           activeInfo.lockPubkey,
           async (outputs, spends) => {
-            // Re-check expiry immediately before persisting the operation and
-            // issuing the swap so clock advancement during mint setup or
-            // state reads never commits ecash to expired routing.
+            // Re-check expiry before and immediately after the durable journal
+            // commit so clock advancement during mint setup or IndexedDB writes
+            // never dispatches a swap against expired routing.
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
               throw new RoutingExpiredBeforeCommit();
             }
             await recordLock(outputs, spends);
+            if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+              await this.settle(() => this.update((pendingState) => {
+                pendingState.pendingOps = pendingState.pendingOps.filter((pending) => pending.id !== operationId);
+              }));
+              throw new RoutingExpiredBeforeCommit();
+            }
           },
         );
       } catch (error) {

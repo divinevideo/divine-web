@@ -656,6 +656,66 @@ describe('useVideoZaps', () => {
     expect(active).toBe(0);
   });
 
+  it('preserves loaded REST pages and cursor when a background refresh hits a transient REST outage', async () => {
+    const senderSk = generateSecretKey();
+    const page2Proof = JSON.stringify({
+      ...JSON.parse(V6_PROOF_TAG),
+      amount: 16,
+      secret: JSON.stringify(['P2PK', { nonce: 'refresh-preserve-page2', data: `02${WALLET_XONLY_ODD}` }]),
+    });
+    const page2Nutzap = finalizeEvent({
+      kind: 9321,
+      created_at: V9_NUTZAP.created_at - 50,
+      content: '',
+      tags: [
+        ['proof', page2Proof],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, senderSk);
+
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: 'z:page2', has_more: true },
+      })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [page2Nutzap],
+        pagination: { next_cursor: 'z:page3', has_more: true },
+      })
+      .mockResolvedValueOnce({ status: 'unavailable' });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const verifyDleq = vi.fn(async () => true);
+
+    const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper });
+
+    await waitFor(() => expect(result.current.count).toBe(1));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.count).toBe(2));
+    expect(result.current.cashuTotalSats).toBe(24);
+    expect(result.current.hasMore).toBe(true);
+
+    // Background refetch hits a transient REST outage: must preserve both loaded
+    // REST pages and the cursor rather than falling back to an unpaginated WS page.
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['video-zaps', V9_VIDEO_ID] });
+    });
+
+    expect(mocks.nostrQuery).not.toHaveBeenCalled();
+    expect(result.current.count).toBe(2);
+    expect(result.current.cashuTotalSats).toBe(24);
+    expect(result.current.hasMore).toBe(true);
+  });
+
   it('uses a structured recipient mint authorization key so removing sat support invalidates cached Cashu rows even with delimiter characters', async () => {
     const wrapper = createWrapper();
     mocks.fetchVideoZaps.mockResolvedValueOnce({
