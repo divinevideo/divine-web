@@ -388,6 +388,7 @@ export function useVideoZaps(
     staleTime: 30_000,
     gcTime: 60_000,
     retry: false,
+    refetchInterval: (query) => query.state.status === 'error' ? ZAP_VERIFICATION_RETRY_INTERVAL_MS : false,
     queryFn: ({ signal }) => fetchVerifiedNutzapInfo({
       apiUrl,
       nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],

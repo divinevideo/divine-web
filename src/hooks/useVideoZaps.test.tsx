@@ -641,6 +641,35 @@ describe('useVideoZaps', () => {
     await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
   });
 
+  it('retries a failed recipient routing lookup while the history stays open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: null, has_more: false },
+      });
+      mocks.fetchVerifiedNutzapInfo
+        .mockRejectedValueOnce(new Error('Relay read ended before EOSE'))
+        .mockResolvedValue(parseNutzapInfo(V9_NUTZAP_INFO));
+      const verifyDleq = vi.fn(async () => true);
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+
+      await waitFor(() => expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.cashuTotalSats).toBe(0);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
+      expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('createConcurrencyLimiter never exceeds the configured limit during slot handoff', async () => {
     const runLimited = createConcurrencyLimiter(4);
     const signal = new AbortController().signal;
