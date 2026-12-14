@@ -718,6 +718,10 @@ export class ObserverKeysetTransportError extends ObserverMintTransportError {
 const OBSERVER_DLEQ_TIMEOUT_MS = 8_000;
 const OBSERVER_INVENTORY_TTL_MS = 60_000;
 const OBSERVER_FAILURE_TTL_MS = 30_000;
+// Longer than useVideoZaps's 30s retry interval so a single stalled /v1/keys/{id}
+// keyset is skipped on the immediate next pass, letting healthy keysets on the
+// same mint verify before retrying the stalled keyset on a later pass.
+const OBSERVER_KEYSET_FAILURE_TTL_MS = 60_000;
 const observerSatKeysetCache = new Map<string, VerifiedSatKeyset>();
 const observerMintInventoryCache = new Map<string, { expiresAt: number; unitsByKeysetId: Map<string, string> }>();
 const observerFailedMintCache = new Map<string, number>();
@@ -743,12 +747,16 @@ function rememberObserverInventory(mintUrl: string, unitsByKeysetId: Map<string,
   });
 }
 
-function rememberObserverFailure(cache: Map<string, number>, key: string): void {
+function rememberObserverFailure(
+  cache: Map<string, number>,
+  key: string,
+  ttlMs: number = OBSERVER_FAILURE_TTL_MS,
+): void {
   if (cache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }
-  cache.set(key, Date.now() + OBSERVER_FAILURE_TTL_MS);
+  cache.set(key, Date.now() + ttlMs);
 }
 
 function hasRecentObserverFailure(cache: Map<string, number>, key: string): boolean {
@@ -859,18 +867,20 @@ async function loadVerifiedObserverSatKeyset(
     };
   } catch (err) {
     if (isCallerCancellation(signal)) throw err;
-    if (signal?.aborted) {
-      rememberObserverFailure(observerFailedMintCache, mintUrl);
-      throw err instanceof ObserverMintTransportError
-        ? err
-        : new ObserverMintTransportError('Mint observer deadline elapsed', { cause: err });
-    }
-    // Scope single-keyset /v1/keys/{id} failures to that keyset so an unavailable
-    // historical keyset never hides healthy keysets on the same mint.
-    rememberObserverFailure(observerFailedKeysetTransportCache, cacheKey);
+    // `/v1/keysets` already succeeded for this mint, so scope a `/v1/keys/{id}`
+    // error or pass-deadline timeout to this keyset (with a TTL longer than the
+    // 30s retry interval) so the next retry pass skips the stalled keyset and
+    // verifies healthy keysets on the same mint.
+    rememberObserverFailure(
+      observerFailedKeysetTransportCache,
+      cacheKey,
+      OBSERVER_KEYSET_FAILURE_TTL_MS,
+    );
     throw new ObserverKeysetTransportError(
       keysetId,
-      err instanceof Error ? err.message : 'Mint observer keyset fetch failed',
+      signal?.aborted
+        ? 'Mint observer keyset deadline elapsed'
+        : (err instanceof Error ? err.message : 'Mint observer keyset fetch failed'),
       { cause: err },
     );
   }

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as cashu from '@cashu/cashu-ts';
 import { bytesToHex } from '@noble/hashes/utils';
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
+import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure';
 
 import {
   MintRefusedError,
@@ -20,7 +21,18 @@ import {
   type SavedOutputs,
 } from './mint';
 import { sumProofs } from './nip60';
-import { V6_PROOF_TAG, V7_ID_V1, V7_KEYS } from './testVectors';
+import {
+  MINT_1,
+  NOSTR_PUBKEY,
+  V6_PROOF_TAG,
+  V7_ID_V1,
+  V7_KEYS,
+  V9_NUTZAP,
+  V9_VIDEO_D_TAG,
+  V9_VIDEO_ID,
+  WALLET_XONLY_ODD,
+} from './testVectors';
+import { verifyVideoZaps } from '@/lib/zaps/verifyVideoZaps';
 
 const MINT = 'https://mint.example.com';
 
@@ -998,5 +1010,99 @@ describe('a quote locked to a wallet key', () => {
 
     // Healthy keyset on the exact same mint must still verify cleanly.
     expect(await verifyObserverDleq('https://two-keyset-mint.example.com', [proof])).toBe(true);
+  });
+
+  it('skips a stalled /v1/keys/{id} keyset on the 30-second retry pass so healthy receipts on the same mint verify', async () => {
+    vi.useFakeTimers();
+    try {
+      resetObserverKeysetCache();
+      const stalledKeysetId = '00deadbeef999999';
+      const stalledProof = JSON.stringify({
+        ...JSON.parse(V6_PROOF_TAG),
+        id: stalledKeysetId,
+        amount: 16,
+        secret: JSON.stringify(['P2PK', { nonce: 'stalled-keyset-1', data: `02${WALLET_XONLY_ODD}` }]),
+      });
+      const olderStalledReceipt = finalizeEvent({
+        kind: 9321,
+        created_at: V9_NUTZAP.created_at - 100,
+        content: 'Older receipt on stalled keyset',
+        tags: [
+          ['proof', stalledProof],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', V9_VIDEO_ID],
+          ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, generateSecretKey());
+
+      let stalledFetches = 0;
+      let healthyFetches = 0;
+      vi.stubGlobal('fetch', vi.fn((input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/v1/keysets')) {
+          return Promise.resolve(new Response(JSON.stringify({
+            keysets: [
+              { id: stalledKeysetId, unit: 'sat', active: false },
+              { id: V7_ID_V1, unit: 'sat', active: true },
+            ],
+          })));
+        }
+        if (url.endsWith(`/v1/keys/${stalledKeysetId}`)) {
+          stalledFetches += 1;
+          return new Promise<Response>((_resolve, reject) => {
+            if (init?.signal?.aborted) {
+              reject(init.signal.reason);
+              return;
+            }
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+          });
+        }
+        if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+          healthyFetches += 1;
+          return Promise.resolve(new Response(JSON.stringify({
+            keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }],
+          })));
+        }
+        return Promise.resolve(new Response('not found', { status: 404 }));
+      }));
+
+      const verifyParams = {
+        events: [olderStalledReceipt, V9_NUTZAP],
+        target: { pubkey: NOSTR_PUBKEY, event: { id: V9_VIDEO_ID, kind: 34236, dTag: V9_VIDEO_D_TAG } },
+        recipientNutzapInfo: {
+          mints: [{ url: MINT_1, normalized: MINT_1, units: ['sat'] }],
+          relays: ['wss://relay.divine.video'],
+          lockPubkey: `02${WALLET_XONLY_ODD}`,
+        },
+        recipientLightningPubkey: null,
+        allowedMints: new Set([MINT_1]),
+        verifyDleq: verifyObserverDleq,
+      };
+
+      // Pass 1: older stalled keyset hits the shared 8-second pass budget.
+      const pass1Promise = verifyVideoZaps(verifyParams);
+      await vi.advanceTimersByTimeAsync(8_500);
+      const pass1 = await pass1Promise;
+      expect(pass1.entries).toEqual([]);
+      expect(pass1.hasMintTransportFailure).toBe(true);
+      expect(stalledFetches).toBe(1);
+      expect(healthyFetches).toBe(0);
+
+      // Pass 2 (30 seconds later, matching useVideoZaps refetchInterval):
+      // stalled keyset is still in its 60s transport cooldown, so pass 2 skips
+      // it immediately and verifies the newer healthy receipt on the same mint.
+      await vi.advanceTimersByTimeAsync(30_000);
+      const pass2 = await verifyVideoZaps(verifyParams);
+      expect(stalledFetches).toBe(1);
+      expect(healthyFetches).toBe(1);
+      expect(pass2.entries).toHaveLength(1);
+      expect(pass2.entries[0].id).toBe(V9_NUTZAP.id);
+      expect(pass2.cashuTotalSats).toBe(8);
+      expect(pass2.hasMintTransportFailure).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
