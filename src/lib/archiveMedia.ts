@@ -17,18 +17,21 @@ function normalizeHash(value: unknown) {
 
 // Use the same normalized pathname as playback. A Divine URL must identify
 // its own blob, while external media can carry a hash in the event.
-function readMediaUrl(url: string) {
+export function readMediaUrl(url: string) {
   try {
-    const { protocol, hostname, port, pathname } = new URL(url);
+    const parsed = new URL(url);
+    const { protocol, hostname, port, pathname } = parsed;
+    parsed.hash = '';
     if (protocol !== 'https:' && protocol !== 'http:') return null;
-    if (hostname !== 'media.divine.video' && hostname !== 'cdn.divine.video') return {};
+    if (hostname !== 'media.divine.video' && hostname !== 'cdn.divine.video') return { parsed };
     if (protocol !== 'https:' || port) return null;
     const [, name, ...parts] = pathname.split('/');
-    const hash = normalizeHash(name.split('.')[0]);
+    const hash = normalizeHash(/^([a-f0-9]{64})(?:\.[a-z0-9]+)?$/i.exec(name)?.[1]);
     if (!hash) return null;
     const rendition = parts.join('/');
-    if (rendition && !/^(?:\d+p\.mp4|hls\/master\.m3u8|manifest\/video\.m3u8|downloads\/default\.mp4)$/.test(rendition)) return null;
-    return { hash };
+    const supported = /^(?:\d+p\.mp4|hls\/(?:master|stream_(?:480|720)p)\.m3u8|manifest\/video\.m3u8|downloads\/default\.mp4)$/;
+    if (rendition && !supported.test(rendition)) return null;
+    return { parsed, hash };
   } catch {
     return null;
   }
@@ -55,7 +58,7 @@ export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) 
   if (!mediaUrl) return undefined;
   const hashes = new Set<string>();
   const add = (value: unknown) => {
-    const hash = normalizeHash(value);
+    const hash = normalizeHash(typeof value === 'string' ? value.trim() : value);
     if (hash) hashes.add(hash);
   };
   const tags = detail.event.tags ?? [];
@@ -66,7 +69,7 @@ export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) 
   let matched = false;
   for (const tag of renditions) {
     const urls = imetaValues(tag, 'url');
-    if (!urls.includes(mediaUrl)) continue;
+    if (!urls.some(url => readMediaUrl(url)?.parsed.href === source.parsed.href)) continue;
     if (urls.length !== 1) return undefined;
     matched = true;
     imetaValues(tag, 'x').forEach(add);

@@ -227,8 +227,12 @@ describe('functions/[[path]]', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['age', 'unavailable', 'quarantine'])('covers archive media for the %s blob result', async (result) => {
+  it.each(['age', 'unavailable', 'conflict', 'quarantine'])('covers archive media for the %s blob result', async (result) => {
     const sha256 = 'e'.repeat(64);
+    const withheld = result === 'conflict' ? sha256 : 'media.example/clip';
+    const media = result === 'conflict'
+      ? ['imeta', `url https://media.divine.video/${sha256}.mp4 `, `x ${'a'.repeat(64)}`]
+      : ['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg'];
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/index.html')) return new Response(INDEX_HTML);
@@ -237,7 +241,7 @@ describe('functions/[[path]]', () => {
         return Response.json({ sha256, moderated: true, age_restricted: result === 'age', blocked: false, quarantined: result === 'quarantine' });
       }
       return Response.json({
-        event: { id: ARCHIVE_EVENT_ID, tags: [['platform', 'vine'], ['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg']] },
+        event: { id: ARCHIVE_EVENT_ID, tags: [['platform', 'vine'], media] },
         stats: { sha256, moderation_labels: [] },
       });
     }));
@@ -246,8 +250,8 @@ describe('functions/[[path]]', () => {
       next: async () => new Response(null, { status: 404 }),
       env: {},
     });
-    expect(await (await request('/v/classic')).text()).not.toContain('media.example/clip');
-    expect(await (await request(`/video/${ARCHIVE_EVENT_ID}`)).text()).not.toContain('media.example/clip');
+    expect(await (await request('/v/classic')).text()).not.toContain(withheld);
+    expect(await (await request(`/video/${ARCHIVE_EVENT_ID}`)).text()).not.toContain(withheld);
     const embed = await request(`/embed/${ARCHIVE_EVENT_ID}`);
     expect(embed.status).toBe(404);
     expect(embed.headers.get('cache-control')).toBe('no-store');

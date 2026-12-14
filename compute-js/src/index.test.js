@@ -448,25 +448,29 @@ describe('original classic video paths', () => {
     }
   });
 
-  it.each(['age', 'unavailable', 'blocked'])('withholds archive media and embeds for the %s blob result', async (result) => {
+  it.each(['age', 'unavailable', 'conflict', 'blocked'])('withholds archive media and embeds for the %s blob result', async (result) => {
     const sha256 = 'e'.repeat(64);
+    const withheld = result === 'conflict' ? sha256 : 'media.example/clip';
+    const media = result === 'conflict'
+      ? ['imeta', `url https://media.divine.video/${sha256}.mp4 `, `x ${'a'.repeat(64)}`]
+      : ['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg'];
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === `https://moderation-api.divine.video/check-result/${sha256}`) {
         if (result === 'unavailable') return new Response(null, { status: 503 });
         return Response.json({ sha256, moderated: true, age_restricted: result === 'age', blocked: result === 'blocked' });
       }
       return Response.json({
-        event: { id: eventId, tags: [['platform', 'vine'], ['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg']] },
+        event: { id: eventId, tags: [['platform', 'vine'], media] },
         stats: { sha256, moderation_labels: [] },
       });
     });
     try {
       for (const agent of ['Mozilla/5.0', 'Twitterbot/1.0']) {
         const page = await dispatch('/v/classic', 'divine.video', { 'User-Agent': agent });
-        expect(await page.text()).not.toContain('media.example/clip');
+        expect(await page.text()).not.toContain(withheld);
       }
       const card = await dispatch(`/video/${eventId}`, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
-      expect(await card.text()).not.toContain('media.example/clip');
+      expect(await card.text()).not.toContain(withheld);
       const embed = await dispatch(`/embed/${eventId}`, 'divine.video');
       expect(embed.status).toBe(404);
       expect(embed.headers.get('cache-control')).toBe('no-store');

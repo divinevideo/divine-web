@@ -44,9 +44,10 @@ describe('archiveMediaHash', () => {
     expect(archiveMediaHash({ event, stats: { sha256: hash } }, media)).toBeUndefined();
   });
 
-  it('withholds a conflicting hash for a Divine media URL', () => {
+  it.each(['', ' ', '  '])('withholds a conflicting hash for equivalent Divine URLs (%j)', (padding) => {
     const media = `https://media.divine.video/${'c'.repeat(64)}/720p.mp4`;
-    const event = { tags: [['imeta', `url ${media}`, `x ${hash}`]] };
+    const event = { tags: [['imeta', `url ${media}${padding}`, `x ${hash}`]] };
+    expect(archiveMediaHash({ event }, media + padding)).toBeUndefined();
     expect(archiveMediaHash({ event }, media)).toBeUndefined();
   });
 });
