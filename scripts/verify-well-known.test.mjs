@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   componentPatternMatchesPath,
+  componentsClaimPath,
   declaredComponentsClaimExit,
   missingRequiredAasaPaths,
 } from './verify-well-known.mjs';
@@ -41,15 +42,12 @@ describe('verify-well-known universal link guard', () => {
   });
 
   it('claims short links but leaves Series links on the web', () => {
-    const claimsPath = (path) => servedAasa.applinks.details.some(({ components }) => {
-      const match = components.find((component) =>
-        typeof component['/'] === 'string' && componentPatternMatchesPath(component['/'], path),
-      );
-      return Boolean(match && match.exclude !== true);
-    });
+    const claimsPath = (path) => servedAasa.applinks.details.some(({ components }) =>
+      componentsClaimPath(components, path),
+    );
 
-    expect(claimsPath('/l/example')).toBe(true);
-    expect(claimsPath('/series/npub1example')).toBe(false);
+    expect(claimsPath('/l/Abc12345')).toBe(true);
+    expect(claimsPath(`/series/${'0'.repeat(64)}`)).toBe(false);
   });
 
   it('reports a required path the association leaves out or excludes', () => {
