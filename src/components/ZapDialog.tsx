@@ -63,6 +63,7 @@ interface ZapContentProps {
   totalZappedSats: number;
   hasMoreZaps: boolean;
   isFetchingMoreZaps: boolean;
+  isLoadMoreZapsError: boolean;
   onLoadMoreZaps: () => void;
   handleZap: () => void;
   handleCopy: () => void;
@@ -109,6 +110,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   totalZappedSats,
   hasMoreZaps,
   isFetchingMoreZaps,
+  isLoadMoreZapsError,
   onLoadMoreZaps,
   handleZap,
   handleCopy,
@@ -276,19 +278,23 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             )}
           </Button>
         </div>
-        {recentZaps.length > 0 && (
+        {(recentZaps.length > 0 || hasMoreZaps || isLoadMoreZapsError) && (
           <div className="px-4 pb-4 space-y-2" data-testid="zap-recent-list">
             <Separator />
-            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
-              <Zap className="h-3.5 w-3.5" />
-              <span>{t('zapDialog.recentZapsSummary', { total: totalZappedSats.toLocaleString() })}</span>
-            </div>
-            <ul className="space-y-2 max-h-36 overflow-y-auto pr-1">
-              {recentZaps.map((entry) => (
-                <RecentZapRow key={entry.id} entry={entry} />
-              ))}
-            </ul>
-            {hasMoreZaps && (
+            {recentZaps.length > 0 && (
+              <>
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
+                  <Zap className="h-3.5 w-3.5" />
+                  <span>{t('zapDialog.recentZapsSummary', { total: totalZappedSats.toLocaleString() })}</span>
+                </div>
+                <ul className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                  {recentZaps.map((entry) => (
+                    <RecentZapRow key={entry.id} entry={entry} />
+                  ))}
+                </ul>
+              </>
+            )}
+            {(hasMoreZaps || isLoadMoreZapsError) && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -424,6 +430,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
     totalZappedSats: videoZaps.totalSats,
     hasMoreZaps: videoZaps.hasMore,
     isFetchingMoreZaps: videoZaps.isFetchingMore,
+    isLoadMoreZapsError: videoZaps.isLoadMoreError,
     onLoadMoreZaps: videoZaps.loadMore,
     handleZap,
     handleCopy,

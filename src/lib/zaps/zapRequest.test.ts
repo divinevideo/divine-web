@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 
-import { buildZapRequest, fetchZapInvoice, invoiceAmountMsat } from './zapRequest';
+import { buildZapRequest, fetchZapInvoice, invoiceAmountMsat, resolveZapProviderInfo } from './zapRequest';
 import { zapTargetFromVideo } from './zapTarget';
 
 const CREATOR = 'aa'.repeat(32);
@@ -97,5 +97,46 @@ describe('fetchZapInvoice', () => {
   it('reports an HTTP failure', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 502 })));
     await expect(fetchZapInvoice('https://pay.example.com/cb', 1000, zapRequest)).rejects.toThrow('HTTP 502');
+  });
+});
+
+describe('resolveZapProviderInfo', () => {
+  const PROVIDER_PUBKEY = 'dd'.repeat(32);
+
+  it('resolves callback and nostrPubkey from lud16', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: PROVIDER_PUBKEY.toUpperCase(),
+      callback: 'https://pay.example.com/lnurlp/alice/callback',
+    }))));
+
+    const info = await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' });
+    expect(info).toEqual({
+      callback: 'https://pay.example.com/lnurlp/alice/callback',
+      nostrPubkey: PROVIDER_PUBKEY,
+    });
+  });
+
+  it('rejects providers without allowsNostr, invalid nostrPubkey, or non-https callback', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: false,
+      nostrPubkey: PROVIDER_PUBKEY,
+      callback: 'https://pay.example.com/cb',
+    }))));
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: 'not-hex',
+      callback: 'https://pay.example.com/cb',
+    }))));
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: PROVIDER_PUBKEY,
+      callback: 'http://pay.example.com/cb',
+    }))));
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
   });
 });

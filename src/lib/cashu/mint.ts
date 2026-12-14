@@ -690,3 +690,130 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
   };
 }
+
+interface VerifiedSatKeyset {
+  id: string;
+  keys: Record<string, string>;
+}
+
+const OBSERVER_KEYSET_CACHE_LIMIT = 128;
+const observerSatKeysetCache = new Map<string, VerifiedSatKeyset>();
+
+function rememberObserverKeyset(cacheKey: string, keyset: VerifiedSatKeyset): void {
+  if (observerSatKeysetCache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
+    const oldest = observerSatKeysetCache.keys().next().value;
+    if (oldest !== undefined) observerSatKeysetCache.delete(oldest);
+  }
+  observerSatKeysetCache.set(cacheKey, keyset);
+}
+
+export function resetObserverKeysetCache(): void {
+  observerSatKeysetCache.clear();
+}
+
+async function fetchJsonNoRedirect(url: string, signal?: AbortSignal): Promise<unknown> {
+  const timeoutSignal = AbortSignal.timeout(MINT_REQUEST_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  const response = await fetch(url, {
+    redirect: 'error',
+    signal: combinedSignal,
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`Mint observer request failed: HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+async function loadVerifiedObserverSatKeyset(
+  mintUrl: string,
+  keysetId: string,
+  signal?: AbortSignal,
+): Promise<VerifiedSatKeyset | null> {
+  if (!isSupportedKeysetId(keysetId)) return null;
+
+  const cacheKey = `${mintUrl}\0${keysetId}`;
+  const cached = observerSatKeysetCache.get(cacheKey);
+  if (cached) return cached;
+
+  const keysetsPayload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, signal) as {
+    keysets?: Array<{ id?: unknown; unit?: unknown }>;
+  };
+  const listed = Array.isArray(keysetsPayload?.keysets)
+    ? keysetsPayload.keysets.find((entry) => entry?.id === keysetId)
+    : undefined;
+  if (!listed || listed.unit !== WALLET_UNIT) {
+    return null;
+  }
+
+  const keysPayload = await fetchJsonNoRedirect(
+    `${mintUrl}/v1/keys/${encodeURIComponent(keysetId)}`,
+    signal,
+  ) as {
+    keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }>;
+  };
+  const matched = Array.isArray(keysPayload?.keysets)
+    ? keysPayload.keysets.find((entry) => entry?.id === keysetId && entry?.unit === WALLET_UNIT)
+    : undefined;
+  if (!matched || !matched.keys || typeof matched.keys !== 'object' || Array.isArray(matched.keys)) {
+    return null;
+  }
+
+  const keys: Record<string, string> = {};
+  for (const [amount, pubkey] of Object.entries(matched.keys as Record<string, unknown>)) {
+    if (typeof pubkey === 'string') {
+      keys[amount] = pubkey;
+    }
+  }
+  if (Object.keys(keys).length === 0) return null;
+
+  const verified: VerifiedSatKeyset = { id: keysetId, keys };
+  rememberObserverKeyset(cacheKey, verified);
+  return verified;
+}
+
+/**
+ * Observer-side NUT-12 DLEQ verification for displaying third-party kind 9321 nutzaps.
+ *
+ * Enforces two guarantees beyond `verifyDleq`:
+ * 1. Rejects HTTP redirects (`redirect: 'error'`) so allowlisted mint URLs cannot
+ *    redirect observer requests to third-party hosts.
+ * 2. Confirms every proof's keyset ID is supported (`00`/`01`) and denominated in
+ *    `sat` before verifying its DLEQ signature offline against those exact keys.
+ */
+export async function verifyObserverDleq(
+  mintUrl: string,
+  proofs: WireProof[],
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (proofs.length === 0) return false;
+  if (signal?.aborted) return false;
+
+  const lib = await loadCashuLib();
+  const keysetsById = new Map<string, VerifiedSatKeyset>();
+
+  for (const proof of proofs) {
+    if (signal?.aborted) return false;
+    if (!isSupportedKeysetId(proof.id) || typeof proof.dleq?.r !== 'string') return false;
+    if (!keysetsById.has(proof.id)) {
+      const keyset = await loadVerifiedObserverSatKeyset(mintUrl, proof.id, signal);
+      if (!keyset) return false;
+      keysetsById.set(proof.id, keyset);
+    }
+  }
+
+  const libProofs = toLib(lib, proofs);
+  for (const proof of libProofs) {
+    const keyset = keysetsById.get(proof.id);
+    if (!keyset) return false;
+    try {
+      if (!lib.hasValidDleq(proof, { id: keyset.id, keys: keyset.keys }, { require: true })) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return true;
+}

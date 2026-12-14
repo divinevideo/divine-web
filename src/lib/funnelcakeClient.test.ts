@@ -1164,14 +1164,24 @@ describe('funnelcakeClient', () => {
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
 
-    it('fetchUserNutzapInfo treats 404, 403, and pre-rollout 400 without tripping circuit breaker', async () => {
+    it('fetchUserNutzapInfo distinguishes missing-event 404 from route-absent 404 and keeps 403/400 out of circuit breaker', async () => {
       const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
       vi.mocked(global.fetch)
-        .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          json: async () => ({ error: 'Event not found' }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          json: async () => { throw new SyntaxError('Unexpected end of JSON'); },
+        } as unknown as Response)
         .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
         .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
 
       expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'not_found' });
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'unavailable' });
       expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'not_found' });
       expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'unavailable' });
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
@@ -1223,16 +1233,32 @@ describe('funnelcakeClient', () => {
       );
     });
 
-    it('fetchVideoZaps returns null on 404/400/dot-segments without tripping circuit breaker and throws on 503', async () => {
+    it('fetchVideoZaps returns null on 404/403/400/dot-segments without tripping circuit breaker, respects abort during error read, and throws on 503', async () => {
       const { fetchVideoZaps } = await import('./funnelcakeClient');
       expect(await fetchVideoZaps(API_URL, '..')).toBeNull();
       expect(global.fetch).not.toHaveBeenCalled();
 
       vi.mocked(global.fetch)
         .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
         .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
       expect(await fetchVideoZaps(API_URL, 'video-1')).toBeNull();
       expect(await fetchVideoZaps(API_URL, 'video-1')).toBeNull();
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toBeNull();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      const controller = new AbortController();
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: 'Service Unavailable',
+        text: async () => {
+          const abortErr = new DOMException('Aborted', 'AbortError');
+          controller.abort(abortErr);
+          throw abortErr;
+        },
+      } as unknown as Response);
+      await expect(fetchVideoZaps(API_URL, 'video-1', { signal: controller.signal })).rejects.toThrow();
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
 
       vi.mocked(global.fetch).mockResolvedValueOnce({

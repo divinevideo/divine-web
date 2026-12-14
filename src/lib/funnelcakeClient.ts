@@ -1686,8 +1686,19 @@ export async function fetchUserNutzapInfo(
       },
     });
 
-    if (response.status === 404 || response.status === 403) {
+    if (response.status === 403) {
       return { status: 'not_found' };
+    }
+
+    if (response.status === 404) {
+      const errorBody = await response.json().catch(() => {
+        combinedSignal.throwIfAborted();
+        return null;
+      }) as { error?: unknown } | null;
+      if (errorBody && errorBody.error === 'Event not found') {
+        return { status: 'not_found' };
+      }
+      return { status: 'unavailable' };
     }
 
     if (response.status === 400) {
@@ -1755,12 +1766,16 @@ export async function fetchVideoZaps(
       },
     });
 
-    if (response.status === 404 || response.status === 400) {
+    if (response.status === 404 || response.status === 403 || response.status === 400) {
       return null;
     }
 
     if (!response.ok) {
-      const errorText = await response.text().catch(() => 'Unknown error');
+      const errorText = await response.text().catch(() => {
+        combinedSignal.throwIfAborted();
+        return 'Unknown error';
+      });
+      combinedSignal.throwIfAborted();
       recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
       throw new FunnelcakeApiError(
         `Funnelcake video zaps error: ${response.status} ${response.statusText}`,

@@ -609,10 +609,13 @@ holds no Lightning or network code.
   [`src/lib/zaps/nutzapInfo.ts`](./src/lib/zaps/nutzapInfo.ts), verifying the
   event signature, author pubkey, and NIP-40 expiration client-side and falling
   back to the primary relay WebSocket when REST is unavailable or pre-rollout.
-  `useAuthor` and `useBatchedAuthors` propagate `profile.lud06` and the cached
-  `has_nutzap_info` hint from Funnelcake profile/bulk responses so `VideoCard`
-  shows the zap trigger only for reachable creators while preserving fallback
-  behavior when the hint is absent. It
+  `useZaps` keeps its send lookup out of the observer cache and refreshes kind
+  10019 right before locking ecash so replaced, withdrawn, or expired payment
+  routing is never reused. `useAuthor` and `useBatchedAuthors` propagate
+  `profile.lud06` and the cached `has_nutzap_info` hint from Funnelcake
+  profile/bulk responses so `VideoCard` shows the zap trigger only for
+  reachable creators while preserving fallback behavior when the hint is
+  absent. It
   moves to the next only after a definite failure: for the Divine wallet, one
   the mint confirms; for Nostr Wallet Connect, a failure before the request
   was sent or a NIP-47 error code with which a wallet declines to attempt the
@@ -626,13 +629,18 @@ holds no Lightning or network code.
   [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
   keyset-paginated raw kind-9321 and kind-9735 receipts from
   `GET /api/videos/{id}/zaps` (falling back to WebSocket on 404/outage) when
-  the lazy `ZapDialog` opens on a video. Every receipt is verified client-side:
-  NIP-57 receipts require valid outer and embedded kind-9734 signatures, matching
-  target tags, and exact BOLT11 amount/description-hash checks deduplicated by
-  payment hash; NIP-61 nutzaps require a valid signature, recipient kind-10019
-  mint and P2PK lock match, proof-secret deduplication, and NUT-12 DLEQ
-  verification limited strictly to default mints and the viewer's own wallet
-  mints so third-party mints are never contacted.
+  the lazy `ZapDialog` opens on a video. Every receipt is verified client-side
+  in chronological order so earlier verified zaps retain attribution against
+  later replays: NIP-57 receipts require signer authorization against the
+  recipient's LNURL `nostrPubkey`, valid outer and embedded kind-9734 signatures
+  bound to the same video target, mandatory BOLT11 `description_hash` and
+  `payment_hash` checks, and exact amount matching; NIP-61 nutzaps require a
+  valid signature, target match, recipient kind-10019 mint and unconditional
+  single-key P2PK lock match, per-proof secret deduplication, and observer
+  NUT-12 DLEQ verification (`verifyObserverDleq`) enforcing a supported `sat`
+  keyset and `redirect: 'error'` strictly on default mints and the viewer's own
+  wallet mints. The dynamic `@/lib/cashu/mint` import stays build-time gated on
+  `isCashuWalletEnabled()` so flag-off production builds emit no Cashu chunk.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
   is the client for the name server's Lightning address API (4 endpoints:
   `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,

@@ -2,13 +2,14 @@
 // ABOUTME: Uses Funnelcake GET /api/videos/{id}/zaps with keyset pagination and WebSocket fallback
 
 import { useMemo } from 'react';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
 
 import { API_CONFIG } from '@/config/api';
 import { PRIMARY_RELAY } from '@/config/relays';
-import { getDefaultCashuMints } from '@/config/wallet';
+import { getDefaultCashuMints, isCashuWalletEnabled } from '@/config/wallet';
+import { useAuthor } from '@/hooks/useAuthor';
 import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { tryNormalizeMintUrl } from '@/lib/cashu/mintUrl';
 import { KIND_NUTZAP, type WireProof } from '@/lib/cashu/nip60';
@@ -23,6 +24,7 @@ import {
   type VerifiedZapEntry,
   type VerifyDleqFn,
 } from '@/lib/zaps/verifyVideoZaps';
+import { resolveZapProviderInfo } from '@/lib/zaps/zapRequest';
 import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 const VIDEO_ZAPS_PAGE_SIZE = 50;
@@ -35,20 +37,23 @@ interface RawVideoZapsPage {
   hasMore: boolean;
 }
 
-let cachedMintVerifyDleq: VerifyDleqFn | null = null;
-
-async function verifyDleqLazy(mintUrl: string, proofs: WireProof[]): Promise<boolean> {
-  if (!cachedMintVerifyDleq) {
-    const { createMintOps } = await import('@/lib/cashu/mint');
-    const mintOps = createMintOps();
-    cachedMintVerifyDleq = (url, wireProofs) => mintOps.verifyDleq(url, wireProofs);
-  }
-  return cachedMintVerifyDleq(mintUrl, proofs);
+async function verifyDleqLazy(
+  mintUrl: string,
+  proofs: WireProof[],
+  signal?: AbortSignal,
+): Promise<boolean> {
+  // Build-time gate: Rollup eliminates `@/lib/cashu/mint` and `@cashu/cashu-ts`
+  // completely when `VITE_CASHU_WALLET_ENABLED` is unset.
+  if (!isCashuWalletEnabled()) return false;
+  const { verifyObserverDleq } = await import('@/lib/cashu/mint');
+  return verifyObserverDleq(mintUrl, proofs, signal);
 }
 
 export interface UseVideoZapsOptions {
   enabled?: boolean;
   recipientNutzapInfo?: NutzapInfo | null;
+  recipientLightningPubkey?: string | null;
+  confirmedRevisionIds?: ReadonlySet<string>;
   verifyDleq?: VerifyDleqFn;
 }
 
@@ -59,7 +64,18 @@ export interface UseVideoZapsResult {
   isLoading: boolean;
   hasMore: boolean;
   isFetchingMore: boolean;
+  isLoadMoreError: boolean;
   loadMore: () => void;
+}
+
+function nutzapInfoFingerprint(info: NutzapInfo | null | undefined): string {
+  if (info === undefined) return 'pending';
+  if (info === null) return 'none';
+  const mints = info.mints
+    .map((mint) => `${mint.normalized}[${[...mint.units].sort().join('|')}]`)
+    .sort()
+    .join(';');
+  return `${info.lockPubkey}::${mints}`;
 }
 
 export function useVideoZaps(
@@ -67,28 +83,25 @@ export function useVideoZaps(
   options: UseVideoZapsOptions = {},
 ): UseVideoZapsResult {
   const { nostr } = useNostr();
-  const queryClient = useQueryClient();
   const { snapshot: walletSnapshot } = useCashuWallet();
+  const author = useAuthor(options.enabled !== false && target?.event ? target.pubkey : undefined);
   const apiUrl = API_CONFIG.funnelcake.baseUrl;
   const videoId = target?.event?.id ?? '';
   const targetCoordinate = target ? zapTargetCoordinate(target) : null;
   const enabled = Boolean(options.enabled !== false && target?.event && videoId);
 
   const allowInsecureLocal = import.meta.env.DEV;
-  const allowedMintsKey = useMemo(() => {
+  // Keep normalized mint URLs structured (never comma-joined/split, since URL paths may contain commas).
+  const allowedMintsList = useMemo(() => {
     const normalized = new Set<string>();
     for (const raw of [...getDefaultCashuMints(), ...walletSnapshot.mints]) {
       const url = tryNormalizeMintUrl(raw, { allowInsecureLocal });
       if (url) normalized.add(url);
     }
-    return Array.from(normalized).sort().join(',');
+    return Array.from(normalized).sort();
   }, [walletSnapshot.mints, allowInsecureLocal]);
 
-  const allowedMints = useMemo(
-    () => new Set(allowedMintsKey ? allowedMintsKey.split(',') : []),
-    [allowedMintsKey],
-  );
-
+  const allowedMints = useMemo(() => new Set(allowedMintsList), [allowedMintsList]);
   const verifyDleq = options.verifyDleq ?? verifyDleqLazy;
 
   const rawQuery = useInfiniteQuery<RawVideoZapsPage>({
@@ -106,11 +119,30 @@ export function useVideoZaps(
     queryFn: async ({ pageParam, signal }) => {
       const cursor = typeof pageParam === 'string' ? pageParam : undefined;
 
+      if (cursor !== undefined) {
+        if (!isFunnelcakeAvailable(apiUrl)) {
+          throw new Error('Funnelcake API unavailable for next zap page');
+        }
+        const restPage = await fetchVideoZaps(apiUrl, videoId, {
+          limit: VIDEO_ZAPS_PAGE_SIZE,
+          cursor,
+          signal,
+        });
+        if (!restPage) {
+          throw new Error('Funnelcake API returned no page for zap cursor');
+        }
+        return {
+          events: restPage.data,
+          source: 'rest',
+          nextCursor: restPage.pagination.next_cursor,
+          hasMore: restPage.pagination.has_more,
+        };
+      }
+
       if (isFunnelcakeAvailable(apiUrl)) {
         try {
           const restPage = await fetchVideoZaps(apiUrl, videoId, {
             limit: VIDEO_ZAPS_PAGE_SIZE,
-            cursor,
             signal,
           });
           if (restPage) {
@@ -123,13 +155,7 @@ export function useVideoZaps(
           }
         } catch (err) {
           if (isAbortError(err)) throw err;
-          if (cursor) throw err;
         }
-      }
-
-      // Only fall back to WebSocket for the initial page (cursor pagination is REST-only).
-      if (cursor) {
-        return { events: [], source: 'ws', nextCursor: null, hasMore: false };
       }
 
       const filters: Array<Record<string, unknown>> = [
@@ -159,32 +185,78 @@ export function useVideoZaps(
     () => (rawPages ? rawPages.flatMap((page) => page.events) : []),
     [rawPages],
   );
-  const rawSource: 'rest' | 'ws' = rawPages?.[0]?.source ?? 'rest';
-  const rawEventIdsKey = useMemo(
-    () => allRawEvents.map((event) => event.id).join(','),
+  const rawEventsFingerprint = useMemo(
+    () => allRawEvents.map((event) => `${event.id}:${event.created_at}:${event.sig}`),
     [allRawEvents],
   );
   const hasAnyNutzap = useMemo(
     () => allRawEvents.some((event) => event.kind === KIND_NUTZAP),
     [allRawEvents],
   );
+  const hasAnyLightningZap = useMemo(
+    () => allRawEvents.some((event) => event.kind === KIND_ZAP_RECEIPT),
+    [allRawEvents],
+  );
 
-  const recipientNutzapKey = options.recipientNutzapInfo
-    ? `${options.recipientNutzapInfo.lockPubkey}:${options.recipientNutzapInfo.mints.map((m) => m.normalized).sort().join(',')}`
-    : (options.recipientNutzapInfo === null ? 'none' : 'auto');
+  const nutzapInfoQuery = useQuery<NutzapInfo | null>({
+    queryKey: ['nutzap-info', target?.pubkey ?? ''],
+    enabled: enabled && rawQuery.isSuccess && hasAnyNutzap && options.recipientNutzapInfo === undefined,
+    staleTime: 30_000,
+    gcTime: 60_000,
+    retry: false,
+    queryFn: ({ signal }) => fetchVerifiedNutzapInfo({
+      apiUrl,
+      nostr,
+      pubkey: target!.pubkey,
+      signal,
+      allowInsecureLocal,
+    }),
+  });
 
-  // Verify accumulated pages together so cross-page proof-secret replays cannot double-count.
+  const lud16 = author.data?.metadata?.lud16;
+  const lud06 = author.data?.metadata?.lud06;
+  const lightningProviderQuery = useQuery<string | null>({
+    queryKey: ['zap-provider-pubkey', target?.pubkey ?? '', lud16 ?? '', lud06 ?? ''],
+    enabled: enabled && rawQuery.isSuccess && hasAnyLightningZap && options.recipientLightningPubkey === undefined && Boolean(lud16 || lud06),
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const provider = await resolveZapProviderInfo({ lud16, lud06 }, signal);
+      return provider?.nostrPubkey ?? null;
+    },
+  });
+
+  const resolvedNutzapInfo = options.recipientNutzapInfo !== undefined
+    ? options.recipientNutzapInfo
+    : (hasAnyNutzap ? (nutzapInfoQuery.data ?? null) : null);
+
+  const resolvedLightningPubkey = options.recipientLightningPubkey !== undefined
+    ? options.recipientLightningPubkey
+    : (hasAnyLightningZap && (lud16 || lud06) ? (lightningProviderQuery.data ?? null) : null);
+
+  const dependenciesReady =
+    (!hasAnyNutzap || options.recipientNutzapInfo !== undefined || !nutzapInfoQuery.isPending) &&
+    (!hasAnyLightningZap || options.recipientLightningPubkey !== undefined || (!author.isLoading && ((!lud16 && !lud06) || !lightningProviderQuery.isPending)));
+
+  const confirmedRevisionsKey = useMemo(
+    () => (options.confirmedRevisionIds ? Array.from(options.confirmedRevisionIds).sort() : []),
+    [options.confirmedRevisionIds],
+  );
+
   const verifiedQuery = useQuery({
     queryKey: [
       'video-zaps-verified',
       videoId,
       target?.pubkey ?? '',
-      rawSource,
-      rawEventIdsKey,
-      allowedMintsKey,
-      recipientNutzapKey,
+      rawEventsFingerprint,
+      allowedMintsList,
+      nutzapInfoFingerprint(hasAnyNutzap ? resolvedNutzapInfo : null),
+      resolvedLightningPubkey ?? '',
+      confirmedRevisionsKey,
     ],
-    enabled: enabled && rawQuery.isSuccess,
+    enabled: enabled && rawQuery.isSuccess && dependenciesReady,
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -192,31 +264,15 @@ export function useVideoZaps(
         return { entries: [] as VerifiedZapEntry[], totalSats: 0, count: 0 };
       }
 
-      let recipientNutzapInfo: NutzapInfo | null = options.recipientNutzapInfo ?? null;
-      if (hasAnyNutzap && options.recipientNutzapInfo === undefined) {
-        recipientNutzapInfo = await queryClient.fetchQuery({
-          queryKey: ['nutzap-info', target.pubkey],
-          staleTime: 30_000,
-          queryFn: ({ signal: infoSignal }) => fetchVerifiedNutzapInfo({
-            apiUrl,
-            nostr,
-            pubkey: target.pubkey,
-            signal: infoSignal,
-            allowInsecureLocal,
-          }),
-        }).catch((err) => {
-          if (isAbortError(err) || signal.aborted) throw err;
-          return null;
-        });
-      }
-
       return verifyVideoZaps({
         events: allRawEvents,
         target,
-        recipientNutzapInfo,
+        recipientNutzapInfo: resolvedNutzapInfo,
+        recipientLightningPubkey: resolvedLightningPubkey,
         allowedMints,
         verifyDleq,
-        source: rawSource,
+        confirmedRevisionIds: options.confirmedRevisionIds,
+        signal,
         allowInsecureLocal,
       });
     },
@@ -228,9 +284,10 @@ export function useVideoZaps(
     entries: verified?.entries ?? [],
     totalSats: verified?.totalSats ?? 0,
     count: verified?.count ?? 0,
-    isLoading: rawQuery.isLoading || (rawQuery.isSuccess && verifiedQuery.isLoading),
+    isLoading: rawQuery.isLoading || (rawQuery.isSuccess && !verified && (verifiedQuery.isLoading || !dependenciesReady)),
     hasMore: Boolean(rawQuery.hasNextPage),
     isFetchingMore: rawQuery.isFetchingNextPage,
+    isLoadMoreError: rawQuery.isFetchNextPageError,
     loadMore: () => {
       if (rawQuery.hasNextPage && !rawQuery.isFetchingNextPage) {
         void rawQuery.fetchNextPage();

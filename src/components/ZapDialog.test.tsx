@@ -73,6 +73,7 @@ beforeEach(() => {
     isLoading: false,
     hasMore: true,
     isFetchingMore: false,
+    isLoadMoreError: false,
     loadMore: mocks.loadMore,
   });
 });
@@ -89,5 +90,24 @@ describe('ZapDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'zapDialog.loadMoreZaps' }));
     expect(mocks.loadMore).toHaveBeenCalledTimes(1);
     expect(mocks.useBatchedAuthors).toHaveBeenCalledWith(['bb'.repeat(32)]);
+  });
+
+  it('keeps Load more reachable when the first page has zero verified entries but more pages exist', () => {
+    mocks.useVideoZaps.mockReturnValue({
+      entries: [],
+      totalSats: 0,
+      count: 0,
+      isLoading: false,
+      hasMore: true,
+      isFetchingMore: false,
+      isLoadMoreError: false,
+      loadMore: mocks.loadMore,
+    });
+
+    render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
+
+    const loadMoreBtn = screen.getByRole('button', { name: 'zapDialog.loadMoreZaps' });
+    fireEvent.click(loadMoreBtn);
+    expect(mocks.loadMore).toHaveBeenCalledTimes(1);
   });
 });

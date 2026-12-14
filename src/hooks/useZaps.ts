@@ -23,6 +23,7 @@ import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
 
 const INVOICE_TIMEOUT_MS = 15000;
+const NUTZAP_SEND_REFRESH_TIMEOUT_MS = 5000;
 
 /** A timeout says nothing about whether the wallet paid; it must not be treated as a failure. */
 function isUnknownOutcome(error: unknown): boolean {
@@ -52,13 +53,15 @@ export function useZaps(
   const lud06 = author.data?.metadata?.lud06;
   const hasLightningAddress = !!(lud16 || lud06);
 
-  // Payment routing is served uncached from REST (`GET /api/users/{pubkey}/events/10019`,
-  // `no-store`) with WebSocket fallback when REST is unavailable or pre-rollout.
+  // Payment routing is fetched fresh from REST (`GET /api/users/{pubkey}/events/10019`,
+  // `no-store`) in its own non-retained cache entry, and re-fetched right before
+  // committing ecash so replaced, expired, or withdrawn routing is never reused.
   const nutzapInfoQuery = useQuery<NutzapInfo | null>({
-    queryKey: ['nutzap-info', recipient ?? ''],
+    queryKey: ['nutzap-info-send', recipient ?? ''],
     enabled: !!recipient && isNutzapSendEnabled(),
     staleTime: 0,
-    gcTime: 60_000,
+    gcTime: 0,
+    refetchOnMount: 'always',
     retry: false,
     queryFn: ({ signal }) => fetchVerifiedNutzapInfo({
       apiUrl,
@@ -68,9 +71,11 @@ export function useZaps(
       allowInsecureLocal: import.meta.env.DEV,
     }),
   });
-  const nutzapInfo = nutzapInfoQuery.data ?? null;
+  const nutzapInfo = nutzapInfoQuery.isSuccess && !nutzapInfoQuery.isFetching
+    ? (nutzapInfoQuery.data ?? null)
+    : null;
 
-  const isResolvingRecipient = author.isLoading || (nutzapInfoQuery.isLoading && nutzapInfoQuery.fetchStatus !== 'idle');
+  const isResolvingRecipient = author.isLoading || nutzapInfoQuery.isFetching;
   const canReceive = hasLightningAddress || nutzapInfo !== null;
 
   useEffect(() => () => {
@@ -112,13 +117,28 @@ export function useZaps(
       }
       if (earlier) return stopAsPending();
 
-      // 1. Nutzap: ecash straight to the creator's wallet, no Lightning hop.
-      if (wallet && nutzapInfo && wallet.canNutzap(nutzapInfo, amount)) {
-        const sent = await wallet.sendNutzap(nutzapInfo, amount, target, comment);
-        if (sent.status === 'paid') {
-          return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
+      // 1. Nutzap: refresh recipient routing right before locking ecash so a
+      // replaced, withdrawn, or expired kind 10019 is never used from cache.
+      if (wallet && isNutzapSendEnabled() && recipient) {
+        let freshNutzapInfo: NutzapInfo | null = null;
+        try {
+          freshNutzapInfo = await fetchVerifiedNutzapInfo({
+            apiUrl,
+            nostr,
+            pubkey: recipient,
+            signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
+            allowInsecureLocal: import.meta.env.DEV,
+          });
+        } catch {
+          freshNutzapInfo = null;
         }
-        if (sent.status === 'unknown') return stopAsPending();
+        if (freshNutzapInfo && wallet.canNutzap(freshNutzapInfo, amount)) {
+          const sent = await wallet.sendNutzap(freshNutzapInfo, amount, target, comment);
+          if (sent.status === 'paid') {
+            return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
+          }
+          if (sent.status === 'unknown') return stopAsPending();
+        }
       }
 
       // 2. Lightning zap: get an invoice for a signed zap request.

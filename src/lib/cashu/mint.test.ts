@@ -14,9 +14,12 @@ import {
   isAlreadySpentRefusal,
   isMintUnreachable,
   isStillWorkingRefusal,
+  resetObserverKeysetCache,
+  verifyObserverDleq,
   type SavedOutputs,
 } from './mint';
 import { sumProofs } from './nip60';
+import { V6_PROOF_TAG, V7_ID_V1, V7_KEYS } from './testVectors';
 
 const MINT = 'https://mint.example.com';
 
@@ -860,5 +863,43 @@ describe('a quote locked to a wallet key', () => {
 
     // Existing melts must still be inspectable so unspent proofs can be settled.
     await expect(ops.getMeltState(MINT, 'melt-1')).resolves.toBe('UNPAID');
+  });
+
+  it('verifyObserverDleq verifies sat keyset DLEQ offline, rejects non-sat keysets, and rejects HTTP redirects', async () => {
+    resetObserverKeysetCache();
+    const proof = JSON.parse(V6_PROOF_TAG);
+    const seenRedirects: Array<RequestRedirect | undefined> = [];
+
+    const stubMintUnit = (unit: string) => {
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        seenRedirects.push(init?.redirect);
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/v1/keysets')) {
+          return new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit, active: true }] }));
+        }
+        if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+          return new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit, keys: V7_KEYS }] }));
+        }
+        return new Response('not found', { status: 404 });
+      }));
+    };
+
+    stubMintUnit('sat');
+    expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(true);
+    expect(seenRedirects.length).toBeGreaterThanOrEqual(2);
+    expect(seenRedirects.every((r) => r === 'error')).toBe(true);
+
+    // Non-sat keyset (e.g. usd) must be rejected even with valid DLEQ signatures.
+    resetObserverKeysetCache();
+    stubMintUnit('usd');
+    expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(false);
+
+    // Redirect rejection from fetch({ redirect: 'error' }) must fail closed.
+    resetObserverKeysetCache();
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      expect(init?.redirect).toBe('error');
+      throw new TypeError('Failed to fetch: redirect not allowed');
+    }));
+    await expect(verifyObserverDleq('https://observer-mint.example.com', [proof])).rejects.toThrow();
   });
 });

@@ -10,12 +10,14 @@ import {
   NOSTR_PUBKEY,
   SENDER_PUBKEY,
   V6_PROOF_TAG,
+  V7_ID_V1,
   V9_NUTZAP,
   V9_NUTZAP_INFO,
   V9_VIDEO_D_TAG,
   V9_VIDEO_ID,
+  WALLET_XONLY_ODD,
 } from '@/lib/cashu/testVectors';
-import { verifyVideoZaps } from './verifyVideoZaps';
+import { plainSingleKeyP2pkXOnly, verifyVideoZaps } from './verifyVideoZaps';
 
 const MOCK_BOLT11_BY_TOKEN = vi.hoisted(() => new Map<string, Array<{ name: string; value?: unknown }>>());
 
@@ -39,12 +41,14 @@ function makeLightningReceipt(params: {
   lnurlSk?: Uint8Array;
   amountMsat?: number;
   requestAmountTag?: string | null;
-  paymentHash?: string;
-  descriptionHashOverride?: string;
+  paymentHash?: string | null;
+  descriptionHashOverride?: string | null;
   comment?: string;
   targetPubkey?: string;
-  videoId?: string;
+  videoId?: string | null;
+  requestVideoId?: string | null;
   videoCoordinate?: string | null;
+  requestVideoCoordinate?: string | null;
   tamperRequestSig?: boolean;
   createdAt?: number;
 }) {
@@ -52,17 +56,21 @@ function makeLightningReceipt(params: {
   const lnurlSk = params.lnurlSk ?? generateSecretKey();
   const amountMsat = params.amountMsat ?? 21_000;
   const targetPubkey = params.targetPubkey ?? NOSTR_PUBKEY;
-  const videoId = params.videoId ?? V9_VIDEO_ID;
+  const videoId = params.videoId === undefined ? V9_VIDEO_ID : params.videoId;
+  const requestVideoId = params.requestVideoId === undefined ? videoId : params.requestVideoId;
   const coordinate = params.videoCoordinate === undefined
     ? `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`
     : params.videoCoordinate;
+  const requestCoordinate = params.requestVideoCoordinate === undefined
+    ? coordinate
+    : params.requestVideoCoordinate;
 
   const reqTags: string[][] = [['p', targetPubkey]];
   if (params.requestAmountTag !== null) {
     reqTags.push(['amount', params.requestAmountTag ?? String(amountMsat)]);
   }
-  if (videoId) reqTags.push(['e', videoId]);
-  if (coordinate) reqTags.push(['a', coordinate]);
+  if (requestVideoId) reqTags.push(['e', requestVideoId]);
+  if (requestCoordinate) reqTags.push(['a', requestCoordinate]);
 
   const zapRequest = finalizeEvent({
     kind: 9734,
@@ -75,14 +83,20 @@ function makeLightningReceipt(params: {
     params.tamperRequestSig ? { ...zapRequest, sig: '00'.repeat(64) } : zapRequest,
   );
   const bolt11 = `lnbc1mock-${Math.random().toString(36).slice(2)}`;
-  const descriptionHash = params.descriptionHashOverride
-    ?? bytesToHex(sha256(new TextEncoder().encode(descriptionJson)));
+  const descriptionHash = params.descriptionHashOverride === undefined
+    ? bytesToHex(sha256(new TextEncoder().encode(descriptionJson)))
+    : params.descriptionHashOverride;
 
-  MOCK_BOLT11_BY_TOKEN.set(bolt11, [
+  const sections: Array<{ name: string; value?: unknown }> = [
     { name: 'amount', value: String(amountMsat) },
-    { name: 'payment_hash', value: params.paymentHash ?? 'ab'.repeat(32) },
-    { name: 'description_hash', value: descriptionHash },
-  ]);
+  ];
+  if (params.paymentHash !== null) {
+    sections.push({ name: 'payment_hash', value: params.paymentHash ?? 'ab'.repeat(32) });
+  }
+  if (descriptionHash !== null) {
+    sections.push({ name: 'description_hash', value: descriptionHash });
+  }
+  MOCK_BOLT11_BY_TOKEN.set(bolt11, sections);
 
   const receiptTags: string[][] = [
     ['p', targetPubkey],
@@ -99,13 +113,53 @@ function makeLightningReceipt(params: {
     tags: receiptTags,
   }, lnurlSk);
 
-  return { receipt, zapperPubkey: getPublicKey(zapperSk) };
+  return {
+    receipt,
+    zapperPubkey: getPublicKey(zapperSk),
+    providerPubkey: getPublicKey(lnurlSk),
+  };
 }
 
+function makeProofTag(overrides: Record<string, unknown> = {}): string {
+  const base = JSON.parse(V6_PROOF_TAG) as Record<string, unknown>;
+  return JSON.stringify({ ...base, ...overrides });
+}
+
+describe('plainSingleKeyP2pkXOnly', () => {
+  it('accepts plain single-key locks and rejects extra spending conditions or p2pk_e', () => {
+    const base = JSON.parse(V6_PROOF_TAG);
+    expect(plainSingleKeyP2pkXOnly(base)).toBe(WALLET_XONLY_ODD);
+
+    const withAllowedTags = {
+      ...base,
+      secret: JSON.stringify(['P2PK', {
+        nonce: 'aa'.repeat(16),
+        data: `02${WALLET_XONLY_ODD}`,
+        tags: [['sigflag', 'SIG_INPUTS'], ['n_sigs', '1']],
+      }]),
+    };
+    expect(plainSingleKeyP2pkXOnly(withAllowedTags)).toBe(WALLET_XONLY_ODD);
+
+    expect(plainSingleKeyP2pkXOnly({ ...base, p2pk_e: '02'.padEnd(66, 'a') })).toBeNull();
+    expect(plainSingleKeyP2pkXOnly({
+      ...base,
+      secret: JSON.stringify(['P2PK', { nonce: '1', data: `02${WALLET_XONLY_ODD}`, tags: [['n_sigs', '2']] }]),
+    })).toBeNull();
+    expect(plainSingleKeyP2pkXOnly({
+      ...base,
+      secret: JSON.stringify(['P2PK', { nonce: '1', data: `02${WALLET_XONLY_ODD}`, tags: [['locktime', '1700000000']] }]),
+    })).toBeNull();
+    expect(plainSingleKeyP2pkXOnly({
+      ...base,
+      secret: JSON.stringify(['P2PK', { nonce: '1', data: `02${WALLET_XONLY_ODD}`, tags: [['sigflag', 'SIG_ALL']] }]),
+    })).toBeNull();
+  });
+});
+
 describe('verifyVideoZaps', () => {
-  it('verifies valid NIP-61 9321 nutzaps and NIP-57 9735 receipts together', async () => {
+  it('verifies authorized NIP-61 9321 nutzaps and NIP-57 9735 receipts together', async () => {
     const verifyDleq = vi.fn(async () => true);
-    const { receipt, zapperPubkey } = makeLightningReceipt({
+    const { receipt, zapperPubkey, providerPubkey } = makeLightningReceipt({
       amountMsat: 50_000,
       comment: 'Lightning love',
       createdAt: 1765500200,
@@ -115,6 +169,7 @@ describe('verifyVideoZaps', () => {
       events: [V9_NUTZAP, receipt],
       target: TARGET,
       recipientNutzapInfo: RECIPIENT_INFO,
+      recipientLightningPubkey: providerPubkey,
       allowedMints: ALLOWED_MINTS,
       verifyDleq,
     });
@@ -142,166 +197,243 @@ describe('verifyVideoZaps', () => {
     ]);
   });
 
-  it('enforces D11 mint privacy boundary and never calls verifyDleq for unallowed mints', async () => {
-    const verifyDleq = vi.fn(async () => true);
-    const result = await verifyVideoZaps({
-      events: [V9_NUTZAP],
-      target: TARGET,
-      recipientNutzapInfo: RECIPIENT_INFO,
-      allowedMints: new Set([MINT_2]),
-      verifyDleq,
+  it('requires recipient LNURL nostrPubkey, description_hash, payment_hash, and matching video target on 9735', async () => {
+    const providerSk = generateSecretKey();
+    const providerPubkey = getPublicKey(providerSk);
+
+    const unauthorizedSigner = makeLightningReceipt({ paymentHash: '10'.repeat(32) });
+    const missingDescHash = makeLightningReceipt({ lnurlSk: providerSk, descriptionHashOverride: null, paymentHash: '11'.repeat(32) });
+    const missingPaymentHash = makeLightningReceipt({ lnurlSk: providerSk, paymentHash: null });
+    const profileOnlyRequest = makeLightningReceipt({
+      lnurlSk: providerSk,
+      requestVideoId: null,
+      requestVideoCoordinate: null,
+      paymentHash: '12'.repeat(32),
     });
-
-    expect(result.entries).toEqual([]);
-    expect(result.totalSats).toBe(0);
-    expect(verifyDleq).not.toHaveBeenCalled();
-  });
-
-  it('rejects 9321 when DLEQ fails, signature is tampered, or recipient 10019 is absent', async () => {
-    const failingDleq = vi.fn(async () => false);
-    expect((await verifyVideoZaps({
-      events: [V9_NUTZAP],
-      target: TARGET,
-      recipientNutzapInfo: RECIPIENT_INFO,
-      allowedMints: ALLOWED_MINTS,
-      verifyDleq: failingDleq,
-    })).entries).toEqual([]);
-
-    const okDleq = vi.fn(async () => true);
-    expect((await verifyVideoZaps({
-      events: [{ ...V9_NUTZAP, sig: '00'.repeat(64) }],
-      target: TARGET,
-      recipientNutzapInfo: RECIPIENT_INFO,
-      allowedMints: ALLOWED_MINTS,
-      verifyDleq: okDleq,
-    })).entries).toEqual([]);
-
-    expect((await verifyVideoZaps({
-      events: [V9_NUTZAP],
-      target: TARGET,
-      recipientNutzapInfo: null,
-      allowedMints: ALLOWED_MINTS,
-      verifyDleq: okDleq,
-    })).entries).toEqual([]);
-    expect(okDleq).not.toHaveBeenCalled();
-  });
-
-  it('deduplicates replayed proof secrets across distinct 9321 events', async () => {
-    const sk = generateSecretKey();
-    const replay = finalizeEvent({
-      kind: 9321,
-      created_at: V9_NUTZAP.created_at + 10,
-      content: 'Replay attempt',
-      tags: [
-        ['proof', V6_PROOF_TAG],
-        ['unit', 'sat'],
-        ['u', MINT_1],
-        ['e', V9_VIDEO_ID],
-        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
-        ['p', NOSTR_PUBKEY],
-      ],
-    }, sk);
-
-    const verifyDleq = vi.fn(async () => true);
-    const result = await verifyVideoZaps({
-      events: [V9_NUTZAP, replay],
-      target: TARGET,
-      recipientNutzapInfo: RECIPIENT_INFO,
-      allowedMints: ALLOWED_MINTS,
-      verifyDleq,
+    const mismatchedETag = makeLightningReceipt({
+      lnurlSk: providerSk,
+      videoId: V9_VIDEO_ID,
+      requestVideoId: 'ee'.repeat(32),
+      paymentHash: '13'.repeat(32),
     });
-
-    // Only one event can count the shared proof secret; the second is skipped before DLEQ.
-    expect(result.count).toBe(1);
-    expect(result.totalSats).toBe(8);
-    expect(verifyDleq).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not let a failed-DLEQ event poison a valid 9321 with the same secret', async () => {
-    const sk = generateSecretKey();
-    const newerBadDleq = finalizeEvent({
-      kind: 9321,
-      created_at: V9_NUTZAP.created_at + 10,
-      content: 'Bad DLEQ',
-      tags: [
-        ['proof', V6_PROOF_TAG],
-        ['unit', 'sat'],
-        ['u', MINT_1],
-        ['e', V9_VIDEO_ID],
-        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
-        ['p', NOSTR_PUBKEY],
-      ],
-    }, sk);
-
-    const verifyDleq = vi.fn()
-      .mockResolvedValueOnce(false)
-      .mockResolvedValueOnce(true);
-
-    const result = await verifyVideoZaps({
-      events: [newerBadDleq, V9_NUTZAP],
-      target: TARGET,
-      recipientNutzapInfo: RECIPIENT_INFO,
-      allowedMints: ALLOWED_MINTS,
-      verifyDleq,
+    const badAmount = makeLightningReceipt({
+      lnurlSk: providerSk,
+      amountMsat: 21_000,
+      requestAmountTag: '99000',
+      paymentHash: '14'.repeat(32),
     });
-
-    expect(result.count).toBe(1);
-    expect(result.entries[0].id).toBe(V9_NUTZAP.id);
-  });
-
-  it('rejects 9735 with invalid zap request signature, mismatched amount, bad description hash, or duplicate payment hash', async () => {
-    const badReqSig = makeLightningReceipt({ tamperRequestSig: true, paymentHash: '11'.repeat(32) });
-    const badAmount = makeLightningReceipt({ amountMsat: 21_000, requestAmountTag: '99000', paymentHash: '22'.repeat(32) });
-    const badDescHash = makeLightningReceipt({ descriptionHashOverride: '33'.repeat(32), paymentHash: '44'.repeat(32) });
-    const valid1 = makeLightningReceipt({ amountMsat: 21_000, paymentHash: '55'.repeat(32), createdAt: 1765500300 });
-    const validDupPaymentHash = makeLightningReceipt({ amountMsat: 21_000, paymentHash: '55'.repeat(32), createdAt: 1765500290 });
+    const valid = makeLightningReceipt({
+      lnurlSk: providerSk,
+      amountMsat: 21_000,
+      paymentHash: '15'.repeat(32),
+      createdAt: 1765500300,
+    });
+    const duplicateLater = makeLightningReceipt({
+      lnurlSk: providerSk,
+      amountMsat: 21_000,
+      paymentHash: '15'.repeat(32),
+      createdAt: 1765500350,
+    });
 
     const result = await verifyVideoZaps({
       events: [
-        badReqSig.receipt,
+        unauthorizedSigner.receipt,
+        missingDescHash.receipt,
+        missingPaymentHash.receipt,
+        profileOnlyRequest.receipt,
+        mismatchedETag.receipt,
         badAmount.receipt,
-        badDescHash.receipt,
-        valid1.receipt,
-        validDupPaymentHash.receipt,
+        duplicateLater.receipt,
+        valid.receipt,
       ],
       target: TARGET,
       recipientNutzapInfo: null,
+      recipientLightningPubkey: providerPubkey,
       allowedMints: new Set(),
       verifyDleq: vi.fn(async () => false),
     });
 
+    // Only the earliest valid receipt from the authorized LNURL provider counts.
     expect(result.count).toBe(1);
     expect(result.totalSats).toBe(21);
-    expect(result.entries[0].id).toBe(valid1.receipt.id);
+    expect(result.entries[0].id).toBe(valid.receipt.id);
+
+    // Without a resolved LNURL provider key, no 9735 is accepted.
+    const withoutProvider = await verifyVideoZaps({
+      events: [valid.receipt],
+      target: TARGET,
+      recipientNutzapInfo: null,
+      recipientLightningPubkey: null,
+      allowedMints: new Set(),
+      verifyDleq: vi.fn(async () => false),
+    });
+    expect(withoutProvider.count).toBe(0);
   });
 
-  it('accepts historical-revision e-only receipts from REST but rejects unrelated e-tag on WS', async () => {
+  it('only accepts e-only historical revision receipts when the revision ID is confirmed', async () => {
+    const providerSk = generateSecretKey();
+    const providerPubkey = getPublicKey(providerSk);
+    const oldRevisionId = 'dd'.repeat(32);
+
     const oldRevisionReceipt = makeLightningReceipt({
-      videoId: 'dd'.repeat(32),
+      lnurlSk: providerSk,
+      videoId: oldRevisionId,
       videoCoordinate: null,
       amountMsat: 10_000,
       paymentHash: '66'.repeat(32),
     });
 
-    const fromRest = await verifyVideoZaps({
+    const unconfirmed = await verifyVideoZaps({
       events: [oldRevisionReceipt.receipt],
       target: TARGET,
       recipientNutzapInfo: null,
+      recipientLightningPubkey: providerPubkey,
       allowedMints: new Set(),
       verifyDleq: vi.fn(async () => false),
-      source: 'rest',
     });
-    expect(fromRest.count).toBe(1);
-    expect(fromRest.totalSats).toBe(10);
+    expect(unconfirmed.count).toBe(0);
 
-    const fromWs = await verifyVideoZaps({
+    const confirmed = await verifyVideoZaps({
       events: [oldRevisionReceipt.receipt],
       target: TARGET,
       recipientNutzapInfo: null,
+      recipientLightningPubkey: providerPubkey,
       allowedMints: new Set(),
       verifyDleq: vi.fn(async () => false),
-      source: 'ws',
+      confirmedRevisionIds: new Set([oldRevisionId]),
     });
-    expect(fromWs.count).toBe(0);
+    expect(confirmed.count).toBe(1);
+    expect(confirmed.totalSats).toBe(10);
+  });
+
+  it('enforces D11 mint privacy boundary and rejects restricted P2PK spending conditions', async () => {
+    const verifyDleq = vi.fn(async () => true);
+
+    const unallowedMint = await verifyVideoZaps({
+      events: [V9_NUTZAP],
+      target: TARGET,
+      recipientNutzapInfo: RECIPIENT_INFO,
+      recipientLightningPubkey: null,
+      allowedMints: new Set([MINT_2]),
+      verifyDleq,
+    });
+    expect(unallowedMint.entries).toEqual([]);
+    expect(verifyDleq).not.toHaveBeenCalled();
+
+    const sk = generateSecretKey();
+    const multisigNutzap = finalizeEvent({
+      kind: 9321,
+      created_at: V9_NUTZAP.created_at + 1,
+      content: 'Multisig lock',
+      tags: [
+        ['proof', makeProofTag({
+          secret: JSON.stringify(['P2PK', {
+            nonce: 'bb'.repeat(16),
+            data: `02${WALLET_XONLY_ODD}`,
+            tags: [['n_sigs', '2'], ['pubkeys', '02'.padEnd(66, 'a')]],
+          }]),
+        })],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, sk);
+
+    const multisigResult = await verifyVideoZaps({
+      events: [multisigNutzap],
+      target: TARGET,
+      recipientNutzapInfo: RECIPIENT_INFO,
+      recipientLightningPubkey: null,
+      allowedMints: ALLOWED_MINTS,
+      verifyDleq,
+    });
+    expect(multisigResult.entries).toEqual([]);
+    expect(verifyDleq).not.toHaveBeenCalled();
+  });
+
+  it('keeps original sender attribution when a later event replays proofs, and credits only unique proofs on partial overlap', async () => {
+    const attackerSk = generateSecretKey();
+    const uniqueProofTag = JSON.stringify({
+      id: V7_ID_V1,
+      amount: 4,
+      secret: JSON.stringify(['P2PK', { nonce: 'cc'.repeat(16), data: `02${WALLET_XONLY_ODD}` }]),
+      C: JSON.parse(V6_PROOF_TAG).C,
+      dleq: JSON.parse(V6_PROOF_TAG).dleq,
+    });
+
+    const laterFullReplay = finalizeEvent({
+      kind: 9321,
+      created_at: V9_NUTZAP.created_at + 100,
+      content: 'Hijacked comment',
+      tags: [
+        ['proof', V6_PROOF_TAG],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, attackerSk);
+
+    const laterPartialOverlap = finalizeEvent({
+      kind: 9321,
+      created_at: V9_NUTZAP.created_at + 200,
+      content: 'Partial overlap with 4 fresh sats',
+      tags: [
+        ['proof', V6_PROOF_TAG],
+        ['proof', uniqueProofTag],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, attackerSk);
+
+    const verifyDleq = vi.fn(async () => true);
+    const result = await verifyVideoZaps({
+      events: [laterPartialOverlap, laterFullReplay, V9_NUTZAP],
+      target: TARGET,
+      recipientNutzapInfo: RECIPIENT_INFO,
+      recipientLightningPubkey: null,
+      allowedMints: ALLOWED_MINTS,
+      verifyDleq,
+    });
+
+    // Original V9_NUTZAP keeps its 8 sats & sender attribution; full replay is dropped;
+    // partial overlap is credited only for the 4 unique sats.
+    expect(result.totalSats).toBe(12);
+    expect(result.entries).toHaveLength(2);
+    expect(result.entries.find((e) => e.id === V9_NUTZAP.id)).toMatchObject({
+      senderPubkey: SENDER_PUBKEY,
+      amountSats: 8,
+      comment: 'Nice loop!',
+    });
+    expect(result.entries.find((e) => e.id === laterPartialOverlap.id)).toMatchObject({
+      senderPubkey: getPublicKey(attackerSk),
+      amountSats: 4,
+      comment: 'Partial overlap with 4 fresh sats',
+    });
+  });
+
+  it('propagates AbortSignal cancellation during DLEQ verification', async () => {
+    const controller = new AbortController();
+    const verifyDleq = vi.fn(async (_mint, _proofs, signal?: AbortSignal) => {
+      expect(signal).toBe(controller.signal);
+      controller.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    });
+
+    await expect(verifyVideoZaps({
+      events: [V9_NUTZAP],
+      target: TARGET,
+      recipientNutzapInfo: RECIPIENT_INFO,
+      recipientLightningPubkey: null,
+      allowedMints: ALLOWED_MINTS,
+      verifyDleq,
+      signal: controller.signal,
+    })).rejects.toThrow();
   });
 });

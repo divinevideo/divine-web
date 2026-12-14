@@ -333,7 +333,7 @@ describe('useZaps', () => {
 
     it('reads recipient 10019 from Funnelcake REST without touching WebSocket when available', async () => {
       mocks.nutzapsEnabled = true;
-      mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: V9_NUTZAP_INFO });
+      mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'found', event: V9_NUTZAP_INFO });
       mocks.wallet.canNutzap.mockReturnValue(true);
       mocks.wallet.sendNutzap.mockResolvedValue({ status: 'paid', spent: 21 });
 
@@ -343,6 +343,30 @@ describe('useZaps', () => {
 
       await act(() => result.current.zap(21, 'From REST'));
       expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+    });
+
+    it('refreshes kind 10019 right before locking ecash and refuses stale cached routing after withdrawal or failure', async () => {
+      mocks.nutzapsEnabled = true;
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'found', event: V9_NUTZAP_INFO })
+        .mockResolvedValueOnce({ status: 'not_found' });
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+
+      const { result } = setup();
+      await waitFor(() => expect(result.current.nutzapInfo).not.toBeNull());
+
+      // Recipient withdrew 10019 between dialog open and pressing Zap: never lock ecash to cached routing.
+      await act(() => result.current.zap(21, 'After withdraw'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+
+      // Failed refresh on send also refuses stale cached routing.
+      mocks.fetchUserNutzapInfo.mockRejectedValueOnce(new Error('network down'));
+      mocks.fetchZapInvoice.mockClear();
+      await act(() => result.current.zap(21, 'After refresh error'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
     });
   });
 });
