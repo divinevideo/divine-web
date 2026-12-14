@@ -48,15 +48,15 @@ describe('verifyNutzapInfoEvent', () => {
     }
   });
 
-  it('rejects wrong pubkey, invalid signature, and expired NIP-40 events', () => {
-    expect(verifyNutzapInfoEvent(V9_NUTZAP_INFO, 'ff'.repeat(32))).toEqual({ valid: false });
-    expect(verifyNutzapInfoEvent({ ...V9_NUTZAP_INFO, sig: '00'.repeat(64) }, NOSTR_PUBKEY)).toEqual({ valid: false });
+  it('rejects wrong pubkey and invalid signature, and flags signed expired NIP-40 events as terminal', () => {
+    expect(verifyNutzapInfoEvent(V9_NUTZAP_INFO, 'ff'.repeat(32))).toEqual({ valid: false, expired: false, info: null });
+    expect(verifyNutzapInfoEvent({ ...V9_NUTZAP_INFO, sig: '00'.repeat(64) }, NOSTR_PUBKEY)).toEqual({ valid: false, expired: false, info: null });
 
     const sk = generateSecretKey();
     const pk = getPublicKey(sk);
     const expired = signNutzapInfo(sk, [['expiration', '1700000000']]);
-    expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1700000001 })).toEqual({ valid: false });
-    expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1699999999 }).valid).toBe(true);
+    expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1700000001 })).toEqual({ valid: true, expired: true, info: null });
+    expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1699999999 })).toMatchObject({ valid: true, expired: false });
   });
 });
 
@@ -164,5 +164,72 @@ describe('fetchVerifiedNutzapInfo', () => {
       requireComplete: true,
     });
     expect(complete?.mints[0].normalized).toBe(MINT_1);
+  });
+
+  it('treats an authentically signed expired REST winner as terminal and does not fall back to an older relay revision', async () => {
+    const sk = generateSecretKey();
+    const pk = getPublicKey(sk);
+    const olderActive = signNutzapInfo(sk, [], 1765500000);
+    const newerExpired = signNutzapInfo(sk, [['expiration', '1765500050']], 1765500010);
+
+    mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'found', event: newerExpired });
+    const relayReq = vi.fn(async function* () {
+      yield ['EVENT', 'sub-1', olderActive] as ['EVENT', string, typeof olderActive];
+      yield ['EOSE', 'sub-1'] as ['EOSE', string];
+    });
+    const nostr = {
+      query: vi.fn(async () => [olderActive]),
+      relay: () => ({ req: relayReq }),
+    };
+
+    const info = await fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr,
+      pubkey: pk,
+      nowSec: 1765500100,
+      requireComplete: true,
+    });
+
+    expect(info).toBeNull();
+    expect(relayReq).not.toHaveBeenCalled();
+    expect(nostr.query).not.toHaveBeenCalled();
+  });
+
+  it('aborts a stalled REST request early so the EOSE relay fallback still receives a live signal', async () => {
+    mocks.fetchUserNutzapInfo.mockImplementation(
+      (_apiUrl: string, _pubkey: string, restSignal?: AbortSignal) => new Promise((resolve) => {
+        if (restSignal?.aborted) {
+          resolve({ status: 'unavailable' });
+          return;
+        }
+        restSignal?.addEventListener('abort', () => resolve({ status: 'unavailable' }), { once: true });
+      }),
+    );
+
+    let sawLiveWsSignal = false;
+    const nostr = {
+      query: vi.fn(async () => []),
+      relay: () => ({
+        async *req(_filters: unknown, options?: { signal?: AbortSignal }) {
+          sawLiveWsSignal = Boolean(options?.signal && !options.signal.aborted);
+          yield ['EVENT', 'sub-1', V9_NUTZAP_INFO] as ['EVENT', string, typeof V9_NUTZAP_INFO];
+          yield ['EOSE', 'sub-1'] as ['EOSE', string];
+        },
+      }),
+    };
+
+    const outerSignal = AbortSignal.timeout(3000);
+    const info = await fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr,
+      pubkey: NOSTR_PUBKEY,
+      signal: outerSignal,
+      restTimeoutMs: 30,
+      requireComplete: true,
+    });
+
+    expect(outerSignal.aborted).toBe(false);
+    expect(sawLiveWsSignal).toBe(true);
+    expect(info?.mints[0].normalized).toBe(MINT_1);
   });
 });

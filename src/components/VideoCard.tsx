@@ -1092,12 +1092,17 @@ export function VideoCard({
             {commentCount > 0 && <span className="text-xs">{formatCount(commentCount)}</span>}
           </Button>
 
-          {/* Shown when the creator can be paid: a Lightning address in the profile the
-              feed already loaded, or (with nutzaps on) a wallet indexed on the server or
-              still unresolved (pre-rollout API / WebSocket fallback). */}
-          {(rawMetadata?.lud16 || rawMetadata?.lud06 || (isNutzapSendEnabled() && authorData.data?.hasNutzapInfo !== false)) && (
-            <ZapButton target={zapTargetFromVideo(video)} className={cn(!isHorizontal && 'px-2')} />
-          )}
+          {/* Keep the video zap dialog reachable for verified zap history even when the
+              creator has no current payment route; ZapDialog gates the send action. */}
+          <ZapButton
+            target={zapTargetFromVideo(video)}
+            canSend={Boolean(
+              rawMetadata?.lud16
+              || rawMetadata?.lud06
+              || (isNutzapSendEnabled() && authorData.data?.hasNutzapInfo !== false),
+            )}
+            className={cn(!isHorizontal && 'px-2')}
+          />
           </>}
 
           <Button

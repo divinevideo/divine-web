@@ -1,11 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure';
-import { hexToBytes } from '@noble/hashes/utils.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { parseNutzapInfo } from '@/lib/cashu/nip61';
+import { parseNutzapInfo, type NutzapInfo } from '@/lib/cashu/nip61';
 import {
   MINT_1,
   NOSTR_PRIVKEY,
@@ -29,6 +30,15 @@ const mocks = vi.hoisted(() => ({
   walletMints: [] as string[],
   defaultMints: [] as string[],
   authorMetadata: {} as { lud16?: string; lud06?: string },
+  bolt11ByToken: new Map<string, Array<{ name: string; value?: unknown }>>(),
+}));
+
+vi.mock('light-bolt11-decoder', () => ({
+  decode: (invoice: string) => {
+    const sections = mocks.bolt11ByToken.get(invoice);
+    if (!sections) throw new Error('Invalid invoice');
+    return { sections };
+  },
 }));
 
 vi.mock('@nostrify/react', () => ({
@@ -90,11 +100,12 @@ function createWrapper() {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   mocks.isFunnelcakeAvailable.mockReturnValue(true);
   mocks.walletMints = [MINT_1];
   mocks.defaultMints = [];
   mocks.authorMetadata = {};
+  mocks.bolt11ByToken.clear();
   mocks.nostrQuery.mockResolvedValue([]);
   mocks.fetchEventById.mockResolvedValue(null);
   mocks.fetchVerifiedNutzapInfo.mockResolvedValue(parseNutzapInfo(V9_NUTZAP_INFO));
@@ -164,7 +175,7 @@ describe('useVideoZaps', () => {
     expect(result.current.isLoadMoreError).toBe(false);
   });
 
-  it('resolves and cryptographically confirms superseded historical video revisions for e-only receipts', async () => {
+  it('resolves and cryptographically confirms superseded historical video revisions via single-ID relay lookup when /api/event/{id} misses', async () => {
     const oldRevision = finalizeEvent({
       kind: 34236,
       created_at: 1765490000,
@@ -191,14 +202,142 @@ describe('useVideoZaps', () => {
       data: [eOnlyHistoricalNutzap],
       pagination: { next_cursor: null, has_more: false },
     });
-    mocks.fetchEventById.mockResolvedValueOnce(oldRevision);
+    // Funnelcake's GET /api/event/{id} reads events_deduped and drops superseded revisions;
+    // single-ID relay REQ reads relay_events_by_id and returns the signed historical revision.
+    mocks.fetchEventById.mockResolvedValue(null);
+    mocks.nostrQuery.mockResolvedValueOnce([oldRevision]);
     const verifyDleq = vi.fn(async () => true);
 
     const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.count).toBe(1));
-    expect(mocks.fetchEventById).toHaveBeenCalledWith(expect.any(String), oldRevision.id, expect.any(AbortSignal));
+    expect(mocks.nostrQuery).toHaveBeenCalledWith(
+      [{ ids: [oldRevision.id], limit: 1 }],
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+    expect(mocks.fetchEventById).not.toHaveBeenCalled();
     expect(result.current.totalSats).toBe(8);
+  });
+
+  it('clears previously loaded rows and stops pagination on an authoritative cursor denial (403 / Video not found)', async () => {
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: 'z:page2', has_more: true },
+      })
+      .mockResolvedValueOnce({
+        status: 'not_found',
+      });
+    const verifyDleq = vi.fn(async () => true);
+
+    const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.hasMore).toBe(true);
+
+    act(() => result.current.loadMore());
+
+    await waitFor(() => expect(result.current.count).toBe(0));
+    expect(result.current.entries).toEqual([]);
+    expect(result.current.totalSats).toBe(0);
+    expect(result.current.hasMore).toBe(false);
+    expect(result.current.isLoadMoreError).toBe(false);
+  });
+
+  it('displays verified Lightning zaps immediately while Cashu mint DLEQ verification is stalled', async () => {
+    const senderSk = generateSecretKey();
+    const providerSk = generateSecretKey();
+    const providerPk = getPublicKey(providerSk);
+
+    const zapRequest = finalizeEvent({
+      kind: 9734,
+      created_at: 1765500200,
+      content: 'Fast Lightning zap',
+      tags: [
+        ['p', NOSTR_PUBKEY],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['amount', '21000'],
+      ],
+    }, senderSk);
+    const description = JSON.stringify(zapRequest);
+    const descriptionHash = bytesToHex(sha256(new TextEncoder().encode(description)));
+    const bolt11 = 'lnbc210n1stalledminttest';
+    mocks.bolt11ByToken.set(bolt11, [
+      { name: 'amount', value: '21000' },
+      { name: 'description_hash', value: descriptionHash },
+      { name: 'payment_hash', value: 'ab'.repeat(32) },
+    ]);
+    const lightningReceipt = finalizeEvent({
+      kind: 9735,
+      created_at: 1765500201,
+      content: '',
+      tags: [
+        ['p', NOSTR_PUBKEY],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['bolt11', bolt11],
+        ['description', description],
+      ],
+    }, providerSk);
+
+    mocks.fetchVideoZaps.mockResolvedValueOnce({
+      status: 'ok',
+      data: [V9_NUTZAP, lightningReceipt],
+      pagination: { next_cursor: null, has_more: false },
+    });
+    // Cashu mint verification hangs indefinitely, while Lightning provider is ready.
+    const stalledVerifyDleq = vi.fn(() => new Promise<boolean>(() => {}));
+
+    const { result } = renderHook(
+      () => useVideoZaps(TARGET, {
+        verifyDleq: stalledVerifyDleq,
+        recipientLightningPubkey: providerPk,
+      }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.entries[0].kind).toBe(9735);
+    expect(result.current.totalSats).toBe(21);
+    expect(result.current.isLoading).toBe(false);
+    expect(stalledVerifyDleq).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses a structured recipient mint authorization key so removing sat support invalidates cached Cashu rows even with delimiter characters', async () => {
+    const wrapper = createWrapper();
+    mocks.fetchVideoZaps.mockResolvedValueOnce({
+      status: 'ok',
+      data: [V9_NUTZAP],
+      pagination: { next_cursor: null, has_more: false },
+    });
+    const verifyDleq = vi.fn(async () => true);
+
+    const satSupported: NutzapInfo = {
+      mints: [{ url: MINT_1, normalized: MINT_1, units: ['sat', 'usd'] }],
+      relays: ['wss://relay.divine.video'],
+      lockPubkey: `02${WALLET_XONLY_ODD}`,
+    };
+    const satRemovedDelimiterCollision: NutzapInfo = {
+      mints: [{ url: MINT_1, normalized: MINT_1, units: ['sat|usd'] }],
+      relays: ['wss://relay.divine.video'],
+      lockPubkey: `02${WALLET_XONLY_ODD}`,
+    };
+
+    const { result, rerender } = renderHook(
+      ({ info }: { info: NutzapInfo }) => useVideoZaps(TARGET, { verifyDleq, recipientNutzapInfo: info }),
+      { initialProps: { info: satSupported }, wrapper },
+    );
+
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.totalSats).toBe(8);
+
+    rerender({ info: satRemovedDelimiterCollision });
+
+    await waitFor(() => expect(result.current.count).toBe(0));
+    expect(result.current.entries).toEqual([]);
+    expect(result.current.totalSats).toBe(0);
   });
 
   it('does not leak verified rows from video A when switching to video B', async () => {

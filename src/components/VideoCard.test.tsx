@@ -1084,7 +1084,7 @@ describe('VideoCard', () => {
       expect(zapFlowLoadedWithCard).toBe(false);
     });
 
-    it('uses lud06 and hasNutzapInfo from author metadata to gate ZapButton visibility', () => {
+    it('keeps ZapButton reachable for zap history while reflecting lud06 and hasNutzapInfo in data-can-send', () => {
       vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
       vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'true');
       authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
@@ -1092,21 +1092,21 @@ describe('VideoCard', () => {
       try {
         authorMocks.hasNutzapInfo = false;
         const { rerender } = render(<VideoCard video={baseVideo} />);
-        expect(screen.queryByTestId('zap-button')).not.toBeInTheDocument();
+        expect(screen.getByTestId('zap-button')).toHaveAttribute('data-can-send', 'false');
 
         authorMocks.hasNutzapInfo = true;
         rerender(<VideoCard video={baseVideo} />);
-        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+        expect(screen.getByTestId('zap-button')).toHaveAttribute('data-can-send', 'true');
 
         authorMocks.hasNutzapInfo = false;
         authorMocks.metadata = { ...authorMocks.metadata, lud06: 'lnurl1dp68gurn8ghj7' };
         rerender(<VideoCard video={baseVideo} />);
-        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+        expect(screen.getByTestId('zap-button')).toHaveAttribute('data-can-send', 'true');
 
         authorMocks.metadata = { name: 'Video Author', picture: 'https://example.com/avatar.jpg' };
         authorMocks.hasNutzapInfo = undefined;
         rerender(<VideoCard video={baseVideo} />);
-        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+        expect(screen.getByTestId('zap-button')).toHaveAttribute('data-can-send', 'true');
       } finally {
         vi.unstubAllEnvs();
       }

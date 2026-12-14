@@ -607,16 +607,18 @@ holds no Lightning or network code.
   reads the recipient's kind-10019 nutzap info from Funnelcake REST
   (`GET /api/users/{pubkey}/events/10019`, `no-store`) via
   [`src/lib/zaps/nutzapInfo.ts`](./src/lib/zaps/nutzapInfo.ts), verifying the
-  event signature, author pubkey, and NIP-40 expiration client-side and falling
-  back to the primary relay WebSocket when REST is unavailable or pre-rollout.
+  event signature and author pubkey first (treating an authentically signed
+  expired or empty winner as terminal without falling back to an older relay
+  revision) and falling back to the primary relay WebSocket with a reserved
+  timeout budget when REST is unavailable or pre-rollout.
   `useZaps` keeps its send lookup out of the observer cache, requires EOSE
   completion on WebSocket fallback via `readUntilEose`, and refreshes kind
   10019 right before locking ecash so replaced, withdrawn, or expired payment
   routing is never reused. `useAuthor` and `useBatchedAuthors` propagate
   `profile.lud06` and the cached `has_nutzap_info` hint from Funnelcake
-  profile/bulk responses so `VideoCard` shows the zap trigger only for
-  reachable creators while preserving fallback behavior when the hint is
-  absent. It
+  profile/bulk responses; `VideoCard` keeps the zap dialog entry point
+  reachable for verified zap history while `ZapDialog` gates sending whenever
+  the creator has no active payment route. It
   moves to the next only after a definite failure: for the Divine wallet, one
   the mint confirms; for Nostr Wallet Connect, a failure before the request
   was sent or a NIP-47 error code with which a wallet declines to attempt the
@@ -630,10 +632,15 @@ holds no Lightning or network code.
   [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
   keyset-paginated raw kind-9321 and kind-9735 receipts from
   `GET /api/videos/{id}/zaps` (preserving authoritative `403` and
-  `Video not found` `404` denials, and falling back to WebSocket only on route
-  absence or outages) when the lazy `ZapDialog` opens on a video. Every receipt
-  is verified client-side and historical `e`-tag revisions are cryptographically
-  confirmed via signed author events (`GET /api/event/{id}`): NIP-57 receipts
+  `Video not found` `404` denials on both initial and paginated cursor loads,
+  clearing loaded rows on denial, and falling back to WebSocket only on route
+  absence or outages) when the lazy `ZapDialog` opens on a video. Lightning
+  (`9735`) and Cashu (`9321`) verification run in separate queries so a stalled
+  mint never blocks Lightning rows and a slow LNURL server never blocks Cashu
+  rows. Historical `e`-tag revisions are cryptographically confirmed via
+  revision-retaining single-ID relay lookups (`relay_events_by_id`, with
+  `GET /api/event/{id}` fallback) before verifying the author signature and
+  coordinate: NIP-57 receipts
   require signer authorization against the recipient's LNURL `nostrPubkey`
   (bounded by an 8-second lookup timeout), valid outer and embedded kind-9734
   signatures carrying identical single-recipient/single-video targets, mandatory

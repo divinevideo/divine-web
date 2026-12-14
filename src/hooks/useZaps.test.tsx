@@ -397,6 +397,28 @@ describe('useZaps', () => {
       await act(() => result.current.zap(21, 'Incomplete WS read'));
       expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
       expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+
+      // An authentically signed expired REST winner must stop nutzap send routing without
+      // falling back to an older active relay event.
+      const { finalizeEvent } = await import('nostr-tools/pure');
+      const { hexToBytes } = await import('@noble/hashes/utils.js');
+      const { NOSTR_PRIVKEY } = await import('@/lib/cashu/testVectors');
+      const expiredSignedWinner = finalizeEvent({
+        kind: 10019,
+        created_at: V9_NUTZAP_INFO.created_at + 10,
+        content: '',
+        tags: [
+          ...V9_NUTZAP_INFO.tags,
+          ['expiration', '1'],
+        ],
+      }, hexToBytes(NOSTR_PRIVKEY));
+      mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: expiredSignedWinner });
+      mocks.relayEvents = [V9_NUTZAP_INFO];
+      mocks.relayEndsBeforeEose = false;
+      mocks.fetchZapInvoice.mockClear();
+      await act(() => result.current.zap(21, 'Expired REST winner'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
     });
   });
 });

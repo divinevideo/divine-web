@@ -12,6 +12,7 @@ import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { fetchUserNutzapInfo } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 
+const NUTZAP_INFO_REST_TIMEOUT_MS = 2500;
 const NUTZAP_INFO_WS_TIMEOUT_MS = 5000;
 
 export interface NutzapInfoRelayClient extends Partial<RelaySource> {
@@ -33,16 +34,18 @@ export function isNostrEventExpired(
   return Number.isSafeInteger(expiresAt) && nowSec >= expiresAt;
 }
 
+export type VerifyNutzapInfoResult =
+  | { valid: true; expired: false; info: NutzapInfo | null }
+  | { valid: true; expired: true; info: null }
+  | { valid: false; expired: false; info: null };
+
 export function verifyNutzapInfoEvent(
   event: NostrEvent,
   expectedPubkey: string,
   options?: NormalizeMintUrlOptions & { nowSec?: number },
-): { valid: true; info: NutzapInfo | null } | { valid: false } {
+): VerifyNutzapInfoResult {
   if (event.kind !== KIND_NUTZAP_INFO || event.pubkey !== expectedPubkey) {
-    return { valid: false };
-  }
-  if (isNostrEventExpired(event, options?.nowSec)) {
-    return { valid: false };
+    return { valid: false, expired: false, info: null };
   }
   try {
     // Strip any Symbol(verified) cache attached by nostr-tools and avoid mutating the caller's object.
@@ -56,24 +59,28 @@ export function verifyNutzapInfoEvent(
       sig: event.sig,
     };
     if (!verifyEvent(cleanEvent)) {
-      return { valid: false };
+      return { valid: false, expired: false, info: null };
     }
   } catch {
-    return { valid: false };
+    return { valid: false, expired: false, info: null };
+  }
+  if (isNostrEventExpired(event, options?.nowSec)) {
+    return { valid: true, expired: true, info: null };
   }
   return {
     valid: true,
+    expired: false,
     info: parseNutzapInfo(event, { allowInsecureLocal: options?.allowInsecureLocal }),
   };
 }
 
-function selectReplaceableWinner(events: NostrEvent[]): NostrEvent | undefined {
-  return events.reduce<NostrEvent | undefined>((winner, candidate) => {
+function selectReplaceableWinner<T extends { event: NostrEvent }>(items: T[]): T | undefined {
+  return items.reduce<T | undefined>((winner, candidate) => {
     if (!winner) return candidate;
-    if (candidate.created_at !== winner.created_at) {
-      return candidate.created_at > winner.created_at ? candidate : winner;
+    if (candidate.event.created_at !== winner.event.created_at) {
+      return candidate.event.created_at > winner.event.created_at ? candidate : winner;
     }
-    return candidate.id < winner.id ? candidate : winner;
+    return candidate.event.id < winner.event.id ? candidate : winner;
   }, undefined);
 }
 
@@ -85,23 +92,45 @@ export async function fetchVerifiedNutzapInfo(params: {
   allowInsecureLocal?: boolean;
   nowSec?: number;
   /**
+   * Maximum time spent on Funnelcake REST before falling back to the primary
+   * relay, leaving the remaining outer signal budget for an EOSE-complete read.
+   */
+  restTimeoutMs?: number;
+  /**
    * When true (payment send path), WebSocket fallback MUST complete to EOSE via
    * `readUntilEose`; an incomplete, timed-out, or unstreamed relay read throws
    * rather than accepting a potentially stale partial event.
    */
   requireComplete?: boolean;
 }): Promise<NutzapInfo | null> {
-  const { apiUrl, nostr, pubkey, signal, allowInsecureLocal, nowSec, requireComplete = false } = params;
+  const {
+    apiUrl,
+    nostr,
+    pubkey,
+    signal,
+    allowInsecureLocal,
+    nowSec,
+    restTimeoutMs = NUTZAP_INFO_REST_TIMEOUT_MS,
+    requireComplete = false,
+  } = params;
 
   if (isFunnelcakeAvailable(apiUrl)) {
-    const restResult = await fetchUserNutzapInfo(apiUrl, pubkey, signal);
+    const restSignal = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(restTimeoutMs)])
+      : AbortSignal.timeout(restTimeoutMs);
+    const restResult = await fetchUserNutzapInfo(apiUrl, pubkey, restSignal);
     if (restResult.status === 'found') {
       const verified = verifyNutzapInfoEvent(restResult.event, pubkey, { allowInsecureLocal, nowSec });
+      // Treat any authentically signed winner (active, expired, or withdrawn/empty) as terminal:
+      // never fall back to a relay that might still hold an older superseded kind 10019.
       if (verified.valid) {
         return verified.info;
       }
     } else if (restResult.status === 'not_found') {
       return null;
+    }
+    if (signal?.aborted) {
+      throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
     }
   }
 
@@ -119,10 +148,13 @@ export async function fetchVerifiedNutzapInfo(params: {
     events = await nostr.query(filters, { signal: wsSignal, relays: [PRIMARY_RELAY.url] });
   }
 
-  const matching = events.filter((event) => event.kind === KIND_NUTZAP_INFO && event.pubkey === pubkey);
-  const winner = selectReplaceableWinner(matching);
-  if (!winner) return null;
-
-  const verified = verifyNutzapInfoEvent(winner, pubkey, { allowInsecureLocal, nowSec });
-  return verified.valid ? verified.info : null;
+  const verifiedCandidates: Array<{ event: NostrEvent; info: NutzapInfo | null }> = [];
+  for (const event of events) {
+    const verified = verifyNutzapInfoEvent(event, pubkey, { allowInsecureLocal, nowSec });
+    if (verified.valid) {
+      verifiedCandidates.push({ event, info: verified.info });
+    }
+  }
+  const winner = selectReplaceableWinner(verifiedCandidates);
+  return winner ? winner.info : null;
 }

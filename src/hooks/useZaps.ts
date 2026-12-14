@@ -23,7 +23,8 @@ import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
 
 const INVOICE_TIMEOUT_MS = 15000;
-const NUTZAP_SEND_REFRESH_TIMEOUT_MS = 5000;
+const NUTZAP_SEND_REFRESH_TIMEOUT_MS = 8000;
+const NUTZAP_SEND_REST_TIMEOUT_MS = 2500;
 
 /** A timeout says nothing about whether the wallet paid; it must not be treated as a failure. */
 function isUnknownOutcome(error: unknown): boolean {
@@ -128,6 +129,7 @@ export function useZaps(
             nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
             pubkey: recipient,
             signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
+            restTimeoutMs: NUTZAP_SEND_REST_TIMEOUT_MS,
             allowInsecureLocal: import.meta.env.DEV,
             requireComplete: true,
           });

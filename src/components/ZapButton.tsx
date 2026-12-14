@@ -18,6 +18,8 @@ const ZapDialog = lazy(() => import('@/components/ZapDialog').then((module) => (
 interface ZapButtonProps {
   target: ZapTarget;
   className?: string;
+  /** Whether the creator currently has an active payment route; false keeps history reachable. */
+  canSend?: boolean;
 }
 
 /** Renders nothing, and runs no hooks, unless the wallet and zaps feature is switched on. */
@@ -25,7 +27,7 @@ export function ZapButton(props: ZapButtonProps) {
   return isCashuWalletEnabled() ? <EnabledZapButton {...props} /> : null;
 }
 
-function EnabledZapButton({ target, className }: ZapButtonProps) {
+function EnabledZapButton({ target, className, canSend = true }: ZapButtonProps) {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
   const minor = useProtectedMinorStatus();
@@ -48,6 +50,7 @@ function EnabledZapButton({ target, className }: ZapButtonProps) {
         }}
         aria-label={t('zapDialog.zapButtonLabel')}
         data-testid="zap-button"
+        data-can-send={canSend ? 'true' : 'false'}
       >
         <Zap className="h-4 w-4" />
       </Button>
