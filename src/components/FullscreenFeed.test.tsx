@@ -374,7 +374,7 @@ describe('FullscreenFeed', () => {
 
     fireEvent.click(autoPlayToggle);
     expect(autoPlayToggle).toHaveAttribute('aria-pressed', 'true');
-    expect(onAutoAdvanceChange).toHaveBeenCalledWith(true, 0);
+    expect(onAutoAdvanceChange).toHaveBeenCalledWith(true, 0, 'video-a');
     expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-loop-playback', 'false');
     expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-prepare-media', 'true');
 
@@ -579,5 +579,25 @@ describe('FullscreenFeed', () => {
     );
     expect(view3.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-active', 'true');
     expect(view3.getByTestId('fullscreen-item-video-d')).toHaveAttribute('data-active', 'false');
+  });
+
+  it('passes active index and video ID when toggling auto-advance off and back on at a later clip', () => {
+    const onAutoAdvanceChange = vi.fn();
+    render(
+      <FullscreenFeed
+        videos={[makeVideo('video-a'), makeVideo('video-b')]}
+        startIndex={1}
+        onClose={vi.fn()}
+        autoAdvance
+        onAutoAdvanceChange={onAutoAdvanceChange}
+      />,
+    );
+
+    const toggle = screen.getByRole('button', { name: /auto-play/i });
+    fireEvent.click(toggle);
+    expect(onAutoAdvanceChange).toHaveBeenLastCalledWith(false, 1, 'video-b');
+
+    fireEvent.click(toggle);
+    expect(onAutoAdvanceChange).toHaveBeenLastCalledWith(true, 1, 'video-b');
   });
 });

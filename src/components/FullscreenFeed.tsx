@@ -35,7 +35,7 @@ interface FullscreenFeedProps {
   onLoadMore?: () => void;
   hasMore?: boolean;
   autoAdvance?: boolean;
-  onAutoAdvanceChange?: (enabled: boolean, activeIndex?: number) => void;
+  onAutoAdvanceChange?: (enabled: boolean, activeIndex?: number, activeVideoId?: string) => void;
   onVideoChange?: (videoId: string, index: number) => void;
 }
 
@@ -465,8 +465,8 @@ export function FullscreenFeed({
     e.stopPropagation();
     const next = !isAutoAdvance;
     setIsAutoAdvance(next);
-    onAutoAdvanceChange?.(next, currentIndex);
-  }, [currentIndex, isAutoAdvance, onAutoAdvanceChange]);
+    onAutoAdvanceChange?.(next, currentIndex, activeVideoId ?? undefined);
+  }, [activeVideoId, currentIndex, isAutoAdvance, onAutoAdvanceChange]);
 
   const compilationShareUrl = isAutoAdvance
     ? getCompilationShareUrl(currentIndex, activeVideoId ?? undefined)

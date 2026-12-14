@@ -220,7 +220,7 @@ export function AppLayout() {
     );
   }, []);
 
-  const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean, activeIndex?: number) => {
+  const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean, activeIndex?: number, activeVideoId?: string) => {
     const { pathname, search, hash } = window.location;
     const params = new URLSearchParams(search);
     const canUsePlayPath = supportsCompilationPlayPath(pathname);
@@ -234,6 +234,16 @@ export function AppLayout() {
       clearCompilationPlaybackParams(params);
     } else {
       params.set('play', 'compilation');
+      if (activeVideoId) {
+        if (/^\/v\//i.test(pathname) || params.has('event')) {
+          params.set('event', activeVideoId);
+          params.delete('video');
+        } else {
+          params.set('video', activeVideoId);
+          params.delete('event');
+        }
+        params.delete('start');
+      }
     }
 
     const nextSearch = params.size ? `?${params.toString()}` : '';

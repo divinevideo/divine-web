@@ -934,4 +934,60 @@ describe('Restorations playback', () => {
       lookups.isDefinitiveNotFound = false;
     }
   });
+
+  it('keeps an eligible archive clip playable when an earlier page contains a different event at the same address', async () => {
+    const newerRow = {
+      ...rawVideo(0, 'Newer version at same address'),
+      d_tag: 'shared-eligible-d',
+    };
+    const pinnedRow = {
+      ...rawVideo(24, 'Pinned eligible archive version'),
+      id: '7'.repeat(64),
+      pubkey: newerRow.pubkey,
+      d_tag: 'shared-eligible-d',
+    };
+    const otherRow = rawVideo(1, 'Other restoration clip');
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [newerRow, otherRow] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 48, data: [pinnedRow] }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/shared-eligible-d?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={pinnedRow.id}
+                  archiveVideo={{
+                    id: pinnedRow.id,
+                    pubkey: pinnedRow.pubkey,
+                    kind: 34236,
+                    createdAt: pinnedRow.created_at,
+                    content: 'Pinned eligible archive version',
+                    title: 'Pinned eligible archive version',
+                    videoUrl: pinnedRow.video_url,
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: pinnedRow.d_tag,
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('article', { name: 'Pinned eligible archive version' })).toBeVisible();
+    expect(await screen.findByRole('article', { name: 'Other restoration clip' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Newer version at same address' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Stops seeking after finding the eligible exact event on page 2 (does not request page 3).
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
 });

@@ -312,9 +312,18 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   }, [restorationVideosList, restorationIsVideoAllowed, archiveWithRestorationRestrictions, isPinnedArchiveRemoved, isRouteVideo]);
   const restorationVideo = reconciledRestorationVideos?.find(isRouteVideo) ?? null;
   const restorationBatchMatches = !restorations?.batch || restorations.batch === context?.restorationBatch;
-  const exactRestorationWasFiltered = !restorationVideo && !routeTarget.address && (
+  const exactRestorationInPages = !routeTarget.address && Boolean(
     restorationPages?.some(
       page => page.videos.some(video => video.id === lookupId && isRouteVideo(video)),
+    ),
+  );
+  const exactRestorationWasFiltered = !restorationVideo && !routeTarget.address && (
+    restorationPages?.some(
+      page => page.videos.some(video =>
+        video.id === lookupId
+        && isRouteVideo(video)
+        && (!restorationIsVideoAllowed || !restorationIsVideoAllowed(mergeKnownRestrictions(video, archiveWithRestorationRestrictions))),
+      ),
     )
     || Boolean(
       archiveWithRestorationRestrictions
@@ -323,8 +332,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     )
   );
   const seekingRestoration = Boolean(
-    restorations && restorationBatchMatches && !restorationVideo && !exactRestorationWasFiltered
-    && !isPinnedArchiveRemoved && restorations.query.hasNextPage && !restorations.query.isError,
+    restorations && restorationBatchMatches && !restorationVideo && !exactRestorationInPages
+    && !exactRestorationWasFiltered && !isPinnedArchiveRemoved
+    && restorations.query.hasNextPage && !restorations.query.isError,
   );
   const retryRestorations = () => {
     if (!restorations) return;
