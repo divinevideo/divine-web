@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getLightningAddressApiUrl } from './wallet';
+import { getDefaultCashuMints, getLightningAddressApiUrl } from './wallet';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -36,5 +36,18 @@ describe('getLightningAddressApiUrl', () => {
     expect(getLightningAddressApiUrl()).toBe('http://localhost:8792');
     vi.stubEnv('DEV', false);
     expect(getLightningAddressApiUrl()).toBeNull();
+  });
+});
+
+describe('getDefaultCashuMints', () => {
+  it('returns an empty list when unset or empty string', () => {
+    expect(getDefaultCashuMints()).toEqual([]);
+    vi.stubEnv('VITE_CASHU_DEFAULT_MINTS', '');
+    expect(getDefaultCashuMints()).toEqual([]);
+  });
+
+  it('splits and trims configured mint URLs', () => {
+    vi.stubEnv('VITE_CASHU_DEFAULT_MINTS', ' https://mint1.example , , https://mint2.example ');
+    expect(getDefaultCashuMints()).toEqual(['https://mint1.example', 'https://mint2.example']);
   });
 });
