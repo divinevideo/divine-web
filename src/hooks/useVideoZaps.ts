@@ -397,21 +397,35 @@ export function useVideoZaps(
     [rawCashuEvents, targetCoordinate, videoId],
   );
 
-  const nutzapInfoQuery = useQuery<VerifiedNutzapInfo | null>({
+  const nutzapInfoQuery = useQuery<{ info: VerifiedNutzapInfo | null; source: 'rest' | 'ws' }>({
     queryKey: ['nutzap-info-observer', target?.pubkey ?? ''],
     enabled: enabled && !isAuthoritativelyDenied && hasRawPages && hasAnyNutzap && options.recipientNutzapInfo === undefined,
     staleTime: 30_000,
     gcTime: 60_000,
     retry: false,
-    refetchInterval: (query) => query.state.status === 'error' ? ZAP_VERIFICATION_RETRY_INTERVAL_MS : false,
-    queryFn: ({ signal }) => fetchVerifiedNutzapInfo({
-      apiUrl,
-      nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
-      pubkey: target!.pubkey,
-      signal,
-      allowInsecureLocal,
-      includeExpired: true,
-    }),
+    // Recheck REST while the dialog stays open after an error or WebSocket
+    // fallback (e.g. REST unavailable + empty relay EOSE) so Cashu receipts
+    // appear once REST recovers; authoritative REST misses stay terminal.
+    refetchInterval: (query) => (
+      query.state.status === 'error' || query.state.data?.source === 'ws'
+        ? ZAP_VERIFICATION_RETRY_INTERVAL_MS
+        : false
+    ),
+    queryFn: async ({ signal }) => {
+      let source: 'rest' | 'ws' = 'rest';
+      const info = await fetchVerifiedNutzapInfo({
+        apiUrl,
+        nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
+        pubkey: target!.pubkey,
+        signal,
+        allowInsecureLocal,
+        includeExpired: true,
+        onSource: (resolvedSource) => {
+          source = resolvedSource;
+        },
+      });
+      return { info, source };
+    },
   });
 
   const lud16 = author.data?.metadata?.lud16;
@@ -487,7 +501,7 @@ export function useVideoZaps(
 
   const resolvedNutzapInfo = options.recipientNutzapInfo !== undefined
     ? options.recipientNutzapInfo
-    : (hasAnyNutzap ? (nutzapInfoQuery.data ?? null) : null);
+    : (hasAnyNutzap ? (nutzapInfoQuery.data?.info ?? null) : null);
 
   const resolvedLightningPubkey = options.recipientLightningPubkey !== undefined
     ? options.recipientLightningPubkey

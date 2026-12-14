@@ -74,24 +74,46 @@ describe('fetchVerifiedNutzapInfo', () => {
     expect(nostr.query).not.toHaveBeenCalled();
   });
 
-  it('returns null on REST not_found without falling back to WebSocket', async () => {
+  it('returns null on REST not_found without falling back to WebSocket and reports rest source', async () => {
     mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'not_found' });
     const nostr = { query: vi.fn(async () => [V9_NUTZAP_INFO]) };
+    const onSource = vi.fn();
 
-    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY });
+    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY, onSource });
 
     expect(info).toBeNull();
     expect(nostr.query).not.toHaveBeenCalled();
+    expect(onSource).toHaveBeenCalledWith('rest');
   });
 
-  it('falls back to WebSocket when REST is unavailable', async () => {
+  it('falls back to WebSocket when REST is unavailable and reports ws source even on an empty EOSE', async () => {
     mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'unavailable' });
     const nostr = { query: vi.fn(async () => [V9_NUTZAP_INFO]) };
+    const onSource = vi.fn();
 
-    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY });
+    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY, onSource });
 
     expect(info?.mints[0].normalized).toBe(MINT_1);
     expect(nostr.query).toHaveBeenCalledTimes(1);
+    expect(onSource).toHaveBeenCalledWith('ws');
+
+    const emptyRelay = {
+      query: vi.fn(async () => []),
+      relay: () => ({
+        async *req() {
+          yield ['EOSE', 'sub-empty'] as ['EOSE', string];
+        },
+      }),
+    };
+    const onEmptySource = vi.fn();
+    const emptyInfo = await fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr: emptyRelay,
+      pubkey: NOSTR_PUBKEY,
+      onSource: onEmptySource,
+    });
+    expect(emptyInfo).toBeNull();
+    expect(onEmptySource).toHaveBeenCalledWith('ws');
   });
 
   it('falls back to WebSocket when REST returns a forged signature', async () => {

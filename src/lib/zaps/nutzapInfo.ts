@@ -125,6 +125,11 @@ export async function fetchVerifiedNutzapInfo(params: {
    * for sending payments.
    */
   includeExpired?: boolean;
+  /**
+   * Optional callback reporting whether the final verified outcome came from
+   * Funnelcake REST (`'rest'`) or the WebSocket relay fallback (`'ws'`).
+   */
+  onSource?: (source: 'rest' | 'ws') => void;
 }): Promise<VerifiedNutzapInfo | null> {
   const {
     apiUrl,
@@ -136,6 +141,7 @@ export async function fetchVerifiedNutzapInfo(params: {
     restTimeoutMs = NUTZAP_INFO_REST_TIMEOUT_MS,
     requireComplete = false,
     includeExpired = false,
+    onSource,
   } = params;
 
   const extractVerified = (verified: VerifyNutzapInfoResult): VerifiedNutzapInfo | null => {
@@ -158,9 +164,11 @@ export async function fetchVerifiedNutzapInfo(params: {
     // Treat any authentically signed winner (active, expired, or withdrawn/empty) as terminal:
     // never fall back to a relay that might still hold an older superseded kind 10019.
     if (verified.valid) {
+      onSource?.('rest');
       return extractVerified(verified);
     }
   } else if (restResult.status === 'not_found') {
+    onSource?.('rest');
     return null;
   }
   if (signal?.aborted) {
@@ -189,5 +197,6 @@ export async function fetchVerifiedNutzapInfo(params: {
     }
   }
   const winner = selectReplaceableWinner(verifiedCandidates);
+  onSource?.('ws');
   return winner ? winner.info : null;
 }

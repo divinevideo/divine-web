@@ -1094,6 +1094,65 @@ describe('useVideoZaps', () => {
     }
   });
 
+  it('retries kind-10019 REST while open after an empty WebSocket fallback and stops polling once REST takes over or returns an authoritative miss', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: null, has_more: false },
+      });
+      const verifyDleq = vi.fn(async () => true);
+
+      // Case 1: REST unavailable + empty relay EOSE -> returns null with source 'ws';
+      // 30s retry hits recovered REST and restores Cashu receipts, then stops polling.
+      mocks.fetchVerifiedNutzapInfo
+        .mockImplementationOnce(async (params: { onSource?: (s: 'rest' | 'ws') => void }) => {
+          params.onSource?.('ws');
+          return null;
+        })
+        .mockImplementationOnce(async (params: { onSource?: (s: 'rest' | 'ws') => void }) => {
+          params.onSource?.('rest');
+          return parseNutzapInfo(V9_NUTZAP_INFO);
+        });
+
+      const recovered = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+      await waitFor(() => expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(recovered.result.current.isLoading).toBe(false));
+      expect(recovered.result.current.cashuTotalSats).toBe(0);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(recovered.result.current.cashuTotalSats).toBe(8));
+      expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(2);
+
+      // Once REST responded, polling stops.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(2);
+      recovered.unmount();
+
+      // Case 2: Authoritative REST miss (source 'rest', null) stays terminal with zero retries.
+      mocks.fetchVerifiedNutzapInfo.mockReset();
+      mocks.fetchVerifiedNutzapInfo.mockImplementation(async (params: { onSource?: (s: 'rest' | 'ws') => void }) => {
+        params.onSource?.('rest');
+        return null;
+      });
+      const terminalMiss = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+      await waitFor(() => expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(terminalMiss.result.current.isLoading).toBe(false));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(90_000);
+      });
+      expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(1);
+      terminalMiss.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('createConcurrencyLimiter never exceeds the configured limit during slot handoff', async () => {
     const runLimited = createConcurrencyLimiter(4);
     const signal = new AbortController().signal;
