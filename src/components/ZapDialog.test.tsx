@@ -6,8 +6,10 @@ import { ZapDialog } from './ZapDialog';
 const mocks = vi.hoisted(() => ({
   loadMore: vi.fn(),
   zap: vi.fn(),
+  payInvoiceWithWebLN: vi.fn(),
   setInvoice: vi.fn(),
   canReceive: true,
+  hasWebLN: false,
   invoice: null as string | null,
   useVideoZaps: vi.fn(),
   useBatchedAuthors: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock('react-i18next', () => ({
 }));
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/hooks/useWallet', () => ({
-  useWallet: () => ({ webln: null, hasWebLN: false, detectWebLN: vi.fn() }),
+  useWallet: () => ({ webln: null, hasWebLN: mocks.hasWebLN, detectWebLN: vi.fn() }),
 }));
 vi.mock('@/hooks/useCashuWallet', () => ({
   useCashuWallet: () => ({ load: vi.fn(), available: true }),
@@ -40,6 +42,7 @@ vi.mock('@/hooks/useBatchedAuthors', () => ({
 vi.mock('@/hooks/useZaps', () => ({
   useZaps: () => ({
     zap: mocks.zap,
+    payInvoiceWithWebLN: mocks.payInvoiceWithWebLN,
     isZapping: false,
     invoice: mocks.invoice,
     setInvoice: mocks.setInvoice,
@@ -60,6 +63,7 @@ const TARGET = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.canReceive = true;
+  mocks.hasWebLN = false;
   mocks.invoice = null;
   mocks.useVideoZaps.mockReturnValue({
     entries: [
@@ -152,8 +156,9 @@ describe('ZapDialog', () => {
     expect(mocks.loadMore).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps an already-issued Lightning invoice payable even if recipient eligibility later becomes unavailable', () => {
+  it('keeps an already-issued Lightning invoice payable via WebLN directly even if recipient eligibility later becomes unavailable', () => {
     mocks.canReceive = false;
+    mocks.hasWebLN = true;
     mocks.invoice = 'lnbc210n1issuedinvoice';
 
     render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
@@ -161,6 +166,10 @@ describe('ZapDialog', () => {
     expect(screen.queryByTestId('zap-cannot-receive')).not.toBeInTheDocument();
     expect(screen.getByDisplayValue('lnbc210n1issuedinvoice')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'zapDialog.openInLightningWallet' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'zapDialog.payWithWebLN' }));
+    expect(mocks.payInvoiceWithWebLN).toHaveBeenCalledTimes(1);
+    expect(mocks.zap).not.toHaveBeenCalled();
   });
 
   it('formats fractional sub-satoshi Lightning amounts and exact totals', () => {

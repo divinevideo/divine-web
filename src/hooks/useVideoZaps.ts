@@ -31,7 +31,6 @@ import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 const VIDEO_ZAPS_PAGE_SIZE = 50;
 const VIDEO_ZAPS_WS_TIMEOUT_MS = 8000;
-const MAX_CANDIDATE_HISTORICAL_REVISIONS_PER_PAGE = 10;
 const MAX_CONCURRENT_REVISION_LOOKUPS = 4;
 const EMPTY_ALLOWED_MINTS: ReadonlySet<string> = new Set();
 const UNUSED_VERIFY_DLEQ: VerifyDleqFn = async () => false;
@@ -183,29 +182,6 @@ function canonicalEventFingerprint(event: NostrEvent): string {
     event.content,
     event.sig,
   ]);
-}
-
-function collectCandidateRevisionIdsFromPages(
-  pages: RawVideoZapsPage[],
-  currentVideoId: string,
-): string[] {
-  const seen = new Set<string>();
-  for (const page of pages) {
-    let addedOnPage = 0;
-    for (const event of page.events) {
-      if (addedOnPage >= MAX_CANDIDATE_HISTORICAL_REVISIONS_PER_PAGE) break;
-      const eTags = event.tags
-        .filter((tag) => tag[0] === 'e' && typeof tag[1] === 'string')
-        .map((tag) => tag[1]);
-      if (eTags.length !== 1) continue;
-      const candidateId = eTags[0];
-      if (candidateId !== currentVideoId && isHex64(candidateId) && !seen.has(candidateId)) {
-        seen.add(candidateId);
-        addedOnPage += 1;
-      }
-    }
-  }
-  return Array.from(seen).sort();
 }
 
 function collectCandidateRevisionIds(
@@ -391,10 +367,10 @@ export function useVideoZaps(
   const hasAnyNutzap = rawCashuEvents.length > 0;
   const hasAnyLightningZap = rawLightningEvents.length > 0;
   const candidateRevisionIds = useMemo(
-    () => (targetCoordinate && !isAuthoritativelyDenied && rawPages
-      ? collectCandidateRevisionIdsFromPages(rawPages, videoId)
+    () => (targetCoordinate && !isAuthoritativelyDenied
+      ? collectCandidateRevisionIds(allRawEvents, videoId)
       : []),
-    [isAuthoritativelyDenied, rawPages, targetCoordinate, videoId],
+    [allRawEvents, isAuthoritativelyDenied, targetCoordinate, videoId],
   );
   const lightningCandidateRevisionSet = useMemo(
     () => new Set(targetCoordinate ? collectCandidateRevisionIds(rawLightningEvents, videoId) : []),

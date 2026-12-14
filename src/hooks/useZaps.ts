@@ -53,6 +53,7 @@ export function useZaps(
   const { wallet, snapshot: walletSnapshot } = useCashuWallet();
   const [isZapping, setIsZapping] = useState(false);
   const [invoice, setInvoice] = useState<string | null>(null);
+  const [invoiceAmount, setInvoiceAmount] = useState<number | null>(null);
   const apiUrl = API_CONFIG.funnelcake.baseUrl;
 
   const recipient = target?.pubkey;
@@ -104,6 +105,7 @@ export function useZaps(
   useEffect(() => () => {
     setIsZapping(false);
     setInvoice(null);
+    setInvoiceAmount(null);
   }, []);
 
   const zap = async (amount: number, comment: string) => {
@@ -228,6 +230,7 @@ export function useZaps(
 
       // 4. No wallet paid it: show the invoice to pay by hand.
       setInvoice(newInvoice);
+      setInvoiceAmount(amount);
     } catch (error) {
       console.error('Zap error:', error);
       toast({
@@ -240,12 +243,49 @@ export function useZaps(
     }
   };
 
+  /** Pay the already-issued Lightning invoice directly via WebLN without restarting the zap flow. */
+  const payInvoiceWithWebLN = async () => {
+    if (!invoice || !webln || isZapping) return;
+    setIsZapping(true);
+    try {
+      await webln.sendPayment(invoice);
+      setInvoice(null);
+      setInvoiceAmount(null);
+      if (target?.event) {
+        void queryClient.invalidateQueries({ queryKey: ['video-zaps', target.event.id] });
+      }
+      toast({
+        title: t('zapDialog.zappedTitle'),
+        description: t('zapDialog.zappedDescription', { amount: invoiceAmount ?? '' }),
+      });
+      onZapSuccess?.();
+    } catch (error) {
+      console.error('WebLN payment failed:', error);
+      if (isUnknownOutcome(error)) {
+        setInvoice(null);
+        setInvoiceAmount(null);
+        toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
+        onZapSuccess?.();
+        return;
+      }
+      toast({
+        title: t('zapDialog.weblnFailedTitle'),
+        description: t('zapDialog.railFailedDescription', { error: error instanceof Error ? error.message : '' }),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsZapping(false);
+    }
+  };
+
   const resetInvoice = useCallback(() => {
     setInvoice(null);
+    setInvoiceAmount(null);
   }, []);
 
   return {
     zap,
+    payInvoiceWithWebLN,
     isZapping,
     invoice,
     setInvoice,

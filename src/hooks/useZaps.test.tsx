@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
     { status: 'found'; event: typeof V9_NUTZAP_INFO } | { status: 'not_found' } | { status: 'unavailable' }
   > => ({ status: 'unavailable' })),
   isFunnelcakeAvailable: vi.fn(() => true),
+  authorMetadata: { lud16: 'creator@pay.example.com' } as { lud16?: string; lud06?: string },
 }));
 
 vi.mock('react-i18next', () => ({
@@ -65,7 +66,7 @@ vi.mock('@/config/wallet', async (importOriginal) => ({
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
 vi.mock('@/hooks/useAuthor', () => ({
-  useAuthor: () => ({ data: { metadata: { lud16: 'creator@pay.example.com' } }, isLoading: false }),
+  useAuthor: () => ({ data: { metadata: mocks.authorMetadata }, isLoading: false }),
 }));
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({ user: { pubkey: 'bb'.repeat(32) }, signer: { signEvent: mocks.signEvent } }),
@@ -122,6 +123,7 @@ beforeEach(() => {
   mocks.isFunnelcakeAvailable.mockReturnValue(true);
   mocks.wallet.canNutzap.mockReturnValue(false);
   mocks.wallet.settleEarlierNutzap.mockResolvedValue(null);
+  mocks.authorMetadata = { lud16: 'creator@pay.example.com' };
 });
 
 describe('useZaps', () => {
@@ -454,6 +456,39 @@ describe('useZaps', () => {
 
       expect(result.current.nutzapInfo).not.toBeNull();
       expect(result.current.canReceive).toBe(false);
+    });
+
+    it('pays an already-issued invoice directly via WebLN even after the creator removes their Lightning address', async () => {
+      mocks.hasWallet = false;
+      const sendPayment = vi.fn()
+        .mockRejectedValueOnce(new Error('user declined'))
+        .mockResolvedValueOnce({ preimage: 'ok' });
+      const webln = { sendPayment } as unknown as WebLNProvider;
+      const { result, rerender, onSuccess } = setup(webln);
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+      // First zap issues an invoice and leaves it displayed after WebLN declines.
+      await act(() => result.current.zap(21, 'Initial'));
+      expect(result.current.invoice).toBe('lnbc1invoice');
+      expect(sendPayment).toHaveBeenCalledTimes(1);
+
+      // Creator removes their Lightning address while the invoice is displayed.
+      mocks.authorMetadata = {};
+      mocks.resolveZapEndpoint.mockResolvedValue(null);
+      mocks.resolveZapEndpoint.mockClear();
+      mocks.fetchZapInvoice.mockClear();
+      rerender();
+
+      // Clicking "Pay with WebLN" pays the already-issued invoice directly
+      // without re-resolving LNURL or fetching a new invoice.
+      await act(() => result.current.payInvoiceWithWebLN());
+      expect(sendPayment).toHaveBeenCalledTimes(2);
+      expect(sendPayment).toHaveBeenLastCalledWith('lnbc1invoice');
+      expect(mocks.resolveZapEndpoint).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+      expect(result.current.invoice).toBeNull();
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(toastTitles()).toContain('zapDialog.zappedTitle');
     });
   });
 });

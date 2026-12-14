@@ -645,8 +645,8 @@ holds no Lightning or network code.
   mint never blocks Lightning rows and a slow LNURL server never blocks Cashu
   rows. Historical `e`-tag revisions are confirmed and cached individually per
   `(coordinate, revisionId)` via concurrency-bounded single-ID relay lookups
-  (`relay_events_by_id`, with `GET /api/event/{id}` fallback, budgeted per
-  loaded page so unconfirmed IDs on page 1 never starve later pages) so loading
+  (`relay_events_by_id`, with `GET /api/event/{id}` fallback, queued across all
+  revisions represented on loaded pages under a 4-way concurrency limit) so loading
   additional revisions on later pages preserves already-verified rows (including
   on the same payment rail when confirmations monotonically add revisions).
   Observer verification remains fail-closed under NIP-57 Appendix F and NIP-61

@@ -76,7 +76,7 @@ interface ZapContentProps {
   setAmount: (amount: number | string) => void;
   setComment: (comment: string) => void;
   inputRef: React.RefObject<HTMLInputElement>;
-  zap: (amount: number, comment: string) => void;
+  payInvoiceWithWebLN: () => void;
 }
 
 function RecentZapRow({ entry }: { entry: VerifiedZapEntry }) {
@@ -127,7 +127,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   setAmount,
   setComment,
   inputRef,
-  zap,
+  payInvoiceWithWebLN,
 }, ref) => {
   const { t } = useTranslation();
   return (
@@ -189,10 +189,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
           <div className="space-y-3 mt-4">
             {hasWebLN && (
               <Button
-                onClick={() => {
-                  const finalAmount = typeof amount === 'string' ? parseInt(amount, 10) : amount;
-                  zap(finalAmount, comment);
-                }}
+                onClick={payInvoiceWithWebLN}
                 disabled={isZapping}
                 className="w-full"
                 size="lg"
@@ -343,7 +340,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   const { toast } = useToast();
   const { webln, hasWebLN, detectWebLN } = useWallet();
   const { load: loadWallet, available: walletAvailable } = useCashuWallet();
-  const { zap, isZapping, invoice, setInvoice, canReceive, isResolvingRecipient, walletBalance } =
+  const { zap, payInvoiceWithWebLN, isZapping, invoice, setInvoice, canReceive, isResolvingRecipient, walletBalance } =
     useZaps(target, webln, () => setOpen(false));
   const videoZaps = useVideoZaps(target, { enabled: open && Boolean(target.event) });
   const recentZapSenders = videoZaps.entries
@@ -463,7 +460,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
     setAmount,
     setComment,
     inputRef,
-    zap,
+    payInvoiceWithWebLN,
   };
 
   if (isMobile) {

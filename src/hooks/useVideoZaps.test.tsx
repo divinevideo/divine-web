@@ -756,6 +756,74 @@ describe('useVideoZaps', () => {
     expect(mocks.nostrQuery).not.toHaveBeenCalled();
   });
 
+  it('verifies all 11 historical video revisions represented on a single loaded page under the concurrency limit', async () => {
+    const senderSk = generateSecretKey();
+    const providerSk = generateSecretKey();
+    const providerPk = getPublicKey(providerSk);
+
+    const revisions = Array.from({ length: 11 }, (_, idx) => finalizeEvent({
+      kind: 34236,
+      created_at: 1765400000 + idx * 10,
+      content: `Edit ${idx + 1}`,
+      tags: [['d', V9_VIDEO_D_TAG]],
+    }, hexToBytes(NOSTR_PRIVKEY)));
+
+    const receipts = revisions.map((rev, idx) => {
+      const zapRequest = finalizeEvent({
+        kind: 9734,
+        created_at: 1765450000 + idx * 10,
+        content: `Zap ${idx + 1}`,
+        tags: [
+          ['p', NOSTR_PUBKEY],
+          ['e', rev.id],
+          ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+          ['amount', '1000'],
+        ],
+      }, senderSk);
+      const description = JSON.stringify(zapRequest);
+      const descriptionHash = bytesToHex(sha256(new TextEncoder().encode(description)));
+      const bolt11 = `lnbc10n1rev11test${idx}`;
+      mocks.bolt11ByToken.set(bolt11, [
+        { name: 'amount', value: '1000' },
+        { name: 'description_hash', value: descriptionHash },
+        { name: 'payment_hash', value: `${idx.toString(16).padStart(2, '0')}${'ee'.repeat(31)}` },
+      ]);
+      return finalizeEvent({
+        kind: 9735,
+        created_at: 1765450001 + idx * 10,
+        content: '',
+        tags: [
+          ['p', NOSTR_PUBKEY],
+          ['e', rev.id],
+          ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+          ['bolt11', bolt11],
+          ['description', description],
+        ],
+      }, providerSk);
+    });
+
+    const revById = new Map(revisions.map((rev) => [rev.id, rev]));
+    mocks.fetchVideoZaps.mockResolvedValueOnce({
+      status: 'ok',
+      data: receipts,
+      pagination: { next_cursor: null, has_more: false },
+    });
+    mocks.nostrQuery.mockImplementation(async (filters?: Array<{ ids?: string[] }>) => {
+      const requestedId = filters?.[0]?.ids?.[0];
+      const found = requestedId ? revById.get(requestedId) : undefined;
+      return found ? [found] : [];
+    });
+
+    const { result } = renderHook(
+      () => useVideoZaps(TARGET, { verifyDleq: vi.fn(async () => false), recipientLightningPubkey: providerPk }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.count).toBe(11));
+    expect(result.current.lightningTotalMsat).toBe(11000);
+    expect(result.current.lightningTotalSats).toBe(11);
+  });
+
   it('uses a structured recipient mint authorization key so removing sat support invalidates cached Cashu rows even with delimiter characters', async () => {
     const wrapper = createWrapper();
     mocks.fetchVideoZaps.mockResolvedValueOnce({
