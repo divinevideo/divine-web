@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadMore: vi.fn(),
   zap: vi.fn(),
   setInvoice: vi.fn(),
+  canReceive: true,
   useVideoZaps: vi.fn(),
   useBatchedAuthors: vi.fn(),
 }));
@@ -27,8 +28,8 @@ vi.mock('@/hooks/useCashuWallet', () => ({
 }));
 vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/hooks/useAuthor', () => ({
-  useAuthor: (pubkey: string) => ({
-    data: { metadata: { display_name: `Zapper ${pubkey.slice(0, 4)}` } },
+  useAuthor: (pubkey?: string) => ({
+    data: pubkey ? { metadata: { display_name: `Zapper ${pubkey.slice(0, 4)}` } } : undefined,
     isLoading: false,
   }),
 }));
@@ -41,7 +42,7 @@ vi.mock('@/hooks/useZaps', () => ({
     isZapping: false,
     invoice: null,
     setInvoice: mocks.setInvoice,
-    canReceive: true,
+    canReceive: mocks.canReceive,
     isResolvingRecipient: false,
     walletBalance: 500,
   }),
@@ -57,19 +58,30 @@ const TARGET = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.canReceive = true;
   mocks.useVideoZaps.mockReturnValue({
     entries: [
       {
         id: '11'.repeat(32),
         senderPubkey: 'bb'.repeat(32),
+        attributionVerified: true,
         amountSats: 21,
         comment: 'Fire clip!',
+        createdAt: 1765500200,
+        kind: 9735,
+      },
+      {
+        id: '22'.repeat(32),
+        senderPubkey: null,
+        attributionVerified: false,
+        amountSats: 8,
+        comment: '',
         createdAt: 1765500100,
         kind: 9321,
       },
     ],
-    totalSats: 21,
-    count: 1,
+    totalSats: 29,
+    count: 2,
     isLoading: false,
     hasMore: true,
     isFetchingMore: false,
@@ -79,20 +91,23 @@ beforeEach(() => {
 });
 
 describe('ZapDialog', () => {
-  it('displays verified recent zaps and wires Load more pagination', () => {
+  it('displays verified Lightning attribution, neutral Cashu nutzap rows, and Load more pagination', () => {
     render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
 
     expect(screen.getByTestId('zap-recent-list')).toBeInTheDocument();
-    expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"21"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"29"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.cashuProofsNote')).toBeInTheDocument();
     expect(screen.getByText('Zapper bbbb')).toBeInTheDocument();
     expect(screen.getByText('Fire clip!')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.cashuNutzapLabel')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'zapDialog.loadMoreZaps' }));
     expect(mocks.loadMore).toHaveBeenCalledTimes(1);
     expect(mocks.useBatchedAuthors).toHaveBeenCalledWith(['bb'.repeat(32)]);
   });
 
-  it('keeps Load more reachable when the first page has zero verified entries but more pages exist', () => {
+  it('keeps zap history and Load more reachable even when the creator cannot currently receive zaps or page 1 has zero verified entries', () => {
+    mocks.canReceive = false;
     mocks.useVideoZaps.mockReturnValue({
       entries: [],
       totalSats: 0,
@@ -106,6 +121,7 @@ describe('ZapDialog', () => {
 
     render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
 
+    expect(screen.getByTestId('zap-cannot-receive')).toBeInTheDocument();
     const loadMoreBtn = screen.getByRole('button', { name: 'zapDialog.loadMoreZaps' });
     fireEvent.click(loadMoreBtn);
     expect(mocks.loadMore).toHaveBeenCalledTimes(1);

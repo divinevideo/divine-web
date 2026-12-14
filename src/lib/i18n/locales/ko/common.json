@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. 다른 결제 방법을 시도합니다.",
     "failedTitle": "Zap 실패",
     "recentZapsSummary": "최근 Zap · {{total}} sats",
-    "loadMoreZaps": "Zap 더 보기"
+    "loadMoreZaps": "Zap 더 보기",
+    "cashuNutzapLabel": "Cashu Nutzap",
+    "cashuProofsNote": "Cashu 증명은 크리에이터의 지갑을 기준으로 검증됩니다."
   },
   "walletModal": {
     "walletSettings": "지갑 설정",

@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. Sinusubukan ang ibang paraan ng pagbayad.",
     "failedTitle": "Hindi natuloy ang zap",
     "recentZapsSummary": "Mga kamakailang zap · {{total}} sats",
-    "loadMoreZaps": "Mag-load pa ng mga zap"
+    "loadMoreZaps": "Mag-load pa ng mga zap",
+    "cashuNutzapLabel": "Cashu nutzap",
+    "cashuProofsNote": "Bineberipika ang mga Cashu proof para sa wallet ng creator."
   },
   "walletModal": {
     "walletSettings": "Wallet Settings",

@@ -8,7 +8,6 @@ import {
   MINT_1,
   MINT_2,
   NOSTR_PUBKEY,
-  SENDER_PUBKEY,
   V6_PROOF_TAG,
   V7_ID_V1,
   V9_NUTZAP,
@@ -153,6 +152,23 @@ describe('plainSingleKeyP2pkXOnly', () => {
       ...base,
       secret: JSON.stringify(['P2PK', { nonce: '1', data: `02${WALLET_XONLY_ODD}`, tags: [['sigflag', 'SIG_ALL']] }]),
     })).toBeNull();
+    // Duplicate NUT-11 spending tags must be rejected (pinned Cashu SDK rejects them).
+    expect(plainSingleKeyP2pkXOnly({
+      ...base,
+      secret: JSON.stringify(['P2PK', {
+        nonce: '1',
+        data: `02${WALLET_XONLY_ODD}`,
+        tags: [['n_sigs', '1'], ['n_sigs', '1']],
+      }]),
+    })).toBeNull();
+    expect(plainSingleKeyP2pkXOnly({
+      ...base,
+      secret: JSON.stringify(['P2PK', {
+        nonce: '1',
+        data: `02${WALLET_XONLY_ODD}`,
+        tags: [['sigflag', 'SIG_INPUTS'], ['sigflag', 'SIG_INPUTS']],
+      }]),
+    })).toBeNull();
   });
 });
 
@@ -181,6 +197,7 @@ describe('verifyVideoZaps', () => {
       {
         id: receipt.id,
         senderPubkey: zapperPubkey,
+        attributionVerified: true,
         amountSats: 50,
         comment: 'Lightning love',
         createdAt: 1765500200,
@@ -188,9 +205,10 @@ describe('verifyVideoZaps', () => {
       },
       {
         id: V9_NUTZAP.id,
-        senderPubkey: SENDER_PUBKEY,
+        senderPubkey: null,
+        attributionVerified: false,
         amountSats: 8,
-        comment: 'Nice loop!',
+        comment: '',
         createdAt: V9_NUTZAP.created_at,
         kind: 9321,
       },
@@ -215,6 +233,22 @@ describe('verifyVideoZaps', () => {
       videoId: V9_VIDEO_ID,
       requestVideoId: 'ee'.repeat(32),
       paymentHash: '13'.repeat(32),
+    });
+    const receiptInventedETag = makeLightningReceipt({
+      lnurlSk: providerSk,
+      videoId: V9_VIDEO_ID,
+      requestVideoId: null,
+      videoCoordinate: `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`,
+      requestVideoCoordinate: `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`,
+      paymentHash: '16'.repeat(32),
+    });
+    const unconfirmedHistoricalETagWithMatchingA = makeLightningReceipt({
+      lnurlSk: providerSk,
+      videoId: 'ee'.repeat(32),
+      requestVideoId: 'ee'.repeat(32),
+      videoCoordinate: `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`,
+      requestVideoCoordinate: `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`,
+      paymentHash: '17'.repeat(32),
     });
     const badAmount = makeLightningReceipt({
       lnurlSk: providerSk,
@@ -242,6 +276,8 @@ describe('verifyVideoZaps', () => {
         missingPaymentHash.receipt,
         profileOnlyRequest.receipt,
         mismatchedETag.receipt,
+        receiptInventedETag.receipt,
+        unconfirmedHistoricalETagWithMatchingA.receipt,
         badAmount.receipt,
         duplicateLater.receipt,
         valid.receipt,
@@ -402,19 +438,21 @@ describe('verifyVideoZaps', () => {
       verifyDleq,
     });
 
-    // Original V9_NUTZAP keeps its 8 sats & sender attribution; full replay is dropped;
-    // partial overlap is credited only for the 4 unique sats.
+    // Public 9321 entries omit unverified sender/comment attribution while
+    // deduplicating shared proofs and crediting only unique proofs.
     expect(result.totalSats).toBe(12);
     expect(result.entries).toHaveLength(2);
     expect(result.entries.find((e) => e.id === V9_NUTZAP.id)).toMatchObject({
-      senderPubkey: SENDER_PUBKEY,
+      senderPubkey: null,
+      attributionVerified: false,
       amountSats: 8,
-      comment: 'Nice loop!',
+      comment: '',
     });
     expect(result.entries.find((e) => e.id === laterPartialOverlap.id)).toMatchObject({
-      senderPubkey: getPublicKey(attackerSk),
+      senderPubkey: null,
+      attributionVerified: false,
       amountSats: 4,
-      comment: 'Partial overlap with 4 fresh sats',
+      comment: '',
     });
   });
 

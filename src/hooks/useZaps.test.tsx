@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   t: vi.fn((key: string, _options?: object) => key),
   nutzapsEnabled: false,
   nostrQuery: vi.fn(async (): Promise<unknown[]> => []),
+  relayEvents: [] as unknown[],
+  relayEndsBeforeEose: false,
   fetchUserNutzapInfo: vi.fn(async (): Promise<
     { status: 'found'; event: typeof V9_NUTZAP_INFO } | { status: 'not_found' } | { status: 'unavailable' }
   > => ({ status: 'unavailable' })),
@@ -38,7 +40,24 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: mocks.t }),
 }));
-vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: mocks.nostrQuery } }) }));
+vi.mock('@nostrify/react', () => ({
+  useNostr: () => ({
+    nostr: {
+      query: mocks.nostrQuery,
+      relay: () => ({
+        async *req() {
+          mocks.nostrQuery();
+          for (const ev of mocks.relayEvents) {
+            yield ['EVENT', 'sub-1', ev];
+          }
+          if (!mocks.relayEndsBeforeEose) {
+            yield ['EOSE', 'sub-1'];
+          }
+        },
+      }),
+    },
+  }),
+}));
 vi.mock('@/config/wallet', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/config/wallet')>()),
   isNutzapSendEnabled: () => mocks.nutzapsEnabled,
@@ -97,6 +116,8 @@ beforeEach(() => {
   mocks.resolveZapEndpoint.mockResolvedValue('https://pay.example.com/cb');
   mocks.nutzapsEnabled = false;
   mocks.nostrQuery.mockResolvedValue([]);
+  mocks.relayEvents = [];
+  mocks.relayEndsBeforeEose = false;
   mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'unavailable' });
   mocks.isFunnelcakeAvailable.mockReturnValue(true);
   mocks.wallet.canNutzap.mockReturnValue(false);
@@ -255,7 +276,7 @@ describe('useZaps', () => {
     /** A hook whose creator has published where to send nutzaps, and a wallet that can send one. */
     async function setupWithNutzaps(sent: object) {
       mocks.nutzapsEnabled = true;
-      mocks.nostrQuery.mockResolvedValue([V9_NUTZAP_INFO]);
+      mocks.relayEvents = [V9_NUTZAP_INFO];
       mocks.wallet.canNutzap.mockReturnValue(true);
       mocks.wallet.sendNutzap.mockResolvedValue(sent);
       const webln = weblnWith(async () => ({}));
@@ -365,6 +386,15 @@ describe('useZaps', () => {
       mocks.fetchUserNutzapInfo.mockRejectedValueOnce(new Error('network down'));
       mocks.fetchZapInvoice.mockClear();
       await act(() => result.current.zap(21, 'After refresh error'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+
+      // Incomplete WS fallback (event yielded but stream ends before EOSE) must never lock ecash.
+      mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'unavailable' });
+      mocks.relayEvents = [V9_NUTZAP_INFO];
+      mocks.relayEndsBeforeEose = true;
+      mocks.fetchZapInvoice.mockClear();
+      await act(() => result.current.zap(21, 'Incomplete WS read'));
       expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
       expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
     });

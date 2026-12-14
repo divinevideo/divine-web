@@ -181,6 +181,7 @@ export const API_CONFIG = {
       userAnalytics: '/api/users/{pubkey}/analytics',
       videoStats: '/api/videos/{eventId}/stats',
       videoZaps: '/api/videos/{id}/zaps',
+      eventById: '/api/event/{id}',
       pollResults: '/api/polls/{pollId}/results',
       bulkUsers: '/api/users/bulk',
       bulkVideos: '/api/videos/bulk',

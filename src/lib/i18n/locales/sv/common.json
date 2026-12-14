@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. Vi provar ett annat sätt att betala.",
     "failedTitle": "Zappen misslyckades",
     "recentZapsSummary": "Senaste zaps · {{total}} sats",
-    "loadMoreZaps": "Ladda fler zaps"
+    "loadMoreZaps": "Ladda fler zaps",
+    "cashuNutzapLabel": "Cashu-nutzap",
+    "cashuProofsNote": "Cashu-bevis verifieras för skaparens plånbok."
   },
   "walletModal": {
     "walletSettings": "Plånboksinställningar",

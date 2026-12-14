@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. We proberen een andere manier van betalen.",
     "failedTitle": "Zap mislukt",
     "recentZapsSummary": "Recente zaps · {{total}} sats",
-    "loadMoreZaps": "Meer zaps laden"
+    "loadMoreZaps": "Meer zaps laden",
+    "cashuNutzapLabel": "Cashu-nutzap",
+    "cashuProofsNote": "Cashu-bewijzen worden geverifieerd voor de wallet van de maker."
   },
   "walletModal": {
     "walletSettings": "Wallet-instellingen",

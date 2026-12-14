@@ -114,6 +114,8 @@ function resolveLnurlPayUrl(address: LightningAddress): string | null {
   return null;
 }
 
+const LNURL_TIMEOUT_MS = 8000;
+
 /**
  * Resolve the creator's NIP-57 LNURL-pay callback URL and authorized receipt
  * signing key (`nostrPubkey`), or null when they cannot receive NIP-57 zaps.
@@ -125,9 +127,12 @@ export async function resolveZapProviderInfo(
   const lnurl = resolveLnurlPayUrl(address);
   if (!lnurl) return null;
 
+  const timeoutSignal = AbortSignal.timeout(LNURL_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+
   try {
     const response = await fetch(lnurl, {
-      signal,
+      signal: combinedSignal,
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) return null;
@@ -156,7 +161,7 @@ export async function resolveZapProviderInfo(
       nostrPubkey,
     };
   } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    if (signal?.aborted && err instanceof DOMException && err.name === 'AbortError') throw err;
     return null;
   }
 }

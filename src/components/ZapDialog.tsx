@@ -76,14 +76,17 @@ interface ZapContentProps {
 
 function RecentZapRow({ entry }: { entry: VerifiedZapEntry }) {
   const { t } = useTranslation();
-  const author = useAuthor(entry.senderPubkey);
-  const displayName = resolveDisplayName(author.data?.metadata, entry.senderPubkey);
+  const attributedPubkey = entry.attributionVerified && entry.senderPubkey ? entry.senderPubkey : undefined;
+  const author = useAuthor(attributedPubkey);
+  const displayName = attributedPubkey
+    ? resolveDisplayName(author.data?.metadata, attributedPubkey)
+    : t('zapDialog.cashuNutzapLabel');
 
   return (
     <li className="flex items-start justify-between gap-2 text-xs">
       <div className="min-w-0 flex-1">
         <span className="font-medium text-foreground truncate block">{displayName}</span>
-        {entry.comment && (
+        {entry.attributionVerified && entry.comment && (
           <p className="text-muted-foreground break-words line-clamp-2">{entry.comment}</p>
         )}
       </div>
@@ -278,36 +281,41 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             )}
           </Button>
         </div>
-        {(recentZaps.length > 0 || hasMoreZaps || isLoadMoreZapsError) && (
-          <div className="px-4 pb-4 space-y-2" data-testid="zap-recent-list">
-            <Separator />
-            {recentZaps.length > 0 && (
-              <>
-                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
-                  <Zap className="h-3.5 w-3.5" />
-                  <span>{t('zapDialog.recentZapsSummary', { total: totalZappedSats.toLocaleString() })}</span>
-                </div>
-                <ul className="space-y-2 max-h-36 overflow-y-auto pr-1">
-                  {recentZaps.map((entry) => (
-                    <RecentZapRow key={entry.id} entry={entry} />
-                  ))}
-                </ul>
-              </>
-            )}
-            {(hasMoreZaps || isLoadMoreZapsError) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="w-full text-xs"
-                onClick={onLoadMoreZaps}
-                disabled={isFetchingMoreZaps}
-              >
-                {t('zapDialog.loadMoreZaps')}
-              </Button>
-            )}
-          </div>
-        )}
       </>
+    )}
+    {!invoice && (recentZaps.length > 0 || hasMoreZaps || isLoadMoreZapsError) && (
+      <div className="px-4 pb-4 space-y-2" data-testid="zap-recent-list">
+        <Separator />
+        {recentZaps.length > 0 && (
+          <>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
+              <Zap className="h-3.5 w-3.5" />
+              <span>{t('zapDialog.recentZapsSummary', { total: totalZappedSats.toLocaleString() })}</span>
+            </div>
+            {recentZaps.some((entry) => !entry.attributionVerified) && (
+              <p className="text-xs text-muted-foreground">
+                {t('zapDialog.cashuProofsNote')}
+              </p>
+            )}
+            <ul className="space-y-2 max-h-36 overflow-y-auto pr-1">
+              {recentZaps.map((entry) => (
+                <RecentZapRow key={entry.id} entry={entry} />
+              ))}
+            </ul>
+          </>
+        )}
+        {(hasMoreZaps || isLoadMoreZapsError) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full text-xs"
+            onClick={onLoadMoreZaps}
+            disabled={isFetchingMoreZaps}
+          >
+            {t('zapDialog.loadMoreZaps')}
+          </Button>
+        )}
+      </div>
     )}
   </div>
   );
@@ -324,7 +332,9 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   const { zap, isZapping, invoice, setInvoice, canReceive, isResolvingRecipient, walletBalance } =
     useZaps(target, webln, () => setOpen(false));
   const videoZaps = useVideoZaps(target, { enabled: open && Boolean(target.event) });
-  const recentZapSenders = videoZaps.entries.map((entry) => entry.senderPubkey);
+  const recentZapSenders = videoZaps.entries
+    .filter((entry) => entry.attributionVerified && entry.senderPubkey)
+    .map((entry) => entry.senderPubkey!);
   useBatchedAuthors(open ? recentZapSenders : []);
   const [amount, setAmount] = useState<number | string>(DEFAULT_AMOUNT);
   const [comment, setComment] = useState<string>('');

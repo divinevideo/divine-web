@@ -1,8 +1,8 @@
 // ABOUTME: Fetches and client-side verifies raw 9321/9735 zap receipts for a video
-// ABOUTME: Uses Funnelcake GET /api/videos/{id}/zaps with keyset pagination and WebSocket fallback
+// ABOUTME: Uses Funnelcake GET /api/videos/{id}/zaps with keyset pagination, revision confirmation, and WS fallback
 
 import { useMemo } from 'react';
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -11,24 +11,28 @@ import { PRIMARY_RELAY } from '@/config/relays';
 import { getDefaultCashuMints, isCashuWalletEnabled } from '@/config/wallet';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useCashuWallet } from '@/hooks/useCashuWallet';
+import { isHex64 } from '@/lib/cashu/keys';
 import { tryNormalizeMintUrl } from '@/lib/cashu/mintUrl';
 import { KIND_NUTZAP, type WireProof } from '@/lib/cashu/nip60';
 import type { NutzapInfo } from '@/lib/cashu/nip61';
-import { fetchVideoZaps } from '@/lib/funnelcakeClient';
+import { fetchEventById, fetchVideoZaps } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { isAbortError } from '@/lib/funnelcakeFallbackReporting';
 import { fetchVerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
 import {
+  isVerifiedHistoricalVideoRevision,
   KIND_ZAP_RECEIPT,
   verifyVideoZaps,
   type VerifiedZapEntry,
   type VerifyDleqFn,
+  type VerifyVideoZapsResult,
 } from '@/lib/zaps/verifyVideoZaps';
 import { resolveZapProviderInfo } from '@/lib/zaps/zapRequest';
 import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 const VIDEO_ZAPS_PAGE_SIZE = 50;
 const VIDEO_ZAPS_WS_TIMEOUT_MS = 8000;
+const MAX_CANDIDATE_HISTORICAL_REVISIONS = 10;
 
 interface RawVideoZapsPage {
   events: NostrEvent[];
@@ -78,6 +82,37 @@ function nutzapInfoFingerprint(info: NutzapInfo | null | undefined): string {
   return `${info.lockPubkey}::${mints}`;
 }
 
+function canonicalEventFingerprint(event: NostrEvent): string {
+  return JSON.stringify([
+    event.id,
+    event.pubkey,
+    event.created_at,
+    event.kind,
+    event.tags,
+    event.content,
+    event.sig,
+  ]);
+}
+
+function collectCandidateRevisionIds(
+  events: NostrEvent[],
+  currentVideoId: string,
+): string[] {
+  const seen = new Set<string>();
+  for (const event of events) {
+    if (seen.size >= MAX_CANDIDATE_HISTORICAL_REVISIONS) break;
+    const eTags = event.tags
+      .filter((tag) => tag[0] === 'e' && typeof tag[1] === 'string')
+      .map((tag) => tag[1]);
+    if (eTags.length !== 1) continue;
+    const candidateId = eTags[0];
+    if (candidateId !== currentVideoId && isHex64(candidateId)) {
+      seen.add(candidateId);
+    }
+  }
+  return Array.from(seen).sort();
+}
+
 export function useVideoZaps(
   target: ZapTarget | null,
   options: UseVideoZapsOptions = {},
@@ -123,34 +158,44 @@ export function useVideoZaps(
         if (!isFunnelcakeAvailable(apiUrl)) {
           throw new Error('Funnelcake API unavailable for next zap page');
         }
-        const restPage = await fetchVideoZaps(apiUrl, videoId, {
+        const restResult = await fetchVideoZaps(apiUrl, videoId, {
           limit: VIDEO_ZAPS_PAGE_SIZE,
           cursor,
           signal,
         });
-        if (!restPage) {
+        if (restResult.status !== 'ok') {
           throw new Error('Funnelcake API returned no page for zap cursor');
         }
         return {
-          events: restPage.data,
+          events: restResult.data,
           source: 'rest',
-          nextCursor: restPage.pagination.next_cursor,
-          hasMore: restPage.pagination.has_more,
+          nextCursor: restResult.pagination.next_cursor,
+          hasMore: restResult.pagination.has_more,
         };
       }
 
       if (isFunnelcakeAvailable(apiUrl)) {
         try {
-          const restPage = await fetchVideoZaps(apiUrl, videoId, {
+          const restResult = await fetchVideoZaps(apiUrl, videoId, {
             limit: VIDEO_ZAPS_PAGE_SIZE,
             signal,
           });
-          if (restPage) {
+          if (restResult.status === 'ok') {
             return {
-              events: restPage.data,
+              events: restResult.data,
               source: 'rest',
-              nextCursor: restPage.pagination.next_cursor,
-              hasMore: restPage.pagination.has_more,
+              nextCursor: restResult.pagination.next_cursor,
+              hasMore: restResult.pagination.has_more,
+            };
+          }
+          // Authoritative REST denial / missing video (403 or Funnelcake 404 "Video not found"):
+          // do NOT bypass visibility enforcement by falling back to an unfiltered relay read.
+          if (restResult.status === 'not_found') {
+            return {
+              events: [],
+              source: 'rest',
+              nextCursor: null,
+              hasMore: false,
             };
           }
         } catch (err) {
@@ -186,7 +231,7 @@ export function useVideoZaps(
     [rawPages],
   );
   const rawEventsFingerprint = useMemo(
-    () => allRawEvents.map((event) => `${event.id}:${event.created_at}:${event.sig}`),
+    () => allRawEvents.map(canonicalEventFingerprint),
     [allRawEvents],
   );
   const hasAnyNutzap = useMemo(
@@ -197,6 +242,10 @@ export function useVideoZaps(
     () => allRawEvents.some((event) => event.kind === KIND_ZAP_RECEIPT),
     [allRawEvents],
   );
+  const candidateRevisionIds = useMemo(
+    () => (targetCoordinate ? collectCandidateRevisionIds(allRawEvents, videoId) : []),
+    [allRawEvents, targetCoordinate, videoId],
+  );
 
   const nutzapInfoQuery = useQuery<NutzapInfo | null>({
     queryKey: ['nutzap-info', target?.pubkey ?? ''],
@@ -206,7 +255,7 @@ export function useVideoZaps(
     retry: false,
     queryFn: ({ signal }) => fetchVerifiedNutzapInfo({
       apiUrl,
-      nostr,
+      nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
       pubkey: target!.pubkey,
       signal,
       allowInsecureLocal,
@@ -227,6 +276,33 @@ export function useVideoZaps(
     },
   });
 
+  const resolvedRevisionsQuery = useQuery<string[]>({
+    queryKey: ['video-zap-revisions', targetCoordinate ?? '', candidateRevisionIds],
+    enabled: enabled && rawQuery.isSuccess && options.confirmedRevisionIds === undefined && candidateRevisionIds.length > 0,
+    staleTime: 5 * 60_000,
+    gcTime: 10 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!target || candidateRevisionIds.length === 0) return [];
+      const confirmed: string[] = [];
+      const results = await Promise.all(
+        candidateRevisionIds.map(async (candidateId) => {
+          if (isFunnelcakeAvailable(apiUrl)) {
+            const event = await fetchEventById(apiUrl, candidateId, signal);
+            if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
+              return candidateId;
+            }
+          }
+          return null;
+        }),
+      );
+      for (const id of results) {
+        if (id) confirmed.push(id);
+      }
+      return confirmed.sort();
+    },
+  });
+
   const resolvedNutzapInfo = options.recipientNutzapInfo !== undefined
     ? options.recipientNutzapInfo
     : (hasAnyNutzap ? (nutzapInfoQuery.data ?? null) : null);
@@ -235,28 +311,63 @@ export function useVideoZaps(
     ? options.recipientLightningPubkey
     : (hasAnyLightningZap && (lud16 || lud06) ? (lightningProviderQuery.data ?? null) : null);
 
-  const dependenciesReady =
-    (!hasAnyNutzap || options.recipientNutzapInfo !== undefined || !nutzapInfoQuery.isPending) &&
-    (!hasAnyLightningZap || options.recipientLightningPubkey !== undefined || (!author.isLoading && ((!lud16 && !lud06) || !lightningProviderQuery.isPending)));
+  const confirmedRevisionIds = useMemo(() => {
+    if (options.confirmedRevisionIds !== undefined) return options.confirmedRevisionIds;
+    return resolvedRevisionsQuery.data && resolvedRevisionsQuery.data.length > 0
+      ? new Set(resolvedRevisionsQuery.data)
+      : undefined;
+  }, [options.confirmedRevisionIds, resolvedRevisionsQuery.data]);
 
   const confirmedRevisionsKey = useMemo(
-    () => (options.confirmedRevisionIds ? Array.from(options.confirmedRevisionIds).sort() : []),
-    [options.confirmedRevisionIds],
+    () => (confirmedRevisionIds ? Array.from(confirmedRevisionIds).sort() : []),
+    [confirmedRevisionIds],
   );
 
-  const verifiedQuery = useQuery({
-    queryKey: [
-      'video-zaps-verified',
+  // Scope key for everything except the appended page events, so placeholderData
+  // ONLY retains rows while appending pages to the exact same video under the exact
+  // same verification inputs (never across video switches or authorization changes).
+  const verificationScopeKey = useMemo(
+    () => JSON.stringify([
       videoId,
       target?.pubkey ?? '',
-      rawEventsFingerprint,
+      targetCoordinate ?? '',
       allowedMintsList,
       nutzapInfoFingerprint(hasAnyNutzap ? resolvedNutzapInfo : null),
       resolvedLightningPubkey ?? '',
       confirmedRevisionsKey,
+    ]),
+    [
+      videoId,
+      target?.pubkey,
+      targetCoordinate,
+      allowedMintsList,
+      hasAnyNutzap,
+      resolvedNutzapInfo,
+      resolvedLightningPubkey,
+      confirmedRevisionsKey,
     ],
-    enabled: enabled && rawQuery.isSuccess && dependenciesReady,
-    placeholderData: keepPreviousData,
+  );
+
+  // Run verification independently as soon as raw events arrive — do not block
+  // Cashu verification on a slow LNURL provider lookup or vice versa.
+  const verifiedQuery = useQuery<VerifyVideoZapsResult>({
+    queryKey: [
+      'video-zaps-verified',
+      verificationScopeKey,
+      rawEventsFingerprint,
+    ],
+    enabled: enabled && rawQuery.isSuccess,
+    placeholderData: (previousData, previousQuery) => {
+      if (!enabled || !previousData || !previousQuery) return undefined;
+      const prevKey = previousQuery.queryKey as [string, string, string[]];
+      if (prevKey[1] !== verificationScopeKey) return undefined;
+      const prevEvents = prevKey[2];
+      if (!Array.isArray(prevEvents) || prevEvents.length > rawEventsFingerprint.length) return undefined;
+      for (let i = 0; i < prevEvents.length; i += 1) {
+        if (prevEvents[i] !== rawEventsFingerprint[i]) return undefined;
+      }
+      return previousData;
+    },
     staleTime: 60_000,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -271,7 +382,7 @@ export function useVideoZaps(
         recipientLightningPubkey: resolvedLightningPubkey,
         allowedMints,
         verifyDleq,
-        confirmedRevisionIds: options.confirmedRevisionIds,
+        confirmedRevisionIds,
         signal,
         allowInsecureLocal,
       });
@@ -284,7 +395,7 @@ export function useVideoZaps(
     entries: verified?.entries ?? [],
     totalSats: verified?.totalSats ?? 0,
     count: verified?.count ?? 0,
-    isLoading: rawQuery.isLoading || (rawQuery.isSuccess && !verified && (verifiedQuery.isLoading || !dependenciesReady)),
+    isLoading: rawQuery.isLoading || (rawQuery.isSuccess && !verified && verifiedQuery.isLoading),
     hasMore: Boolean(rawQuery.hasNextPage),
     isFetchingMore: rawQuery.isFetchingNextPage,
     isLoadMoreError: rawQuery.isFetchNextPageError,

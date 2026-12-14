@@ -15,7 +15,7 @@ import type {
   FunnelcakeViner,
   FunnelcakeCategory,
   FunnelcakeNutzapInfoResult,
-  FunnelcakeVideoZapsResponse,
+  FunnelcakeVideoZapsResult,
 } from '@/types/funnelcake';
 import type { RawNotificationsApiResponse } from '@/types/notification';
 import { transformNotificationsResponse } from '@/lib/notificationTransform';
@@ -1742,9 +1742,9 @@ export async function fetchVideoZaps(
     cursor?: string;
     signal?: AbortSignal;
   } = {},
-): Promise<FunnelcakeVideoZapsResponse | null> {
+): Promise<FunnelcakeVideoZapsResult> {
   if (!videoId || videoId === '.' || videoId === '..') {
-    return null;
+    return { status: 'unavailable' };
   }
 
   const { limit = 50, cursor, signal } = options;
@@ -1766,8 +1766,23 @@ export async function fetchVideoZaps(
       },
     });
 
-    if (response.status === 404 || response.status === 403 || response.status === 400) {
-      return null;
+    if (response.status === 403) {
+      return { status: 'not_found' };
+    }
+
+    if (response.status === 404) {
+      const errorBody = await response.json().catch(() => {
+        combinedSignal.throwIfAborted();
+        return null;
+      }) as { error?: unknown } | null;
+      if (errorBody && errorBody.error === 'Video not found') {
+        return { status: 'not_found' };
+      }
+      return { status: 'unavailable' };
+    }
+
+    if (response.status === 400) {
+      return { status: 'unavailable' };
     }
 
     if (!response.ok) {
@@ -1789,11 +1804,12 @@ export async function fetchVideoZaps(
       pagination?: { next_cursor?: unknown; has_more?: unknown };
     };
     if (!body || !Array.isArray(body.data)) {
-      return null;
+      return { status: 'unavailable' };
     }
 
     recordFunnelcakeSuccess(apiUrl);
     return {
+      status: 'ok',
       data: body.data.filter(isRawNostrEvent),
       pagination: {
         next_cursor: typeof body.pagination?.next_cursor === 'string' ? body.pagination.next_cursor : null,
@@ -1818,5 +1834,68 @@ export async function fetchVideoZaps(
     const message = err instanceof Error ? err.message : 'Unknown error';
     recordFunnelcakeFailure(apiUrl, message);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
+  }
+}
+
+export async function fetchEventById(
+  apiUrl: string = API_CONFIG.funnelcake.baseUrl,
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<NostrEvent | null> {
+  if (!eventId || eventId === '.' || eventId === '..') {
+    return null;
+  }
+
+  const endpoint = API_CONFIG.funnelcake.endpoints.eventById.replace(
+    '{id}',
+    encodeURIComponent(eventId),
+  );
+  const url = buildUrl(apiUrl, endpoint, {});
+  const timeoutSignal = AbortSignal.timeout(API_CONFIG.funnelcake.timeout);
+  const combinedSignal = signal
+    ? AbortSignal.any([signal, timeoutSignal])
+    : timeoutSignal;
+
+  try {
+    const response = await fetch(url, {
+      signal: combinedSignal,
+      headers: {
+        'Accept': 'application/json',
+      },
+    });
+
+    if (response.status === 404 || response.status === 403 || response.status === 400) {
+      return null;
+    }
+
+    if (!response.ok) {
+      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
+      return null;
+    }
+
+    const body: unknown = await response.json();
+    if (isRawNostrEvent(body)) {
+      recordFunnelcakeSuccess(apiUrl);
+      return body;
+    }
+    if (body && typeof body === 'object' && 'event' in body && isRawNostrEvent((body as { event: unknown }).event)) {
+      recordFunnelcakeSuccess(apiUrl);
+      return (body as { event: NostrEvent }).event;
+    }
+    return null;
+  } catch (err) {
+    const signalTimedOut = isTimeoutRequestError(combinedSignal.reason);
+    const abortedByCaller = signal?.aborted
+      && combinedSignal.reason === signal.reason
+      && !signalTimedOut;
+    const timedOut = signalTimedOut || timeoutSignal.aborted || isTimeoutRequestError(err);
+
+    if (abortedByCaller || (!timedOut && isAbortRequestError(err))) {
+      throw err;
+    }
+
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    recordFunnelcakeFailure(apiUrl, message);
+    return null;
   }
 }

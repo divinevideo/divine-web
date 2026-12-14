@@ -1,5 +1,5 @@
 // ABOUTME: Client-side cryptographic verification for NIP-61 (9321) and NIP-57 (9735) video zaps
-// ABOUTME: Never trusts server totals; enforces NIP-57 provider auth, D11 DLEQ/unit/P2PK checks, and chronological dedup
+// ABOUTME: Enforces NIP-57 provider auth + strict target binding, D11 DLEQ/unit/P2PK checks, and honest Cashu attribution
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -18,7 +18,14 @@ export const KIND_ZAP_RECEIPT = 9735;
 
 export interface VerifiedZapEntry {
   id: string;
-  senderPubkey: string;
+  /**
+   * Verified sender pubkey for NIP-57 (`9735`) receipts (cryptographically bound
+   * by the LNURL provider signature + BOLT11 description_hash). Null for NIP-61
+   * (`9321`) events because NUT-12 DLEQ verifies creator-locked sat proofs only,
+   * not exclusive sender or video attribution across unloaded pages or videos.
+   */
+  senderPubkey: string | null;
+  attributionVerified: boolean;
   amountSats: number;
   comment: string;
   createdAt: number;
@@ -67,7 +74,7 @@ function decodeZapBolt11(invoice: string): DecodedBolt11 {
   }
 }
 
-function safeVerifyEvent(event: unknown): event is NostrEvent {
+export function verifyNostrEventSignature(event: unknown): event is NostrEvent {
   if (!event || typeof event !== 'object') return false;
   const candidate = event as Record<string, unknown>;
   if (
@@ -103,6 +110,21 @@ function tagValues(event: Pick<NostrEvent, 'tags'>, name: string): string[] {
     .map((tag) => tag[1]);
 }
 
+/**
+ * Cryptographically verifies that `candidate` is an author-signed historical
+ * revision of the addressable video `target` (same kind, author pubkey, and `d` tag).
+ */
+export function isVerifiedHistoricalVideoRevision(
+  candidate: unknown,
+  target: ZapTarget,
+): candidate is NostrEvent {
+  if (!target.event || target.event.dTag === undefined) return false;
+  if (!verifyNostrEventSignature(candidate)) return false;
+  if (candidate.kind !== target.event.kind || candidate.pubkey !== target.pubkey) return false;
+  const dTags = tagValues(candidate, 'd');
+  return dTags.length === 1 && dTags[0] === target.event.dTag;
+}
+
 function isConfirmedVideoEventId(
   id: string,
   target: ZapTarget,
@@ -113,35 +135,54 @@ function isConfirmedVideoEventId(
   return Boolean(confirmedRevisionIds?.has(id));
 }
 
-function matchesVideoTarget(
+interface StrictVideoTargetBinding {
+  aTag: string | null;
+  eTag: string | null;
+}
+
+/**
+ * Requires an unambiguous single-recipient, single-video target binding.
+ * Rejects conflicting multi-`p`, multi-`a`, or multi-`e` tags, and requires any
+ * `e` tag to match the current video event ID or a cryptographically confirmed
+ * historical revision of the same addressable coordinate.
+ */
+function extractStrictVideoTarget(
   event: Pick<NostrEvent, 'tags'>,
   target: ZapTarget,
   targetCoordinate: string | null,
   confirmedRevisionIds?: ReadonlySet<string>,
-): boolean {
-  if (!target.event) return true;
+): StrictVideoTargetBinding | null {
+  const pTags = tagValues(event, 'p');
+  if (pTags.length !== 1 || pTags[0] !== target.pubkey) return null;
+
+  if (!target.event) {
+    return { aTag: null, eTag: null };
+  }
 
   const aTags = tagValues(event, 'a');
   const eTags = tagValues(event, 'e');
+  if (aTags.length > 1 || eTags.length > 1) return null;
+
+  const aTag = aTags[0] ?? null;
+  const eTag = eTags[0] ?? null;
 
   if (targetCoordinate) {
-    if (aTags.length > 0) {
-      if (!aTags.includes(targetCoordinate)) return false;
-      // When an `e` tag is also present alongside a matching `a` tag, reject if
-      // `e` is not a valid hex ID (allow historical revision `e` paired with a verified `a` tag).
-      if (eTags.length > 0 && !eTags.some((id) => isHex64(id))) return false;
-      return true;
-    }
-    return eTags.some((id) => isConfirmedVideoEventId(id, target, confirmedRevisionIds));
+    if (aTag !== null && aTag !== targetCoordinate) return null;
+    if (eTag !== null && !isConfirmedVideoEventId(eTag, target, confirmedRevisionIds)) return null;
+    if (aTag === null && eTag === null) return null;
+    return { aTag, eTag };
   }
 
-  return eTags.some((id) => isConfirmedVideoEventId(id, target, confirmedRevisionIds));
+  if (aTag !== null) return null;
+  if (eTag === null || !isConfirmedVideoEventId(eTag, target, confirmedRevisionIds)) return null;
+  return { aTag: null, eTag };
 }
 
 /**
  * Returns the x-only P2PK lock key ONLY when the proof is an unconditional
- * single-key NUT-11 P2PK lock (no `p2pk_e`, no multisig `n_sigs > 1`, no
- * `pubkeys`, no `locktime`/`refund`, no `SIG_ALL`, and no unknown spending tags).
+ * single-key NUT-11 P2PK lock (no `p2pk_e`, no duplicate spending tags, no
+ * multisig `n_sigs > 1`, no `pubkeys`, no `locktime`/`refund`, no `SIG_ALL`,
+ * and no unknown spending tags).
  */
 export function plainSingleKeyP2pkXOnly(proof: WireProof): string | null {
   if ('p2pk_e' in proof && proof.p2pk_e !== undefined) return null;
@@ -164,17 +205,20 @@ export function plainSingleKeyP2pkXOnly(proof: WireProof): string | null {
 
   if (body.tags !== undefined) {
     if (!Array.isArray(body.tags)) return null;
+    const seenTagKeys = new Set<string>();
     for (const tag of body.tags) {
       if (!Array.isArray(tag) || tag.length < 2 || !tag.every((item) => typeof item === 'string')) {
         return null;
       }
       const [key, ...values] = tag;
+      // NUT-11 forbids duplicate spending tag keys (pinned Cashu SDK rejects them).
+      if (seenTagKeys.has(key)) return null;
+      seenTagKeys.add(key);
       if (key === 'sigflag') {
         if (values.length !== 1 || values[0] !== 'SIG_INPUTS') return null;
       } else if (key === 'n_sigs') {
         if (values.length !== 1 || values[0] !== '1') return null;
       } else {
-        // Reject locktime, refund, pubkeys, n_sigs_refund, or any unknown spending condition.
         return null;
       }
     }
@@ -196,11 +240,10 @@ function verifyLightningZapReceipt(
   if (!recipientLightningPubkey || !isHex64(recipientLightningPubkey)) return null;
   if (event.pubkey !== recipientLightningPubkey) return null;
   if (isNostrEventExpired(event, nowSec)) return null;
-  if (!safeVerifyEvent(event)) return null;
+  if (!verifyNostrEventSignature(event)) return null;
 
-  const receiptPTags = tagValues(event, 'p');
-  if (!receiptPTags.includes(target.pubkey)) return null;
-  if (!matchesVideoTarget(event, target, targetCoordinate, confirmedRevisionIds)) return null;
+  const receiptTarget = extractStrictVideoTarget(event, target, targetCoordinate, confirmedRevisionIds);
+  if (!receiptTarget) return null;
 
   const description = tagValues(event, 'description')[0];
   if (!description) return null;
@@ -212,26 +255,14 @@ function verifyLightningZapReceipt(
     return null;
   }
 
-  if (!safeVerifyEvent(zapRequest) || zapRequest.kind !== 9734) return null;
-  const requestPTags = tagValues(zapRequest, 'p');
-  if (!requestPTags.includes(target.pubkey)) return null;
+  if (!verifyNostrEventSignature(zapRequest) || zapRequest.kind !== 9734) return null;
+  const requestTarget = extractStrictVideoTarget(zapRequest, target, targetCoordinate, confirmedRevisionIds);
+  if (!requestTarget) return null;
 
-  // Bind the embedded 9734 request to the same video target as the receipt.
-  if (target.event) {
-    if (!matchesVideoTarget(zapRequest, target, targetCoordinate, confirmedRevisionIds)) {
-      return null;
-    }
-    const receiptATags = tagValues(event, 'a');
-    const requestATags = tagValues(zapRequest, 'a');
-    if (targetCoordinate && receiptATags.length > 0 && requestATags.length > 0) {
-      if (!requestATags.includes(targetCoordinate)) return null;
-    }
-    const receiptETags = tagValues(event, 'e');
-    const requestETags = tagValues(zapRequest, 'e');
-    if (receiptETags.length > 0 && requestETags.length > 0) {
-      const sharesEventId = requestETags.some((id) => receiptETags.includes(id));
-      if (!sharesEventId) return null;
-    }
+  // Per NIP-57 Appendix E, the receipt must carry the exact same video target
+  // tags as the embedded zap request (no invented or omitted target tags).
+  if (receiptTarget.aTag !== requestTarget.aTag || receiptTarget.eTag !== requestTarget.eTag) {
+    return null;
   }
 
   const bolt11 = tagValues(event, 'bolt11')[0];
@@ -266,6 +297,7 @@ function verifyLightningZapReceipt(
   return {
     id: event.id,
     senderPubkey: zapRequest.pubkey,
+    attributionVerified: true,
     amountSats,
     comment: zapRequest.content,
     createdAt: event.created_at,
@@ -299,8 +331,8 @@ export async function verifyVideoZaps(params: {
 
   const targetCoordinate = zapTargetCoordinate(target);
 
-  // Deduplicate raw events by ID and verify in chronological (oldest-first) order so
-  // the earliest valid event always owns attribution and a later copy cannot hijack it.
+  // Process chronologically (oldest-first) so payment-hash and proof-secret
+  // deduplication are deterministic across loaded pages.
   const uniqueEvents = Array.from(new Map(events.map((event) => [event.id, event])).values())
     .sort((a, b) => (a.created_at - b.created_at) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
@@ -331,8 +363,8 @@ export async function verifyVideoZaps(params: {
     if (event.kind !== KIND_NUTZAP) continue;
     if (!recipientNutzapInfo || !recipientLockXOnly) continue;
     if (isNostrEventExpired(event, nowSec)) continue;
-    if (!safeVerifyEvent(event)) continue;
-    if (!matchesVideoTarget(event, target, targetCoordinate, confirmedRevisionIds)) continue;
+    if (!verifyNostrEventSignature(event)) continue;
+    if (!extractStrictVideoTarget(event, target, targetCoordinate, confirmedRevisionIds)) continue;
 
     const nutzap = parseNutzap(event, { allowInsecureLocal });
     if (!nutzap) continue;
@@ -356,8 +388,8 @@ export async function verifyVideoZaps(params: {
     // D11 privacy boundary: never contact a mint outside default + viewer mints.
     if (!allowedMints.has(nutzap.mint)) continue;
 
-    // Deduplicate proofs within the event and against earlier verified events so
-    // partial overlaps still credit unique proofs without double-counting shared ones.
+    // Deduplicate proofs within the event and across loaded events so shared
+    // proofs are counted once without dropping unique proofs.
     const uniqueProofs: WireProof[] = [];
     const uniqueKeys: string[] = [];
     const seenInEvent = new Set<string>();
@@ -388,17 +420,20 @@ export async function verifyVideoZaps(params: {
     const creditedAmount = uniqueProofs.reduce((sum, proof) => sum + proof.amount, 0);
     if (creditedAmount <= 0) continue;
 
+    // NUT-12 DLEQ establishes mint-signed sat proofs locked to the creator's
+    // 10019 key, not which Nostr event first published them, so sender/comment
+    // attribution is intentionally omitted on public 9321 display rows.
     entries.push({
       id: event.id,
-      senderPubkey: nutzap.sender,
+      senderPubkey: null,
+      attributionVerified: false,
       amountSats: creditedAmount,
-      comment: event.content,
+      comment: '',
       createdAt: event.created_at,
       kind: 9321,
     });
   }
 
-  // Present verified zaps newest-first for UI display.
   entries.sort((a, b) => (b.createdAt - a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 
   const totalSats = entries.reduce((sum, entry) => sum + entry.amountSats, 0);

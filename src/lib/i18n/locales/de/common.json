@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. Wir versuchen einen anderen Zahlungsweg.",
     "failedTitle": "Zap fehlgeschlagen",
     "recentZapsSummary": "Letzte Zaps · {{total}} Sats",
-    "loadMoreZaps": "Weitere Zaps laden"
+    "loadMoreZaps": "Weitere Zaps laden",
+    "cashuNutzapLabel": "Cashu-Nutzap",
+    "cashuProofsNote": "Cashu-Nachweise werden für die Wallet des Creators geprüft."
   },
   "walletModal": {
     "walletSettings": "Wallet-Einstellungen",

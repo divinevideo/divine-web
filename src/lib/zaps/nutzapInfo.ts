@@ -1,5 +1,5 @@
 // ABOUTME: Fetches and cryptographically verifies a recipient's NIP-61 kind 10019 nutzap info
-// ABOUTME: Uses Funnelcake REST (no-store) first and falls back to the primary relay WebSocket
+// ABOUTME: Uses Funnelcake REST (no-store) first and falls back to EOSE-complete primary relay WebSocket reads
 
 import { verifyEvent, type Event as NostrToolsEvent } from 'nostr-tools/pure';
 import type { NostrEvent } from '@nostrify/nostrify';
@@ -8,12 +8,13 @@ import { PRIMARY_RELAY } from '@/config/relays';
 import { KIND_NUTZAP_INFO } from '@/lib/cashu/nip60';
 import { parseNutzapInfo, type NutzapInfo } from '@/lib/cashu/nip61';
 import type { NormalizeMintUrlOptions } from '@/lib/cashu/mintUrl';
+import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { fetchUserNutzapInfo } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 
 const NUTZAP_INFO_WS_TIMEOUT_MS = 5000;
 
-export interface NutzapInfoRelayClient {
+export interface NutzapInfoRelayClient extends Partial<RelaySource> {
   query: (
     filters: Array<{ kinds: number[]; authors: string[]; limit?: number }>,
     options: { signal?: AbortSignal; relays?: string[] },
@@ -83,8 +84,14 @@ export async function fetchVerifiedNutzapInfo(params: {
   signal?: AbortSignal;
   allowInsecureLocal?: boolean;
   nowSec?: number;
+  /**
+   * When true (payment send path), WebSocket fallback MUST complete to EOSE via
+   * `readUntilEose`; an incomplete, timed-out, or unstreamed relay read throws
+   * rather than accepting a potentially stale partial event.
+   */
+  requireComplete?: boolean;
 }): Promise<NutzapInfo | null> {
-  const { apiUrl, nostr, pubkey, signal, allowInsecureLocal, nowSec } = params;
+  const { apiUrl, nostr, pubkey, signal, allowInsecureLocal, nowSec, requireComplete = false } = params;
 
   if (isFunnelcakeAvailable(apiUrl)) {
     const restResult = await fetchUserNutzapInfo(apiUrl, pubkey, signal);
@@ -102,10 +109,15 @@ export async function fetchVerifiedNutzapInfo(params: {
     ? AbortSignal.any([signal, AbortSignal.timeout(NUTZAP_INFO_WS_TIMEOUT_MS)])
     : AbortSignal.timeout(NUTZAP_INFO_WS_TIMEOUT_MS);
 
-  const events = await nostr.query(
-    [{ kinds: [KIND_NUTZAP_INFO], authors: [pubkey], limit: 5 }],
-    { signal: wsSignal, relays: [PRIMARY_RELAY.url] },
-  );
+  const filters = [{ kinds: [KIND_NUTZAP_INFO], authors: [pubkey], limit: 5 }];
+  let events: NostrEvent[];
+  if (typeof nostr.relay === 'function') {
+    events = await readUntilEose(nostr as RelaySource, PRIMARY_RELAY.url, filters, wsSignal);
+  } else if (requireComplete) {
+    throw new Error('Complete EOSE relay read is required for nutzap send routing');
+  } else {
+    events = await nostr.query(filters, { signal: wsSignal, relays: [PRIMARY_RELAY.url] });
+  }
 
   const matching = events.filter((event) => event.kind === KIND_NUTZAP_INFO && event.pubkey === pubkey);
   const winner = selectReplaceableWinner(matching);

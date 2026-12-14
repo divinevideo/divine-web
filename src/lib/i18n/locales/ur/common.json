@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}۔ ادائیگی کا دوسرا طریقہ آزما رہے ہیں۔",
     "failedTitle": "Zap ناکام ہو گیا",
     "recentZapsSummary": "حالیہ زیپس · {{total}} سیٹس",
-    "loadMoreZaps": "مزید زیپس لوڈ کریں"
+    "loadMoreZaps": "مزید زیپس لوڈ کریں",
+    "cashuNutzapLabel": "Cashu نٹ زیپ",
+    "cashuProofsNote": "Cashu ثبوت تخلیق کار کے والیٹ کے لیے تصدیق کیے جاتے ہیں۔"
   },
   "walletModal": {
     "walletSettings": "والٹ ترتیبات",

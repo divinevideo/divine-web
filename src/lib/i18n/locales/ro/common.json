@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. Încercăm altă modalitate de plată.",
     "failedTitle": "Zap-ul a eșuat",
     "recentZapsSummary": "Zap-uri recente · {{total}} sats",
-    "loadMoreZaps": "Încarcă mai multe zap-uri"
+    "loadMoreZaps": "Încarcă mai multe zap-uri",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Dovezile Cashu sunt verificate pentru portofelul creatorului."
   },
   "walletModal": {
     "walletSettings": "Setări portofel",

@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. Başka bir ödeme yolu deniyoruz.",
     "failedTitle": "Zap başarısız oldu",
     "recentZapsSummary": "Son zapler · {{total}} sats",
-    "loadMoreZaps": "Daha fazla zap yükle"
+    "loadMoreZaps": "Daha fazla zap yükle",
+    "cashuNutzapLabel": "Cashu nutzap",
+    "cashuProofsNote": "Cashu kanıtları üreticinin cüzdanı için doğrulanır."
   },
   "walletModal": {
     "walletSettings": "Cüzdan Ayarları",

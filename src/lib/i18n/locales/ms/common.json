@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. Mencuba cara bayaran lain.",
     "failedTitle": "Zap gagal",
     "recentZapsSummary": "Zap terkini · {{total}} sats",
-    "loadMoreZaps": "Muat lagi zap"
+    "loadMoreZaps": "Muat lagi zap",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Bukti Cashu disahkan untuk dompet pencipta."
   },
   "walletModal": {
     "walletSettings": "Tetapan Dompet",

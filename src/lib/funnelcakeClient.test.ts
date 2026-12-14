@@ -1224,6 +1224,7 @@ describe('funnelcakeClient', () => {
       const result = await fetchVideoZaps(API_URL, '6'.repeat(64), { limit: 25, cursor: 'z:prev' });
 
       expect(result).toEqual({
+        status: 'ok',
         data: [rawZap],
         pagination: { next_cursor: 'z:abc123', has_more: true },
       });
@@ -1233,18 +1234,28 @@ describe('funnelcakeClient', () => {
       );
     });
 
-    it('fetchVideoZaps returns null on 404/403/400/dot-segments without tripping circuit breaker, respects abort during error read, and throws on 503', async () => {
+    it('fetchVideoZaps distinguishes authoritative 403/Video-not-found 404 from route-absent 404/400, respects abort during error read, and throws on 503', async () => {
       const { fetchVideoZaps } = await import('./funnelcakeClient');
-      expect(await fetchVideoZaps(API_URL, '..')).toBeNull();
+      expect(await fetchVideoZaps(API_URL, '..')).toEqual({ status: 'unavailable' });
       expect(global.fetch).not.toHaveBeenCalled();
 
       vi.mocked(global.fetch)
-        .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          json: async () => ({ error: 'Video not found' }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          json: async () => { throw new SyntaxError('empty body'); },
+        } as unknown as Response)
         .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
         .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
-      expect(await fetchVideoZaps(API_URL, 'video-1')).toBeNull();
-      expect(await fetchVideoZaps(API_URL, 'video-1')).toBeNull();
-      expect(await fetchVideoZaps(API_URL, 'video-1')).toBeNull();
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toEqual({ status: 'not_found' });
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toEqual({ status: 'unavailable' });
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toEqual({ status: 'not_found' });
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toEqual({ status: 'unavailable' });
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
 
       const controller = new AbortController();

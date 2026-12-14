@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. Đang thử cách thanh toán khác.",
     "failedTitle": "Zap thất bại",
     "recentZapsSummary": "Zap gần đây · {{total}} sats",
-    "loadMoreZaps": "Tải thêm zap"
+    "loadMoreZaps": "Tải thêm zap",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Bằng chứng Cashu được xác minh cho ví của nhà sáng tạo."
   },
   "walletModal": {
     "walletSettings": "Cài đặt ví",

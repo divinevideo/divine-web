@@ -127,4 +127,42 @@ describe('fetchVerifiedNutzapInfo', () => {
 
     expect(info).toBeNull();
   });
+
+  it('throws when requireComplete is true and a relay stream yields an event then ends before EOSE', async () => {
+    mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'unavailable' });
+    const incompleteNostr = {
+      query: vi.fn(async () => [V9_NUTZAP_INFO]),
+      relay: () => ({
+        async *req() {
+          yield ['EVENT', 'sub-1', V9_NUTZAP_INFO] as ['EVENT', string, typeof V9_NUTZAP_INFO];
+          yield ['CLOSED', 'sub-1', 'timeout'] as ['CLOSED', string, string];
+        },
+      }),
+    };
+
+    await expect(fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr: incompleteNostr,
+      pubkey: NOSTR_PUBKEY,
+      requireComplete: true,
+    })).rejects.toThrow('before sending all stored events');
+
+    const completeNostr = {
+      query: vi.fn(async () => []),
+      relay: () => ({
+        async *req() {
+          yield ['EVENT', 'sub-1', V9_NUTZAP_INFO] as ['EVENT', string, typeof V9_NUTZAP_INFO];
+          yield ['EOSE', 'sub-1'] as ['EOSE', string];
+        },
+      }),
+    };
+
+    const complete = await fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr: completeNostr,
+      pubkey: NOSTR_PUBKEY,
+      requireComplete: true,
+    });
+    expect(complete?.mints[0].normalized).toBe(MINT_1);
+  });
 });

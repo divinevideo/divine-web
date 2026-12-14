@@ -65,10 +65,11 @@ export function useZaps(
     retry: false,
     queryFn: ({ signal }) => fetchVerifiedNutzapInfo({
       apiUrl,
-      nostr,
+      nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
       pubkey: recipient!,
       signal,
       allowInsecureLocal: import.meta.env.DEV,
+      requireComplete: true,
     }),
   });
   const nutzapInfo = nutzapInfoQuery.isSuccess && !nutzapInfoQuery.isFetching
@@ -124,10 +125,11 @@ export function useZaps(
         try {
           freshNutzapInfo = await fetchVerifiedNutzapInfo({
             apiUrl,
-            nostr,
+            nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
             pubkey: recipient,
             signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
             allowInsecureLocal: import.meta.env.DEV,
+            requireComplete: true,
           });
         } catch {
           freshNutzapInfo = null;

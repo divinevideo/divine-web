@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}。別の支払い方法を試します。",
     "failedTitle": "Zapに失敗しました",
     "recentZapsSummary": "最近のZap · {{total}} sats",
-    "loadMoreZaps": "さらにZapを読み込む"
+    "loadMoreZaps": "さらにZapを読み込む",
+    "cashuNutzapLabel": "Cashu Nutzap",
+    "cashuProofsNote": "Cashuプルーフはクリエイターのウォレット向けに検証されます。"
   },
   "walletModal": {
     "walletSettings": "ウォレット設定",

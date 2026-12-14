@@ -381,7 +381,9 @@
     "railFailedDescription": "{{error}}. نجرّب طريقة دفع أخرى.",
     "failedTitle": "فشل الـZap",
     "recentZapsSummary": "آخر الزابات · {{total}} سات",
-    "loadMoreZaps": "تحميل المزيد من الزابات"
+    "loadMoreZaps": "تحميل المزيد من الزابات",
+    "cashuNutzapLabel": "نوت زاب Cashu",
+    "cashuProofsNote": "يتم التحقق من إثباتات Cashu لمحفظة المنشئ."
   },
   "walletModal": {
     "walletSettings": "إعدادات المحفظة",

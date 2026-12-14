@@ -334,3 +334,8 @@ export interface FunnelcakeVideoZapsResponse {
     has_more: boolean;
   };
 }
+
+export type FunnelcakeVideoZapsResult =
+  | ({ status: 'ok' } & FunnelcakeVideoZapsResponse)
+  | { status: 'not_found' }
+  | { status: 'unavailable' };

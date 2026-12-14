@@ -365,7 +365,9 @@
     "railFailedDescription": "{{error}}. On essaie un autre moyen de paiement.",
     "failedTitle": "Échec du zap",
     "recentZapsSummary": "Zaps récents · {{total}} sats",
-    "loadMoreZaps": "Charger plus de zaps"
+    "loadMoreZaps": "Charger plus de zaps",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Les preuves Cashu sont vérifiées pour le portefeuille du créateur."
   },
   "walletModal": {
     "walletSettings": "Paramètres du portefeuille",
