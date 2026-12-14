@@ -868,7 +868,6 @@ async function loadObserverMintInventory(
     if (isCallerCancellation(signal)) {
       throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
     }
-    rememberObserverFailure(observerFailedMintCache, mintUrl);
     throw new ObserverMintTransportError('Mint observer inventory deadline elapsed', { cause: signal.reason });
   }
 
@@ -936,7 +935,9 @@ async function loadObserverMintInventory(
       throw err;
     }
     if (signal?.aborted) {
-      rememberObserverFailure(observerFailedMintCache, mintUrl);
+      // Keep a caller's own deadline local instead of writing to the shared
+      // mint failure cache, which is reserved for failures of the underlying
+      // /v1/keysets request itself.
       throw err instanceof ObserverMintTransportError
         ? err
         : new ObserverMintTransportError('Mint observer inventory deadline elapsed', { cause: err });
@@ -1057,7 +1058,6 @@ export async function verifyObserverDleq(
   if (proofs.length === 0) return false;
   if (signal?.aborted) {
     if (!isCallerCancellation(signal)) {
-      rememberObserverFailure(observerFailedMintCache, mintUrl);
       throw new ObserverMintTransportError('Mint observer deadline elapsed', { cause: signal.reason });
     }
     throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
@@ -1069,7 +1069,6 @@ export async function verifyObserverDleq(
   for (const proof of proofs) {
     if (signal?.aborted) {
       if (!isCallerCancellation(signal)) {
-        rememberObserverFailure(observerFailedMintCache, mintUrl);
         throw new ObserverMintTransportError('Mint observer deadline elapsed', { cause: signal.reason });
       }
       throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');

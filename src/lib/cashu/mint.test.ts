@@ -943,20 +943,26 @@ describe('a quote locked to a wallet key', () => {
     await expect(verifyObserverDleq('https://observer-mint.example.com', [proof])).rejects.toThrow();
     expect(failFetch).toHaveBeenCalledTimes(1);
 
-    // TimeoutError from a shared mint deadline caches the 30-second cooldown, while
+    // Timeout of the underlying /v1/keysets request caches the 30-second cooldown, while
     // explicit caller AbortController cancellation does not poison the mint cache.
-    resetObserverKeysetCache();
-    const timeoutFetch = vi.fn((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
-    }));
-    vi.stubGlobal('fetch', timeoutFetch);
-    await expect(
-      verifyObserverDleq('https://stalled-mint.example.com', [proof], AbortSignal.timeout(15)),
-    ).rejects.toThrow();
-    await expect(
-      verifyObserverDleq('https://stalled-mint.example.com', [proof], AbortSignal.timeout(1000)),
-    ).rejects.toThrow();
-    expect(timeoutFetch).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers();
+    try {
+      resetObserverKeysetCache();
+      const timeoutFetch = vi.fn((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      }));
+      vi.stubGlobal('fetch', timeoutFetch);
+      const stalledCall = verifyObserverDleq('https://stalled-mint.example.com', [proof]);
+      const stalledAssertion = expect(stalledCall).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(8_500);
+      await stalledAssertion;
+      await expect(
+        verifyObserverDleq('https://stalled-mint.example.com', [proof]),
+      ).rejects.toThrow();
+      expect(timeoutFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
 
     resetObserverKeysetCache();
     const callerController = new AbortController();
@@ -1408,6 +1414,68 @@ describe('a quote locked to a wallet key', () => {
 
     releaseSecondInventory();
     expect(await p2).toBe(true);
+    expect(inventoryFetches).toBe(2);
+  });
+
+  it('keeps caller inventory deadlines local so another waiter and a third caller still share and succeed on the healthy mint', async () => {
+    resetObserverKeysetCache();
+    resetObserverKeysetFailureOrder();
+    const oldKeysetId = '00aaaa1111bbbb22';
+    const rotatedProof = JSON.parse(V6_PROOF_TAG);
+    let inventoryFetches = 0;
+    let releaseRefresh!: () => void;
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/v1/keysets')) {
+        inventoryFetches += 1;
+        if (inventoryFetches === 1) {
+          return Promise.resolve(new Response(JSON.stringify({
+            keysets: [{ id: oldKeysetId, unit: 'sat', active: true }],
+          })));
+        }
+        return new Promise<Response>((resolve) => {
+          releaseRefresh = () => resolve(new Response(JSON.stringify({
+            keysets: [
+              { id: oldKeysetId, unit: 'sat', active: false },
+              { id: V7_ID_V1, unit: 'sat', active: true },
+            ],
+          })));
+        });
+      }
+      if (url.endsWith(`/v1/keys/${oldKeysetId}`)) {
+        return Promise.resolve(new Response(JSON.stringify({ keysets: [{ id: oldKeysetId, unit: 'sat', keys: V7_KEYS }] })));
+      }
+      if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+        return Promise.resolve(new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }] })));
+      }
+      return Promise.resolve(new Response('not found', { status: 404 }));
+    }));
+
+    // Warm inventory cache before rotation.
+    await verifyObserverDleq('https://deadline-mint.example.com', [{ ...rotatedProof, id: oldKeysetId }]);
+    expect(inventoryFetches).toBe(1);
+
+    // Caller 1 starts a refresh with a short 20ms deadline; Caller 2 joins with no short deadline.
+    const p1 = verifyObserverDleq(
+      'https://deadline-mint.example.com',
+      [{ ...rotatedProof, id: '00bbbb2222cccc33' }],
+      AbortSignal.timeout(20),
+    );
+    const p1Assertion = expect(p1).rejects.toThrow('Mint observer inventory deadline elapsed');
+    const p2 = verifyObserverDleq('https://deadline-mint.example.com', [rotatedProof]);
+
+    await vi.waitFor(() => expect(inventoryFetches).toBe(2));
+    // Caller 1 hits its own deadline; shared failure cache must remain clean.
+    await p1Assertion;
+
+    // Caller 3 arrives after Caller 1 timed out, joins the same in-flight refresh, and succeeds.
+    const p3 = verifyObserverDleq('https://deadline-mint.example.com', [rotatedProof]);
+    expect(inventoryFetches).toBe(2);
+
+    releaseRefresh();
+    expect(await p2).toBe(true);
+    expect(await p3).toBe(true);
     expect(inventoryFetches).toBe(2);
   });
 });
