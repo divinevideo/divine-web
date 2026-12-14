@@ -1632,6 +1632,110 @@ describe('nutzaps', () => {
     expect(relaySwapSubmitted).toBe(false);
     expect(relayMovedDuringJournal.wallet.getSnapshot().total).toBe(100);
     expect((await relayMovedDuringJournal.store.read()).pendingOps).toHaveLength(0);
+
+    // 7. Recipient changes advertised mint URL spelling (e.g., adding a trailing
+    // slash) during the durable journal write: abort before swapping so the
+    // published `u` tag never disagrees with the recipient's current mint URL.
+    const mintUrlChangedDuringJournal = sender();
+    await mintUrlChangedDuringJournal.wallet.load();
+    await fund(mintUrlChangedDuringJournal, 100);
+    let changingMintRoute = recipientInfo();
+    const origMintUrlUpdate = mintUrlChangedDuringJournal.store.update.bind(mintUrlChangedDuringJournal.store);
+    vi.spyOn(mintUrlChangedDuringJournal.store, 'update').mockImplementation(async (change) => {
+      const result = await origMintUrlUpdate(change);
+      if (changingMintRoute.mints[0].url === v.MINT_1
+        && result.pendingOps.some((op) => op.kind === 'lock')) {
+        changingMintRoute = {
+          ...recipientInfo(),
+          mints: [{ url: `${v.MINT_1}/`, normalized: v.MINT_1, units: ['sat'] }],
+        };
+      }
+      return result;
+    });
+    const origMintUrlSendLocked = mintUrlChangedDuringJournal.mint.sendLocked.bind(mintUrlChangedDuringJournal.mint);
+    let mintUrlSwapSubmitted = false;
+    vi.spyOn(mintUrlChangedDuringJournal.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      mintUrlSwapSubmitted = true;
+      return origMintUrlSendLocked(m, p, a, l);
+    });
+    const mintUrlRefresh = vi.fn(async () => changingMintRoute);
+    const mintUrlMovedAtDispatch = await mintUrlChangedDuringJournal.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: mintUrlRefresh,
+    });
+    expect(mintUrlRefresh).toHaveBeenCalledTimes(2);
+    expect(mintUrlMovedAtDispatch).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(mintUrlSwapSubmitted).toBe(false);
+    expect(mintUrlChangedDuringJournal.wallet.getSnapshot().total).toBe(100);
+    expect((await mintUrlChangedDuringJournal.store.read()).pendingOps).toHaveLength(0);
+
+    // 8. Transient failure while clearing an unsent journal entry is retried so
+    // no orphaned pendingOp blocks the next attempt with false payment-pending.
+    const transientCleanup = sender();
+    await transientCleanup.wallet.load();
+    await fund(transientCleanup, 100);
+    let transientRoute: ReturnType<typeof recipientInfo> | null = recipientInfo();
+    let cleanupFailuresRemaining = 1;
+    let lockRecorded = false;
+    const origTransientUpdate = transientCleanup.store.update.bind(transientCleanup.store);
+    vi.spyOn(transientCleanup.store, 'update').mockImplementation(async (change) => {
+      if (lockRecorded && cleanupFailuresRemaining > 0) {
+        cleanupFailuresRemaining -= 1;
+        throw new Error('transient IndexedDB error');
+      }
+      const result = await origTransientUpdate(change);
+      if (!lockRecorded && result.pendingOps.some((op) => op.kind === 'lock')) {
+        lockRecorded = true;
+        transientRoute = null;
+      }
+      return result;
+    });
+    const transientAbort = await transientCleanup.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => transientRoute,
+    });
+    expect(transientAbort).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(cleanupFailuresRemaining).toBe(0);
+    expect((await transientCleanup.store.read()).pendingOps).toHaveLength(0);
+    // Next send succeeds cleanly instead of returning payment-pending.
+    const afterTransient = await transientCleanup.wallet.sendNutzap(recipientInfo(), 21, target, 'After retry', {
+      refreshRouting: async () => recipientInfo(),
+    });
+    expect(afterTransient).toEqual({ status: 'paid', spent: 21 });
+
+    // 9. Persistent storage failure while clearing an unsent journal entry surfaces
+    // explicitly as storage-error and does not cause a false payment-pending once
+    // storage recovers on the next attempt.
+    const persistentCleanup = sender();
+    await persistentCleanup.wallet.load();
+    await fund(persistentCleanup, 100);
+    let persistentRoute: ReturnType<typeof recipientInfo> | null = recipientInfo();
+    let persistentLockRecorded = false;
+    let failCleanupWrites = true;
+    const origPersistentUpdate = persistentCleanup.store.update.bind(persistentCleanup.store);
+    vi.spyOn(persistentCleanup.store, 'update').mockImplementation(async (change) => {
+      if (persistentLockRecorded && failCleanupWrites) {
+        throw new Error('disk full');
+      }
+      const result = await origPersistentUpdate(change);
+      if (!persistentLockRecorded && result.pendingOps.some((op) => op.kind === 'lock')) {
+        persistentLockRecorded = true;
+        persistentRoute = null;
+      }
+      return result;
+    });
+    const persistentAbort = await persistentCleanup.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => persistentRoute,
+    });
+    expect(persistentAbort).toEqual({ status: 'failed', reason: 'storage-error', message: 'disk full' });
+    expect(persistentCleanup.wallet.getSnapshot().total).toBe(100);
+
+    // Once storage recovers, the next send cleans up the aborted unsent op and pays.
+    failCleanupWrites = false;
+    const afterRecovery = await persistentCleanup.wallet.sendNutzap(recipientInfo(), 21, target, 'Recovered', {
+      refreshRouting: async () => recipientInfo(),
+    });
+    expect(afterRecovery).toEqual({ status: 'paid', spent: 21 });
+    expect((await persistentCleanup.store.read()).pendingOps).toHaveLength(0);
   });
 
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {

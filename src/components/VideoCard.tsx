@@ -33,7 +33,6 @@ import { formatDistanceToNow } from '@/lib/dateFormat';
 import type { ParsedVideoData } from '@/types/video';
 import { SHORT_VIDEO_KIND, supportsDivineVideoInteractions } from '@/types/video';
 import { ZapButton } from '@/components/ZapButton';
-import { isNutzapSendEnabled } from '@/config/wallet';
 import { zapTargetFromVideo } from '@/lib/zaps/zapTarget';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { cn } from '@/lib/utils';
@@ -1092,18 +1091,13 @@ export function VideoCard({
             {commentCount > 0 && <span className="text-xs">{formatCount(commentCount)}</span>}
           </Button>
 
-          {/* Keep ZapButton mounted so an open ZapDialog (e.g. holding an issued
-              invoice) stays alive until dismissed even if the creator removes their
-              Lightning address; showTrigger hides the trigger when both Lightning
-              address and kind 10019 are absent. */}
+          {/* Keep ZapButton mounted and reachable whenever zaps are enabled:
+              Funnelcake's has_nutzap_info hint cannot authoritatively establish
+              absence (it also returns false on stats read failure), and keeping
+              ZapButton mounted preserves both verified zap history and any open
+              ZapDialog holding an issued invoice. */}
           <ZapButton
             target={zapTargetFromVideo(video)}
-            showTrigger={Boolean(rawMetadata?.lud16 || rawMetadata?.lud06 || authorData.data?.hasNutzapInfo !== false)}
-            canSend={Boolean(
-              rawMetadata?.lud16
-              || rawMetadata?.lud06
-              || (isNutzapSendEnabled() && authorData.data?.hasNutzapInfo !== false),
-            )}
             className={cn(!isHorizontal && 'px-2')}
           />
           </>}

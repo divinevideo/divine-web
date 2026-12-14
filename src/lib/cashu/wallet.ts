@@ -271,6 +271,7 @@ export interface PayResult {
     | 'no-shared-mint'
     | 'routing-unavailable'
     | 'routing-expired'
+    | 'storage-error'
     | 'amount-mismatch'
     | 'mint-without-dleq'
     | 'payment-pending'
@@ -308,6 +309,7 @@ function remember(ids: string[], added: string[]): string[] {
 }
 
 export class CashuWallet {
+  private readonly abortedUnsentLockOps = new Set<string>();
   private status: WalletStatus = 'idle';
   private privkey: string | null = null;
   /** Keys of wallets of ours that were replaced; nutzaps and quotes locked to them can still be collected. */
@@ -1564,6 +1566,16 @@ export class CashuWallet {
     // The locking request itself was never heard back from.
     let open = false;
     for (const operation of state.pendingOps.filter((pending) => pending.kind === 'lock' && sameTarget(pending.nutzap?.target, target))) {
+      if (this.abortedUnsentLockOps.has(operation.id)) {
+        try {
+          await this.update((pendingState) => forgetOperation(pendingState, operation.id));
+          this.abortedUnsentLockOps.delete(operation.id);
+        } catch {
+          // Storage is still unavailable; this op was aborted before swap dispatch,
+          // so never treat it as a potentially-sent pending payment.
+        }
+        continue;
+      }
       let resolution: Resolution;
       try {
         resolution = await this.resolveOperation(operation.id);
@@ -1642,14 +1654,28 @@ export class CashuWallet {
       };
       const recordLock = this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap });
       class RoutingAbortBeforeCommit extends Error {
-        constructor(readonly reason: 'routing-expired' | 'routing-unavailable') {
-          super(reason);
+        constructor(
+          readonly reason: 'routing-expired' | 'routing-unavailable' | 'storage-error',
+          readonly detail?: string,
+        ) {
+          super(detail ?? reason);
         }
       }
+      const CLEAR_UNSENT_LOCK_ATTEMPTS = 3;
       const clearUnsentLockOp = async () => {
-        await this.settle(() => this.update((pendingState) => {
-          pendingState.pendingOps = pendingState.pendingOps.filter((pending) => pending.id !== operationId);
-        }));
+        let lastError: unknown;
+        for (let attempt = 0; attempt < CLEAR_UNSENT_LOCK_ATTEMPTS; attempt += 1) {
+          try {
+            await this.update((pendingState) => forgetOperation(pendingState, operationId));
+            return;
+          } catch (error) {
+            lastError = error;
+          }
+        }
+        this.abortedUnsentLockOps.add(operationId);
+        console.warn('[cashu] Failed to clear unsent lock journal entry after retries', lastError);
+        const detail = lastError instanceof Error ? lastError.message : undefined;
+        throw new RoutingAbortBeforeCommit('storage-error', detail);
       };
       let split;
       try {
@@ -1660,7 +1686,7 @@ export class CashuWallet {
           activeInfo.lockPubkey,
           async (outputs, spends) => {
             // Re-check expiry before writing the durable journal, then re-verify
-            // live recipient routing (withdrawal, key rotation, mint removal,
+            // live recipient routing (withdrawal, key rotation, exact mint URL,
             // relay changes, and expiry) immediately after the journal commit
             // and right before swap dispatch so stale routing never locks ecash.
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
@@ -1687,11 +1713,17 @@ export class CashuWallet {
                 await clearUnsentLockOp();
                 throw new RoutingAbortBeforeCommit('routing-expired');
               }
+              const latestShared = findSharedMint(latest, [mint]);
               const expectedRelays = new Set(nutzap.relays);
               const latestRelays = new Set([...latest.relays, this.deps.relayUrl]);
               const relaysChanged = expectedRelays.size !== latestRelays.size
                 || Array.from(latestRelays).some((relay) => !expectedRelays.has(relay));
-              if (latest.lockPubkey !== activeInfo.lockPubkey || !findSharedMint(latest, [mint]) || relaysChanged) {
+              if (
+                latest.lockPubkey !== activeInfo.lockPubkey
+                || !latestShared
+                || latestShared.url !== shared.url
+                || relaysChanged
+              ) {
                 await clearUnsentLockOp();
                 throw new RoutingAbortBeforeCommit('routing-unavailable');
               }
@@ -1700,7 +1732,11 @@ export class CashuWallet {
         );
       } catch (error) {
         if (error instanceof RoutingAbortBeforeCommit) {
-          return { status: 'failed', reason: error.reason };
+          return {
+            status: 'failed',
+            reason: error.reason,
+            ...(error.detail ? { message: error.detail } : {}),
+          };
         }
         const message = error instanceof Error ? error.message : undefined;
         const settled = await this.settleFailedRequest(operationId, error);

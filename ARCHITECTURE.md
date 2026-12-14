@@ -616,15 +616,17 @@ holds no Lightning or network code.
   eligibility (`allowsNostr` + `callback` + `nostrPubkey`) and sat mint support
   on kind 10019 before enabling the send form, and revalidates kind 10019 both
   before and inside the wallet lock (after settling any earlier pending send,
-  with an immediate `expiresAt` check before `sendLocked`) so replaced,
-  withdrawn, or expired payment routing is never reused even across lock waits. `useAuthor` and `useBatchedAuthors` propagate `profile.lud06`
-  and the cached `has_nutzap_info` hint from Funnelcake profile/bulk responses;
-  `VideoCard` keeps the zap dialog entry point reachable whenever any
-  authenticated routing exists or is unresolved (including when nutzap sending
-  is disabled, so verified kind-9321 history stays viewable) while hiding the
-  trigger when both Lightning address and kind 10019 are absent (where neither
-  sending nor cryptographic receipt verification is possible under NIP-57 /
-  NIP-61). It
+  and again after committing the durable lock journal right before swap
+  dispatch—checking withdrawal, expiry, lock key, exact mint URL, and delivery
+  relays, retrying cleanup of any unsent journal entry and surfacing persistent
+  cleanup failures explicitly) so replaced, withdrawn, or expired payment
+  routing is never reused. `useAuthor` and `useBatchedAuthors` propagate
+  `profile.lud06` and the cached `has_nutzap_info` hint from Funnelcake
+  profile/bulk responses; `VideoCard` keeps `ZapButton` mounted and reachable
+  whenever the wallet feature flag is on because Funnelcake's
+  `has_nutzap_info: false` is non-authoritative (also returned on stats read
+  failure) and keeping `ZapButton` mounted preserves both verified zap history
+  and any open `ZapDialog` holding an issued invoice. It
   moves to the next only after a definite failure: for the Divine wallet, one
   the mint confirms; for Nostr Wallet Connect, a failure before the request
   was sent or a NIP-47 error code with which a wallet declines to attempt the
