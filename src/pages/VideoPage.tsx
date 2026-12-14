@@ -229,6 +229,13 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const navigate = useSubdomainNavigate();
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const isVideoVisible = useCallback((video: ParsedVideoData) => isRouteVideo(video) || !shouldHideVideo(video), [isRouteVideo, shouldHideVideo]);
+  const excludePinnedDuplicateRef = useRef<((video: ParsedVideoData) => boolean) | null>(null);
+  const isContextPageVideoVisible = useCallback(
+    (video: ParsedVideoData) => (
+      excludePinnedDuplicateRef.current?.(video) ? false : isVideoVisible(video)
+    ),
+    [isVideoVisible],
+  );
 
   // Read the URL, not `context`: with the restorations feed off, a `?source=restorations`
   // link reaches here with a null context but is still not a direct permalink.
@@ -277,7 +284,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     sortMode: context?.sortMode,
     currentIndex: context?.currentIndex,
     enabled: Boolean(lookupId) && !isRestorations,
-    isVideoVisible,
+    isVideoVisible: isContextPageVideoVisible,
     preserveContextVideos: Boolean(archiveEventId),
   });
   const {
@@ -337,9 +344,18 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // WebSocket is only used as fallback when Funnelcake fails
   // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails,
   // unless the restoration batch filters or disallows that clip (including while the batch is still loading).
-  const knownArchiveRestrictions = archiveVideo && archiveVideo.id === archiveEventId
+  const rawArchiveVideo = archiveVideo && archiveVideo.id === archiveEventId
     ? archiveVideo
     : undefined;
+  // Reconcile moderation restrictions in both directions between the initial
+  // archive lookup and any refreshed event-ID / relay lookup for the same video.
+  const knownArchiveRestrictions = useMemo(() => {
+    if (!rawArchiveVideo) return undefined;
+    let merged = rawArchiveVideo;
+    if (funnelcakeVideo) merged = mergeKnownRestrictions(merged, funnelcakeVideo);
+    if (wsVideo) merged = mergeKnownRestrictions(merged, wsVideo);
+    return merged;
+  }, [rawArchiveVideo, funnelcakeVideo, wsVideo]);
   const fallbackArchiveVideo = knownArchiveRestrictions
     && !(isRestorations && (exactRestorationWasFiltered || !restorations.isVideoAllowed(knownArchiveRestrictions)))
     ? knownArchiveRestrictions
@@ -398,14 +414,22 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       setPinnedArchiveScope(archivePinScope);
     }
   }, [prependedFallbackArchive, archivePinScope, pinnedArchiveScope]);
+  useEffect(() => {
+    excludePinnedDuplicateRef.current = prependedFallbackArchive ? isSameRouteOrArchive : null;
+  }, [isSameRouteOrArchive, prependedFallbackArchive]);
   const applyArchiveQueue = useCallback((list: ParsedVideoData[] | undefined, pinArchive: boolean) => {
     if (!list?.length) return list;
     const mergedList = knownArchiveRestrictions
       ? list.map((video) => mergeKnownRestrictions(video, knownArchiveRestrictions))
       : list;
     if (!pinArchive || !fallbackArchiveVideo) return mergedList;
+    // Also merge any moderation flags from a matching copy in the feed onto the pinned item.
+    const matchingFeedItem = mergedList.find(isSameRouteOrArchive);
+    const pinnedItem = matchingFeedItem
+      ? mergeKnownRestrictions(fallbackArchiveVideo, matchingFeedItem)
+      : fallbackArchiveVideo;
     return [
-      fallbackArchiveVideo,
+      pinnedItem,
       ...mergedList.filter((video) => !isSameRouteOrArchive(video)),
     ];
   }, [fallbackArchiveVideo, isSameRouteOrArchive, knownArchiveRestrictions]);

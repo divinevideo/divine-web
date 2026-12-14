@@ -476,6 +476,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
 
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
+      if (distinguishNotFound && raw && !video) {
+        throw new Error('Video lookup returned an unusable payload');
+      }
       if (!author) return !routeTarget || (video && isTarget(video)) ? video : null;
       if (video && isTarget(video)) return video;
       // `/api/videos/{d}` found nothing, or answered with another account's

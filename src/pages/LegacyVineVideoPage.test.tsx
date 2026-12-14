@@ -7,19 +7,34 @@ import { nip19 } from 'nostr-tools';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 
-const { mockUseVideoByIdFunnelcake } = vi.hoisted(() => ({
+const { mockUseVideoByIdFunnelcake, mockFullscreenState, mockExitFullscreen, mockSetVideosForFullscreen } = vi.hoisted(() => ({
   mockUseVideoByIdFunnelcake: vi.fn(),
+  mockFullscreenState: {
+    isOpen: false,
+    requestId: 0,
+    videos: [] as Array<{ id: string }>,
+    startIndex: 0,
+  },
+  mockExitFullscreen: vi.fn(),
+  mockSetVideosForFullscreen: vi.fn(),
 }));
 const EVENT_ID = 'b'.repeat(64);
 
 vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
+vi.mock('@/contexts/FullscreenFeedContext', () => ({
+  useFullscreenFeed: () => ({
+    state: mockFullscreenState,
+    exitFullscreen: mockExitFullscreen,
+    setVideosForFullscreen: mockSetVideosForFullscreen,
+  }),
+}));
 vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
   useVideoByIdFunnelcake: (options: { videoId: string; enabled?: boolean }) =>
     mockUseVideoByIdFunnelcake(options),
 }));
 vi.mock('@/pages/VideoPage', () => ({
-  VideoPage: ({ videoId, archiveEventId }: { videoId?: string; archiveEventId?: string }) => (
-    <output aria-label="Rendered video">{archiveEventId ?? videoId}</output>
+  VideoPage: ({ videoId, archiveEventId, archiveVideo }: { videoId?: string; archiveEventId?: string; archiveVideo?: { ageRestricted?: boolean } }) => (
+    <output aria-label="Rendered video" data-age-restricted={String(Boolean(archiveVideo?.ageRestricted))}>{archiveEventId ?? videoId}</output>
   ),
 }));
 
@@ -118,6 +133,42 @@ describe('LegacyVineVideoPage', () => {
     expect(screen.getByText('404')).toBeInTheDocument();
     expect(screen.queryByLabelText('Rendered video')).not.toBeInTheDocument();
     expect(report).toHaveBeenCalledWith('error');
+  });
+
+  it('refreshes moderation fields when a later lookup returns the same event ID', () => {
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64), ageRestricted: false } });
+    const view = renderWithRoute('/v/legacy12345');
+    expect(screen.getByLabelText('Rendered video')).toHaveAttribute('data-age-restricted', 'false');
+
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64), ageRestricted: true } });
+    view.rerender(routeTree('/v/legacy12345', vi.fn()));
+
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+    expect(screen.getByLabelText('Rendered video')).toHaveAttribute('data-age-restricted', 'true');
+  });
+
+  it('closes fullscreen and clears its queue when a held archive clip is definitively removed', () => {
+    mockExitFullscreen.mockReset();
+    mockSetVideosForFullscreen.mockReset();
+    mockFullscreenState.isOpen = true;
+    mockFullscreenState.requestId = 7;
+    mockFullscreenState.videos = [{ id: EVENT_ID }];
+    try {
+      setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
+      const view = renderWithRoute('/v/legacy12345');
+      expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+
+      setLookupResult({ video: null, isDefinitiveNotFound: true });
+      view.rerender(routeTree('/v/legacy12345', vi.fn()));
+
+      expect(screen.getByText('404')).toBeInTheDocument();
+      expect(mockExitFullscreen).toHaveBeenCalledWith(7);
+      expect(mockSetVideosForFullscreen).toHaveBeenCalledWith([], undefined, false);
+    } finally {
+      mockFullscreenState.isOpen = false;
+      mockFullscreenState.requestId = 0;
+      mockFullscreenState.videos = [];
+    }
   });
 
   it('keeps the first resolved clip when a later lookup returns another event', () => {

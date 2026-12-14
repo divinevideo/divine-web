@@ -175,7 +175,13 @@ export function AppLayout() {
   const handleCompilationVideoChange = useCallback((videoId: string, index: number) => {
     const livePathname = window.location.pathname;
     if (isCompilationPlayPath(livePathname)) {
-      const nextHash = formatCompilationAnchor({ index });
+      const liveRequest = parseCompilationPlaybackParams(new URLSearchParams(window.location.search), {
+        pathname: livePathname,
+        hash: window.location.hash,
+      });
+      const nextHash = liveRequest.exactEventId
+        ? formatCompilationAnchor({ videoId, exactEventId: true })
+        : formatCompilationAnchor({ index });
       if (nextHash === window.location.hash) {
         return;
       }

@@ -428,4 +428,29 @@ describe('FullscreenFeed', () => {
       window.history.replaceState(null, '', '/');
     }
   });
+
+  it('preserves exact #event: anchor when sharing from a clean /play compilation route', () => {
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    playbackState.activeId = 'fullscreen:video-a';
+    window.history.replaceState(null, '', '/trending/play#event:video-a');
+    try {
+      render(
+        <FullscreenFeed
+          videos={videos}
+          startIndex={0}
+          onClose={vi.fn()}
+          autoAdvance
+        />,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Share' }));
+
+      expect(mockShareDirect).toHaveBeenLastCalledWith({
+        url: `${window.location.origin}/trending/play#event:video-b`,
+      });
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
 });

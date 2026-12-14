@@ -445,6 +445,110 @@ describe('VideoPage author-named video links', () => {
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining(`/video/${otherClip1}`));
   });
 
+  it('applies updated age-restriction from the event-ID lookup onto the pinned archive card in the queue', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const otherClip = 'e'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-newly-restricted') {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'newly-restricted-d', video_url: 'https://media.example/clip.mp4',
+          classic: true, platform: 'vine',
+        };
+      }
+      if (lookupId === resolvedEventId) {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'newly-restricted-d', video_url: 'https://media.example/clip.mp4',
+          age_restricted: true, classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+    mockFetchUserVideos.mockResolvedValue({
+      videos: [{
+        id: otherClip, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_010,
+        d_tag: 'other-clip', video_url: 'https://media.example/other.mp4',
+      }],
+    });
+
+    client = renderAt(`/v/legacy-newly-restricted?source=profile&pubkey=${AUTHOR}`);
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards).toHaveLength(2);
+      expect(cards[0]).toHaveTextContent(resolvedEventId);
+      expect(cards[0]).toHaveAttribute('data-age-restricted', 'true');
+    });
+  });
+
+  it('keeps paging past a page that only repeats the pinned archive clip when pressing Next', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const otherClip2 = 'f'.repeat(64);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    try {
+      mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+        if (lookupId === 'legacy-dup-page' || lookupId === resolvedEventId) {
+          return {
+            id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+            d_tag: 'dup-page-d', video_url: 'https://media.example/pinned.mp4',
+            classic: true, platform: 'vine',
+          };
+        }
+        return null;
+      });
+      mockFetchUserVideos.mockImplementation(async (_apiUrl: string, _pubkey: string, opts?: { offset?: number }) => {
+        if (!opts?.offset) {
+          // Page 1 has only a non-matching clip hidden by age-restriction preferences,
+          // so the archive clip is pinned at index 0 with no next loaded visible clip.
+          return {
+            videos: [{
+              id: '8'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_020,
+              d_tag: 'hidden-other-clip', video_url: 'https://media.example/hidden.mp4',
+              age_restricted: true,
+            }],
+            next_cursor: '1',
+            has_more: true,
+          };
+        }
+        if (opts.offset === 1) {
+          return {
+            videos: [{
+              id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_010,
+              d_tag: 'dup-page-d', video_url: 'https://media.example/pinned.mp4',
+            }],
+            next_cursor: '2',
+            has_more: true,
+          };
+        }
+        return {
+          videos: [{
+            id: otherClip2, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+            d_tag: 'other-clip-2', video_url: 'https://media.example/other2.mp4',
+          }],
+          has_more: false,
+        };
+      });
+
+      client = renderAt(`/v/legacy-dup-page?source=profile&pubkey=${AUTHOR}`);
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Load more clips' })).toBeInTheDocument();
+        const cards = screen.getAllByTestId('video-card');
+        expect(cards.map(c => c.textContent)).toEqual([resolvedEventId]);
+      });
+
+      // Pressing ArrowDown must skip page 2 (only a duplicate of the pinned clip)
+      // and fetch page 3 to reach `otherClip2`.
+      fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+      await waitFor(() => {
+        expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining(`/video/${otherClip2}`));
+      });
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
+
   it('waits for an uncached archive lookup to resume before deciding whether the clip exists', async () => {
     const archiveEventId = 'd'.repeat(64);
     mockFetchVideoById.mockResolvedValue({

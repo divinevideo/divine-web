@@ -1134,4 +1134,24 @@ describe('funnelcakeClient', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
   });
+
+  describe('fetchVideoById throwOnError', () => {
+    it('returns null only on 404/410 and throws on malformed 200 responses when throwOnError is set', async () => {
+      const { fetchVideoById } = await import('./funnelcakeClient');
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-malformed', undefined, undefined, { throwOnError: true }),
+      ).rejects.toThrow('Invalid video lookup response');
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response('Not Found', { status: 404 }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-gone', undefined, undefined, { throwOnError: true }),
+      ).resolves.toBeNull();
+    });
+  });
 });

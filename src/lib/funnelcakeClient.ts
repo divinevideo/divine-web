@@ -880,6 +880,9 @@ export async function fetchVideoById(
           ...(moderationStatus ? { moderation_status: moderationStatus } : {}),
         };
       }
+      if (options?.throwOnError && identifier !== '.' && identifier !== '..' && !pubkey) {
+        throw new FunnelcakeApiError('Invalid video lookup response', 502);
+      }
     } catch (err) {
       if (isAbortRequestError(err)) {
         throw err;

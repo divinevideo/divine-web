@@ -1,7 +1,8 @@
 import { decode } from 'nostr-tools/nip19';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 
+import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
 import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
@@ -31,16 +32,17 @@ export function LegacyVineVideoPage() {
     distinguishNotFound: true,
   });
 
-  // Once the lookup settles, the resolved event stays on screen across transient
-  // refetch failures (so a network blip never drops a playing clip). A definitive
-  // 404/410 removal clears the held clip immediately. Until the initial lookup
-  // settles, `video` may be cached from an earlier visit so the fresh result
-  // replaces it. Leaving the route ID drops the held event.
+  // Once the lookup settles, the resolved event ID stays stable on screen across
+  // transient refetch failures (so a network blip never drops a playing clip) or
+  // lookups returning a different event. Same-event refetches refresh moderation
+  // fields, and a definitive 404/410 removal clears the held clip immediately.
   const [resolved, setResolved] = useState<{ routeId: string; video: ParsedVideoData; settled: boolean } | null>(null);
   const held = resolved?.routeId === legacyVineId ? resolved : null;
   const resolvedVideo = isDefinitiveNotFound
     ? undefined
-    : (held?.settled ? held.video : video ?? held?.video);
+    : held?.settled
+      ? (video && video.id === held.video.id ? video : held.video)
+      : (video ?? held?.video);
   const current = resolvedVideo
     ? { routeId: legacyVineId, video: resolvedVideo, settled: Boolean(held?.settled) || !isLookupPending }
     : null;
@@ -53,6 +55,34 @@ export function LegacyVineVideoPage() {
   }
   const archiveVideo = current?.video;
   const archiveEventId = archiveVideo?.id;
+  const lastHeldEventIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (archiveEventId) {
+      lastHeldEventIdRef.current = archiveEventId;
+    } else if (!isDefinitiveNotFound) {
+      lastHeldEventIdRef.current = null;
+    }
+  }, [archiveEventId, isDefinitiveNotFound]);
+
+  const { state: fullscreenState, exitFullscreen, setVideosForFullscreen } = useFullscreenFeed();
+  useEffect(() => {
+    if (!isDefinitiveNotFound) return;
+    const removedEventId = lastHeldEventIdRef.current;
+    if (
+      fullscreenState.isOpen
+      && (!removedEventId || fullscreenState.videos.some((item) => item.id === removedEventId))
+    ) {
+      exitFullscreen(fullscreenState.requestId);
+    }
+    setVideosForFullscreen([], undefined, false);
+  }, [
+    isDefinitiveNotFound,
+    fullscreenState.isOpen,
+    fullscreenState.requestId,
+    fullscreenState.videos,
+    exitFullscreen,
+    setVideosForFullscreen,
+  ]);
 
   usePageContentReady(!legacyVineId || (needsLookup && !isLookupPending && !archiveEventId) ? 'error' : null);
 

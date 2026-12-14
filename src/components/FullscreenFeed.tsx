@@ -227,7 +227,7 @@ function getCompilationShareUrl(activeIndex: number, activeVideoId?: string): st
   const start = unwatched
     ? { videoId: activeVideoId, ...(exactEventId ? { exactEventId: true } : {}), extraParams: { unwatched: undefined } }
     : supportsCompilationPlayPath(pathname)
-      ? { start: activeIndex }
+      ? (exactEventId ? { videoId: activeVideoId, exactEventId: true } : { start: activeIndex })
       : { videoId: activeVideoId, ...(exactEventId ? { exactEventId: true } : {}), start: activeIndex };
   return `${origin}${buildCompilationPlaybackUrl(`${pathname}${search}`, start)}`;
 }
