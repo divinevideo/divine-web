@@ -1599,6 +1599,39 @@ describe('nutzaps', () => {
     expect(rotateSwapSubmitted).toBe(false);
     expect(rotatedDuringJournal.wallet.getSnapshot().total).toBe(100);
     expect((await rotatedDuringJournal.store.read()).pendingOps).toHaveLength(0);
+
+    // 6. Recipient changes delivery relays during the durable journal write right
+    // before swap dispatch: abort before swapping so locked ecash is never sent to
+    // stale relay destinations, and discard the unsent journal entry.
+    const relayMovedDuringJournal = sender();
+    await relayMovedDuringJournal.wallet.load();
+    await fund(relayMovedDuringJournal, 100);
+    let movingRelayRoute = recipientInfo();
+    const origRelayUpdate = relayMovedDuringJournal.store.update.bind(relayMovedDuringJournal.store);
+    vi.spyOn(relayMovedDuringJournal.store, 'update').mockImplementation(async (change) => {
+      const result = await origRelayUpdate(change);
+      if (movingRelayRoute.relays[0] !== 'wss://new-recipient.example.com'
+        && result.pendingOps.some((op) => op.kind === 'lock')) {
+        movingRelayRoute = { ...recipientInfo(), relays: ['wss://new-recipient.example.com'] };
+      }
+      return result;
+    });
+    const origRelaySendLocked = relayMovedDuringJournal.mint.sendLocked.bind(relayMovedDuringJournal.mint);
+    let relaySwapSubmitted = false;
+    vi.spyOn(relayMovedDuringJournal.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      relaySwapSubmitted = true;
+      return origRelaySendLocked(m, p, a, l);
+    });
+    const relayRefresh = vi.fn(async () => movingRelayRoute);
+    const relayMovedAtDispatch = await relayMovedDuringJournal.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: relayRefresh,
+    });
+    expect(relayRefresh).toHaveBeenCalledTimes(2);
+    expect(relayMovedAtDispatch).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(relaySwapSubmitted).toBe(false);
+    expect(relayMovedDuringJournal.wallet.getSnapshot().total).toBe(100);
+    expect((await relayMovedDuringJournal.store.read()).pendingOps).toHaveLength(0);
   });
 
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {

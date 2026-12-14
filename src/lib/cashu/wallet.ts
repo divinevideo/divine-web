@@ -1660,37 +1660,40 @@ export class CashuWallet {
           activeInfo.lockPubkey,
           async (outputs, spends) => {
             // Re-check expiry before writing the durable journal, then re-verify
-            // live recipient routing (withdrawal, key rotation, mint removal, and
-            // expiry) immediately after the journal commit and right before swap
-            // dispatch so stale or rotated routing can never lock ecash.
+            // live recipient routing (withdrawal, key rotation, mint removal,
+            // relay changes, and expiry) immediately after the journal commit
+            // and right before swap dispatch so stale routing never locks ecash.
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
               throw new RoutingAbortBeforeCommit('routing-expired');
             }
             await recordLock(outputs, spends);
-            const abortAfterJournal = async (
-              reason: 'routing-expired' | 'routing-unavailable',
-            ): Promise<never> => {
-              await clearUnsentLockOp();
-              throw new RoutingAbortBeforeCommit(reason);
-            };
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
-              await abortAfterJournal('routing-expired');
+              await clearUnsentLockOp();
+              throw new RoutingAbortBeforeCommit('routing-expired');
             }
             if (options?.refreshRouting) {
               let latest: (NutzapInfo & { expiresAt?: number }) | null = null;
               try {
                 latest = await options.refreshRouting();
               } catch {
-                await abortAfterJournal('routing-unavailable');
+                await clearUnsentLockOp();
+                throw new RoutingAbortBeforeCommit('routing-unavailable');
               }
               if (!latest) {
-                await abortAfterJournal('routing-unavailable');
+                await clearUnsentLockOp();
+                throw new RoutingAbortBeforeCommit('routing-unavailable');
               }
               if (latest.expiresAt !== undefined && this.now() >= latest.expiresAt) {
-                await abortAfterJournal('routing-expired');
+                await clearUnsentLockOp();
+                throw new RoutingAbortBeforeCommit('routing-expired');
               }
-              if (latest.lockPubkey !== activeInfo.lockPubkey || !findSharedMint(latest, [mint])) {
-                await abortAfterJournal('routing-unavailable');
+              const expectedRelays = new Set(nutzap.relays);
+              const latestRelays = new Set([...latest.relays, this.deps.relayUrl]);
+              const relaysChanged = expectedRelays.size !== latestRelays.size
+                || Array.from(latestRelays).some((relay) => !expectedRelays.has(relay));
+              if (latest.lockPubkey !== activeInfo.lockPubkey || !findSharedMint(latest, [mint]) || relaysChanged) {
+                await clearUnsentLockOp();
+                throw new RoutingAbortBeforeCommit('routing-unavailable');
               }
             }
           },
