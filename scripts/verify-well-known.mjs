@@ -16,7 +16,7 @@ export function componentClaimsExit(pattern) {
   return componentPatternMatchesPath(pattern, '/exit') || componentPatternMatchesPath(pattern, '/exit/start');
 }
 
-function componentsClaimPath(components, candidatePath) {
+export function componentsClaimPath(components, candidatePath) {
   for (const component of components) {
     const pattern = typeof component === 'string' ? component : component?.['/'];
     if (typeof pattern !== 'string' || !componentPatternMatchesPath(pattern, candidatePath)) {
@@ -31,6 +31,7 @@ function componentsClaimPath(components, candidatePath) {
 
 export const REQUIRED_AASA_PATHS = Object.freeze([
   '/video/*',
+  '/l/*',
   '/profile/*',
   '/invite/*',
   '/list/*',

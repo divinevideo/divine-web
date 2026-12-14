@@ -1023,6 +1023,14 @@ a cached mapping or the full URL. It never awaits preparation; a first share may
 therefore use the full URL. Clipboard fallback and cancellation behavior remain
 owned by useShare. Public redirects remain available when sending is disabled.
 
+The Apple association maps `/l/*` to the Divine app ID. The short-link receiver
+first shipped in iOS 1.0.27 (divinevideo/divine-mobile#10506; the live App Store
+build is 1.0.36). Because Apple applies the association across all signed builds
+with the same app ID and associated domains, iOS installs older than 1.0.27 are
+out of support for `/l/*` handoff and must update to open short links in-app
+(the same cutoff policy used for `/people-lists/*` in #730). Browser visitors
+without the app installed continue to follow the `/l/*` web redirect unchanged.
+
 The Actions PR preview build explicitly disables short-link sending because its
 pages.dev origin is not allowed by the production gateway. Those previews share
 canonical URLs without requesting a signature. Other preview build integrations
