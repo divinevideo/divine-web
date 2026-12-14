@@ -9,9 +9,9 @@ import type { NostrEvent } from '@nostrify/nostrify';
 
 import { isHex64, isSupportedKeysetId, toXOnly } from '@/lib/cashu/keys';
 import { KIND_NUTZAP, WALLET_UNIT, type WireProof } from '@/lib/cashu/nip60';
-import { parseNutzap, type NutzapInfo } from '@/lib/cashu/nip61';
+import { parseNutzap } from '@/lib/cashu/nip61';
 import type { NormalizeMintUrlOptions } from '@/lib/cashu/mintUrl';
-import { isNostrEventExpired } from '@/lib/zaps/nutzapInfo';
+import { isNostrEventExpired, type VerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
 import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 export const KIND_ZAP_RECEIPT = 9735;
@@ -308,7 +308,7 @@ function verifyLightningZapReceipt(
 export async function verifyVideoZaps(params: {
   events: NostrEvent[];
   target: ZapTarget;
-  recipientNutzapInfo: NutzapInfo | null;
+  recipientNutzapInfo: VerifiedNutzapInfo | null;
   recipientLightningPubkey: string | null;
   allowedMints: ReadonlySet<string>;
   verifyDleq: VerifyDleqFn;
@@ -362,6 +362,11 @@ export async function verifyVideoZaps(params: {
 
     if (event.kind !== KIND_NUTZAP) continue;
     if (!recipientNutzapInfo || !recipientLockXOnly) continue;
+    // When verifying against an authentically signed NIP-40 expired kind 10019,
+    // accept only historical receipts created before the routing expiration.
+    if (recipientNutzapInfo.expiresAt !== undefined && event.created_at >= recipientNutzapInfo.expiresAt) {
+      continue;
+    }
     if (isNostrEventExpired(event, nowSec)) continue;
     if (!verifyNostrEventSignature(event)) continue;
     if (!extractStrictVideoTarget(event, target, targetCoordinate, confirmedRevisionIds)) continue;

@@ -1084,7 +1084,7 @@ describe('VideoCard', () => {
       expect(zapFlowLoadedWithCard).toBe(false);
     });
 
-    it('keeps ZapButton reachable for zap history while reflecting lud06 and hasNutzapInfo in data-can-send', () => {
+    it('shows ZapButton when any authenticated routing exists (even with nutzap send off) and hides when both Lightning and kind 10019 are absent', () => {
       vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
       vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'true');
       authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
@@ -1092,11 +1092,18 @@ describe('VideoCard', () => {
       try {
         authorMocks.hasNutzapInfo = false;
         const { rerender } = render(<VideoCard video={baseVideo} />);
-        expect(screen.getByTestId('zap-button')).toHaveAttribute('data-can-send', 'false');
+        expect(screen.queryByTestId('zap-button')).not.toBeInTheDocument();
 
         authorMocks.hasNutzapInfo = true;
         rerender(<VideoCard video={baseVideo} />);
         expect(screen.getByTestId('zap-button')).toHaveAttribute('data-can-send', 'true');
+
+        // When nutzap send is disabled, a creator with kind 10019 still keeps the
+        // dialog reachable for verified 9321 history (with data-can-send="false").
+        vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'false');
+        rerender(<VideoCard video={baseVideo} />);
+        expect(screen.getByTestId('zap-button')).toHaveAttribute('data-can-send', 'false');
+        vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'true');
 
         authorMocks.hasNutzapInfo = false;
         authorMocks.metadata = { ...authorMocks.metadata, lud06: 'lnurl1dp68gurn8ghj7' };

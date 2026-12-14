@@ -106,12 +106,22 @@ describe('ZapDialog', () => {
     expect(mocks.useBatchedAuthors).toHaveBeenCalledWith(['bb'.repeat(32)]);
   });
 
-  it('keeps zap history and Load more reachable even when the creator cannot currently receive zaps or page 1 has zero verified entries', () => {
+  it('keeps verified zap history and Load more reachable when the creator cannot currently receive zaps', () => {
     mocks.canReceive = false;
     mocks.useVideoZaps.mockReturnValue({
-      entries: [],
-      totalSats: 0,
-      count: 0,
+      entries: [
+        {
+          id: 'cc'.repeat(32),
+          kind: 9321,
+          amountSats: 8,
+          senderPubkey: null,
+          attributionVerified: false,
+          comment: '',
+          createdAt: 1765500100,
+        },
+      ],
+      totalSats: 8,
+      count: 1,
       isLoading: false,
       hasMore: true,
       isFetchingMore: false,
@@ -122,6 +132,10 @@ describe('ZapDialog', () => {
     render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
 
     expect(screen.getByTestId('zap-cannot-receive')).toBeInTheDocument();
+    expect(screen.getByTestId('zap-recent-list')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"8"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.cashuNutzapLabel')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.cashuProofsNote')).toBeInTheDocument();
     const loadMoreBtn = screen.getByRole('button', { name: 'zapDialog.loadMoreZaps' });
     fireEvent.click(loadMoreBtn);
     expect(mocks.loadMore).toHaveBeenCalledTimes(1);

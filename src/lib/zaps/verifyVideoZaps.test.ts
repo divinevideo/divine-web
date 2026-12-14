@@ -474,4 +474,29 @@ describe('verifyVideoZaps', () => {
       signal: controller.signal,
     })).rejects.toThrow();
   });
+
+  it('verifies historical 9321 receipts created before an expired kind 10019 expiresAt and rejects receipts at or after expiresAt', async () => {
+    const verifyDleq = vi.fn(async () => true);
+
+    const beforeExpiry = await verifyVideoZaps({
+      events: [V9_NUTZAP],
+      target: TARGET,
+      recipientNutzapInfo: { ...RECIPIENT_INFO, expiresAt: V9_NUTZAP.created_at + 1 },
+      recipientLightningPubkey: null,
+      allowedMints: ALLOWED_MINTS,
+      verifyDleq,
+    });
+    expect(beforeExpiry.count).toBe(1);
+    expect(beforeExpiry.totalSats).toBe(8);
+
+    const atOrAfterExpiry = await verifyVideoZaps({
+      events: [V9_NUTZAP],
+      target: TARGET,
+      recipientNutzapInfo: { ...RECIPIENT_INFO, expiresAt: V9_NUTZAP.created_at },
+      recipientLightningPubkey: null,
+      allowedMints: ALLOWED_MINTS,
+      verifyDleq,
+    });
+    expect(atOrAfterExpiry.count).toBe(0);
+  });
 });

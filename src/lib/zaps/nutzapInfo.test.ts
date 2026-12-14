@@ -49,14 +49,23 @@ describe('verifyNutzapInfoEvent', () => {
   });
 
   it('rejects wrong pubkey and invalid signature, and flags signed expired NIP-40 events as terminal', () => {
-    expect(verifyNutzapInfoEvent(V9_NUTZAP_INFO, 'ff'.repeat(32))).toEqual({ valid: false, expired: false, info: null });
-    expect(verifyNutzapInfoEvent({ ...V9_NUTZAP_INFO, sig: '00'.repeat(64) }, NOSTR_PUBKEY)).toEqual({ valid: false, expired: false, info: null });
+    expect(verifyNutzapInfoEvent(V9_NUTZAP_INFO, 'ff'.repeat(32))).toEqual({ valid: false, expired: false, expiresAt: null, info: null });
+    expect(verifyNutzapInfoEvent({ ...V9_NUTZAP_INFO, sig: '00'.repeat(64) }, NOSTR_PUBKEY)).toEqual({ valid: false, expired: false, expiresAt: null, info: null });
 
     const sk = generateSecretKey();
     const pk = getPublicKey(sk);
     const expired = signNutzapInfo(sk, [['expiration', '1700000000']]);
-    expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1700000001 })).toEqual({ valid: true, expired: true, info: null });
-    expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1699999999 })).toMatchObject({ valid: true, expired: false });
+    expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1700000001 })).toMatchObject({
+      valid: true,
+      expired: true,
+      expiresAt: 1700000000,
+      info: null,
+    });
+    expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1699999999 })).toMatchObject({
+      valid: true,
+      expired: false,
+      expiresAt: 1700000000,
+    });
   });
 });
 
@@ -193,6 +202,19 @@ describe('fetchVerifiedNutzapInfo', () => {
     expect(info).toBeNull();
     expect(relayReq).not.toHaveBeenCalled();
     expect(nostr.query).not.toHaveBeenCalled();
+
+    // Observer mode (includeExpired: true) retains the signed routing with its expiresAt
+    // boundary so historical receipts created before expiration can still be verified.
+    const historicalInfo = await fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr,
+      pubkey: pk,
+      nowSec: 1765500100,
+      includeExpired: true,
+    });
+    expect(historicalInfo?.expiresAt).toBe(1765500050);
+    expect(historicalInfo?.mints[0].normalized).toBe(MINT_1);
+    expect(relayReq).not.toHaveBeenCalled();
   });
 
   it('aborts a stalled REST request early so the EOSE relay fallback still receives a live signal', async () => {

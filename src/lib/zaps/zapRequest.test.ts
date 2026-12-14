@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 
-import { buildZapRequest, fetchZapInvoice, invoiceAmountMsat, resolveZapProviderInfo } from './zapRequest';
+import {
+  buildZapRequest,
+  fetchZapInvoice,
+  invoiceAmountMsat,
+  resolveZapProviderInfo,
+  resolveZapReceiptAuthorizer,
+} from './zapRequest';
 import { zapTargetFromVideo } from './zapTarget';
 
 const CREATOR = 'aa'.repeat(32);
@@ -115,6 +121,16 @@ describe('resolveZapProviderInfo', () => {
       callback: 'https://pay.example.com/lnurlp/alice/callback',
       nostrPubkey: PROVIDER_PUBKEY,
     });
+  });
+
+  it('resolveZapReceiptAuthorizer keeps nostrPubkey verifiable even after allowsNostr is disabled', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: false,
+      nostrPubkey: PROVIDER_PUBKEY.toUpperCase(),
+    }))));
+
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
+    expect(await resolveZapReceiptAuthorizer({ lud16: 'alice@pay.example.com' })).toBe(PROVIDER_PUBKEY);
   });
 
   it('rejects providers without allowsNostr, invalid nostrPubkey, or non-https callback', async () => {

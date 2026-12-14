@@ -612,13 +612,18 @@ holds no Lightning or network code.
   revision) and falling back to the primary relay WebSocket with a reserved
   timeout budget when REST is unavailable or pre-rollout.
   `useZaps` keeps its send lookup out of the observer cache, requires EOSE
-  completion on WebSocket fallback via `readUntilEose`, and refreshes kind
-  10019 right before locking ecash so replaced, withdrawn, or expired payment
-  routing is never reused. `useAuthor` and `useBatchedAuthors` propagate
-  `profile.lud06` and the cached `has_nutzap_info` hint from Funnelcake
-  profile/bulk responses; `VideoCard` keeps the zap dialog entry point
-  reachable for verified zap history while `ZapDialog` gates sending whenever
-  the creator has no active payment route. It
+  completion on WebSocket fallback via `readUntilEose`, resolves live LNURL zap
+  eligibility (`allowsNostr` + `callback` + `nostrPubkey`) and sat mint support
+  on kind 10019 before enabling the send form, and refreshes kind 10019 right
+  before locking ecash so replaced, withdrawn, or expired payment routing is
+  never reused. `useAuthor` and `useBatchedAuthors` propagate `profile.lud06`
+  and the cached `has_nutzap_info` hint from Funnelcake profile/bulk responses;
+  `VideoCard` keeps the zap dialog entry point reachable whenever any
+  authenticated routing exists or is unresolved (including when nutzap sending
+  is disabled, so verified kind-9321 history stays viewable) while hiding the
+  trigger when both Lightning address and kind 10019 are absent (where neither
+  sending nor cryptographic receipt verification is possible under NIP-57 /
+  NIP-61). It
   moves to the next only after a definite failure: for the Divine wallet, one
   the mint confirms; for Nostr Wallet Connect, a failure before the request
   was sent or a NIP-47 error code with which a wallet declines to attempt the
@@ -637,10 +642,16 @@ holds no Lightning or network code.
   absence or outages) when the lazy `ZapDialog` opens on a video. Lightning
   (`9735`) and Cashu (`9321`) verification run in separate queries so a stalled
   mint never blocks Lightning rows and a slow LNURL server never blocks Cashu
-  rows. Historical `e`-tag revisions are cryptographically confirmed via
-  revision-retaining single-ID relay lookups (`relay_events_by_id`, with
-  `GET /api/event/{id}` fallback) before verifying the author signature and
-  coordinate: NIP-57 receipts
+  rows. Historical `e`-tag revisions are confirmed and cached individually per
+  `(coordinate, revisionId)` via single-ID relay lookups (`relay_events_by_id`,
+  with `GET /api/event/{id}` fallback) so loading additional revisions on later
+  pages preserves already-verified rows. Observer verification remains fail-closed
+  under NIP-57 Appendix F and NIP-61 D11 (never counting receipts without
+  authenticated creator routing), while keeping historical receipts verifiable
+  when sending is disabled: LNURL `nostrPubkey` is read via
+  `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false, and an
+  authentically signed NIP-40 expired kind 10019 still verifies kind-9321
+  receipts created before its `expiration` timestamp. Specifically, NIP-57 receipts
   require signer authorization against the recipient's LNURL `nostrPubkey`
   (bounded by an 8-second lookup timeout), valid outer and embedded kind-9734
   signatures carrying identical single-recipient/single-video targets, mandatory

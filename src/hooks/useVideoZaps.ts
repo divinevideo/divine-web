@@ -2,7 +2,7 @@
 // ABOUTME: Uses Funnelcake GET /api/videos/{id}/zaps with keyset pagination, revision confirmation, and WS fallback
 
 import { useMemo } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -14,11 +14,10 @@ import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { isHex64 } from '@/lib/cashu/keys';
 import { tryNormalizeMintUrl } from '@/lib/cashu/mintUrl';
 import { KIND_NUTZAP, type WireProof } from '@/lib/cashu/nip60';
-import type { NutzapInfo } from '@/lib/cashu/nip61';
 import { fetchEventById, fetchVideoZaps } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { isAbortError } from '@/lib/funnelcakeFallbackReporting';
-import { fetchVerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
+import { fetchVerifiedNutzapInfo, type VerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
 import {
   isVerifiedHistoricalVideoRevision,
   KIND_ZAP_RECEIPT,
@@ -27,7 +26,7 @@ import {
   type VerifyDleqFn,
   type VerifyVideoZapsResult,
 } from '@/lib/zaps/verifyVideoZaps';
-import { resolveZapProviderInfo } from '@/lib/zaps/zapRequest';
+import { resolveZapReceiptAuthorizer } from '@/lib/zaps/zapRequest';
 import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 const VIDEO_ZAPS_PAGE_SIZE = 50;
@@ -58,7 +57,7 @@ async function verifyDleqLazy(
 
 export interface UseVideoZapsOptions {
   enabled?: boolean;
-  recipientNutzapInfo?: NutzapInfo | null;
+  recipientNutzapInfo?: VerifiedNutzapInfo | null;
   recipientLightningPubkey?: string | null;
   confirmedRevisionIds?: ReadonlySet<string>;
   verifyDleq?: VerifyDleqFn;
@@ -75,11 +74,12 @@ export interface UseVideoZapsResult {
   loadMore: () => void;
 }
 
-function nutzapInfoKey(info: NutzapInfo | null | undefined): unknown {
+function nutzapInfoKey(info: VerifiedNutzapInfo | null | undefined): unknown {
   if (info === undefined) return 'pending';
   if (info === null) return null;
   return {
     lockPubkey: info.lockPubkey,
+    expiresAt: info.expiresAt ?? null,
     mints: info.mints
       .map((mint) => ({
         normalized: mint.normalized,
@@ -298,9 +298,17 @@ export function useVideoZaps(
     () => (targetCoordinate ? collectCandidateRevisionIds(allRawEvents, videoId) : []),
     [allRawEvents, targetCoordinate, videoId],
   );
+  const lightningCandidateRevisionSet = useMemo(
+    () => new Set(targetCoordinate ? collectCandidateRevisionIds(rawLightningEvents, videoId) : []),
+    [rawLightningEvents, targetCoordinate, videoId],
+  );
+  const cashuCandidateRevisionSet = useMemo(
+    () => new Set(targetCoordinate ? collectCandidateRevisionIds(rawCashuEvents, videoId) : []),
+    [rawCashuEvents, targetCoordinate, videoId],
+  );
 
-  const nutzapInfoQuery = useQuery<NutzapInfo | null>({
-    queryKey: ['nutzap-info', target?.pubkey ?? ''],
+  const nutzapInfoQuery = useQuery<VerifiedNutzapInfo | null>({
+    queryKey: ['nutzap-info-observer', target?.pubkey ?? ''],
     enabled: enabled && !isAuthoritativelyDenied && hasRawPages && hasAnyNutzap && options.recipientNutzapInfo === undefined,
     staleTime: 30_000,
     gcTime: 60_000,
@@ -311,6 +319,7 @@ export function useVideoZaps(
       pubkey: target!.pubkey,
       signal,
       allowInsecureLocal,
+      includeExpired: true,
     }),
   });
 
@@ -322,53 +331,48 @@ export function useVideoZaps(
     staleTime: 5 * 60_000,
     gcTime: 10 * 60_000,
     retry: false,
-    queryFn: async ({ signal }) => {
-      const provider = await resolveZapProviderInfo({ lud16, lud06 }, signal);
-      return provider?.nostrPubkey ?? null;
-    },
+    queryFn: ({ signal }) => resolveZapReceiptAuthorizer({ lud16, lud06 }, signal),
   });
 
-  // Confirm historical video revision IDs from a revision-retaining source:
-  // single-ID relay REQ hits Funnelcake's `relay_events_by_id` (which retains
-  // superseded addressable revisions, unlike `/api/event/{id}` over `events_deduped`).
-  const resolvedRevisionsQuery = useQuery<string[]>({
-    queryKey: ['video-zap-revisions', targetCoordinate ?? '', candidateRevisionIds],
-    enabled: enabled && !isAuthoritativelyDenied && hasRawPages && options.confirmedRevisionIds === undefined && candidateRevisionIds.length > 0,
-    staleTime: 5 * 60_000,
-    gcTime: 10 * 60_000,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      if (!target || candidateRevisionIds.length === 0) return [];
-      const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
-      const confirmed: string[] = [];
-      const results = await Promise.all(
-        candidateRevisionIds.map(async (candidateId) => {
-          try {
-            const relayEvents = await nostr.query(
-              [{ ids: [candidateId], limit: 1 }],
-              { signal: wsSignal, relays: [PRIMARY_RELAY.url] },
-            );
-            const match = relayEvents.find((event) => event.id === candidateId);
-            if (match && isVerifiedHistoricalVideoRevision(match, target)) {
-              return candidateId;
-            }
-          } catch (err) {
-            if (isAbortError(err) && signal.aborted) throw err;
+  // Confirm each historical video revision ID independently by (coordinate, revisionId)
+  // so loading additional revisions on later pages preserves already-confirmed history.
+  // Single-ID relay REQ hits Funnelcake's `relay_events_by_id` (retaining superseded
+  // addressable revisions, unlike `/api/event/{id}` over `events_deduped`).
+  const revisionQueriesEnabled = enabled
+    && !isAuthoritativelyDenied
+    && hasRawPages
+    && options.confirmedRevisionIds === undefined;
+  const revisionQueries = useQueries({
+    queries: candidateRevisionIds.map((candidateId) => ({
+      queryKey: ['video-zap-revision', targetCoordinate ?? '', candidateId] as const,
+      enabled: revisionQueriesEnabled,
+      staleTime: 5 * 60_000,
+      gcTime: 10 * 60_000,
+      retry: false,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        if (!target) return false;
+        const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
+        try {
+          const relayEvents = await nostr.query(
+            [{ ids: [candidateId], limit: 1 }],
+            { signal: wsSignal, relays: [PRIMARY_RELAY.url] },
+          );
+          const match = relayEvents.find((event) => event.id === candidateId);
+          if (match && isVerifiedHistoricalVideoRevision(match, target)) {
+            return true;
           }
-          if (isFunnelcakeAvailable(apiUrl)) {
-            const event = await fetchEventById(apiUrl, candidateId, signal);
-            if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
-              return candidateId;
-            }
+        } catch (err) {
+          if (isAbortError(err) && signal.aborted) throw err;
+        }
+        if (isFunnelcakeAvailable(apiUrl)) {
+          const event = await fetchEventById(apiUrl, candidateId, signal);
+          if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
+            return true;
           }
-          return null;
-        }),
-      );
-      for (const id of results) {
-        if (id) confirmed.push(id);
-      }
-      return confirmed.sort();
-    },
+        }
+        return false;
+      },
+    })),
   });
 
   const resolvedNutzapInfo = options.recipientNutzapInfo !== undefined
@@ -379,16 +383,36 @@ export function useVideoZaps(
     ? options.recipientLightningPubkey
     : (hasAnyLightningZap && (lud16 || lud06) ? (lightningProviderQuery.data ?? null) : null);
 
-  const confirmedRevisionIds = useMemo(() => {
-    if (options.confirmedRevisionIds !== undefined) return options.confirmedRevisionIds;
-    return resolvedRevisionsQuery.data && resolvedRevisionsQuery.data.length > 0
-      ? new Set(resolvedRevisionsQuery.data)
-      : undefined;
-  }, [options.confirmedRevisionIds, resolvedRevisionsQuery.data]);
+  const hasExplicitConfirmedRevisions = options.confirmedRevisionIds !== undefined;
+  const confirmedRevisionListKey = JSON.stringify(
+    hasExplicitConfirmedRevisions
+      ? Array.from(options.confirmedRevisionIds!).sort()
+      : candidateRevisionIds.filter((_, index) => revisionQueries[index]?.data === true),
+  );
 
-  const confirmedRevisionsKey = useMemo(
-    () => (confirmedRevisionIds ? Array.from(confirmedRevisionIds).sort() : []),
-    [confirmedRevisionIds],
+  const confirmedRevisionList = useMemo<string[]>(
+    () => JSON.parse(confirmedRevisionListKey) as string[],
+    [confirmedRevisionListKey],
+  );
+
+  const confirmedRevisionIds = useMemo<ReadonlySet<string> | undefined>(
+    () => (confirmedRevisionList.length > 0 ? new Set(confirmedRevisionList) : undefined),
+    [confirmedRevisionList],
+  );
+
+  // Scope each rail's confirmed revision key to revisions referenced by that rail so
+  // resolving a historical revision on one rail never re-triggers or clears the other.
+  const lightningConfirmedRevisionsKey = useMemo(
+    () => (hasExplicitConfirmedRevisions
+      ? confirmedRevisionList
+      : confirmedRevisionList.filter((id) => lightningCandidateRevisionSet.has(id))),
+    [confirmedRevisionList, lightningCandidateRevisionSet, hasExplicitConfirmedRevisions],
+  );
+  const cashuConfirmedRevisionsKey = useMemo(
+    () => (hasExplicitConfirmedRevisions
+      ? confirmedRevisionList
+      : confirmedRevisionList.filter((id) => cashuCandidateRevisionSet.has(id))),
+    [confirmedRevisionList, cashuCandidateRevisionSet, hasExplicitConfirmedRevisions],
   );
 
   // Separate verification scopes & queries per payment rail so a stalled Cashu
@@ -399,14 +423,14 @@ export function useVideoZaps(
       target?.pubkey ?? '',
       targetCoordinate ?? '',
       resolvedLightningPubkey ?? '',
-      confirmedRevisionsKey,
+      lightningConfirmedRevisionsKey,
     ]),
     [
       videoId,
       target?.pubkey,
       targetCoordinate,
       resolvedLightningPubkey,
-      confirmedRevisionsKey,
+      lightningConfirmedRevisionsKey,
     ],
   );
 
@@ -417,7 +441,7 @@ export function useVideoZaps(
       targetCoordinate ?? '',
       allowedMintsList,
       nutzapInfoKey(hasAnyNutzap ? resolvedNutzapInfo : null),
-      confirmedRevisionsKey,
+      cashuConfirmedRevisionsKey,
     ]),
     [
       videoId,
@@ -426,7 +450,7 @@ export function useVideoZaps(
       allowedMintsList,
       hasAnyNutzap,
       resolvedNutzapInfo,
-      confirmedRevisionsKey,
+      cashuConfirmedRevisionsKey,
     ],
   );
 

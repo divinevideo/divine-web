@@ -116,14 +116,16 @@ function resolveLnurlPayUrl(address: LightningAddress): string | null {
 
 const LNURL_TIMEOUT_MS = 8000;
 
-/**
- * Resolve the creator's NIP-57 LNURL-pay callback URL and authorized receipt
- * signing key (`nostrPubkey`), or null when they cannot receive NIP-57 zaps.
- */
-export async function resolveZapProviderInfo(
+interface LnurlPayMetadata {
+  allowsNostr?: unknown;
+  nostrPubkey?: unknown;
+  callback?: unknown;
+}
+
+async function fetchLnurlPayMetadata(
   address: LightningAddress,
   signal?: AbortSignal,
-): Promise<ZapProviderInfo | null> {
+): Promise<LnurlPayMetadata | null> {
   const lnurl = resolveLnurlPayUrl(address);
   if (!lnurl) return null;
 
@@ -136,34 +138,55 @@ export async function resolveZapProviderInfo(
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) return null;
-
-    const body = await response.json() as {
-      allowsNostr?: unknown;
-      nostrPubkey?: unknown;
-      callback?: unknown;
-    };
-    if (body?.allowsNostr !== true) return null;
-    if (typeof body.callback !== 'string' || typeof body.nostrPubkey !== 'string') return null;
-
-    const nostrPubkey = body.nostrPubkey.trim().toLowerCase();
-    if (!isHex64(nostrPubkey)) return null;
-
-    let callbackUrl: URL;
-    try {
-      callbackUrl = new URL(body.callback);
-    } catch {
-      return null;
-    }
-    if (callbackUrl.protocol !== 'https:') return null;
-
-    return {
-      callback: callbackUrl.toString(),
-      nostrPubkey,
-    };
+    return await response.json() as LnurlPayMetadata;
   } catch (err) {
     if (signal?.aborted && err instanceof DOMException && err.name === 'AbortError') throw err;
     return null;
   }
+}
+
+/**
+ * Resolve the creator's NIP-57 LNURL-pay callback URL and authorized receipt
+ * signing key (`nostrPubkey`), or null when they cannot receive NIP-57 zaps.
+ */
+export async function resolveZapProviderInfo(
+  address: LightningAddress,
+  signal?: AbortSignal,
+): Promise<ZapProviderInfo | null> {
+  const body = await fetchLnurlPayMetadata(address, signal);
+  if (body?.allowsNostr !== true) return null;
+  if (typeof body.callback !== 'string' || typeof body.nostrPubkey !== 'string') return null;
+
+  const nostrPubkey = body.nostrPubkey.trim().toLowerCase();
+  if (!isHex64(nostrPubkey)) return null;
+
+  let callbackUrl: URL;
+  try {
+    callbackUrl = new URL(body.callback);
+  } catch {
+    return null;
+  }
+  if (callbackUrl.protocol !== 'https:') return null;
+
+  return {
+    callback: callbackUrl.toString(),
+    nostrPubkey,
+  };
+}
+
+/**
+ * Resolve the creator's LNURL `nostrPubkey` for verifying historical NIP-57
+ * receipts even when the endpoint no longer accepts new zaps (`allowsNostr`
+ * disabled or callback removed).
+ */
+export async function resolveZapReceiptAuthorizer(
+  address: LightningAddress,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const body = await fetchLnurlPayMetadata(address, signal);
+  if (typeof body?.nostrPubkey !== 'string') return null;
+  const nostrPubkey = body.nostrPubkey.trim().toLowerCase();
+  return isHex64(nostrPubkey) ? nostrPubkey : null;
 }
 
 /**

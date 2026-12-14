@@ -16,6 +16,7 @@ import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
+import { WALLET_UNIT } from '@/lib/cashu/nip60';
 import type { NutzapInfo } from '@/lib/cashu/nip61';
 import { fetchVerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
@@ -25,6 +26,11 @@ import type { ZapTarget } from '@/lib/zaps/zapTarget';
 const INVOICE_TIMEOUT_MS = 15000;
 const NUTZAP_SEND_REFRESH_TIMEOUT_MS = 8000;
 const NUTZAP_SEND_REST_TIMEOUT_MS = 2500;
+
+/** Whether a recipient kind-10019 advertises at least one mint accepting sats (empty units means sat per NIP-61). */
+function hasSatNutzapMint(info: NutzapInfo | null): boolean {
+  return Boolean(info?.mints.some((mint) => mint.units.length === 0 || mint.units.includes(WALLET_UNIT)));
+}
 
 /** A timeout says nothing about whether the wallet paid; it must not be treated as a failure. */
 function isUnknownOutcome(error: unknown): boolean {
@@ -77,8 +83,23 @@ export function useZaps(
     ? (nutzapInfoQuery.data ?? null)
     : null;
 
-  const isResolvingRecipient = author.isLoading || nutzapInfoQuery.isFetching;
-  const canReceive = hasLightningAddress || nutzapInfo !== null;
+  // Verify live NIP-57 LNURL zap eligibility before enabling the send form so a
+  // stale or zap-disabled Lightning address does not fail only on submit.
+  const zapEndpointQuery = useQuery<string | null>({
+    queryKey: ['zap-endpoint', recipient ?? '', lud16 ?? '', lud06 ?? ''],
+    enabled: !!recipient && hasLightningAddress,
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    retry: false,
+    queryFn: ({ signal }) => resolveZapEndpoint({ lud16, lud06 }, signal),
+  });
+  const hasUsableLightningRoute = zapEndpointQuery.isSuccess && Boolean(zapEndpointQuery.data);
+  const hasUsableCashuRoute = hasSatNutzapMint(nutzapInfo);
+
+  const isResolvingRecipient = author.isLoading
+    || (isNutzapSendEnabled() && nutzapInfoQuery.isFetching)
+    || (hasLightningAddress && zapEndpointQuery.isLoading);
+  const canReceive = hasUsableLightningRoute || hasUsableCashuRoute;
 
   useEffect(() => () => {
     setIsZapping(false);

@@ -22,22 +22,32 @@ export interface NutzapInfoRelayClient extends Partial<RelaySource> {
   ) => Promise<NostrEvent[]>;
 }
 
+export interface VerifiedNutzapInfo extends NutzapInfo {
+  /** NIP-40 expiration timestamp (Unix seconds) when present on the signed kind-10019 event. */
+  expiresAt?: number;
+}
+
+export function getNostrEventExpiration(event: Pick<NostrEvent, 'tags'>): number | null {
+  const expirationTag = event.tags.find((tag) => tag[0] === 'expiration')?.[1];
+  if (typeof expirationTag !== 'string' || !/^\d+$/.test(expirationTag)) {
+    return null;
+  }
+  const expiresAt = Number(expirationTag);
+  return Number.isSafeInteger(expiresAt) ? expiresAt : null;
+}
+
 export function isNostrEventExpired(
   event: Pick<NostrEvent, 'tags'>,
   nowSec: number = Math.floor(Date.now() / 1000),
 ): boolean {
-  const expirationTag = event.tags.find((tag) => tag[0] === 'expiration')?.[1];
-  if (typeof expirationTag !== 'string' || !/^\d+$/.test(expirationTag)) {
-    return false;
-  }
-  const expiresAt = Number(expirationTag);
-  return Number.isSafeInteger(expiresAt) && nowSec >= expiresAt;
+  const expiresAt = getNostrEventExpiration(event);
+  return expiresAt !== null && nowSec >= expiresAt;
 }
 
 export type VerifyNutzapInfoResult =
-  | { valid: true; expired: false; info: NutzapInfo | null }
-  | { valid: true; expired: true; info: null }
-  | { valid: false; expired: false; info: null };
+  | { valid: true; expired: false; expiresAt: number | null; info: VerifiedNutzapInfo | null }
+  | { valid: true; expired: true; expiresAt: number; info: null; historicalInfo: VerifiedNutzapInfo | null }
+  | { valid: false; expired: false; expiresAt: null; info: null };
 
 export function verifyNutzapInfoEvent(
   event: NostrEvent,
@@ -45,7 +55,7 @@ export function verifyNutzapInfoEvent(
   options?: NormalizeMintUrlOptions & { nowSec?: number },
 ): VerifyNutzapInfoResult {
   if (event.kind !== KIND_NUTZAP_INFO || event.pubkey !== expectedPubkey) {
-    return { valid: false, expired: false, info: null };
+    return { valid: false, expired: false, expiresAt: null, info: null };
   }
   try {
     // Strip any Symbol(verified) cache attached by nostr-tools and avoid mutating the caller's object.
@@ -59,18 +69,25 @@ export function verifyNutzapInfoEvent(
       sig: event.sig,
     };
     if (!verifyEvent(cleanEvent)) {
-      return { valid: false, expired: false, info: null };
+      return { valid: false, expired: false, expiresAt: null, info: null };
     }
   } catch {
-    return { valid: false, expired: false, info: null };
+    return { valid: false, expired: false, expiresAt: null, info: null };
   }
-  if (isNostrEventExpired(event, options?.nowSec)) {
-    return { valid: true, expired: true, info: null };
+  const parsed = parseNutzapInfo(event, { allowInsecureLocal: options?.allowInsecureLocal });
+  const expiresAt = getNostrEventExpiration(event);
+  const annotated: VerifiedNutzapInfo | null = parsed
+    ? (expiresAt !== null ? { ...parsed, expiresAt } : parsed)
+    : null;
+  const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
+  if (expiresAt !== null && nowSec >= expiresAt) {
+    return { valid: true, expired: true, expiresAt, info: null, historicalInfo: annotated };
   }
   return {
     valid: true,
     expired: false,
-    info: parseNutzapInfo(event, { allowInsecureLocal: options?.allowInsecureLocal }),
+    expiresAt,
+    info: annotated,
   };
 }
 
@@ -102,7 +119,14 @@ export async function fetchVerifiedNutzapInfo(params: {
    * rather than accepting a potentially stale partial event.
    */
   requireComplete?: boolean;
-}): Promise<NutzapInfo | null> {
+  /**
+   * Observer-only option: when true, an authentically signed NIP-40 expired
+   * kind 10019 is returned with its `expiresAt` timestamp so historical 9321
+   * receipts created before `expiresAt` can still be verified. Never enable
+   * for sending payments.
+   */
+  includeExpired?: boolean;
+}): Promise<VerifiedNutzapInfo | null> {
   const {
     apiUrl,
     nostr,
@@ -112,7 +136,14 @@ export async function fetchVerifiedNutzapInfo(params: {
     nowSec,
     restTimeoutMs = NUTZAP_INFO_REST_TIMEOUT_MS,
     requireComplete = false,
+    includeExpired = false,
   } = params;
+
+  const extractVerified = (verified: VerifyNutzapInfoResult): VerifiedNutzapInfo | null => {
+    if (!verified.valid) return null;
+    if (verified.expired) return includeExpired ? verified.historicalInfo : null;
+    return verified.info;
+  };
 
   if (isFunnelcakeAvailable(apiUrl)) {
     const restSignal = signal
@@ -124,7 +155,7 @@ export async function fetchVerifiedNutzapInfo(params: {
       // Treat any authentically signed winner (active, expired, or withdrawn/empty) as terminal:
       // never fall back to a relay that might still hold an older superseded kind 10019.
       if (verified.valid) {
-        return verified.info;
+        return extractVerified(verified);
       }
     } else if (restResult.status === 'not_found') {
       return null;
@@ -148,11 +179,11 @@ export async function fetchVerifiedNutzapInfo(params: {
     events = await nostr.query(filters, { signal: wsSignal, relays: [PRIMARY_RELAY.url] });
   }
 
-  const verifiedCandidates: Array<{ event: NostrEvent; info: NutzapInfo | null }> = [];
+  const verifiedCandidates: Array<{ event: NostrEvent; info: VerifiedNutzapInfo | null }> = [];
   for (const event of events) {
     const verified = verifyNutzapInfoEvent(event, pubkey, { allowInsecureLocal, nowSec });
     if (verified.valid) {
-      verifiedCandidates.push({ event, info: verified.info });
+      verifiedCandidates.push({ event, info: extractVerified(verified) });
     }
   }
   const winner = selectReplaceableWinner(verifiedCandidates);

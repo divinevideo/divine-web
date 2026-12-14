@@ -25,8 +25,8 @@ const mocks = vi.hoisted(() => ({
   fetchEventById: vi.fn(),
   isFunnelcakeAvailable: vi.fn(() => true),
   fetchVerifiedNutzapInfo: vi.fn(),
-  resolveZapProviderInfo: vi.fn(),
-  nostrQuery: vi.fn(async (): Promise<unknown[]> => []),
+  resolveZapReceiptAuthorizer: vi.fn(),
+  nostrQuery: vi.fn(async (_filters?: Array<{ ids?: string[] }>, _options?: unknown): Promise<unknown[]> => []),
   walletMints: [] as string[],
   defaultMints: [] as string[],
   authorMetadata: {} as { lud16?: string; lud06?: string },
@@ -84,7 +84,7 @@ vi.mock('@/lib/zaps/nutzapInfo', async (importOriginal) => ({
 
 vi.mock('@/lib/zaps/zapRequest', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/zaps/zapRequest')>()),
-  resolveZapProviderInfo: mocks.resolveZapProviderInfo,
+  resolveZapReceiptAuthorizer: mocks.resolveZapReceiptAuthorizer,
 }));
 
 const TARGET = {
@@ -109,7 +109,7 @@ beforeEach(() => {
   mocks.nostrQuery.mockResolvedValue([]);
   mocks.fetchEventById.mockResolvedValue(null);
   mocks.fetchVerifiedNutzapInfo.mockResolvedValue(parseNutzapInfo(V9_NUTZAP_INFO));
-  mocks.resolveZapProviderInfo.mockResolvedValue(null);
+  mocks.resolveZapReceiptAuthorizer.mockResolvedValue(null);
 });
 
 describe('useVideoZaps', () => {
@@ -303,6 +303,115 @@ describe('useVideoZaps', () => {
     expect(result.current.totalSats).toBe(21);
     expect(result.current.isLoading).toBe(false);
     expect(stalledVerifyDleq).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves confirmed historical Lightning receipts while page 2 looks up a different Cashu revision', async () => {
+    const rev1 = finalizeEvent({
+      kind: 34236,
+      created_at: 1765480000,
+      content: 'Edit 1',
+      tags: [['d', V9_VIDEO_D_TAG]],
+    }, hexToBytes(NOSTR_PRIVKEY));
+    const rev2 = finalizeEvent({
+      kind: 34236,
+      created_at: 1765490000,
+      content: 'Edit 2',
+      tags: [['d', V9_VIDEO_D_TAG]],
+    }, hexToBytes(NOSTR_PRIVKEY));
+
+    const senderSk = generateSecretKey();
+    const providerSk = generateSecretKey();
+    const providerPk = getPublicKey(providerSk);
+
+    const zapRequest = finalizeEvent({
+      kind: 9734,
+      created_at: 1765480100,
+      content: 'Rev 1 zap',
+      tags: [
+        ['p', NOSTR_PUBKEY],
+        ['e', rev1.id],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['amount', '21000'],
+      ],
+    }, senderSk);
+    const description = JSON.stringify(zapRequest);
+    const descriptionHash = bytesToHex(sha256(new TextEncoder().encode(description)));
+    const bolt11 = 'lnbc210n1rev1preserved';
+    mocks.bolt11ByToken.set(bolt11, [
+      { name: 'amount', value: '21000' },
+      { name: 'description_hash', value: descriptionHash },
+      { name: 'payment_hash', value: 'cd'.repeat(32) },
+    ]);
+    const rev1Lightning = finalizeEvent({
+      kind: 9735,
+      created_at: 1765480101,
+      content: '',
+      tags: [
+        ['p', NOSTR_PUBKEY],
+        ['e', rev1.id],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['bolt11', bolt11],
+        ['description', description],
+      ],
+    }, providerSk);
+
+    const rev2Cashu = finalizeEvent({
+      kind: 9321,
+      created_at: 1765490100,
+      content: 'Rev 2 nutzap',
+      tags: [
+        ['proof', V6_PROOF_TAG],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', rev2.id],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, senderSk);
+
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [rev1Lightning],
+        pagination: { next_cursor: 'z:page2', has_more: true },
+      })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [rev2Cashu],
+        pagination: { next_cursor: null, has_more: false },
+      });
+
+    let resolveRev2Lookup!: (events: unknown[]) => void;
+    mocks.nostrQuery.mockImplementation((filters: Array<{ ids?: string[] }>) => {
+      const requestedId = filters[0]?.ids?.[0];
+      if (requestedId === rev1.id) return Promise.resolve([rev1]);
+      if (requestedId === rev2.id) {
+        return new Promise<unknown[]>((resolve) => {
+          resolveRev2Lookup = resolve;
+        });
+      }
+      return Promise.resolve([]);
+    });
+
+    const verifyDleq = vi.fn(async () => true);
+    const { result } = renderHook(
+      () => useVideoZaps(TARGET, { verifyDleq, recipientLightningPubkey: providerPk }),
+      { wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.entries[0].id).toBe(rev1Lightning.id);
+
+    // Load page 2 with a pending revision lookup for rev2; rev1's verified
+    // Lightning receipt must remain visible without disappearing.
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    expect(result.current.entries.map((entry) => entry.id)).toContain(rev1Lightning.id);
+    expect(result.current.totalSats).toBe(21);
+
+    // Once rev2 confirms, both receipts are visible.
+    act(() => resolveRev2Lookup([rev2]));
+    await waitFor(() => expect(result.current.count).toBe(2));
+    expect(result.current.totalSats).toBe(29);
   });
 
   it('uses a structured recipient mint authorization key so removing sat support invalidates cached Cashu rows even with delimiter characters', async () => {

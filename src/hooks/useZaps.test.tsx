@@ -250,9 +250,12 @@ describe('useZaps', () => {
 
   it('ignores a zero or fractional amount', async () => {
     const { result } = setup();
+    await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+    mocks.resolveZapEndpoint.mockClear();
     await act(() => result.current.zap(0, ''));
     await act(() => result.current.zap(1.5, ''));
     expect(mocks.resolveZapEndpoint).not.toHaveBeenCalled();
+    expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
   });
 
   it('pays nothing while an earlier nutzap to the target is unresolved, even with nutzaps off and no wallet balance', async () => {
@@ -419,6 +422,31 @@ describe('useZaps', () => {
       await act(() => result.current.zap(21, 'Expired REST winner'));
       expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
       expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps canReceive false when lud16 does not accept zaps and kind 10019 lacks sat mint support', async () => {
+      mocks.nutzapsEnabled = true;
+      mocks.resolveZapEndpoint.mockResolvedValue(null);
+
+      const { finalizeEvent } = await import('nostr-tools/pure');
+      const { hexToBytes } = await import('@noble/hashes/utils.js');
+      const { NOSTR_PRIVKEY, WALLET_XONLY_ODD, MINT_1 } = await import('@/lib/cashu/testVectors');
+      const usdOnlyNutzapInfo = finalizeEvent({
+        kind: 10019,
+        created_at: V9_NUTZAP_INFO.created_at + 20,
+        content: '',
+        tags: [
+          ['mint', MINT_1, 'usd'],
+          ['pubkey', WALLET_XONLY_ODD],
+        ],
+      }, hexToBytes(NOSTR_PRIVKEY));
+      mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'found', event: usdOnlyNutzapInfo });
+
+      const { result } = setup();
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+      expect(result.current.nutzapInfo).not.toBeNull();
+      expect(result.current.canReceive).toBe(false);
     });
   });
 });
