@@ -716,6 +716,37 @@ describe('useVideoZaps', () => {
     expect(result.current.hasMore).toBe(true);
   });
 
+  it('lets a history refresh finish when the viewer asks for the next page', async () => {
+    let finishRefresh!: (page: { status: 'not_found' }) => void;
+    const refresh = new Promise<{ status: 'not_found' }>((resolve) => {
+      finishRefresh = resolve;
+    });
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: 'z:page2', has_more: true },
+      })
+      .mockReturnValueOnce(refresh);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const verifyDleq = vi.fn(async () => true);
+    const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper });
+    await waitFor(() => expect(result.current.count).toBe(1));
+
+    act(() => { void client.refetchQueries({ queryKey: ['video-zaps', V9_VIDEO_ID] }); });
+    await waitFor(() => expect(mocks.fetchVideoZaps).toHaveBeenCalledTimes(2));
+    act(() => result.current.loadMore());
+
+    expect(mocks.fetchVideoZaps).toHaveBeenCalledTimes(2);
+    await act(async () => finishRefresh({ status: 'not_found' }));
+    await waitFor(() => expect(result.current.count).toBe(0));
+    expect(result.current.hasMore).toBe(false);
+  });
+
   it('preserves an authoritative REST denial through a transient refresh outage and clears it once REST succeeds', async () => {
     mocks.fetchVideoZaps
       .mockResolvedValueOnce({ status: 'not_found' })

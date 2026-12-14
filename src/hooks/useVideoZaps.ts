@@ -119,7 +119,7 @@ export interface UseVideoZapsResult {
   count: number;
   isLoading: boolean;
   hasMore: boolean;
-  isFetchingMore: boolean;
+  isFetching: boolean;
   isLoadMoreError: boolean;
   loadMore: () => void;
 }
@@ -656,11 +656,11 @@ export function useVideoZaps(
     isLoading: rawQuery.isLoading
       || (hasRawPages && !isAuthoritativelyDenied && merged.entries.length === 0 && (lightningPending || cashuPending)),
     hasMore: !isAuthoritativelyDenied && Boolean(rawQuery.hasNextPage),
-    isFetchingMore: rawQuery.isFetchingNextPage,
+    isFetching: rawQuery.isFetching,
     isLoadMoreError: !isAuthoritativelyDenied && rawQuery.isFetchNextPageError,
     loadMore: () => {
-      if (!isAuthoritativelyDenied && rawQuery.hasNextPage && !rawQuery.isFetchingNextPage) {
-        void rawQuery.fetchNextPage();
+      if (!isAuthoritativelyDenied && rawQuery.hasNextPage && !rawQuery.isFetching) {
+        void rawQuery.fetchNextPage({ cancelRefetch: false });
       }
     },
   };

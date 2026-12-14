@@ -109,7 +109,7 @@ beforeEach(() => {
     count: 2,
     isLoading: false,
     hasMore: true,
-    isFetchingMore: false,
+    isFetching: false,
     isLoadMoreError: false,
     loadMore: mocks.loadMore,
   });
@@ -153,7 +153,7 @@ describe('ZapDialog', () => {
       count: 1,
       isLoading: false,
       hasMore: true,
-      isFetchingMore: false,
+      isFetching: false,
       isLoadMoreError: false,
       loadMore: mocks.loadMore,
     });
@@ -220,7 +220,7 @@ describe('ZapDialog', () => {
       count: 2,
       isLoading: false,
       hasMore: false,
-      isFetchingMore: false,
+      isFetching: false,
       isLoadMoreError: false,
       loadMore: mocks.loadMore,
     });
@@ -297,7 +297,7 @@ describe('ZapDialog', () => {
       count: 2,
       isLoading: false,
       hasMore: false,
-      isFetchingMore: false,
+      isFetching: false,
       isLoadMoreError: false,
       loadMore: mocks.loadMore,
     });

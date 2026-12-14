@@ -642,7 +642,8 @@ holds no Lightning or network code.
   `GET /api/videos/{id}/zaps` (preserving authoritative `403` and
   `Video not found` `404` denials on both initial and paginated cursor loads,
   clearing loaded rows on denial, and falling back to WebSocket only on route
-  absence or outages) when the lazy `ZapDialog` opens on a video. Lightning
+  absence or outages) when the lazy `ZapDialog` opens on a video. Loading the
+  next page waits for the current request to finish. Lightning
   (`9735`) and Cashu (`9321`) verification run in separate queries so a stalled
   mint never blocks Lightning rows and a slow LNURL server never blocks Cashu
   rows. Historical `e`-tag revisions are confirmed and cached individually per

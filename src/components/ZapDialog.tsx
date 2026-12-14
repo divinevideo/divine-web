@@ -69,7 +69,7 @@ interface ZapContentProps {
   lightningTotalSats: number;
   cashuTotalSats: number;
   hasMoreZaps: boolean;
-  isFetchingMoreZaps: boolean;
+  isFetchingZaps: boolean;
   isLoadMoreZapsError: boolean;
   onLoadMoreZaps: () => void;
   handleZap: () => void;
@@ -122,7 +122,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   lightningTotalSats,
   cashuTotalSats,
   hasMoreZaps,
-  isFetchingMoreZaps,
+  isFetchingZaps,
   isLoadMoreZapsError,
   onLoadMoreZaps,
   handleZap,
@@ -337,7 +337,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             size="sm"
             className="w-full text-xs"
             onClick={onLoadMoreZaps}
-            disabled={isFetchingMoreZaps}
+            disabled={isFetchingZaps}
           >
             {t('zapDialog.loadMoreZaps')}
           </Button>
@@ -480,7 +480,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
     lightningTotalSats: videoZaps.lightningTotalSats,
     cashuTotalSats: videoZaps.cashuTotalSats,
     hasMoreZaps: videoZaps.hasMore,
-    isFetchingMoreZaps: videoZaps.isFetchingMore,
+    isFetchingZaps: videoZaps.isFetching,
     isLoadMoreZapsError: videoZaps.isLoadMoreError,
     onLoadMoreZaps: videoZaps.loadMore,
     handleZap,
