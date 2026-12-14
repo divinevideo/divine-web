@@ -1266,6 +1266,32 @@ describe('paying an invoice', () => {
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 0 });
   });
 
+  it('returns storage-error and dispatches no melt when the pre-melt journal write fails', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    await idle(s.wallet);
+
+    const origUpdate = s.store.update.bind(s.store);
+    vi.spyOn(s.store, 'update').mockImplementation(async (change) => {
+      const probe = structuredClone(await s.store.read());
+      change(probe);
+      if (probe.pendingMelts.length > 0) {
+        throw new Error('pre-melt storage write failed');
+      }
+      return origUpdate(change);
+    });
+    const meltSpy = vi.spyOn(s.mint, 'melt');
+
+    expect(await s.wallet.payInvoice('lnbc:10')).toEqual({
+      status: 'failed',
+      reason: 'storage-error',
+      message: 'pre-melt storage write failed',
+    });
+    expect(meltSpy).not.toHaveBeenCalled();
+    expect((await s.store.read()).pendingMelts).toHaveLength(0);
+  });
+
   it('fails before anything is committed when the balance is too small', async () => {
     const s = setup();
     await s.wallet.load();

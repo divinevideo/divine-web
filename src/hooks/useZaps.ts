@@ -32,9 +32,27 @@ function hasSatNutzapMint(info: NutzapInfo | null): boolean {
   return Boolean(info?.mints.some((mint) => mint.units.length === 0 || mint.units.includes(WALLET_UNIT)));
 }
 
-/** A timeout says nothing about whether the wallet paid; it must not be treated as a failure. */
-function isUnknownOutcome(error: unknown): boolean {
-  return error instanceof Error && /timed? ?out|timeout/i.test(error.message);
+const DEFINITE_WEBLN_REFUSAL_NAMES = new Set([
+  'RejectionError',
+  'MissingProviderError',
+  'UnsupportedMethodError',
+  'InvalidDataError',
+  'RoutingError',
+]);
+
+/**
+ * Treat a WebLN error as a definite non-payment refusal only when the provider
+ * throws a known pre-payment WebLN refusal class/name or an explicit user
+ * rejection/cancellation. Any transport, fetch, timeout, internal, or unknown
+ * error leaves the outcome indeterminate and must stay pending.
+ */
+function isDefiniteWeblnRefusal(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (DEFINITE_WEBLN_REFUSAL_NAMES.has(error.name)) return true;
+  if (error.name === 'TypeError' || error.name === 'ConnectionError' || error.name === 'InternalError') {
+    return false;
+  }
+  return /\buser\s+(rejected|declined|cancell?ed|denied)\b/i.test(error.message);
 }
 
 export interface IssuedZapInvoice {
@@ -270,7 +288,7 @@ export function useZaps(
           return succeed(t('zapDialog.zappedDescription', { amount }));
         } catch (error) {
           console.error('WebLN payment failed:', error);
-          if (isUnknownOutcome(error)) return stopAsPending();
+          if (!isDefiniteWeblnRefusal(error)) return stopAsPending();
           toast({
             title: t('zapDialog.weblnFailedTitle'),
             description: t('zapDialog.railFailedDescription', { error: error instanceof Error ? error.message : '' }),
@@ -310,7 +328,7 @@ export function useZaps(
       onZapSuccess?.();
     } catch (error) {
       console.error('WebLN payment failed:', error);
-      if (isUnknownOutcome(error)) {
+      if (!isDefiniteWeblnRefusal(error)) {
         setIssuedInvoice(null);
         toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
         onZapSuccess?.();

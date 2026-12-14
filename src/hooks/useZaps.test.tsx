@@ -470,9 +470,10 @@ describe('useZaps', () => {
 
     it('pays an already-issued invoice directly via WebLN even after the creator removes their Lightning address', async () => {
       mocks.hasWallet = false;
+      const rejectionError = Object.assign(new Error('Prompt dismissed'), { name: 'RejectionError' });
       const sendPayment = vi.fn()
         .mockRejectedValueOnce(new Error('user declined'))
-        .mockRejectedValueOnce(new Error('wallet locked'))
+        .mockRejectedValueOnce(rejectionError)
         .mockResolvedValueOnce({ preimage: 'ok' });
       const webln = { sendPayment } as unknown as WebLNProvider;
       const { result, rerender, onSuccess } = setup(webln);
@@ -620,6 +621,44 @@ describe('useZaps', () => {
       // Explicit retry also refreshes the profile.
       act(() => result.current.retryEligibility());
       expect(mocks.authorRefetch).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps an interrupted WebLN payment pending on both initial send and direct retry instead of offering double payment', async () => {
+      mocks.hasWallet = false;
+
+      // 1. Initial zap() hits an indeterminate transport error (TypeError: Failed to fetch):
+      // must stop as pending and not display the invoice for double payment.
+      const interruptedInitial = weblnWith(async () => {
+        throw new TypeError('Failed to fetch');
+      });
+      const first = setup(interruptedInitial);
+      await waitFor(() => expect(first.result.current.isResolvingRecipient).toBe(false));
+      await act(() => first.result.current.zap(21, 'Interrupted initial'));
+      expect(first.result.current.invoice).toBeNull();
+      expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+
+      // 2. Direct payInvoiceWithWebLN() retry hits an indeterminate transport error:
+      // must clear the invoice and report pending (never weblnRetryFailedDescription).
+      mocks.toast.mockClear();
+      const sendPayment = vi.fn()
+        .mockRejectedValueOnce(new Error('User rejected'))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const retryWebln = { sendPayment } as unknown as WebLNProvider;
+      const second = setup(retryWebln);
+      await waitFor(() => expect(second.result.current.isResolvingRecipient).toBe(false));
+
+      await act(() => second.result.current.zap(21, 'Initial decline'));
+      expect(second.result.current.invoice).toBe('lnbc1invoice');
+      mocks.toast.mockClear();
+
+      await act(() => second.result.current.payInvoiceWithWebLN());
+      expect(second.result.current.invoice).toBeNull();
+      expect(second.result.current.invoiceAmount).toBeNull();
+      expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'zapDialog.pendingTitle',
+        description: 'zapDialog.pendingDescription',
+      }));
+      expect(toastTitles()).not.toContain('zapDialog.weblnFailedTitle');
     });
   });
 });
