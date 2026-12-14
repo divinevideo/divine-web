@@ -40,6 +40,18 @@ describe('verify-well-known universal link guard', () => {
     expect(missingRequiredAasaPaths(servedAasa)).toEqual([]);
   });
 
+  it('claims short links but leaves Series links on the web', () => {
+    const claimsPath = (path) => servedAasa.applinks.details.some(({ components }) => {
+      const match = components.find((component) =>
+        typeof component['/'] === 'string' && componentPatternMatchesPath(component['/'], path),
+      );
+      return Boolean(match && match.exclude !== true);
+    });
+
+    expect(claimsPath('/l/example')).toBe(true);
+    expect(claimsPath('/series/npub1example')).toBe(false);
+  });
+
   it('reports a required path the association leaves out or excludes', () => {
     expect(missingRequiredAasaPaths({
       applinks: {
@@ -51,6 +63,6 @@ describe('verify-well-known universal link guard', () => {
           ],
         }],
       },
-    })).toEqual(['/l/*', '/profile/*', '/invite/*', '/people-lists/*', '/series/*']);
+    })).toEqual(['/l/*', '/profile/*', '/invite/*', '/people-lists/*']);
   });
 });

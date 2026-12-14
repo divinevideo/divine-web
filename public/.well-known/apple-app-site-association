@@ -38,10 +38,6 @@
             "comment": "People list deep links"
           },
           {
-            "/": "/series/*",
-            "comment": "Creator series deep links"
-          },
-          {
             "/": "/app/callback",
             "comment": "OAuth callback for Divine app"
           }
