@@ -65,6 +65,8 @@ interface UseVideoByIdResult {
   isLoading: boolean;
   /** The direct single-video lookup is in flight or paused offline, so `video` may be a cached copy. */
   isLookupPending: boolean;
+  /** True only before the first strict single-video lookup resolves or fails (false during background refetches). */
+  isInitialLookupPending: boolean;
   /** True only when the direct single-video lookup succeeded with a definitive not-found (not a transient error). */
   isDefinitiveNotFound: boolean;
   error: Error | null;
@@ -623,6 +625,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     },
     isLoading,
     isLookupPending: singleVideoQuery.fetchStatus !== 'idle',
+    isInitialLookupPending: Boolean(
+      enabled
+      && distinguishNotFound
+      && singleVideoQuery.isPending
+    ),
     isDefinitiveNotFound: Boolean(
       enabled
       && distinguishNotFound

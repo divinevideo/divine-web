@@ -270,6 +270,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const isPinnedArchiveRemoved = Boolean(
     archiveEventId && standardPlayback.isDefinitiveNotFound,
   );
+  const awaitingArchiveVerification = Boolean(
+    archiveEventId && standardPlayback.isInitialLookupPending,
+  );
   const restorationVideosList = restorations?.videos;
   const restorationIsVideoAllowed = restorations?.isVideoAllowed;
   const restorationPages = restorations?.query.data?.pages;
@@ -447,6 +450,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   );
   const fallbackArchiveVideo = knownArchiveRestrictions
     && !isPinnedArchiveRemoved
+    && !awaitingArchiveVerification
     && !(isRestorations && (
       awaitingRestorationBatch
       || exactRestorationWasFiltered
@@ -455,7 +459,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ))
     ? knownArchiveRestrictions
     : undefined;
-  const resolvedCurrentVideo = isPinnedArchiveRemoved
+  const resolvedCurrentVideo = (isPinnedArchiveRemoved || awaitingArchiveVerification)
     ? undefined
     : (funnelcakeVideo || wsVideo || fallbackArchiveVideo);
   const currentVideo = useMemo(
@@ -529,10 +533,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ];
   }, [fallbackArchiveVideo, isSameRouteOrArchive, knownArchiveRestrictions]);
   const videos = useMemo(
-    () => (isPinnedArchiveRemoved ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
-    [applyArchiveQueue, isPinnedArchiveRemoved, prependedFallbackArchive, rawVideos],
+    () => ((isPinnedArchiveRemoved || awaitingArchiveVerification) ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
+    [applyArchiveQueue, awaitingArchiveVerification, isPinnedArchiveRemoved, prependedFallbackArchive, rawVideos],
   );
-  const isLoading = !fallbackArchiveVideo && !isPinnedArchiveRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading));
+  const isLoading = awaitingArchiveVerification || (!fallbackArchiveVideo && !isPinnedArchiveRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading)));
 
   usePageContentReady(isLoading ? null : currentVideo ? 'ready' : 'error');
 

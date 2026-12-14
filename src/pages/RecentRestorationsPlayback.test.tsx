@@ -23,6 +23,7 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
       videos: null,
       isLoading: false,
       isLookupPending: false,
+      isInitialLookupPending: false,
       isDefinitiveNotFound: Boolean(options.enabled && lookups.isDefinitiveNotFound),
       windowOffset: 0,
       fetchedCount: 0,

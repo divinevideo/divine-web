@@ -292,18 +292,21 @@ describe('VideoPage author-named video links', () => {
 
   it('clears playback and closes fullscreen when the pinned event lookup returns definitive removal while alias stays cached', async () => {
     const resolvedEventId = 'd'.repeat(64);
-    let resolveEventLookup!: (value: unknown) => void;
-    mockFetchVideoById.mockImplementation((_apiUrl: string, lookupId: string) => {
+    let eventRemoved = false;
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
       if (lookupId === 'legacy-removed-event') {
-        return Promise.resolve({
+        return {
           id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
           d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
           classic: true, platform: 'vine',
-        });
+        };
       }
-      return new Promise((resolve) => {
-        resolveEventLookup = resolve;
-      });
+      if (eventRemoved) return null;
+      return {
+        id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+        d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+        classic: true, platform: 'vine',
+      };
     });
 
     function FullscreenHarness() {
@@ -352,8 +355,9 @@ describe('VideoPage author-named video links', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open pinned fullscreen' }));
     expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('true');
 
-    // Exact-event lookup resolves to null (definitive 404/410 with throwOnError).
-    resolveEventLookup(null);
+    // Exact-event revalidation resolves to null (definitive 404/410 with throwOnError).
+    eventRemoved = true;
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
 
     await waitFor(() => {
       expect(screen.getByText('Video not found')).toBeInTheDocument();
@@ -365,19 +369,22 @@ describe('VideoPage author-named video links', () => {
   it('keeps the pinned archive clip and fullscreen open while reconciling restrictions when Funnelcake returns a newer same-address revision', async () => {
     const resolvedEventId = 'd'.repeat(64);
     const newerRevisionId = '8'.repeat(64);
-    let resolveEventLookup!: (value: unknown) => void;
-    mockFetchVideoById.mockImplementation((_apiUrl: string, lookupId: string) => {
-      if (lookupId === 'legacy-newer-revision') {
-        return Promise.resolve({
+    let returnNewerRevision = false;
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-newer-revision' || !returnNewerRevision) {
+        return {
           id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
           d_tag: SHARED_D_TAG, video_url: 'https://media.example/older.mp4',
           thumbnail: 'https://media.example/secret.jpg',
           classic: true, platform: 'vine',
-        });
+        };
       }
-      return new Promise((resolve) => {
-        resolveEventLookup = resolve;
-      });
+      return {
+        id: newerRevisionId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
+        d_tag: SHARED_D_TAG, video_url: 'https://media.example/newer.mp4',
+        thumbnail: 'https://media.example/secret.jpg',
+        age_restricted: true, classic: true, platform: 'vine',
+      };
     });
 
     function FullscreenHarness() {
@@ -428,12 +435,8 @@ describe('VideoPage author-named video links', () => {
 
     // Funnelcake answers `/api/videos/{olderId}` with HTTP 200 carrying the newer
     // revision at the same Nostr address and an age restriction.
-    resolveEventLookup({
-      id: newerRevisionId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
-      d_tag: SHARED_D_TAG, video_url: 'https://media.example/newer.mp4',
-      thumbnail: 'https://media.example/secret.jpg',
-      age_restricted: true, classic: true, platform: 'vine',
-    });
+    returnNewerRevision = true;
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
 
     await waitFor(() => {
       const card = screen.getByTestId('video-card');
@@ -756,9 +759,10 @@ describe('VideoPage author-named video links', () => {
     );
   });
 
-  it('applies exact-event age restriction when an unflagged matching search result arrives first', async () => {
+  it('keeps archive media covered until the initial exact-event check resolves, then preserves verified state during background refetches', async () => {
     const resolvedEventId = 'd'.repeat(64);
     let resolveExact!: (value: unknown) => void;
+    let exactCallCount = 0;
     mockFetchVideoById.mockImplementation((_apiUrl: string, lookupId: string) => {
       if (lookupId === 'legacy-feed-first') {
         return Promise.resolve({
@@ -769,6 +773,7 @@ describe('VideoPage author-named video links', () => {
         });
       }
       if (lookupId === resolvedEventId) {
+        exactCallCount += 1;
         return new Promise((resolve) => {
           resolveExact = resolve;
         });
@@ -791,20 +796,15 @@ describe('VideoPage author-named video links', () => {
 
     client = renderAt('/v/legacy-feed-first?source=search&q=classic');
 
+    // Wait for search feed to resolve while the initial exact-event moderation check is still pending.
     await waitFor(() => {
-      const cards = screen.getAllByTestId('video-card');
-      expect(cards).toHaveLength(2);
-      expect(cards[0]).toHaveAttribute('data-age-restricted', 'false');
+      expect(mockSearchVideos).toHaveBeenCalled();
+      expect(exactCallCount).toBe(1);
     });
+    expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
 
-    // Clicking Play all while the exact-event lookup is still pending must stay on
-    // the archive route so verification continues updating the compilation session.
-    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
-    expect(mockNavigate).toHaveBeenCalledWith(
-      `/v/legacy-feed-first?source=search&q=classic&play=compilation&event=${resolvedEventId}`,
-    );
-
-    // Late exact-event lookup arrives with age_restricted: true.
+    // Initial exact-event lookup resolves with age_restricted: true.
     resolveExact({
       id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: 'feed-first-d', video_url: 'https://media.example/clip.mp4',
@@ -818,6 +818,19 @@ describe('VideoPage author-named video links', () => {
       expect(cards[0]).toHaveAttribute('data-age-restricted', 'true');
       expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
     });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/v/legacy-feed-first?source=search&q=classic&play=compilation&event=${resolvedEventId}`,
+    );
+
+    // Background refetch preserves the last verified state on screen while pending.
+    void client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
+    await waitFor(() => {
+      expect(exactCallCount).toBe(2);
+    });
+    expect(screen.getAllByTestId('video-card')[0]).toHaveAttribute('data-age-restricted', 'true');
+    expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
   });
 
   it('keeps the resolved archive clip and source search queue when both archive lookups succeed via REST', async () => {
