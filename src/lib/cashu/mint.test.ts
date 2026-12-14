@@ -894,12 +894,16 @@ describe('a quote locked to a wallet key', () => {
     stubMintUnit('usd');
     expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(false);
 
-    // Redirect rejection from fetch({ redirect: 'error' }) must fail closed.
+    // Redirect rejection or unreachable mint must fail closed and cache the failure
+    // so subsequent receipts on the same page do not repeat the network request.
     resetObserverKeysetCache();
-    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+    const failFetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
       expect(init?.redirect).toBe('error');
       throw new TypeError('Failed to fetch: redirect not allowed');
-    }));
-    await expect(verifyObserverDleq('https://observer-mint.example.com', [proof])).rejects.toThrow();
+    });
+    vi.stubGlobal('fetch', failFetch);
+    expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(false);
+    expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(false);
+    expect(failFetch).toHaveBeenCalledTimes(1);
   });
 });

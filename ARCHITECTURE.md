@@ -645,13 +645,20 @@ holds no Lightning or network code.
   rows. Historical `e`-tag revisions are confirmed and cached individually per
   `(coordinate, revisionId)` via single-ID relay lookups (`relay_events_by_id`,
   with `GET /api/event/{id}` fallback) so loading additional revisions on later
-  pages preserves already-verified rows. Observer verification remains fail-closed
-  under NIP-57 Appendix F and NIP-61 D11 (never counting receipts without
-  authenticated creator routing), while keeping historical receipts verifiable
-  when sending is disabled: LNURL `nostrPubkey` is read via
-  `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false, and an
-  authentically signed NIP-40 expired kind 10019 still verifies kind-9321
-  receipts created before its `expiration` timestamp. Specifically, NIP-57 receipts
+  pages preserves already-verified rows (including on the same payment rail when
+  confirmations monotonically add revisions). Observer verification remains
+  fail-closed under NIP-57 Appendix F and NIP-61 D11 (never counting receipts
+  without authenticated creator routing). Funnelcake's
+  `GET /api/users/{pubkey}/events/10019` returns `404 Event not found` once a
+  creator's kind `10019` is deleted or NIP-40 expired, so Cashu receipts fail
+  closed after Funnelcake hides routing; if a relay fallback returns an
+  authentically signed NIP-40 expired kind `10019`, send routing treats it as
+  terminal `null` while observer verification checks `created_at < expiresAt`.
+  For Lightning, LNURL `nostrPubkey` (validated as a BIP-340 secp256k1 point)
+  is read via `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false.
+  Observer mint keyset lookups use an 8-second timeout and reuse mint/keyset
+  lookup failures briefly so one unavailable mint cannot stall a Cashu page.
+  Specifically, NIP-57 receipts
   require signer authorization against the recipient's LNURL `nostrPubkey`
   (bounded by an 8-second lookup timeout), valid outer and embedded kind-9734
   signatures carrying identical single-recipient/single-video targets, mandatory

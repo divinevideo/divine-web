@@ -202,19 +202,55 @@ describe('fetchVerifiedNutzapInfo', () => {
     expect(info).toBeNull();
     expect(relayReq).not.toHaveBeenCalled();
     expect(nostr.query).not.toHaveBeenCalled();
+  });
 
-    // Observer mode (includeExpired: true) retains the signed routing with its expiresAt
-    // boundary so historical receipts created before expiration can still be verified.
-    const historicalInfo = await fetchVerifiedNutzapInfo({
+  it('fails closed when Funnelcake returns 404 Event not found for an expired or deleted 10019, and supports observer expiresAt only when a relay fallback returns a signed expired event', async () => {
+    const sk = generateSecretKey();
+    const pk = getPublicKey(sk);
+    const expiredWinner = signNutzapInfo(sk, [['expiration', '1765500050']], 1765500010);
+
+    // Actual Funnelcake contract: GET /api/users/{pubkey}/events/10019 returns
+    // 404 Event not found for deleted or NIP-40 expired events.
+    mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'not_found' });
+    const relayReq = vi.fn(async function* () {
+      yield ['EVENT', 'sub-1', expiredWinner] as ['EVENT', string, typeof expiredWinner];
+      yield ['EOSE', 'sub-1'] as ['EOSE', string];
+    });
+    const nostr = {
+      query: vi.fn(async () => [expiredWinner]),
+      relay: () => ({ req: relayReq }),
+    };
+
+    const funnelcakeExpired = await fetchVerifiedNutzapInfo({
       apiUrl: API_URL,
       nostr,
       pubkey: pk,
       nowSec: 1765500100,
       includeExpired: true,
     });
-    expect(historicalInfo?.expiresAt).toBe(1765500050);
-    expect(historicalInfo?.mints[0].normalized).toBe(MINT_1);
+    expect(funnelcakeExpired).toBeNull();
     expect(relayReq).not.toHaveBeenCalled();
+
+    // If REST is unavailable and a relay fallback still returns the signed expired event,
+    // send mode returns null while observer mode retains expiresAt for pre-expiry receipts.
+    mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'unavailable' });
+    expect(await fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr,
+      pubkey: pk,
+      nowSec: 1765500100,
+      requireComplete: true,
+    })).toBeNull();
+
+    const relayHistorical = await fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr,
+      pubkey: pk,
+      nowSec: 1765500100,
+      includeExpired: true,
+    });
+    expect(relayHistorical?.expiresAt).toBe(1765500050);
+    expect(relayHistorical?.mints[0].normalized).toBe(MINT_1);
   });
 
   it('aborts a stalled REST request early so the EOSE relay fallback still receives a live signal', async () => {

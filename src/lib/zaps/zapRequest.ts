@@ -5,7 +5,7 @@ import { decode as decodeBolt11 } from 'light-bolt11-decoder';
 import type { EventTemplate } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 
-import { isHex64 } from '@/lib/cashu/keys';
+import { isValidXOnlyPubkey } from '@/lib/cashu/keys';
 import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 export interface LightningAddress {
@@ -158,7 +158,7 @@ export async function resolveZapProviderInfo(
   if (typeof body.callback !== 'string' || typeof body.nostrPubkey !== 'string') return null;
 
   const nostrPubkey = body.nostrPubkey.trim().toLowerCase();
-  if (!isHex64(nostrPubkey)) return null;
+  if (!isValidXOnlyPubkey(nostrPubkey)) return null;
 
   let callbackUrl: URL;
   try {
@@ -186,7 +186,7 @@ export async function resolveZapReceiptAuthorizer(
   const body = await fetchLnurlPayMetadata(address, signal);
   if (typeof body?.nostrPubkey !== 'string') return null;
   const nostrPubkey = body.nostrPubkey.trim().toLowerCase();
-  return isHex64(nostrPubkey) ? nostrPubkey : null;
+  return isValidXOnlyPubkey(nostrPubkey) ? nostrPubkey : null;
 }
 
 /**

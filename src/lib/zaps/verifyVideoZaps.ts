@@ -338,6 +338,7 @@ export async function verifyVideoZaps(params: {
 
   const seenPaymentHashes = new Set<string>();
   const seenProofSecrets = new Set<string>();
+  const failedMints = new Set<string>();
   const recipientLockXOnly = recipientNutzapInfo ? toXOnly(recipientNutzapInfo.lockPubkey) : null;
   const entries: VerifiedZapEntry[] = [];
 
@@ -390,8 +391,9 @@ export async function verifyVideoZaps(params: {
     ));
     if (!allProofsMeetConditions) continue;
 
-    // D11 privacy boundary: never contact a mint outside default + viewer mints.
-    if (!allowedMints.has(nutzap.mint)) continue;
+    // D11 privacy boundary: never contact a mint outside default + viewer mints,
+    // and avoid repeating requests to a mint that already failed in this pass.
+    if (!allowedMints.has(nutzap.mint) || failedMints.has(nutzap.mint)) continue;
 
     // Deduplicate proofs within the event and across loaded events so shared
     // proofs are counted once without dropping unique proofs.
@@ -414,6 +416,7 @@ export async function verifyVideoZaps(params: {
       if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
         throw err;
       }
+      failedMints.add(nutzap.mint);
       dleqValid = false;
     }
     if (!dleqValid) continue;

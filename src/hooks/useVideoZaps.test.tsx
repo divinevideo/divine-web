@@ -414,6 +414,76 @@ describe('useVideoZaps', () => {
     expect(result.current.totalSats).toBe(29);
   });
 
+  it('preserves verified page-1 Cashu rows on the same rail when page 2 confirms a new revision while page-2 DLEQ is still pending', async () => {
+    const rev2 = finalizeEvent({
+      kind: 34236,
+      created_at: 1765490000,
+      content: 'Earlier edit',
+      tags: [['d', V9_VIDEO_D_TAG]],
+    }, hexToBytes(NOSTR_PRIVKEY));
+
+    const senderSk = generateSecretKey();
+    const page2Proof = JSON.stringify({
+      ...JSON.parse(V6_PROOF_TAG),
+      amount: 16,
+      secret: JSON.stringify(['P2PK', { nonce: 'same-rail-page2', data: `02${WALLET_XONLY_ODD}` }]),
+    });
+    const page2Cashu = finalizeEvent({
+      kind: 9321,
+      created_at: 1765490100,
+      content: 'Page 2 rev2 nutzap',
+      tags: [
+        ['proof', page2Proof],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', rev2.id],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, senderSk);
+
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: 'z:page2', has_more: true },
+      })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [page2Cashu],
+        pagination: { next_cursor: null, has_more: false },
+      });
+    mocks.nostrQuery.mockResolvedValue([rev2]);
+
+    let releasePage2Dleq!: (ok: boolean) => void;
+    const verifyDleq = vi.fn((_mint: string, proofs: Array<{ secret: string }>) => {
+      if (proofs.some((p) => p.secret.includes('same-rail-page2'))) {
+        return new Promise<boolean>((resolve) => {
+          releasePage2Dleq = resolve;
+        });
+      }
+      return Promise.resolve(true);
+    });
+
+    const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.totalSats).toBe(8);
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    await waitFor(() => expect(mocks.nostrQuery).toHaveBeenCalled());
+
+    // Even after rev2 confirms (expanding cashuConfirmedRevisionsKey) while page 2's
+    // proof DLEQ check is still pending, page 1's verified Cashu row stays visible.
+    expect(result.current.count).toBe(1);
+    expect(result.current.entries[0].id).toBe(V9_NUTZAP.id);
+    expect(result.current.totalSats).toBe(8);
+
+    act(() => releasePage2Dleq(true));
+    await waitFor(() => expect(result.current.count).toBe(2));
+    expect(result.current.totalSats).toBe(24);
+  });
+
   it('uses a structured recipient mint authorization key so removing sat support invalidates cached Cashu rows even with delimiter characters', async () => {
     const wrapper = createWrapper();
     mocks.fetchVideoZaps.mockResolvedValueOnce({

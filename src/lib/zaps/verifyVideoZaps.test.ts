@@ -499,4 +499,41 @@ describe('verifyVideoZaps', () => {
     });
     expect(atOrAfterExpiry.count).toBe(0);
   });
+
+  it('reuses a mint failure within a verification pass instead of retrying every receipt on the same unavailable mint', async () => {
+    const senderSk = generateSecretKey();
+    const secondProof = JSON.stringify({
+      ...JSON.parse(V6_PROOF_TAG),
+      secret: JSON.stringify(['P2PK', { nonce: 'mint-fail-2', data: `02${WALLET_XONLY_ODD}` }]),
+    });
+    const secondNutzap = finalizeEvent({
+      kind: 9321,
+      created_at: V9_NUTZAP.created_at + 10,
+      content: '',
+      tags: [
+        ['proof', secondProof],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, senderSk);
+
+    const verifyDleq = vi.fn(async () => {
+      throw new Error('mint unreachable');
+    });
+
+    const result = await verifyVideoZaps({
+      events: [V9_NUTZAP, secondNutzap],
+      target: TARGET,
+      recipientNutzapInfo: RECIPIENT_INFO,
+      recipientLightningPubkey: null,
+      allowedMints: ALLOWED_MINTS,
+      verifyDleq,
+    });
+
+    expect(result.count).toBe(0);
+    expect(verifyDleq).toHaveBeenCalledTimes(1);
+  });
 });

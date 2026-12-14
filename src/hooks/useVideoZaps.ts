@@ -94,7 +94,8 @@ function nutzapInfoKey(info: VerifiedNutzapInfo | null | undefined): unknown {
 
 function retainScopedPrefixPlaceholder(
   enabled: boolean,
-  scopeKey: string,
+  baseScopeKey: string,
+  confirmedRevisions: string[],
   fingerprint: string[],
 ) {
   return (
@@ -102,9 +103,17 @@ function retainScopedPrefixPlaceholder(
     previousQuery: { queryKey: readonly unknown[] } | undefined,
   ): VerifyVideoZapsResult | undefined => {
     if (!enabled || !previousData || !previousQuery) return undefined;
-    const prevKey = previousQuery.queryKey as [string, string, string[]];
-    if (prevKey[1] !== scopeKey) return undefined;
-    const prevEvents = prevKey[2];
+    const prevKey = previousQuery.queryKey as [string, string, string[], string[]];
+    if (prevKey[1] !== baseScopeKey) return undefined;
+    const prevConfirmed = prevKey[2];
+    if (!Array.isArray(prevConfirmed)) return undefined;
+    if (prevConfirmed.length > 0) {
+      const nextConfirmed = new Set(confirmedRevisions);
+      for (const revId of prevConfirmed) {
+        if (!nextConfirmed.has(revId)) return undefined;
+      }
+    }
+    const prevEvents = prevKey[3];
     if (!Array.isArray(prevEvents) || prevEvents.length > fingerprint.length) return undefined;
     for (let i = 0; i < prevEvents.length; i += 1) {
       if (prevEvents[i] !== fingerprint[i]) return undefined;
@@ -417,31 +426,30 @@ export function useVideoZaps(
 
   // Separate verification scopes & queries per payment rail so a stalled Cashu
   // mint never blocks Lightning receipts and a slow LNURL server never blocks Cashu.
-  const lightningScopeKey = useMemo(
+  // Confirmed revision lists sit in their own key slot so monotonically adding a
+  // newly confirmed revision on page 2 preserves page 1's verified rows on the same rail.
+  const lightningBaseScopeKey = useMemo(
     () => JSON.stringify([
       videoId,
       target?.pubkey ?? '',
       targetCoordinate ?? '',
       resolvedLightningPubkey ?? '',
-      lightningConfirmedRevisionsKey,
     ]),
     [
       videoId,
       target?.pubkey,
       targetCoordinate,
       resolvedLightningPubkey,
-      lightningConfirmedRevisionsKey,
     ],
   );
 
-  const cashuScopeKey = useMemo(
+  const cashuBaseScopeKey = useMemo(
     () => JSON.stringify([
       videoId,
       target?.pubkey ?? '',
       targetCoordinate ?? '',
       allowedMintsList,
       nutzapInfoKey(hasAnyNutzap ? resolvedNutzapInfo : null),
-      cashuConfirmedRevisionsKey,
     ]),
     [
       videoId,
@@ -450,7 +458,6 @@ export function useVideoZaps(
       allowedMintsList,
       hasAnyNutzap,
       resolvedNutzapInfo,
-      cashuConfirmedRevisionsKey,
     ],
   );
 
@@ -460,13 +467,15 @@ export function useVideoZaps(
   const verifiedLightningQuery = useQuery<VerifyVideoZapsResult>({
     queryKey: [
       'video-zaps-verified-lightning',
-      lightningScopeKey,
+      lightningBaseScopeKey,
+      lightningConfirmedRevisionsKey,
       rawLightningFingerprint,
     ],
     enabled: lightningEnabled,
     placeholderData: retainScopedPrefixPlaceholder(
       lightningEnabled,
-      lightningScopeKey,
+      lightningBaseScopeKey,
+      lightningConfirmedRevisionsKey,
       rawLightningFingerprint,
     ),
     staleTime: 60_000,
@@ -492,13 +501,15 @@ export function useVideoZaps(
   const verifiedCashuQuery = useQuery<VerifyVideoZapsResult>({
     queryKey: [
       'video-zaps-verified-cashu',
-      cashuScopeKey,
+      cashuBaseScopeKey,
+      cashuConfirmedRevisionsKey,
       rawCashuFingerprint,
     ],
     enabled: cashuEnabled,
     placeholderData: retainScopedPrefixPlaceholder(
       cashuEnabled,
-      cashuScopeKey,
+      cashuBaseScopeKey,
+      cashuConfirmedRevisionsKey,
       rawCashuFingerprint,
     ),
     staleTime: 60_000,

@@ -133,6 +133,18 @@ describe('resolveZapProviderInfo', () => {
     expect(await resolveZapReceiptAuthorizer({ lud16: 'alice@pay.example.com' })).toBe(PROVIDER_PUBKEY);
   });
 
+  it('rejects 64-char hex nostrPubkey values that are not valid BIP-340 secp256k1 points', async () => {
+    const offCurveHex = 'ff'.repeat(32);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: offCurveHex,
+      callback: 'https://pay.example.com/lnurlp/alice/callback',
+    }))));
+
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
+    expect(await resolveZapReceiptAuthorizer({ lud16: 'alice@pay.example.com' })).toBeNull();
+  });
+
   it('rejects providers without allowsNostr, invalid nostrPubkey, or non-https callback', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       allowsNostr: false,

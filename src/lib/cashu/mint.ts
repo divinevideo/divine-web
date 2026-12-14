@@ -697,7 +697,11 @@ interface VerifiedSatKeyset {
 }
 
 const OBSERVER_KEYSET_CACHE_LIMIT = 128;
+const OBSERVER_DLEQ_TIMEOUT_MS = 8_000;
+const OBSERVER_FAILURE_TTL_MS = 30_000;
 const observerSatKeysetCache = new Map<string, VerifiedSatKeyset>();
+const observerFailedMintCache = new Map<string, number>();
+const observerFailedKeysetCache = new Map<string, number>();
 
 function rememberObserverKeyset(cacheKey: string, keyset: VerifiedSatKeyset): void {
   if (observerSatKeysetCache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
@@ -707,12 +711,30 @@ function rememberObserverKeyset(cacheKey: string, keyset: VerifiedSatKeyset): vo
   observerSatKeysetCache.set(cacheKey, keyset);
 }
 
+function rememberObserverFailure(cache: Map<string, number>, key: string): void {
+  if (cache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, Date.now() + OBSERVER_FAILURE_TTL_MS);
+}
+
+function hasRecentObserverFailure(cache: Map<string, number>, key: string): boolean {
+  const expiresAt = cache.get(key);
+  if (expiresAt === undefined) return false;
+  if (Date.now() < expiresAt) return true;
+  cache.delete(key);
+  return false;
+}
+
 export function resetObserverKeysetCache(): void {
   observerSatKeysetCache.clear();
+  observerFailedMintCache.clear();
+  observerFailedKeysetCache.clear();
 }
 
 async function fetchJsonNoRedirect(url: string, signal?: AbortSignal): Promise<unknown> {
-  const timeoutSignal = AbortSignal.timeout(MINT_REQUEST_TIMEOUT_MS);
+  const timeoutSignal = AbortSignal.timeout(OBSERVER_DLEQ_TIMEOUT_MS);
   const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
   const response = await fetch(url, {
     redirect: 'error',
@@ -735,27 +757,51 @@ async function loadVerifiedObserverSatKeyset(
   const cacheKey = `${mintUrl}\0${keysetId}`;
   const cached = observerSatKeysetCache.get(cacheKey);
   if (cached) return cached;
+  if (
+    hasRecentObserverFailure(observerFailedMintCache, mintUrl)
+    || hasRecentObserverFailure(observerFailedKeysetCache, cacheKey)
+  ) {
+    return null;
+  }
 
-  const keysetsPayload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, signal) as {
-    keysets?: Array<{ id?: unknown; unit?: unknown }>;
-  };
+  let keysetsPayload: { keysets?: Array<{ id?: unknown; unit?: unknown }> };
+  try {
+    keysetsPayload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, signal) as {
+      keysets?: Array<{ id?: unknown; unit?: unknown }>;
+    };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    rememberObserverFailure(observerFailedMintCache, mintUrl);
+    return null;
+  }
+
   const listed = Array.isArray(keysetsPayload?.keysets)
     ? keysetsPayload.keysets.find((entry) => entry?.id === keysetId)
     : undefined;
   if (!listed || listed.unit !== WALLET_UNIT) {
+    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
     return null;
   }
 
-  const keysPayload = await fetchJsonNoRedirect(
-    `${mintUrl}/v1/keys/${encodeURIComponent(keysetId)}`,
-    signal,
-  ) as {
-    keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }>;
-  };
+  let keysPayload: { keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }> };
+  try {
+    keysPayload = await fetchJsonNoRedirect(
+      `${mintUrl}/v1/keys/${encodeURIComponent(keysetId)}`,
+      signal,
+    ) as {
+      keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }>;
+    };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
+    return null;
+  }
+
   const matched = Array.isArray(keysPayload?.keysets)
     ? keysPayload.keysets.find((entry) => entry?.id === keysetId && entry?.unit === WALLET_UNIT)
     : undefined;
   if (!matched || !matched.keys || typeof matched.keys !== 'object' || Array.isArray(matched.keys)) {
+    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
     return null;
   }
 
@@ -765,7 +811,10 @@ async function loadVerifiedObserverSatKeyset(
       keys[amount] = pubkey;
     }
   }
-  if (Object.keys(keys).length === 0) return null;
+  if (Object.keys(keys).length === 0) {
+    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
+    return null;
+  }
 
   const verified: VerifiedSatKeyset = { id: keysetId, keys };
   rememberObserverKeyset(cacheKey, verified);
