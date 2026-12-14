@@ -253,20 +253,18 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const restorationVideosList = restorations?.videos;
   const restorationIsVideoAllowed = restorations?.isVideoAllowed;
   const restorationPages = restorations?.query.data?.pages;
-  const matchingRawRestorationRow = useMemo(() => {
-    if (!rawArchiveVideo || !restorationPages?.length) return undefined;
+  const archiveWithRestorationRestrictions = useMemo(() => {
+    if (!rawArchiveVideo || !restorationPages?.length) return rawArchiveVideo;
+    let merged = rawArchiveVideo;
     for (const page of restorationPages) {
-      const match = page.videos.find((video) => isSameVideoOrAddress(video, rawArchiveVideo));
-      if (match) return match;
+      for (const video of page.videos) {
+        if (isSameVideoOrAddress(video, rawArchiveVideo)) {
+          merged = mergeKnownRestrictions(merged, video);
+        }
+      }
     }
-    return undefined;
+    return merged;
   }, [rawArchiveVideo, restorationPages]);
-  const archiveWithRestorationRestrictions = useMemo(
-    () => rawArchiveVideo && matchingRawRestorationRow
-      ? mergeKnownRestrictions(rawArchiveVideo, matchingRawRestorationRow)
-      : rawArchiveVideo,
-    [rawArchiveVideo, matchingRawRestorationRow],
-  );
   const reconciledRestorationVideos = useMemo(() => {
     if (!restorationVideosList || !restorationIsVideoAllowed) return undefined;
     if (!archiveWithRestorationRestrictions) return restorationVideosList;
@@ -396,8 +394,13 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     let merged = archiveWithRestorationRestrictions;
     if (funnelcakeVideo) merged = mergeKnownRestrictions(merged, funnelcakeVideo);
     if (wsVideo) merged = mergeKnownRestrictions(merged, wsVideo);
-    const matchingFeedVideo = rawVideos?.find((video) => isSameVideoOrAddress(video, archiveWithRestorationRestrictions));
-    if (matchingFeedVideo) merged = mergeKnownRestrictions(merged, matchingFeedVideo);
+    if (rawVideos) {
+      for (const video of rawVideos) {
+        if (isSameVideoOrAddress(video, archiveWithRestorationRestrictions)) {
+          merged = mergeKnownRestrictions(merged, video);
+        }
+      }
+    }
     return merged;
   }, [archiveWithRestorationRestrictions, funnelcakeVideo, wsVideo, rawVideos]);
   const fallbackArchiveVideo = knownArchiveRestrictions

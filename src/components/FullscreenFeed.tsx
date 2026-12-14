@@ -261,11 +261,11 @@ export function FullscreenFeed({
   // The clip that reported it loaded or started while it was the active one.
   const [readyClipId, setReadyClipId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
-  const [awaitingNextPage, setAwaitingNextPage] = useState(false);
+  const [awaitingNextPageFromId, setAwaitingNextPageFromId] = useState<string | null>(null);
   const { setGlobalMuted, globalMuted, setVisibilitySuspended, handOffPlayback, getActiveVideoId } = useVideoPlayback();
   const previousMutedState = useRef(globalMuted);
   const onVideoChangeRef = useRef(onVideoChange);
-  const lastReportedVideoIdRef = useRef<string>();
+  const lastReportedRef = useRef<{ id: string; index: number } | null>(null);
   const programmaticScrollIndexRef = useRef<number | null>(null);
   const programmaticScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -362,21 +362,24 @@ export function FullscreenFeed({
       return;
     }
 
-    if (lastReportedVideoIdRef.current === activeVideo.id) {
+    if (
+      lastReportedRef.current?.id === activeVideo.id
+      && lastReportedRef.current?.index === currentIndex
+    ) {
       return;
     }
 
-    lastReportedVideoIdRef.current = activeVideo.id;
+    lastReportedRef.current = { id: activeVideo.id, index: currentIndex };
     onVideoChangeRef.current?.(activeVideo.id, currentIndex);
   }, [currentIndex, videos]);
 
   const selectIndex = useCallback((index: number) => {
     setSelection({ index, videoId: videos[index]?.id ?? null });
     const prefetchThreshold = isAutoAdvance ? 5 : 3;
-    if (!awaitingNextPage && hasMore && onLoadMore && index >= videos.length - prefetchThreshold) {
+    if (!awaitingNextPageFromId && hasMore && onLoadMore && index >= videos.length - prefetchThreshold) {
       onLoadMore();
     }
-  }, [awaitingNextPage, hasMore, isAutoAdvance, onLoadMore, videos]);
+  }, [awaitingNextPageFromId, hasMore, isAutoAdvance, onLoadMore, videos]);
 
   const jumpToIndex = useCallback((targetIndex: number) => {
     if (targetIndex < 0 || targetIndex >= videos.length) {
@@ -416,13 +419,22 @@ export function FullscreenFeed({
   }, [currentIndex, selectIndex, videos.length]);
 
   useEffect(() => {
-    if (!awaitingNextPage || currentIndex >= videos.length - 1) {
+    if (!awaitingNextPageFromId) {
+      return;
+    }
+    const activeVideo = videos[currentIndex];
+    if (!activeVideo || activeVideo.id !== awaitingNextPageFromId) {
+      // The clip that triggered pagination disappeared; selection already moved to a surviving clip.
+      setAwaitingNextPageFromId(null);
+      return;
+    }
+    if (currentIndex >= videos.length - 1) {
       return;
     }
 
-    setAwaitingNextPage(false);
+    setAwaitingNextPageFromId(null);
     jumpToIndex(currentIndex + 1);
-  }, [awaitingNextPage, currentIndex, jumpToIndex, videos.length]);
+  }, [awaitingNextPageFromId, currentIndex, jumpToIndex, videos]);
 
   const handleNext = useCallback(() => {
     if (currentIndex < videos.length - 1) {
@@ -430,11 +442,11 @@ export function FullscreenFeed({
       return;
     }
 
-    if (hasMore && onLoadMore && !awaitingNextPage) {
-      setAwaitingNextPage(true);
+    if (hasMore && onLoadMore && !awaitingNextPageFromId) {
+      setAwaitingNextPageFromId(videos[currentIndex]?.id ?? null);
       onLoadMore();
     }
-  }, [awaitingNextPage, currentIndex, hasMore, jumpToIndex, onLoadMore, videos.length]);
+  }, [awaitingNextPageFromId, currentIndex, hasMore, jumpToIndex, onLoadMore, videos]);
 
   const handlePrevious = useCallback(() => {
     if (currentIndex > 0) {

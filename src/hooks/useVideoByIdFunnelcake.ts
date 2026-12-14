@@ -114,15 +114,33 @@ interface VideoNavigationPage {
  * addressable coordinate (pubkey:kind:d-tag), matching the per-response dedup in
  * transformFunnelcakeResponse.
  */
+function mergeDuplicateRestrictions<T extends ParsedVideoData>(base: T, incoming: ParsedVideoData): T {
+  const mergedAgeRestricted = base.ageRestricted || incoming.ageRestricted;
+  const mergedWarnings = incoming.contentWarnings?.length
+    ? Array.from(new Set([...(base.contentWarnings ?? []), ...incoming.contentWarnings]))
+    : base.contentWarnings;
+  const warningsChanged = (mergedWarnings?.length ?? 0) !== (base.contentWarnings?.length ?? 0);
+  if (mergedAgeRestricted === base.ageRestricted && !warningsChanged) return base;
+  return {
+    ...base,
+    ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
+    ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
+  };
+}
+
 function flattenUniqueVideos(pages?: VideoNavigationPage[]): NavigationVideo[] | null {
   if (!pages) return null;
-  const seen = new Set<string>();
+  const indexByKey = new Map<string, number>();
   const videos: NavigationVideo[] = [];
   for (const page of pages) {
     for (const video of page.videos) {
       const key = videoAddress(video);
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const existingIndex = indexByKey.get(key);
+      if (existingIndex !== undefined) {
+        videos[existingIndex] = mergeDuplicateRestrictions(videos[existingIndex], video);
+        continue;
+      }
+      indexByKey.set(key, videos.length);
       videos.push(video);
     }
   }

@@ -515,6 +515,57 @@ describe('VideoPage author-named video links', () => {
     });
   });
 
+  it('merges age-restriction from a stricter duplicate row arriving on a later feed page onto card and metadata', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const replacementEventId = '7'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-later-page-flag' || lookupId === resolvedEventId) {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'later-flag-d', video_url: 'https://media.example/older.mp4',
+          thumbnail: 'https://media.example/older-secret.jpg',
+          classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+    mockFetchUserVideos.mockImplementation(async (_apiUrl: string, _pubkey: string, opts?: { offset?: number }) => {
+      if (!opts?.offset) {
+        return {
+          videos: [{
+            id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+            d_tag: 'later-flag-d', video_url: 'https://media.example/older.mp4',
+            thumbnail: 'https://media.example/older-secret.jpg',
+          }],
+          next_cursor: '1',
+          has_more: true,
+        };
+      }
+      return {
+        videos: [{
+          id: replacementEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
+          d_tag: 'later-flag-d', video_url: 'https://media.example/newer.mp4',
+          thumbnail: 'https://media.example/newer-secret.jpg',
+          age_restricted: true,
+        }],
+        has_more: false,
+      };
+    });
+
+    client = renderAt(`/v/legacy-later-page-flag?source=profile&pubkey=${AUTHOR}`);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Load more clips' })).toBeInTheDocument();
+      expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'false');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more clips' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+    });
+  });
+
   it('applies updated age-restriction from the event-ID lookup onto the pinned archive card in the queue', async () => {
     const resolvedEventId = 'd'.repeat(64);
     const otherClip = 'e'.repeat(64);

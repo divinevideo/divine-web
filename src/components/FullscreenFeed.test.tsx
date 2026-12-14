@@ -498,7 +498,7 @@ describe('FullscreenFeed', () => {
     const videoD = makeVideo('video-d');
 
     // Dropping a prefix clip from [A, B, C] -> [B, C] while B is active must
-    // keep B active and never emit a spurious report for C.
+    // keep B active, update its index from 1 to 0, and never report C.
     const { rerender, unmount } = render(
       <FullscreenFeed
         videos={[videoA, videoB, videoC]}
@@ -519,7 +519,8 @@ describe('FullscreenFeed', () => {
       />,
     );
     expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
-    expect(onVideoChange).toHaveBeenCalledTimes(1);
+    expect(onVideoChange).toHaveBeenCalledTimes(2);
+    expect(onVideoChange).toHaveBeenLastCalledWith('video-b', 0);
     unmount();
 
     // Waiting at the tail on B in [A, B] when the next page arrives alongside
@@ -548,5 +549,35 @@ describe('FullscreenFeed', () => {
       />,
     );
     expect(view2.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-active', 'true');
+    view2.unmount();
+
+    // Waiting at the tail on B in [A, B] when B itself disappears as [A, C, D]
+    // arrives must land on C once and NOT jump past C to D.
+    const onLoadMore3 = vi.fn();
+    const view3 = render(
+      <FullscreenFeed
+        videos={[videoA, videoB]}
+        startIndex={1}
+        onClose={vi.fn()}
+        autoAdvance
+        hasMore
+        onLoadMore={onLoadMore3}
+      />,
+    );
+    fireEvent.click(view3.getByRole('button', { name: 'end-video-b' }));
+    expect(onLoadMore3).toHaveBeenCalledTimes(1);
+
+    view3.rerender(
+      <FullscreenFeed
+        videos={[videoA, videoC, videoD]}
+        startIndex={1}
+        onClose={vi.fn()}
+        autoAdvance
+        hasMore={false}
+        onLoadMore={onLoadMore3}
+      />,
+    );
+    expect(view3.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-active', 'true');
+    expect(view3.getByTestId('fullscreen-item-video-d')).toHaveAttribute('data-active', 'false');
   });
 });
