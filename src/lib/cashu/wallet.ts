@@ -1449,10 +1449,15 @@ export class CashuWallet {
 
         // Record the proofs as committed before the request leaves the browser.
         const sending = split.send;
-        await this.setProofs(mint, split.keep, (next) => {
-          forgetOperation(next, operationId);
-          next.pendingMelts.push({ mint, quote, proofs: sending, createdAt: this.now() });
-        });
+        try {
+          await this.setProofs(mint, split.keep, (next) => {
+            forgetOperation(next, operationId);
+            next.pendingMelts.push({ mint, quote, proofs: sending, createdAt: this.now() });
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : undefined;
+          return { status: 'failed', reason: 'storage-error', message };
+        }
 
         let result;
         try {
@@ -1771,7 +1776,12 @@ export class CashuWallet {
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
               throw new RoutingAbortBeforeCommit('routing-expired');
             }
-            await recordLock(outputs, spends);
+            try {
+              await recordLock(outputs, spends);
+            } catch (error) {
+              const detail = error instanceof Error ? error.message : undefined;
+              throw new RoutingAbortBeforeCommit('storage-error', detail);
+            }
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
               await clearUnsentLockOp();
               throw new RoutingAbortBeforeCommit('routing-expired');

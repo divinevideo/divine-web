@@ -1,7 +1,7 @@
 // ABOUTME: Sends a zap to a creator, choosing how to pay: nutzap, Divine wallet, NWC, WebLN, or a QR invoice
 // ABOUTME: Never tries a second way of paying once a payment's outcome is unknown
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
@@ -106,13 +106,31 @@ export function useZaps(
   const hasUsableCashuRoute = hasSatNutzapMint(nutzapInfo);
 
   const isResolvingRecipient = author.isLoading
+    || (isEnabled && Boolean(author.isFetching))
     || (isEnabled && isNutzapSendEnabled() && nutzapInfoQuery.isFetching)
     || (isEnabled && hasLightningAddress && zapEndpointQuery.isFetching);
   const canReceive = hasUsableLightningRoute || hasUsableCashuRoute;
-  const canRetryEligibility = Boolean(recipient && (hasLightningAddress || isNutzapSendEnabled()));
+  const canRetryEligibility = Boolean(recipient);
+
+  // Refresh the creator's profile whenever the dialog opens/reopens so a newly
+  // added Lightning address bypasses useAuthor's 30-minute profile cache.
+  const lastRefreshedRecipientRef = useRef<string | null>(null);
+  const authorRefetchRef = useRef(author.refetch);
+  authorRefetchRef.current = author.refetch;
+  useEffect(() => {
+    if (!isEnabled || !recipient) {
+      lastRefreshedRecipientRef.current = null;
+      return;
+    }
+    if (lastRefreshedRecipientRef.current !== recipient) {
+      lastRefreshedRecipientRef.current = recipient;
+      void authorRefetchRef.current?.({ cancelRefetch: false });
+    }
+  }, [isEnabled, recipient]);
 
   const retryEligibility = useCallback(() => {
     if (!recipient) return;
+    void authorRefetchRef.current?.({ cancelRefetch: false });
     if (hasLightningAddress) {
       void zapEndpointQuery.refetch();
     }

@@ -1803,6 +1803,40 @@ describe('nutzaps', () => {
     expect(await tab2SettlePromise).toBeNull();
     expect((await tab1.store.read()).pendingOps).toHaveLength(0);
     expect((await tab1.store.read()).settledLockOps.some((entry) => entry.status === 'unsigned')).toBe(true);
+
+    // 11. Initial journal write failure during sendNutzap (recordLock throws before
+    // swap dispatch) classifies as storage-error (never mint-rejected), skips the
+    // swap, and leaves pendingOps empty and balance intact.
+    const initialWriteFail = sender();
+    await initialWriteFail.wallet.load();
+    await fund(initialWriteFail, 100);
+    const origInitialWrite = initialWriteFail.store.update.bind(initialWriteFail.store);
+    vi.spyOn(initialWriteFail.store, 'update').mockImplementation(async (change) => {
+      const probe = structuredClone(await initialWriteFail.store.read());
+      change(probe);
+      if (probe.pendingOps.some((op) => op.kind === 'lock')) {
+        throw new Error('indexeddb quota exceeded');
+      }
+      return origInitialWrite(change);
+    });
+    const origInitialSendLocked = initialWriteFail.mint.sendLocked.bind(initialWriteFail.mint);
+    let initialFailSwapSubmitted = false;
+    vi.spyOn(initialWriteFail.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      initialFailSwapSubmitted = true;
+      return origInitialSendLocked(m, p, a, l);
+    });
+    const initialFailResult = await initialWriteFail.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => recipientInfo(),
+    });
+    expect(initialFailResult).toEqual({
+      status: 'failed',
+      reason: 'storage-error',
+      message: 'indexeddb quota exceeded',
+    });
+    expect(initialFailSwapSubmitted).toBe(false);
+    expect((await initialWriteFail.store.read()).pendingOps).toHaveLength(0);
+    expect(initialWriteFail.wallet.getSnapshot().total).toBe(100);
   });
 
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {

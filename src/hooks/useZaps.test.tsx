@@ -36,6 +36,7 @@ const mocks = vi.hoisted(() => ({
   > => ({ status: 'unavailable' })),
   isFunnelcakeAvailable: vi.fn(() => true),
   authorMetadata: { lud16: 'creator@pay.example.com' } as { lud16?: string; lud06?: string },
+  authorRefetch: vi.fn(async () => ({})),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -66,7 +67,12 @@ vi.mock('@/config/wallet', async (importOriginal) => ({
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
 vi.mock('@/hooks/useAuthor', () => ({
-  useAuthor: () => ({ data: { metadata: mocks.authorMetadata }, isLoading: false }),
+  useAuthor: () => ({
+    data: { metadata: mocks.authorMetadata },
+    isLoading: false,
+    isFetching: false,
+    refetch: mocks.authorRefetch,
+  }),
 }));
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({ user: { pubkey: 'bb'.repeat(32) }, signer: { signEvent: mocks.signEvent } }),
@@ -127,6 +133,7 @@ beforeEach(() => {
   mocks.wallet.canNutzap.mockReturnValue(false);
   mocks.wallet.settleEarlierNutzap.mockResolvedValue(null);
   mocks.authorMetadata = { lud16: 'creator@pay.example.com' };
+  mocks.authorRefetch.mockResolvedValue({});
 });
 
 describe('useZaps', () => {
@@ -585,6 +592,34 @@ describe('useZaps', () => {
       expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice');
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(toastTitles()).toContain('zapDialog.zappedTitle');
+    });
+
+    it('refreshes the creator profile on dialog reopen and explicit retry so a newly added Lightning address becomes usable even with nutzaps off', async () => {
+      mocks.nutzapsEnabled = false;
+      mocks.authorMetadata = {};
+      mocks.resolveZapEndpoint.mockResolvedValue('https://pay.example.com/cb');
+
+      const { result, rerender } = setup(null, true);
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+      expect(result.current.canReceive).toBe(false);
+      // Even with no cached Lightning address and nutzaps disabled, retry stays available.
+      expect(result.current.canRetryEligibility).toBe(true);
+      expect(mocks.authorRefetch).toHaveBeenCalledTimes(1);
+
+      // Creator adds their first Lightning address; closing and reopening triggers a profile refresh.
+      mocks.authorRefetch.mockImplementationOnce(async () => {
+        mocks.authorMetadata = { lud16: 'new@pay.example.com' };
+        return {};
+      });
+      rerender({ isEnabled: false });
+      rerender({ isEnabled: true });
+      await waitFor(() => expect(mocks.authorRefetch).toHaveBeenCalledTimes(2));
+      rerender({ isEnabled: true });
+      await waitFor(() => expect(result.current.canReceive).toBe(true));
+
+      // Explicit retry also refreshes the profile.
+      act(() => result.current.retryEligibility());
+      expect(mocks.authorRefetch).toHaveBeenCalledTimes(3);
     });
   });
 });
