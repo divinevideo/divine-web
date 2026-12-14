@@ -706,6 +706,15 @@ export class ObserverMintTransportError extends Error {
   }
 }
 
+export class ObserverKeysetTransportError extends ObserverMintTransportError {
+  readonly keysetId: string;
+  constructor(keysetId: string, message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = 'ObserverKeysetTransportError';
+    this.keysetId = keysetId;
+  }
+}
+
 const OBSERVER_DLEQ_TIMEOUT_MS = 8_000;
 const OBSERVER_INVENTORY_TTL_MS = 60_000;
 const OBSERVER_FAILURE_TTL_MS = 30_000;
@@ -713,6 +722,7 @@ const observerSatKeysetCache = new Map<string, VerifiedSatKeyset>();
 const observerMintInventoryCache = new Map<string, { expiresAt: number; unitsByKeysetId: Map<string, string> }>();
 const observerFailedMintCache = new Map<string, number>();
 const observerFailedKeysetCache = new Map<string, number>();
+const observerFailedKeysetTransportCache = new Map<string, number>();
 
 function rememberObserverKeyset(cacheKey: string, keyset: VerifiedSatKeyset): void {
   if (observerSatKeysetCache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
@@ -754,6 +764,7 @@ export function resetObserverKeysetCache(): void {
   observerMintInventoryCache.clear();
   observerFailedMintCache.clear();
   observerFailedKeysetCache.clear();
+  observerFailedKeysetTransportCache.clear();
 }
 
 async function fetchJsonNoRedirect(url: string, signal?: AbortSignal): Promise<unknown> {
@@ -825,6 +836,9 @@ async function loadVerifiedObserverSatKeyset(
   if (hasRecentObserverFailure(observerFailedMintCache, mintUrl)) {
     throw new ObserverMintTransportError('Mint recently failed observer verification');
   }
+  if (hasRecentObserverFailure(observerFailedKeysetTransportCache, cacheKey)) {
+    throw new ObserverKeysetTransportError(keysetId, 'Keyset recently failed observer verification');
+  }
   if (hasRecentObserverFailure(observerFailedKeysetCache, cacheKey)) {
     return null;
   }
@@ -845,10 +859,20 @@ async function loadVerifiedObserverSatKeyset(
     };
   } catch (err) {
     if (isCallerCancellation(signal)) throw err;
-    rememberObserverFailure(observerFailedMintCache, mintUrl);
-    throw err instanceof ObserverMintTransportError
-      ? err
-      : new ObserverMintTransportError('Mint observer keyset fetch failed', { cause: err });
+    if (signal?.aborted) {
+      rememberObserverFailure(observerFailedMintCache, mintUrl);
+      throw err instanceof ObserverMintTransportError
+        ? err
+        : new ObserverMintTransportError('Mint observer deadline elapsed', { cause: err });
+    }
+    // Scope single-keyset /v1/keys/{id} failures to that keyset so an unavailable
+    // historical keyset never hides healthy keysets on the same mint.
+    rememberObserverFailure(observerFailedKeysetTransportCache, cacheKey);
+    throw new ObserverKeysetTransportError(
+      keysetId,
+      err instanceof Error ? err.message : 'Mint observer keyset fetch failed',
+      { cause: err },
+    );
   }
 
   const matched = Array.isArray(keysPayload?.keysets)

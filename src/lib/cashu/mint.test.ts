@@ -9,6 +9,7 @@ import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 import {
   MintRefusedError,
   MintUnreachableError,
+  ObserverKeysetTransportError,
   UnsupportedMintError,
   createMintOps,
   isAlreadySpentRefusal,
@@ -957,5 +958,45 @@ describe('a quote locked to a wallet key', () => {
     ).rejects.toThrow();
     stubMintUnit('sat');
     expect(await verifyObserverDleq('https://cancelled-mint.example.com', [proof])).toBe(true);
+  });
+
+  it('isolates failing historical /v1/keys/{id} responses so healthy sat keysets on the same mint still verify', async () => {
+    resetObserverKeysetCache();
+    const proof = JSON.parse(V6_PROOF_TAG);
+    const brokenKeysetId = '00deadbeef999999';
+    const brokenProof = { ...proof, id: brokenKeysetId };
+    let brokenKeysetFetches = 0;
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/v1/keysets')) {
+        return new Response(JSON.stringify({
+          keysets: [
+            { id: brokenKeysetId, unit: 'sat', active: false },
+            { id: V7_ID_V1, unit: 'sat', active: true },
+          ],
+        }));
+      }
+      if (url.endsWith(`/v1/keys/${brokenKeysetId}`)) {
+        brokenKeysetFetches += 1;
+        return new Response('unavailable', { status: 503 });
+      }
+      if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+        return new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }] }));
+      }
+      return new Response('not found', { status: 404 });
+    }));
+
+    // Failing historical keyset throws a keyset-scoped transport error and caches only that keyset.
+    await expect(
+      verifyObserverDleq('https://two-keyset-mint.example.com', [brokenProof]),
+    ).rejects.toThrow(ObserverKeysetTransportError);
+    await expect(
+      verifyObserverDleq('https://two-keyset-mint.example.com', [brokenProof]),
+    ).rejects.toMatchObject({ keysetId: brokenKeysetId });
+    expect(brokenKeysetFetches).toBe(1);
+
+    // Healthy keyset on the exact same mint must still verify cleanly.
+    expect(await verifyObserverDleq('https://two-keyset-mint.example.com', [proof])).toBe(true);
   });
 });

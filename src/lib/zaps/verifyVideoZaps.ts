@@ -395,6 +395,7 @@ export async function verifyVideoZaps(params: {
   const seenPaymentHashes = new Set<string>();
   const seenProofSecrets = new Set<string>();
   const failedMints = new Set<string>();
+  const failedKeysets = new Set<string>();
   const mintDeadlineSignals = new Map<string, AbortSignal>();
   const recipientLockXOnly = recipientNutzapInfo ? toXOnly(recipientNutzapInfo.lockPubkey) : null;
   const entries: VerifiedZapEntry[] = [];
@@ -473,6 +474,7 @@ export async function verifyVideoZaps(params: {
 
     if (unverifiedProofs.length > 0) {
       if (failedMints.has(nutzap.mint)) continue;
+      if (unverifiedProofs.some((proof) => failedKeysets.has(`${nutzap.mint}\0${proof.id}`))) continue;
 
       let mintDeadline = mintDeadlineSignals.get(nutzap.mint);
       if (!mintDeadline) {
@@ -492,9 +494,21 @@ export async function verifyVideoZaps(params: {
         if (signal?.aborted) {
           throw err;
         }
-        // Mint transport failure or shared per-mint budget expiry: skip further
-        // requests to this mint for the rest of the verification pass.
-        failedMints.add(nutzap.mint);
+        const failedKeysetId = typeof err === 'object'
+          && err !== null
+          && 'keysetId' in err
+          && typeof (err as { keysetId?: unknown }).keysetId === 'string'
+          ? (err as { keysetId: string }).keysetId
+          : null;
+        if (!mintDeadline.aborted && failedKeysetId) {
+          // Single-keyset transport failure: isolate only that keyset so receipts
+          // on healthy keysets at the same mint still verify within the pass budget.
+          failedKeysets.add(`${nutzap.mint}\0${failedKeysetId}`);
+        } else {
+          // Mint-wide transport failure or shared per-mint budget expiry: skip
+          // further requests to this mint for the rest of the verification pass.
+          failedMints.add(nutzap.mint);
+        }
         dleqValid = false;
       }
       if (!dleqValid) continue;
@@ -542,6 +556,6 @@ export async function verifyVideoZaps(params: {
     lightningTotalSats: lightningTotalMsat / 1000,
     cashuTotalSats,
     count: entries.length,
-    hasMintTransportFailure: failedMints.size > 0,
+    hasMintTransportFailure: failedMints.size > 0 || failedKeysets.size > 0,
   };
 }

@@ -472,10 +472,15 @@ export function useVideoZaps(
               if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
                 return true;
               }
-            } else if (queryClient.getQueryData<boolean>(revisionQueryKey) === true) {
-              // Preserve an already cryptographically verified immutable revision
-              // when REST cannot be consulted because the host circuit is open.
-              return true;
+            } else {
+              if (queryClient.getQueryData<boolean>(revisionQueryKey) === true) {
+                // Preserve an already cryptographically verified immutable revision
+                // when REST cannot be consulted because the host circuit is open.
+                return true;
+              }
+              // Shared host circuit is open so REST could not be consulted for an
+              // unconfirmed revision: throw to retry while open instead of caching false.
+              throw relayError ?? new Error('Funnelcake API unavailable for historical revision lookup');
             }
             if (relayError) {
               throw relayError;

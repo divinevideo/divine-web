@@ -481,6 +481,68 @@ describe('useVideoZaps', () => {
     }
   });
 
+  it('retries an unconfirmed historical revision when the shared REST breaker skips lookup and confirms after REST recovers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const oldRevision = finalizeEvent({
+        kind: 34236,
+        created_at: 1765490000,
+        content: 'Breaker-gated historical revision',
+        tags: [['d', V9_VIDEO_D_TAG]],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      const senderSk = generateSecretKey();
+      const eOnlyHistoricalNutzap = finalizeEvent({
+        kind: 9321,
+        created_at: 1765495000,
+        content: 'Historical zap during open breaker',
+        tags: [
+          ['proof', V6_PROOF_TAG],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', oldRevision.id],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, senderSk);
+
+      // First history load comes via relay fallback while the shared breaker is open.
+      mocks.isFunnelcakeAvailable.mockReturnValue(false);
+      mocks.fetchEventById.mockResolvedValue(oldRevision);
+
+      const relayReq = vi.fn(async function* (filters: Array<{ ids?: string[] }>) {
+        if (filters[0]?.ids) {
+          // Relay reaches EOSE without the historical revision while REST is circuit-open.
+          yield ['EOSE', 'sub-rev'] as ['EOSE', string];
+          return;
+        }
+        yield ['EVENT', 'sub-zaps', eOnlyHistoricalNutzap] as ['EVENT', string, typeof eOnlyHistoricalNutzap];
+        yield ['EOSE', 'sub-zaps'] as ['EOSE', string];
+      });
+      mocks.nostrRelay = () => ({ req: relayReq });
+
+      const verifyDleq = vi.fn(async () => true);
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+
+      // Revision lookup ran once on relay and skipped REST because the breaker was open.
+      await waitFor(() => expect(relayReq).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(mocks.fetchEventById).not.toHaveBeenCalled();
+      expect(result.current.cashuTotalSats).toBe(0);
+
+      // Once REST becomes available again, the 30s retry must run and confirm the revision.
+      mocks.isFunnelcakeAvailable.mockReturnValue(true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
+      expect(mocks.fetchEventById).toHaveBeenCalledTimes(1);
+      expect(result.current.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('uses EOSE-aware relay().req() for the first WebSocket fallback page and retries incomplete reads while open', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
