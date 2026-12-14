@@ -48,6 +48,10 @@ const PRESET_ICONS = [Sparkle, Heart, Zap, Star, Rocket];
 const presetAmounts = ZAP_PRESET_AMOUNTS.map((amount, index) => ({ amount, icon: PRESET_ICONS[index] ?? Zap }));
 const DEFAULT_AMOUNT = 100;
 
+function formatSatAmount(sats: number): string {
+  return sats.toLocaleString(undefined, { maximumFractionDigits: 3 });
+}
+
 interface ZapContentProps {
   invoice: string | null;
   amount: number | string;
@@ -92,7 +96,7 @@ function RecentZapRow({ entry }: { entry: VerifiedZapEntry }) {
         )}
       </div>
       <span className="shrink-0 font-medium text-foreground">
-        {t('zapDialog.satsAmount', { amount: entry.amountSats.toLocaleString() })}
+        {t('zapDialog.satsAmount', { amount: formatSatAmount(entry.amountSats) })}
       </span>
     </li>
   );
@@ -293,13 +297,13 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             {lightningTotalSats > 0 && (
               <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
                 <Zap className="h-3.5 w-3.5" />
-                <span>{t('zapDialog.recentZapsSummary', { total: lightningTotalSats.toLocaleString() })}</span>
+                <span>{t('zapDialog.recentZapsSummary', { total: formatSatAmount(lightningTotalSats) })}</span>
               </div>
             )}
             {cashuTotalSats > 0 && (
               <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
                 <Zap className="h-3.5 w-3.5" />
-                <span>{t('zapDialog.cashuProofsSummary', { total: cashuTotalSats.toLocaleString() })}</span>
+                <span>{t('zapDialog.cashuProofsSummary', { total: formatSatAmount(cashuTotalSats) })}</span>
               </div>
             )}
             {recentZaps.some((entry) => !entry.attributionVerified) && (

@@ -1092,21 +1092,20 @@ export function VideoCard({
             {commentCount > 0 && <span className="text-xs">{formatCount(commentCount)}</span>}
           </Button>
 
-          {/* Render when any authenticated zap routing exists or is still unresolved
-              (including when nutzap sending is disabled so verified 9321 history stays
-              reachable); hide when both Lightning address and kind 10019 are absent,
-              since neither sending nor cryptographic receipt verification is possible. */}
-          {(rawMetadata?.lud16 || rawMetadata?.lud06 || authorData.data?.hasNutzapInfo !== false) && (
-            <ZapButton
-              target={zapTargetFromVideo(video)}
-              canSend={Boolean(
-                rawMetadata?.lud16
-                || rawMetadata?.lud06
-                || (isNutzapSendEnabled() && authorData.data?.hasNutzapInfo !== false),
-              )}
-              className={cn(!isHorizontal && 'px-2')}
-            />
-          )}
+          {/* Keep ZapButton mounted so an open ZapDialog (e.g. holding an issued
+              invoice) stays alive until dismissed even if the creator removes their
+              Lightning address; showTrigger hides the trigger when both Lightning
+              address and kind 10019 are absent. */}
+          <ZapButton
+            target={zapTargetFromVideo(video)}
+            showTrigger={Boolean(rawMetadata?.lud16 || rawMetadata?.lud06 || authorData.data?.hasNutzapInfo !== false)}
+            canSend={Boolean(
+              rawMetadata?.lud16
+              || rawMetadata?.lud06
+              || (isNutzapSendEnabled() && authorData.data?.hasNutzapInfo !== false),
+            )}
+            className={cn(!isHorizontal && 'px-2')}
+          />
           </>}
 
           <Button

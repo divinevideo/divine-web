@@ -18,6 +18,8 @@ const ZapDialog = lazy(() => import('@/components/ZapDialog').then((module) => (
 interface ZapButtonProps {
   target: ZapTarget;
   className?: string;
+  /** Whether to show the trigger button when the dialog is closed. */
+  showTrigger?: boolean;
   /** Whether the creator currently has an active payment route; false keeps history reachable. */
   canSend?: boolean;
 }
@@ -27,7 +29,7 @@ export function ZapButton(props: ZapButtonProps) {
   return isCashuWalletEnabled() ? <EnabledZapButton {...props} /> : null;
 }
 
-function EnabledZapButton({ target, className, canSend = true }: ZapButtonProps) {
+function EnabledZapButton({ target, className, showTrigger = true, canSend = true }: ZapButtonProps) {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
   const minor = useProtectedMinorStatus();
@@ -38,22 +40,29 @@ function EnabledZapButton({ target, className, canSend = true }: ZapButtonProps)
   if (!user || user.pubkey === target.pubkey) return null;
   if (!minor.isKnown || minor.state === 'protected') return null;
 
+  // When routing disappears while closed, render nothing. If the dialog is
+  // already open (for example holding an issued invoice), keep it mounted until
+  // the user dismisses it.
+  if (!showTrigger && !open) return null;
+
   return (
     <>
-      <Button
-        variant="ghost"
-        size="sm"
-        className={cn('gap-2', className)}
-        onClick={() => {
-          setEverOpened(true);
-          setOpen(true);
-        }}
-        aria-label={t('zapDialog.zapButtonLabel')}
-        data-testid="zap-button"
-        data-can-send={canSend ? 'true' : 'false'}
-      >
-        <Zap className="h-4 w-4" />
-      </Button>
+      {showTrigger && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className={cn('gap-2', className)}
+          onClick={() => {
+            setEverOpened(true);
+            setOpen(true);
+          }}
+          aria-label={t('zapDialog.zapButtonLabel')}
+          data-testid="zap-button"
+          data-can-send={canSend ? 'true' : 'false'}
+        >
+          <Zap className="h-4 w-4" />
+        </Button>
+      )}
       {everOpened && (
         <LazyOverlay open={open} onClose={() => setOpen(false)}>
           <ZapDialog target={target} open={open} onOpenChange={setOpen} />

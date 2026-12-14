@@ -67,6 +67,7 @@ beforeEach(() => {
         id: '11'.repeat(32),
         senderPubkey: 'bb'.repeat(32),
         attributionVerified: true,
+        amountMsat: 21000,
         amountSats: 21,
         comment: 'Fire clip!',
         createdAt: 1765500200,
@@ -76,12 +77,14 @@ beforeEach(() => {
         id: '22'.repeat(32),
         senderPubkey: null,
         attributionVerified: false,
+        amountMsat: 8000,
         amountSats: 8,
         comment: '',
         createdAt: 1765500100,
         kind: 9321,
       },
     ],
+    lightningTotalMsat: 21000,
     lightningTotalSats: 21,
     cashuTotalSats: 8,
     count: 2,
@@ -117,6 +120,7 @@ describe('ZapDialog', () => {
         {
           id: 'cc'.repeat(32),
           kind: 9321,
+          amountMsat: 8000,
           amountSats: 8,
           senderPubkey: null,
           attributionVerified: false,
@@ -124,6 +128,7 @@ describe('ZapDialog', () => {
           createdAt: 1765500100,
         },
       ],
+      lightningTotalMsat: 0,
       lightningTotalSats: 0,
       cashuTotalSats: 8,
       count: 1,
@@ -156,5 +161,47 @@ describe('ZapDialog', () => {
     expect(screen.queryByTestId('zap-cannot-receive')).not.toBeInTheDocument();
     expect(screen.getByDisplayValue('lnbc210n1issuedinvoice')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'zapDialog.openInLightningWallet' })).toBeInTheDocument();
+  });
+
+  it('formats fractional sub-satoshi Lightning amounts and exact totals', () => {
+    mocks.useVideoZaps.mockReturnValue({
+      entries: [
+        {
+          id: '33'.repeat(32),
+          kind: 9735,
+          amountMsat: 500,
+          amountSats: 0.5,
+          senderPubkey: 'bb'.repeat(32),
+          attributionVerified: true,
+          comment: 'Tiny zap',
+          createdAt: 1765500300,
+        },
+        {
+          id: '44'.repeat(32),
+          kind: 9735,
+          amountMsat: 1500,
+          amountSats: 1.5,
+          senderPubkey: 'bb'.repeat(32),
+          attributionVerified: true,
+          comment: '',
+          createdAt: 1765500301,
+        },
+      ],
+      lightningTotalMsat: 2000,
+      lightningTotalSats: 2,
+      cashuTotalSats: 0,
+      count: 2,
+      isLoading: false,
+      hasMore: false,
+      isFetchingMore: false,
+      isLoadMoreError: false,
+      loadMore: mocks.loadMore,
+    });
+
+    render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
+
+    expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"2"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.satsAmount:{"amount":"0.5"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.satsAmount:{"amount":"1.5"}')).toBeInTheDocument();
   });
 });

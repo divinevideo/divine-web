@@ -27,6 +27,8 @@ export interface VerifiedZapEntry {
    */
   senderPubkey: string | null;
   attributionVerified: boolean;
+  /** Exact payment value in millisatoshis (preserves sub-satoshi NIP-57 zaps). */
+  amountMsat: number;
   amountSats: number;
   comment: string;
   createdAt: number;
@@ -35,7 +37,9 @@ export interface VerifiedZapEntry {
 
 export interface VerifyVideoZapsResult {
   entries: VerifiedZapEntry[];
-  /** Video-attributed NIP-57 Lightning zap total (bound by BOLT11 description_hash). */
+  /** Video-attributed NIP-57 Lightning zap total in exact millisatoshis. */
+  lightningTotalMsat: number;
+  /** Video-attributed NIP-57 Lightning zap total in sats (`lightningTotalMsat / 1000`). */
   lightningTotalSats: number;
   /** Wallet-verified NIP-61 Cashu proof total deduplicated across loaded receipts (not video-exclusive). */
   cashuTotalSats: number;
@@ -292,8 +296,7 @@ function verifyLightningZapReceipt(
     }
   }
 
-  const amountSats = Math.floor(amountMsat / 1000);
-  if (amountSats <= 0) return null;
+  if (amountMsat <= 0) return null;
 
   if (seenPaymentHashes.has(paymentHash)) return null;
   seenPaymentHashes.add(paymentHash);
@@ -302,7 +305,8 @@ function verifyLightningZapReceipt(
     id: event.id,
     senderPubkey: zapRequest.pubkey,
     attributionVerified: true,
-    amountSats,
+    amountMsat,
+    amountSats: amountMsat / 1000,
     comment: zapRequest.content,
     createdAt: event.created_at,
     kind: 9735,
@@ -488,6 +492,7 @@ export async function verifyVideoZaps(params: {
       id: event.id,
       senderPubkey: null,
       attributionVerified: false,
+      amountMsat: creditedAmount * 1000,
       amountSats: creditedAmount,
       comment: '',
       createdAt: event.created_at,
@@ -497,15 +502,16 @@ export async function verifyVideoZaps(params: {
 
   entries.sort((a, b) => (b.createdAt - a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 
-  let lightningTotalSats = 0;
+  let lightningTotalMsat = 0;
   let cashuTotalSats = 0;
   for (const entry of entries) {
-    if (entry.kind === KIND_ZAP_RECEIPT) lightningTotalSats += entry.amountSats;
+    if (entry.kind === KIND_ZAP_RECEIPT) lightningTotalMsat += entry.amountMsat;
     else cashuTotalSats += entry.amountSats;
   }
   return {
     entries,
-    lightningTotalSats,
+    lightningTotalMsat,
+    lightningTotalSats: lightningTotalMsat / 1000,
     cashuTotalSats,
     count: entries.length,
   };

@@ -111,7 +111,9 @@ export interface UseVideoZapsOptions {
 
 export interface UseVideoZapsResult {
   entries: VerifiedZapEntry[];
-  /** Video-attributed NIP-57 Lightning zap total (bound by BOLT11 description_hash). */
+  /** Video-attributed NIP-57 Lightning zap total in exact millisatoshis. */
+  lightningTotalMsat: number;
+  /** Video-attributed NIP-57 Lightning zap total in sats (`lightningTotalMsat / 1000`). */
   lightningTotalSats: number;
   /** Wallet-verified NIP-61 Cashu proof total deduplicated across loaded receipts (not video-exclusive). */
   cashuTotalSats: number;
@@ -582,7 +584,13 @@ export function useVideoZaps(
     retry: false,
     queryFn: async ({ signal }) => {
       if (!target || rawLightningEvents.length === 0) {
-        return { entries: [] as VerifiedZapEntry[], lightningTotalSats: 0, cashuTotalSats: 0, count: 0 };
+        return {
+          entries: [] as VerifiedZapEntry[],
+          lightningTotalMsat: 0,
+          lightningTotalSats: 0,
+          cashuTotalSats: 0,
+          count: 0,
+        };
       }
       return verifyVideoZaps({
         events: rawLightningEvents,
@@ -616,7 +624,13 @@ export function useVideoZaps(
     retry: false,
     queryFn: async ({ signal }) => {
       if (!target || rawCashuEvents.length === 0) {
-        return { entries: [] as VerifiedZapEntry[], lightningTotalSats: 0, cashuTotalSats: 0, count: 0 };
+        return {
+          entries: [] as VerifiedZapEntry[],
+          lightningTotalMsat: 0,
+          lightningTotalSats: 0,
+          cashuTotalSats: 0,
+          count: 0,
+        };
       }
       return verifyVideoZaps({
         events: rawCashuEvents,
@@ -638,15 +652,17 @@ export function useVideoZaps(
 
   const merged = useMemo<VerifyVideoZapsResult>(() => {
     if (isAuthoritativelyDenied) {
-      return { entries: [], lightningTotalSats: 0, cashuTotalSats: 0, count: 0 };
+      return { entries: [], lightningTotalMsat: 0, lightningTotalSats: 0, cashuTotalSats: 0, count: 0 };
     }
     const entries = [
       ...(lightningVerified?.entries ?? []),
       ...(cashuVerified?.entries ?? []),
     ].sort((a, b) => (b.createdAt - a.createdAt) || a.id.localeCompare(b.id));
+    const lightningTotalMsat = lightningVerified?.lightningTotalMsat ?? 0;
     return {
       entries,
-      lightningTotalSats: lightningVerified?.lightningTotalSats ?? 0,
+      lightningTotalMsat,
+      lightningTotalSats: lightningTotalMsat / 1000,
       cashuTotalSats: cashuVerified?.cashuTotalSats ?? 0,
       count: entries.length,
     };
@@ -657,6 +673,7 @@ export function useVideoZaps(
 
   return {
     entries: merged.entries,
+    lightningTotalMsat: merged.lightningTotalMsat,
     lightningTotalSats: merged.lightningTotalSats,
     cashuTotalSats: merged.cashuTotalSats,
     count: merged.count,

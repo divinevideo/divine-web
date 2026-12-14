@@ -192,6 +192,7 @@ describe('verifyVideoZaps', () => {
 
     expect(verifyDleq).toHaveBeenCalledTimes(1);
     expect(result.count).toBe(2);
+    expect(result.lightningTotalMsat).toBe(50000);
     expect(result.lightningTotalSats).toBe(50);
     expect(result.cashuTotalSats).toBe(8);
     expect(result.entries).toEqual([
@@ -199,6 +200,7 @@ describe('verifyVideoZaps', () => {
         id: receipt.id,
         senderPubkey: zapperPubkey,
         attributionVerified: true,
+        amountMsat: 50000,
         amountSats: 50,
         comment: 'Lightning love',
         createdAt: 1765500200,
@@ -208,6 +210,7 @@ describe('verifyVideoZaps', () => {
         id: V9_NUTZAP.id,
         senderPubkey: null,
         attributionVerified: false,
+        amountMsat: 8000,
         amountSats: 8,
         comment: '',
         createdAt: V9_NUTZAP.created_at,
@@ -540,5 +543,47 @@ describe('verifyVideoZaps', () => {
 
     expect(result.count).toBe(0);
     expect(verifyDleq).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves sub-satoshi NIP-57 Lightning zaps and aggregates exact millisatoshi totals', async () => {
+    const providerSk = generateSecretKey();
+    const providerPk = getPublicKey(providerSk);
+    const senderSk = generateSecretKey();
+
+    const { receipt: receipt500 } = makeLightningReceipt({
+      lnurlSk: providerSk,
+      zapperSk: senderSk,
+      amountMsat: 500,
+      paymentHash: '31'.repeat(32),
+      createdAt: 1765500500,
+    });
+    const { receipt: receipt1500 } = makeLightningReceipt({
+      lnurlSk: providerSk,
+      zapperSk: senderSk,
+      amountMsat: 1500,
+      paymentHash: '32'.repeat(32),
+      createdAt: 1765500600,
+    });
+
+    const result = await verifyVideoZaps({
+      events: [receipt500, receipt1500],
+      target: TARGET,
+      recipientNutzapInfo: null,
+      recipientLightningPubkey: providerPk,
+      allowedMints: ALLOWED_MINTS,
+      verifyDleq: vi.fn(async () => false),
+    });
+
+    expect(result.count).toBe(2);
+    expect(result.lightningTotalMsat).toBe(2000);
+    expect(result.lightningTotalSats).toBe(2);
+    expect(result.entries.find((entry) => entry.id === receipt500.id)).toMatchObject({
+      amountMsat: 500,
+      amountSats: 0.5,
+    });
+    expect(result.entries.find((entry) => entry.id === receipt1500.id)).toMatchObject({
+      amountMsat: 1500,
+      amountSats: 1.5,
+    });
   });
 });
