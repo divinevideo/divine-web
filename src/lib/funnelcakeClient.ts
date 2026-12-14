@@ -822,6 +822,7 @@ export async function fetchVideoById(
   debugLog(`[FunnelcakeClient] fetchVideoById: ${identifier}, pubkey: ${pubkey || 'none'}`);
 
   try {
+    let directError: unknown = null;
     // First try the direct /api/videos/{id} endpoint
     try {
       const response = identifier === '.' || identifier === '..'
@@ -880,17 +881,23 @@ export async function fetchVideoById(
           ...(moderationStatus ? { moderation_status: moderationStatus } : {}),
         };
       }
-      if (options?.throwOnError && identifier !== '.' && identifier !== '..' && !pubkey) {
+      if (options?.throwOnError && identifier !== '.' && identifier !== '..') {
         throw new FunnelcakeApiError('Invalid video lookup response', 502);
       }
     } catch (err) {
       if (isAbortRequestError(err)) {
         throw err;
       }
-      const isDefinitiveMiss = err instanceof FunnelcakeApiError
-        && (err.statusCode === 404 || err.statusCode === 410);
-      if (options?.throwOnError && !isDefinitiveMiss && !pubkey) {
-        throw err;
+      if (err instanceof FunnelcakeApiError && err.statusCode === 410) {
+        debugLog(`[FunnelcakeClient] Video permanently removed (410): ${identifier}`);
+        return null;
+      }
+      const isDefinitiveMiss = err instanceof FunnelcakeApiError && err.statusCode === 404;
+      if (options?.throwOnError && !isDefinitiveMiss) {
+        if (!pubkey) {
+          throw err;
+        }
+        directError = err;
       }
 
       debugLog(`[FunnelcakeClient] Direct lookup failed, trying fallbacks`);
@@ -910,6 +917,9 @@ export async function fetchVideoById(
       if (video) {
         debugLog(`[FunnelcakeClient] Found video via user videos`);
         return video;
+      }
+      if (directError) {
+        throw directError;
       }
     }
 

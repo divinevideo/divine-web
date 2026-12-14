@@ -11,6 +11,7 @@ import { nip19 } from 'nostr-tools';
 import { VideoPage } from './VideoPage';
 import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 import { NIP19Page } from './NIP19Page';
+import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { initializeI18n } from '@/lib/i18n';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import type { ParsedVideoData } from '@/types/video';
@@ -270,7 +271,7 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
   });
 
-  it('keeps playing the resolved archive clip when the subsequent event-ID lookup returns null', async () => {
+  it('keeps playing the resolved archive clip when the subsequent event-ID lookup fails transiently', async () => {
     const resolvedEventId = 'd'.repeat(64);
     mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
       if (lookupId === 'legacy12345') {
@@ -280,13 +281,124 @@ describe('VideoPage author-named video links', () => {
           classic: true, platform: 'vine',
         };
       }
-      return null;
+      throw new Error('Funnelcake temporarily unavailable (503)');
     });
 
     client = renderAt('/v/legacy12345');
 
     expect(await screen.findByTestId('video-card')).toHaveTextContent(resolvedEventId);
     expect(screen.queryByText(/not found/i)).not.toBeInTheDocument();
+  });
+
+  it('clears playback and closes fullscreen when the pinned event lookup returns definitive removal while alias stays cached', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    let resolveEventLookup!: (value: unknown) => void;
+    mockFetchVideoById.mockImplementation((_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-removed-event') {
+        return Promise.resolve({
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+          classic: true, platform: 'vine',
+        });
+      }
+      return new Promise((resolve) => {
+        resolveEventLookup = resolve;
+      });
+    });
+
+    function FullscreenHarness() {
+      const { state, enterFullscreen } = useFullscreenFeed();
+      return (
+        <>
+          <output aria-label="Fullscreen open">{String(state.isOpen)}</output>
+          <button
+            type="button"
+            onClick={() => enterFullscreen([{
+              id: resolvedEventId,
+              pubkey: AUTHOR,
+              kind: 34236,
+              createdAt: 1_700_000_000,
+              content: '',
+              videoUrl: 'https://media.example/classic.mp4',
+              hashtags: [],
+              reposts: [],
+              isVineMigrated: true,
+              vineId: SHARED_D_TAG,
+            }], 0)}
+          >
+            Open pinned fullscreen
+          </button>
+        </>
+      );
+    }
+
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <UnheadProvider head={createHead()}>
+        <QueryClientProvider client={client}>
+          <FullscreenFeedProvider>
+            <FullscreenHarness />
+            <MemoryRouter initialEntries={['/v/legacy-removed-event']}>
+              <Routes>
+                <Route path="/v/:legacyVineId" element={<><LegacyVineVideoPage /><CurrentLocation /></>} />
+              </Routes>
+            </MemoryRouter>
+          </FullscreenFeedProvider>
+        </QueryClientProvider>
+      </UnheadProvider>,
+    );
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(resolvedEventId);
+    fireEvent.click(screen.getByRole('button', { name: 'Open pinned fullscreen' }));
+    expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('true');
+
+    // Exact-event lookup resolves to null (definitive 404/410 with throwOnError).
+    resolveEventLookup(null);
+
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('false');
+    });
+  });
+
+  it('keeps Play all on the archive page when archive moderation is stricter than the matching search feed row', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-stricter-playall' || lookupId === resolvedEventId) {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'stricter-playall-d', video_url: 'https://media.example/restricted.mp4',
+          age_restricted: true, classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+    mockSearchVideos.mockResolvedValue({
+      videos: [
+        {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'stricter-playall-d', video_url: 'https://media.example/restricted.mp4',
+        },
+        {
+          id: 'f'.repeat(64), pubkey: 'b'.repeat(64), kind: 34236, created_at: 1_700_000_005,
+          d_tag: 'other-clip', video_url: 'https://media.example/other.mp4',
+        },
+      ],
+    });
+
+    client = renderAt('/v/legacy-stricter-playall?source=search&q=classic');
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards).toHaveLength(2);
+      expect(cards[0]).toHaveAttribute('data-age-restricted', 'true');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/v/legacy-stricter-playall?source=search&q=classic&play=compilation&event=${resolvedEventId}`,
+    );
   });
 
   it('keeps the resolved archive clip and source search queue when both archive lookups succeed via REST', async () => {
@@ -369,7 +481,7 @@ describe('VideoPage author-named video links', () => {
           age_restricted: true, classic: true, platform: 'vine',
         };
       }
-      return null;
+      throw new Error('Funnelcake temporarily unavailable');
     });
 
     client = renderAt('/v/legacy-restricted-ws');

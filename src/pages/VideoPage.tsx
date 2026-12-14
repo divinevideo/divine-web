@@ -326,7 +326,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     enabled: Boolean(lookupId) && !isRestorations,
     isVideoVisible: isContextPageVideoVisible,
     preserveContextVideos: Boolean(archiveEventId),
+    distinguishNotFound: Boolean(archiveEventId),
   });
+  const isPinnedArchiveRemoved = Boolean(
+    archiveEventId && !isRestorations && standardPlayback.isDefinitiveNotFound,
+  );
   const {
     video: funnelcakeVideo,
     videos: funnelcakeVideos,
@@ -360,7 +364,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     () => isFeaturedTabUnavailable ? { source: 'trending' } : context,
     [context, isFeaturedTabUnavailable]
   );
-  const shouldEnableWebsocketNavigation = !isRestorations && !!lookupId && !funnelcakeLoading && (
+  const shouldEnableWebsocketNavigation = !isRestorations && !isPinnedArchiveRemoved && !!lookupId && !funnelcakeLoading && (
     !funnelcakeVideo ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)
   );
@@ -415,6 +419,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ),
   );
   const fallbackArchiveVideo = knownArchiveRestrictions
+    && !isPinnedArchiveRemoved
     && !(isRestorations && (
       awaitingRestorationBatch
       || exactRestorationWasFiltered
@@ -423,7 +428,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ))
     ? knownArchiveRestrictions
     : undefined;
-  const resolvedCurrentVideo = funnelcakeVideo || wsVideo || fallbackArchiveVideo;
+  const resolvedCurrentVideo = isPinnedArchiveRemoved
+    ? undefined
+    : (funnelcakeVideo || wsVideo || fallbackArchiveVideo);
   const currentVideo = useMemo(
     () => resolvedCurrentVideo
       ? mergeKnownRestrictions(resolvedCurrentVideo, knownArchiveRestrictions)
@@ -495,10 +502,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ];
   }, [fallbackArchiveVideo, isSameRouteOrArchive, knownArchiveRestrictions]);
   const videos = useMemo(
-    () => applyArchiveQueue(rawVideos, prependedFallbackArchive),
-    [applyArchiveQueue, prependedFallbackArchive, rawVideos],
+    () => (isPinnedArchiveRemoved ? undefined : applyArchiveQueue(rawVideos, prependedFallbackArchive)),
+    [applyArchiveQueue, isPinnedArchiveRemoved, prependedFallbackArchive, rawVideos],
   );
-  const isLoading = !fallbackArchiveVideo && (funnelcakeLoading || (!funnelcakeVideo && wsLoading));
+  const isLoading = !fallbackArchiveVideo && !isPinnedArchiveRemoved && (funnelcakeLoading || (!funnelcakeVideo && wsLoading));
 
   usePageContentReady(isLoading ? null : currentVideo ? 'ready' : 'error');
 
@@ -1022,7 +1029,25 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Filled by PlaybackStateMirror; the page itself stays off the context.
   const playbackRef = useRef<VideoPlaybackContextType | null>(null);
   const [autoPlayActiveVideoId, setAutoPlayActiveVideoId] = useState<string | null>(null);
-  const { enterFullscreen } = useFullscreenFeed();
+  const { state: fullscreenState, enterFullscreen, exitFullscreen, setVideosForFullscreen } = useFullscreenFeed();
+  useEffect(() => {
+    if (!isPinnedArchiveRemoved || !archiveEventId) return;
+    if (
+      fullscreenState.isOpen
+      && fullscreenState.videos.some(video => video.id === archiveEventId)
+    ) {
+      exitFullscreen(fullscreenState.requestId);
+    }
+    setVideosForFullscreen([], undefined, false);
+  }, [
+    archiveEventId,
+    exitFullscreen,
+    fullscreenState.isOpen,
+    fullscreenState.requestId,
+    fullscreenState.videos,
+    isPinnedArchiveRemoved,
+    setVideosForFullscreen,
+  ]);
 
   // Tracked only with Auto-play on. Play all reads the live clip when clicked.
   const inlineActiveVideoId = autoPlayEnabled ? autoPlayActiveVideoId : null;
@@ -1205,8 +1230,19 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       cleanBasePath = '/home';
     }
 
+    const rawMatchingArchive = knownArchiveRestrictions && rawVideos
+      ? rawVideos.find(video => isSameVideoOrAddress(video, knownArchiveRestrictions))
+      : undefined;
+    const archiveAddsStricterRestrictions = Boolean(
+      knownArchiveRestrictions && rawMatchingArchive && (
+        (Boolean(knownArchiveRestrictions.ageRestricted) && !rawMatchingArchive.ageRestricted)
+        || (knownArchiveRestrictions.contentWarnings ?? []).some(
+          warning => !(rawMatchingArchive.contentWarnings ?? []).includes(warning),
+        )
+      ),
+    );
     const startVideoInSourceFeed = !startVideo || !prependedFallbackArchive || Boolean(rawVideos?.some(video => video.id === startVideo.id));
-    if (cleanBasePath && startVideoInSourceFeed) {
+    if (cleanBasePath && startVideoInSourceFeed && !archiveAddsStricterRestrictions) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
         videoId: startVideo?.id,
         exactEventId: Boolean(archiveEventId),
@@ -1240,6 +1276,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,
+    knownArchiveRestrictions,
     navigate,
     pathname,
     prefetchVideos,

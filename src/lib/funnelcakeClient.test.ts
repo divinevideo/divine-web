@@ -1152,6 +1152,23 @@ describe('funnelcakeClient', () => {
       await expect(
         fetchVideoById(API_URL, 'clip-gone', undefined, undefined, { throwOnError: true }),
       ).resolves.toBeNull();
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response('Gone', { status: 410 }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-deleted', TEST_PUBKEY, undefined, { throwOnError: true }),
+      ).resolves.toBeNull();
+
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce(new Response('Service Unavailable', { status: 503 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ videos: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }));
+      await expect(
+        fetchVideoById(API_URL, 'clip-503', TEST_PUBKEY, undefined, { throwOnError: true }),
+      ).rejects.toThrow();
     });
   });
 });
