@@ -659,6 +659,40 @@ describe('useZaps', () => {
         description: 'zapDialog.pendingDescription',
       }));
       expect(toastTitles()).not.toContain('zapDialog.weblnFailedTitle');
+
+      // 3. Ambiguous TimeoutError mentioning rejection phrases must also stay
+      // pending on both initial send and direct WebLN retry.
+      mocks.toast.mockClear();
+      const ambiguousTimeout = Object.assign(
+        new Error('Timed out checking whether the user rejected the payment.'),
+        { name: 'TimeoutError' },
+      );
+      const third = setup(weblnWith(async () => {
+        throw ambiguousTimeout;
+      }));
+      await waitFor(() => expect(third.result.current.isResolvingRecipient).toBe(false));
+      await act(() => third.result.current.zap(21, 'Ambiguous timeout initial'));
+      expect(third.result.current.invoice).toBeNull();
+      expect(toastTitles()).toEqual(['zapDialog.pendingTitle']);
+
+      mocks.toast.mockClear();
+      const retryTimeoutSendPayment = vi.fn()
+        .mockRejectedValueOnce(new Error('User rejected'))
+        .mockRejectedValueOnce(ambiguousTimeout);
+      const fourth = setup({ sendPayment: retryTimeoutSendPayment } as unknown as WebLNProvider);
+      await waitFor(() => expect(fourth.result.current.isResolvingRecipient).toBe(false));
+      await act(() => fourth.result.current.zap(21, 'Initial decline before timeout'));
+      expect(fourth.result.current.invoice).toBe('lnbc1invoice');
+      mocks.toast.mockClear();
+
+      await act(() => fourth.result.current.payInvoiceWithWebLN());
+      expect(fourth.result.current.invoice).toBeNull();
+      expect(fourth.result.current.invoiceAmount).toBeNull();
+      expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'zapDialog.pendingTitle',
+        description: 'zapDialog.pendingDescription',
+      }));
+      expect(toastTitles()).not.toContain('zapDialog.weblnFailedTitle');
     });
   });
 });

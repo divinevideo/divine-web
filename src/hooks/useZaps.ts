@@ -42,17 +42,18 @@ const DEFINITE_WEBLN_REFUSAL_NAMES = new Set([
 
 /**
  * Treat a WebLN error as a definite non-payment refusal only when the provider
- * throws a known pre-payment WebLN refusal class/name or an explicit user
- * rejection/cancellation. Any transport, fetch, timeout, internal, or unknown
- * error leaves the outcome indeterminate and must stay pending.
+ * throws a known pre-payment WebLN refusal class/name, or a plain `Error` whose
+ * entire message is an unambiguous standalone user refusal. Any named non-refusal
+ * error (`TimeoutError`, `AbortError`, `TypeError`, `ConnectionError`, etc.) or
+ * ambiguous message leaves settlement indeterminate and must stay pending.
  */
 function isDefiniteWeblnRefusal(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (DEFINITE_WEBLN_REFUSAL_NAMES.has(error.name)) return true;
-  if (error.name === 'TypeError' || error.name === 'ConnectionError' || error.name === 'InternalError') {
-    return false;
-  }
-  return /\buser\s+(rejected|declined|cancell?ed|denied)\b/i.test(error.message);
+  if (error.name !== 'Error') return false;
+  return /^user\s+(rejected|declined|cancell?ed|denied)(\s+(the\s+)?(request|payment|prompt))?\.?$/i.test(
+    error.message.trim(),
+  );
 }
 
 export interface IssuedZapInvoice {
