@@ -3,6 +3,7 @@
 All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
+- **FEATURE**: iOS Universal Links for short links — added `/l/*` to `apple-app-site-association` (and to the build's `verify-well-known` check) so shared short links open the Divine app when installed; app-side handling in divinevideo/divine-mobile#10506, first shipped in iOS 1.0.27
 - **FEATURE**: A creator's series at `/series/{pubkey}` — a page listing the creator's series for browsers. `apple-app-site-association` does not claim `/series/*` yet; that waits for an app release with divinevideo/divine-mobile#11779
 - **FEATURE**: iOS Universal Links for people lists — added `/people-lists/*` to `apple-app-site-association` (and to the build's `verify-well-known` check) so shared people-list links open the Divine app when installed; app-side handling in divinevideo/divine-mobile#9742
 - **FEATURE**: iOS Universal Links for playlists — added `/list/*` to `apple-app-site-association` (and to the build's `verify-well-known` check) so playlist links open the Divine app when installed; app-side handling in divinevideo/divine-mobile#6094
