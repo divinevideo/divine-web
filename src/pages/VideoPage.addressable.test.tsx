@@ -444,6 +444,67 @@ describe('VideoPage author-named video links', () => {
     });
   });
 
+  it('keeps a confirmed removal in force across remounts with a stale cached miss during refetch and 503', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    let eventLookupMode: 'remove' | 'pending' | 'error' | 'restore' = 'remove';
+    let resolvePending!: (value: unknown) => void;
+    let rejectPending!: (reason?: unknown) => void;
+    mockFetchVideoById.mockImplementation((_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-revisit-removal') {
+        return Promise.resolve({
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+          classic: true, platform: 'vine',
+        });
+      }
+      if (eventLookupMode === 'remove') return Promise.resolve(null);
+      if (eventLookupMode === 'pending') {
+        return new Promise((resolve, reject) => {
+          resolvePending = resolve;
+          rejectPending = reject;
+        });
+      }
+      if (eventLookupMode === 'error') return Promise.reject(new Error('Transient 503 on revisit'));
+      return Promise.resolve({
+        id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+        d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+        classic: true, platform: 'vine',
+      });
+    });
+
+    client = renderAt('/v/legacy-revisit-removal');
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    });
+
+    // Unmount and mark the cached null stale without erasing it, then remount
+    // while the revalidation fetch is pending and later fails with HTTP 503.
+    cleanup();
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId], refetchType: 'none' });
+    eventLookupMode = 'pending';
+    renderAt('/v/legacy-revisit-removal', client);
+
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    });
+
+    rejectPending(new Error('Transient 503 on revisit'));
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    });
+
+    // Positive revalidation on a subsequent refetch restores playback.
+    eventLookupMode = 'restore';
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
+    await waitFor(() => {
+      expect(screen.getByTestId('video-card')).toHaveTextContent(resolvedEventId);
+    });
+    void resolvePending;
+  });
+
   it('does not reuse a cached ordinary-route null lookup as a confirmed removal on /v/', async () => {
     const resolvedEventId = 'd'.repeat(64);
     const neventRef = nip19.neventEncode({ id: resolvedEventId });

@@ -11,12 +11,22 @@ import type { ParsedVideoData } from '@/types/video';
 import RecentRestorationsPage from './RecentRestorationsPage';
 import VideoPage from './VideoPage';
 
-const lookups = vi.hoisted(() => ({ rest: vi.fn(), relay: vi.fn() }));
+const lookups = vi.hoisted(() => ({ rest: vi.fn(), relay: vi.fn(), isDefinitiveNotFound: false }));
 vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
 vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
   useVideoByIdFunnelcake: (options: { enabled: boolean }) => {
     lookups.rest(options);
-    return { video: null, videos: null, isLoading: false, windowOffset: 0, fetchedCount: 0 };
+    return {
+      video: null,
+      directVideo: null,
+      directRestrictionsAdded: false,
+      videos: null,
+      isLoading: false,
+      isLookupPending: false,
+      isDefinitiveNotFound: Boolean(options.enabled && lookups.isDefinitiveNotFound),
+      windowOffset: 0,
+      fetchedCount: 0,
+    };
   },
 }));
 vi.mock('@/hooks/useVideoNavigation', async (original) => ({
@@ -833,5 +843,96 @@ describe('Restorations playback', () => {
 
     expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
     expect(screen.queryByRole('article', { name: 'Seeking 503 archive clip' })).toBeNull();
+  });
+
+  it('honors definitive exact-event removal in Restorations playback and closes fullscreen', async () => {
+    const row = rawVideo(0, 'Removed restoration archive clip');
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [row, rawVideo(1)],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    lookups.isDefinitiveNotFound = false;
+
+    function FullscreenProbe() {
+      const { state, enterFullscreen } = useFullscreenFeed();
+      return (
+        <>
+          <output aria-label="Fullscreen open">{String(state.isOpen)}</output>
+          <button
+            type="button"
+            onClick={() => enterFullscreen([{
+              id: row.id,
+              pubkey: row.pubkey,
+              kind: 34236,
+              createdAt: row.created_at,
+              content: 'Removed restoration archive clip',
+              title: 'Removed restoration archive clip',
+              videoUrl: row.video_url,
+              hashtags: [],
+              reposts: [],
+              isVineMigrated: true,
+              vineId: row.d_tag,
+            }], 0)}
+          >
+            Open fullscreen
+          </button>
+        </>
+      );
+    }
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <FullscreenFeedProvider>
+          <FullscreenProbe />
+          <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={row.id}
+                    archiveVideo={{
+                      id: row.id,
+                      pubkey: row.pubkey,
+                      kind: 34236,
+                      createdAt: row.created_at,
+                      content: 'Removed restoration archive clip',
+                      title: 'Removed restoration archive clip',
+                      videoUrl: row.video_url,
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: row.d_tag,
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </FullscreenFeedProvider>
+      </QueryClientProvider>
+    );
+
+    try {
+      const view = render(tree());
+      expect(await screen.findByRole('article', { name: 'Removed restoration archive clip' })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Open fullscreen' }));
+      expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('true');
+
+      // Exact-event lookup confirms definitive removal: both inline playback and fullscreen close.
+      lookups.isDefinitiveNotFound = true;
+      view.rerender(tree());
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+        expect(screen.queryByRole('article', { name: 'Removed restoration archive clip' })).toBeNull();
+        expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('false');
+      });
+    } finally {
+      lookups.isDefinitiveNotFound = false;
+    }
   });
 });

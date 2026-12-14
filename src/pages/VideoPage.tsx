@@ -250,27 +250,56 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ? archiveVideo
     : undefined;
   const isRestorations = restorations !== undefined;
+  // Fast video loading via Funnelcake REST API (also runs exact-event
+  // verification for archive clips played inside Restorations).
+  const standardPlayback = useVideoByIdFunnelcake({
+    videoId: lookupId,
+    author: routeAuthor,
+    routeTarget,
+    pubkey: profileContextPubkey,
+    hashtag: context?.source === 'hashtag' ? context.hashtag : undefined,
+    query: context?.source === 'search' ? context.query : undefined,
+    featuredTabId: context?.source === 'featured' ? context.featuredTabId : undefined,
+    sortMode: context?.sortMode,
+    currentIndex: context?.currentIndex,
+    enabled: Boolean(lookupId) && (!isRestorations || Boolean(archiveEventId)),
+    isVideoVisible: isContextPageVideoVisible,
+    preserveContextVideos: Boolean(archiveEventId),
+    distinguishNotFound: Boolean(archiveEventId),
+  });
+  const isPinnedArchiveRemoved = Boolean(
+    archiveEventId && standardPlayback.isDefinitiveNotFound,
+  );
   const restorationVideosList = restorations?.videos;
   const restorationIsVideoAllowed = restorations?.isVideoAllowed;
   const restorationPages = restorations?.query.data?.pages;
   const archiveWithRestorationRestrictions = useMemo(() => {
-    if (!rawArchiveVideo || !restorationPages?.length) return rawArchiveVideo;
+    if (!rawArchiveVideo) return rawArchiveVideo;
     let merged = rawArchiveVideo;
-    for (const page of restorationPages) {
-      for (const video of page.videos) {
-        if (isSameVideoOrAddress(video, rawArchiveVideo)) {
-          merged = mergeKnownRestrictions(merged, video);
+    if (standardPlayback.directVideo) {
+      merged = mergeKnownRestrictions(merged, standardPlayback.directVideo);
+    }
+    if (restorationPages?.length) {
+      for (const page of restorationPages) {
+        for (const video of page.videos) {
+          if (isSameVideoOrAddress(video, rawArchiveVideo)) {
+            merged = mergeKnownRestrictions(merged, video);
+          }
         }
       }
     }
     return merged;
-  }, [rawArchiveVideo, restorationPages]);
+  }, [rawArchiveVideo, restorationPages, standardPlayback.directVideo]);
   const reconciledRestorationVideos = useMemo(() => {
     if (!restorationVideosList || !restorationIsVideoAllowed) return undefined;
-    if (!archiveWithRestorationRestrictions) return restorationVideosList;
+    if (!archiveWithRestorationRestrictions && !isPinnedArchiveRemoved) return restorationVideosList;
     let changed = false;
     const next: ParsedVideoData[] = [];
     for (const video of restorationVideosList) {
+      if (isPinnedArchiveRemoved && isRouteVideo(video)) {
+        changed = true;
+        continue;
+      }
       const merged = mergeKnownRestrictions(video, archiveWithRestorationRestrictions);
       if (merged !== video) changed = true;
       if (restorationIsVideoAllowed(merged)) {
@@ -280,7 +309,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       }
     }
     return changed ? next : restorationVideosList;
-  }, [restorationVideosList, restorationIsVideoAllowed, archiveWithRestorationRestrictions]);
+  }, [restorationVideosList, restorationIsVideoAllowed, archiveWithRestorationRestrictions, isPinnedArchiveRemoved, isRouteVideo]);
   const restorationVideo = reconciledRestorationVideos?.find(isRouteVideo) ?? null;
   const restorationBatchMatches = !restorations?.batch || restorations.batch === context?.restorationBatch;
   const exactRestorationWasFiltered = !restorationVideo && !routeTarget.address && (
@@ -295,7 +324,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   );
   const seekingRestoration = Boolean(
     restorations && restorationBatchMatches && !restorationVideo && !exactRestorationWasFiltered
-    && restorations.query.hasNextPage && !restorations.query.isError,
+    && !isPinnedArchiveRemoved && restorations.query.hasNextPage && !restorations.query.isError,
   );
   const retryRestorations = () => {
     if (!restorations) return;
@@ -312,43 +341,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     }
   }, [seekingRestoration, isFetchingRestorations, fetchNextRestorationsPage, loadedRestorationPages]);
 
-  // Fast video loading via Funnelcake REST API
-  const standardPlayback = useVideoByIdFunnelcake({
-    videoId: lookupId,
-    author: routeAuthor,
-    routeTarget,
-    pubkey: profileContextPubkey,
-    hashtag: context?.source === 'hashtag' ? context.hashtag : undefined,
-    query: context?.source === 'search' ? context.query : undefined,
-    featuredTabId: context?.source === 'featured' ? context.featuredTabId : undefined,
-    sortMode: context?.sortMode,
-    currentIndex: context?.currentIndex,
-    enabled: Boolean(lookupId) && !isRestorations,
-    isVideoVisible: isContextPageVideoVisible,
-    preserveContextVideos: Boolean(archiveEventId),
-    distinguishNotFound: Boolean(archiveEventId),
-  });
-  const [confirmedRemovedEventId, setConfirmedRemovedEventId] = useState<string | null>(null);
-  const exactArchiveRevalidated = Boolean(
-    archiveEventId
-    && !isRestorations
-    && standardPlayback.directVideo?.id === archiveEventId,
-  );
-  const nextConfirmedRemovedEventId = !archiveEventId || isRestorations
-    ? null
-    : standardPlayback.isDefinitiveNotFound
-      ? archiveEventId
-      : exactArchiveRevalidated
-        ? null
-        : confirmedRemovedEventId === archiveEventId
-          ? archiveEventId
-          : null;
-  if (nextConfirmedRemovedEventId !== confirmedRemovedEventId) {
-    setConfirmedRemovedEventId(nextConfirmedRemovedEventId);
-  }
-  const isPinnedArchiveRemoved = Boolean(
-    archiveEventId && !isRestorations && nextConfirmedRemovedEventId === archiveEventId,
-  );
   const {
     video: funnelcakeVideo,
     videos: funnelcakeVideos,
@@ -363,8 +355,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     error: funnelcakeError,
   } = isRestorations ? {
     ...standardPlayback,
-    video: restorationBatchMatches ? restorationVideo : null,
-    videos: reconciledRestorationVideos ?? restorations.videos,
+    video: restorationBatchMatches && !isPinnedArchiveRemoved ? restorationVideo : null,
+    videos: isPinnedArchiveRemoved
+      ? undefined
+      : (reconciledRestorationVideos ?? restorations.videos),
     windowOffset: 0,
     hasNextPage: restorations.query.hasNextPage && !restorations.expired,
     isFetchingNextPage: restorations.query.isFetchingNextPage,
@@ -417,6 +411,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const knownArchiveRestrictions = useMemo(() => {
     if (!archiveWithRestorationRestrictions) return undefined;
     let merged = archiveWithRestorationRestrictions;
+    if (standardPlayback.directVideo) merged = mergeKnownRestrictions(merged, standardPlayback.directVideo);
     if (funnelcakeVideo) merged = mergeKnownRestrictions(merged, funnelcakeVideo);
     if (wsVideo) merged = mergeKnownRestrictions(merged, wsVideo);
     if (rawVideos) {
@@ -427,7 +422,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       }
     }
     return merged;
-  }, [archiveWithRestorationRestrictions, funnelcakeVideo, wsVideo, rawVideos]);
+  }, [archiveWithRestorationRestrictions, standardPlayback.directVideo, funnelcakeVideo, wsVideo, rawVideos]);
   const awaitingRestorationBatch = Boolean(
     isRestorations && (
       (Boolean(context?.restorationBatch) && restorations.query.isPending)
@@ -1351,7 +1346,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   }
 
   if (isRestorations && !isLoading && !currentVideo) {
-    const canRetry = restorations.query.isError && !restorations.expired;
+    const canRetry = !isPinnedArchiveRemoved && restorations.query.isError && !restorations.expired;
     return (
       <div className="container py-6 space-y-4" role="alert">
         <p>{t(restorations.expired ? 'recentRestorations.expired' : canRetry ? 'profilePage.failedToLoadVideos' : 'videoPage.notFoundDescription')}</p>

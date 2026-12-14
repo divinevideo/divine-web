@@ -610,10 +610,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     isLoading,
     isLookupPending: singleVideoQuery.fetchStatus !== 'idle',
     isDefinitiveNotFound: Boolean(
-      distinguishNotFound
-      && singleVideoQuery.isSuccess
+      enabled
+      && distinguishNotFound
       && singleVideoQuery.data === null
-      && singleVideoQuery.fetchStatus === 'idle'
     ),
     error,
   };
