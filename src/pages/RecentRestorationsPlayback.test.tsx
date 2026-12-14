@@ -20,6 +20,7 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
       video: null,
       directVideo: null,
       directRevision: null,
+      directPreservedRestrictions: null,
       videos: null,
       isLoading: false,
       isLookupPending: false,

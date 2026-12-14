@@ -172,6 +172,7 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
     || hasAgeRestrictedContentWarning(event.tags);
 
   return {
+    id: typeof event.id === 'string' ? event.id : null,
     title: title || 'Video on Divine',
     description,
     thumbnail: imeta.image || defaultOgImage,

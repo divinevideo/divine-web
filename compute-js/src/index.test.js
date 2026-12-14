@@ -115,7 +115,7 @@ describe('original classic video paths', () => {
     publisher.serveRequest = async () => new Response('<html><title>Divine</title></html>', {
       headers: { 'Content-Type': 'text/html' },
     });
-    const fetchVideo = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
+    const fetchVideo = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
       event: {
         id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
         content: '',
@@ -134,7 +134,7 @@ describe('original classic video paths', () => {
       expect(html).toContain('<title>Classic clip</title>');
       expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
       expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
-      expect(fetchVideo).toHaveBeenCalledTimes(1);
+      expect(fetchVideo).toHaveBeenCalledTimes(2);
     } finally {
       fetchVideo.mockRestore();
     }
@@ -149,7 +149,7 @@ describe('original classic video paths', () => {
   ])(
     'looks up the original clip ID and serves video metadata for %s at %s%s',
     async (userAgent, encodedId, suffix) => {
-      const fetchVideo = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      const fetchVideo = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
         event: {
           id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
           content: '',
@@ -417,6 +417,59 @@ describe('original classic video paths', () => {
       const searchCrawlerHtml = await searchCrawlerResp.text();
       expect(searchCrawlerResp.status).toBe(200);
       expect(searchCrawlerHtml).toContain('VideoObject');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('applies stricter exact-event moderation on /v/ and /embed/ when the archive alias omits it', async () => {
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    const exactId = '9'.repeat(64);
+    const baseEvent = {
+      id: exactId,
+      pubkey: ALICE_PUBKEY,
+      kind: 34236,
+      created_at: 1_700_000_000,
+      content: 'Disputed archive clip',
+      tags: [
+        ['d', 'disputed-d'],
+        ['title', 'Disputed archive clip'],
+        ['imeta', 'url https://media.example/secret.mp4', 'm video/mp4', 'image https://media.example/secret.jpg'],
+      ],
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.includes(`/api/videos/${exactId}`)) {
+        return new Response(JSON.stringify({
+          event: baseEvent,
+          stats: { loops: 10 },
+          age_restricted: true,
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        event: baseEvent,
+        stats: { loops: 10 },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    try {
+      const browserResp = await dispatch('/v/legacy-disputed', 'divine.video');
+      const browserHtml = await browserResp.text();
+      expect(browserResp.status).toBe(200);
+      expect(browserHtml).not.toContain('https://media.example/secret.jpg');
+      expect(browserHtml).not.toContain('https://media.example/secret.mp4');
+      expect(browserHtml).not.toContain('VideoObject');
+
+      const crawlerResp = await dispatch('/v/legacy-disputed', 'divine.video', {
+        'User-Agent': 'Twitterbot/1.0',
+      });
+      const crawlerHtml = await crawlerResp.text();
+      expect(crawlerResp.status).toBe(200);
+      expect(crawlerHtml).not.toContain('https://media.example/secret.jpg');
+      expect(crawlerHtml).not.toContain('https://media.example/secret.mp4');
+
+      const embedResp = await dispatch('/embed/legacy-disputed', 'divine.video');
+      expect(embedResp.status).toBe(404);
     } finally {
       fetchSpy.mockRestore();
     }

@@ -45,7 +45,7 @@ interface UseVideoByIdOptions {
 
 type SingleVideoLookupResult =
   | { status: 'matched'; video: ParsedVideoData; wasRemoved?: false }
-  | { status: 'other'; video: ParsedVideoData; wasRemoved?: boolean }
+  | { status: 'other'; video: ParsedVideoData; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
   | { status: 'not_found'; wasRemoved?: true };
 
 interface UseVideoByIdResult {
@@ -54,6 +54,8 @@ interface UseVideoByIdResult {
   directVideo: ParsedVideoData | null;
   /** Non-target valid video returned by `/api/videos/{id}` (e.g., a newer revision at the same address). */
   directRevision: ParsedVideoData | null;
+  /** Verified exact-event moderation preserved when a later refresh returns a different revision. */
+  directPreservedRestrictions: ParsedVideoData | null;
   videos: ParsedVideoData[] | null;  // Neighboring videos for navigation
   featuredNavigationState: FeaturedNavigationState;
   featuredTab: ResolvedFeaturedTab | null;
@@ -510,7 +512,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         if (!routeTarget || isTarget(video)) return { status: 'matched', video };
         const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
-        return { status: 'other', video, wasRemoved };
+        const preservedRestrictions = previous?.status === 'matched'
+          ? previous.video
+          : previous?.status === 'other'
+            ? previous.preservedRestrictions
+            : undefined;
+        return { status: 'other', video, wasRemoved, preservedRestrictions };
       }
       if (video && isTarget(video)) return { status: 'matched', video };
       // `/api/videos/{d}` found nothing, or answered with another account's
@@ -526,29 +533,42 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
   const directVideo = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
   const directRevision = singleVideoQuery.data?.status === 'other' ? singleVideoQuery.data.video : null;
-  const directModerationSource = directVideo ?? directRevision;
+  const directPreservedRestrictions = singleVideoQuery.data?.status === 'other'
+    ? (singleVideoQuery.data.preservedRestrictions ?? null)
+    : null;
+  const directModerationSources = useMemo(
+    () => [directVideo, directRevision, directPreservedRestrictions].filter((v): v is ParsedVideoData => v !== null),
+    [directPreservedRestrictions, directRevision, directVideo],
+  );
   const video = useMemo(() => {
     if (contextVideo) {
-      if (!directModerationSource) return contextVideo;
-      const sameAddress = contextVideo.id === directModerationSource.id
-        || videoAddress(contextVideo) === videoAddress(directModerationSource);
-      return sameAddress ? mergeDuplicateRestrictions(contextVideo, directModerationSource) : contextVideo;
+      let merged = contextVideo;
+      for (const source of directModerationSources) {
+        if (merged.id === source.id || videoAddress(merged) === videoAddress(source)) {
+          merged = mergeDuplicateRestrictions(merged, source);
+        }
+      }
+      return merged;
     }
     return directVideo;
-  }, [contextVideo, directModerationSource, directVideo]);
+  }, [contextVideo, directModerationSources, directVideo]);
   const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {
-    if (!baseVideos || !directModerationSource) return baseVideos;
-    const directKey = videoAddress(directModerationSource);
+    if (!baseVideos || directModerationSources.length === 0) return baseVideos;
     let changed = false;
     const merged = baseVideos.map((item) => {
-      if (item.id !== directModerationSource.id && videoAddress(item) !== directKey) return item;
-      const next = mergeDuplicateRestrictions(item, directModerationSource);
+      let next = item;
+      const itemKey = videoAddress(item);
+      for (const source of directModerationSources) {
+        if (next.id === source.id || itemKey === videoAddress(source)) {
+          next = mergeDuplicateRestrictions(next, source);
+        }
+      }
       if (next !== item) changed = true;
       return next;
     });
     return changed ? merged : baseVideos;
-  }, [baseVideos, directModerationSource]);
+  }, [baseVideos, directModerationSources]);
   const featuredPagesLoaded = featuredVideosData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
     if (!featuredTabId) return 'not-featured';
@@ -597,6 +617,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     video,
     directVideo,
     directRevision,
+    directPreservedRestrictions,
     videos,
     featuredNavigationState,
     featuredTab: featuredTabState.tab,

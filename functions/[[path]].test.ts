@@ -26,7 +26,12 @@ describe('functions/[[path]]', () => {
         });
       }
 
-      if (url.includes('/api/videos/abc123') || url.endsWith('/api/videos/legacy12345') || url.endsWith('/api/videos/legacy%3Ftitle')) {
+      if (
+        url.includes('/api/videos/abc123')
+        || url.endsWith('/api/videos/legacy12345')
+        || url.endsWith('/api/videos/legacy%3Ftitle')
+        || url.endsWith(`/api/videos/${ARCHIVE_EVENT_ID}`)
+      ) {
         return new Response(JSON.stringify({
           event: {
             id: url.includes('/api/videos/abc123') ? 'abc123' : ARCHIVE_EVENT_ID,
@@ -201,6 +206,56 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
     expect(html).toContain('property="og:url" content="https://divine.video/v/legacy12345"');
     expect(html).not.toContain('preview.pages.dev/v/');
+  });
+
+  it('suppresses /v/ clip media when the exact-event lookup adds an age restriction omitted by the alias lookup', async () => {
+    const restrictedEventId = 'e'.repeat(64);
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/videos/legacy-stale-mod')) {
+        return new Response(JSON.stringify({
+          event: {
+            id: restrictedEventId,
+            content: 'Stale unflagged alias',
+            tags: [
+              ['d', 'stale-mod-d'],
+              ['title', 'Stale unflagged alias'],
+              ['imeta', 'url https://media.divine.video/secret.mp4', 'm video/mp4', 'image https://media.divine.video/secret.jpg'],
+            ],
+          },
+          stats: {},
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.endsWith(`/api/videos/${restrictedEventId}`)) {
+        return new Response(JSON.stringify({
+          event: {
+            id: restrictedEventId,
+            content: 'Restricted exact event',
+            tags: [
+              ['d', 'stale-mod-d'],
+              ['title', 'Restricted exact event'],
+              ['imeta', 'url https://media.divine.video/secret.mp4', 'm video/mp4', 'image https://media.divine.video/secret.jpg'],
+            ],
+          },
+          stats: {},
+          age_restricted: true,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return baseFetch(input, init);
+    });
+
+    const response = await onRequest({
+      request: new Request('https://divine.video/v/legacy-stale-mod'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    const html = await response.text();
+    expect(response.status).toBe(200);
+    expect(html).not.toContain('https://media.divine.video/secret.jpg');
+    expect(html).not.toContain('https://media.divine.video/secret.mp4');
+    expect(html).not.toContain('name="twitter:card" content="player"');
   });
 
   it('keeps an encoded video identifier intact when the path has a trailing slash', async () => {

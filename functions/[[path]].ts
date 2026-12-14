@@ -162,9 +162,38 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
       return null;
     }
 
-    const payload = await response.json() as VideoApiResponse;
+    let payload = await response.json() as VideoApiResponse;
     if (!payload.event) {
       return null;
+    }
+
+    // Reconcile archive aliases against the resolved exact-event endpoint so
+    // social previews match the hydrated player's moderation and removal state.
+    const resolvedEventId = payload.event.id;
+    if (isLegacyAlias && resolvedEventId && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
+      const exactResponse = await fetch(`${FUNNELCAKE_API_URL}/api/videos/${encodeURIComponent(resolvedEventId)}`);
+      if (!exactResponse.ok) {
+        return null;
+      }
+      const exactPayload = await exactResponse.json() as VideoApiResponse;
+      if (!exactPayload.event) {
+        return null;
+      }
+      const exactWarningTags = (exactPayload.event.tags ?? []).filter(
+        (tag) => tag[0] === 'content-warning' || (tag[0] === 'l' && tag[2] === 'content-warning'),
+      );
+      const exactAgeRestricted =
+        exactPayload.age_restricted === true
+        || exactPayload.moderation_status === 'age_restricted'
+        || exactPayload.stats?.age_restricted === true
+        || exactPayload.stats?.moderation_status === 'age_restricted';
+      payload = {
+        ...payload,
+        ...(exactAgeRestricted ? { age_restricted: true } : {}),
+        ...(exactWarningTags.length > 0
+          ? { event: { ...payload.event, tags: [...(payload.event.tags ?? []), ...exactWarningTags] } }
+          : {}),
+      };
     }
 
     // Funnelcake can resolve origin IDs that /video/ would not recognize. The

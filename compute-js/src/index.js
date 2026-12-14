@@ -223,7 +223,9 @@ async function routeRequest(event) {
     if (videoId) {
       let videoMeta = null;
       try {
-        videoMeta = await fetchVideoMetadata(videoId);
+        videoMeta = await fetchVideoMetadata(videoId, undefined, {
+          verifyExactEvent: !/^[0-9a-f]{64}$/i.test(decodeRouteId(videoId)),
+        });
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
       }
@@ -1122,29 +1124,75 @@ function isSocialMediaCrawler(request) {
 }
 
 /**
+ * Fetch a single `/api/videos/{id}` payload without following archive alias verification.
+ */
+async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
+  const response = await fetchFromFunnelcake(funnelcakeTarget, `/api/videos/${videoId}`);
+  if (response.status === 404 || response.status === 410) {
+    console.log('Funnelcake API returned not found:', response.status);
+    return { status: 'not_found' };
+  }
+  if (!response.ok) {
+    console.log('Funnelcake API returned:', response.status);
+    return { status: 'error' };
+  }
+
+  const result = await response.json();
+  const meta = transformVideoApiResponse(result, { defaultOgImage: DEFAULT_OG_IMAGE });
+  if (!meta) {
+    return { status: 'error' };
+  }
+  console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
+  return { status: 'ok', meta };
+}
+
+/**
  * Fetch video metadata from Funnelcake API with explicit status so callers can
  * distinguish definite 404/410 removals from transient upstream errors.
+ * When `verifyExactEvent` is set and an archive alias resolves to a different
+ * event ID, also checks `/api/videos/{eventId}` so edge HTML/previews match the
+ * resolved event's moderation and removal state.
  */
-async function fetchVideoMetadataWithStatus(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost()) {
+async function fetchVideoMetadataWithStatus(
+  videoId,
+  funnelcakeTarget = getFunnelcakeOriginForApiHost(),
+  { verifyExactEvent = false } = {},
+) {
   if (isAddressableVideoRouteId(videoId)) return { status: 'not_found' };
   try {
-    const response = await fetchFromFunnelcake(funnelcakeTarget, `/api/videos/${videoId}`);
-    if (response.status === 404 || response.status === 410) {
-      console.log('Funnelcake API returned not found:', response.status);
-      return { status: 'not_found' };
-    }
-    if (!response.ok) {
-      console.log('Funnelcake API returned:', response.status);
-      return { status: 'error' };
+    const primary = await fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget);
+    if (primary.status !== 'ok') {
+      return primary;
     }
 
-    const result = await response.json();
-    const meta = transformVideoApiResponse(result, { defaultOgImage: DEFAULT_OG_IMAGE });
-    if (!meta) {
-      return { status: 'error' };
+    const meta = primary.meta;
+    const resolvedEventId = typeof meta.id === 'string' ? meta.id : null;
+    if (
+      verifyExactEvent
+      && resolvedEventId
+      && resolvedEventId.toLowerCase() !== decodeRouteId(videoId).toLowerCase()
+    ) {
+      const exact = await fetchSingleVideoMetadataWithStatus(
+        encodeURIComponent(resolvedEventId),
+        funnelcakeTarget,
+      );
+      if (exact.status === 'not_found') {
+        return { status: 'not_found' };
+      }
+      if (exact.status !== 'ok') {
+        return { status: 'error' };
+      }
+      return {
+        status: 'ok',
+        meta: {
+          ...meta,
+          age_restricted: Boolean(meta.age_restricted || exact.meta.age_restricted),
+          has_content_warning: Boolean(meta.has_content_warning || exact.meta.has_content_warning),
+        },
+      };
     }
-    console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
-    return { status: 'ok', meta };
+
+    return primary;
   } catch (err) {
     console.error('Failed to fetch video metadata:', err.message);
     return { status: 'error' };
@@ -1154,8 +1202,8 @@ async function fetchVideoMetadataWithStatus(videoId, funnelcakeTarget = getFunne
 /**
  * Fetch video metadata from Funnelcake API using Fastly backend
  */
-async function fetchVideoMetadata(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost()) {
-  const result = await fetchVideoMetadataWithStatus(videoId, funnelcakeTarget);
+async function fetchVideoMetadata(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost(), options) {
+  const result = await fetchVideoMetadataWithStatus(videoId, funnelcakeTarget, options);
   return result.status === 'ok' ? result.meta : null;
 }
 
@@ -1200,7 +1248,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     // Fetch video metadata from Funnelcake
     let videoMeta = null;
     try {
-      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget);
+      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { verifyExactEvent: isLegacyAlias });
     } catch (e) {
       console.error('Failed to fetch video metadata:', e.message);
     }
@@ -1273,7 +1321,7 @@ function handleVideoPage(event, request, { videoId, isLegacyAlias, staticAssets,
     isLegacyAlias,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
-    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget),
+    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, { verifyExactEvent: isLegacyAlias }),
     renderVideoPage,
     createHeaders: createEdgeTemplateHeaders,
     createResponse: (html, headers) => compressHtmlResponse(html, request, headers),

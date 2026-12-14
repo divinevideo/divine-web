@@ -448,6 +448,56 @@ describe('VideoPage author-named video links', () => {
     expect(screen.queryByText('Video not found')).not.toBeInTheDocument();
   });
 
+  it('preserves the pinned event’s verified age restriction when a later refresh returns an unflagged different revision', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const unflaggedNewerRevisionId = '7'.repeat(64);
+    let returnUnflaggedOtherRevision = false;
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-keep-verified-flag') {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/older.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+          classic: true, platform: 'vine',
+        };
+      }
+      if (!returnUnflaggedOtherRevision) {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/older.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+          age_restricted: true, classic: true, platform: 'vine',
+        };
+      }
+      return {
+        id: unflaggedNewerRevisionId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
+        d_tag: SHARED_D_TAG, video_url: 'https://media.example/newer.mp4',
+        thumbnail: 'https://media.example/secret.jpg',
+        classic: true, platform: 'vine',
+      };
+    });
+
+    client = renderAt('/v/legacy-keep-verified-flag');
+
+    await waitFor(() => {
+      const card = screen.getByTestId('video-card');
+      expect(card).toHaveTextContent(resolvedEventId);
+      expect(card).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+    });
+
+    // Background refresh returns an unflagged different revision: pinned event keeps its verified restriction.
+    returnUnflaggedOtherRevision = true;
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
+
+    await waitFor(() => {
+      const card = screen.getByTestId('video-card');
+      expect(card).toHaveTextContent(resolvedEventId);
+      expect(card).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+    });
+  });
+
   it('keeps Play all on the archive page when archive moderation is stricter than the matching search feed row', async () => {
     const resolvedEventId = 'd'.repeat(64);
     mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
