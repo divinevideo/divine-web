@@ -17,7 +17,7 @@ interface FullscreenFeedContextType {
   exitFullscreen: (requestId: number) => void;
   // For BottomNav to trigger fullscreen on current feed
   requestFullscreen: () => void;
-  setVideosForFullscreen: (videos: ParsedVideoData[], onLoadMore?: () => void, hasMore?: boolean) => void;
+  setVideosForFullscreen: (videos: ParsedVideoData[], onLoadMore?: () => void, hasMore?: boolean) => () => boolean;
   // For load more functionality
   onLoadMore?: () => void;
   hasMore?: boolean;
@@ -37,7 +37,7 @@ const NOOP_FULLSCREEN_FEED: FullscreenFeedContextType = {
   enterFullscreen: () => {},
   exitFullscreen: () => {},
   requestFullscreen: () => {},
-  setVideosForFullscreen: () => {},
+  setVideosForFullscreen: () => () => false,
   onLoadMore: undefined,
   hasMore: false,
   updateVideos: () => {},
@@ -53,6 +53,7 @@ export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
 
   // Store current feed videos in a ref so registering feeds does not re-render consumers
   const feedVideosRef = useRef<ParsedVideoData[]>([]);
+  const registrationRef = useRef<symbol>();
   const onLoadMoreRef = useRef<(() => void) | undefined>();
   const [hasMore, setHasMore] = useState<boolean>(false);
 
@@ -80,10 +81,22 @@ export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
 
   // Called by VideoFeed/pages to register their videos
   const setVideosForFullscreen = useCallback((videos: ParsedVideoData[], onLoadMore?: () => void, hasMoreVideos?: boolean) => {
+    const registration = Symbol();
+    registrationRef.current = registration;
     feedVideosRef.current = videos;
     onLoadMoreRef.current = onLoadMore;
     const nextHasMore = hasMoreVideos ?? false;
     setHasMore(prev => (prev === nextHasMore ? prev : nextHasMore));
+
+    // A child feed can register before the outgoing parent grid is disabled.
+    return () => {
+      if (registrationRef.current !== registration) return false;
+      registrationRef.current = undefined;
+      feedVideosRef.current = [];
+      onLoadMoreRef.current = undefined;
+      setHasMore(false);
+      return true;
+    };
   }, []);
 
   // Update videos when more are loaded (called by VideoFeed/pages after fetchNextPage)

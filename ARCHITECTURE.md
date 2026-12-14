@@ -75,6 +75,9 @@ contexts (`AppContext`, `VideoPlaybackContext`, `FullscreenFeedContext`,
 and subscriptions against Nostr relays. Auth uses `@divinevideo/login` with
 `NostrLoginProvider`, hydrated from cross-subdomain cookies.
 
+`FullscreenFeedContext` gives each feed a release callback for its own queue.
+Disabling a grid leaves the list’s newly registered pagination callback intact.
+
 `useCurrentUser()` only returns a user that can sign. While a saved sign-in is
 still loading (a hosted session resolving, or a saved browser-extension login
 waiting up to two seconds for the extension to load), it returns no user and

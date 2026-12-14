@@ -42,7 +42,7 @@ export function useCompilationFullscreen({
     exitFullscreen,
   } = useFullscreenFeed();
   const hasOpenedRef = useRef(false);
-  const wasSyncedRef = useRef(false);
+  const releaseFeedRef = useRef<() => boolean>();
   const fetchedAtProgressRef = useRef<number | null>(null);
   const fetchNextPageRef = useRef(fetchNextPage);
   fetchNextPageRef.current = fetchNextPage;
@@ -51,9 +51,9 @@ export function useCompilationFullscreen({
 
   useEffect(() => {
     if (!enabled || videos.length === 0) {
-      if (wasSyncedRef.current) {
-        wasSyncedRef.current = false;
-        setVideosForFullscreen([], undefined, false);
+      const released = releaseFeedRef.current?.();
+      releaseFeedRef.current = undefined;
+      if (released) {
         const live = fullscreenStateRef.current;
         if (live.isOpen) {
           exitFullscreen(live.requestId);
@@ -62,8 +62,7 @@ export function useCompilationFullscreen({
       return;
     }
 
-    wasSyncedRef.current = true;
-    setVideosForFullscreen([...videos], fetchNextPage, hasNextPage);
+    releaseFeedRef.current = setVideosForFullscreen([...videos], fetchNextPage, hasNextPage);
   }, [enabled, exitFullscreen, fetchNextPage, hasNextPage, setVideosForFullscreen, videos]);
 
   useEffect(() => {
