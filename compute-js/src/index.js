@@ -1149,7 +1149,10 @@ async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
 }
 
 function fetchArchiveModeration(url) {
+  const name = 'archive-moderation';
+  if (Backend.exists(name)) return fetch(url, { backend: name });
   const backend = new Backend({
+    name,
     target: MODERATION_HOST,
     hostOverride: MODERATION_HOST,
     useSSL: true,

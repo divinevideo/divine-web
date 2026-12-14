@@ -143,6 +143,10 @@ describe('original classic video paths', () => {
       expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
       expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
       expect(fetchVideo).toHaveBeenCalledTimes(3);
+      expect(fetchVideo).toHaveBeenCalledWith(
+        `https://moderation-api.divine.video/check-result/${publicHash}`,
+        { backend: expect.objectContaining({ name: 'archive-moderation', useSSL: true, target: 'moderation-api.divine.video' }) },
+      );
     } finally {
       fetchVideo.mockRestore();
     }
