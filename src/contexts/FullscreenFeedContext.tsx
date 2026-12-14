@@ -89,12 +89,16 @@ export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
   // Update videos when more are loaded (called by VideoFeed/pages after fetchNextPage)
   const updateVideos = useCallback((videos: ParsedVideoData[]) => {
     feedVideosRef.current = videos;
-    // Also update state if fullscreen is open
+    // Also update state if fullscreen is open and the queue actually changed
     setState(prev => {
-      if (prev.isOpen) {
-        return { ...prev, videos };
+      if (!prev.isOpen) return prev;
+      if (
+        prev.videos.length === videos.length
+        && prev.videos.every((item, index) => item === videos[index])
+      ) {
+        return prev;
       }
-      return prev;
+      return { ...prev, videos };
     });
   }, []);
 

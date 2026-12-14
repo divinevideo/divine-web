@@ -250,21 +250,50 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     ? archiveVideo
     : undefined;
   const isRestorations = restorations !== undefined;
+  const restorationVideosList = restorations?.videos;
+  const restorationIsVideoAllowed = restorations?.isVideoAllowed;
+  const restorationPages = restorations?.query.data?.pages;
+  const matchingRawRestorationRow = useMemo(() => {
+    if (!rawArchiveVideo || !restorationPages?.length) return undefined;
+    for (const page of restorationPages) {
+      const match = page.videos.find((video) => isSameVideoOrAddress(video, rawArchiveVideo));
+      if (match) return match;
+    }
+    return undefined;
+  }, [rawArchiveVideo, restorationPages]);
+  const archiveWithRestorationRestrictions = useMemo(
+    () => rawArchiveVideo && matchingRawRestorationRow
+      ? mergeKnownRestrictions(rawArchiveVideo, matchingRawRestorationRow)
+      : rawArchiveVideo,
+    [rawArchiveVideo, matchingRawRestorationRow],
+  );
   const reconciledRestorationVideos = useMemo(() => {
-    if (!restorations) return undefined;
-    if (!rawArchiveVideo) return restorations.videos;
-    return restorations.videos
-      .map((video) => mergeKnownRestrictions(video, rawArchiveVideo))
-      .filter((video) => restorations.isVideoAllowed(video));
-  }, [restorations, rawArchiveVideo]);
+    if (!restorationVideosList || !restorationIsVideoAllowed) return undefined;
+    if (!archiveWithRestorationRestrictions) return restorationVideosList;
+    let changed = false;
+    const next: ParsedVideoData[] = [];
+    for (const video of restorationVideosList) {
+      const merged = mergeKnownRestrictions(video, archiveWithRestorationRestrictions);
+      if (merged !== video) changed = true;
+      if (restorationIsVideoAllowed(merged)) {
+        next.push(merged);
+      } else {
+        changed = true;
+      }
+    }
+    return changed ? next : restorationVideosList;
+  }, [restorationVideosList, restorationIsVideoAllowed, archiveWithRestorationRestrictions]);
   const restorationVideo = reconciledRestorationVideos?.find(isRouteVideo) ?? null;
   const restorationBatchMatches = !restorations?.batch || restorations.batch === context?.restorationBatch;
-  const restorationPages = restorations?.query.data?.pages;
   const exactRestorationWasFiltered = !restorationVideo && !routeTarget.address && (
     restorationPages?.some(
       page => page.videos.some(video => video.id === lookupId && isRouteVideo(video)),
     )
-    || Boolean(rawArchiveVideo && restorations && !restorations.isVideoAllowed(rawArchiveVideo))
+    || Boolean(
+      archiveWithRestorationRestrictions
+      && restorationIsVideoAllowed
+      && !restorationIsVideoAllowed(archiveWithRestorationRestrictions),
+    )
   );
   const seekingRestoration = Boolean(
     restorations && restorationBatchMatches && !restorationVideo && !exactRestorationWasFiltered
@@ -358,14 +387,14 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails,
   // unless the restoration batch filters or disallows that clip (including while the batch is still loading).
   // Reconcile moderation restrictions in both directions between the initial
-  // archive lookup and any refreshed event-ID / relay lookup for the same video.
+  // archive lookup and any refreshed event-ID / relay / raw-restoration lookup for the same video.
   const knownArchiveRestrictions = useMemo(() => {
-    if (!rawArchiveVideo) return undefined;
-    let merged = rawArchiveVideo;
+    if (!archiveWithRestorationRestrictions) return undefined;
+    let merged = archiveWithRestorationRestrictions;
     if (funnelcakeVideo) merged = mergeKnownRestrictions(merged, funnelcakeVideo);
     if (wsVideo) merged = mergeKnownRestrictions(merged, wsVideo);
     return merged;
-  }, [rawArchiveVideo, funnelcakeVideo, wsVideo]);
+  }, [archiveWithRestorationRestrictions, funnelcakeVideo, wsVideo]);
   const fallbackArchiveVideo = knownArchiveRestrictions
     && !(isRestorations && (exactRestorationWasFiltered || !restorations.isVideoAllowed(knownArchiveRestrictions)))
     ? knownArchiveRestrictions

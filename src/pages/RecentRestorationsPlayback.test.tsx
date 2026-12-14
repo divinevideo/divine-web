@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 
+import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { initializeI18n } from '@/lib/i18n';
 import type { ParsedVideoData } from '@/types/video';
 import RecentRestorationsPage from './RecentRestorationsPage';
@@ -459,6 +460,146 @@ describe('Restorations playback', () => {
 
       expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
       expect(screen.queryByRole('article', { name: 'Stale unflagged restoration' })).toBeNull();
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
+
+  it('does not pin an unflagged older archive clip when the restoration batch flags a newer event at the same address', async () => {
+    const olderId = '1'.repeat(64);
+    const newerRestrictedRow = {
+      ...rawVideo(0, 'Newer restricted restoration'),
+      d_tag: 'shared-vine-slug',
+      age_restricted: true,
+    };
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [newerRestrictedRow, rawVideo(1)],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/v/shared-vine-slug?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={olderId}
+                    archiveVideo={{
+                      id: olderId,
+                      pubkey: newerRestrictedRow.pubkey,
+                      kind: 34236,
+                      createdAt: newerRestrictedRow.created_at - 10,
+                      content: 'Older unflagged archive copy',
+                      title: 'Older unflagged archive copy',
+                      videoUrl: 'https://media.example/older.mp4',
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: 'shared-vine-slug',
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+      expect(screen.queryByRole('article', { name: 'Older unflagged archive copy' })).toBeNull();
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
+
+  it('keeps fullscreen stable without a render loop on archive restorations and closes fullscreen if moderation empties the queue', async () => {
+    const row = rawVideo(0, 'Single restoration clip');
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [row],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+
+    let renderCount = 0;
+    function FullscreenObserver() {
+      const { state, enterFullscreen } = useFullscreenFeed();
+      renderCount++;
+      return (
+        <div>
+          <output aria-label="Fullscreen open">{String(state.isOpen)}</output>
+          <button type="button" onClick={() => enterFullscreen(state.videos.length ? state.videos : [{
+            id: row.id,
+            pubkey: row.pubkey,
+            kind: 34236,
+            createdAt: row.created_at,
+            content: 'Single restoration clip',
+            title: 'Single restoration clip',
+            videoUrl: row.video_url,
+            hashtags: [],
+            reposts: [],
+            isVineMigrated: true,
+            vineId: row.d_tag,
+          }], 0)}>
+            Open fullscreen
+          </button>
+        </div>
+      );
+    }
+
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+      const baseArchive = {
+        id: row.id,
+        pubkey: row.pubkey,
+        kind: 34236,
+        createdAt: row.created_at,
+        content: 'Single restoration clip',
+        title: 'Single restoration clip',
+        videoUrl: row.video_url,
+        hashtags: [],
+        reposts: [],
+        isVineMigrated: true,
+        vineId: row.d_tag,
+      };
+      const tree = (ageRestricted: boolean) => (
+        <QueryClientProvider client={client}>
+          <FullscreenFeedProvider>
+            <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+              <FullscreenObserver />
+              <Routes>
+                <Route
+                  path="/v/:legacyVineId"
+                  element={<VideoPage archiveEventId={row.id} archiveVideo={{ ...baseArchive, ageRestricted }} />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </FullscreenFeedProvider>
+        </QueryClientProvider>
+      );
+
+      const view = render(tree(false));
+      expect(await screen.findByRole('article', { name: 'Single restoration clip' })).toBeVisible();
+
+      const countBeforeOpen = renderCount;
+      fireEvent.click(screen.getByRole('button', { name: 'Open fullscreen' }));
+      expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('true');
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(renderCount - countBeforeOpen).toBeLessThan(10);
+
+      // Refreshed archive metadata marks the sole clip age-restricted:
+      // Hide age-restricted empties the queue and must close the open fullscreen feed.
+      view.rerender(tree(true));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('false');
+      });
     } finally {
       localStorage.removeItem('hide-age-restricted-videos');
     }
