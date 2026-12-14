@@ -444,6 +444,96 @@ describe('VideoPage author-named video links', () => {
     });
   });
 
+  it('does not reuse a cached ordinary-route null lookup as a confirmed removal on /v/', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const neventRef = nip19.neventEncode({ id: resolvedEventId });
+    mockFetchVideoById.mockImplementation(async (
+      _apiUrl: string,
+      lookupId: string,
+      _pubkey?: string,
+      _signal?: AbortSignal,
+      options?: { throwOnError?: boolean },
+    ) => {
+      if (lookupId === 'legacy-shared-cache') {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+          classic: true, platform: 'vine',
+        };
+      }
+      if (lookupId === resolvedEventId) {
+        // Ordinary route collapses transient 503 to null; strict route throws.
+        if (options?.throwOnError) {
+          throw new Error('Transient 503');
+        }
+        return null;
+      }
+      return null;
+    });
+
+    // Visit ordinary /video/<nevent> first so React Query caches `null` on the ordinary key.
+    client = renderAt(`/video/${neventRef}`);
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+    });
+
+    // Now open /v/ resolving to the same event ID on the SAME QueryClient.
+    cleanup();
+    renderAt('/v/legacy-shared-cache', client);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('video-card')).toHaveTextContent(resolvedEventId);
+    });
+    expect(screen.queryByText('Video not found')).not.toBeInTheDocument();
+  });
+
+  it('keeps profile-feed rows out of exact-event removal and revalidation decisions on /v/?source=profile', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    let eventLookupMode: 'remove' | 'error' = 'remove';
+    mockFetchVideoById.mockImplementation(async (
+      _apiUrl: string,
+      lookupId: string,
+      pubkey?: string,
+    ) => {
+      if (lookupId === 'legacy-profile-removed') {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'profile-removed-d', video_url: 'https://media.example/classic.mp4',
+          classic: true, platform: 'vine',
+        };
+      }
+      if (lookupId === resolvedEventId) {
+        // Strict lookup must NOT pass pubkey to fetchVideoById (which would fall back to profile feed).
+        expect(pubkey).toBeUndefined();
+        if (eventLookupMode === 'remove') return null;
+        throw new Error('Transient 503');
+      }
+      return null;
+    });
+    mockFetchUserVideos.mockResolvedValue({
+      videos: [{
+        id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+        d_tag: 'profile-removed-d', video_url: 'https://media.example/classic.mp4',
+      }],
+      has_more: false,
+    });
+
+    client = renderAt(`/v/legacy-profile-removed?source=profile&pubkey=${AUTHOR}`);
+
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    });
+
+    // A later transient 503 must NOT clear the confirmed removal via the profile feed row.
+    eventLookupMode = 'error';
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    });
+  });
+
   it('keeps exact-event age restriction when an unflagged matching search result arrives later', async () => {
     const resolvedEventId = 'd'.repeat(64);
     let resolveSearch!: (value: unknown) => void;

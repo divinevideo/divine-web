@@ -469,18 +469,27 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   const singleVideoQuery = useQuery({
     // The author is part of the key so an author-held lookup never reuses a
     // bare lookup's cached answer, which can be another account's video.
-    queryKey: routeTarget
-      ? ['funnelcake-video', videoId, funnelcakeUrl, routeTarget]
-      : author
-      ? ['funnelcake-video', videoId, funnelcakeUrl, author]
-      : ['funnelcake-video', videoId, funnelcakeUrl],
+    // Separate strict (`distinguishNotFound`) cache entries from ordinary lookups so
+    // a transient error collapsed to `null` by an ordinary route never masquerades
+    // as a definitive removal on an archive route sharing the same QueryClient.
+    queryKey: [
+      ...(routeTarget
+        ? ['funnelcake-video', videoId, funnelcakeUrl, routeTarget]
+        : author
+        ? ['funnelcake-video', videoId, funnelcakeUrl, author]
+        : ['funnelcake-video', videoId, funnelcakeUrl]),
+      ...(distinguishNotFound ? ['strict'] : []),
+    ],
     queryFn: async ({ signal }) => {
       debugLog(`[useVideoByIdFunnelcake] Fetching single video ${videoId}${author ? ` by ${author}` : ''}`);
       // With an author named, no pubkey goes to fetchVideoById: its own
       // author-list step matches a d tag from any account, and
       // fetchAuthorVideoByDTag below scans that list holding the author.
+      // With distinguishNotFound set, also omit pubkey so removal and
+      // revalidation decisions rely strictly on `/api/videos/{id}` rather than
+      // stale profile-feed rows.
       const raw = distinguishNotFound
-        ? await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal, { throwOnError: true })
+        ? await fetchVideoById(funnelcakeUrl, videoId, undefined, signal, { throwOnError: true })
         : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
 
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
