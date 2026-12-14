@@ -279,6 +279,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     if (standardPlayback.directVideo) {
       merged = mergeKnownRestrictions(merged, standardPlayback.directVideo);
     }
+    if (standardPlayback.directRevision) {
+      merged = mergeKnownRestrictions(merged, standardPlayback.directRevision);
+    }
     if (restorationPages?.length) {
       for (const page of restorationPages) {
         for (const video of page.videos) {
@@ -289,7 +292,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       }
     }
     return merged;
-  }, [rawArchiveVideo, restorationPages, standardPlayback.directVideo]);
+  }, [rawArchiveVideo, restorationPages, standardPlayback.directRevision, standardPlayback.directVideo]);
   const reconciledRestorationVideos = useMemo(() => {
     if (!restorationVideosList || !restorationIsVideoAllowed) return undefined;
     if (!archiveWithRestorationRestrictions && !isPinnedArchiveRemoved) return restorationVideosList;
@@ -422,6 +425,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     if (!archiveWithRestorationRestrictions) return undefined;
     let merged = archiveWithRestorationRestrictions;
     if (standardPlayback.directVideo) merged = mergeKnownRestrictions(merged, standardPlayback.directVideo);
+    if (standardPlayback.directRevision) merged = mergeKnownRestrictions(merged, standardPlayback.directRevision);
     if (funnelcakeVideo) merged = mergeKnownRestrictions(merged, funnelcakeVideo);
     if (wsVideo) merged = mergeKnownRestrictions(merged, wsVideo);
     if (rawVideos) {
@@ -432,7 +436,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       }
     }
     return merged;
-  }, [archiveWithRestorationRestrictions, standardPlayback.directVideo, funnelcakeVideo, wsVideo, rawVideos]);
+  }, [archiveWithRestorationRestrictions, standardPlayback.directRevision, standardPlayback.directVideo, funnelcakeVideo, wsVideo, rawVideos]);
   const awaitingRestorationBatch = Boolean(
     isRestorations && (
       (Boolean(context?.restorationBatch) && restorations.query.isPending)

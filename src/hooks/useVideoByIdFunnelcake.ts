@@ -43,10 +43,17 @@ interface UseVideoByIdOptions {
   distinguishNotFound?: boolean;
 }
 
+type SingleVideoLookupResult =
+  | { status: 'matched'; video: ParsedVideoData }
+  | { status: 'other'; video: ParsedVideoData }
+  | { status: 'not_found' };
+
 interface UseVideoByIdResult {
   video: ParsedVideoData | null;
-  /** Result of the direct `/api/videos/{id}` lookup, independent of context feeds. */
+  /** Exact-target result of the direct `/api/videos/{id}` lookup, independent of context feeds. */
   directVideo: ParsedVideoData | null;
+  /** Non-target valid video returned by `/api/videos/{id}` (e.g., a newer revision at the same address). */
+  directRevision: ParsedVideoData | null;
   videos: ParsedVideoData[] | null;  // Neighboring videos for navigation
   featuredNavigationState: FeaturedNavigationState;
   featuredTab: ResolvedFeaturedTab | null;
@@ -478,7 +485,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         : ['funnelcake-video', videoId, funnelcakeUrl]),
       ...(distinguishNotFound ? ['strict'] : []),
     ],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal }): Promise<SingleVideoLookupResult> => {
       debugLog(`[useVideoByIdFunnelcake] Fetching single video ${videoId}${author ? ` by ${author}` : ''}`);
       // With an author named, no pubkey goes to fetchVideoById: its own
       // author-list step matches a d tag from any account, and
@@ -494,11 +501,16 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       if (distinguishNotFound && raw && !video) {
         throw new Error('Video lookup returned an unusable payload');
       }
-      if (!author) return !routeTarget || (video && isTarget(video)) ? video : null;
-      if (video && isTarget(video)) return video;
+      if (!author) {
+        if (!video) return { status: 'not_found' };
+        if (!routeTarget || isTarget(video)) return { status: 'matched', video };
+        return { status: 'other', video };
+      }
+      if (video && isTarget(video)) return { status: 'matched', video };
       // `/api/videos/{d}` found nothing, or answered with another account's
       // video for a shared d tag.
-      return fetchAuthorVideoByDTag(funnelcakeUrl, author, videoId, signal, isTarget);
+      const authorVideo = await fetchAuthorVideoByDTag(funnelcakeUrl, author, videoId, signal, isTarget);
+      return authorVideo ? { status: 'matched', video: authorVideo } : { status: 'not_found' };
     },
     // Fall back to a direct lookup when the narrowed context window misses the target.
     enabled: shouldLookupSingleVideo,
@@ -506,26 +518,31 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     gcTime: 900000,
   });
 
-  const directVideo = singleVideoQuery.data ?? null;
+  const directVideo = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
+  const directRevision = singleVideoQuery.data?.status === 'other' ? singleVideoQuery.data.video : null;
+  const directModerationSource = directVideo ?? directRevision;
   const video = useMemo(() => {
     if (contextVideo) {
-      return directVideo ? mergeDuplicateRestrictions(contextVideo, directVideo) : contextVideo;
+      if (!directModerationSource) return contextVideo;
+      const sameAddress = contextVideo.id === directModerationSource.id
+        || videoAddress(contextVideo) === videoAddress(directModerationSource);
+      return sameAddress ? mergeDuplicateRestrictions(contextVideo, directModerationSource) : contextVideo;
     }
     return directVideo;
-  }, [contextVideo, directVideo]);
+  }, [contextVideo, directModerationSource, directVideo]);
   const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {
-    if (!baseVideos || !directVideo) return baseVideos;
-    const directKey = videoAddress(directVideo);
+    if (!baseVideos || !directModerationSource) return baseVideos;
+    const directKey = videoAddress(directModerationSource);
     let changed = false;
     const merged = baseVideos.map((item) => {
-      if (item.id !== directVideo.id && videoAddress(item) !== directKey) return item;
-      const next = mergeDuplicateRestrictions(item, directVideo);
+      if (item.id !== directModerationSource.id && videoAddress(item) !== directKey) return item;
+      const next = mergeDuplicateRestrictions(item, directModerationSource);
       if (next !== item) changed = true;
       return next;
     });
     return changed ? merged : baseVideos;
-  }, [baseVideos, directVideo]);
+  }, [baseVideos, directModerationSource]);
   const featuredPagesLoaded = featuredVideosData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
     if (!featuredTabId) return 'not-featured';
@@ -573,6 +590,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   return {
     video,
     directVideo,
+    directRevision,
     videos,
     featuredNavigationState,
     featuredTab: featuredTabState.tab,
@@ -604,7 +622,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     isDefinitiveNotFound: Boolean(
       enabled
       && distinguishNotFound
-      && singleVideoQuery.data === null
+      && singleVideoQuery.data?.status === 'not_found'
     ),
     error,
   };

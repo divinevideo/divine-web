@@ -362,6 +362,89 @@ describe('VideoPage author-named video links', () => {
     });
   });
 
+  it('keeps the pinned archive clip and fullscreen open while reconciling restrictions when Funnelcake returns a newer same-address revision', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const newerRevisionId = '8'.repeat(64);
+    let resolveEventLookup!: (value: unknown) => void;
+    mockFetchVideoById.mockImplementation((_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-newer-revision') {
+        return Promise.resolve({
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/older.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+          classic: true, platform: 'vine',
+        });
+      }
+      return new Promise((resolve) => {
+        resolveEventLookup = resolve;
+      });
+    });
+
+    function FullscreenHarness() {
+      const { state, enterFullscreen } = useFullscreenFeed();
+      return (
+        <>
+          <output aria-label="Fullscreen open">{String(state.isOpen)}</output>
+          <button
+            type="button"
+            onClick={() => enterFullscreen([{
+              id: resolvedEventId,
+              pubkey: AUTHOR,
+              kind: 34236,
+              createdAt: 1_700_000_000,
+              content: '',
+              videoUrl: 'https://media.example/older.mp4',
+              hashtags: [],
+              reposts: [],
+              isVineMigrated: true,
+              vineId: SHARED_D_TAG,
+            }], 0)}
+          >
+            Open pinned fullscreen
+          </button>
+        </>
+      );
+    }
+
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <UnheadProvider head={createHead()}>
+        <QueryClientProvider client={client}>
+          <FullscreenFeedProvider>
+            <FullscreenHarness />
+            <MemoryRouter initialEntries={['/v/legacy-newer-revision']}>
+              <Routes>
+                <Route path="/v/:legacyVineId" element={<><LegacyVineVideoPage /><CurrentLocation /></>} />
+              </Routes>
+            </MemoryRouter>
+          </FullscreenFeedProvider>
+        </QueryClientProvider>
+      </UnheadProvider>,
+    );
+
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(resolvedEventId);
+    fireEvent.click(screen.getByRole('button', { name: 'Open pinned fullscreen' }));
+    expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('true');
+
+    // Funnelcake answers `/api/videos/{olderId}` with HTTP 200 carrying the newer
+    // revision at the same Nostr address and an age restriction.
+    resolveEventLookup({
+      id: newerRevisionId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/newer.mp4',
+      thumbnail: 'https://media.example/secret.jpg',
+      age_restricted: true, classic: true, platform: 'vine',
+    });
+
+    await waitFor(() => {
+      const card = screen.getByTestId('video-card');
+      expect(card).toHaveTextContent(resolvedEventId);
+      expect(card).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+      expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('true');
+    });
+    expect(screen.queryByText('Video not found')).not.toBeInTheDocument();
+  });
+
   it('keeps Play all on the archive page when archive moderation is stricter than the matching search feed row', async () => {
     const resolvedEventId = 'd'.repeat(64);
     mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
