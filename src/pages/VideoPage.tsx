@@ -347,7 +347,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     hasNextPage: restorations.query.hasNextPage && !restorations.expired,
     isFetchingNextPage: restorations.query.isFetchingNextPage,
     fetchNextPage: restorations.fetchNextVideos,
-    isLoading: restorations.query.isLoading || seekingRestoration || (!restorationVideo && restorations.query.isFetchingNextPage),
+    isLoading: (Boolean(context?.restorationBatch) && restorations.query.isPending)
+      || restorations.query.isLoading
+      || seekingRestoration
+      || (!restorationVideo && restorations.query.isFetchingNextPage),
     error: restorations.query.error,
   } : standardPlayback;
 
@@ -403,10 +406,17 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     }
     return merged;
   }, [archiveWithRestorationRestrictions, funnelcakeVideo, wsVideo, rawVideos]);
+  const awaitingRestorationBatch = Boolean(
+    isRestorations && (
+      (Boolean(context?.restorationBatch) && restorations.query.isPending)
+      || restorations.query.isLoading
+      || seekingRestoration
+      || (!restorationVideo && (restorations.query.isError || !restorationBatchMatches))
+    ),
+  );
   const fallbackArchiveVideo = knownArchiveRestrictions
     && !(isRestorations && (
-      restorations.query.isLoading
-      || seekingRestoration
+      awaitingRestorationBatch
       || exactRestorationWasFiltered
       || (restorations.expired && !restorationVideo)
       || !restorations.isVideoAllowed(knownArchiveRestrictions)

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -703,5 +703,135 @@ describe('Restorations playback', () => {
     } finally {
       localStorage.removeItem('hide-age-restricted-videos');
     }
+  });
+
+  it('stays in loading state when the restoration batch lookup pauses offline with archiveVideo', async () => {
+    const row = rawVideo(0, 'Offline archive clip');
+    const fetchPage = vi.fn();
+    vi.stubGlobal('fetch', fetchPage);
+    onlineManager.setOnline(false);
+    try {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, retryDelay: 0, networkMode: 'online' } },
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={row.id}
+                    archiveVideo={{
+                      id: row.id,
+                      pubkey: row.pubkey,
+                      kind: 34236,
+                      createdAt: row.created_at,
+                      content: 'Offline archive clip',
+                      title: 'Offline archive clip',
+                      videoUrl: row.video_url,
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: row.d_tag,
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(screen.queryByRole('article', { name: 'Offline archive clip' })).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(fetchPage).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('shows the retry screen instead of archive fallback when the first restoration page returns HTTP 503', async () => {
+    const row = rawVideo(0, 'First-page 503 archive clip');
+    const fetchPage = vi.fn().mockResolvedValue(new Response('Service Unavailable', { status: 503 }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={row.id}
+                  archiveVideo={{
+                    id: row.id,
+                    pubkey: row.pubkey,
+                    kind: 34236,
+                    createdAt: row.created_at,
+                    content: 'First-page 503 archive clip',
+                    title: 'First-page 503 archive clip',
+                    videoUrl: row.video_url,
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: row.d_tag,
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'First-page 503 archive clip' })).toBeNull();
+  });
+
+  it('shows the retry screen instead of archive fallback when seeking a later restoration page returns HTTP 503', async () => {
+    const missingId = '9'.repeat(64);
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValue(new Response('Service Unavailable', { status: 503 }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/legacy-seek-503?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={missingId}
+                  archiveVideo={{
+                    id: missingId,
+                    pubkey: 'a'.repeat(64),
+                    kind: 34236,
+                    createdAt: 1_700_000_000,
+                    content: 'Seeking 503 archive clip',
+                    title: 'Seeking 503 archive clip',
+                    videoUrl: 'https://media.example/seek503.mp4',
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: 'legacy-seek-503',
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Seeking 503 archive clip' })).toBeNull();
   });
 });
