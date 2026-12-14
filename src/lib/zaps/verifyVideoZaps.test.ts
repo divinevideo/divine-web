@@ -396,7 +396,7 @@ describe('verifyVideoZaps', () => {
     expect(verifyDleq).not.toHaveBeenCalled();
   });
 
-  it('keeps original sender attribution when a later event replays proofs, and credits only unique proofs on partial overlap', async () => {
+  it('omits sender attribution and credits each Cashu proof once across overlapping receipts', async () => {
     const attackerSk = generateSecretKey();
     const uniqueProofTag = JSON.stringify({
       id: V7_ID_V1,
