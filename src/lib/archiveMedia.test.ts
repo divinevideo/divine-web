@@ -80,16 +80,31 @@ describe('checkArchiveMedia', () => {
 
   it.each([
     { sha256: 'b'.repeat(64) }, { status: 'error' }, { status: undefined }, { moderated: undefined },
+    { age_restricted: true }, { action: 'AGE_RESTRICTED' },
     { blocked: undefined }, { age_restricted: undefined }, { action: 'SAFE' }, { moderated: true },
   ])('withholds an incomplete or contradictory unscanned answer (%j)', async fields => {
     await expect(check(fields)).rejects.toThrow();
   });
 
+  const age = {
+    moderated: true, status: 'age_restricted', action: 'AGE_RESTRICTED',
+    age_restricted: true, quarantined: false, needs_review: false,
+  };
+
+  it('requires age verification for a consistent age decision', async () => {
+    await expect(check(age)).resolves.toBe('age');
+  });
+
   it.each([
-    [{ blocked: true }, 'blocked'], [{ quarantined: true }, 'blocked'], [{ age_restricted: true }, 'age'],
-    [{ action: 'AGE_RESTRICTED' }, 'age'], [{ action: 'quarantine' }, 'blocked'],
-    [{ action: 'PERMANENT_BAN' }, 'blocked'],
-  ] as const)('preserves an explicit restriction (%j)', async (fields, expected) => {
-    await expect(check(fields)).resolves.toBe(expected);
+    { age_restricted: false }, { status: 'safe' }, { moderated: false }, { needs_review: true },
+    { action: 'SAFE', status: 'safe' }, { quarantined: undefined },
+  ])('withholds inconsistent age decisions (%j)', async fields => {
+    await expect(check({ ...age, ...fields })).rejects.toThrow();
+  });
+
+  it.each([
+    { blocked: true }, { quarantined: true }, { action: 'quarantine' }, { action: 'PERMANENT_BAN' },
+  ])('preserves an explicit block (%j)', async fields => {
+    await expect(check(fields)).resolves.toBe('blocked');
   });
 });

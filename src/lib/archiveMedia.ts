@@ -97,20 +97,20 @@ export async function checkArchiveMedia(
   }
   const action = typeof result.action === 'string' ? result.action.toUpperCase() : undefined;
   if (result.blocked || result.quarantined || action === 'QUARANTINE' || action === 'PERMANENT_BAN') return 'blocked';
-  if (result.age_restricted || action === 'AGE_RESTRICTED') return 'age';
 
   // The public API distinguishes an unscanned blob from a failed lookup.
   // A matching unscanned response has no restriction on direct playback.
   if (!result.moderated) {
-    if (result.status === 'unknown' && result.action == null
+    if (!result.age_restricted && result.status === 'unknown' && result.action == null
       && (result.quarantined === undefined || result.quarantined === false)
       && (result.needs_review === undefined || result.needs_review === false)) return 'public';
     throw new Error('Incomplete archive media result');
   }
   // REVIEW is an internal queue decision. Like SAFE it allows direct links.
-  if ((action !== 'SAFE' && action !== 'REVIEW') || result.status !== action.toLowerCase()
+  if ((action !== 'SAFE' && action !== 'REVIEW' && action !== 'AGE_RESTRICTED')
+    || result.status !== action.toLowerCase() || result.age_restricted !== (action === 'AGE_RESTRICTED')
     || result.quarantined !== false || result.needs_review !== (action === 'REVIEW')) {
     throw new Error('Invalid scanned archive media result');
   }
-  return 'public';
+  return result.age_restricted ? 'age' : 'public';
 }

@@ -482,7 +482,12 @@ describe('original classic video paths', () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === `https://moderation-api.divine.video/check-result/${sha256}`) {
         if (result === 'unavailable') return new Response(null, { status: 503 });
-        return Response.json({ sha256, moderated: true, age_restricted: result === 'age', blocked: result === 'blocked' });
+        const action = result === 'age' ? 'AGE_RESTRICTED' : 'PERMANENT_BAN';
+        return Response.json({
+          sha256, moderated: true, action, status: action.toLowerCase(),
+          age_restricted: result === 'age', blocked: result === 'blocked',
+          quarantined: false, needs_review: result !== 'age',
+        });
       }
       return Response.json({
         event: { id: eventId, tags: [['platform', 'vine'], media] },

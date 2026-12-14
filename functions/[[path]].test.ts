@@ -261,7 +261,12 @@ describe('functions/[[path]]', () => {
       if (url.endsWith('/index.html')) return new Response(INDEX_HTML);
       if (url === `https://moderation-api.divine.video/check-result/${sha256}`) {
         if (result === 'unavailable') return new Response(null, { status: 503 });
-        return Response.json({ sha256, moderated: true, age_restricted: result === 'age', blocked: false, quarantined: result === 'quarantine' });
+        const action = result === 'age' ? 'AGE_RESTRICTED' : 'QUARANTINE';
+        return Response.json({
+          sha256, moderated: true, action, status: action.toLowerCase(),
+          age_restricted: result === 'age', blocked: false,
+          quarantined: result === 'quarantine', needs_review: result !== 'age',
+        });
       }
       return Response.json({
         event: { id: ARCHIVE_EVENT_ID, tags: [['platform', 'vine'], media] },
