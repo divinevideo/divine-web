@@ -33,8 +33,18 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     mockUseVideoByIdFunnelcake(options),
 }));
 vi.mock('@/pages/VideoPage', () => ({
-  VideoPage: ({ videoId, archiveEventId, archiveVideo }: { videoId?: string; archiveEventId?: string; archiveVideo?: { ageRestricted?: boolean } }) => (
-    <output aria-label="Rendered video" data-age-restricted={String(Boolean(archiveVideo?.ageRestricted))}>{archiveEventId ?? videoId}</output>
+  VideoPage: ({ videoId, archiveEventId, archiveVideo }: {
+    videoId?: string;
+    archiveEventId?: string;
+    archiveVideo?: { ageRestricted?: boolean; contentWarnings?: string[] };
+  }) => (
+    <output
+      aria-label="Rendered video"
+      data-age-restricted={String(Boolean(archiveVideo?.ageRestricted))}
+      data-warnings={(archiveVideo?.contentWarnings ?? []).join(',')}
+    >
+      {archiveEventId ?? videoId}
+    </output>
   ),
 }));
 
@@ -172,13 +182,40 @@ describe('LegacyVineVideoPage', () => {
   });
 
   it('keeps the first resolved clip when a later lookup returns another event', () => {
-    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64) } });
+    setLookupResult({ video: { id: EVENT_ID, pubkey: 'a'.repeat(64), kind: 34236, vineId: 'vine-a' } });
     const view = renderWithRoute('/v/legacy12345');
 
-    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64) } });
+    setLookupResult({ video: { id: 'f'.repeat(64), pubkey: 'a'.repeat(64), kind: 34236, vineId: 'vine-b' } });
     view.rerender(routeTree('/v/legacy12345', vi.fn()));
 
     expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+    expect(screen.getByLabelText('Rendered video')).toHaveAttribute('data-age-restricted', 'false');
+  });
+
+  it('keeps the original event ID while carrying stricter moderation flags from a same-address replacement', () => {
+    setLookupResult({
+      video: { id: EVENT_ID, pubkey: 'a'.repeat(64), kind: 34236, vineId: 'legacy12345' },
+    });
+    const view = renderWithRoute('/v/legacy12345');
+    expect(screen.getByLabelText('Rendered video')).toHaveTextContent(EVENT_ID);
+    expect(screen.getByLabelText('Rendered video')).toHaveAttribute('data-age-restricted', 'false');
+
+    setLookupResult({
+      video: {
+        id: 'f'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        vineId: 'legacy12345',
+        ageRestricted: true,
+        contentWarnings: ['nudity'],
+      },
+    });
+    view.rerender(routeTree('/v/legacy12345', vi.fn()));
+
+    const rendered = screen.getByLabelText('Rendered video');
+    expect(rendered).toHaveTextContent(EVENT_ID);
+    expect(rendered).toHaveAttribute('data-age-restricted', 'true');
+    expect(rendered).toHaveAttribute('data-warnings', 'nudity');
   });
 
   it('keeps a cached clip when the refetch behind it fails', () => {

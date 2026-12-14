@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
-import { transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
+import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
 import { getFunnelcakeUrl } from '@/config/relays';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
@@ -114,20 +114,6 @@ interface VideoNavigationPage {
  * addressable coordinate (pubkey:kind:d-tag), matching the per-response dedup in
  * transformFunnelcakeResponse.
  */
-function mergeDuplicateRestrictions<T extends ParsedVideoData>(base: T, incoming: ParsedVideoData): T {
-  const mergedAgeRestricted = base.ageRestricted || incoming.ageRestricted;
-  const mergedWarnings = incoming.contentWarnings?.length
-    ? Array.from(new Set([...(base.contentWarnings ?? []), ...incoming.contentWarnings]))
-    : base.contentWarnings;
-  const warningsChanged = (mergedWarnings?.length ?? 0) !== (base.contentWarnings?.length ?? 0);
-  if (mergedAgeRestricted === base.ageRestricted && !warningsChanged) return base;
-  return {
-    ...base,
-    ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
-    ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
-  };
-}
-
 function flattenUniqueVideos(pages?: VideoNavigationPage[]): NavigationVideo[] | null {
   if (!pages) return null;
   const indexByKey = new Map<string, number>();

@@ -249,10 +249,11 @@ async function routeRequest(event) {
   }
 
   // Serve full video pages to browsers and search crawlers, except browser
-  // restoration links where the SPA applies viewer mute/block/age filters first.
+  // contextual feed links (?source=...) where the SPA reconciles source-feed
+  // moderation and viewer filters before rendering media.
   const isCrawler = isSocialMediaCrawler(request);
-  const isRestorationBrowserRequest = !isCrawler && url.searchParams.get('source') === 'restorations';
-  const useVideoPageTemplate = (!isCrawler && !isRestorationBrowserRequest) || isSearchEngine;
+  const isContextualFeedBrowserRequest = !isCrawler && Boolean(url.searchParams.get('source'));
+  const useVideoPageTemplate = (!isCrawler && !isContextualFeedBrowserRequest) || isSearchEngine;
   const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
   const isLegacyAlias = url.pathname.startsWith('/v/');
   const videoPageAssets = videoId && useVideoPageTemplate ? await getStaticAssets() : null;

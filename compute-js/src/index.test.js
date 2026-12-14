@@ -370,14 +370,18 @@ describe('original classic video paths', () => {
     }
   });
 
-  it('skips the edge video shell for browser ?source=restorations navigations while keeping crawler metadata', async () => {
+  it.each([
+    '/v/restored-clip-1?source=restorations&batch=batch-1',
+    '/v/restored-clip-1?source=search&q=classic',
+    '/v/restored-clip-1?source=profile&pubkey=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  ])('skips the edge video shell for browser contextual feed route %s while keeping crawler metadata', async (path) => {
     kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
     kv.set('default_files_sha256_abc', INDEX_HTML);
     publisher.serveRequest = async () => new Response(INDEX_HTML, {
       status: 200,
       headers: { 'Content-Type': 'text/html' },
     });
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
       event: {
         id: 'e'.repeat(64),
         pubkey: 'a'.repeat(64),
@@ -393,18 +397,26 @@ describe('original classic video paths', () => {
       stats: { loops: 10 },
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
     try {
-      const browserResp = await dispatch('/v/restored-clip-1?source=restorations&batch=batch-1', 'divine.video');
+      const browserResp = await dispatch(path, 'divine.video');
       const browserHtml = await browserResp.text();
       expect(browserResp.status).toBe(200);
       expect(browserHtml).toBe(INDEX_HTML);
       expect(fetchSpy).not.toHaveBeenCalled();
 
-      const crawlerResp = await dispatch('/v/restored-clip-1?source=restorations&batch=batch-1', 'divine.video', {
+      const crawlerResp = await dispatch(path, 'divine.video', {
         'User-Agent': 'Twitterbot/1.0',
       });
       const crawlerHtml = await crawlerResp.text();
       expect(crawlerResp.status).toBe(200);
       expect(crawlerHtml).toContain('Restored clip');
+      expect(crawlerHtml).toContain('https://media.example/restored.jpg');
+
+      const searchCrawlerResp = await dispatch(path, 'divine.video', {
+        'User-Agent': 'Googlebot/2.1',
+      });
+      const searchCrawlerHtml = await searchCrawlerResp.text();
+      expect(searchCrawlerResp.status).toBe(200);
+      expect(searchCrawlerHtml).toContain('VideoObject');
     } finally {
       fetchSpy.mockRestore();
     }

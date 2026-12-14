@@ -5,7 +5,9 @@ import { useLocation, useParams } from 'react-router-dom';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
+import { mergeDuplicateRestrictions } from '@/lib/funnelcakeTransform';
 import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
+import { videoAddress } from '@/lib/videoAddress';
 import { parseVideoRouteId } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
 import { VideoPage } from '@/pages/VideoPage';
@@ -44,14 +46,21 @@ export function LegacyVineVideoPage() {
   // Once the lookup settles, the resolved event ID stays stable on screen across
   // transient refetch failures (so a network blip never drops a playing clip) or
   // lookups returning a different event. Same-event refetches refresh moderation
-  // fields (avoiding state updates when only object identity changes), and a
+  // fields (avoiding state updates when only object identity changes), same-address
+  // replacements carry stricter moderation flags onto the held clip, and a
   // definitive 404/410 removal clears the held clip immediately.
   const [resolved, setResolved] = useState<{ routeId: string; video: ParsedVideoData; settled: boolean } | null>(null);
   const held = resolved?.routeId === legacyVineId ? resolved : null;
   const resolvedVideo = isDefinitiveNotFound
     ? undefined
     : held?.settled
-      ? (video && video.id === held.video.id && !hasSameArchiveVideo(held.video, video) ? video : held.video)
+      ? (video
+        ? video.id === held.video.id
+          ? (hasSameArchiveVideo(held.video, video) ? held.video : video)
+          : (videoAddress(video) === videoAddress(held.video)
+            ? mergeDuplicateRestrictions(held.video, video)
+            : held.video)
+        : held.video)
       : (video && held?.video && hasSameArchiveVideo(held.video, video) ? held.video : (video ?? held?.video));
   const current = resolvedVideo
     ? { routeId: legacyVineId, video: resolvedVideo, settled: Boolean(held?.settled) || !isLookupPending }

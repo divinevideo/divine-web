@@ -644,4 +644,57 @@ describe('Restorations playback', () => {
     expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
     expect(screen.queryByRole('article', { name: 'Expired batch archive clip' })).toBeNull();
   });
+
+  it('hides a restoration clip when an unflagged row precedes a stricter duplicate in the same batch response', async () => {
+    const baseRow = rawVideo(0, 'Same-page duplicate restoration');
+    const flaggedDuplicate = {
+      ...baseRow,
+      id: '8'.repeat(64),
+      age_restricted: true,
+    };
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [baseRow, flaggedDuplicate, rawVideo(1)],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/v/${baseRow.d_tag}?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={baseRow.id}
+                    archiveVideo={{
+                      id: baseRow.id,
+                      pubkey: baseRow.pubkey,
+                      kind: 34236,
+                      createdAt: baseRow.created_at,
+                      content: 'Same-page duplicate restoration',
+                      title: 'Same-page duplicate restoration',
+                      videoUrl: baseRow.video_url,
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: baseRow.d_tag,
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+      expect(screen.queryByRole('article', { name: 'Same-page duplicate restoration' })).toBeNull();
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
 });

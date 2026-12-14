@@ -566,6 +566,45 @@ describe('VideoPage author-named video links', () => {
     });
   });
 
+  it('merges age-restriction when an unflagged row precedes a stricter duplicate in the same feed response', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const replacementEventId = '8'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-same-page-flag' || lookupId === resolvedEventId) {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'same-page-flag-d', video_url: 'https://media.example/older.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+          classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+    mockFetchUserVideos.mockResolvedValue({
+      videos: [
+        {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'same-page-flag-d', video_url: 'https://media.example/older.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+        },
+        {
+          id: replacementEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
+          d_tag: 'same-page-flag-d', video_url: 'https://media.example/newer.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+          age_restricted: true,
+        },
+      ],
+      has_more: false,
+    });
+
+    client = renderAt(`/v/legacy-same-page-flag?source=profile&pubkey=${AUTHOR}`);
+
+    await waitFor(() => {
+      expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+    });
+  });
+
   it('applies updated age-restriction from the event-ID lookup onto the pinned archive card in the queue', async () => {
     const resolvedEventId = 'd'.repeat(64);
     const otherClip = 'e'.repeat(64);
