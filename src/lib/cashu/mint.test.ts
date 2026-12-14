@@ -1230,4 +1230,51 @@ describe('a quote locked to a wallet key', () => {
       vi.useRealTimers();
     }
   });
+
+  it('refreshes a warm cached observer inventory when a receipt uses a newly rotated keyset while negative-caching confirmed misses', async () => {
+    resetObserverKeysetCache();
+    resetObserverKeysetFailureOrder();
+    const oldKeysetId = '00aaaa1111bbbb22';
+    const rotatedProof = JSON.parse(V6_PROOF_TAG);
+    let rotated = false;
+    let inventoryFetches = 0;
+
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/v1/keysets')) {
+        inventoryFetches += 1;
+        return new Response(JSON.stringify({
+          keysets: rotated
+            ? [
+                { id: oldKeysetId, unit: 'sat', active: false },
+                { id: V7_ID_V1, unit: 'sat', active: true },
+              ]
+            : [{ id: oldKeysetId, unit: 'sat', active: true }],
+        }));
+      }
+      if (url.endsWith(`/v1/keys/${oldKeysetId}`)) {
+        return new Response(JSON.stringify({ keysets: [{ id: oldKeysetId, unit: 'sat', keys: V7_KEYS }] }));
+      }
+      if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+        return new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }] }));
+      }
+      return new Response('not found', { status: 404 });
+    }));
+
+    // Warm the inventory cache before rotation (only oldKeysetId is listed).
+    await verifyObserverDleq('https://rotating-mint.example.com', [{ ...rotatedProof, id: oldKeysetId }]);
+    expect(inventoryFetches).toBe(1);
+
+    // Mint rotates to V7_ID_V1 while the warm inventory is still within its 60s TTL.
+    rotated = true;
+    expect(await verifyObserverDleq('https://rotating-mint.example.com', [rotatedProof])).toBe(true);
+    expect(inventoryFetches).toBe(2);
+
+    // Confirmed unknown keyset refreshes once, gets negative-cached, and throttles burst unknown keysets.
+    expect(await verifyObserverDleq('https://rotating-mint.example.com', [{ ...rotatedProof, id: '00ffff0000111122' }])).toBe(false);
+    expect(inventoryFetches).toBe(3);
+    expect(await verifyObserverDleq('https://rotating-mint.example.com', [{ ...rotatedProof, id: '00ffff0000111122' }])).toBe(false);
+    expect(await verifyObserverDleq('https://rotating-mint.example.com', [{ ...rotatedProof, id: '00ffff0000333344' }])).toBe(false);
+    expect(inventoryFetches).toBe(3);
+  });
 });

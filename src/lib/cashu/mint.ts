@@ -717,13 +717,18 @@ export class ObserverKeysetTransportError extends ObserverMintTransportError {
 
 const OBSERVER_DLEQ_TIMEOUT_MS = 8_000;
 const OBSERVER_INVENTORY_TTL_MS = 60_000;
+const OBSERVER_INVENTORY_MISS_REFRESH_COOLDOWN_MS = 5_000;
 const OBSERVER_FAILURE_TTL_MS = 30_000;
 // Longer than useVideoZaps's 30s retry interval so a single stalled /v1/keys/{id}
 // keyset is skipped on the immediate next pass, letting healthy keysets on the
 // same mint verify before retrying the stalled keyset on a later pass.
 const OBSERVER_KEYSET_FAILURE_TTL_MS = 60_000;
 const observerSatKeysetCache = new Map<string, VerifiedSatKeyset>();
-const observerMintInventoryCache = new Map<string, { expiresAt: number; unitsByKeysetId: Map<string, string> }>();
+const observerMintInventoryCache = new Map<string, {
+  expiresAt: number;
+  lastMissRefreshAt: number;
+  unitsByKeysetId: Map<string, string>;
+}>();
 const observerFailedMintCache = new Map<string, number>();
 const observerFailedKeysetCache = new Map<string, number>();
 const observerFailedKeysetTransportCache = new Map<string, number>();
@@ -736,13 +741,18 @@ function rememberObserverKeyset(cacheKey: string, keyset: VerifiedSatKeyset): vo
   observerSatKeysetCache.set(cacheKey, keyset);
 }
 
-function rememberObserverInventory(mintUrl: string, unitsByKeysetId: Map<string, string>): void {
+function rememberObserverInventory(
+  mintUrl: string,
+  unitsByKeysetId: Map<string, string>,
+  lastMissRefreshAt: number = 0,
+): void {
   if (observerMintInventoryCache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
     const oldest = observerMintInventoryCache.keys().next().value;
     if (oldest !== undefined) observerMintInventoryCache.delete(oldest);
   }
   observerMintInventoryCache.set(mintUrl, {
     expiresAt: Date.now() + OBSERVER_INVENTORY_TTL_MS,
+    lastMissRefreshAt,
     unitsByKeysetId,
   });
 }
@@ -799,12 +809,25 @@ function isCallerCancellation(signal?: AbortSignal): boolean {
 async function loadObserverMintInventory(
   mintUrl: string,
   signal?: AbortSignal,
-): Promise<Map<string, string>> {
+  options: { forceRefresh?: boolean } = {},
+): Promise<{
+  unitsByKeysetId: Map<string, string>;
+  fromCache: boolean;
+  canRefreshOnMiss: boolean;
+}> {
+  const now = Date.now();
   const cached = observerMintInventoryCache.get(mintUrl);
-  if (cached && Date.now() < cached.expiresAt) {
-    return cached.unitsByKeysetId;
+  if (!options.forceRefresh && cached && now < cached.expiresAt) {
+    return {
+      unitsByKeysetId: cached.unitsByKeysetId,
+      fromCache: true,
+      canRefreshOnMiss: now - cached.lastMissRefreshAt >= OBSERVER_INVENTORY_MISS_REFRESH_COOLDOWN_MS,
+    };
   }
-  if (cached) observerMintInventoryCache.delete(mintUrl);
+  const previousIds = cached ? new Set(cached.unitsByKeysetId.keys()) : null;
+  if (cached && now >= cached.expiresAt) {
+    observerMintInventoryCache.delete(mintUrl);
+  }
 
   let keysetsPayload: { keysets?: Array<{ id?: unknown; unit?: unknown }> };
   try {
@@ -827,8 +850,15 @@ async function loadObserverMintInventory(
       }
     }
   }
-  rememberObserverInventory(mintUrl, unitsByKeysetId);
-  return unitsByKeysetId;
+  const discoveredNewKeyset = previousIds !== null
+    && Array.from(unitsByKeysetId.keys()).some((id) => !previousIds.has(id));
+  const lastMissRefreshAt = options.forceRefresh && !discoveredNewKeyset ? Date.now() : 0;
+  rememberObserverInventory(mintUrl, unitsByKeysetId, lastMissRefreshAt);
+  return {
+    unitsByKeysetId,
+    fromCache: false,
+    canRefreshOnMiss: false,
+  };
 }
 
 async function loadVerifiedObserverSatKeyset(
@@ -851,9 +881,16 @@ async function loadVerifiedObserverSatKeyset(
     return null;
   }
 
-  const inventory = await loadObserverMintInventory(mintUrl, signal);
-  if (inventory.get(keysetId) !== WALLET_UNIT) {
-    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
+  let inventoryResult = await loadObserverMintInventory(mintUrl, signal);
+  if (!inventoryResult.unitsByKeysetId.has(keysetId) && inventoryResult.fromCache && inventoryResult.canRefreshOnMiss) {
+    // A warm cached inventory may predate a mint keyset rotation; refresh once
+    // within the existing mint deadline before rejecting an unseen keyset ID.
+    inventoryResult = await loadObserverMintInventory(mintUrl, signal, { forceRefresh: true });
+  }
+  if (inventoryResult.unitsByKeysetId.get(keysetId) !== WALLET_UNIT) {
+    if (!inventoryResult.fromCache || inventoryResult.unitsByKeysetId.has(keysetId)) {
+      rememberObserverFailure(observerFailedKeysetCache, cacheKey);
+    }
     return null;
   }
 
