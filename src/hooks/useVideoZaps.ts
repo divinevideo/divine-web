@@ -568,6 +568,7 @@ export function useVideoZaps(
           lightningTotalSats: 0,
           cashuTotalSats: 0,
           count: 0,
+          hasMintTransportFailure: false,
         };
       }
       return verifyVideoZaps({
@@ -598,8 +599,9 @@ export function useVideoZaps(
       cashuConfirmedRevisionsKey,
       rawCashuFingerprint,
     ),
-    staleTime: 60_000,
+    staleTime: (query) => query.state.data?.hasMintTransportFailure ? 0 : 60_000,
     retry: false,
+    refetchInterval: (query) => query.state.data?.hasMintTransportFailure ? ZAP_VERIFICATION_RETRY_INTERVAL_MS : false,
     queryFn: async ({ signal }) => {
       if (!target || rawCashuEvents.length === 0) {
         return {
@@ -608,6 +610,7 @@ export function useVideoZaps(
           lightningTotalSats: 0,
           cashuTotalSats: 0,
           count: 0,
+          hasMintTransportFailure: false,
         };
       }
       return verifyVideoZaps({
@@ -628,7 +631,7 @@ export function useVideoZaps(
   const lightningVerified = lightningEnabled ? verifiedLightningQuery.data : undefined;
   const cashuVerified = cashuEnabled ? verifiedCashuQuery.data : undefined;
 
-  const merged = useMemo<VerifyVideoZapsResult>(() => {
+  const merged = useMemo<Omit<VerifyVideoZapsResult, 'hasMintTransportFailure'>>(() => {
     if (isAuthoritativelyDenied) {
       return { entries: [], lightningTotalMsat: 0, lightningTotalSats: 0, cashuTotalSats: 0, count: 0 };
     }

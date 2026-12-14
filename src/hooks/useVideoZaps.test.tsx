@@ -617,6 +617,30 @@ describe('useVideoZaps', () => {
     expect(result.current.cashuTotalSats).toBe(8);
   });
 
+  it('retries incomplete Cashu verification when the history reopens', async () => {
+    mocks.fetchVideoZaps.mockResolvedValue({
+      status: 'ok',
+      data: [V9_NUTZAP],
+      pagination: { next_cursor: null, has_more: false },
+    });
+    const verifyDleq = vi.fn()
+      .mockRejectedValueOnce(new Error('Mint temporarily unavailable'))
+      .mockResolvedValue(true);
+    const { result, rerender } = renderHook(
+      ({ enabled }) => useVideoZaps(TARGET, { enabled, verifyDleq }),
+      { initialProps: { enabled: true }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(verifyDleq).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.entries).toEqual([]);
+
+    rerender({ enabled: false });
+    rerender({ enabled: true });
+
+    await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
+  });
+
   it('createConcurrencyLimiter never exceeds the configured limit during slot handoff', async () => {
     const runLimited = createConcurrencyLimiter(4);
     const signal = new AbortController().signal;

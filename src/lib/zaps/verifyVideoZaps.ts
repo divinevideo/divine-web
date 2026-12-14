@@ -44,6 +44,7 @@ export interface VerifyVideoZapsResult {
   /** Wallet-verified NIP-61 Cashu proof total deduplicated across loaded receipts (not video-exclusive). */
   cashuTotalSats: number;
   count: number;
+  hasMintTransportFailure: boolean;
 }
 
 export type VerifyDleqFn = (
@@ -541,5 +542,6 @@ export async function verifyVideoZaps(params: {
     lightningTotalSats: lightningTotalMsat / 1000,
     cashuTotalSats,
     count: entries.length,
+    hasMintTransportFailure: failedMints.size > 0,
   };
 }

@@ -666,7 +666,9 @@ holds no Lightning or network code.
   Observer mint lookups cache `/v1/keysets` inventory per mint, enforce a shared
   8-second per-mint budget across keysets and receipts in each pass, and
   distinguish transport/timeout failures (failing fast for the rest of the pass
-  and caching mint failure briefly) from proof-level DLEQ rejections.
+  and caching mint failure briefly) from proof-level DLEQ rejections. An
+  incomplete verification pass keeps verified rows and retries while history
+  is open.
   Specifically, NIP-57 receipts
   require signer authorization against the recipient's LNURL `nostrPubkey`
   (bounded by an 8-second lookup timeout), valid outer and embedded kind-9734
