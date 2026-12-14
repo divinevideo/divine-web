@@ -38,7 +38,7 @@ export function LegacyVineVideoPage() {
   const directVideo = Boolean(target.address || (target.eventId && couldNameVideoEvent(legacyVineId)));
   const needsLookup = Boolean(legacyVineId && !directVideo);
 
-  const { video, isLookupPending, isDefinitiveNotFound, needsLookupRetry, retryLookup } = useVideoByIdFunnelcake({
+  const { video, isLookupPending, isDefinitiveNotFound, isLookupFailed, retryLookup } = useVideoByIdFunnelcake({
     videoId: legacyVineId,
     enabled: needsLookup,
     distinguishNotFound: true,
@@ -122,7 +122,7 @@ export function LegacyVineVideoPage() {
     );
   }
 
-  if (!archiveEventId && needsLookupRetry) {
+  if (!archiveEventId && isLookupFailed) {
     return <ArchiveLookupError pending={isLookupPending} retry={retryLookup} />;
   }
 

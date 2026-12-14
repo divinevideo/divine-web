@@ -227,6 +227,29 @@ describe('functions/[[path]]', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps player cards and embeds for an unscanned archive clip', async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith(`/check-result/${OLD_BLOB_HASH}`)) {
+        return Response.json({ sha256: OLD_BLOB_HASH, status: 'unknown', moderated: false, blocked: false, age_restricted: false });
+      }
+      return baseFetch(input, init);
+    });
+    const request = (path: string) => onRequest({
+      request: new Request(`https://divine.video${path}`),
+      next: async () => new Response(null, { status: 404 }),
+      env: {},
+    });
+    for (const path of ['/v/legacy12345', `/video/${ARCHIVE_EVENT_ID}`]) {
+      const html = await (await request(path)).text();
+      expect(html).toContain('name="twitter:card" content="player"');
+      expect(html).toContain('https://media.divine.video/abc123.jpg');
+    }
+    const embed = await request(`/embed/${ARCHIVE_EVENT_ID}`);
+    expect(embed.status).toBe(200);
+    expect(await embed.text()).toContain(`https://media.divine.video/${OLD_BLOB_HASH}.mp4`);
+  });
+
   it.each(['age', 'unavailable', 'conflict', 'quarantine'])('covers archive media for the %s blob result', async (result) => {
     const sha256 = 'e'.repeat(64);
     const withheld = result === 'conflict' ? sha256 : 'media.example/clip';
@@ -257,7 +280,7 @@ describe('functions/[[path]]', () => {
     expect(embed.headers.get('cache-control')).toBe('no-store');
   });
 
-  it('suppresses /v/ clip media when the exact-event lookup adds an age restriction omitted by the alias lookup', async () => {
+  it.each(['age', 'warning', 'wrong event'])('withholds /v/ media when the exact event adds a restriction or differs (%s)', async reason => {
     const restrictedEventId = 'e'.repeat(64);
     const baseFetch = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
@@ -270,7 +293,7 @@ describe('functions/[[path]]', () => {
             tags: [
               ['d', 'stale-mod-d'],
               ['title', 'Stale unflagged alias'],
-              ['imeta', 'url https://media.divine.video/secret.mp4', 'm video/mp4', 'image https://media.divine.video/secret.jpg'],
+              ['imeta', `url https://media.divine.video/${OLD_BLOB_HASH}.mp4`, 'm video/mp4', 'image https://media.divine.video/secret.jpg'],
             ],
           },
           stats: {},
@@ -279,16 +302,17 @@ describe('functions/[[path]]', () => {
       if (url.endsWith(`/api/videos/${restrictedEventId}`)) {
         return new Response(JSON.stringify({
           event: {
-            id: restrictedEventId,
+            id: reason === 'wrong event' ? 'f'.repeat(64) : restrictedEventId,
             content: 'Restricted exact event',
             tags: [
               ['d', 'stale-mod-d'],
               ['title', 'Restricted exact event'],
-              ['imeta', 'url https://media.divine.video/secret.mp4', 'm video/mp4', 'image https://media.divine.video/secret.jpg'],
+              ...(reason === 'warning' ? [['content-warning']] : []),
+              ['imeta', `url https://media.divine.video/${OLD_BLOB_HASH}.mp4`, 'm video/mp4', 'image https://media.divine.video/secret.jpg'],
             ],
           },
           stats: {},
-          age_restricted: true,
+          age_restricted: reason === 'age',
         }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       return baseFetch(input, init);
@@ -303,7 +327,7 @@ describe('functions/[[path]]', () => {
     const html = await response.text();
     expect(response.status).toBe(200);
     expect(html).not.toContain('https://media.divine.video/secret.jpg');
-    expect(html).not.toContain('https://media.divine.video/secret.mp4');
+    expect(html).not.toContain(`https://media.divine.video/${OLD_BLOB_HASH}.mp4`);
     expect(html).not.toContain('name="twitter:card" content="player"');
   });
 
@@ -590,6 +614,9 @@ describe('functions/[[path]]', () => {
   ])('suppresses clip-specific media metadata on /v/ previews for %s', async (_label, variant) => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith(`/check-result/${OLD_BLOB_HASH}`)) {
+        return Response.json({ sha256: OLD_BLOB_HASH, status: 'unknown', moderated: false, blocked: false, age_restricted: false });
+      }
       if (url.endsWith('/index.html')) {
         return new Response(INDEX_HTML, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });
       }
@@ -604,7 +631,7 @@ describe('functions/[[path]]', () => {
             ...variant.tags,
           ],
         },
-        stats: variant.stats,
+        stats: { ...variant.stats, sha256: OLD_BLOB_HASH },
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }));
 

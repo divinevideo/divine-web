@@ -271,7 +271,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const isPinnedArchiveRemoved = Boolean(
     archiveEventId && standardPlayback.isDefinitiveNotFound,
   );
-  const archiveLookupFailed = Boolean(archiveEventId && standardPlayback.needsLookupRetry);
+  const archiveLookupFailed = Boolean(archiveEventId && standardPlayback.isLookupFailed);
   const awaitingArchiveVerification = Boolean(
     archiveEventId && (standardPlayback.isInitialLookupPending || archiveLookupFailed),
   );

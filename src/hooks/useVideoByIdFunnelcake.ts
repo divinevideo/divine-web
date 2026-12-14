@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MissingArchiveHashError } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
@@ -69,8 +70,8 @@ interface UseVideoByIdResult {
   isLookupPending: boolean;
   /** True only before the first strict single-video lookup resolves or fails (false during background refetches). */
   isInitialLookupPending: boolean;
-  needsLookupRetry: boolean;
-  retryLookup: () => void;
+  isLookupFailed: boolean;
+  retryLookup?: () => void;
   /** True only when the direct single-video lookup succeeded with a definitive not-found (not a transient error). */
   isDefinitiveNotFound: boolean;
   error: Error | null;
@@ -532,10 +533,16 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     },
     // Fall back to a direct lookup when the narrowed context window misses the target.
     enabled: shouldLookupSingleVideo,
+    // Show the retry control immediately for network failures. Invalid archive
+    // data cannot improve by repeating the same lookup in the background.
+    ...(distinguishNotFound && { retry: false }),
     staleTime: 300000,
     gcTime: 900000,
   });
 
+  const lookupError = singleVideoQuery.error;
+  const canRetryLookup = lookupError && !(lookupError instanceof MissingArchiveHashError)
+    && !(typeof lookupError === 'object' && 'statusCode' in lookupError && lookupError.statusCode === 400);
   const directVideo = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
   const directRevision = singleVideoQuery.data?.status === 'other' ? singleVideoQuery.data.video : null;
   const directPreservedRestrictions = singleVideoQuery.data?.status === 'other'
@@ -656,11 +663,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       && distinguishNotFound
       && singleVideoQuery.isPending
     ),
-    needsLookupRetry: Boolean(
+    isLookupFailed: Boolean(
       enabled && distinguishNotFound && !singleVideoQuery.isPending
       && !directVideo && !directPreservedRestrictions && !singleVideoQuery.data?.wasRemoved
     ),
-    retryLookup: () => { void singleVideoQuery.refetch(); },
+    retryLookup: canRetryLookup ? () => { void singleVideoQuery.refetch(); } : undefined,
     isDefinitiveNotFound: Boolean(
       enabled
       && distinguishNotFound

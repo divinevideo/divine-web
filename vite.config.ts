@@ -110,7 +110,6 @@ export default defineConfig(() => ({
       // Fastly virtual modules — not available outside the Fastly runtime;
       // tests that import them must vi.mock() the module in the test file.
       "fastly:kv-store": path.resolve(__dirname, "./compute-js/src/__mocks__/fastly-kv-store.js"),
-      "fastly:backend": path.resolve(__dirname, "./compute-js/src/__mocks__/fastly-backend.js"),
       "fastly:env": path.resolve(__dirname, "./compute-js/src/__mocks__/fastly-env.js"),
       "fastly:secret-store": path.resolve(__dirname, "./compute-js/src/__mocks__/fastly-secret-store.js"),
     },

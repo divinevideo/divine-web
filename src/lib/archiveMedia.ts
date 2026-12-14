@@ -1,4 +1,4 @@
-export const MODERATION_HOST = 'moderation-api.divine.video';
+const MODERATION_HOST = 'moderation-api.divine.video';
 
 type VideoDetail = {
   event: { tags: string[][] };
@@ -81,18 +81,30 @@ export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) 
   return hashes.size === 1 ? [...hashes][0] : undefined;
 }
 
+export class MissingArchiveHashError extends Error {}
+
 export async function checkArchiveMedia(
   hash: string | undefined,
   request: (url: string) => Promise<Response>,
 ): Promise<'public' | 'age' | 'blocked'> {
-  if (!hash) throw new Error('Archive media hash unavailable');
+  if (!hash) throw new MissingArchiveHashError('Archive media hash unavailable');
   const response = await request(`https://${MODERATION_HOST}/check-result/${hash}`);
   if (!response.ok) throw new Error('Archive media lookup unavailable');
   const result = await response.json();
   if (normalizeHash(result?.sha256) !== hash || typeof result.blocked !== 'boolean'
-    || typeof result.age_restricted !== 'boolean' || result.moderated !== true) {
+    || typeof result.age_restricted !== 'boolean' || typeof result.moderated !== 'boolean') {
     throw new Error('Invalid archive media result');
   }
-  if (result.blocked || result.quarantined || result.action === 'QUARANTINE' || result.action === 'PERMANENT_BAN') return 'blocked';
-  return result.age_restricted || result.action === 'AGE_RESTRICTED' ? 'age' : 'public';
+  const action = result.action?.toUpperCase();
+  if (result.blocked || result.quarantined || action === 'QUARANTINE' || action === 'PERMANENT_BAN') return 'blocked';
+  if (result.age_restricted || action === 'AGE_RESTRICTED') return 'age';
+
+  // The public API distinguishes an unscanned blob from a failed lookup.
+  // A matching unscanned response has no restriction on direct playback.
+  if (!result.moderated) {
+    if (result.status === 'unknown' && result.action == null) return 'public';
+    throw new Error('Incomplete archive media result');
+  }
+  if (result.status === 'unknown') throw new Error('Conflicting archive media result');
+  return 'public';
 }

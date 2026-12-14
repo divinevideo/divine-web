@@ -34,6 +34,10 @@ service_id = "WfOrPTFYmwwxRvqrfralLA"
       url = "https://relay.staging.divine.video"
       override_host = "relay.staging.divine.video"
 
+    [local_server.backends.archive-moderation]
+      url = "https://moderation-api.divine.video"
+      override_host = "moderation-api.divine.video"
+
 [scripts]
   build = "npm run build"
 
@@ -50,6 +54,18 @@ service_id = "WfOrPTFYmwwxRvqrfralLA"
   port = 443
   override_host = "relay.staging.divine.video"
   use_ssl = true
+
+[[backends]]
+  name = "archive-moderation"
+  address = "moderation-api.divine.video"
+  port = 443
+  override_host = "moderation-api.divine.video"
+  use_ssl = true
+  ssl_cert_hostname = "moderation-api.divine.video"
+  ssl_sni_hostname = "moderation-api.divine.video"
+  connect_timeout = 2000
+  first_byte_timeout = 5000
+  between_bytes_timeout = 2000
 
 [setup]
 

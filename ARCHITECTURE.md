@@ -281,17 +281,25 @@ the SPA shell for dotted video coordinate paths on both routes. For original
 Vine URLs, both edges and the app use the original path as the canonical link.
 The app resolves the exact Nostr event even when the Vine archive ID differs
 from the event ID and the `d` tag. Until the exact event is verified, the app
-withholds playback and preview media and offers a retry on failure. A failed
+withholds playback and preview media. Temporary failures offer a manual retry.
+Missing or conflicting hashes, bad requests and unmatched revisions without
+a verified clip stay covered without a retry button. A failed
 background refresh keeps the previously verified clip and its restrictions.
 
 Public archive pages use the same thumbnail and player previews as `/video/`.
 Funnelcake detail reads identify the event but do not supply a per-blob age
 decision. The app checks the resolved event and both edges check archive
 previews and archive embeds against `https://moderation-api.divine.video/check-result/{sha256}`.
-Fastly uses a dynamic backend for that fixed host. The lookup requires a
-single hash for the selected rendition and a matching, completed result.
-HLS fallbacks must belong to that same blob. Unknown results and
-lookup failures keep media covered. Blocked or quarantined media is unavailable,
+Fastly uses the static `archive-moderation` TLS backend. New services must
+provision that named backend before deployment using the settings in
+`compute-js/fastly.toml`. Local Compute uses the matching local server entry.
+
+The lookup requires one hash for the selected rendition and a response with
+that same hash. An explicit `status: unknown` with `moderated: false` and no
+restrictions means the blob has not been scanned. It plays on direct links
+and keeps its preview, matching mobile. Failed lookups and malformed responses
+keep media covered. HLS fallbacks must belong to the same blob.
+Blocked or quarantined media is unavailable,
 and an age restriction still requires verification in the player. Both edges
 also check clips tagged as Vine archives on `/video/` and `/embed/`. Ordinary
 non-archive embeds do not depend on the archive moderation lookup.

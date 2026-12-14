@@ -1171,7 +1171,7 @@ describe('funnelcakeClient', () => {
       expect(global.fetch).toHaveBeenCalledTimes(1);
     });
 
-    it.each(['public', 'same blob', 'age', 'blocked', 'unavailable', 'wrong hash', 'missing hash', 'unknown'])(
+    it.each(['public', 'same blob', 'age', 'blocked', 'unavailable', 'wrong hash', 'missing hash', 'unknown', 'incomplete'])(
       'checks the archive blob against the public moderation result (%s)', async (outcome) => {
         const id = 'd'.repeat(64);
         const sha256 = 'e'.repeat(64);
@@ -1188,10 +1188,11 @@ describe('funnelcakeClient', () => {
           ? new Response(null, { status: 503 })
           : Response.json({
             sha256: outcome === 'wrong hash' ? 'c'.repeat(64) : sha256,
-            moderated: outcome !== 'unknown', age_restricted: outcome === 'age', blocked: outcome === 'blocked',
+            ...(outcome === 'unknown' && { status: 'unknown' }),
+            moderated: outcome !== 'unknown' && outcome !== 'incomplete', age_restricted: outcome === 'age', blocked: outcome === 'blocked',
           }));
         const lookup = fetchVideoById(API_URL, id, undefined, undefined, { throwOnError: true, verifyArchiveMedia: true });
-        if (['unavailable', 'wrong hash', 'missing hash', 'unknown'].includes(outcome)) {
+        if (['unavailable', 'wrong hash', 'missing hash', 'incomplete'].includes(outcome)) {
           await expect(lookup).rejects.toThrow();
         } else if (outcome === 'blocked') {
           await expect(lookup).resolves.toBeNull();

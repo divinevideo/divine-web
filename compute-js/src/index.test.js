@@ -145,7 +145,7 @@ describe('original classic video paths', () => {
       expect(fetchVideo).toHaveBeenCalledTimes(3);
       expect(fetchVideo).toHaveBeenCalledWith(
         `https://moderation-api.divine.video/check-result/${publicHash}`,
-        { backend: expect.objectContaining({ name: 'archive-moderation', useSSL: true, target: 'moderation-api.divine.video' }) },
+        { backend: 'archive-moderation' },
       );
     } finally {
       fetchVideo.mockRestore();
@@ -448,6 +448,31 @@ describe('original classic video paths', () => {
     }
   });
 
+  it('keeps player cards and embeds for an unscanned archive clip', async () => {
+    const media = 'https://media.example/unscanned.mp4';
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith(`/check-result/${publicHash}`)) {
+        return Response.json({ sha256: publicHash, status: 'unknown', moderated: false, blocked: false, age_restricted: false });
+      }
+      return publicResponse(url, {
+        event: { id: eventId, tags: [['platform', 'vine'], ['imeta', `url ${media}`, 'image https://media.example/clip.jpg']] },
+      });
+    });
+    try {
+      for (const path of ['/v/classic', `/video/${eventId}`]) {
+        const card = await dispatch(path, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
+        const html = await card.text();
+        expect(html).toContain('name="twitter:card" content="player"');
+        expect(html).toContain('https://media.example/clip.jpg');
+      }
+      const embed = await dispatch(`/embed/${eventId}`, 'divine.video');
+      expect(embed.status).toBe(200);
+      expect(await embed.text()).toContain(media);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it.each(['age', 'unavailable', 'conflict', 'blocked'])('withholds archive media and embeds for the %s blob result', async (result) => {
     const sha256 = 'e'.repeat(64);
     const withheld = result === 'conflict' ? sha256 : 'media.example/clip';
@@ -479,7 +504,7 @@ describe('original classic video paths', () => {
     }
   });
 
-  it('applies stricter exact-event moderation on /v/ and /embed/ when the archive alias omits it', async () => {
+  it.each(['age', 'wrong event'])('withholds /v/ and /embed/ media when exact verification fails (%s)', async reason => {
     kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
     kv.set('default_files_sha256_abc', INDEX_HTML);
     const exactId = '9'.repeat(64);
@@ -497,22 +522,23 @@ describe('original classic video paths', () => {
     };
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.url;
+      if (url.endsWith(`/check-result/${publicHash}`)) return publicResponse(url, {});
       if (url.includes(`/api/videos/${exactId}`)) {
         return new Response(JSON.stringify({
-          event: baseEvent,
-          stats: { loops: 10 },
-          age_restricted: true,
+          event: reason === 'wrong event' ? { ...baseEvent, id: 'c'.repeat(64) } : baseEvent,
+          stats: { loops: 10, sha256: publicHash },
+          age_restricted: reason === 'age',
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       return new Response(JSON.stringify({
         event: baseEvent,
-        stats: { loops: 10 },
+        stats: { loops: 10, sha256: publicHash },
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     try {
       const browserResp = await dispatch('/v/legacy-disputed', 'divine.video');
       const browserHtml = await browserResp.text();
-      expect(browserResp.status).toBe(200);
+      expect(browserResp.status).toBe(reason === 'wrong event' ? 404 : 200);
       expect(browserHtml).not.toContain('https://media.example/secret.jpg');
       expect(browserHtml).not.toContain('https://media.example/secret.mp4');
       expect(browserHtml).not.toContain('VideoObject');

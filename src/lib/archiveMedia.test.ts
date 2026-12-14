@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { archiveMediaHash } from './archiveMedia';
+import { archiveMediaHash, checkArchiveMedia } from './archiveMedia';
 
 describe('archiveMediaHash', () => {
   const hash = 'b'.repeat(64);
@@ -49,5 +49,31 @@ describe('archiveMediaHash', () => {
     const event = { tags: [['imeta', `url ${media}${padding}`, `x ${hash}`]] };
     expect(archiveMediaHash({ event }, media + padding)).toBeUndefined();
     expect(archiveMediaHash({ event }, media)).toBeUndefined();
+  });
+});
+
+describe('checkArchiveMedia', () => {
+  const sha256 = 'a'.repeat(64);
+  const unscanned = { sha256, status: 'unknown', moderated: false, blocked: false, age_restricted: false };
+  const check = (overrides: object) => checkArchiveMedia(sha256, async () =>
+    Response.json({ ...unscanned, ...overrides }));
+
+  it('accepts the public API’s explicit unscanned response', async () => {
+    await expect(check({})).resolves.toBe('public');
+  });
+
+  it.each([
+    { sha256: 'b'.repeat(64) }, { status: 'error' }, { status: undefined }, { moderated: undefined },
+    { blocked: undefined }, { age_restricted: undefined }, { action: 'SAFE' }, { moderated: true },
+  ])('withholds an incomplete or contradictory unscanned answer (%j)', async fields => {
+    await expect(check(fields)).rejects.toThrow();
+  });
+
+  it.each([
+    [{ blocked: true }, 'blocked'], [{ quarantined: true }, 'blocked'], [{ age_restricted: true }, 'age'],
+    [{ action: 'AGE_RESTRICTED' }, 'age'], [{ action: 'quarantine' }, 'blocked'],
+    [{ action: 'PERMANENT_BAN' }, 'blocked'],
+  ] as const)('preserves an explicit restriction (%j)', async (fields, expected) => {
+    await expect(check(fields)).resolves.toBe(expected);
   });
 });

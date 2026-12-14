@@ -12,6 +12,7 @@ import { VideoPage } from './VideoPage';
 import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 import { NIP19Page } from './NIP19Page';
 import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
+import { checkArchiveMedia } from '@/lib/archiveMedia';
 import { initializeI18n } from '@/lib/i18n';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import type { ParsedVideoData } from '@/types/video';
@@ -300,6 +301,25 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByTestId('video-card')).toHaveAttribute('data-src', clip.video_url);
     await waitFor(() => expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', clip.thumbnail));
   });
+
+  it.each(['missing hash', 'different revision', 'bad request'])(
+    'does not repeat an archive lookup or offer retry for %s', async reason => {
+      const clip = {
+        id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+        d_tag: SHARED_D_TAG, video_url: 'https://media.example/clip.mp4',
+      };
+      mockFetchVideoById.mockResolvedValueOnce(clip).mockImplementation(async () => {
+        if (reason === 'missing hash') return checkArchiveMedia(undefined, vi.fn());
+        if (reason === 'bad request') throw Object.assign(new Error('Bad request'), { statusCode: 400 });
+        return { ...clip, id: 'e'.repeat(64) };
+      });
+      client = renderAt('/v/legacy12345', new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load video');
+      expect(mockFetchVideoById).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
+      expect(screen.queryByTestId('video-card')).toBeNull();
+    },
+  );
 
   it('covers an unverified archive clip until retry succeeds and keeps it through a failed refresh', async () => {
     const resolvedEventId = 'd'.repeat(64);

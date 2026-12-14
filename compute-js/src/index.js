@@ -2,8 +2,7 @@
 // ABOUTME: Handles www redirects, external redirects, NIP-05 from KV, subdomain profiles, dynamic OG tags, and SPA fallback
 
 /// <reference types="@fastly/js-compute" />
-import { Backend } from 'fastly:backend';
-import { archiveMediaHash, checkArchiveMedia, isArchiveClip, MODERATION_HOST } from '../../src/lib/archiveMedia.ts';
+import { archiveMediaHash, checkArchiveMedia, isArchiveClip } from '../../src/lib/archiveMedia.ts';
 import { env } from 'fastly:env';
 import { KVStore } from 'fastly:kv-store';
 import { SecretStore } from 'fastly:secret-store';
@@ -1150,20 +1149,7 @@ async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
 }
 
 function fetchArchiveModeration(url) {
-  const name = 'archive-moderation';
-  if (Backend.exists(name)) return fetch(url, { backend: name });
-  const backend = new Backend({
-    name,
-    target: MODERATION_HOST,
-    hostOverride: MODERATION_HOST,
-    useSSL: true,
-    sniHostname: MODERATION_HOST,
-    certificateHostname: MODERATION_HOST,
-    connectTimeout: 2000,
-    firstByteTimeout: 5000,
-    betweenBytesTimeout: 2000,
-  });
-  return fetch(url, { backend });
+  return fetch(url, { backend: 'archive-moderation' });
 }
 
 /**
