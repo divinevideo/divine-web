@@ -363,6 +363,7 @@
     "nwcFailedTitle": "Plata NWC a eșuat",
     "weblnFailedTitle": "Plata WebLN a eșuat",
     "railFailedDescription": "{{error}}. Încercăm altă modalitate de plată.",
+    "weblnRetryFailedDescription": "Portofelul browserului nu a plătit. Scanează sau copiază factura de mai jos pentru a plăti.",
     "failedTitle": "Zap-ul a eșuat",
     "recentZapsSummary": "Zap-uri recente · {{total}} sats",
     "loadMoreZaps": "Încarcă mai multe zap-uri",

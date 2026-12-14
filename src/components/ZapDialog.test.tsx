@@ -7,10 +7,12 @@ const mocks = vi.hoisted(() => ({
   loadMore: vi.fn(),
   zap: vi.fn(),
   payInvoiceWithWebLN: vi.fn(),
-  setInvoice: vi.fn(),
+  resetInvoice: vi.fn(),
   canReceive: true,
   hasWebLN: false,
+  isZapping: false,
   invoice: null as string | null,
+  invoiceAmount: null as number | null,
   useVideoZaps: vi.fn(),
   useBatchedAuthors: vi.fn(),
 }));
@@ -43,9 +45,11 @@ vi.mock('@/hooks/useZaps', () => ({
   useZaps: () => ({
     zap: mocks.zap,
     payInvoiceWithWebLN: mocks.payInvoiceWithWebLN,
-    isZapping: false,
+    isZapping: mocks.isZapping,
     invoice: mocks.invoice,
-    setInvoice: mocks.setInvoice,
+    invoiceAmount: mocks.invoiceAmount,
+    setInvoice: mocks.resetInvoice,
+    resetInvoice: mocks.resetInvoice,
     canReceive: mocks.canReceive,
     isResolvingRecipient: false,
     walletBalance: 500,
@@ -64,7 +68,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.canReceive = true;
   mocks.hasWebLN = false;
+  mocks.isZapping = false;
   mocks.invoice = null;
+  mocks.invoiceAmount = null;
   mocks.useVideoZaps.mockReturnValue({
     entries: [
       {
@@ -212,5 +218,40 @@ describe('ZapDialog', () => {
     expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"2"}')).toBeInTheDocument();
     expect(screen.getByText('zapDialog.satsAmount:{"amount":"0.5"}')).toBeInTheDocument();
     expect(screen.getByText('zapDialog.satsAmount:{"amount":"1.5"}')).toBeInTheDocument();
+  });
+
+  it('disables amount controls while creating an invoice and displays the issued invoice amount even if the draft field changed', () => {
+    const { rerender } = render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
+
+    // Choose 21 sats and submit, then mutate draft field to 1 sat while simulating an in-flight invoice creation.
+    const amountInput = screen.getByPlaceholderText('zapDialog.customAmountPlaceholder') as HTMLInputElement;
+    const commentInput = screen.getByPlaceholderText('zapDialog.commentPlaceholder') as HTMLTextAreaElement;
+    fireEvent.change(amountInput, { target: { value: '21' } });
+    expect(amountInput.value).toBe('21');
+
+    fireEvent.click(screen.getByRole('button', { name: 'zapDialog.zapSats:{"amount":"21"}' }));
+    expect(mocks.zap).toHaveBeenCalledWith(21, '');
+
+    // Even if the draft field changed to 1 before isZapping disabled it,
+    // the payment screen binds to the issued invoice's amount (21), never the draft (1).
+    fireEvent.change(amountInput, { target: { value: '1' } });
+    expect(amountInput.value).toBe('1');
+
+    mocks.isZapping = true;
+    rerender(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
+    expect(amountInput).toBeDisabled();
+    expect(commentInput).toBeDisabled();
+    for (const preset of screen.getAllByRole('radio')) {
+      expect(preset).toBeDisabled();
+    }
+
+    mocks.isZapping = false;
+    mocks.invoice = 'lnbc210n1issuedinvoice';
+    mocks.invoiceAmount = 21;
+    rerender(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
+
+    expect(screen.getByDisplayValue('lnbc210n1issuedinvoice')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.satsAmount:{"amount":21}')).toBeInTheDocument();
+    expect(screen.queryByText('zapDialog.satsAmount:{"amount":1}')).not.toBeInTheDocument();
   });
 });

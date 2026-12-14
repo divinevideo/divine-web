@@ -363,6 +363,7 @@
     "nwcFailedTitle": "NWC-betalningen misslyckades",
     "weblnFailedTitle": "WebLN-betalningen misslyckades",
     "railFailedDescription": "{{error}}. Vi provar ett annat sätt att betala.",
+    "weblnRetryFailedDescription": "Din webbläsarplånbok betalade inte. Skanna eller kopiera fakturan nedan för att betala.",
     "failedTitle": "Zappen misslyckades",
     "recentZapsSummary": "Senaste zaps · {{total}} sats",
     "loadMoreZaps": "Ladda fler zaps",

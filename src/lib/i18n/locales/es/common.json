@@ -363,6 +363,7 @@
     "nwcFailedTitle": "Falló el pago con NWC",
     "weblnFailedTitle": "Falló el pago con WebLN",
     "railFailedDescription": "{{error}}. Probando otra forma de pago.",
+    "weblnRetryFailedDescription": "Tu cartera del navegador no la pagó. Escanea o copia la factura de abajo para pagar.",
     "failedTitle": "Falló el zap",
     "recentZapsSummary": "Zaps recientes · {{total}} sats",
     "loadMoreZaps": "Cargar más zaps",

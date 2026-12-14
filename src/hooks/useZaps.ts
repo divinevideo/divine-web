@@ -119,6 +119,7 @@ export function useZaps(
 
     const succeed = (description: string) => {
       setInvoice(null);
+      setInvoiceAmount(null);
       if (target.event) {
         void queryClient.invalidateQueries({ queryKey: ['video-zaps', target.event.id] });
       }
@@ -127,12 +128,14 @@ export function useZaps(
     };
     const stopAsPending = () => {
       setInvoice(null);
+      setInvoiceAmount(null);
       toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
       onZapSuccess?.();
     };
 
     setIsZapping(true);
     setInvoice(null);
+    setInvoiceAmount(null);
     try {
       // An earlier nutzap to this target that was never heard back from comes
       // first, whatever the balance is now: it may already have gone through.
@@ -270,7 +273,7 @@ export function useZaps(
       }
       toast({
         title: t('zapDialog.weblnFailedTitle'),
-        description: t('zapDialog.railFailedDescription', { error: error instanceof Error ? error.message : '' }),
+        description: t('zapDialog.weblnRetryFailedDescription'),
         variant: 'destructive',
       });
     } finally {
@@ -288,6 +291,7 @@ export function useZaps(
     payInvoiceWithWebLN,
     isZapping,
     invoice,
+    invoiceAmount,
     setInvoice,
     resetInvoice,
     canReceive,

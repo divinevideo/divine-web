@@ -363,6 +363,7 @@
     "nwcFailedTitle": "Pembayaran NWC gagal",
     "weblnFailedTitle": "Pembayaran WebLN gagal",
     "railFailedDescription": "{{error}}. Mencoba cara bayar lain.",
+    "weblnRetryFailedDescription": "Dompet browser tidak membayarnya. Pindai atau salin faktur di bawah untuk membayar.",
     "failedTitle": "Zap gagal",
     "recentZapsSummary": "Zap terbaru · {{total}} sats",
     "loadMoreZaps": "Muat lebih banyak zap",

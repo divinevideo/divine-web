@@ -363,6 +363,7 @@
     "nwcFailedTitle": "NWCでの支払いに失敗しました",
     "weblnFailedTitle": "WebLNでの支払いに失敗しました",
     "railFailedDescription": "{{error}}。別の支払い方法を試します。",
+    "weblnRetryFailedDescription": "ブラウザウォレットで支払えませんでした。下のインボイスをスキャンまたはコピーして支払ってください。",
     "failedTitle": "Zapに失敗しました",
     "recentZapsSummary": "最近のZap · {{total}} sats",
     "loadMoreZaps": "さらにZapを読み込む",

@@ -363,6 +363,7 @@
     "nwcFailedTitle": "Pagamento NWC non riuscito",
     "weblnFailedTitle": "Pagamento WebLN non riuscito",
     "railFailedDescription": "{{error}}. Proviamo un altro modo di pagare.",
+    "weblnRetryFailedDescription": "Il portafoglio del browser non ha pagato. Scansiona o copia la fattura qui sotto per pagare.",
     "failedTitle": "Zap non riuscito",
     "recentZapsSummary": "Zap recenti · {{total}} sats",
     "loadMoreZaps": "Carica altri zap",

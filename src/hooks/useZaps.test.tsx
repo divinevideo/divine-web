@@ -462,6 +462,7 @@ describe('useZaps', () => {
       mocks.hasWallet = false;
       const sendPayment = vi.fn()
         .mockRejectedValueOnce(new Error('user declined'))
+        .mockRejectedValueOnce(new Error('wallet locked'))
         .mockResolvedValueOnce({ preimage: 'ok' });
       const webln = { sendPayment } as unknown as WebLNProvider;
       const { result, rerender, onSuccess } = setup(webln);
@@ -470,6 +471,7 @@ describe('useZaps', () => {
       // First zap issues an invoice and leaves it displayed after WebLN declines.
       await act(() => result.current.zap(21, 'Initial'));
       expect(result.current.invoice).toBe('lnbc1invoice');
+      expect(result.current.invoiceAmount).toBe(21);
       expect(sendPayment).toHaveBeenCalledTimes(1);
 
       // Creator removes their Lightning address while the invoice is displayed.
@@ -477,16 +479,31 @@ describe('useZaps', () => {
       mocks.resolveZapEndpoint.mockResolvedValue(null);
       mocks.resolveZapEndpoint.mockClear();
       mocks.fetchZapInvoice.mockClear();
+      mocks.toast.mockClear();
       rerender();
 
-      // Clicking "Pay with WebLN" pays the already-issued invoice directly
-      // without re-resolving LNURL or fetching a new invoice.
+      // A definite failure during direct WebLN retry tells the user the invoice
+      // remains ready below (not that another payment rail is being tried).
       await act(() => result.current.payInvoiceWithWebLN());
       expect(sendPayment).toHaveBeenCalledTimes(2);
+      expect(sendPayment).toHaveBeenLastCalledWith('lnbc1invoice');
+      expect(result.current.invoice).toBe('lnbc1invoice');
+      expect(result.current.invoiceAmount).toBe(21);
+      expect(mocks.toast).toHaveBeenLastCalledWith(expect.objectContaining({
+        title: 'zapDialog.weblnFailedTitle',
+        description: 'zapDialog.weblnRetryFailedDescription',
+        variant: 'destructive',
+      }));
+
+      // Clicking "Pay with WebLN" again pays the already-issued invoice directly
+      // without re-resolving LNURL or fetching a new invoice.
+      await act(() => result.current.payInvoiceWithWebLN());
+      expect(sendPayment).toHaveBeenCalledTimes(3);
       expect(sendPayment).toHaveBeenLastCalledWith('lnbc1invoice');
       expect(mocks.resolveZapEndpoint).not.toHaveBeenCalled();
       expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
       expect(result.current.invoice).toBeNull();
+      expect(result.current.invoiceAmount).toBeNull();
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(toastTitles()).toContain('zapDialog.zappedTitle');
     });

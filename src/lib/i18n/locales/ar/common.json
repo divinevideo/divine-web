@@ -379,6 +379,7 @@
     "nwcFailedTitle": "فشل الدفع عبر NWC",
     "weblnFailedTitle": "فشل الدفع عبر WebLN",
     "railFailedDescription": "{{error}}. نجرّب طريقة دفع أخرى.",
+    "weblnRetryFailedDescription": "لم تدفع محفظة المتصفح الفاتورة. امسح الفاتورة أدناه أو انسخها للدفع.",
     "failedTitle": "فشل الـZap",
     "recentZapsSummary": "آخر الزابات · {{total}} سات",
     "loadMoreZaps": "تحميل المزيد من الزابات",

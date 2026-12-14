@@ -363,6 +363,7 @@
     "nwcFailedTitle": "NWC ödemesi başarısız oldu",
     "weblnFailedTitle": "WebLN ödemesi başarısız oldu",
     "railFailedDescription": "{{error}}. Başka bir ödeme yolu deniyoruz.",
+    "weblnRetryFailedDescription": "Tarayıcı cüzdanın ödemeyi yapmadı. Ödemek için aşağıdaki faturayı tara veya kopyala.",
     "failedTitle": "Zap başarısız oldu",
     "recentZapsSummary": "Son zapler · {{total}} sats",
     "loadMoreZaps": "Daha fazla zap yükle",

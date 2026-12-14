@@ -54,6 +54,7 @@ function formatSatAmount(sats: number): string {
 
 interface ZapContentProps {
   invoice: string | null;
+  invoiceAmount: number | null;
   amount: number | string;
   comment: string;
   isZapping: boolean;
@@ -105,6 +106,7 @@ function RecentZapRow({ entry }: { entry: VerifiedZapEntry }) {
 // Moved ZapContent outside of ZapDialog to prevent re-renders causing focus loss
 const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   invoice,
+  invoiceAmount,
   amount,
   comment,
   isZapping,
@@ -136,7 +138,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
       <div className="flex flex-col h-full min-h-0">
         {/* Payment amount display */}
         <div className="text-center pt-4">
-          <div className="text-2xl font-bold">{t('zapDialog.satsAmount', { amount })}</div>
+          <div className="text-2xl font-bold">{t('zapDialog.satsAmount', { amount: invoiceAmount ?? amount })}</div>
         </div>
 
         <Separator className="my-4" />
@@ -226,6 +228,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
           <ToggleGroup
             type="single"
             value={String(amount)}
+            disabled={isZapping}
             onValueChange={(value) => {
               if (value) {
                 setAmount(parseInt(value, 10));
@@ -237,6 +240,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
               <ToggleGroupItem
                 key={presetAmount}
                 value={String(presetAmount)}
+                disabled={isZapping}
                 className="flex flex-col h-auto min-w-0 text-xs px-1 py-2"
               >
                 <Icon className="h-4 w-4 mb-1" />
@@ -255,6 +259,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             type="number"
             placeholder={t('zapDialog.customAmountPlaceholder')}
             value={amount}
+            disabled={isZapping}
             onChange={(e) => setAmount(e.target.value)}
             className="w-full text-sm"
           />
@@ -262,6 +267,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             id="custom-comment"
             placeholder={t('zapDialog.commentPlaceholder')}
             value={comment}
+            disabled={isZapping}
             onChange={(e) => setComment(e.target.value)}
             className="w-full resize-none text-sm"
             rows={2}
@@ -340,7 +346,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   const { toast } = useToast();
   const { webln, hasWebLN, detectWebLN } = useWallet();
   const { load: loadWallet, available: walletAvailable } = useCashuWallet();
-  const { zap, payInvoiceWithWebLN, isZapping, invoice, setInvoice, canReceive, isResolvingRecipient, walletBalance } =
+  const { zap, payInvoiceWithWebLN, isZapping, invoice, invoiceAmount, resetInvoice, canReceive, isResolvingRecipient, walletBalance } =
     useZaps(target, webln, () => setOpen(false));
   const videoZaps = useVideoZaps(target, { enabled: open && Boolean(target.event) });
   const recentZapSenders = videoZaps.entries
@@ -426,10 +432,10 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
 
   useEffect(() => {
     setAmount(DEFAULT_AMOUNT);
-    setInvoice(null);
+    resetInvoice();
     setCopied(false);
     setQrCodeUrl('');
-  }, [open, setInvoice]);
+  }, [open, resetInvoice]);
 
   const handleZap = () => {
     const finalAmount = typeof amount === 'string' ? parseInt(amount, 10) : amount;
@@ -438,6 +444,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
 
   const contentProps = {
     invoice,
+    invoiceAmount,
     amount,
     comment,
     isZapping,
@@ -471,7 +478,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
         onOpenChange={(newOpen) => {
           // Reset invoice when closing
           if (!newOpen) {
-            setInvoice(null);
+            resetInvoice();
             setQrCodeUrl('');
           }
           setOpen(newOpen);
@@ -498,7 +505,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setInvoice(null);
+                  resetInvoice();
                   setQrCodeUrl('');
                 }}
                 className="absolute left-4 top-4 flex items-center gap-2"

@@ -363,6 +363,7 @@
     "nwcFailedTitle": "Pembayaran NWC gagal",
     "weblnFailedTitle": "Pembayaran WebLN gagal",
     "railFailedDescription": "{{error}}. Mencuba cara bayaran lain.",
+    "weblnRetryFailedDescription": "Dompet pelayar anda tidak membayarnya. Imbas atau salin invois di bawah untuk membayar.",
     "failedTitle": "Zap gagal",
     "recentZapsSummary": "Zap terkini · {{total}} sats",
     "loadMoreZaps": "Muat lagi zap",
