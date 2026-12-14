@@ -1,7 +1,7 @@
 // ABOUTME: Fetches and client-side verifies raw 9321/9735 zap receipts for a video
 // ABOUTME: Uses Funnelcake GET /api/videos/{id}/zaps with keyset pagination, revision confirmation, and WS fallback
 
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { useInfiniteQuery, useQueries, useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
@@ -37,7 +37,7 @@ const EMPTY_ALLOWED_MINTS: ReadonlySet<string> = new Set();
 const UNUSED_VERIFY_DLEQ: VerifyDleqFn = async () => false;
 
 /** Bounds concurrent historical revision lookups across loaded pages without dropping later candidates. */
-function createConcurrencyLimiter(limit: number) {
+export function createConcurrencyLimiter(limit: number) {
   let active = 0;
   const waiting: Array<() => void> = [];
 
@@ -45,7 +45,9 @@ function createConcurrencyLimiter(limit: number) {
     if (signal.aborted) {
       throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
     }
-    if (active >= limit) {
+    if (active < limit) {
+      active += 1;
+    } else {
       await new Promise<void>((resolve, reject) => {
         const onAbort = () => {
           const idx = waiting.indexOf(onGrant);
@@ -59,13 +61,20 @@ function createConcurrencyLimiter(limit: number) {
         waiting.push(onGrant);
         signal.addEventListener('abort', onAbort, { once: true });
       });
+      // Slot was transferred directly from the releasing task; `active` stays unchanged.
     }
-    active += 1;
     try {
+      if (signal.aborted) {
+        throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
+      }
       return await task();
     } finally {
-      active -= 1;
-      waiting.shift()?.();
+      const next = waiting.shift();
+      if (next) {
+        next();
+      } else {
+        active -= 1;
+      }
     }
   };
 }
@@ -527,6 +536,17 @@ export function useVideoZaps(
     ],
   );
 
+  // Scoped cache of proof DLEQ checks verified under the current video/routing
+  // scope so a transport failure on an older paginated receipt never drops
+  // already-verified newer Cashu rows. Resets whenever scope changes or denied.
+  const verifiedCashuProofsRef = useRef<{ scopeKey: string; keys: Set<string> }>({
+    scopeKey: '',
+    keys: new Set(),
+  });
+  if (isAuthoritativelyDenied || verifiedCashuProofsRef.current.scopeKey !== cashuBaseScopeKey) {
+    verifiedCashuProofsRef.current = { scopeKey: cashuBaseScopeKey, keys: new Set() };
+  }
+
   const lightningEnabled = enabled && !isAuthoritativelyDenied && hasRawPages && rawLightningEvents.length > 0;
   const cashuEnabled = enabled && !isAuthoritativelyDenied && hasRawPages && rawCashuEvents.length > 0;
 
@@ -592,6 +612,7 @@ export function useVideoZaps(
         allowedMints,
         verifyDleq,
         confirmedRevisionIds,
+        verifiedProofKeys: verifiedCashuProofsRef.current.keys,
         signal,
         allowInsecureLocal,
       });

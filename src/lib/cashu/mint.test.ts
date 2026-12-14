@@ -929,5 +929,33 @@ describe('a quote locked to a wallet key', () => {
     await expect(verifyObserverDleq('https://observer-mint.example.com', [proof])).rejects.toThrow();
     await expect(verifyObserverDleq('https://observer-mint.example.com', [proof])).rejects.toThrow();
     expect(failFetch).toHaveBeenCalledTimes(1);
+
+    // TimeoutError from a shared mint deadline caches the 30-second cooldown, while
+    // explicit caller AbortController cancellation does not poison the mint cache.
+    resetObserverKeysetCache();
+    const timeoutFetch = vi.fn((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+    }));
+    vi.stubGlobal('fetch', timeoutFetch);
+    await expect(
+      verifyObserverDleq('https://stalled-mint.example.com', [proof], AbortSignal.timeout(15)),
+    ).rejects.toThrow();
+    await expect(
+      verifyObserverDleq('https://stalled-mint.example.com', [proof], AbortSignal.timeout(1000)),
+    ).rejects.toThrow();
+    expect(timeoutFetch).toHaveBeenCalledTimes(1);
+
+    resetObserverKeysetCache();
+    const callerController = new AbortController();
+    const cancelFetch = vi.fn((_input: unknown, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      callerController.abort();
+    }));
+    vi.stubGlobal('fetch', cancelFetch);
+    await expect(
+      verifyObserverDleq('https://cancelled-mint.example.com', [proof], callerController.signal),
+    ).rejects.toThrow();
+    stubMintUnit('sat');
+    expect(await verifyObserverDleq('https://cancelled-mint.example.com', [proof])).toBe(true);
   });
 });

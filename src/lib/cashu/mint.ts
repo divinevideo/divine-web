@@ -770,6 +770,13 @@ async function fetchJsonNoRedirect(url: string, signal?: AbortSignal): Promise<u
   return response.json();
 }
 
+/** True only when the caller explicitly cancelled the signal (not when a timeout deadline elapsed). */
+function isCallerCancellation(signal?: AbortSignal): boolean {
+  if (!signal?.aborted) return false;
+  const reason = signal.reason;
+  return !(reason instanceof DOMException && reason.name === 'TimeoutError');
+}
+
 async function loadObserverMintInventory(
   mintUrl: string,
   signal?: AbortSignal,
@@ -786,7 +793,7 @@ async function loadObserverMintInventory(
       keysets?: Array<{ id?: unknown; unit?: unknown }>;
     };
   } catch (err) {
-    if (signal?.aborted) throw err;
+    if (isCallerCancellation(signal)) throw err;
     rememberObserverFailure(observerFailedMintCache, mintUrl);
     throw err instanceof ObserverMintTransportError
       ? err
@@ -837,7 +844,7 @@ async function loadVerifiedObserverSatKeyset(
       keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }>;
     };
   } catch (err) {
-    if (signal?.aborted) throw err;
+    if (isCallerCancellation(signal)) throw err;
     rememberObserverFailure(observerFailedMintCache, mintUrl);
     throw err instanceof ObserverMintTransportError
       ? err
@@ -884,6 +891,10 @@ export async function verifyObserverDleq(
 ): Promise<boolean> {
   if (proofs.length === 0) return false;
   if (signal?.aborted) {
+    if (!isCallerCancellation(signal)) {
+      rememberObserverFailure(observerFailedMintCache, mintUrl);
+      throw new ObserverMintTransportError('Mint observer deadline elapsed', { cause: signal.reason });
+    }
     throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
   }
 
@@ -892,6 +903,10 @@ export async function verifyObserverDleq(
 
   for (const proof of proofs) {
     if (signal?.aborted) {
+      if (!isCallerCancellation(signal)) {
+        rememberObserverFailure(observerFailedMintCache, mintUrl);
+        throw new ObserverMintTransportError('Mint observer deadline elapsed', { cause: signal.reason });
+      }
       throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
     }
     if (!isSupportedKeysetId(proof.id) || typeof proof.dleq?.r !== 'string') return false;

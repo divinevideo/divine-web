@@ -1620,6 +1620,9 @@ export class CashuWallet {
       }
 
       const currentState = await this.readState();
+      if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+        return { status: 'failed', reason: 'routing-expired' };
+      }
       const shared = findSharedMint(activeInfo, currentState.mints);
       if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
       const mint = shared.normalized;
@@ -1637,6 +1640,8 @@ export class CashuWallet {
         comment,
         relays: Array.from(new Set([...activeInfo.relays, this.deps.relayUrl])),
       };
+      const recordLock = this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap });
+      class RoutingExpiredBeforeCommit extends Error {}
       let split;
       try {
         split = await this.deps.mint.sendLocked(
@@ -1644,9 +1649,20 @@ export class CashuWallet {
           held,
           amount,
           activeInfo.lockPubkey,
-          this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap }),
+          async (outputs, spends) => {
+            // Re-check expiry immediately before persisting the operation and
+            // issuing the swap so clock advancement during mint setup or
+            // state reads never commits ecash to expired routing.
+            if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+              throw new RoutingExpiredBeforeCommit();
+            }
+            await recordLock(outputs, spends);
+          },
         );
       } catch (error) {
+        if (error instanceof RoutingExpiredBeforeCommit) {
+          return { status: 'failed', reason: 'routing-expired' };
+        }
         const message = error instanceof Error ? error.message : undefined;
         const settled = await this.settleFailedRequest(operationId, error);
         if (settled.status === 'unchanged') {

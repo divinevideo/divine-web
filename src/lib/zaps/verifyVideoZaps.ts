@@ -309,6 +309,19 @@ function verifyLightningZapReceipt(
   };
 }
 
+function verifiedProofCacheKey(mintUrl: string, proof: WireProof): string {
+  return JSON.stringify([
+    mintUrl,
+    proof.id,
+    proof.amount,
+    proof.secret,
+    proof.C,
+    proof.dleq?.e ?? '',
+    proof.dleq?.s ?? '',
+    proof.dleq?.r ?? '',
+  ]);
+}
+
 export async function verifyVideoZaps(params: {
   events: NostrEvent[];
   target: ZapTarget;
@@ -317,6 +330,12 @@ export async function verifyVideoZaps(params: {
   allowedMints: ReadonlySet<string>;
   verifyDleq: VerifyDleqFn;
   confirmedRevisionIds?: ReadonlySet<string>;
+  /**
+   * Optional per-scope cache of proof signatures already verified against their
+   * mint within the same video/routing scope, so a transport failure on an
+   * older paginated receipt does not drop previously verified newer rows.
+   */
+  verifiedProofKeys?: Set<string>;
   signal?: AbortSignal;
   nowSec?: number;
 } & NormalizeMintUrlOptions): Promise<VerifyVideoZapsResult> {
@@ -328,6 +347,7 @@ export async function verifyVideoZaps(params: {
     allowedMints,
     verifyDleq,
     confirmedRevisionIds,
+    verifiedProofKeys,
     signal,
     allowInsecureLocal,
     nowSec = Math.floor(Date.now() / 1000),
@@ -396,9 +416,8 @@ export async function verifyVideoZaps(params: {
     ));
     if (!allProofsMeetConditions) continue;
 
-    // D11 privacy boundary: never contact a mint outside default + viewer mints,
-    // and avoid repeating requests to a mint that already failed in this pass.
-    if (!allowedMints.has(nutzap.mint) || failedMints.has(nutzap.mint)) continue;
+    // D11 privacy boundary: never contact a mint outside default + viewer mints.
+    if (!allowedMints.has(nutzap.mint)) continue;
 
     // Deduplicate proofs within the event and across loaded events so shared
     // proofs are counted once without dropping unique proofs.
@@ -414,30 +433,46 @@ export async function verifyVideoZaps(params: {
     }
     if (uniqueProofs.length === 0) continue;
 
-    let mintDeadline = mintDeadlineSignals.get(nutzap.mint);
-    if (!mintDeadline) {
-      mintDeadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
-      mintDeadlineSignals.set(nutzap.mint, mintDeadline);
-    }
-    if (mintDeadline.aborted) {
-      failedMints.add(nutzap.mint);
-      continue;
-    }
-    const mintSignal = signal ? AbortSignal.any([signal, mintDeadline]) : mintDeadline;
+    // Reuse previously verified proof checks within the same video/routing scope
+    // so a transport failure on an older page never drops already-verified rows.
+    const unverifiedProofs = verifiedProofKeys
+      ? uniqueProofs.filter((proof) => !verifiedProofKeys.has(verifiedProofCacheKey(nutzap.mint, proof)))
+      : uniqueProofs;
 
-    let dleqValid = false;
-    try {
-      dleqValid = await verifyDleq(nutzap.mint, uniqueProofs, mintSignal);
-    } catch (err) {
-      if (signal?.aborted) {
-        throw err;
+    if (unverifiedProofs.length > 0) {
+      if (failedMints.has(nutzap.mint)) continue;
+
+      let mintDeadline = mintDeadlineSignals.get(nutzap.mint);
+      if (!mintDeadline) {
+        mintDeadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
+        mintDeadlineSignals.set(nutzap.mint, mintDeadline);
       }
-      // Mint transport failure or shared per-mint budget expiry: skip further
-      // requests to this mint for the rest of the verification pass.
-      failedMints.add(nutzap.mint);
-      dleqValid = false;
+      if (mintDeadline.aborted) {
+        failedMints.add(nutzap.mint);
+        continue;
+      }
+      const mintSignal = signal ? AbortSignal.any([signal, mintDeadline]) : mintDeadline;
+
+      let dleqValid = false;
+      try {
+        dleqValid = await verifyDleq(nutzap.mint, unverifiedProofs, mintSignal);
+      } catch (err) {
+        if (signal?.aborted) {
+          throw err;
+        }
+        // Mint transport failure or shared per-mint budget expiry: skip further
+        // requests to this mint for the rest of the verification pass.
+        failedMints.add(nutzap.mint);
+        dleqValid = false;
+      }
+      if (!dleqValid) continue;
+
+      if (verifiedProofKeys) {
+        for (const proof of unverifiedProofs) {
+          verifiedProofKeys.add(verifiedProofCacheKey(nutzap.mint, proof));
+        }
+      }
     }
-    if (!dleqValid) continue;
 
     for (const key of uniqueKeys) {
       seenProofSecrets.add(key);

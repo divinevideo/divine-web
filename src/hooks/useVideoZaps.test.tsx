@@ -18,7 +18,7 @@ import {
   V9_VIDEO_ID,
   WALLET_XONLY_ODD,
 } from '@/lib/cashu/testVectors';
-import { useVideoZaps } from './useVideoZaps';
+import { createConcurrencyLimiter, useVideoZaps } from './useVideoZaps';
 
 const mocks = vi.hoisted(() => ({
   fetchVideoZaps: vi.fn(),
@@ -558,6 +558,102 @@ describe('useVideoZaps', () => {
     await waitFor(() => expect(result.current.count).toBe(1));
     expect(result.current.entries[0].id).toBe(validPage2Event.id);
     expect(result.current.cashuTotalSats).toBe(8);
+  });
+
+  it('retains already-verified Cashu rows when an older page receipt triggers a mint transport failure', async () => {
+    const senderSk = generateSecretKey();
+    const olderProof = JSON.stringify({
+      ...JSON.parse(V6_PROOF_TAG),
+      id: '00deadbeef999999',
+      amount: 16,
+      secret: JSON.stringify(['P2PK', { nonce: 'older-page-failing-keyset', data: `02${WALLET_XONLY_ODD}` }]),
+    });
+    const olderFailingNutzap = finalizeEvent({
+      kind: 9321,
+      created_at: V9_NUTZAP.created_at - 100,
+      content: '',
+      tags: [
+        ['proof', olderProof],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, senderSk);
+
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: 'z:page2', has_more: true },
+      })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [olderFailingNutzap],
+        pagination: { next_cursor: null, has_more: false },
+      });
+
+    const verifyDleq = vi.fn(async (_mint: string, proofs: Array<{ id: string }>) => {
+      if (proofs.some((p) => p.id === '00deadbeef999999')) {
+        throw new Error('keyset fetch timed out');
+      }
+      return true;
+    });
+
+    const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.cashuTotalSats).toBe(8);
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.hasMore).toBe(false));
+    await waitFor(() => expect(verifyDleq).toHaveBeenCalledTimes(2));
+
+    // Page 1's verified 8-sat row must remain even after page 2's older receipt
+    // trips a transport failure for the same mint during oldest-first verification.
+    expect(result.current.count).toBe(1);
+    expect(result.current.entries[0].id).toBe(V9_NUTZAP.id);
+    expect(result.current.cashuTotalSats).toBe(8);
+  });
+
+  it('createConcurrencyLimiter never exceeds the configured limit during slot handoff', async () => {
+    const runLimited = createConcurrencyLimiter(4);
+    const signal = new AbortController().signal;
+    let active = 0;
+    let maxActive = 0;
+    const resolvers: Array<() => void> = [];
+
+    const startTask = () => runLimited(signal, async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise<void>((resolve) => {
+        resolvers.push(resolve);
+      });
+      active -= 1;
+    });
+
+    const tasks = [startTask(), startTask(), startTask(), startTask(), startTask()];
+    await Promise.resolve();
+    expect(maxActive).toBe(4);
+    expect(resolvers).toHaveLength(4);
+
+    // Release one active slot while synchronously starting a 6th task before
+    // the queued 5th task resumes: active count must stay <= 4.
+    resolvers.shift()!();
+    tasks.push(startTask());
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(maxActive).toBe(4);
+
+    while (resolvers.length > 0) {
+      resolvers.shift()!();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    await Promise.all(tasks);
+    expect(maxActive).toBe(4);
+    expect(active).toBe(0);
   });
 
   it('uses a structured recipient mint authorization key so removing sat support invalidates cached Cashu rows even with delimiter characters', async () => {

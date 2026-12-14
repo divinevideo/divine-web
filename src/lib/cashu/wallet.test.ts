@@ -1490,13 +1490,26 @@ describe('nutzaps', () => {
     expect(await withdrawnSend).toEqual({ status: 'failed', reason: 'routing-unavailable' });
     expect(sendLockedSpy).not.toHaveBeenCalled();
 
-    // 2. Routing expired before commit: never call sendLocked.
+    // 2. Routing expired before commit (including when clock advances during
+    // the wallet read / mint setup right before beforeSend): never call swap.
     lockHeld = false;
-    const expiredSend = await s.wallet.sendNutzap(recipientInfo(), 21, target, '', {
-      refreshRouting: async () => ({ ...recipientInfo(), expiresAt: 1 }),
+    let clockMs = 1_000_000;
+    const timed = sender({ now: () => clockMs });
+    await timed.wallet.load();
+    await fund(timed, 100);
+    let swapSubmitted = false;
+    vi.spyOn(timed.mint, 'sendLocked').mockImplementationOnce(async (_m, _p, _a, _l, beforeSend) => {
+      clockMs = 2_000_000;
+      await beforeSend?.({ keep: [], send: [] }, []);
+      swapSubmitted = true;
+      throw new Error('should not reach swap');
+    });
+    const expiredSend = await timed.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => ({ ...recipientInfo(), expiresAt: 1500 }),
     });
     expect(expiredSend).toEqual({ status: 'failed', reason: 'routing-expired' });
-    expect(sendLockedSpy).not.toHaveBeenCalled();
+    expect(swapSubmitted).toBe(false);
+    expect(timed.wallet.getSnapshot().total).toBe(100);
 
     // 3. Routing rotated while waiting on the wallet lock: locks to the rotated key.
     const rotatedKey = `02${v.WALLET_XONLY_EVEN}`;
