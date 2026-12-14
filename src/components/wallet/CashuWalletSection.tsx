@@ -126,6 +126,17 @@ export function CashuWalletSection() {
     }
   };
 
+  const handleCancelDeposit = async () => {
+    if (!wallet || !deposit) return;
+    try {
+      await wallet.dismissDeposit(deposit.quote, deposit.mint);
+    } catch (error) {
+      // The deposit stays on screen: say why nothing happened.
+      console.warn('[cashu] Could not cancel the deposit', error);
+      toast({ description: t('walletModal.walletError'), variant: 'destructive' });
+    }
+  };
+
   const handleCopy = async () => {
     if (!deposit) return;
     await navigator.clipboard.writeText(deposit.request);
@@ -214,7 +225,7 @@ export function CashuWalletSection() {
                   {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
                 </Button>
               </div>
-              <Button variant="ghost" size="sm" className="w-full" onClick={() => void wallet?.dismissDeposit(deposit.quote, deposit.mint)}>
+              <Button variant="ghost" size="sm" className="w-full" onClick={() => void handleCancelDeposit()}>
                 {t('walletModal.cancelDeposit')}
               </Button>
             </div>

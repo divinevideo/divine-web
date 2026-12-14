@@ -4,6 +4,7 @@
 import type { NostrEvent, NostrFilter, NostrSigner } from '@nostrify/nostrify';
 
 import { generateWalletPrivkey, walletPubkeyXOnly } from './keys';
+import type { LightningAddressApi, LightningQuote, LightningQuoteRef } from './lightningAddress';
 import {
   MintRefusedError,
   isAlreadySpentRefusal,
@@ -12,7 +13,7 @@ import {
   type BeforeSend,
   type MintOps,
 } from './mint';
-import { normalizeMintUrl, type NormalizeMintUrlOptions } from './mintUrl';
+import { normalizeMintUrl, tryNormalizeMintUrl, type NormalizeMintUrlOptions } from './mintUrl';
 import {
   KIND_NUTZAP,
   KIND_NUTZAP_INFO,
@@ -44,6 +45,7 @@ import {
   type PendingDeposit,
   type PendingNutzap,
   type PendingOperation,
+  type SettledLockOutcome,
   type WalletState,
   type WalletStore,
 } from './walletStore';
@@ -58,6 +60,20 @@ const MAX_OWN_RELAYS = 8;
 const DEPOSIT_RECORD_SECONDS = 24 * 60 * 60;
 const DEPOSIT_EXPIRY_GRACE_SECONDS = 60 * 60;
 const MAX_REMEMBERED_IDS = 2000;
+const MAX_SETTLED_LOCK_OPS = 200;
+/** Most quotes the Lightning address server accepts in one report. */
+const LIGHTNING_REPORT_BATCH = 200;
+/**
+ * Pages of the server's quote list handled in one run. It bounds the work:
+ * every quote costs a request to its mint. Anyone can ask for invoices, and
+ * an expired, unpaid one stays listed until a run reports it, so the list can
+ * grow past this while the wallet is away. Each run then clears up to this
+ * many pages of it, and a payment behind such a backlog is reached after
+ * several runs. Rows this wallet skips and never reports (another key's,
+ * another mint's, an unpaid one with no expiry) keep their place; past this
+ * many pages of those, a payment waits for a later run in the same session.
+ */
+const LIGHTNING_PAGES_PER_RUN = 5;
 /**
  * How long a request is still treated as one that may arrive late, counted
  * from the first time the mint answered that it had signed nothing for it.
@@ -145,6 +161,13 @@ function forgetMelt(state: WalletState, mint: string, quote: string): void {
   state.pendingMelts = state.pendingMelts.filter((pending) => !(pending.mint === mint && pending.quote.quote === quote));
 }
 
+function recordSettledLockOp(state: WalletState, outcome: SettledLockOutcome): void {
+  state.settledLockOps = [
+    ...state.settledLockOps.filter((entry) => entry.id !== outcome.id),
+    outcome,
+  ].slice(-MAX_SETTLED_LOCK_OPS);
+}
+
 export interface WalletNostrClient {
   /**
    * Stored events from one relay, resolving only after that relay's EOSE.
@@ -190,6 +213,11 @@ export interface CashuWalletDeps {
    * where a single wallet instance exists, as in tests.
    */
   locks?: Pick<LockManager, 'request'> | null;
+  /**
+   * The server that hands out invoices for the account's Lightning address,
+   * locked to this wallet's key. Absent means the wallet has no Lightning address.
+   */
+  lightningAddress?: LightningAddressApi;
   mintUrlOptions?: NormalizeMintUrlOptions;
   now?: () => number;
 }
@@ -271,13 +299,27 @@ function remember(ids: string[], added: string[]): string[] {
 export class CashuWallet {
   private status: WalletStatus = 'idle';
   private privkey: string | null = null;
-  /** Keys of wallets of ours that were replaced; nutzaps locked to them can still be collected. */
+  /** Keys of wallets of ours that were replaced; nutzaps and quotes locked to them can still be collected. */
   private retiredPrivkeys: string[] = [];
+  /** Mints carried by replaced wallet events, keyed by privkey, kept collectable across zero-balance reloads. */
+  private retiredMintsByKey = new Map<string, string[]>();
+  /** Mints persisted in the active kind 17375 wallet event (excludes ephemeral local-only balance mints). */
+  private durableMints: string[] = [];
+  /** Last kind 17375 event ID and retired count hydrated into this instance's cached keys. */
+  private hydratedWalletEventId: string | null = null;
+  private hydratedRetiredCount = 0;
+  /** Highest observed quote progress per (mint, quote) to ignore stale UNPAID/older snapshots. */
+  private readonly seenQuoteProgress = new Map<string, { updatedAt?: number; paidOrIssued: boolean }>();
+  /** Whether the current wallet event was observed on a relay rather than existing only in local storage. */
+  private walletConfirmedOnRelay = false;
   /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
   private confirmedNoWalletElsewhere = false;
   private syncBlocked = false;
   private queue: Promise<unknown> = Promise.resolve();
   private loading: Promise<void> | null = null;
+  private lightningSync: Promise<number> | null = null;
+  /** Where the next run resumes in the server's quote list; null starts from the oldest. */
+  private lightningCursor: string | null = null;
   private snapshot: WalletSnapshot;
   /** The stored state as last read or written; what snapshots are built from between reads. */
   private lastState: WalletState = emptyWalletState();
@@ -445,6 +487,7 @@ export class CashuWallet {
 
   private async finishLoad(meta: WalletMeta): Promise<void> {
     this.privkey = meta.privkey;
+    this.durableMints = [...meta.mints];
     const mints = meta.mints;
     await this.update((state) => {
       // Keep any local-only mint that still holds proofs.
@@ -456,6 +499,7 @@ export class CashuWallet {
     // Housekeeping is best-effort: a failure here must not hide a loaded wallet.
     await this.settle(() => this.ensureNutzapInfo());
     await this.settle(() => this.recoverOperations());
+    await this.settle(() => this.settleQuoteRecords());
     await this.settle(() => this.resolvePendingMelts());
     await this.settle(() => this.collectDeposits());
     await this.settle(() => this.mergeRemoteTokens());
@@ -508,23 +552,32 @@ export class CashuWallet {
     const remote = newestOf(await this.readOwn([KIND_WALLET], 5));
     const local = (await this.readState()).walletEvent;
     let current = newerOf(remote, local);
+    let fromElsewhere = false;
     if (!current) {
       // Nothing here. The account may still have a wallet from another app on
       // its other relays; look before concluding there is none.
       const elsewhere = await this.findWalletElsewhere();
       this.confirmedNoWalletElsewhere = elsewhere.confirmedNone;
       current = elsewhere.event;
-      if (!current) return null;
+      fromElsewhere = current !== undefined;
+      if (!current) {
+        this.walletConfirmedOnRelay = false;
+        return null;
+      }
     }
 
     const meta = await this.decryptWalletEvent(current);
+    this.durableMints = [...meta.mints];
+    this.walletConfirmedOnRelay = remote?.id === current.id || (!local && fromElsewhere);
 
     if (local && current.id !== local.id) {
-      // Another device wrote a newer wallet. If it holds a different key, ours
-      // lost a first-login race: keep it so nutzaps already locked to it stay collectable.
+      // Another device wrote a newer wallet. Keep the replaced event if it held
+      // a different key OR a mint dropped by the newer wallet so quotes and
+      // nutzaps already locked to that key-and-mint pair stay collectable.
       const replaced = await this.decryptWalletEvent(local);
+      const droppedMint = replaced.mints.some((mint) => !meta.mints.includes(mint));
       await this.update((state) => {
-        if (replaced.privkey !== meta.privkey && !state.retiredWalletEvents.some((event) => event.id === local.id)) {
+        if ((replaced.privkey !== meta.privkey || droppedMint) && !state.retiredWalletEvents.some((event) => event.id === local.id)) {
           state.retiredWalletEvents.push(local);
         }
         state.walletEvent = current;
@@ -543,16 +596,27 @@ export class CashuWallet {
         .catch((error) => console.warn('[cashu] Wallet event not confirmed by the relay yet', error));
     }
 
-    const retired: string[] = [];
-    for (const event of (await this.readState()).retiredWalletEvents) {
+    const finalState = await this.readState();
+    const retiredMintsByKey = new Map<string, Set<string>>();
+    const retiredPrivkeys = new Set<string>();
+    for (const event of finalState.retiredWalletEvents) {
       try {
         const old = await this.decryptWalletEvent(event);
-        if (old.privkey !== meta.privkey) retired.push(old.privkey);
+        const mints = retiredMintsByKey.get(old.privkey) ?? new Set<string>();
+        for (const mint of old.mints) mints.add(mint);
+        retiredMintsByKey.set(old.privkey, mints);
+        if (old.privkey !== meta.privkey) retiredPrivkeys.add(old.privkey);
       } catch {
         // An unreadable retired wallet only means its nutzaps cannot be collected here.
       }
     }
-    this.retiredPrivkeys = retired;
+    this.privkey = meta.privkey;
+    this.retiredPrivkeys = Array.from(retiredPrivkeys);
+    this.retiredMintsByKey = new Map(
+      Array.from(retiredMintsByKey.entries()).map(([key, mints]) => [key, Array.from(mints)]),
+    );
+    this.hydratedWalletEventId = current.id;
+    this.hydratedRetiredCount = finalState.retiredWalletEvents.length;
     return meta;
   }
 
@@ -622,6 +686,10 @@ export class CashuWallet {
       state.walletEvent = event;
       state.mints = Array.from(new Set([...state.mints, ...meta.mints]));
     });
+    this.privkey = meta.privkey;
+    this.durableMints = [...meta.mints];
+    this.hydratedWalletEventId = event.id;
+    this.walletConfirmedOnRelay = false;
     try {
       await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
     } catch (error) {
@@ -808,7 +876,10 @@ export class CashuWallet {
           return { status: 'stale' };
         }
       }
-      await this.update((state) => forgetOperation(state, id));
+      await this.update((state) => {
+        forgetOperation(state, id);
+        if (operation.kind === 'lock') recordSettledLockOp(state, { id, status: 'unsigned' });
+      });
       return { status: 'unsigned' };
     }
 
@@ -830,16 +901,24 @@ export class CashuWallet {
       state.proofs[mint] = dedupeProofs([...remaining, ...mine]);
       if (!state.dirtyMints.includes(mint)) state.dirtyMints.push(mint);
       if (operation.kind === 'deposit' && operation.quote) {
-        // A quote ID is only unique at the mint that issued it. The quote is
-        // issued now, so no other request made for it can be carried out.
-        state.deposits = state.deposits.filter((pending) => !(pending.quote === operation.quote && pending.mint === mint));
-        forgetDepositOperations(state, mint, operation.quote);
+        // Drop an ordinary deposit record once this request covered its full amount;
+        // never wipe sibling pendingOps here because partial issuance can leave
+        // another signed request for the same quote.
+        const deposit = state.deposits.find((pending) => pending.quote === operation.quote && pending.mint === mint);
+        if (deposit && sumProofs(issued) >= deposit.amount) {
+          state.deposits = state.deposits.filter((pending) => !(pending.quote === operation.quote && pending.mint === mint));
+          forgetDepositOperations(state, mint, operation.quote);
+        }
       }
       if (operation.nutzapId) {
         state.redeemedNutzaps = remember(state.redeemedNutzaps, [operation.nutzapId]);
       }
       if (operation.nutzap && locked.length > 0) {
         state.pendingNutzaps.push({ id, mint, proofs: locked, ...operation.nutzap, createdAt: operation.createdAt });
+      }
+      if (operation.kind === 'lock' && locked.length === 0) {
+        // Every locked proof was already spent by the recipient.
+        recordSettledLockOp(state, { id, status: 'delivered', delivered: sumProofs(restored.send) });
       }
     });
     return { status: 'recovered', amount: sumProofs(mine) };
@@ -870,28 +949,57 @@ export class CashuWallet {
   }
 
   /**
-   * Settle earlier requests for the same deposit or nutzap before making a
-   * new one. `recovered`: one had gone through and its ecash is now in the
-   * wallet. `open`: one may still go through, so a new request must wait.
-   * Throws when the mint could not be asked.
+   * Ask the mint about every request on record for a quote, after the quote
+   * itself was asked about. Settles each request independently so partial
+   * issuance across multiple requests restores all of them without dropping
+   * unresolved sibling records.
+   *
+   * `recovered` is the total ecash rebuilt across all requests, or null when
+   * none was. `open` says at least one may still go through. `incomplete` says
+   * at least one request could not be checked (or hit the per-mint restore
+   * failure budget) so the quote's remaining records must stay.
    */
-  private async settleEarlier(match: (operation: PendingOperation) => boolean): Promise<'recovered' | 'open' | 'clear'> {
-    let outcome: 'open' | 'clear' = 'clear';
+  private async askRecordedRequests(
+    mint: string,
+    quote: string,
+    issued: boolean,
+    restoreFailures?: Map<string, number>,
+  ): Promise<{ recovered: number | null; open: boolean; incomplete: boolean; failure?: unknown }> {
+    const earlier = (await this.readState()).pendingOps.filter((operation) => (
+      operation.kind === 'deposit' && operation.mint === mint && operation.quote === quote &&
+      // A request whose wait is over need not be asked about again until the quote is issued.
+      (issued || !operation.stale)
+    ));
+    let recovered: number | null = null;
+    let open = false;
+    let incomplete = false;
     let failure: unknown;
-    for (const operation of (await this.readState()).pendingOps.filter(match)) {
+    for (const operation of earlier) {
+      if (restoreFailures && (restoreFailures.get(mint) ?? 0) >= FAILURES_PER_MINT) {
+        incomplete = true;
+        break;
+      }
       let resolution: Resolution;
       try {
         resolution = await this.resolveOperation(operation.id);
       } catch (error) {
-        // One request that cannot be answered for must not hide another that holds the ecash.
+        // One request that cannot be answered for must not hide another that holds ecash,
+        // and each unreachable restore counts against the per-mint budget.
+        if (restoreFailures && isMintUnreachable(error)) {
+          restoreFailures.set(mint, (restoreFailures.get(mint) ?? 0) + 1);
+        }
+        incomplete = true;
         failure ??= error;
         continue;
       }
-      if (resolution.status === 'recovered') return 'recovered';
-      if (resolution.status === 'open') outcome = 'open';
+      if (resolution.status === 'recovered') {
+        recovered = (recovered ?? 0) + resolution.amount;
+      } else if (resolution.status === 'open') {
+        open = true;
+      }
     }
-    if (failure !== undefined) throw failure;
-    return outcome;
+    if (recovered === null && failure !== undefined && !restoreFailures) throw failure;
+    return { recovered, open, incomplete, ...(failure !== undefined ? { failure } : {}) };
   }
 
   /**
@@ -1097,47 +1205,67 @@ export class CashuWallet {
       forgetDepositOperations(state, deposit.mint, quote);
     };
 
-    const forThisDeposit = (operation: PendingOperation) => (
-      operation.kind === 'deposit' && operation.quote === quote && operation.mint === deposit.mint
-    );
-
     // The quote is asked about first and the recorded requests second. In
     // that order a request that lands in between is seen by the second
     // question; the other way round, neither would see it.
-    const quoteState = await this.deps.mint.getDepositState(deposit.mint, quote);
-    if (quoteState === 'ISSUED') {
-      // A quote is issued once: one of the requests recorded for it holds the ecash, or none does.
-      if ((await this.settleEarlier(forThisDeposit)) === 'recovered') {
+    const status = await this.deps.mint.getDeposit(deposit.mint, quote);
+    if (this.observeDepositQuote(deposit.mint, quote, status) === 'stale') return false;
+    if (status.state === 'ISSUED') {
+      // A quote is issued once: settle every recorded request independently and
+      // retain unresolved records until all outputs are accounted for.
+      const earlier = await this.askRecordedRequests(deposit.mint, quote, true);
+      if (earlier.recovered !== null) {
+        const fullyRecovered = status.amount > 0 && earlier.recovered >= status.amount;
+        if (fullyRecovered || (!earlier.open && !earlier.incomplete)) {
+          await this.update(drop);
+        }
         this.syncInBackground();
         return true;
       }
+      if (earlier.open || earlier.incomplete) return false;
       // Asked after the mint said it had issued, and none of them was signed.
       // There is nothing here to rebuild the ecash from.
       console.warn('[cashu] Deposit was already issued by the mint');
       await this.update(drop);
       return false;
     }
-    if (quoteState !== 'PAID') {
-      // Unpaid: the invoice can still be paid, so the record stays until the quote runs out.
+    if (status.state === 'UNPAID') {
+      // Unpaid: the invoice can still be paid, so the record stays until the quote runs out,
+      // and never drops while any unresolved mint request exists for it.
+      const hasRecordedOps = (await this.readState()).pendingOps.some((op) => (
+        op.kind === 'deposit' && op.mint === deposit.mint && op.quote === quote
+      ));
       const expiresAt = deposit.expiry ?? deposit.createdAt + DEPOSIT_RECORD_SECONDS;
-      if (this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS) await this.update(drop);
+      if (!hasRecordedOps && this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS) {
+        await this.update(drop);
+      }
+      return false;
+    }
+    if (status.state !== 'PAID') {
+      // Inconclusive / pending state: keep both the deposit and any recorded requests.
       return false;
     }
 
-    // Paid and not issued. A request still within its wait holds a new one
-    // back. One whose wait is over need not be asked about again until the
-    // quote is issued.
-    const waiting = await this.settleEarlier((operation) => forThisDeposit(operation) && !operation.stale);
-    if (waiting === 'recovered') {
+    // Paid and not fully issued. When counters show partial issuance, check all
+    // recorded requests (including stale ones) so signed outputs are recovered.
+    const earlier = await this.askRecordedRequests(deposit.mint, quote, Boolean(status.hasIssuance));
+    if (earlier.recovered !== null && !status.hasIssuance) {
       this.syncInBackground();
       return true;
     }
-    if (waiting === 'open') return false;
+    if (earlier.open || earlier.incomplete) {
+      if (earlier.recovered !== null) {
+        this.syncInBackground();
+        return true;
+      }
+      return false;
+    }
 
+    const mintAmount = status.amount > 0 ? status.amount : deposit.amount;
     const operationId = crypto.randomUUID();
     let proofs: WireProof[];
     try {
-      proofs = await this.deps.mint.mintDeposit(deposit.mint, deposit.amount, quote, {
+      proofs = await this.deps.mint.mintDeposit(deposit.mint, mintAmount, quote, {
         beforeSend: this.recordOperation({ id: operationId, kind: 'deposit', mint: deposit.mint, quote }),
       });
     } catch (error) {
@@ -1146,7 +1274,16 @@ export class CashuWallet {
       this.syncInBackground();
       return true;
     }
-    await this.addProofs(deposit.mint, proofs, drop);
+    await this.addProofs(deposit.mint, proofs, (state) => forgetOperation(state, operationId));
+    const after = await this.deps.mint.getDeposit(deposit.mint, quote).catch(() => null);
+    if (after?.state === 'ISSUED') {
+      const remaining = await this.askRecordedRequests(deposit.mint, quote, true);
+      if (!remaining.open && !remaining.incomplete) {
+        await this.update(drop);
+      }
+    } else if (!after && !status.hasIssuance && sumProofs(proofs) >= deposit.amount) {
+      await this.update(drop);
+    }
     this.syncInBackground();
     return true;
   }
@@ -1296,10 +1433,12 @@ export class CashuWallet {
       if (this.status !== 'ready') return;
       if ((await this.readState()).pendingOps.length > 0) {
         await this.settle(() => this.recoverOperations());
+        await this.settle(() => this.settleQuoteRecords());
         this.syncInBackground();
       }
       // Read again: settling a request can queue a nutzap or close a deposit.
       const state = (await this.readState());
+      this.emit(state);
       if (state.pendingMelts.length > 0) await this.settle(() => this.resolvePendingMelts());
       if (state.deposits.length > 0) await this.collectDeposits();
       if (state.pendingNutzaps.length + state.outbox.length > 0) await this.settle(() => this.flushOutbox());
@@ -1340,7 +1479,8 @@ export class CashuWallet {
    *
    * Null when nothing is in the way. `unknown`: the earlier one may still go
    * out, so nothing else should be paid. `paid`: it had gone through and has
-   * now been delivered; `delivered` is what the recipient was sent.
+   * now been delivered, including a locked or signed nutzap cleared while
+   * waiting for the wallet lock. `delivered` is what the recipient was sent.
    *
    * This does not depend on the balance or on the wallet being loaded: a
    * nutzap that went through has already taken its ecash out of the wallet.
@@ -1349,8 +1489,10 @@ export class CashuWallet {
     // Nearly every zap has nothing in its way, and finding that out is one
     // read of the stored record. It is done without waiting for the wallet's
     // turn, so a zap paid some other way never queues behind a slow mint.
+    let observed: WalletState;
     try {
-      if (!this.hasEarlierNutzap(await this.deps.store.read(), target)) return null;
+      observed = await this.deps.store.read();
+      if (!this.hasEarlierNutzap(observed, target)) return null;
     } catch (error) {
       // Storage that cannot be read has no record to go by.
       console.warn('[cashu] Could not look for an earlier nutzap', error);
@@ -1358,7 +1500,21 @@ export class CashuWallet {
     }
     return this.exclusive(async () => {
       try {
-        return await this.earlierNutzapTo(target);
+        const state = await this.readState();
+        if (this.hasEarlierNutzap(state, target)) return await this.earlierNutzapTo(target, state);
+
+        const signed = observed.outbox.find((queued) => sameTarget(targetOfNutzap(queued.event), target));
+        if (signed) return { status: 'paid', delivered: amountOfNutzap(signed.event) };
+        const locked = observed.pendingNutzaps.find((queued) => sameTarget(queued.target, target));
+        if (locked) return { status: 'paid', delivered: sumProofs(locked.proofs) };
+        const lockOps = observed.pendingOps.filter((pending) => pending.kind === 'lock' && sameTarget(pending.nutzap?.target, target));
+        if (lockOps.length > 0) {
+          const outcomes = lockOps.map((pending) => state.settledLockOps.find((entry) => entry.id === pending.id));
+          const delivered = outcomes.find((outcome): outcome is { id: string; status: 'delivered'; delivered: number } => outcome?.status === 'delivered');
+          if (delivered) return { status: 'paid', delivered: delivered.delivered };
+          if (outcomes.every((outcome) => outcome?.status === 'unsigned')) return null;
+        }
+        return { status: 'unknown', reason: 'payment-pending' };
       } catch (error) {
         console.warn('[cashu] Could not settle an earlier nutzap', error);
         return { status: 'unknown', reason: 'payment-pending' };
@@ -1373,15 +1529,12 @@ export class CashuWallet {
       state.outbox.some((queued) => sameTarget(targetOfNutzap(queued.event), target));
   }
 
-  private async earlierNutzapTo(target: NutzapTarget): Promise<PayResult | null> {
-    const state = await this.readState();
-    if (!this.hasEarlierNutzap(state, target)) return null;
-
+  private async earlierNutzapTo(target: NutzapTarget, state: WalletState): Promise<PayResult | null> {
     // Signed and waiting for a relay to take it.
     const signed = state.outbox.find((queued) => sameTarget(targetOfNutzap(queued.event), target));
     if (signed) {
       const delivered = amountOfNutzap(signed.event);
-      return (await this.deliver(signed.event, signed.relays))
+      return (await this.deliver(signed.event, signed.relays, signed.operationId))
         ? { status: 'paid', delivered }
         : { status: 'unknown', reason: 'delivery-pending', delivered };
     }
@@ -1431,7 +1584,7 @@ export class CashuWallet {
 
       // First, an earlier nutzap to the same target whose fate is still open:
       // it must not be doubled.
-      const earlier = await this.earlierNutzapTo(target);
+      const earlier = await this.earlierNutzapTo(target, state);
       if (earlier) return earlier;
 
       const held = (await this.readState()).proofs[mint] ?? [];
@@ -1519,12 +1672,12 @@ export class CashuWallet {
     }
     await this.update((state) => {
       state.pendingNutzaps = state.pendingNutzaps.filter((queued) => queued.id !== pending.id);
-      state.outbox.push({ event, relays: pending.relays });
+      state.outbox.push({ event, relays: pending.relays, operationId: pending.id });
     });
-    return this.deliver(event, pending.relays);
+    return this.deliver(event, pending.relays, pending.id);
   }
 
-  private async deliver(event: NostrEvent, relays: string[]): Promise<boolean> {
+  private async deliver(event: NostrEvent, relays: string[], operationId?: string): Promise<boolean> {
     try {
       await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays });
     } catch (error) {
@@ -1533,6 +1686,9 @@ export class CashuWallet {
     }
     await this.update((state) => {
       state.outbox = state.outbox.filter((queued) => queued.event.id !== event.id);
+      if (operationId) {
+        recordSettledLockOp(state, { id: operationId, status: 'delivered', delivered: amountOfNutzap(event) });
+      }
     });
     return true;
   }
@@ -1542,7 +1698,7 @@ export class CashuWallet {
       await this.announce(pending);
     }
     for (const queued of (await this.readState()).outbox) {
-      await this.deliver(queued.event, queued.relays);
+      await this.deliver(queued.event, queued.relays, queued.operationId);
     }
   }
 
@@ -1607,7 +1763,7 @@ export class CashuWallet {
         const nutzap = parseNutzap(event, this.deps.mintUrlOptions);
         const privkey = nutzap && keys.find((key) => isRedeemableNutzap(nutzap, {
           pubkey: this.deps.pubkey,
-          mints: state.mints,
+          mints: Array.from(new Set([...state.mints, ...(this.retiredMintsByKey.get(key) ?? [])])),
           walletPubkeyXOnly: walletPubkeyXOnly(key),
         }));
         if (!nutzap || !privkey || down(nutzap.mint)) continue;
@@ -1641,6 +1797,456 @@ export class CashuWallet {
       }
       if (collected > 0) this.syncInBackground();
       return collected;
+    });
+  }
+
+  // --- Lightning address -------------------------------------------------
+
+  /**
+   * Point the account's Lightning address at this wallet and collect what was
+   * paid to it. Resolves with the sats collected.
+   *
+   * The server hands a payer an invoice from one of the wallet's mints, locked
+   * to the wallet key, and remembers the quote. Only this wallet can turn a
+   * paid quote into ecash. Each run handles a bounded number of pages of the
+   * server's list and the next run resumes after them.
+   */
+  syncLightningAddress(): Promise<number> {
+    this.lightningSync ??= this.runLightningSync().finally(() => {
+      this.lightningSync = null;
+    });
+    return this.lightningSync;
+  }
+
+  /** Track highest observed quote progress so stale UNPAID/older snapshots are ignored. */
+  private observeDepositQuote(
+    mint: string,
+    quote: string,
+    status: { state: string; hasIssuance?: boolean; updatedAt?: number },
+  ): 'fresh' | 'stale' {
+    const key = JSON.stringify([mint, quote]);
+    const previous = this.seenQuoteProgress.get(key);
+    if (status.updatedAt !== undefined && previous?.updatedAt !== undefined && status.updatedAt < previous.updatedAt) {
+      return 'stale';
+    }
+    if (status.state === 'UNPAID' && previous?.paidOrIssued) {
+      return 'stale';
+    }
+    const paidOrIssued = Boolean(
+      previous?.paidOrIssued || status.state === 'PAID' || status.state === 'ISSUED' || status.hasIssuance,
+    );
+    const updatedAt = status.updatedAt !== undefined
+      ? Math.max(previous?.updatedAt ?? status.updatedAt, status.updatedAt)
+      : previous?.updatedAt;
+    this.seenQuoteProgress.set(key, { paidOrIssued, ...(updatedAt !== undefined ? { updatedAt } : {}) });
+    return 'fresh';
+  }
+
+  private async runLightningSync(): Promise<number> {
+    const api = this.deps.lightningAddress;
+    if (!api || this.status !== 'ready' || !this.privkey) return 0;
+    // The server takes the account from each request's signature. A signer for
+    // any other account would register this wallet's key under that account.
+    if ((await this.deps.signer.getPublicKey()) !== this.deps.pubkey) return 0;
+    const restoreUnreachable = new Map<string, number>();
+    // Requests already on record come first: the server may no longer list their quotes.
+    let recovered = 0;
+    if ((await this.quotesWithOnlyRecords()).length > 0) {
+      await this.settle(async () => {
+        recovered = await this.exclusive(() => this.settleQuoteRecords(restoreUnreachable));
+      });
+    }
+    // Quotes already handed out stay collectable whether or not registering works.
+    await this.settle(() => this.registerLightningAddress(api));
+    return recovered + await this.collectLightningPayments(api, restoreUnreachable);
+  }
+
+  /**
+   * Settle requests on record for quotes the wallet keeps no deposit for,
+   * which are the quotes of its Lightning address. Resolves with the sats
+   * recovered. Must run inside the wallet lock.
+   *
+   * A request the mint signed nothing for is kept until its quote is settled,
+   * because it can still be the one the mint carries out. The server stops
+   * listing a quote once any holder of the key reports it, so the list cannot
+   * be what brings such a request back: its own record does. It needs no
+   * server, so it runs with the rest of the wallet's recovery.
+   */
+  private async settleQuoteRecords(restoreUnreachable = new Map<string, number>()): Promise<number> {
+    let recovered = 0;
+    const quoteUnreachable = new Map<string, number>();
+    for (const { mint, quote } of await this.quotesWithOnlyRecords()) {
+      const quoteDown = (quoteUnreachable.get(mint) ?? 0) >= FAILURES_PER_MINT;
+      const restoreDown = (restoreUnreachable.get(mint) ?? 0) >= FAILURES_PER_MINT;
+      if (quoteDown && restoreDown) continue;
+      let quoteIssued = false;
+      let quoteHasIssuance = false;
+      let quoteAmount: number | undefined;
+      let quoteInconclusive = quoteDown;
+      if (!quoteDown) {
+        try {
+          // Until the quote has issued any ecash, none of its stale requests can hold ecash.
+          const quoteStatus = await this.deps.mint.getDeposit(mint, quote);
+          if (this.observeDepositQuote(mint, quote, quoteStatus) === 'stale') {
+            quoteInconclusive = true;
+          } else {
+            quoteIssued = quoteStatus.state === 'ISSUED';
+            quoteHasIssuance = quoteIssued || Boolean(quoteStatus.hasIssuance);
+            if (quoteIssued) quoteAmount = quoteStatus.amount;
+          }
+        } catch (error) {
+          if (isMintUnreachable(error)) {
+            quoteUnreachable.set(mint, (quoteUnreachable.get(mint) ?? 0) + 1);
+          }
+          // Even when the quote endpoint fails or purged the quote, NUT-09
+          // can still restore saved outputs independently.
+          quoteInconclusive = true;
+          console.warn('[cashu] Could not check quote status while settling a recorded request', error);
+        }
+      }
+      if (!quoteHasIssuance && !quoteInconclusive) continue;
+      if (restoreDown) continue;
+      const earlier = await this.askRecordedRequests(mint, quote, true, restoreUnreachable);
+      if (earlier.recovered !== null) {
+        recovered += earlier.recovered;
+      }
+      const fullyRecovered = quoteIssued
+        && earlier.recovered !== null
+        && quoteAmount !== undefined
+        && quoteAmount > 0
+        && earlier.recovered >= quoteAmount;
+      if (quoteIssued && (fullyRecovered || (!earlier.open && !earlier.incomplete))) {
+        // Every request on record was checked after the mint said it had issued,
+        // or the full quote amount has already been recovered.
+        await this.update((next) => forgetDepositOperations(next, mint, quote));
+      }
+      if (earlier.failure !== undefined) {
+        console.warn('[cashu] Could not settle a request recorded for a Lightning address quote', earlier.failure);
+      }
+    }
+    if (recovered > 0) this.syncInBackground();
+    return recovered;
+  }
+
+  /** Quotes that have a request on record and no deposit of the wallet's own. */
+  private async quotesWithOnlyRecords(): Promise<Array<{ mint: string; quote: string }>> {
+    const state = await this.readState();
+    const quotes = new Map<string, { mint: string; quote: string }>();
+    for (const operation of state.pendingOps) {
+      const { mint, quote } = operation;
+      if (operation.kind !== 'deposit' || !quote) continue;
+      if (state.deposits.some((deposit) => deposit.quote === quote && deposit.mint === mint)) continue;
+      quotes.set(JSON.stringify([mint, quote]), { mint, quote });
+    }
+    return [...quotes.values()];
+  }
+
+  /** Re-read kind 17375 from the relay and refresh durable wallet metadata under the lock. */
+  private reconcileActiveWallet(): Promise<WalletMeta | null> {
+    return this.exclusive(async () => {
+      const meta = await this.resolveWallet();
+      if (!meta) return null;
+      this.privkey = meta.privkey;
+      this.durableMints = [...meta.mints];
+      await this.update((state) => {
+        const withFunds = state.mints.filter((mint) => (state.proofs[mint]?.length ?? 0) > 0);
+        state.mints = Array.from(new Set([...meta.mints, ...withFunds]));
+      });
+      return meta;
+    });
+  }
+
+  /**
+   * Hydrate this tab's cached active/retired wallet keys from shared storage when
+   * another tab has reconciled a newer kind 17375 event.
+   */
+  private async refreshCachedKeysFromState(state: WalletState): Promise<void> {
+    if (!state.walletEvent) return;
+    if (
+      state.walletEvent.id === this.hydratedWalletEventId
+      && state.retiredWalletEvents.length === this.hydratedRetiredCount
+    ) {
+      return;
+    }
+    const meta = await this.decryptWalletEvent(state.walletEvent);
+    const retiredMintsByKey = new Map<string, Set<string>>();
+    const retiredPrivkeys = new Set<string>();
+    for (const event of state.retiredWalletEvents) {
+      try {
+        const old = await this.decryptWalletEvent(event);
+        const mints = retiredMintsByKey.get(old.privkey) ?? new Set<string>();
+        for (const mint of old.mints) mints.add(mint);
+        retiredMintsByKey.set(old.privkey, mints);
+        if (old.privkey !== meta.privkey) retiredPrivkeys.add(old.privkey);
+      } catch {
+        // Ignore unreadable retired wallet events.
+      }
+    }
+    this.privkey = meta.privkey;
+    this.durableMints = [...meta.mints];
+    this.retiredPrivkeys = Array.from(retiredPrivkeys);
+    this.retiredMintsByKey = new Map(
+      Array.from(retiredMintsByKey.entries()).map(([key, mints]) => [key, Array.from(mints)]),
+    );
+    this.hydratedWalletEventId = state.walletEvent.id;
+    this.hydratedRetiredCount = state.retiredWalletEvents.length;
+  }
+
+  /**
+   * Check kind 17375 against the relay before registration. Takes the wallet
+   * lock only when the relay serves a different event that requires updating
+   * local wallet state, so registration does not block behind an in-flight melt.
+   */
+  private async confirmWalletForRegistration(): Promise<{ privkey: string; mints: string[]; confirmedOnRelay: boolean } | null> {
+    const remote = newestOf(await this.readOwn([KIND_WALLET], 5));
+    const state = await this.readState();
+    const local = state.walletEvent;
+    if (remote && local && remote.id === local.id) {
+      await this.refreshCachedKeysFromState(state);
+      const meta = await this.decryptWalletEvent(remote);
+      this.walletConfirmedOnRelay = true;
+      this.durableMints = [...meta.mints];
+      return { privkey: meta.privkey, mints: meta.mints, confirmedOnRelay: true };
+    }
+    if (!remote && local) {
+      await this.refreshCachedKeysFromState(state);
+      const meta = await this.decryptWalletEvent(local);
+      return { privkey: meta.privkey, mints: meta.mints, confirmedOnRelay: false };
+    }
+    const meta = await this.reconcileActiveWallet();
+    if (!meta) return null;
+    return { privkey: meta.privkey, mints: meta.mints, confirmedOnRelay: this.walletConfirmedOnRelay };
+  }
+
+  /** Make the server's registration name this wallet's key and one of its durable mints. */
+  private async registerLightningAddress(api: LightningAddressApi): Promise<void> {
+    // Reconcile kind 17375 before trusting a matching registration or updating it,
+    // so a newer wallet event on the relay is never masked by a stale local cache.
+    const confirmed = await this.confirmWalletForRegistration();
+    if (!confirmed) return;
+    let activePrivkey = confirmed.privkey;
+    let walletPubkey = walletPubkeyXOnly(activePrivkey);
+    let current = await api.getRegistration();
+    let currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
+    const isCurrentKeyRetired = current
+      ? this.retiredPrivkeys.some((key) => walletPubkeyXOnly(key) === current!.walletPubkey)
+      : false;
+    if (!confirmed.confirmedOnRelay && (!current || (current.walletPubkey !== walletPubkey && !isCurrentKeyRetired))) {
+      return;
+    }
+
+    const mints = [...confirmed.mints];
+    const mintInUse = currentMint !== null && mints.includes(currentMint);
+    const currentCapability = mintInUse ? await this.deps.mint.canReceive(currentMint!).catch(() => null) : false;
+    if (current?.walletPubkey === walletPubkey && mintInUse && currentCapability !== false) return;
+
+    // Keep the registered mint when only the key changed. One that could not
+    // be asked keeps it too, as it does when the key is unchanged.
+    const candidates = mintInUse ? [currentMint!, ...mints.filter((mint) => mint !== currentMint)] : mints;
+    for (const mint of candidates) {
+      const canReceive = mint === currentMint ? currentCapability !== false : await this.deps.mint.canReceive(mint).catch(() => false);
+      if (!canReceive) continue;
+
+      // Always re-verify both the server registration and relay kind 17375 after
+      // mint network I/O so a newer wallet reaching the relay during canReceive
+      // is adopted even when the server still has no registration.
+      const latest = await api.getRegistration();
+      const registrationChanged = latest?.walletPubkey !== current?.walletPubkey || latest?.mintUrl !== current?.mintUrl;
+      const fresh = await this.confirmWalletForRegistration();
+      if (!fresh) return;
+      current = latest;
+      currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
+      activePrivkey = fresh.privkey;
+      walletPubkey = walletPubkeyXOnly(activePrivkey);
+      const latestIsRetired = current
+        ? this.retiredPrivkeys.some((key) => walletPubkeyXOnly(key) === current!.walletPubkey)
+        : false;
+      if (!fresh.confirmedOnRelay && (!current || (current.walletPubkey !== walletPubkey && !latestIsRetired))) {
+        return;
+      }
+      if (registrationChanged && current && current.walletPubkey === walletPubkey && currentMint && fresh.mints.includes(currentMint)) {
+        return;
+      }
+      if (!fresh.mints.includes(mint)) continue;
+
+      const outcome = await api.register(mint, walletPubkey);
+      // Any other answer is the same for every mint.
+      if (outcome.status !== 'mint-not-allowed') return;
+    }
+    // When the registered mint loses capability and no replacement qualifies,
+    // leave teardown to a future conditional DELETE (matching mint/key) rather
+    // than sending an unconditional DELETE that could erase another device's
+    // concurrent migration to a healthy mint.
+  }
+
+  private async collectLightningPayments(
+    api: LightningAddressApi,
+    restoreUnreachable: Map<string, number>,
+  ): Promise<number> {
+    let collected = 0;
+    // Mints whose quote endpoint did not answer in this run, and how often.
+    const unreachable = new Map<string, number>();
+    for (let page = 0; page < LIGHTNING_PAGES_PER_RUN; page++) {
+      const cursor = this.lightningCursor ?? undefined;
+      // Cleared until this page is dealt with. If the server refuses the
+      // cursor, or reporting the page fails, the next run starts again from
+      // the oldest quote and so comes back to it.
+      this.lightningCursor = null;
+      const { quotes, nextCursor } = await api.listQuotes(cursor);
+      collected += await this.collectLightningPage(api, quotes, unreachable, restoreUnreachable);
+      this.lightningCursor = nextCursor;
+      if (nextCursor === null) break;
+    }
+    return collected;
+  }
+
+  private async collectLightningPage(
+    api: LightningAddressApi,
+    quotes: LightningQuote[],
+    unreachable: Map<string, number>,
+    restoreUnreachable: Map<string, number>,
+  ): Promise<number> {
+    const state = await this.readState();
+    await this.refreshCachedKeysFromState(state);
+    // The current key, then any key of ours a newer wallet replaced.
+    const keys = [this.privkey!, ...this.retiredPrivkeys];
+    const { mints } = state;
+    const finished: LightningQuoteRef[] = [];
+    let collected = 0;
+    for (const quote of quotes) {
+      // The list is the server's word. A quote is acted on only on a mint this
+      // wallet (or the retired wallet key that owns the quote) uses, and for a
+      // key it holds.
+      const mint = tryNormalizeMintUrl(quote.mintUrl, this.deps.mintUrlOptions);
+      if (!mint) continue;
+      const privkey = keys.find((key) => walletPubkeyXOnly(key) === quote.walletPubkey);
+      if (!privkey) continue;
+      const allowedMints = Array.from(new Set([...mints, ...(this.retiredMintsByKey.get(privkey) ?? [])]));
+      if (!allowedMints.includes(mint)) continue;
+      // A mint that is down is left alone for the rest of the run: each try can take a minute.
+      if ((unreachable.get(mint) ?? 0) >= FAILURES_PER_MINT) continue;
+      try {
+        const settled = await this.collectLightningQuote(mint, quote, privkey, restoreUnreachable);
+        if (settled === null) continue;
+        collected += settled.sats;
+        if (settled.report) {
+          finished.push({ mintUrl: quote.mintUrl, quoteId: quote.quoteId });
+        }
+      } catch (error) {
+        // Left listed: the next run asks the mint again.
+        if (isMintUnreachable(error)) unreachable.set(mint, (unreachable.get(mint) ?? 0) + 1);
+        console.warn('[cashu] Lightning address quote could not be collected', error);
+      }
+    }
+
+    if (collected > 0) this.syncInBackground();
+    // Reported only now that the ecash is saved. If the report fails, a later
+    // run lists the quote again, the mint answers that it is already issued,
+    // and it is reported then.
+    for (let start = 0; start < finished.length; start += LIGHTNING_REPORT_BATCH) {
+      await api.reportCollected(finished.slice(start, start + LIGHTNING_REPORT_BATCH));
+    }
+    return collected;
+  }
+
+  /**
+   * After minting or recovering ecash for a Lightning address quote, confirm
+   * the mint now reports `ISSUED`, settle any remaining recorded requests for
+   * that quote, and allow reporting only when zero balance and zero unresolved
+   * records remain.
+   */
+  private async confirmIssuedLightningQuote(
+    mint: string,
+    quoteId: string,
+    sats: number,
+    restoreUnreachable: Map<string, number>,
+  ): Promise<{ sats: number; report: boolean }> {
+    const after = await this.deps.mint.getDeposit(mint, quoteId).catch(() => null);
+    if (after) this.observeDepositQuote(mint, quoteId, after);
+    if (after?.state !== 'ISSUED') return { sats, report: false };
+    const remaining = await this.askRecordedRequests(mint, quoteId, true, restoreUnreachable);
+    const total = sats + (remaining.recovered ?? 0);
+    const fullyRecovered = after.amount > 0 && total >= after.amount;
+    if (fullyRecovered || (!remaining.open && !remaining.incomplete)) {
+      await this.update((state) => forgetDepositOperations(state, mint, quoteId));
+      return { sats: total, report: true };
+    }
+    return { sats: total, report: false };
+  }
+
+  /**
+   * Settle one quote with its mint. Resolves with sats added and whether the
+   * quote is fully settled and safe to report back to the server, or null when
+   * nothing changed and the quote stays listed.
+   */
+  private async collectLightningQuote(
+    mint: string,
+    quote: LightningQuote,
+    privkey: string,
+    restoreUnreachable: Map<string, number>,
+  ): Promise<{ sats: number; report: boolean } | null> {
+    const status = await this.deps.mint.getDeposit(mint, quote.quoteId);
+    // Sign only for a quote the mint itself says is locked to this key.
+    if (status.lockXOnly !== walletPubkeyXOnly(privkey)) return null;
+    if (this.observeDepositQuote(mint, quote.quoteId, status) === 'stale') return null;
+    if (status.state === 'UNPAID') {
+      // Reporting takes the quote off the server's list, so an unpaid one is
+      // reported only on the mint's explicit word, well after it could be paid,
+      // and never while any recorded mint request exists for it.
+      if (quote.expiresAt === null) return null;
+      const hasRecordedOps = (await this.readState()).pendingOps.some((op) => (
+        op.kind === 'deposit' && op.mint === mint && op.quote === quote.quoteId
+      ));
+      if (hasRecordedOps) return null;
+      const expiresAt = Math.max(quote.expiresAt, status.expiry ?? 0);
+      return this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS ? { sats: 0, report: true } : null;
+    }
+    if (status.state !== 'PAID' && status.state !== 'ISSUED') return null;
+
+    return this.exclusive(async () => {
+      const issued = status.state === 'ISSUED';
+      const earlier = await this.askRecordedRequests(
+        mint,
+        quote.quoteId,
+        issued || Boolean(status.hasIssuance),
+        restoreUnreachable,
+      );
+      if (earlier.recovered !== null) {
+        if (issued) {
+          const fullyRecovered = status.amount > 0 && earlier.recovered >= status.amount;
+          if (fullyRecovered || (!earlier.open && !earlier.incomplete)) {
+            await this.update((state) => forgetDepositOperations(state, mint, quote.quoteId));
+            return { sats: earlier.recovered, report: true };
+          }
+          return { sats: earlier.recovered, report: false };
+        }
+        return this.confirmIssuedLightningQuote(mint, quote.quoteId, earlier.recovered, restoreUnreachable);
+      }
+      // One may still go through, or restore could not confirm it, so a new request must wait.
+      if (earlier.open || earlier.incomplete) return null;
+      // Every request on record was asked about after the mint said it had
+      // issued, and none was signed: another holder of the key has the ecash.
+      // The quote is settled, and `settleQuoteRecords` clears what is left.
+      if (issued) {
+        await this.update((state) => forgetDepositOperations(state, mint, quote.quoteId));
+        return { sats: 0, report: true };
+      }
+
+      const operationId = crypto.randomUUID();
+      let proofs: WireProof[];
+      try {
+        proofs = await this.deps.mint.mintDeposit(mint, status.amount, quote.quoteId, {
+          privkey,
+          beforeSend: this.recordOperation({ id: operationId, kind: 'deposit', mint, quote: quote.quoteId }),
+        });
+      } catch (error) {
+        const settled = await this.settleFailedRequest(operationId, error);
+        if (settled.status !== 'recovered') throw error;
+        return this.confirmIssuedLightningQuote(mint, quote.quoteId, settled.amount, restoreUnreachable);
+      }
+      const minted = sumProofs(proofs);
+      await this.addProofs(mint, proofs, (state) => forgetOperation(state, operationId));
+      return this.confirmIssuedLightningQuote(mint, quote.quoteId, minted, restoreUnreachable);
     });
   }
 }

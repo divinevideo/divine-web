@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as cashu from '@cashu/cashu-ts';
 import { bytesToHex } from '@noble/hashes/utils';
+import { schnorr, secp256k1 } from '@noble/curves/secp256k1';
 
 import {
   MintRefusedError,
@@ -29,6 +30,8 @@ interface BlindedOutput {
 interface WireBody {
   amount?: number | string;
   quote?: string;
+  /** NUT-20: the wallet key's signature over the quote and outputs, for a locked quote. */
+  signature?: string;
   outputs?: BlindedOutput[];
   inputs?: Array<{ secret: string }>;
   Ys?: string[];
@@ -46,7 +49,7 @@ class HttpMint {
   keysets: Keyset[] = [];
   signedByOutput = new Map<string, { id: string; amount: number; C_: string; dleq: { e: string; s: string } }>();
   spent = new Set<string>();
-  quotes = new Map<string, { amount: number; state: string }>();
+  quotes = new Map<string, { amount: number; state: string; pubkey?: string; raw?: Record<string, unknown> }>();
   requests: string[] = [];
   /** Path whose answer is dropped after the mint has acted. */
   losesAnswersTo: string | null = null;
@@ -76,6 +79,13 @@ class HttpMint {
       keyset.active = false;
     });
     this.keysets.push({ id: pair.keysetId, active: true, keys: cashu.serializeMintKeys(pair.pubKeys), priv: pair.privKeys });
+  }
+
+  /** A paid quote only the holder of `pubkey` can mint (NUT-20), as a Lightning address server asks for. */
+  lockedQuote(amount: number, pubkey: string): string {
+    const quote = `quote-${this.quotes.size + 1}`;
+    this.quotes.set(quote, { amount, state: 'PAID', pubkey });
+    return quote;
   }
 
   private refuse(code: number, detail: string): never {
@@ -145,12 +155,17 @@ class HttpMint {
     }
     if (path.startsWith('/v1/mint/quote/bolt11/')) {
       const quote = path.split('/').pop()!;
-      const { amount, state } = this.quotes.get(quote)!;
-      return { quote, request: 'lnbc1u1ptest', state, expiry: 9999999999, amount, unit: 'sat' };
+      const { amount, state, pubkey, raw } = this.quotes.get(quote)!;
+      return { quote, request: 'lnbc1u1ptest', state, expiry: 9999999999, amount, unit: 'sat', ...(pubkey ? { pubkey } : {}), ...raw };
     }
     if (path === '/v1/mint/bolt11') {
       const quote = this.quotes.get(body.quote!)!;
       if (quote.state !== 'PAID') this.refuse(20002, 'Quote has already been issued');
+      if (quote.pubkey) {
+        const signed = !!body.signature &&
+          cashu.verifyMintQuoteSignature(quote.pubkey, body.quote!, (body.outputs ?? []) as unknown as cashu.SerializedBlindedMessage[], body.signature);
+        if (!signed) this.refuse(20008, 'Mint quote with pubkey but no valid signature provided');
+      }
       quote.state = 'ISSUED';
       return { signatures: (body.outputs ?? []).map((output) => this.sign(output)) };
     }
@@ -382,6 +397,8 @@ describe('rebuilding ecash from stored outputs', () => {
     mint.moveToUnsupportedKeyset();
 
     const later = createMintOps();
+    await expect(later.getDepositState(MINT, 'quote-1')).resolves.toBe('ISSUED');
+    await expect(later.getDeposit(MINT, 'quote-1')).resolves.toMatchObject({ state: 'ISSUED' });
     const restored = await later.restoreOutputs(MINT, saved);
     expect(sumProofs(restored.keep)).toBe(100);
     expect(await later.checkStates(MINT, restored.keep)).toEqual(restored.keep.map(() => 'UNSPENT'));
@@ -574,5 +591,274 @@ describe('a mint that cannot restore ecash', () => {
     // Ecash already held there can still be split to pay an invoice.
     const { send } = await unable.split(MINT, held, 23);
     expect(sumProofs(send)).toBe(23);
+  });
+
+  it('refreshes cached mint capabilities when a mint drops NUT-09 mid-session', async () => {
+    const ops = createMintOps();
+    expect(await ops.canReceive(MINT)).toBe(true);
+    const quote = await ops.createDeposit(MINT, 100);
+
+    mint.supportsRestore = false;
+    const before = mint.sent('/v1/mint/bolt11');
+
+    expect(await ops.canReceive(MINT)).toBe(false);
+    await expect(ops.mintDeposit(MINT, 100, quote.quote)).rejects.toBeInstanceOf(UnsupportedMintError);
+    expect(mint.sent('/v1/mint/bolt11')).toBe(before);
+  });
+
+  it('notices on a warm mint client when all supported sat keysets are retired mid-session', async () => {
+    const ops = createMintOps();
+    expect(await ops.canReceive(MINT)).toBe(true);
+    const quote = await ops.createDeposit(MINT, 100);
+
+    mint.moveToUnsupportedKeyset();
+    const before = mint.sent('/v1/mint/bolt11');
+
+    expect(await ops.canReceive(MINT)).toBe(false);
+    await expect(ops.mintDeposit(MINT, 100, quote.quote)).rejects.toBeInstanceOf(UnsupportedMintError);
+    expect(mint.sent('/v1/mint/bolt11')).toBe(before);
+  });
+});
+
+describe('a quote locked to a wallet key', () => {
+  /** A private key whose compressed public key starts with the given byte, and its x-only form. */
+  function keyWithParity(prefix: 2 | 3) {
+    for (let seed = 1; seed < 50; seed++) {
+      const privkey = seed.toString(16).padStart(64, '0');
+      if (secp256k1.getPublicKey(privkey, true)[0] === prefix) {
+        return { privkey, xOnly: bytesToHex(schnorr.getPublicKey(privkey)) };
+      }
+    }
+    throw new Error('no key found');
+  }
+
+  it('is read with its state, amount, expiry and the key it is locked to', async () => {
+    const { xOnly } = keyWithParity(2);
+    // 100 sats, like the invoice this mint answers with: the library checks the two agree.
+    const quote = mint.lockedQuote(100, `02${xOnly}`);
+
+    expect(await createMintOps().getDeposit(MINT, quote)).toEqual({ state: 'PAID', amount: 100, expiry: 9999999999, lockXOnly: xOnly });
+  });
+
+  it('reads an ordinary quote as not locked', async () => {
+    const ops = createMintOps();
+    const quote = await ops.createDeposit(MINT, 100);
+
+    expect(await ops.getDeposit(MINT, quote.quote)).toEqual({ state: 'PAID', amount: 100, expiry: 9999999999 });
+  });
+
+  it.each([2, 3] as const)('is minted with a signature the mint accepts, for a key whose public key starts 0%i', async (prefix) => {
+    // The server always locks to 02 + the x-only key, whichever way the wallet's own key points.
+    const { privkey, xOnly } = keyWithParity(prefix);
+    const quote = mint.lockedQuote(21, `02${xOnly}`);
+    const ops = createMintOps();
+
+    const proofs = await ops.mintDeposit(MINT, 21, quote, { privkey });
+
+    expect(sumProofs(proofs)).toBe(21);
+    expect(mint.quotes.get(quote)!.state).toBe('ISSUED');
+  });
+
+  it('is refused by the mint without the key, and with the wrong one', async () => {
+    const { xOnly } = keyWithParity(2);
+    const quote = mint.lockedQuote(21, `02${xOnly}`);
+    const ops = createMintOps();
+
+    await expect(ops.mintDeposit(MINT, 21, quote)).rejects.toBeInstanceOf(MintRefusedError);
+    await expect(ops.mintDeposit(MINT, 21, quote, { privkey: 'ee'.repeat(32) })).rejects.toBeInstanceOf(MintRefusedError);
+    expect(mint.quotes.get(quote)!.state).toBe('PAID');
+  });
+
+  it('never downgrades a PENDING or paid-counter quote response to UNPAID', async () => {
+    const { xOnly } = keyWithParity(2);
+    const ops = createMintOps();
+
+    mint.quotes.set('q-pending', {
+      amount: 21,
+      state: 'PENDING',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 0, amount_issued: 0 },
+    });
+    mint.quotes.set('q-unpaid-paid-counter', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21, amount_issued: 0 },
+    });
+    mint.quotes.set('q-unpaid-issued-counter', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21, amount_issued: 21 },
+    });
+    mint.quotes.set('q-unpaid-bad-counter', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: null },
+    });
+    mint.quotes.set('q-really-unpaid', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 0, amount_issued: 0 },
+    });
+
+    expect((await ops.getDeposit(MINT, 'q-pending')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-unpaid-paid-counter')).state).toBe('PAID');
+    expect((await ops.getDeposit(MINT, 'q-unpaid-issued-counter')).state).toBe('ISSUED');
+    expect((await ops.getDeposit(MINT, 'q-unpaid-bad-counter')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-really-unpaid')).state).toBe('UNPAID');
+  });
+
+  it('uses remaining paid minus issued balance for partial issuance and treats contradictory or null-state counters as PENDING', async () => {
+    const { xOnly } = keyWithParity(2);
+    const ops = createMintOps();
+
+    mint.quotes.set('q-partial-issued-state', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21, amount_issued: 8 },
+    });
+    mint.quotes.set('q-partial-paid-state', {
+      amount: 21,
+      state: 'PAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21, amount_issued: 8 },
+    });
+    mint.quotes.set('q-contradictory', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 10, amount_issued: 21 },
+    });
+    mint.quotes.set('q-issued-bad-counter', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: null, amount_issued: 0 },
+    });
+    mint.quotes.set('q-null-state', {
+      amount: 21,
+      state: 'UNPAID',
+      pubkey: `02${xOnly}`,
+      raw: { state: null, amount_paid: 0, amount_issued: 0 },
+    });
+    mint.quotes.set('q-issued-zero-counters', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 0, amount_issued: 0 },
+    });
+    mint.quotes.set('q-paid-zero-counters', {
+      amount: 21,
+      state: 'PAID',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 0, amount_issued: 0 },
+    });
+    mint.quotes.set('q-issued-only-paid-counter', {
+      amount: 21,
+      state: 'ISSUED',
+      pubkey: `02${xOnly}`,
+      raw: { amount_paid: 21 },
+    });
+
+    expect(await ops.getDeposit(MINT, 'q-partial-issued-state')).toMatchObject({ state: 'PAID', amount: 13, hasIssuance: true });
+    expect(await ops.getDeposit(MINT, 'q-partial-paid-state')).toMatchObject({ state: 'PAID', amount: 13, hasIssuance: true });
+    expect((await ops.getDeposit(MINT, 'q-contradictory')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-issued-bad-counter')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-null-state')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-issued-zero-counters')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-paid-zero-counters')).state).toBe('PENDING');
+    expect((await ops.getDeposit(MINT, 'q-issued-only-paid-counter')).state).toBe('PENDING');
+  });
+
+  it('uses no-store caching, omit credentials, no-referrer, encodes quote IDs, and keeps 429/5xx JSON errors and body-read aborts unreachable on quote reads', async () => {
+    const { xOnly } = keyWithParity(2);
+    const quote = mint.lockedQuote(100, `02${xOnly}`);
+    const ops = createMintOps();
+    const baseFetch = globalThis.fetch;
+    let mode: 'normal' | 'rate-limit' | 'server-error' | 'body-abort' = 'normal';
+    let seenCache: RequestCache | undefined;
+    let seenCredentials: RequestCredentials | undefined;
+    let seenReferrerPolicy: ReferrerPolicy | undefined;
+    const requestedPaths: string[] = [];
+
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      requestedPaths.push(url.pathname);
+      if (url.pathname === `/v1/mint/quote/bolt11/${quote}`) {
+        seenCache = init?.cache;
+        seenCredentials = init?.credentials;
+        seenReferrerPolicy = init?.referrerPolicy;
+        if (mode === 'rate-limit') {
+          return new Response(JSON.stringify({ code: 42900, detail: 'Slow down' }), { status: 429 });
+        }
+        if (mode === 'server-error') {
+          return new Response(JSON.stringify({ code: 50300, detail: 'Overloaded' }), { status: 503 });
+        }
+        if (mode === 'body-abort') {
+          return {
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            text: async () => {
+              throw new DOMException('Body stream aborted', 'AbortError');
+            },
+          } as unknown as Response;
+        }
+      }
+      if (url.pathname === '/v1/mint/quote/bolt11/a%2Fb') {
+        return Response.json({
+          quote: 'a/b',
+          request: 'lnbc-slash',
+          amount: 21,
+          unit: 'sat',
+          state: 'PAID',
+          amount_paid: 21,
+          amount_issued: 0,
+          updated_at: 1700000123,
+          pubkey: `02${xOnly}`,
+        });
+      }
+      return baseFetch(input, init);
+    });
+
+    expect((await ops.getDeposit(MINT, quote)).state).toBe('PAID');
+    expect(seenCache).toBe('no-store');
+    expect(seenCredentials).toBe('omit');
+    expect(seenReferrerPolicy).toBe('no-referrer');
+
+    const slashQuote = await ops.getDeposit(MINT, 'a/b');
+    expect(slashQuote).toMatchObject({ state: 'PAID', amount: 21, updatedAt: 1700000123, lockXOnly: xOnly });
+    expect(requestedPaths).toContain('/v1/mint/quote/bolt11/a%2Fb');
+
+    mode = 'rate-limit';
+    const rateLimited = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);
+    expect(rateLimited).toBeInstanceOf(cashu.HttpResponseError);
+    expect(isMintUnreachable(rateLimited)).toBe(true);
+
+    mode = 'server-error';
+    const serverErr = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);
+    expect(serverErr).toBeInstanceOf(cashu.HttpResponseError);
+    expect(isMintUnreachable(serverErr)).toBe(true);
+
+    mode = 'body-abort';
+    const aborted = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);
+    expect(aborted).toBeInstanceOf(cashu.NetworkError);
+    expect(isMintUnreachable(aborted)).toBe(true);
+  });
+
+  it('still reads melt quote status via getMeltState after a warm cache sees the active keyset retire', async () => {
+    const ops = createMintOps();
+    expect(await ops.canReceive(MINT)).toBe(true);
+
+    // Mint retires its supported keyset; canReceive refreshes the warm cache.
+    mint.moveToUnsupportedKeyset();
+    expect(await ops.canReceive(MINT)).toBe(false);
+
+    // Existing melts must still be inspectable so unspent proofs can be settled.
+    await expect(ops.getMeltState(MINT, 'melt-1')).resolves.toBe('UNPAID');
   });
 });

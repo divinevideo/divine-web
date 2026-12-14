@@ -3,7 +3,7 @@
 
 import type { Proof, Wallet as LibWallet } from '@cashu/cashu-ts';
 
-import { isSupportedKeysetId, normalizeLockPubkey } from './keys';
+import { isSupportedKeysetId, normalizeLockPubkey, toXOnly } from './keys';
 import { WALLET_UNIT, parseWireProof, type WireProof } from './nip60';
 
 type CashuLib = typeof import('@cashu/cashu-ts');
@@ -76,11 +76,172 @@ export function isMintUnreachable(error: unknown): boolean {
 export type ProofState = 'UNSPENT' | 'PENDING' | 'SPENT';
 export type QuoteState = 'UNPAID' | 'PENDING' | 'PAID' | 'ISSUED';
 
+interface RawQuoteFields {
+  hasState: boolean;
+  state?: unknown;
+  amount_paid?: unknown;
+  amount_issued?: unknown;
+  updated_at?: unknown;
+}
+
+function encodeQuotePathSegment(quote: string): string {
+  if (quote === '.') return '%2E';
+  if (quote === '..') return '%2E%2E';
+  return encodeURIComponent(quote);
+}
+
+function parseQuoteCounter(value: unknown): number | undefined | 'invalid' {
+  if (value === undefined) return undefined;
+  if (typeof value === 'bigint') {
+    return value >= 0n && value <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(value) : 'invalid';
+  }
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) return value;
+  return 'invalid';
+}
+
+/**
+ * Resolve a mint quote's state and remaining mintable amount from the raw response
+ * before SDK normalization. `cashu-ts` rewrites non-standard states like `PENDING`
+ * to `UNPAID` when both counters are 0, and leaves `UNPAID` untouched even when
+ * `amount_paid > 0`. Reporting a quote as unpaid removes it from the server's list,
+ * so contradictory or partial responses are never downgraded to `UNPAID` or `ISSUED`.
+ */
+function resolveDepositQuote(
+  raw: RawQuoteFields | undefined,
+  normalizedState: string,
+  fallbackAmount: number,
+): { state: QuoteState; amount: number; hasIssuance: boolean; updatedAt?: number } {
+  const rawState = typeof raw?.state === 'string' ? raw.state : undefined;
+  const paid = parseQuoteCounter(raw?.amount_paid);
+  const issued = parseQuoteCounter(raw?.amount_issued);
+  const updatedAt = typeof raw?.updated_at === 'number' && Number.isFinite(raw.updated_at) && raw.updated_at >= 0
+    ? raw.updated_at
+    : undefined;
+  const withUpdatedAt = (res: { state: QuoteState; amount: number; hasIssuance: boolean }) => (
+    updatedAt !== undefined ? { ...res, updatedAt } : res
+  );
+
+  if (paid === 'invalid' || issued === 'invalid') {
+    return withUpdatedAt({
+      state: 'PENDING',
+      amount: fallbackAmount,
+      hasIssuance: typeof issued === 'number' && issued > 0,
+    });
+  }
+
+  const hasCounters = paid !== undefined || issued !== undefined;
+  if (hasCounters) {
+    // One-sided counter responses cannot prove full issuance or unpaid status.
+    if (typeof paid !== 'number' || typeof issued !== 'number') {
+      return withUpdatedAt({
+        state: 'PENDING',
+        amount: fallbackAmount,
+        hasIssuance: typeof issued === 'number' && issued > 0,
+      });
+    }
+    if (issued > paid) return withUpdatedAt({ state: 'PENDING', amount: fallbackAmount, hasIssuance: issued > 0 });
+    if (paid > issued) return withUpdatedAt({ state: 'PAID', amount: paid - issued, hasIssuance: issued > 0 });
+    if (paid > 0) return withUpdatedAt({ state: 'ISSUED', amount: paid, hasIssuance: true });
+    // Both counters are 0: a response claiming PAID or ISSUED contradicts the counters.
+    if (rawState === 'UNPAID' || (raw && !raw.hasState)) {
+      return withUpdatedAt({ state: 'UNPAID', amount: fallbackAmount, hasIssuance: false });
+    }
+    return withUpdatedAt({ state: 'PENDING', amount: fallbackAmount, hasIssuance: false });
+  }
+
+  if (rawState === 'PAID' || rawState === 'ISSUED') {
+    return withUpdatedAt({ state: rawState, amount: fallbackAmount, hasIssuance: rawState === 'ISSUED' });
+  }
+  if (rawState === 'UNPAID') {
+    return withUpdatedAt({ state: 'UNPAID', amount: fallbackAmount, hasIssuance: false });
+  }
+  if (raw !== undefined) {
+    return withUpdatedAt({ state: 'PENDING', amount: fallbackAmount, hasIssuance: false });
+  }
+  return withUpdatedAt({
+    state: normalizedState === 'PAID' || normalizedState === 'ISSUED' ? normalizedState : 'PENDING',
+    amount: fallbackAmount,
+    hasIssuance: normalizedState === 'ISSUED',
+  });
+}
+
+function createQuoteCapturingRequest(
+  lib: CashuLib,
+  endpoint: string,
+  onRaw: (raw: RawQuoteFields) => void,
+) {
+  return async <T = unknown>(options: {
+    endpoint: string;
+    method?: string;
+    headers?: Record<string, string>;
+    redirect?: RequestRedirect;
+  }): Promise<T> => {
+    let response: Response;
+    let text: string;
+    try {
+      response = await fetch(endpoint, {
+        method: options.method ?? 'GET',
+        headers: options.headers,
+        redirect: options.redirect,
+        cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        signal: AbortSignal.timeout(MINT_REQUEST_TIMEOUT_MS),
+      });
+      text = await response.text();
+    } catch (error) {
+      throw new lib.NetworkError(error instanceof Error ? error.message : 'Network error', { cause: error });
+    }
+    let body: unknown;
+    try {
+      body = text ? JSON.parse(text) : undefined;
+    } catch {
+      body = undefined;
+    }
+    if (!response.ok) {
+      const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : undefined;
+      const isTransientStatus = response.status >= 500 || response.status === 408 || response.status === 429;
+      if (!isTransientStatus && typeof record?.code === 'number') {
+        throw new lib.MintOperationError(record.code, typeof record.detail === 'string' ? record.detail : text);
+      }
+      throw new lib.HttpResponseError(
+        typeof record?.detail === 'string' ? record.detail : text || `HTTP ${response.status}`,
+        response.status,
+      );
+    }
+    if (typeof body === 'object' && body !== null && !Array.isArray(body)) {
+      const record = body as Record<string, unknown>;
+      onRaw({
+        hasState: 'state' in record,
+        state: record.state,
+        amount_paid: record.amount_paid,
+        amount_issued: record.amount_issued,
+        updated_at: record.updated_at,
+      });
+    }
+    return body as T;
+  };
+}
+
 export interface DepositQuote {
   quote: string;
   /** BOLT11 invoice to pay. */
   request: string;
   expiry?: number;
+}
+
+/** A deposit quote as the mint reports it now. */
+export interface DepositStatus {
+  state: QuoteState;
+  /** Sats remaining to mint (or total paid when ISSUED), by the mint's own account. */
+  amount: number;
+  /** True when the mint reports any ecash has been issued for this quote (partial or full). */
+  hasIssuance?: boolean;
+  /** Monotonic quote timestamp reported by the mint, when present. */
+  updatedAt?: number;
+  expiry?: number;
+  /** x-only key whose signature the mint requires to mint this quote (NUT-20), when it is locked. */
+  lockXOnly?: string;
 }
 
 export interface MeltQuote {
@@ -172,6 +333,7 @@ export interface MintOps {
   describe(mintUrl: string): Promise<MintInfoSummary>;
   createDeposit(mintUrl: string, amount: number): Promise<DepositQuote>;
   getDepositState(mintUrl: string, quote: string): Promise<QuoteState>;
+  getDeposit(mintUrl: string, quote: string): Promise<DepositStatus>;
   /**
    * The four methods below create ecash. Each calls `beforeSend` before its
    * request leaves, and throws `MintRefusedError` when the mint refuses it.
@@ -298,11 +460,11 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
    */
   async function connect(
     mintUrl: string,
-    { anyKeyset = false }: { anyKeyset?: boolean } = {},
+    { anyKeyset = false, refresh = false }: { anyKeyset?: boolean; refresh?: boolean } = {},
   ): Promise<{ lib: CashuLib; wallet: LibWallet }> {
     const lib = await load();
     loadedLib = lib;
-    let pending = wallets.get(mintUrl);
+    let pending = refresh ? undefined : wallets.get(mintUrl);
     if (!pending) {
       pending = (async () => {
         // Set once for the page: the setting is shared by every wallet object,
@@ -315,8 +477,12 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
         await wallet.loadMint();
         return wallet;
       })();
-      wallets.set(mintUrl, pending);
-      pending.catch(() => wallets.delete(mintUrl));
+      if (refresh) {
+        pending.then(() => wallets.set(mintUrl, pending!), () => {});
+      } else {
+        wallets.set(mintUrl, pending);
+        pending.catch(() => wallets.delete(mintUrl));
+      }
     }
     const wallet = await pending;
     // Version 02 keysets are a different protocol (D12). Refuse rather than guess.
@@ -326,10 +492,11 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     return { lib, wallet };
   }
 
-  /** The library has no current keyset to offer when the mint's only active ones are of a kind it does not know. */
+  /** The library has no active supported keyset to offer when the mint's only active ones are unknown or retired. */
   function hasSupportedKeyset(wallet: LibWallet): boolean {
     try {
-      return isSupportedKeysetId(wallet.keysetId);
+      const keyset = wallet.getKeyset();
+      return keyset.isActive && isSupportedKeysetId(keyset.id);
     } catch {
       return false;
     }
@@ -361,12 +528,33 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async getDepositState(mintUrl, quote) {
-      const { wallet } = await connect(mintUrl);
-      return (await wallet.checkMintQuoteBolt11(quote)).state as QuoteState;
+      return (await this.getDeposit(mintUrl, quote)).state;
+    },
+
+    async getDeposit(mintUrl, quote) {
+      const { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
+      let raw: RawQuoteFields | undefined;
+      const endpoint = `${mintUrl.replace(/\/+$/, '')}/v1/mint/quote/bolt11/${encodeQuotePathSegment(quote)}`;
+      const current = await wallet.mint.checkMintQuoteBolt11(
+        quote,
+        createQuoteCapturingRequest(lib, endpoint, (fields) => {
+          raw = fields;
+        }),
+      );
+      const lockXOnly = typeof current.pubkey === 'string' ? toXOnly(current.pubkey) : null;
+      const resolved = resolveDepositQuote(raw, current.state, toNumber(current.amount));
+      return {
+        state: resolved.state,
+        amount: resolved.amount,
+        ...(resolved.hasIssuance ? { hasIssuance: true } : {}),
+        ...(resolved.updatedAt !== undefined ? { updatedAt: resolved.updatedAt } : {}),
+        ...(current.expiry ? { expiry: current.expiry } : {}),
+        ...(lockXOnly ? { lockXOnly } : {}),
+      };
     },
 
     async mintDeposit(mintUrl, amount, quote, options = {}) {
-      const { lib, wallet } = await connect(mintUrl);
+      const { lib, wallet } = await connect(mintUrl, { refresh: true });
       requireRestore(wallet);
       const preview = await wallet.prepareMint(
         'bolt11',
@@ -422,7 +610,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async getMeltState(mintUrl, quote) {
-      const { wallet } = await connect(mintUrl);
+      const { wallet } = await connect(mintUrl, { anyKeyset: true });
       return (await wallet.checkMeltQuoteBolt11(quote)).state as QuoteState;
     },
 
@@ -483,7 +671,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async canReceive(mintUrl) {
-      const { wallet } = await connect(mintUrl, { anyKeyset: true });
+      const { wallet } = await connect(mintUrl, { anyKeyset: true, refresh: true });
       return wallet.getMintInfo().isSupported(9).supported && hasSupportedKeyset(wallet);
     },
 

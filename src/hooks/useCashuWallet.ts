@@ -6,7 +6,7 @@ import { useNostr } from '@nostrify/react';
 import type { NostrSigner } from '@nostrify/nostrify';
 
 import { PRIMARY_RELAY, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
-import { getDefaultCashuMints, isCashuWalletEnabled, isNutzapSendEnabled } from '@/config/wallet';
+import { getDefaultCashuMints, getLightningAddressApiUrl, isCashuWalletEnabled, isNutzapSendEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
@@ -55,11 +55,13 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       query: (filters, options) => nostrRef.current.query(filters, options),
       event: (event, options) => nostrRef.current.event(event, options),
     };
+    const lightningAddressApiUrl = getLightningAddressApiUrl();
     const wallet = Promise.all([
       import('@/lib/cashu/wallet'),
       import('@/lib/cashu/mint'),
       import('@/lib/cashu/walletStore'),
-    ]).then(([{ CashuWallet }, { createMintOps }, { createIndexedDbWalletStore }]) => new CashuWallet({
+      import('@/lib/cashu/lightningAddress'),
+    ]).then(([{ CashuWallet }, { createMintOps }, { createIndexedDbWalletStore }, { createLightningAddressApi }]) => new CashuWallet({
       pubkey,
       signer: liveSigner,
       nostr: liveNostr,
@@ -75,6 +77,9 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       nutzapsEnabled: isNutzapSendEnabled(),
       // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
       locks: navigator.locks ?? null,
+      lightningAddress: lightningAddressApiUrl
+        ? createLightningAddressApi({ baseUrl: lightningAddressApiUrl, signer: liveSigner })
+        : undefined,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
     entry = { wallet, signer: signerRef, nostr: nostrRef };
@@ -155,7 +160,12 @@ export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWa
     void wallet.refresh();
     // Collect any nutzaps that arrived while this account was away.
     void wallet.claimNutzaps().catch((error) => console.warn('[cashu] Nutzap collection failed', error));
-  }, [wallet]);
+    // Each run signs requests to the Lightning address server, so it is left
+    // out for signers that would ask the user to approve every one.
+    if (!promptsOnUse) {
+      void wallet.syncLightningAddress().catch((error) => console.warn('[cashu] Lightning address sync failed', error));
+    }
+  }, [wallet, promptsOnUse]);
 
   useEffect(() => {
     if (options.autoLoad && wallet && !promptsOnUse) {

@@ -81,7 +81,14 @@ export interface PendingOperation {
 export interface UndeliveredNutzap {
   event: NostrEvent;
   relays: string[];
+  /** Lock operation that produced these proofs, so late delivery can report `paid` to waiting retries. */
+  operationId?: string;
 }
+
+/** Terminal outcome of a nutzap lock operation, persisted across tabs so waiting retries do not double-pay. */
+export type SettledLockOutcome =
+  | { id: string; status: 'unsigned' }
+  | { id: string; status: 'delivered'; delivered: number };
 
 export interface WalletState {
   version: 1;
@@ -112,6 +119,8 @@ export interface WalletState {
   redeemedNutzaps: string[];
   /** Mints whose proofs changed since the last successful 7375 publish. */
   dirtyMints: string[];
+  /** Bounded history of settled nutzap lock operations, shared across tabs via the store. */
+  settledLockOps: SettledLockOutcome[];
 }
 
 export interface WalletStore {
@@ -140,6 +149,7 @@ export function emptyWalletState(): WalletState {
     seenTokenEvents: [],
     redeemedNutzaps: [],
     dirtyMints: [],
+    settledLockOps: [],
   };
 }
 
