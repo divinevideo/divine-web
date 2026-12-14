@@ -1758,10 +1758,11 @@ export async function fetchUserNutzapInfo(
 }
 
 /**
- * Zap history reads the shared Funnelcake circuit breaker at the call site but
- * never writes to it (matching featuredTabsClient and recentRestorationsClient):
- * route-specific 5xx responses or timeouts on `/api/videos/{id}/zaps` must not
- * open the host breaker and divert unrelated core feeds to the relay.
+ * Zap history attempts `/api/videos/{id}/zaps` independently of the shared
+ * Funnelcake host circuit breaker and never writes to it: route-specific 5xx
+ * responses or timeouts must not open the host breaker and divert unrelated
+ * core feeds to the relay, and unrelated feed outages must not bypass
+ * authoritative zap visibility denials.
  */
 export async function fetchVideoZaps(
   apiUrl: string = API_CONFIG.funnelcake.baseUrl,
@@ -1865,7 +1866,7 @@ export async function fetchVideoZaps(
 
 /**
  * Single-event REST lookup used as a fallback for historical zap revision
- * confirmation. Reads the shared Funnelcake circuit breaker at the call site
+ * confirmation. Runs independently of the shared Funnelcake circuit breaker
  * without writing to it so concurrent revision lookups cannot trip the host
  * breaker for core feeds. Returns `null` only on definitive 404/403/400
  * misses and throws `FunnelcakeApiError` on transient 5xx/network/timeout

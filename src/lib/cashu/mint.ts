@@ -737,6 +737,19 @@ const observerInFlightInventoryFetches = new Map<string, {
 const observerFailedMintCache = new Map<string, number>();
 const observerFailedKeysetCache = new Map<string, number>();
 const observerFailedKeysetTransportCache = new Map<string, number>();
+// Tracks mints that already fetched a fresh /v1/keysets snapshot for a given
+// pass AbortSignal so multiple absent keysets in one pass settle without deferring.
+const observerPassRefreshedMints = new WeakMap<AbortSignal, Set<string>>();
+
+function markPassInventoryRefreshed(signal: AbortSignal | undefined, mintUrl: string): void {
+  if (!signal) return;
+  let mints = observerPassRefreshedMints.get(signal);
+  if (!mints) {
+    mints = new Set<string>();
+    observerPassRefreshedMints.set(signal, mints);
+  }
+  mints.add(mintUrl);
+}
 
 function rememberObserverKeyset(cacheKey: string, keyset: VerifiedSatKeyset): void {
   if (observerSatKeysetCache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
@@ -956,6 +969,7 @@ async function loadVerifiedObserverSatKeyset(
   mintUrl: string,
   keysetId: string,
   signal?: AbortSignal,
+  callState: { refreshed: boolean } = { refreshed: false },
 ): Promise<VerifiedSatKeyset | null> {
   if (!isSupportedKeysetId(keysetId)) return null;
 
@@ -973,7 +987,13 @@ async function loadVerifiedObserverSatKeyset(
   }
 
   let inventoryResult = await loadObserverMintInventory(mintUrl, signal);
-  if (!inventoryResult.unitsByKeysetId.has(keysetId) && inventoryResult.fromCache) {
+  if (!inventoryResult.fromCache) {
+    callState.refreshed = true;
+    markPassInventoryRefreshed(signal, mintUrl);
+  }
+  const refreshedThisPass = callState.refreshed
+    || Boolean(signal && observerPassRefreshedMints.get(signal)?.has(mintUrl));
+  if (!inventoryResult.unitsByKeysetId.has(keysetId) && inventoryResult.fromCache && !refreshedThisPass) {
     if (!inventoryResult.canRefreshOnMiss) {
       // Refresh is temporarily throttled after a recent miss refresh; mark this
       // unseen keyset lookup as incomplete so callers retry after cooldown
@@ -983,6 +1003,8 @@ async function loadVerifiedObserverSatKeyset(
     // A warm cached inventory may predate a mint keyset rotation; refresh once
     // within the existing mint deadline before rejecting an unseen keyset ID.
     inventoryResult = await loadObserverMintInventory(mintUrl, signal, { forceRefresh: true });
+    callState.refreshed = true;
+    markPassInventoryRefreshed(signal, mintUrl);
   }
   if (inventoryResult.unitsByKeysetId.get(keysetId) !== WALLET_UNIT) {
     rememberObserverFailure(observerFailedKeysetCache, cacheKey);
@@ -1065,6 +1087,7 @@ export async function verifyObserverDleq(
 
   const lib = await loadCashuLib();
   const keysetsById = new Map<string, VerifiedSatKeyset>();
+  const callState = { refreshed: false };
 
   for (const proof of proofs) {
     if (signal?.aborted) {
@@ -1075,7 +1098,7 @@ export async function verifyObserverDleq(
     }
     if (!isSupportedKeysetId(proof.id) || typeof proof.dleq?.r !== 'string') return false;
     if (!keysetsById.has(proof.id)) {
-      const keyset = await loadVerifiedObserverSatKeyset(mintUrl, proof.id, signal);
+      const keyset = await loadVerifiedObserverSatKeyset(mintUrl, proof.id, signal, callState);
       if (!keyset) return false;
       keysetsById.set(proof.id, keyset);
     }

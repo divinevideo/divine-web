@@ -424,7 +424,7 @@ export async function verifyVideoZaps(params: {
   const seenProofSecrets = new Set<string>();
   const failedMints = new Set<string>();
   const failedKeysets = new Set<string>();
-  const mintDeadlineSignals = new Map<string, AbortSignal>();
+  const mintBudgets = new Map<string, { deadline: AbortSignal; signal: AbortSignal }>();
   const recipientLockXOnly = recipientNutzapInfo ? toXOnly(recipientNutzapInfo.lockPubkey) : null;
   const entries: VerifiedZapEntry[] = [];
   const cashuCandidates: Array<{
@@ -540,16 +540,20 @@ export async function verifyVideoZaps(params: {
       if (failedMints.has(candidate.mint)) continue;
       if (unverifiedProofs.some((proof) => failedKeysets.has(`${candidate.mint}\0${proof.id}`))) continue;
 
-      let mintDeadline = mintDeadlineSignals.get(candidate.mint);
-      if (!mintDeadline) {
-        mintDeadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
-        mintDeadlineSignals.set(candidate.mint, mintDeadline);
+      let mintBudget = mintBudgets.get(candidate.mint);
+      if (!mintBudget) {
+        const deadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
+        mintBudget = {
+          deadline,
+          signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+        };
+        mintBudgets.set(candidate.mint, mintBudget);
       }
+      const { deadline: mintDeadline, signal: mintSignal } = mintBudget;
       if (mintDeadline.aborted) {
         failedMints.add(candidate.mint);
         continue;
       }
-      const mintSignal = signal ? AbortSignal.any([signal, mintDeadline]) : mintDeadline;
 
       let dleqValid = false;
       try {

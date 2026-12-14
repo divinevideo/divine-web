@@ -1478,4 +1478,104 @@ describe('a quote locked to a wallet key', () => {
     expect(await p3).toBe(true);
     expect(inventoryFetches).toBe(2);
   });
+
+  it('settles three absent keyset IDs against one fresh inventory snapshot without polling, while still refreshing on real rotation', async () => {
+    vi.useFakeTimers();
+    try {
+      resetObserverKeysetCache();
+      resetObserverKeysetFailureOrder();
+      const activeKeysetId = '00aaaa1111bbbb22';
+      const absentKeysetA = '00ffff0000111111';
+      const absentKeysetB = '00ffff0000222222';
+      const absentKeysetC = '00ffff0000333333';
+      let rotated = false;
+      let inventoryFetches = 0;
+
+      const makeAbsentReceipt = (keysetId: string, createdAt: number, nonce: string) => finalizeEvent({
+        kind: 9321,
+        created_at: createdAt,
+        content: `Absent keyset ${nonce}`,
+        tags: [
+          ['proof', JSON.stringify({
+            ...JSON.parse(V6_PROOF_TAG),
+            id: keysetId,
+            amount: 8,
+            secret: JSON.stringify(['P2PK', { nonce, data: `02${WALLET_XONLY_ODD}` }]),
+          })],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', V9_VIDEO_ID],
+          ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, generateSecretKey());
+
+      const absentEvents = [
+        makeAbsentReceipt(absentKeysetA, V9_NUTZAP.created_at - 300, 'absent-a'),
+        makeAbsentReceipt(absentKeysetB, V9_NUTZAP.created_at - 200, 'absent-b'),
+        makeAbsentReceipt(absentKeysetC, V9_NUTZAP.created_at - 100, 'absent-c'),
+      ];
+
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/v1/keysets')) {
+          inventoryFetches += 1;
+          return new Response(JSON.stringify({
+            keysets: rotated
+              ? [
+                  { id: activeKeysetId, unit: 'sat', active: false },
+                  { id: V7_ID_V1, unit: 'sat', active: true },
+                ]
+              : [{ id: activeKeysetId, unit: 'sat', active: true }],
+          }));
+        }
+        if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+          return new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }] }));
+        }
+        return new Response('not found', { status: 404 });
+      }));
+
+      const baseVerifyParams = {
+        target: { pubkey: NOSTR_PUBKEY, event: { id: V9_VIDEO_ID, kind: 34236, dTag: V9_VIDEO_D_TAG } },
+        recipientNutzapInfo: {
+          mints: [{ url: MINT_1, normalized: MINT_1, units: ['sat'] }],
+          relays: ['wss://relay.divine.video'],
+          lockPubkey: `02${WALLET_XONLY_ODD}`,
+        },
+        recipientLightningPubkey: null,
+        allowedMints: new Set([MINT_1]),
+        verifyDleq: verifyObserverDleq,
+      };
+
+      // Pass 1 (cold cache): all 3 absent keysets settle against one /v1/keysets fetch.
+      const pass1 = await verifyVideoZaps({ ...baseVerifyParams, events: absentEvents });
+      expect(pass1.entries).toEqual([]);
+      expect(pass1.hasMintTransportFailure).toBe(false);
+      expect(inventoryFetches).toBe(1);
+
+      // Pass 2 (30s later, negative cache expired while 60s inventory cache is still warm):
+      // all 3 absent keysets still converge against one refresh without deferring into a loop.
+      await vi.advanceTimersByTimeAsync(30_000);
+      const pass2 = await verifyVideoZaps({ ...baseVerifyParams, events: absentEvents });
+      expect(pass2.entries).toEqual([]);
+      expect(pass2.hasMintTransportFailure).toBe(false);
+      expect(inventoryFetches).toBe(2);
+
+      // Pass 3 (mint genuinely rotates after the 5s miss-refresh cooldown):
+      // a subsequent pass refreshes /v1/keysets and verifies the newly rotated receipt.
+      await vi.advanceTimersByTimeAsync(6_000);
+      rotated = true;
+      const pass3 = await verifyVideoZaps({
+        ...baseVerifyParams,
+        events: [...absentEvents, V9_NUTZAP],
+      });
+      expect(pass3.hasMintTransportFailure).toBe(false);
+      expect(pass3.entries).toHaveLength(1);
+      expect(pass3.cashuTotalSats).toBe(8);
+      expect(inventoryFetches).toBe(3);
+    } finally {
+      resetObserverKeysetFailureOrder();
+      vi.useRealTimers();
+    }
+  });
 });
