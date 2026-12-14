@@ -826,10 +826,14 @@ the first time inside that window each create a wallet; the newer one wins on
 the relay, and the other device keeps its replaced key so nutzaps already
 locked to it can still be collected.
 
-The wallet calls hosts outside `*.divine.video`: the HTTPS API of each mint the
-user adds, and the creator's LNURL-pay service when zapping over Lightning.
-Kinds 17375, 7375, 10019 and 9321 are read from the relay over WebSocket
-because the REST API does not serve them.
+The wallet calls hosts outside `*.divine.video`: the HTTPS API of the default
+mints and of each mint the user adds, and the creator's LNURL-pay service. The
+zap dialog contacts that service when it opens, to check that the creator
+accepts NIP-57 zaps, and again to zap over Lightning; zap history contacts it
+to verify Lightning receipts. Kinds 17375 and 7375, and the nutzaps addressed to the user (kind
+9321 by `#p`), are read from the relay over WebSocket because the REST API does
+not serve them. A creator's kind 10019 and a video's zap receipts come from
+REST first, as described above.
 
 ### Browser performance monitoring
 
