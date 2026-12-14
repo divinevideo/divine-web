@@ -431,6 +431,22 @@ describe('original classic video paths', () => {
     }
   });
 
+  it('keeps ordinary player cards and embeds working without archive checks', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+      event: { id: eventId, tags: [['imeta', 'url https://media.example/ordinary.mp4']] },
+      stats: {},
+    }));
+    try {
+      const card = await dispatch(`/video/${eventId}`, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
+      expect(await card.text()).toContain('name="twitter:card" content="player"');
+      const embed = await dispatch(`/embed/${eventId}`, 'divine.video');
+      expect(embed.status).toBe(200);
+      expect(await embed.text()).toContain('https://media.example/ordinary.mp4');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it.each(['age', 'unavailable', 'blocked'])('withholds archive media and embeds for the %s blob result', async (result) => {
     const sha256 = 'e'.repeat(64);
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -439,7 +455,7 @@ describe('original classic video paths', () => {
         return Response.json({ sha256, moderated: true, age_restricted: result === 'age', blocked: result === 'blocked' });
       }
       return Response.json({
-        event: { id: eventId, tags: [['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg']] },
+        event: { id: eventId, tags: [['platform', 'vine'], ['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg']] },
         stats: { sha256, moderation_labels: [] },
       });
     });
@@ -448,6 +464,8 @@ describe('original classic video paths', () => {
         const page = await dispatch('/v/classic', 'divine.video', { 'User-Agent': agent });
         expect(await page.text()).not.toContain('media.example/clip');
       }
+      const card = await dispatch(`/video/${eventId}`, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
+      expect(await card.text()).not.toContain('media.example/clip');
       expect((await dispatch(`/embed/${eventId}`, 'divine.video')).status).toBe(404);
     } finally {
       spy.mockRestore();

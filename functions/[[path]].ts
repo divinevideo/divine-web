@@ -16,7 +16,7 @@ import {
   type ProfileApiResponse,
   type VideoApiResponse,
 } from '../src/lib/serverSocialMeta';
-import { archiveMediaHash, checkArchiveMedia } from '../src/lib/archiveMedia';
+import { archiveMediaHash, checkArchiveMedia, isArchiveClip } from '../src/lib/archiveMedia';
 import { getDiscoveryMeta } from '../src/lib/discoveryMeta';
 import { getProgressive720pUrl } from '../src/lib/divineMediaUrls';
 import { parseCoordinateWithOptionalDTag } from '../src/lib/nostrCoordinates';
@@ -153,7 +153,6 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
 async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
   const identifier = safeDecodeURIComponent(encodedId);
   const isLegacyAlias = url.pathname.startsWith('/v/');
-  const shouldVerifyExactEvent = isLegacyAlias || url.pathname.startsWith('/embed/');
   if (isAddressableVideoRoute(identifier)) {
     return null;
   }
@@ -172,6 +171,9 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
 
     // Reconcile archive aliases against the resolved exact-event endpoint so
     // social previews and embeds match the hydrated player's moderation and removal state.
+    const checkMedia = isLegacyAlias || isArchiveClip(payload);
+    const shouldVerifyExactEvent = checkMedia
+      || (url.pathname.startsWith('/embed/') && !/^[0-9a-f]{64}$/i.test(identifier));
     const resolvedEventId = payload.event.id;
     if (shouldVerifyExactEvent && !resolvedEventId) return null;
     if (shouldVerifyExactEvent && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
@@ -207,7 +209,7 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
       ? new URL(`/v/${encodedId}`, 'https://divine.video')
       : new URL(`/video/${lookupId}`, url);
     const meta = buildVideoPageMeta(pageUrl, payload);
-    if (!shouldVerifyExactEvent || isVideoPreviewRestricted(payload)) return meta;
+    if (!checkMedia || isVideoPreviewRestricted(payload)) return meta;
     const decision = await checkArchiveMedia(archiveMediaHash(payload, meta.videoUrl), endpoint =>
       fetch(endpoint, { signal: AbortSignal.timeout(5000) }));
     if (decision === 'blocked') return null;

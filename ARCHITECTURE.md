@@ -284,11 +284,13 @@ background refresh keeps the previously verified clip and its restrictions.
 Public archive pages use the same thumbnail and player previews as `/video/`.
 Funnelcake detail reads identify the event but do not supply a per-blob age
 decision. The app checks the resolved event and both edges check archive
-previews and embeds against `https://moderation-api.divine.video/check-result/{sha256}`.
+previews and archive embeds against `https://moderation-api.divine.video/check-result/{sha256}`.
 Fastly uses a dynamic backend for that fixed host. The lookup requires a
-single media hash and a matching, completed result. Unknown results and
+single hash for the selected rendition and a matching, completed result. Unknown results and
 lookup failures keep media covered. Blocked or quarantined media is unavailable,
-and an age restriction still requires verification in the player.
+and an age restriction still requires verification in the player. Both edges
+also check clips tagged as Vine archives on `/video/` and `/embed/`. Ordinary
+non-archive embeds do not depend on the archive moderation lookup.
 
 ## Styling
 

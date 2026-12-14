@@ -3,7 +3,7 @@
 
 /// <reference types="@fastly/js-compute" />
 import { Backend } from 'fastly:backend';
-import { archiveMediaHash, checkArchiveMedia, MODERATION_HOST } from '../../src/lib/archiveMedia.ts';
+import { archiveMediaHash, checkArchiveMedia, isArchiveClip, MODERATION_HOST } from '../../src/lib/archiveMedia.ts';
 import { env } from 'fastly:env';
 import { KVStore } from 'fastly:kv-store';
 import { SecretStore } from 'fastly:secret-store';
@@ -226,7 +226,7 @@ async function routeRequest(event) {
       let videoMeta = null;
       try {
         videoMeta = await fetchVideoMetadata(videoId, undefined, {
-          verifyExactEvent: true,
+          verifyExactEvent: !/^[0-9a-f]{64}$/i.test(decodeRouteId(videoId)),
         });
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
@@ -1145,7 +1145,7 @@ async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
     return { status: 'error' };
   }
   console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
-  return { status: 'ok', meta, hash: archiveMediaHash(result, meta.videoUrl) };
+  return { status: 'ok', meta, archive: isArchiveClip(result), hash: archiveMediaHash(result, meta.videoUrl) };
 }
 
 function fetchArchiveModeration(url) {
@@ -1175,7 +1175,7 @@ function fetchArchiveModeration(url) {
 async function fetchVideoMetadataWithStatus(
   videoId,
   funnelcakeTarget = getFunnelcakeOriginForApiHost(),
-  { verifyExactEvent = false } = {},
+  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias } = {},
 ) {
   if (isAddressableVideoRouteId(videoId)) return { status: 'not_found' };
   try {
@@ -1184,7 +1184,7 @@ async function fetchVideoMetadataWithStatus(
       return primary;
     }
 
-    if (!verifyExactEvent) return primary;
+    if (!verifyExactEvent && !primary.archive) return primary;
     const meta = primary.meta;
     if (!meta.id) return { status: 'error' };
     if (meta.id.toLowerCase() !== decodeRouteId(videoId).toLowerCase()) {
@@ -1194,7 +1194,7 @@ async function fetchVideoMetadataWithStatus(
       meta.age_restricted ||= exact.meta.age_restricted;
       meta.has_content_warning ||= exact.meta.has_content_warning;
     }
-    if (!meta.age_restricted) {
+    if ((isLegacyAlias || primary.archive) && !meta.age_restricted && (meta.videoUrl || meta.thumbnail !== DEFAULT_OG_IMAGE)) {
       const decision = await checkArchiveMedia(primary.hash, fetchArchiveModeration);
       if (decision === 'blocked') return { status: 'not_found' };
       meta.age_restricted = decision === 'age';
@@ -1255,7 +1255,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     // Fetch video metadata from Funnelcake
     let videoMeta = null;
     try {
-      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { verifyExactEvent: isLegacyAlias });
+      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { isLegacyAlias });
     } catch (e) {
       console.error('Failed to fetch video metadata:', e.message);
     }
@@ -1328,7 +1328,7 @@ function handleVideoPage(event, request, { videoId, isLegacyAlias, staticAssets,
     isLegacyAlias,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
-    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, { verifyExactEvent: isLegacyAlias }),
+    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, { isLegacyAlias }),
     renderVideoPage,
     createHeaders: createEdgeTemplateHeaders,
     createResponse: (html, headers) => compressHtmlResponse(html, request, headers),

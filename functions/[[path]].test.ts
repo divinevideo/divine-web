@@ -212,6 +212,20 @@ describe('functions/[[path]]', () => {
     expect(html).not.toContain('preview.pages.dev/v/');
   });
 
+  it('serves ordinary embeds without an archive hash', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      event: { id: ARCHIVE_EVENT_ID, tags: [['imeta', 'url https://media.example/ordinary.mp4']] },
+      stats: {},
+    }));
+    const response = await onRequest({
+      request: new Request(`https://divine.video/embed/${ARCHIVE_EVENT_ID}`),
+      next: async () => new Response(null, { status: 404 }),
+      env: {},
+    });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('https://media.example/ordinary.mp4');
+  });
+
   it.each(['age', 'unavailable', 'quarantine'])('covers archive media for the %s blob result', async (result) => {
     const sha256 = 'e'.repeat(64);
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
@@ -222,7 +236,7 @@ describe('functions/[[path]]', () => {
         return Response.json({ sha256, moderated: true, age_restricted: result === 'age', blocked: false, quarantined: result === 'quarantine' });
       }
       return Response.json({
-        event: { id: ARCHIVE_EVENT_ID, tags: [['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg']] },
+        event: { id: ARCHIVE_EVENT_ID, tags: [['platform', 'vine'], ['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg']] },
         stats: { sha256, moderation_labels: [] },
       });
     }));
@@ -232,6 +246,7 @@ describe('functions/[[path]]', () => {
       env: {},
     });
     expect(await (await request('/v/classic')).text()).not.toContain('media.example/clip');
+    expect(await (await request(`/video/${ARCHIVE_EVENT_ID}`)).text()).not.toContain('media.example/clip');
     expect((await request(`/embed/${ARCHIVE_EVENT_ID}`)).status).toBe(404);
   });
 

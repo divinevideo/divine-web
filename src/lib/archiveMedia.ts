@@ -5,6 +5,12 @@ type VideoDetail = {
   stats?: { sha256?: string };
 };
 
+export function isArchiveClip(detail: VideoDetail): boolean {
+  return detail.event.tags?.some(([name, value]) =>
+    ((name === 'origin' || name === 'platform') && value?.toLowerCase() === 'vine')
+    || (name === 'l' && value === 'vine-archive')) ?? false;
+}
+
 function normalizeHash(value: unknown) {
   return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value) ? value.toLowerCase() : undefined;
 }
