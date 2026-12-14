@@ -1,6 +1,7 @@
 // ABOUTME: NIP-57 zap requests and LNURL invoices for a video or profile target
 // ABOUTME: Works from profile metadata alone, so it does not need the creator's raw kind 0 event
 
+import { bech32 } from '@scure/base';
 import { decode as decodeBolt11 } from 'light-bolt11-decoder';
 import type { EventTemplate } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
@@ -18,67 +19,11 @@ export interface ZapProviderInfo {
   nostrPubkey: string;
 }
 
-const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
-const BECH32_GENERATORS = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
-
-function bech32Polymod(values: number[]): number {
-  let chk = 1;
-  for (const v of values) {
-    const top = chk >>> 25;
-    chk = ((chk & 0x1ffffff) << 5) ^ v;
-    for (let i = 0; i < 5; i += 1) {
-      if ((top >>> i) & 1) chk ^= BECH32_GENERATORS[i];
-    }
-  }
-  return chk;
-}
-
-function bech32HrpExpand(hrp: string): number[] {
-  const expanded: number[] = [];
-  for (let i = 0; i < hrp.length; i += 1) expanded.push(hrp.charCodeAt(i) >>> 5);
-  expanded.push(0);
-  for (let i = 0; i < hrp.length; i += 1) expanded.push(hrp.charCodeAt(i) & 31);
-  return expanded;
-}
-
 function decodeLnurlBech32(lud06: string): string | null {
-  const trimmed = lud06.trim();
-  if (trimmed.length < 8 || trimmed.length > 2048) return null;
-  const hasLower = /[a-z]/.test(trimmed);
-  const hasUpper = /[A-Z]/.test(trimmed);
-  if (hasLower && hasUpper) return null;
-
-  const lower = trimmed.toLowerCase();
-  const sep = lower.lastIndexOf('1');
-  if (sep < 1 || sep + 7 > lower.length) return null;
-
-  const hrp = lower.slice(0, sep);
-  if (hrp !== 'lnurl') return null;
-
-  const data: number[] = [];
-  for (let i = sep + 1; i < lower.length; i += 1) {
-    const idx = BECH32_CHARSET.indexOf(lower[i]);
-    if (idx === -1) return null;
-    data.push(idx);
-  }
-  if (bech32Polymod([...bech32HrpExpand(hrp), ...data]) !== 1) return null;
-
-  const words = data.slice(0, -6);
-  let acc = 0;
-  let bits = 0;
-  const bytes: number[] = [];
-  for (const word of words) {
-    acc = (acc << 5) | word;
-    bits += 5;
-    while (bits >= 8) {
-      bits -= 8;
-      bytes.push((acc >>> bits) & 0xff);
-    }
-  }
-  if (bits >= 5 || ((acc << (8 - bits)) & 0xff) !== 0) return null;
-
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+    const { prefix, words } = bech32.decode(lud06, 2048);
+    if (prefix !== 'lnurl') return null;
+    return new TextDecoder('utf-8', { fatal: true }).decode(bech32.fromWords(words));
   } catch {
     return null;
   }

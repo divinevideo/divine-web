@@ -108,6 +108,31 @@ describe('fetchZapInvoice', () => {
 
 describe('resolveZapProviderInfo', () => {
   const PROVIDER_PUBKEY = 'dd'.repeat(32);
+  const LNURL = 'lnurl1dp68gurn8ghj7urp0yhx27rpd4cxcefwvdhk6tmvde6hymp0v9kxjcm9tudx4e';
+
+  it.each([LNURL, LNURL.toUpperCase()])('resolves a bech32 Lightning address in either case', async (lud06) => {
+    const callback = 'https://pay.example.com/cb';
+    const fetch = vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: PROVIDER_PUBKEY,
+      callback,
+    })));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(resolveZapProviderInfo({ lud06 })).resolves.toEqual({
+      callback,
+      nostrPubkey: PROVIDER_PUBKEY,
+    });
+    expect(fetch).toHaveBeenCalledWith('https://pay.example.com/lnurl/alice', expect.any(Object));
+  });
+
+  it.each([`LNURL${LNURL.slice(5)}`, `${LNURL.slice(0, -1)}q`])('rejects malformed bech32 before fetching', async (lud06) => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(resolveZapProviderInfo({ lud06 })).resolves.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it('resolves callback and nostrPubkey from lud16', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({

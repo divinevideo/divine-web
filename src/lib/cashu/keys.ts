@@ -33,12 +33,7 @@ export function isValidXOnlyPubkey(value: unknown): value is string {
 export function normalizeLockPubkey(input: string): string {
   const value = input.trim().toLowerCase();
   const compressed = HEX_64.test(value) ? `02${value}` : value;
-  if (!COMPRESSED.test(compressed)) {
-    throw new Error('Invalid P2PK public key');
-  }
-  try {
-    schnorr.utils.lift_x(BigInt(`0x${compressed.slice(2)}`));
-  } catch {
+  if (!COMPRESSED.test(compressed) || !isValidXOnlyPubkey(compressed.slice(2))) {
     throw new Error('Invalid P2PK public key');
   }
   return compressed;
