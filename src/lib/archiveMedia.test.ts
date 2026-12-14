@@ -22,6 +22,28 @@ describe('archiveMediaHash', () => {
     expect(archiveMediaHash({ event }, url)).toBe(hash);
   });
 
+  it('rejects conflicting event hashes regardless of order', () => {
+    const event = { tags: [['imeta', `url ${url}`], ['x', hash], ['x', 'a'.repeat(64)]] };
+    expect(archiveMediaHash({ event }, url)).toBeUndefined();
+  });
+
+  it('does not borrow a sole different rendition’s event-level hash', () => {
+    const event = { tags: [tagged, ['x', hash]] };
+    expect(archiveMediaHash({ event, stats: { sha256: hash } }, url)).toBeUndefined();
+  });
+
+  it('reads the playback URL as a URL, including its default HTTPS port', () => {
+    const media = `https://media.divine.video:443/${hash}/720p.mp4?download=1`;
+    const event = { tags: [['imeta', `url ${media}`]] };
+    expect(archiveMediaHash({ event }, media)).toBe(hash);
+  });
+
+  it('withholds an unrecognized Divine media path even with a summary hash', () => {
+    const media = 'https://media.divine.video/unknown.mp4';
+    const event = { tags: [['imeta', `url ${media}`]] };
+    expect(archiveMediaHash({ event, stats: { sha256: hash } }, media)).toBeUndefined();
+  });
+
   it('withholds a conflicting hash for a Divine media URL', () => {
     const media = `https://media.divine.video/${'c'.repeat(64)}/720p.mp4`;
     const event = { tags: [['imeta', `url ${media}`, `x ${hash}`]] };

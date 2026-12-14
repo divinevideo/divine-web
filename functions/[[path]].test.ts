@@ -44,7 +44,7 @@ describe('functions/[[path]]', () => {
               ['origin', 'vine', 'legacy12345'],
               ['title', 'Bangkok rooftop'],
               ['summary', 'Skyline views over Bangkok'],
-              ['imeta', 'url https://media.divine.video/abc123.mp4', 'm video/mp4', 'image https://media.divine.video/abc123.jpg', 'dim 1080x1080'],
+              ['imeta', `url https://media.divine.video/${OLD_BLOB_HASH}.mp4`, 'm video/mp4', 'image https://media.divine.video/abc123.jpg', 'dim 1080x1080'],
             ],
           },
           stats: {
@@ -158,7 +158,7 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('property="og:title" content="Bangkok rooftop"');
     expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
     expect(html).toContain('property="og:image" content="https://media.divine.video/abc123.jpg"');
-    expect(html).toContain('property="og:video" content="https://media.divine.video/abc123.mp4"');
+    expect(html).toContain(`property="og:video" content="https://media.divine.video/${OLD_BLOB_HASH}.mp4"`);
     expect(html).toContain('property="og:video:type" content="video/mp4"');
     expect(html).toContain('name="twitter:card" content="player"');
     expect(html).toContain('name="twitter:player" content="https://divine.video/embed/abc123"');
@@ -191,7 +191,7 @@ describe('functions/[[path]]', () => {
       expect(html).toContain('property="og:description" content="Skyline views over Bangkok"');
       expect(html).toContain('property="og:image" content="https://media.divine.video/abc123.jpg"');
       expect(html).toContain('property="og:image:alt" content="Bangkok rooftop"');
-      expect(html).toContain('property="og:video" content="https://media.divine.video/abc123.mp4"');
+      expect(html).toContain(`property="og:video" content="https://media.divine.video/${OLD_BLOB_HASH}.mp4"`);
       expect(html).toContain('name="twitter:card" content="player"');
       expect(html).toContain(`name="twitter:player" content="https://divine.video/embed/${ARCHIVE_EVENT_ID}"`);
       expect(html).not.toContain('application/json+oembed');
@@ -431,7 +431,7 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('html,body{margin:0;padding:0;height:100%;background:#000;overflow:hidden}');
     expect(html).toContain('video{width:100vw;height:100vh;object-fit:contain;display:block}');
     expect(html).toContain('<video autoplay loop muted playsinline');
-    expect(html).toContain('src="https://media.divine.video/abc123.mp4"');
+    expect(html).toContain(`src="https://media.divine.video/${OLD_BLOB_HASH}.mp4"`);
   });
 
   it('leaves the trailing-slash embed widget route to static routing', async () => {

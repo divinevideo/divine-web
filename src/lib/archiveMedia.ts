@@ -15,8 +15,27 @@ function normalizeHash(value: unknown) {
   return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value) ? value.toLowerCase() : undefined;
 }
 
+// Use the same normalized pathname as playback. A Divine URL must identify
+// its own blob, while external media can carry a hash in the event.
+function readMediaUrl(url: string) {
+  try {
+    const { protocol, hostname, port, pathname } = new URL(url);
+    if (protocol !== 'https:' && protocol !== 'http:') return null;
+    if (hostname !== 'media.divine.video' && hostname !== 'cdn.divine.video') return {};
+    if (protocol !== 'https:' || port) return null;
+    const [, name, ...parts] = pathname.split('/');
+    const hash = normalizeHash(name.split('.')[0]);
+    if (!hash) return null;
+    const rendition = parts.join('/');
+    if (rendition && !/^(?:\d+p\.mp4|hls\/master\.m3u8|manifest\/video\.m3u8|downloads\/default\.mp4)$/.test(rendition)) return null;
+    return { hash };
+  } catch {
+    return null;
+  }
+}
+
 export function divineMediaHash(url?: string) {
-  return url ? /^https:\/\/(?:media|cdn)\.divine\.video\/([a-f0-9]{64})(?:[./?#]|$)/i.exec(url)?.[1]?.toLowerCase() : undefined;
+  return url ? readMediaUrl(url)?.hash : undefined;
 }
 
 // Match both imeta encodings accepted by videoParser, retaining duplicate fields
@@ -41,16 +60,20 @@ export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) 
   };
   const tags = detail.event.tags ?? [];
   const renditions = tags.filter(tag => tag[0] === 'imeta');
-  add(divineMediaHash(mediaUrl));
+  const source = readMediaUrl(mediaUrl);
+  if (!source) return undefined;
+  add(source.hash);
+  let matched = false;
   for (const tag of renditions) {
     const urls = imetaValues(tag, 'url');
     if (!urls.includes(mediaUrl)) continue;
     if (urls.length !== 1) return undefined;
+    matched = true;
     imetaValues(tag, 'x').forEach(add);
   }
-  if (renditions.length <= 1) {
+  if (!renditions.length || (renditions.length === 1 && matched)) {
     add(detail.stats?.sha256);
-    add(tags.find(tag => tag[0] === 'x')?.[1]);
+    for (const tag of tags) if (tag[0] === 'x') add(tag[1]);
   }
   return hashes.size === 1 ? [...hashes][0] : undefined;
 }
