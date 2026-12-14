@@ -406,6 +406,119 @@ describe('useVideoZaps', () => {
     }
   });
 
+  it('retries and preserves confirmed revisions across transient REST 503 failures when the relay reaches EOSE without the event', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const oldRevision = finalizeEvent({
+        kind: 34236,
+        created_at: 1765490000,
+        content: 'REST-only historical revision',
+        tags: [['d', V9_VIDEO_D_TAG]],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      const senderSk = generateSecretKey();
+      const eOnlyHistoricalNutzap = finalizeEvent({
+        kind: 9321,
+        created_at: 1765495000,
+        content: 'Historical zap confirmed via REST',
+        tags: [
+          ['proof', V6_PROOF_TAG],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', oldRevision.id],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, senderSk);
+
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [eOnlyHistoricalNutzap],
+        pagination: { next_cursor: null, has_more: false },
+      });
+
+      const relayReq = vi.fn(async function* () {
+        yield ['EOSE', 'sub-1'] as ['EOSE', string];
+      });
+      mocks.nostrRelay = () => ({ req: relayReq });
+
+      // Attempt 1: REST returns 503 (transient outage) -> must NOT cache false, must retry.
+      // Attempt 2: REST returns oldRevision -> confirmed.
+      // Attempt 3 (forced refetch): REST returns 503 -> must preserve confirmed true and receipts.
+      mocks.fetchEventById
+        .mockRejectedValueOnce(new Error('Funnelcake event error: 503 Service Unavailable'))
+        .mockResolvedValueOnce(oldRevision)
+        .mockRejectedValueOnce(new Error('Funnelcake event error: 503 Service Unavailable'));
+
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      );
+      const verifyDleq = vi.fn(async () => true);
+
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper });
+
+      await waitFor(() => expect(mocks.fetchEventById).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.cashuTotalSats).toBe(0);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
+      expect(mocks.fetchEventById).toHaveBeenCalledTimes(2);
+      expect(result.current.count).toBe(1);
+
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ['video-zap-revision'] });
+      });
+      await waitFor(() => expect(mocks.fetchEventById).toHaveBeenCalledTimes(3));
+      expect(result.current.cashuTotalSats).toBe(8);
+      expect(result.current.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses EOSE-aware relay().req() for the first WebSocket fallback page and retries incomplete reads while open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.fetchVideoZaps.mockResolvedValue({ status: 'unavailable' });
+
+      let attempt = 0;
+      const relayReq = vi.fn(async function* () {
+        attempt += 1;
+        if (attempt === 1) {
+          // Incomplete read before EOSE must throw and retry rather than caching empty history.
+          yield ['CLOSED', 'sub-1', 'error'] as ['CLOSED', string, string];
+          return;
+        }
+        yield ['EVENT', 'sub-1', V9_NUTZAP] as ['EVENT', string, typeof V9_NUTZAP];
+        yield ['EOSE', 'sub-1'] as ['EOSE', string];
+      });
+      mocks.nostrRelay = () => ({ req: relayReq });
+
+      const verifyDleq = vi.fn(async () => true);
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+
+      await waitFor(() => expect(relayReq).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.count).toBe(0);
+      expect(mocks.nostrQuery).not.toHaveBeenCalled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      await waitFor(() => expect(result.current.count).toBe(1));
+      expect(relayReq).toHaveBeenCalledTimes(2);
+      expect(result.current.cashuTotalSats).toBe(8);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('clears previously loaded rows and stops pagination on an authoritative cursor denial (403 / Video not found)', async () => {
     mocks.fetchVideoZaps
       .mockResolvedValueOnce({

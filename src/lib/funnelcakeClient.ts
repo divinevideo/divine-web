@@ -1757,6 +1757,12 @@ export async function fetchUserNutzapInfo(
   }
 }
 
+/**
+ * Zap history reads the shared Funnelcake circuit breaker at the call site but
+ * never writes to it (matching featuredTabsClient and recentRestorationsClient):
+ * route-specific 5xx responses or timeouts on `/api/videos/{id}/zaps` must not
+ * open the host breaker and divert unrelated core feeds to the relay.
+ */
 export async function fetchVideoZaps(
   apiUrl: string = API_CONFIG.funnelcake.baseUrl,
   videoId: string,
@@ -1814,7 +1820,6 @@ export async function fetchVideoZaps(
         return 'Unknown error';
       });
       combinedSignal.throwIfAborted();
-      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
       throw new FunnelcakeApiError(
         `Funnelcake video zaps error: ${response.status} ${response.statusText}`,
         response.status,
@@ -1830,7 +1835,6 @@ export async function fetchVideoZaps(
       return { status: 'unavailable' };
     }
 
-    recordFunnelcakeSuccess(apiUrl);
     return {
       status: 'ok',
       data: body.data.filter(isRawNostrEvent),
@@ -1855,11 +1859,18 @@ export async function fetchVideoZaps(
     }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
-    recordFunnelcakeFailure(apiUrl, message);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }
 }
 
+/**
+ * Single-event REST lookup used as a fallback for historical zap revision
+ * confirmation. Reads the shared Funnelcake circuit breaker at the call site
+ * without writing to it so concurrent revision lookups cannot trip the host
+ * breaker for core feeds. Returns `null` only on definitive 404/403/400
+ * misses and throws `FunnelcakeApiError` on transient 5xx/network/timeout
+ * failures so callers never mistake an outage for a negative lookup.
+ */
 export async function fetchEventById(
   apiUrl: string = API_CONFIG.funnelcake.baseUrl,
   eventId: string,
@@ -1892,17 +1903,23 @@ export async function fetchEventById(
     }
 
     if (!response.ok) {
-      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
-      return null;
+      const errorText = await response.text().catch(() => {
+        combinedSignal.throwIfAborted();
+        return 'Unknown error';
+      });
+      combinedSignal.throwIfAborted();
+      throw new FunnelcakeApiError(
+        `Funnelcake event error: ${response.status} ${response.statusText}`,
+        response.status,
+        errorText,
+      );
     }
 
     const body: unknown = await response.json();
     if (isRawNostrEvent(body)) {
-      recordFunnelcakeSuccess(apiUrl);
       return body;
     }
     if (body && typeof body === 'object' && 'event' in body && isRawNostrEvent((body as { event: unknown }).event)) {
-      recordFunnelcakeSuccess(apiUrl);
       return (body as { event: NostrEvent }).event;
     }
     return null;
@@ -1917,8 +1934,11 @@ export async function fetchEventById(
       throw err;
     }
 
+    if (err instanceof FunnelcakeApiError) {
+      throw err;
+    }
+
     const message = err instanceof Error ? err.message : 'Unknown error';
-    recordFunnelcakeFailure(apiUrl, message);
-    return null;
+    throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }
 }

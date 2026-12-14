@@ -1279,9 +1279,10 @@ describe('funnelcakeClient', () => {
         `${API_URL}/api/videos/${'6'.repeat(64)}/zaps?limit=25&cursor=z%3Aprev`,
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
     });
 
-    it('fetchVideoZaps distinguishes authoritative 403/Video-not-found 404 from route-absent 404/400, respects abort during error read, and throws on 503', async () => {
+    it('fetchVideoZaps distinguishes authoritative 403/Video-not-found 404 from route-absent 404/400, respects abort during error read, and throws on 503 without tripping the shared breaker', async () => {
       const { fetchVideoZaps } = await import('./funnelcakeClient');
       expect(await fetchVideoZaps(API_URL, '..')).toEqual({ status: 'unavailable' });
       expect(global.fetch).not.toHaveBeenCalled();
@@ -1326,7 +1327,51 @@ describe('funnelcakeClient', () => {
         text: async () => 'overloaded',
       } as Response);
       await expect(fetchVideoZaps(API_URL, 'video-1')).rejects.toThrow('Funnelcake video zaps error: 503');
-      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('fetchEventById returns null on 404/403/400, throws on 503 or network error, and never writes to the shared circuit breaker', async () => {
+      const { fetchEventById } = await import('./funnelcakeClient');
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+
+      const rawEvent = {
+        id: '8'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 1765500200,
+        kind: 34236,
+        tags: [['d', 'clip-1']],
+        content: '',
+        sig: '9'.repeat(128),
+      };
+
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => rawEvent } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
+
+      expect(await fetchEventById(API_URL, rawEvent.id)).toEqual(rawEvent);
+      expect(await fetchEventById(API_URL, rawEvent.id)).toBeNull();
+      expect(await fetchEventById(API_URL, rawEvent.id)).toBeNull();
+      expect(await fetchEventById(API_URL, rawEvent.id)).toBeNull();
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      // 503 and network errors must throw (never masquerade as a definitive miss)
+      // and must not write to the shared Funnelcake circuit breaker.
+      for (let i = 0; i < 4; i += 1) {
+        vi.mocked(global.fetch).mockResolvedValueOnce({
+          ok: false,
+          status: 503,
+          statusText: 'Service Unavailable',
+          text: async () => 'overloaded',
+        } as Response);
+        await expect(fetchEventById(API_URL, rawEvent.id)).rejects.toThrow('Funnelcake event error: 503');
+      }
+      vi.mocked(global.fetch).mockRejectedValueOnce(new TypeError('network down'));
+      await expect(fetchEventById(API_URL, rawEvent.id)).rejects.toThrow('network down');
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
   });
 });

@@ -4,7 +4,7 @@
 import { useMemo, useRef } from 'react';
 import { useInfiniteQuery, useQueries, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import type { NostrEvent } from '@nostrify/nostrify';
+import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 
 import { API_CONFIG } from '@/config/api';
 import { PRIMARY_RELAY } from '@/config/relays';
@@ -242,6 +242,11 @@ export function useVideoZaps(
     staleTime: 10_000,
     gcTime: 5 * 60_000,
     retry: false,
+    refetchInterval: (query) => (
+      query.state.status === 'error' && !query.state.data
+        ? ZAP_VERIFICATION_RETRY_INTERVAL_MS
+        : false
+    ),
     getNextPageParam: (lastPage) => (
       lastPage.source === 'rest' && lastPage.hasMore && lastPage.nextCursor
         ? lastPage.nextCursor
@@ -318,7 +323,7 @@ export function useVideoZaps(
         throw new Error('Funnelcake API temporarily unavailable during zap refresh');
       }
 
-      const filters: Array<Record<string, unknown>> = [
+      const filters: NostrFilter[] = [
         { kinds: [KIND_NUTZAP, KIND_ZAP_RECEIPT], '#e': [videoId], limit: VIDEO_ZAPS_PAGE_SIZE },
       ];
       if (targetCoordinate) {
@@ -326,10 +331,16 @@ export function useVideoZaps(
       }
 
       const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
-      const wsEvents = await nostr.query(filters as Parameters<typeof nostr.query>[0], {
-        signal: wsSignal,
-        relays: [PRIMARY_RELAY.url],
-      });
+      // Use EOSE-aware reads when the pool exposes relay().req() so CLOSED or
+      // timeout before EOSE throws and retries while the dialog stays open
+      // instead of caching an empty or partial page as complete history.
+      const wsEvents = typeof (nostr as Partial<RelaySource>).relay === 'function'
+        ? await readUntilEose(nostr as RelaySource, PRIMARY_RELAY.url, filters, wsSignal)
+        : await nostr.query(filters, {
+            signal: wsSignal,
+            relays: [PRIMARY_RELAY.url],
+          });
+      wsSignal.throwIfAborted();
 
       return {
         events: wsEvents,
@@ -421,52 +432,59 @@ export function useVideoZaps(
     && hasRawPages
     && options.confirmedRevisionIds === undefined;
   const revisionQueries = useQueries({
-    queries: candidateRevisionIds.map((candidateId) => ({
-      queryKey: ['video-zap-revision', targetCoordinate ?? '', candidateId] as const,
-      enabled: revisionQueriesEnabled,
-      staleTime: (query: { state: { data?: boolean } }) =>
-        query.state.data === true ? Infinity : 5 * 60_000,
-      gcTime: 10 * 60_000,
-      retry: false,
-      refetchInterval: (query: { state: { status: string; data?: boolean } }) =>
-        query.state.status === 'error' && query.state.data !== true
-          ? ZAP_VERIFICATION_RETRY_INTERVAL_MS
-          : false,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        if (!target) return false;
-        return runRevisionLookupLimited(signal, async () => {
-          const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
-          const filters = [{ ids: [candidateId], limit: 1 }];
-          let relayError: unknown = null;
-          try {
-            // Production Nostrify NPool.query() swallows timeouts and CLOSED before EOSE,
-            // returning []. Use readUntilEose when the pool exposes relay().req() so an
-            // incomplete relay read throws instead of caching a 5-minute negative result.
-            const relayEvents = typeof (nostr as Partial<RelaySource>).relay === 'function'
-              ? await readUntilEose(nostr as RelaySource, PRIMARY_RELAY.url, filters, wsSignal)
-              : await nostr.query(filters, { signal: wsSignal, relays: [PRIMARY_RELAY.url] });
-            const match = relayEvents.find((event) => event.id === candidateId);
-            if (match && isVerifiedHistoricalVideoRevision(match, target)) {
+    queries: candidateRevisionIds.map((candidateId) => {
+      const revisionQueryKey = ['video-zap-revision', targetCoordinate ?? '', candidateId] as const;
+      return {
+        queryKey: revisionQueryKey,
+        enabled: revisionQueriesEnabled,
+        staleTime: (query: { state: { data?: boolean } }) =>
+          query.state.data === true ? Infinity : 5 * 60_000,
+        gcTime: 10 * 60_000,
+        retry: false,
+        refetchInterval: (query: { state: { status: string; data?: boolean } }) =>
+          query.state.status === 'error' && query.state.data !== true
+            ? ZAP_VERIFICATION_RETRY_INTERVAL_MS
+            : false,
+        queryFn: async ({ signal }: { signal: AbortSignal }) => {
+          if (!target) return false;
+          return runRevisionLookupLimited(signal, async () => {
+            const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
+            const filters: NostrFilter[] = [{ ids: [candidateId], limit: 1 }];
+            let relayError: unknown = null;
+            try {
+              // Production Nostrify NPool.query() swallows timeouts and CLOSED before EOSE,
+              // returning []. Use readUntilEose when the pool exposes relay().req() so an
+              // incomplete relay read throws instead of caching a 5-minute negative result.
+              const relayEvents = typeof (nostr as Partial<RelaySource>).relay === 'function'
+                ? await readUntilEose(nostr as RelaySource, PRIMARY_RELAY.url, filters, wsSignal)
+                : await nostr.query(filters, { signal: wsSignal, relays: [PRIMARY_RELAY.url] });
+              const match = relayEvents.find((event) => event.id === candidateId);
+              if (match && isVerifiedHistoricalVideoRevision(match, target)) {
+                return true;
+              }
+              wsSignal.throwIfAborted();
+            } catch (err) {
+              if (signal.aborted || (isAbortError(err) && !wsSignal.aborted)) throw err;
+              relayError = err;
+            }
+            if (isFunnelcakeAvailable(apiUrl)) {
+              const event = await fetchEventById(apiUrl, candidateId, signal);
+              if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
+                return true;
+              }
+            } else if (queryClient.getQueryData<boolean>(revisionQueryKey) === true) {
+              // Preserve an already cryptographically verified immutable revision
+              // when REST cannot be consulted because the host circuit is open.
               return true;
             }
-            wsSignal.throwIfAborted();
-          } catch (err) {
-            if (signal.aborted || (isAbortError(err) && !wsSignal.aborted)) throw err;
-            relayError = err;
-          }
-          if (isFunnelcakeAvailable(apiUrl)) {
-            const event = await fetchEventById(apiUrl, candidateId, signal);
-            if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
-              return true;
+            if (relayError) {
+              throw relayError;
             }
-          }
-          if (relayError) {
-            throw relayError;
-          }
-          return false;
-        });
-      },
-    })),
+            return false;
+          });
+        },
+      };
+    }),
   });
 
   const resolvedNutzapInfo = options.recipientNutzapInfo !== undefined
