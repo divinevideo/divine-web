@@ -60,7 +60,8 @@ interface ZapContentProps {
   canReceive: boolean;
   isResolvingRecipient: boolean;
   recentZaps: VerifiedZapEntry[];
-  totalZappedSats: number;
+  lightningTotalSats: number;
+  cashuTotalSats: number;
   hasMoreZaps: boolean;
   isFetchingMoreZaps: boolean;
   isLoadMoreZapsError: boolean;
@@ -110,7 +111,8 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   canReceive,
   isResolvingRecipient,
   recentZaps,
-  totalZappedSats,
+  lightningTotalSats,
+  cashuTotalSats,
   hasMoreZaps,
   isFetchingMoreZaps,
   isLoadMoreZapsError,
@@ -288,10 +290,18 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
         <Separator />
         {recentZaps.length > 0 && (
           <>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
-              <Zap className="h-3.5 w-3.5" />
-              <span>{t('zapDialog.recentZapsSummary', { total: totalZappedSats.toLocaleString() })}</span>
-            </div>
+            {lightningTotalSats > 0 && (
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
+                <Zap className="h-3.5 w-3.5" />
+                <span>{t('zapDialog.recentZapsSummary', { total: lightningTotalSats.toLocaleString() })}</span>
+              </div>
+            )}
+            {cashuTotalSats > 0 && (
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
+                <Zap className="h-3.5 w-3.5" />
+                <span>{t('zapDialog.cashuProofsSummary', { total: cashuTotalSats.toLocaleString() })}</span>
+              </div>
+            )}
             {recentZaps.some((entry) => !entry.attributionVerified) && (
               <p className="text-xs text-muted-foreground">
                 {t('zapDialog.cashuProofsNote')}
@@ -437,7 +447,8 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
     canReceive,
     isResolvingRecipient,
     recentZaps: videoZaps.entries,
-    totalZappedSats: videoZaps.totalSats,
+    lightningTotalSats: videoZaps.lightningTotalSats,
+    cashuTotalSats: videoZaps.cashuTotalSats,
     hasMoreZaps: videoZaps.hasMore,
     isFetchingMoreZaps: videoZaps.isFetchingMore,
     isLoadMoreZapsError: videoZaps.isLoadMoreError,

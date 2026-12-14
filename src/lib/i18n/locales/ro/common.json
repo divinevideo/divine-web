@@ -367,7 +367,8 @@
     "recentZapsSummary": "Zap-uri recente · {{total}} sats",
     "loadMoreZaps": "Încarcă mai multe zap-uri",
     "cashuNutzapLabel": "Nutzap Cashu",
-    "cashuProofsNote": "Dovezile Cashu sunt verificate pentru portofelul creatorului."
+    "cashuProofsNote": "Dovezile Cashu sunt verificate pentru portofelul creatorului.",
+    "cashuProofsSummary": "Dovezi Cashu pentru portofelul creatorului · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Setări portofel",

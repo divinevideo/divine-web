@@ -367,7 +367,8 @@
     "recentZapsSummary": "Ostatnie zapy · {{total}} sats",
     "loadMoreZaps": "Załaduj więcej zapów",
     "cashuNutzapLabel": "Nutzap Cashu",
-    "cashuProofsNote": "Dowody Cashu są weryfikowane dla portfela twórcy."
+    "cashuProofsNote": "Dowody Cashu są weryfikowane dla portfela twórcy.",
+    "cashuProofsSummary": "Dowody Cashu dla portfela twórcy · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Ustawienia portfela",

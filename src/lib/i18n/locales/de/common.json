@@ -367,7 +367,8 @@
     "recentZapsSummary": "Letzte Zaps · {{total}} Sats",
     "loadMoreZaps": "Weitere Zaps laden",
     "cashuNutzapLabel": "Cashu-Nutzap",
-    "cashuProofsNote": "Cashu-Nachweise werden für die Wallet des Creators geprüft."
+    "cashuProofsNote": "Cashu-Nachweise werden für die Wallet des Creators geprüft.",
+    "cashuProofsSummary": "Cashu-Nachweise für die Wallet des Creators · {{total}} Sats"
   },
   "walletModal": {
     "walletSettings": "Wallet-Einstellungen",

@@ -614,9 +614,10 @@ holds no Lightning or network code.
   `useZaps` keeps its send lookup out of the observer cache, requires EOSE
   completion on WebSocket fallback via `readUntilEose`, resolves live LNURL zap
   eligibility (`allowsNostr` + `callback` + `nostrPubkey`) and sat mint support
-  on kind 10019 before enabling the send form, and refreshes kind 10019 right
-  before locking ecash so replaced, withdrawn, or expired payment routing is
-  never reused. `useAuthor` and `useBatchedAuthors` propagate `profile.lud06`
+  on kind 10019 before enabling the send form, and revalidates kind 10019 both
+  before and inside the wallet lock (after settling any earlier pending send,
+  with an immediate `expiresAt` check before `sendLocked`) so replaced,
+  withdrawn, or expired payment routing is never reused even across lock waits. `useAuthor` and `useBatchedAuthors` propagate `profile.lud06`
   and the cached `has_nutzap_info` hint from Funnelcake profile/bulk responses;
   `VideoCard` keeps the zap dialog entry point reachable whenever any
   authenticated routing exists or is unresolved (including when nutzap sending
@@ -643,21 +644,24 @@ holds no Lightning or network code.
   (`9735`) and Cashu (`9321`) verification run in separate queries so a stalled
   mint never blocks Lightning rows and a slow LNURL server never blocks Cashu
   rows. Historical `e`-tag revisions are confirmed and cached individually per
-  `(coordinate, revisionId)` via single-ID relay lookups (`relay_events_by_id`,
-  with `GET /api/event/{id}` fallback) so loading additional revisions on later
-  pages preserves already-verified rows (including on the same payment rail when
-  confirmations monotonically add revisions). Observer verification remains
-  fail-closed under NIP-57 Appendix F and NIP-61 D11 (never counting receipts
-  without authenticated creator routing). Funnelcake's
-  `GET /api/users/{pubkey}/events/10019` returns `404 Event not found` once a
-  creator's kind `10019` is deleted or NIP-40 expired, so Cashu receipts fail
-  closed after Funnelcake hides routing; if a relay fallback returns an
+  `(coordinate, revisionId)` via concurrency-bounded single-ID relay lookups
+  (`relay_events_by_id`, with `GET /api/event/{id}` fallback, budgeted per
+  loaded page so unconfirmed IDs on page 1 never starve later pages) so loading
+  additional revisions on later pages preserves already-verified rows (including
+  on the same payment rail when confirmations monotonically add revisions).
+  Observer verification remains fail-closed under NIP-57 Appendix F and NIP-61
+  D11 (never counting receipts without authenticated creator routing).
+  Funnelcake's `GET /api/users/{pubkey}/events/10019` returns `404 Event not found`
+  once a creator's kind `10019` is deleted or NIP-40 expired, so Cashu receipts
+  fail closed after Funnelcake hides routing; if a relay fallback returns an
   authentically signed NIP-40 expired kind `10019`, send routing treats it as
   terminal `null` while observer verification checks `created_at < expiresAt`.
   For Lightning, LNURL `nostrPubkey` (validated as a BIP-340 secp256k1 point)
   is read via `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false.
-  Observer mint keyset lookups use an 8-second timeout and reuse mint/keyset
-  lookup failures briefly so one unavailable mint cannot stall a Cashu page.
+  Observer mint lookups cache `/v1/keysets` inventory per mint, enforce a shared
+  8-second per-mint budget across keysets and receipts in each pass, and
+  distinguish transport/timeout failures (failing fast for the rest of the pass
+  and caching mint failure briefly) from proof-level DLEQ rejections.
   Specifically, NIP-57 receipts
   require signer authorization against the recipient's LNURL `nostrPubkey`
   (bounded by an 8-second lookup timeout), valid outer and embedded kind-9734
@@ -669,9 +673,11 @@ holds no Lightning or network code.
   DLEQ verification (`verifyObserverDleq`) enforcing a supported `sat` keyset
   and `redirect: 'error'` strictly on default mints and the viewer's own wallet
   mints. Because NUT-12 DLEQ establishes mint issuance to the creator's wallet
-  rather than exclusive sender attribution across unloaded pages or videos,
-  public `9321` display rows omit unverified sender/comment attribution and
-  display a neutral Cashu nutzap label. The dynamic `@/lib/cashu/mint` import
+  rather than exclusive sender or video attribution across unloaded pages or
+  videos, public `9321` display rows omit unverified sender/comment attribution,
+  display a neutral Cashu nutzap label, and keep wallet-verified Cashu totals
+  (`cashuTotalSats`) labeled separately from video-attributed Lightning zap
+  totals (`lightningTotalSats`). The dynamic `@/lib/cashu/mint` import
   stays build-time gated on `isCashuWalletEnabled()` so flag-off production
   builds emit no Cashu chunk.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)

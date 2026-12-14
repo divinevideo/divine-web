@@ -140,25 +140,27 @@ export function useZaps(
       }
       if (earlier) return stopAsPending();
 
-      // 1. Nutzap: refresh recipient routing right before locking ecash so a
-      // replaced, withdrawn, or expired kind 10019 is never used from cache.
+      // 1. Nutzap: refresh recipient routing before and again inside the wallet
+      // lock right before locking ecash so replaced, withdrawn, or expired kind
+      // 10019 routing is never used even if waiting on another tab's wallet lock.
       if (wallet && isNutzapSendEnabled() && recipient) {
+        const refreshRouting = () => fetchVerifiedNutzapInfo({
+          apiUrl,
+          nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
+          pubkey: recipient,
+          signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
+          restTimeoutMs: NUTZAP_SEND_REST_TIMEOUT_MS,
+          allowInsecureLocal: import.meta.env.DEV,
+          requireComplete: true,
+        });
         let freshNutzapInfo: NutzapInfo | null = null;
         try {
-          freshNutzapInfo = await fetchVerifiedNutzapInfo({
-            apiUrl,
-            nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
-            pubkey: recipient,
-            signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
-            restTimeoutMs: NUTZAP_SEND_REST_TIMEOUT_MS,
-            allowInsecureLocal: import.meta.env.DEV,
-            requireComplete: true,
-          });
+          freshNutzapInfo = await refreshRouting();
         } catch {
           freshNutzapInfo = null;
         }
         if (freshNutzapInfo && wallet.canNutzap(freshNutzapInfo, amount)) {
-          const sent = await wallet.sendNutzap(freshNutzapInfo, amount, target, comment);
+          const sent = await wallet.sendNutzap(freshNutzapInfo, amount, target, comment, { refreshRouting });
           if (sent.status === 'paid') {
             return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
           }

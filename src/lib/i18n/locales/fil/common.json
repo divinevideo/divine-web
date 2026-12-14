@@ -367,7 +367,8 @@
     "recentZapsSummary": "Mga kamakailang zap · {{total}} sats",
     "loadMoreZaps": "Mag-load pa ng mga zap",
     "cashuNutzapLabel": "Cashu nutzap",
-    "cashuProofsNote": "Bineberipika ang mga Cashu proof para sa wallet ng creator."
+    "cashuProofsNote": "Bineberipika ang mga Cashu proof para sa wallet ng creator.",
+    "cashuProofsSummary": "Mga patunay ng Cashu para sa wallet ng creator · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Wallet Settings",

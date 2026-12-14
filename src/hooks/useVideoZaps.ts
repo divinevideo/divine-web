@@ -31,9 +31,46 @@ import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 const VIDEO_ZAPS_PAGE_SIZE = 50;
 const VIDEO_ZAPS_WS_TIMEOUT_MS = 8000;
-const MAX_CANDIDATE_HISTORICAL_REVISIONS = 10;
+const MAX_CANDIDATE_HISTORICAL_REVISIONS_PER_PAGE = 10;
+const MAX_CONCURRENT_REVISION_LOOKUPS = 4;
 const EMPTY_ALLOWED_MINTS: ReadonlySet<string> = new Set();
 const UNUSED_VERIFY_DLEQ: VerifyDleqFn = async () => false;
+
+/** Bounds concurrent historical revision lookups across loaded pages without dropping later candidates. */
+function createConcurrencyLimiter(limit: number) {
+  let active = 0;
+  const waiting: Array<() => void> = [];
+
+  return async function runLimited<T>(signal: AbortSignal, task: () => Promise<T>): Promise<T> {
+    if (signal.aborted) {
+      throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
+    }
+    if (active >= limit) {
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          const idx = waiting.indexOf(onGrant);
+          if (idx !== -1) waiting.splice(idx, 1);
+          reject(signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'));
+        };
+        const onGrant = () => {
+          signal.removeEventListener('abort', onAbort);
+          resolve();
+        };
+        waiting.push(onGrant);
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+const runRevisionLookupLimited = createConcurrencyLimiter(MAX_CONCURRENT_REVISION_LOOKUPS);
 
 interface RawVideoZapsPage {
   events: NostrEvent[];
@@ -65,7 +102,10 @@ export interface UseVideoZapsOptions {
 
 export interface UseVideoZapsResult {
   entries: VerifiedZapEntry[];
-  totalSats: number;
+  /** Video-attributed NIP-57 Lightning zap total (bound by BOLT11 description_hash). */
+  lightningTotalSats: number;
+  /** Wallet-verified NIP-61 Cashu proof total deduplicated across loaded receipts (not video-exclusive). */
+  cashuTotalSats: number;
   count: number;
   isLoading: boolean;
   hasMore: boolean;
@@ -134,13 +174,35 @@ function canonicalEventFingerprint(event: NostrEvent): string {
   ]);
 }
 
+function collectCandidateRevisionIdsFromPages(
+  pages: RawVideoZapsPage[],
+  currentVideoId: string,
+): string[] {
+  const seen = new Set<string>();
+  for (const page of pages) {
+    let addedOnPage = 0;
+    for (const event of page.events) {
+      if (addedOnPage >= MAX_CANDIDATE_HISTORICAL_REVISIONS_PER_PAGE) break;
+      const eTags = event.tags
+        .filter((tag) => tag[0] === 'e' && typeof tag[1] === 'string')
+        .map((tag) => tag[1]);
+      if (eTags.length !== 1) continue;
+      const candidateId = eTags[0];
+      if (candidateId !== currentVideoId && isHex64(candidateId) && !seen.has(candidateId)) {
+        seen.add(candidateId);
+        addedOnPage += 1;
+      }
+    }
+  }
+  return Array.from(seen).sort();
+}
+
 function collectCandidateRevisionIds(
   events: NostrEvent[],
   currentVideoId: string,
 ): string[] {
   const seen = new Set<string>();
   for (const event of events) {
-    if (seen.size >= MAX_CANDIDATE_HISTORICAL_REVISIONS) break;
     const eTags = event.tags
       .filter((tag) => tag[0] === 'e' && typeof tag[1] === 'string')
       .map((tag) => tag[1]);
@@ -304,8 +366,10 @@ export function useVideoZaps(
   const hasAnyNutzap = rawCashuEvents.length > 0;
   const hasAnyLightningZap = rawLightningEvents.length > 0;
   const candidateRevisionIds = useMemo(
-    () => (targetCoordinate ? collectCandidateRevisionIds(allRawEvents, videoId) : []),
-    [allRawEvents, targetCoordinate, videoId],
+    () => (targetCoordinate && !isAuthoritativelyDenied && rawPages
+      ? collectCandidateRevisionIdsFromPages(rawPages, videoId)
+      : []),
+    [isAuthoritativelyDenied, rawPages, targetCoordinate, videoId],
   );
   const lightningCandidateRevisionSet = useMemo(
     () => new Set(targetCoordinate ? collectCandidateRevisionIds(rawLightningEvents, videoId) : []),
@@ -360,26 +424,28 @@ export function useVideoZaps(
       retry: false,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         if (!target) return false;
-        const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
-        try {
-          const relayEvents = await nostr.query(
-            [{ ids: [candidateId], limit: 1 }],
-            { signal: wsSignal, relays: [PRIMARY_RELAY.url] },
-          );
-          const match = relayEvents.find((event) => event.id === candidateId);
-          if (match && isVerifiedHistoricalVideoRevision(match, target)) {
-            return true;
+        return runRevisionLookupLimited(signal, async () => {
+          const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
+          try {
+            const relayEvents = await nostr.query(
+              [{ ids: [candidateId], limit: 1 }],
+              { signal: wsSignal, relays: [PRIMARY_RELAY.url] },
+            );
+            const match = relayEvents.find((event) => event.id === candidateId);
+            if (match && isVerifiedHistoricalVideoRevision(match, target)) {
+              return true;
+            }
+          } catch (err) {
+            if (isAbortError(err) && signal.aborted) throw err;
           }
-        } catch (err) {
-          if (isAbortError(err) && signal.aborted) throw err;
-        }
-        if (isFunnelcakeAvailable(apiUrl)) {
-          const event = await fetchEventById(apiUrl, candidateId, signal);
-          if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
-            return true;
+          if (isFunnelcakeAvailable(apiUrl)) {
+            const event = await fetchEventById(apiUrl, candidateId, signal);
+            if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
+              return true;
+            }
           }
-        }
-        return false;
+          return false;
+        });
       },
     })),
   });
@@ -482,7 +548,7 @@ export function useVideoZaps(
     retry: false,
     queryFn: async ({ signal }) => {
       if (!target || rawLightningEvents.length === 0) {
-        return { entries: [] as VerifiedZapEntry[], totalSats: 0, count: 0 };
+        return { entries: [] as VerifiedZapEntry[], lightningTotalSats: 0, cashuTotalSats: 0, count: 0 };
       }
       return verifyVideoZaps({
         events: rawLightningEvents,
@@ -516,7 +582,7 @@ export function useVideoZaps(
     retry: false,
     queryFn: async ({ signal }) => {
       if (!target || rawCashuEvents.length === 0) {
-        return { entries: [] as VerifiedZapEntry[], totalSats: 0, count: 0 };
+        return { entries: [] as VerifiedZapEntry[], lightningTotalSats: 0, cashuTotalSats: 0, count: 0 };
       }
       return verifyVideoZaps({
         events: rawCashuEvents,
@@ -537,7 +603,7 @@ export function useVideoZaps(
 
   const merged = useMemo<VerifyVideoZapsResult>(() => {
     if (isAuthoritativelyDenied) {
-      return { entries: [], totalSats: 0, count: 0 };
+      return { entries: [], lightningTotalSats: 0, cashuTotalSats: 0, count: 0 };
     }
     const entries = [
       ...(lightningVerified?.entries ?? []),
@@ -545,7 +611,8 @@ export function useVideoZaps(
     ].sort((a, b) => (b.createdAt - a.createdAt) || a.id.localeCompare(b.id));
     return {
       entries,
-      totalSats: (lightningVerified?.totalSats ?? 0) + (cashuVerified?.totalSats ?? 0),
+      lightningTotalSats: lightningVerified?.lightningTotalSats ?? 0,
+      cashuTotalSats: cashuVerified?.cashuTotalSats ?? 0,
       count: entries.length,
     };
   }, [isAuthoritativelyDenied, lightningVerified, cashuVerified]);
@@ -555,7 +622,8 @@ export function useVideoZaps(
 
   return {
     entries: merged.entries,
-    totalSats: merged.totalSats,
+    lightningTotalSats: merged.lightningTotalSats,
+    cashuTotalSats: merged.cashuTotalSats,
     count: merged.count,
     isLoading: rawQuery.isLoading
       || (hasRawPages && !isAuthoritativelyDenied && merged.entries.length === 0 && (lightningPending || cashuPending)),

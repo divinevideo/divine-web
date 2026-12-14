@@ -131,7 +131,8 @@ describe('useVideoZaps', () => {
 
     await waitFor(() => expect(result.current.count).toBe(1));
 
-    expect(result.current.totalSats).toBe(8);
+    expect(result.current.cashuTotalSats).toBe(8);
+    expect(result.current.lightningTotalSats).toBe(0);
     expect(result.current.hasMore).toBe(true);
     expect(mocks.nostrQuery).not.toHaveBeenCalled();
 
@@ -216,7 +217,8 @@ describe('useVideoZaps', () => {
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
     expect(mocks.fetchEventById).not.toHaveBeenCalled();
-    expect(result.current.totalSats).toBe(8);
+    expect(result.current.cashuTotalSats).toBe(8);
+    expect(result.current.lightningTotalSats).toBe(0);
   });
 
   it('clears previously loaded rows and stops pagination on an authoritative cursor denial (403 / Video not found)', async () => {
@@ -240,7 +242,8 @@ describe('useVideoZaps', () => {
 
     await waitFor(() => expect(result.current.count).toBe(0));
     expect(result.current.entries).toEqual([]);
-    expect(result.current.totalSats).toBe(0);
+    expect(result.current.cashuTotalSats).toBe(0);
+    expect(result.current.lightningTotalSats).toBe(0);
     expect(result.current.hasMore).toBe(false);
     expect(result.current.isLoadMoreError).toBe(false);
   });
@@ -300,7 +303,8 @@ describe('useVideoZaps', () => {
 
     await waitFor(() => expect(result.current.count).toBe(1));
     expect(result.current.entries[0].kind).toBe(9735);
-    expect(result.current.totalSats).toBe(21);
+    expect(result.current.lightningTotalSats).toBe(21);
+    expect(result.current.cashuTotalSats).toBe(0);
     expect(result.current.isLoading).toBe(false);
     expect(stalledVerifyDleq).toHaveBeenCalledTimes(1);
   });
@@ -406,12 +410,14 @@ describe('useVideoZaps', () => {
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.hasMore).toBe(false));
     expect(result.current.entries.map((entry) => entry.id)).toContain(rev1Lightning.id);
-    expect(result.current.totalSats).toBe(21);
+    expect(result.current.lightningTotalSats).toBe(21);
+    expect(result.current.cashuTotalSats).toBe(0);
 
     // Once rev2 confirms, both receipts are visible.
     act(() => resolveRev2Lookup([rev2]));
     await waitFor(() => expect(result.current.count).toBe(2));
-    expect(result.current.totalSats).toBe(29);
+    expect(result.current.lightningTotalSats).toBe(21);
+    expect(result.current.cashuTotalSats).toBe(8);
   });
 
   it('preserves verified page-1 Cashu rows on the same rail when page 2 confirms a new revision while page-2 DLEQ is still pending', async () => {
@@ -467,7 +473,8 @@ describe('useVideoZaps', () => {
     const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.count).toBe(1));
-    expect(result.current.totalSats).toBe(8);
+    expect(result.current.cashuTotalSats).toBe(8);
+    expect(result.current.lightningTotalSats).toBe(0);
 
     act(() => result.current.loadMore());
     await waitFor(() => expect(result.current.hasMore).toBe(false));
@@ -477,11 +484,80 @@ describe('useVideoZaps', () => {
     // proof DLEQ check is still pending, page 1's verified Cashu row stays visible.
     expect(result.current.count).toBe(1);
     expect(result.current.entries[0].id).toBe(V9_NUTZAP.id);
-    expect(result.current.totalSats).toBe(8);
+    expect(result.current.cashuTotalSats).toBe(8);
+    expect(result.current.lightningTotalSats).toBe(0);
 
     act(() => releasePage2Dleq(true));
     await waitFor(() => expect(result.current.count).toBe(2));
-    expect(result.current.totalSats).toBe(24);
+    expect(result.current.cashuTotalSats).toBe(24);
+    expect(result.current.lightningTotalSats).toBe(0);
+  });
+
+  it('still checks and confirms valid historical revisions on page 2 even after 10 unconfirmable IDs on page 1', async () => {
+    const validRev = finalizeEvent({
+      kind: 34236,
+      created_at: 1765490000,
+      content: 'Earlier valid edit',
+      tags: [['d', V9_VIDEO_D_TAG]],
+    }, hexToBytes(NOSTR_PRIVKEY));
+
+    const senderSk = generateSecretKey();
+    const bogusPage1Events = Array.from({ length: 10 }, (_, idx) => {
+      const bogusRevId = `${idx.toString(16).padStart(2, '0')}${'99'.repeat(31)}`;
+      return finalizeEvent({
+        kind: 9321,
+        created_at: 1765495000 + idx,
+        content: '',
+        tags: [
+          ['proof', V6_PROOF_TAG],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', bogusRevId],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, senderSk);
+    });
+
+    const validPage2Event = finalizeEvent({
+      kind: 9321,
+      created_at: 1765494000,
+      content: '',
+      tags: [
+        ['proof', V6_PROOF_TAG],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', validRev.id],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, senderSk);
+
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: bogusPage1Events,
+        pagination: { next_cursor: 'z:page2', has_more: true },
+      })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [validPage2Event],
+        pagination: { next_cursor: null, has_more: false },
+      });
+
+    mocks.nostrQuery.mockImplementation(async (filters?: Array<{ ids?: string[] }>) => {
+      const requestedId = filters?.[0]?.ids?.[0];
+      return requestedId === validRev.id ? [validRev] : [];
+    });
+
+    const verifyDleq = vi.fn(async () => true);
+    const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    expect(result.current.count).toBe(0);
+
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.entries[0].id).toBe(validPage2Event.id);
+    expect(result.current.cashuTotalSats).toBe(8);
   });
 
   it('uses a structured recipient mint authorization key so removing sat support invalidates cached Cashu rows even with delimiter characters', async () => {
@@ -510,13 +586,15 @@ describe('useVideoZaps', () => {
     );
 
     await waitFor(() => expect(result.current.count).toBe(1));
-    expect(result.current.totalSats).toBe(8);
+    expect(result.current.cashuTotalSats).toBe(8);
+    expect(result.current.lightningTotalSats).toBe(0);
 
     rerender({ info: satRemovedDelimiterCollision });
 
     await waitFor(() => expect(result.current.count).toBe(0));
     expect(result.current.entries).toEqual([]);
-    expect(result.current.totalSats).toBe(0);
+    expect(result.current.cashuTotalSats).toBe(0);
+    expect(result.current.lightningTotalSats).toBe(0);
   });
 
   it('does not leak verified rows from video A when switching to video B', async () => {
@@ -565,7 +643,8 @@ describe('useVideoZaps', () => {
     await waitFor(() => expect(result.current.count).toBe(1));
 
     expect(mocks.nostrQuery).toHaveBeenCalledTimes(1);
-    expect(result.current.totalSats).toBe(8);
+    expect(result.current.cashuTotalSats).toBe(8);
+    expect(result.current.lightningTotalSats).toBe(0);
     expect(result.current.hasMore).toBe(false);
   });
 

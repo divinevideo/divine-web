@@ -367,7 +367,8 @@
     "recentZapsSummary": "最近のZap · {{total}} sats",
     "loadMoreZaps": "さらにZapを読み込む",
     "cashuNutzapLabel": "Cashu Nutzap",
-    "cashuProofsNote": "Cashuプルーフはクリエイターのウォレット向けに検証されます。"
+    "cashuProofsNote": "Cashuプルーフはクリエイターのウォレット向けに検証されます。",
+    "cashuProofsSummary": "クリエイターのウォレット向けCashu証明 · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "ウォレット設定",

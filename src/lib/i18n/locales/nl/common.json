@@ -367,7 +367,8 @@
     "recentZapsSummary": "Recente zaps · {{total}} sats",
     "loadMoreZaps": "Meer zaps laden",
     "cashuNutzapLabel": "Cashu-nutzap",
-    "cashuProofsNote": "Cashu-bewijzen worden geverifieerd voor de wallet van de maker."
+    "cashuProofsNote": "Cashu-bewijzen worden geverifieerd voor de wallet van de maker.",
+    "cashuProofsSummary": "Cashu-bewijzen voor de wallet van de maker · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Wallet-instellingen",

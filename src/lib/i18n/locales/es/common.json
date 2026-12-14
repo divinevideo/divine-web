@@ -367,7 +367,8 @@
     "recentZapsSummary": "Zaps recientes · {{total}} sats",
     "loadMoreZaps": "Cargar más zaps",
     "cashuNutzapLabel": "Nutzap de Cashu",
-    "cashuProofsNote": "Las pruebas de Cashu se verifican para la cartera del creador."
+    "cashuProofsNote": "Las pruebas de Cashu se verifican para la cartera del creador.",
+    "cashuProofsSummary": "Pruebas Cashu para la cartera del creador · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Ajustes de cartera",

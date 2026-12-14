@@ -367,7 +367,8 @@
     "recentZapsSummary": "Zap terkini · {{total}} sats",
     "loadMoreZaps": "Muat lagi zap",
     "cashuNutzapLabel": "Nutzap Cashu",
-    "cashuProofsNote": "Bukti Cashu disahkan untuk dompet pencipta."
+    "cashuProofsNote": "Bukti Cashu disahkan untuk dompet pencipta.",
+    "cashuProofsSummary": "Bukti Cashu untuk dompet pencipta · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Tetapan Dompet",

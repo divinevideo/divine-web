@@ -367,7 +367,8 @@
     "recentZapsSummary": "Son zapler · {{total}} sats",
     "loadMoreZaps": "Daha fazla zap yükle",
     "cashuNutzapLabel": "Cashu nutzap",
-    "cashuProofsNote": "Cashu kanıtları üreticinin cüzdanı için doğrulanır."
+    "cashuProofsNote": "Cashu kanıtları üreticinin cüzdanı için doğrulanır.",
+    "cashuProofsSummary": "İçerik üreticisinin cüzdanı için Cashu kanıtları · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Cüzdan Ayarları",

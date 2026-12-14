@@ -383,7 +383,8 @@
     "recentZapsSummary": "آخر الزابات · {{total}} سات",
     "loadMoreZaps": "تحميل المزيد من الزابات",
     "cashuNutzapLabel": "نوت زاب Cashu",
-    "cashuProofsNote": "يتم التحقق من إثباتات Cashu لمحفظة المنشئ."
+    "cashuProofsNote": "يتم التحقق من إثباتات Cashu لمحفظة المنشئ.",
+    "cashuProofsSummary": "إثباتات Cashu لمحفظة المنشئ · {{total}} ساتوشي"
   },
   "walletModal": {
     "walletSettings": "إعدادات المحفظة",

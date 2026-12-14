@@ -181,6 +181,15 @@ export interface WalletNostrClient {
   event: (event: NostrEvent, options?: { signal?: AbortSignal; relays?: string[] }) => Promise<unknown>;
 }
 
+export interface SendNutzapOptions {
+  /**
+   * Re-fetch and verify recipient kind-10019 routing after acquiring the
+   * wallet lock and resolving earlier pending sends, right before committing
+   * `sendLocked`. Returning null or throwing aborts cleanly without locking.
+   */
+  refreshRouting?: () => Promise<(NutzapInfo & { expiresAt?: number }) | null>;
+}
+
 export interface CashuWalletDeps {
   pubkey: string;
   signer: NostrSigner;
@@ -260,6 +269,8 @@ export interface PayResult {
     | 'insufficient-balance'
     | 'mint-rejected'
     | 'no-shared-mint'
+    | 'routing-unavailable'
+    | 'routing-expired'
     | 'amount-mismatch'
     | 'mint-without-dleq'
     | 'payment-pending'
@@ -1573,21 +1584,47 @@ export class CashuWallet {
   }
 
   /** Send ecash locked to the recipient's wallet key and announce it with a 9321 event. */
-  sendNutzap(info: NutzapInfo, amount: number, target: NutzapTarget, comment: string): Promise<PayResult> {
+  sendNutzap(
+    info: NutzapInfo & { expiresAt?: number },
+    amount: number,
+    target: NutzapTarget,
+    comment: string,
+    options?: SendNutzapOptions,
+  ): Promise<PayResult> {
     return this.exclusive(async () => {
       if (!this.deps.nutzapsEnabled || this.status !== 'ready') return { status: 'failed', reason: 'not-ready' };
 
-      const state = (await this.readState());
-      const shared = findSharedMint(info, state.mints);
-      if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
-      const mint = shared.normalized;
+      const state = await this.readState();
 
       // First, an earlier nutzap to the same target whose fate is still open:
       // it must not be doubled.
       const earlier = await this.earlierNutzapTo(target, state);
       if (earlier) return earlier;
 
-      const held = (await this.readState()).proofs[mint] ?? [];
+      // Revalidate recipient kind-10019 routing inside the wallet lock and after
+      // any pending-send recovery so routing that expired, rotated, or was
+      // withdrawn while waiting on the lock is never used for `sendLocked`.
+      let activeInfo: NutzapInfo & { expiresAt?: number } = info;
+      if (options?.refreshRouting) {
+        let refreshed: (NutzapInfo & { expiresAt?: number }) | null = null;
+        try {
+          refreshed = await options.refreshRouting();
+        } catch {
+          return { status: 'failed', reason: 'routing-unavailable' };
+        }
+        if (!refreshed) return { status: 'failed', reason: 'routing-unavailable' };
+        activeInfo = refreshed;
+      }
+      if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+        return { status: 'failed', reason: 'routing-expired' };
+      }
+
+      const currentState = await this.readState();
+      const shared = findSharedMint(activeInfo, currentState.mints);
+      if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
+      const mint = shared.normalized;
+
+      const held = currentState.proofs[mint] ?? [];
       if (sumProofs(held) <= amount) return { status: 'failed', reason: 'insufficient-balance' };
       // NIP-61 requires a DLEQ on every nutzap proof. Ecash held without one is
       // taken as a sign the mint does not give them, so no funds are locked there.
@@ -1598,7 +1635,7 @@ export class CashuWallet {
         mintUrl: shared.url,
         target,
         comment,
-        relays: Array.from(new Set([...info.relays, this.deps.relayUrl])),
+        relays: Array.from(new Set([...activeInfo.relays, this.deps.relayUrl])),
       };
       let split;
       try {
@@ -1606,7 +1643,7 @@ export class CashuWallet {
           mint,
           held,
           amount,
-          info.lockPubkey,
+          activeInfo.lockPubkey,
           this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap }),
         );
       } catch (error) {

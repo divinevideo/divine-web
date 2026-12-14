@@ -367,6 +367,13 @@ describe('useZaps', () => {
 
       await act(() => result.current.zap(21, 'From REST'));
       expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledWith(
+        expect.any(Object),
+        21,
+        TARGET,
+        'From REST',
+        expect.objectContaining({ refreshRouting: expect.any(Function) }),
+      );
     });
 
     it('refreshes kind 10019 right before locking ecash and refuses stale cached routing after withdrawal or failure', async () => {

@@ -80,7 +80,8 @@ beforeEach(() => {
         kind: 9321,
       },
     ],
-    totalSats: 29,
+    lightningTotalSats: 21,
+    cashuTotalSats: 8,
     count: 2,
     isLoading: false,
     hasMore: true,
@@ -95,7 +96,8 @@ describe('ZapDialog', () => {
     render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
 
     expect(screen.getByTestId('zap-recent-list')).toBeInTheDocument();
-    expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"29"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"21"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.cashuProofsSummary:{"total":"8"}')).toBeInTheDocument();
     expect(screen.getByText('zapDialog.cashuProofsNote')).toBeInTheDocument();
     expect(screen.getByText('Zapper bbbb')).toBeInTheDocument();
     expect(screen.getByText('Fire clip!')).toBeInTheDocument();
@@ -120,7 +122,8 @@ describe('ZapDialog', () => {
           createdAt: 1765500100,
         },
       ],
-      totalSats: 8,
+      lightningTotalSats: 0,
+      cashuTotalSats: 8,
       count: 1,
       isLoading: false,
       hasMore: true,
@@ -133,7 +136,8 @@ describe('ZapDialog', () => {
 
     expect(screen.getByTestId('zap-cannot-receive')).toBeInTheDocument();
     expect(screen.getByTestId('zap-recent-list')).toBeInTheDocument();
-    expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"8"}')).toBeInTheDocument();
+    expect(screen.queryByText(/zapDialog\.recentZapsSummary/)).not.toBeInTheDocument();
+    expect(screen.getByText('zapDialog.cashuProofsSummary:{"total":"8"}')).toBeInTheDocument();
     expect(screen.getByText('zapDialog.cashuNutzapLabel')).toBeInTheDocument();
     expect(screen.getByText('zapDialog.cashuProofsNote')).toBeInTheDocument();
     const loadMoreBtn = screen.getByRole('button', { name: 'zapDialog.loadMoreZaps' });

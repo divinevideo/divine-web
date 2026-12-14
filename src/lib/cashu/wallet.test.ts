@@ -1456,6 +1456,63 @@ describe('nutzaps', () => {
     expect(lockedXOnlyKey(proof.secret)).toBe(v.WALLET_XONLY_ODD);
   });
 
+  it('revalidates routing after acquiring the wallet lock, aborting on withdrawal or expiry and using rotated keys', async () => {
+    let releaseLock!: () => void;
+    let notifyLockWaiting: (() => void) | null = null;
+    let lockHeld = false;
+    const locks = {
+      request: async <T>(_name: string, fn: () => Promise<T>): Promise<T> => {
+        if (lockHeld) {
+          await new Promise<void>((resolve) => {
+            releaseLock = resolve;
+            notifyLockWaiting?.();
+          });
+        }
+        return fn();
+      },
+    } as unknown as Pick<LockManager, 'request'>;
+    const s = sender({ locks });
+    await s.wallet.load();
+    await fund(s, 100);
+
+    // 1. Routing withdrawn while waiting on the wallet lock: never call sendLocked.
+    lockHeld = true;
+    const lockWaiting = new Promise<void>((resolve) => {
+      notifyLockWaiting = resolve;
+    });
+    const sendLockedSpy = vi.spyOn(s.mint, 'sendLocked');
+    const withdrawnSend = s.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => null,
+    });
+    await lockWaiting;
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+    releaseLock();
+    expect(await withdrawnSend).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+
+    // 2. Routing expired before commit: never call sendLocked.
+    lockHeld = false;
+    const expiredSend = await s.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => ({ ...recipientInfo(), expiresAt: 1 }),
+    });
+    expect(expiredSend).toEqual({ status: 'failed', reason: 'routing-expired' });
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+
+    // 3. Routing rotated while waiting on the wallet lock: locks to the rotated key.
+    const rotatedKey = `02${v.WALLET_XONLY_EVEN}`;
+    const rotatedSend = await s.wallet.sendNutzap(recipientInfo(), 21, target, 'Rotated', {
+      refreshRouting: async () => ({ ...recipientInfo(), lockPubkey: rotatedKey }),
+    });
+    expect(rotatedSend).toEqual({ status: 'paid', spent: 21 });
+    expect(sendLockedSpy).toHaveBeenCalledWith(
+      v.MINT_1,
+      expect.any(Array),
+      21,
+      rotatedKey,
+      expect.any(Function),
+    );
+  });
+
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {
     const s = sender();
     await s.wallet.load();

@@ -367,7 +367,8 @@
     "recentZapsSummary": "最近的 Zap · {{total}} sats",
     "loadMoreZaps": "加载更多 Zap",
     "cashuNutzapLabel": "Cashu Nutzap",
-    "cashuProofsNote": "Cashu 凭证已按创作者钱包验证。"
+    "cashuProofsNote": "Cashu 凭证已按创作者钱包验证。",
+    "cashuProofsSummary": "创作者钱包的 Cashu 证明 · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "钱包设置",

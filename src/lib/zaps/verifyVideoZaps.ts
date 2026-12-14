@@ -15,6 +15,7 @@ import { isNostrEventExpired, type VerifiedNutzapInfo } from '@/lib/zaps/nutzapI
 import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 export const KIND_ZAP_RECEIPT = 9735;
+const OBSERVER_MINT_PASS_BUDGET_MS = 8_000;
 
 export interface VerifiedZapEntry {
   id: string;
@@ -34,7 +35,10 @@ export interface VerifiedZapEntry {
 
 export interface VerifyVideoZapsResult {
   entries: VerifiedZapEntry[];
-  totalSats: number;
+  /** Video-attributed NIP-57 Lightning zap total (bound by BOLT11 description_hash). */
+  lightningTotalSats: number;
+  /** Wallet-verified NIP-61 Cashu proof total deduplicated across loaded receipts (not video-exclusive). */
+  cashuTotalSats: number;
   count: number;
 }
 
@@ -339,6 +343,7 @@ export async function verifyVideoZaps(params: {
   const seenPaymentHashes = new Set<string>();
   const seenProofSecrets = new Set<string>();
   const failedMints = new Set<string>();
+  const mintDeadlineSignals = new Map<string, AbortSignal>();
   const recipientLockXOnly = recipientNutzapInfo ? toXOnly(recipientNutzapInfo.lockPubkey) : null;
   const entries: VerifiedZapEntry[] = [];
 
@@ -409,13 +414,26 @@ export async function verifyVideoZaps(params: {
     }
     if (uniqueProofs.length === 0) continue;
 
+    let mintDeadline = mintDeadlineSignals.get(nutzap.mint);
+    if (!mintDeadline) {
+      mintDeadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
+      mintDeadlineSignals.set(nutzap.mint, mintDeadline);
+    }
+    if (mintDeadline.aborted) {
+      failedMints.add(nutzap.mint);
+      continue;
+    }
+    const mintSignal = signal ? AbortSignal.any([signal, mintDeadline]) : mintDeadline;
+
     let dleqValid = false;
     try {
-      dleqValid = await verifyDleq(nutzap.mint, uniqueProofs, signal);
+      dleqValid = await verifyDleq(nutzap.mint, uniqueProofs, mintSignal);
     } catch (err) {
-      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+      if (signal?.aborted) {
         throw err;
       }
+      // Mint transport failure or shared per-mint budget expiry: skip further
+      // requests to this mint for the rest of the verification pass.
       failedMints.add(nutzap.mint);
       dleqValid = false;
     }
@@ -444,10 +462,16 @@ export async function verifyVideoZaps(params: {
 
   entries.sort((a, b) => (b.createdAt - a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 
-  const totalSats = entries.reduce((sum, entry) => sum + entry.amountSats, 0);
+  let lightningTotalSats = 0;
+  let cashuTotalSats = 0;
+  for (const entry of entries) {
+    if (entry.kind === KIND_ZAP_RECEIPT) lightningTotalSats += entry.amountSats;
+    else cashuTotalSats += entry.amountSats;
+  }
   return {
     entries,
-    totalSats,
+    lightningTotalSats,
+    cashuTotalSats,
     count: entries.length,
   };
 }

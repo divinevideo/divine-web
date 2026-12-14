@@ -192,7 +192,8 @@ describe('verifyVideoZaps', () => {
 
     expect(verifyDleq).toHaveBeenCalledTimes(1);
     expect(result.count).toBe(2);
-    expect(result.totalSats).toBe(58);
+    expect(result.lightningTotalSats).toBe(50);
+    expect(result.cashuTotalSats).toBe(8);
     expect(result.entries).toEqual([
       {
         id: receipt.id,
@@ -291,7 +292,8 @@ describe('verifyVideoZaps', () => {
 
     // Only the earliest valid receipt from the authorized LNURL provider counts.
     expect(result.count).toBe(1);
-    expect(result.totalSats).toBe(21);
+    expect(result.lightningTotalSats).toBe(21);
+    expect(result.cashuTotalSats).toBe(0);
     expect(result.entries[0].id).toBe(valid.receipt.id);
 
     // Without a resolved LNURL provider key, no 9735 is accepted.
@@ -339,7 +341,8 @@ describe('verifyVideoZaps', () => {
       confirmedRevisionIds: new Set([oldRevisionId]),
     });
     expect(confirmed.count).toBe(1);
-    expect(confirmed.totalSats).toBe(10);
+    expect(confirmed.lightningTotalSats).toBe(10);
+    expect(confirmed.cashuTotalSats).toBe(0);
   });
 
   it('enforces D11 mint privacy boundary and rejects restricted P2PK spending conditions', async () => {
@@ -440,7 +443,8 @@ describe('verifyVideoZaps', () => {
 
     // Public 9321 entries omit unverified sender/comment attribution while
     // deduplicating shared proofs and crediting only unique proofs.
-    expect(result.totalSats).toBe(12);
+    expect(result.lightningTotalSats).toBe(0);
+    expect(result.cashuTotalSats).toBe(12);
     expect(result.entries).toHaveLength(2);
     expect(result.entries.find((e) => e.id === V9_NUTZAP.id)).toMatchObject({
       senderPubkey: null,
@@ -459,8 +463,9 @@ describe('verifyVideoZaps', () => {
   it('propagates AbortSignal cancellation during DLEQ verification', async () => {
     const controller = new AbortController();
     const verifyDleq = vi.fn(async (_mint, _proofs, signal?: AbortSignal) => {
-      expect(signal).toBe(controller.signal);
+      expect(signal?.aborted).toBe(false);
       controller.abort();
+      expect(signal?.aborted).toBe(true);
       throw new DOMException('Aborted', 'AbortError');
     });
 
@@ -487,7 +492,7 @@ describe('verifyVideoZaps', () => {
       verifyDleq,
     });
     expect(beforeExpiry.count).toBe(1);
-    expect(beforeExpiry.totalSats).toBe(8);
+    expect(beforeExpiry.cashuTotalSats).toBe(8);
 
     const atOrAfterExpiry = await verifyVideoZaps({
       events: [V9_NUTZAP],

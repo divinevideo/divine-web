@@ -367,7 +367,8 @@
     "recentZapsSummary": "حالیہ زیپس · {{total}} سیٹس",
     "loadMoreZaps": "مزید زیپس لوڈ کریں",
     "cashuNutzapLabel": "Cashu نٹ زیپ",
-    "cashuProofsNote": "Cashu ثبوت تخلیق کار کے والیٹ کے لیے تصدیق کیے جاتے ہیں۔"
+    "cashuProofsNote": "Cashu ثبوت تخلیق کار کے والیٹ کے لیے تصدیق کیے جاتے ہیں۔",
+    "cashuProofsSummary": "تخلیق کار کے والیٹ کے لیے Cashu ثبوت · {{total}} سیٹس"
   },
   "walletModal": {
     "walletSettings": "والٹ ترتیبات",

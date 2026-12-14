@@ -894,16 +894,40 @@ describe('a quote locked to a wallet key', () => {
     stubMintUnit('usd');
     expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(false);
 
-    // Redirect rejection or unreachable mint must fail closed and cache the failure
-    // so subsequent receipts on the same page do not repeat the network request.
+    // Inventory caching: checking a second keyset on the same mint reuses /v1/keysets.
+    const keysetsCalls = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      expect(init?.redirect).toBe('error');
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/v1/keysets')) {
+        return new Response(JSON.stringify({
+          keysets: [
+            { id: V7_ID_V1, unit: 'sat', active: true },
+            { id: '00deadbeef123456', unit: 'usd', active: true },
+          ],
+        }));
+      }
+      if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+        return new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }] }));
+      }
+      return new Response('not found', { status: 404 });
+    });
+    resetObserverKeysetCache();
+    vi.stubGlobal('fetch', keysetsCalls);
+    expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(true);
+    expect(await verifyObserverDleq('https://observer-mint.example.com', [{ ...proof, id: '00deadbeef123456' }])).toBe(false);
+    const inventoryFetches = keysetsCalls.mock.calls.filter(([u]) => String(u).endsWith('/v1/keysets'));
+    expect(inventoryFetches).toHaveLength(1);
+
+    // Redirect rejection or unreachable mint throws a transport error and caches the
+    // mint-level failure so subsequent receipts do not repeat the network request.
     resetObserverKeysetCache();
     const failFetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
       expect(init?.redirect).toBe('error');
       throw new TypeError('Failed to fetch: redirect not allowed');
     });
     vi.stubGlobal('fetch', failFetch);
-    expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(false);
-    expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(false);
+    await expect(verifyObserverDleq('https://observer-mint.example.com', [proof])).rejects.toThrow();
+    await expect(verifyObserverDleq('https://observer-mint.example.com', [proof])).rejects.toThrow();
     expect(failFetch).toHaveBeenCalledTimes(1);
   });
 });

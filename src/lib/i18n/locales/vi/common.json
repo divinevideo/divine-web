@@ -367,7 +367,8 @@
     "recentZapsSummary": "Zap gần đây · {{total}} sats",
     "loadMoreZaps": "Tải thêm zap",
     "cashuNutzapLabel": "Nutzap Cashu",
-    "cashuProofsNote": "Bằng chứng Cashu được xác minh cho ví của nhà sáng tạo."
+    "cashuProofsNote": "Bằng chứng Cashu được xác minh cho ví của nhà sáng tạo.",
+    "cashuProofsSummary": "Bằng chứng Cashu cho ví của người sáng tạo · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Cài đặt ví",
