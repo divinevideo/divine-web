@@ -151,6 +151,8 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
 async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
   const identifier = safeDecodeURIComponent(encodedId);
   const isLegacyAlias = url.pathname.startsWith('/v/');
+  const shouldVerifyExactEvent = isLegacyAlias
+    || (url.pathname.startsWith('/embed/') && !/^[0-9a-f]{64}$/i.test(identifier));
   if (isAddressableVideoRoute(identifier)) {
     return null;
   }
@@ -168,9 +170,9 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     }
 
     // Reconcile archive aliases against the resolved exact-event endpoint so
-    // social previews match the hydrated player's moderation and removal state.
+    // social previews and embeds match the hydrated player's moderation and removal state.
     const resolvedEventId = payload.event.id;
-    if (isLegacyAlias && resolvedEventId && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
+    if (shouldVerifyExactEvent && resolvedEventId && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
       const exactResponse = await fetch(`${FUNNELCAKE_API_URL}/api/videos/${encodeURIComponent(resolvedEventId)}`);
       if (!exactResponse.ok) {
         return null;

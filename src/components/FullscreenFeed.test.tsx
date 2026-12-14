@@ -600,4 +600,38 @@ describe('FullscreenFeed', () => {
     fireEvent.click(toggle);
     expect(onAutoAdvanceChange).toHaveBeenLastCalledWith(true, 1, 'video-b');
   });
+
+  it('preserves exact-event compilation share URLs after auto-play is toggled off and back on', () => {
+    window.history.replaceState(null, '', '/search/play?q=loops#event:video-a');
+    render(
+      <FullscreenFeed
+        videos={[makeVideo('video-a'), makeVideo('video-b')]}
+        startIndex={1}
+        onClose={vi.fn()}
+        autoAdvance
+        onAutoAdvanceChange={(enabled) => {
+          window.history.replaceState(
+            null,
+            '',
+            enabled ? '/search/play?q=loops#event:video-b' : '/search?q=loops',
+          );
+        }}
+      />,
+    );
+
+    const toggle = screen.getByRole('button', { name: /auto-play/i });
+    const shareButton = screen.getByRole('button', { name: /share/i });
+
+    fireEvent.click(toggle);
+    fireEvent.click(shareButton);
+    expect(mockShareDirect).toHaveBeenLastCalledWith({
+      url: `${window.location.origin}/search/play?q=loops#event:video-b`,
+    });
+
+    fireEvent.click(toggle);
+    fireEvent.click(shareButton);
+    expect(mockShareDirect).toHaveBeenLastCalledWith({
+      url: `${window.location.origin}/search/play?q=loops#event:video-b`,
+    });
+  });
 });

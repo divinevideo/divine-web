@@ -214,7 +214,11 @@ function getFullscreenPlaybackId(videoId: string): string {
   return `fullscreen:${videoId}`;
 }
 
-function getCompilationShareUrl(activeIndex: number, activeVideoId?: string): string | undefined {
+function getCompilationShareUrl(
+  activeIndex: number,
+  activeVideoId?: string,
+  preserveExactEventId = false,
+): string | undefined {
   if (typeof window === 'undefined') {
     return undefined;
   }
@@ -223,11 +227,11 @@ function getCompilationShareUrl(activeIndex: number, activeVideoId?: string): st
   const params = new URLSearchParams(search);
   const unwatched = params.get('unwatched') === '1';
   const currentRequest = parseCompilationPlaybackParams(params, { pathname, hash });
-  const exactEventId = Boolean(currentRequest.exactEventId || params.has('event'));
+  const exactEventId = Boolean(preserveExactEventId || currentRequest.exactEventId || params.has('event'));
   const start = unwatched
     ? { videoId: activeVideoId, ...(exactEventId ? { exactEventId: true } : {}), extraParams: { unwatched: undefined } }
     : supportsCompilationPlayPath(pathname)
-      ? (exactEventId ? { videoId: activeVideoId, exactEventId: true } : { start: activeIndex })
+      ? (exactEventId && activeVideoId ? { videoId: activeVideoId, exactEventId: true } : { start: activeIndex })
       : { videoId: activeVideoId, ...(exactEventId ? { exactEventId: true } : {}), start: activeIndex };
   return `${origin}${buildCompilationPlaybackUrl(`${pathname}${search}`, start)}`;
 }
@@ -258,6 +262,15 @@ export function FullscreenFeed({
     return Math.min(Math.max(selection.index, 0), videos.length - 1);
   }, [selection.index, selection.videoId, videos]);
   const [isAutoAdvance, setIsAutoAdvance] = useState(autoAdvance);
+  const [preserveExactEventId] = useState(() => {
+    if (typeof window === 'undefined') {
+      return false;
+    }
+    const { pathname, search, hash } = window.location;
+    const params = new URLSearchParams(search);
+    const currentRequest = parseCompilationPlaybackParams(params, { pathname, hash });
+    return Boolean(currentRequest.exactEventId || params.has('event') || /^\/v\//i.test(pathname));
+  });
   // The clip that reported it loaded or started while it was the active one.
   const [readyClipId, setReadyClipId] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
@@ -469,15 +482,15 @@ export function FullscreenFeed({
   }, [activeVideoId, currentIndex, isAutoAdvance, onAutoAdvanceChange]);
 
   const compilationShareUrl = isAutoAdvance
-    ? getCompilationShareUrl(currentIndex, activeVideoId ?? undefined)
+    ? getCompilationShareUrl(currentIndex, activeVideoId ?? undefined, preserveExactEventId)
     : undefined;
   const handleShareCompilation = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    const url = getCompilationShareUrl(currentIndex, activeVideoId ?? undefined);
+    const url = getCompilationShareUrl(currentIndex, activeVideoId ?? undefined, preserveExactEventId);
     if (url) {
       void shareDirect({ url });
     }
-  }, [activeVideoId, currentIndex, shareDirect]);
+  }, [activeVideoId, currentIndex, preserveExactEventId, shareDirect]);
 
   // Only the active clip's report counts. Read the live id rather than
   // currentIndex: a handoff starts the next clip before its index renders.

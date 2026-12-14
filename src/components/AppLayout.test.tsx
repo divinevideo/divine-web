@@ -493,4 +493,32 @@ describe('AppLayout', () => {
     expect(window.location.search).toBe('?source=search&q=loops&play=compilation&event=video-2');
   });
 
+  it('preserves the #event: exact-event anchor on /play routes when autoplay is toggled off and back on', async () => {
+    const user = userEvent.setup();
+    renderLayout('/search/play?q=loops#event:video-1');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    expect(window.location.pathname).toBe('/search');
+    expect(window.location.search).toBe('?q=loops');
+    expect(window.location.hash).toBe('');
+
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(window.location.pathname).toBe('/search/play');
+    expect(window.location.search).toBe('?q=loops');
+    expect(window.location.hash).toBe('#event:video-2');
+  });
+
+  it('preserves the exact-event query param on /video/ routes when autoplay is toggled off and back on', async () => {
+    const user = userEvent.setup();
+    renderLayout('/video/abc123?source=search&q=loops&play=compilation&event=video-1');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    expect(window.location.pathname).toBe('/video/abc123');
+    expect(window.location.search).toBe('?source=search&q=loops');
+
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(window.location.pathname).toBe('/video/abc123');
+    expect(window.location.search).toBe('?source=search&q=loops&play=compilation&event=video-2');
+  });
+
 });

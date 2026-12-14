@@ -91,17 +91,30 @@ export function AppLayout() {
     locationKey: string;
     pathname: string;
     playPath: boolean;
+    exactEventId: boolean;
   } | null>(null);
   const fullscreenShownRef = useRef<number | null>(null);
   const closedRequestRef = useRef<number | null>(null);
   if (!isOpen && fullscreenOrigin !== null) {
     setFullscreenOrigin(null);
   } else if (isOpen && fullscreenOrigin?.requestId !== requestId) {
+    const liveParams = new URLSearchParams(window.location.search);
+    const liveRequest = parseCompilationPlaybackParams(liveParams, {
+      pathname: window.location.pathname,
+      hash: window.location.hash,
+    });
     setFullscreenOrigin({
       requestId,
       locationKey: location.key,
       pathname: location.pathname,
       playPath: isCompilationPlayPath(location.pathname),
+      exactEventId: Boolean(
+        compilationRequest.exactEventId
+        || searchParams.has('event')
+        || liveRequest.exactEventId
+        || liveParams.has('event')
+        || /^\/v\//i.test(window.location.pathname),
+      ),
     });
   } else if (
     fullscreenOrigin !== null
@@ -223,19 +236,32 @@ export function AppLayout() {
   const handleCompilationAutoAdvanceChange = useCallback((enabled: boolean, activeIndex?: number, activeVideoId?: string) => {
     const { pathname, search, hash } = window.location;
     const params = new URLSearchParams(search);
+    const currentRequest = parseCompilationPlaybackParams(params, { pathname, hash });
+    const preserveExactEventId = Boolean(
+      fullscreenOrigin?.exactEventId
+      || currentRequest.exactEventId
+      || params.has('event')
+      || /^\/v\//i.test(pathname),
+    );
     const canUsePlayPath = supportsCompilationPlayPath(pathname);
     const wasPlayPath = isCompilationPlayPath(pathname);
     const nextPath = enabled && canUsePlayPath
       ? buildCompilationPlayPath(pathname)
       : stripCompilationPlayPath(pathname);
-    const nextHash = enabled && canUsePlayPath ? formatCompilationAnchor({ index: activeIndex ?? 0 }) : wasPlayPath ? '' : hash;
+    const nextHash = enabled && canUsePlayPath
+      ? (preserveExactEventId && activeVideoId
+        ? formatCompilationAnchor({ videoId: activeVideoId, exactEventId: true })
+        : formatCompilationAnchor({ index: activeIndex ?? 0 }))
+      : wasPlayPath
+        ? ''
+        : hash;
 
     if (!enabled || canUsePlayPath) {
       clearCompilationPlaybackParams(params);
     } else {
       params.set('play', 'compilation');
       if (activeVideoId) {
-        if (/^\/v\//i.test(pathname) || params.has('event')) {
+        if (preserveExactEventId) {
           params.set('event', activeVideoId);
           params.delete('video');
         } else {
@@ -251,7 +277,7 @@ export function AppLayout() {
     if (nextUrl !== `${pathname}${search}${hash}`) {
       window.history.replaceState(window.history.state, '', nextUrl);
     }
-  }, []);
+  }, [fullscreenOrigin?.exactEventId]);
 
   return (
     <>

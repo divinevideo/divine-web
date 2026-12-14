@@ -258,6 +258,75 @@ describe('functions/[[path]]', () => {
     expect(html).not.toContain('name="twitter:card" content="player"');
   });
 
+  it('returns 404 from /embed/ when an archive alias resolves to a removed or age-restricted exact event', async () => {
+    const removedEventId = 'd'.repeat(64);
+    const restrictedEventId = 'e'.repeat(64);
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/api/videos/legacy-removed-embed')) {
+        return new Response(JSON.stringify({
+          event: {
+            id: removedEventId,
+            content: 'Removed alias',
+            tags: [
+              ['title', 'Removed alias'],
+              ['imeta', 'url https://media.divine.video/removed.mp4', 'm video/mp4', 'image https://media.divine.video/removed.jpg'],
+            ],
+          },
+          stats: {},
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.endsWith(`/api/videos/${removedEventId}`)) {
+        return new Response('Gone', { status: 410 });
+      }
+      if (url.endsWith('/api/videos/legacy-restricted-embed')) {
+        return new Response(JSON.stringify({
+          event: {
+            id: restrictedEventId,
+            content: 'Stale unflagged embed alias',
+            tags: [
+              ['title', 'Stale unflagged embed alias'],
+              ['imeta', 'url https://media.divine.video/secret-embed.mp4', 'm video/mp4', 'image https://media.divine.video/secret-embed.jpg'],
+            ],
+          },
+          stats: {},
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.endsWith(`/api/videos/${restrictedEventId}`)) {
+        return new Response(JSON.stringify({
+          event: {
+            id: restrictedEventId,
+            content: 'Restricted exact event',
+            tags: [
+              ['title', 'Restricted exact event'],
+              ['imeta', 'url https://media.divine.video/secret-embed.mp4', 'm video/mp4', 'image https://media.divine.video/secret-embed.jpg'],
+            ],
+          },
+          stats: {},
+          age_restricted: true,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return baseFetch(input, init);
+    });
+
+    const removedResponse = await onRequest({
+      request: new Request('https://divine.video/embed/legacy-removed-embed'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+    expect(removedResponse.status).toBe(404);
+    expect(await removedResponse.text()).toBe('Video not found');
+
+    const restrictedResponse = await onRequest({
+      request: new Request('https://divine.video/embed/legacy-restricted-embed'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+    expect(restrictedResponse.status).toBe(404);
+    expect(await restrictedResponse.text()).toBe('Video not found');
+  });
+
   it('keeps an encoded video identifier intact when the path has a trailing slash', async () => {
     const response = await onRequest({
       request: new Request('https://divine.video/video/legacy%3Ftitle/'),
