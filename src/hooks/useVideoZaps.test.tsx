@@ -221,6 +221,77 @@ describe('useVideoZaps', () => {
     expect(result.current.lightningTotalSats).toBe(0);
   });
 
+  it('does not cache false on a transient relay failure for historical revision confirmation, retries while open, and preserves confirmed revisions across later relay failures', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const oldRevision = finalizeEvent({
+        kind: 34236,
+        created_at: 1765490000,
+        content: 'Earlier edit',
+        tags: [['d', V9_VIDEO_D_TAG]],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      const senderSk = generateSecretKey();
+      const eOnlyHistoricalNutzap = finalizeEvent({
+        kind: 9321,
+        created_at: 1765495000,
+        content: 'Old revision zap',
+        tags: [
+          ['proof', V6_PROOF_TAG],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', oldRevision.id],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, senderSk);
+
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [eOnlyHistoricalNutzap],
+        pagination: { next_cursor: null, has_more: false },
+      });
+      // Funnelcake's /api/event/{id} consistently returns 404/null for superseded revisions.
+      mocks.fetchEventById.mockResolvedValue(null);
+      mocks.nostrQuery
+        .mockRejectedValueOnce(new Error('Relay timeout'))
+        .mockResolvedValueOnce([oldRevision])
+        .mockRejectedValue(new Error('Relay timeout after confirmation'));
+
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      );
+      const verifyDleq = vi.fn(async () => true);
+
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper });
+
+      await waitFor(() => expect(mocks.nostrQuery).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.cashuTotalSats).toBe(0);
+
+      // Must retry while history remains open instead of caching false for 5 minutes.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
+      expect(mocks.nostrQuery).toHaveBeenCalledTimes(2);
+      expect(result.current.count).toBe(1);
+
+      // A later transient relay failure on refetch must preserve the confirmed revision and totals.
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ['video-zap-revision'] });
+      });
+      await waitFor(() => expect(mocks.nostrQuery).toHaveBeenCalledTimes(3));
+      expect(result.current.cashuTotalSats).toBe(8);
+      expect(result.current.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('clears previously loaded rows and stops pagination on an authoritative cursor denial (403 / Video not found)', async () => {
     mocks.fetchVideoZaps
       .mockResolvedValueOnce({

@@ -423,13 +423,17 @@ export function useVideoZaps(
     queries: candidateRevisionIds.map((candidateId) => ({
       queryKey: ['video-zap-revision', targetCoordinate ?? '', candidateId] as const,
       enabled: revisionQueriesEnabled,
-      staleTime: 5 * 60_000,
+      staleTime: (query: { state: { data?: boolean } }) =>
+        query.state.data === true ? Infinity : 5 * 60_000,
       gcTime: 10 * 60_000,
       retry: false,
+      refetchInterval: (query: { state: { status: string } }) =>
+        query.state.status === 'error' ? ZAP_VERIFICATION_RETRY_INTERVAL_MS : false,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         if (!target) return false;
         return runRevisionLookupLimited(signal, async () => {
           const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
+          let relayError: unknown = null;
           try {
             const relayEvents = await nostr.query(
               [{ ids: [candidateId], limit: 1 }],
@@ -441,12 +445,16 @@ export function useVideoZaps(
             }
           } catch (err) {
             if (isAbortError(err) && signal.aborted) throw err;
+            relayError = err;
           }
           if (isFunnelcakeAvailable(apiUrl)) {
             const event = await fetchEventById(apiUrl, candidateId, signal);
             if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
               return true;
             }
+          }
+          if (relayError) {
+            throw relayError;
           }
           return false;
         });
