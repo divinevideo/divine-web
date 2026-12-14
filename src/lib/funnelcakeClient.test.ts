@@ -1136,14 +1136,34 @@ describe('funnelcakeClient', () => {
   });
 
   describe('fetchVideoById throwOnError', () => {
-    it.each(['public', 'age', 'blocked', 'unavailable', 'wrong hash', 'missing hash', 'unknown'])(
+    it('does not treat a different revision’s blocked media as removal of the requested event', async () => {
+      const id = 'a'.repeat(64);
+      const sha256 = 'e'.repeat(64);
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '',
+          tags: [['d', 'classic'], ['imeta', 'url https://media.example/revision.mp4', 'm video/mp4']],
+        },
+        stats: { sha256, age_restricted: true },
+      })).mockResolvedValueOnce(Response.json({ sha256, moderated: true, age_restricted: true, blocked: true }));
+      const result = await fetchVideoById(API_URL, 'd'.repeat(64), undefined, undefined, {
+        throwOnError: true, verifyArchiveMedia: true,
+      });
+      expect(result).toMatchObject({ id, age_restricted: true });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['public', 'same blob', 'age', 'blocked', 'unavailable', 'wrong hash', 'missing hash', 'unknown'])(
       'checks the archive blob against the public moderation result (%s)', async (outcome) => {
         const id = 'd'.repeat(64);
         const sha256 = 'e'.repeat(64);
+        const hls = outcome === 'same blob'
+          ? `https://media.divine.video/${sha256}/hls/master.m3u8`
+          : 'https://media.example/other.m3u8';
         vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
           event: {
             id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '',
-            tags: [['d', 'classic'], ['imeta', 'url https://media.example/clip.mp4', 'm video/mp4']],
+            tags: [['d', 'classic'], ['imeta', 'url https://media.example/clip.mp4', 'm video/mp4', `hls ${hls}`]],
           },
           stats: { moderation_labels: [], sha256: outcome === 'missing hash' ? '' : sha256 },
         })).mockResolvedValueOnce(outcome === 'unavailable'
@@ -1160,6 +1180,7 @@ describe('funnelcakeClient', () => {
         } else {
           const raw = await lookup;
           expect(raw?.id).toBe(id);
+          expect(raw?.hls_url).toBe(outcome === 'same blob' ? hls : undefined);
           expect(Boolean(raw?.age_restricted)).toBe(outcome === 'age');
           expect(global.fetch).toHaveBeenCalledWith(`https://moderation-api.divine.video/check-result/${sha256}`, expect.anything());
         }

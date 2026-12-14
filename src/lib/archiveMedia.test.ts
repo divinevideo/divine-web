@@ -17,6 +17,11 @@ describe('archiveMediaHash', () => {
     expect(archiveMediaHash({ event }, url)).toBe(hash);
   });
 
+  it('matches a split key/value imeta rendition', () => {
+    const event = { tags: [tagged, ['imeta', 'url', url, 'x', hash]] };
+    expect(archiveMediaHash({ event }, url)).toBe(hash);
+  });
+
   it('withholds a conflicting hash for a Divine media URL', () => {
     const media = `https://media.divine.video/${'c'.repeat(64)}/720p.mp4`;
     const event = { tags: [['imeta', `url ${media}`, `x ${hash}`]] };

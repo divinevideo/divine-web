@@ -431,17 +431,18 @@ describe('original classic video paths', () => {
     }
   });
 
-  it('keeps ordinary player cards and embeds working without archive checks', async () => {
+  it.each(['ordinary-d', eventId])('keeps ordinary player cards and embeds working without archive checks (%s)', async (identifier) => {
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
-      event: { id: eventId, tags: [['imeta', 'url https://media.example/ordinary.mp4']] },
+      event: { id: eventId, tags: [['d', 'ordinary-d'], ['imeta', 'url https://media.example/ordinary.mp4']] },
       stats: {},
     }));
     try {
       const card = await dispatch(`/video/${eventId}`, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
       expect(await card.text()).toContain('name="twitter:card" content="player"');
-      const embed = await dispatch(`/embed/${eventId}`, 'divine.video');
+      const embed = await dispatch(`/embed/${identifier}`, 'divine.video');
       expect(embed.status).toBe(200);
       expect(await embed.text()).toContain('https://media.example/ordinary.mp4');
+      expect(spy).toHaveBeenCalledTimes(2);
     } finally {
       spy.mockRestore();
     }
@@ -466,7 +467,9 @@ describe('original classic video paths', () => {
       }
       const card = await dispatch(`/video/${eventId}`, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
       expect(await card.text()).not.toContain('media.example/clip');
-      expect((await dispatch(`/embed/${eventId}`, 'divine.video')).status).toBe(404);
+      const embed = await dispatch(`/embed/${eventId}`, 'divine.video');
+      expect(embed.status).toBe(404);
+      expect(embed.headers.get('cache-control')).toBe('no-store');
     } finally {
       spy.mockRestore();
     }

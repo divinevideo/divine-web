@@ -232,7 +232,7 @@ async function routeRequest(event) {
         console.error('Embed: failed to fetch video metadata:', e.message);
       }
       if (!videoMeta?.videoUrl || videoMeta.age_restricted) {
-        return new Response('Video not found', { status: 404 });
+        return new Response('Video not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       }
       const html = renderEmbedPage({
         videoUrl: videoMeta.videoUrl,
@@ -1145,7 +1145,8 @@ async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
     return { status: 'error' };
   }
   console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
-  return { status: 'ok', meta, archive: isArchiveClip(result), hash: archiveMediaHash(result, meta.videoUrl) };
+  const dTag = result.event.tags?.find(tag => tag[0] === 'd')?.[1];
+  return { status: 'ok', meta, dTag, archive: isArchiveClip(result), hash: archiveMediaHash(result, meta.videoUrl) };
 }
 
 function fetchArchiveModeration(url) {
@@ -1184,7 +1185,9 @@ async function fetchVideoMetadataWithStatus(
       return primary;
     }
 
-    if (!verifyExactEvent && !primary.archive) return primary;
+    // A matching d tag identifies an ordinary direct embed, not an origin alias.
+    const ordinaryEmbed = !isLegacyAlias && primary.dTag === decodeRouteId(videoId);
+    if (!primary.archive && (!verifyExactEvent || ordinaryEmbed)) return primary;
     const meta = primary.meta;
     if (!meta.id) return { status: 'error' };
     if (meta.id.toLowerCase() !== decodeRouteId(videoId).toLowerCase()) {

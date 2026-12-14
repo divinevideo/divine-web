@@ -15,6 +15,23 @@ function normalizeHash(value: unknown) {
   return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value) ? value.toLowerCase() : undefined;
 }
 
+export function divineMediaHash(url?: string) {
+  return url ? /^https:\/\/(?:media|cdn)\.divine\.video\/([a-f0-9]{64})(?:[./?#]|$)/i.exec(url)?.[1]?.toLowerCase() : undefined;
+}
+
+// Match both imeta encodings accepted by videoParser, retaining duplicate fields
+// so two different hashes or URLs cannot silently overwrite each other.
+function imetaValues(tag: string[], key: string) {
+  if (tag[1]?.includes(' ')) {
+    return tag.filter(field => field.startsWith(key + ' ')).map(field => field.slice(key.length + 1).trim());
+  }
+  const values: string[] = [];
+  for (let i = 1; i + 1 < tag.length; i += 2) {
+    if (tag[i] === key) values.push(tag[i + 1]);
+  }
+  return values;
+}
+
 export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) {
   if (!mediaUrl) return undefined;
   const hashes = new Set<string>();
@@ -24,14 +41,12 @@ export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) 
   };
   const tags = detail.event.tags ?? [];
   const renditions = tags.filter(tag => tag[0] === 'imeta');
-  add(/^https:\/\/(?:media|cdn)\.divine\.video\/([a-f0-9]{64})(?:[./?#]|$)/i.exec(mediaUrl)?.[1]);
+  add(divineMediaHash(mediaUrl));
   for (const tag of renditions) {
-    const urls = tag.filter(field => field.startsWith('url ')).map(field => field.slice(4).trim());
+    const urls = imetaValues(tag, 'url');
     if (!urls.includes(mediaUrl)) continue;
     if (urls.length !== 1) return undefined;
-    for (const field of tag) {
-      if (field.startsWith('x ')) add(field.slice(2));
-    }
+    imetaValues(tag, 'x').forEach(add);
   }
   if (renditions.length <= 1) {
     add(detail.stats?.sha256);

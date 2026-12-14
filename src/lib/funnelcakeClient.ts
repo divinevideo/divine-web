@@ -22,7 +22,7 @@ import type { NostrSigner } from '@nostrify/nostrify';
 import { createNip98AuthHeader } from '@/lib/nip98Auth';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
 import { extractVideoMetadata } from '@/lib/videoParser';
-import { archiveMediaHash, checkArchiveMedia } from './archiveMedia';
+import { archiveMediaHash, checkArchiveMedia, divineMediaHash } from './archiveMedia';
 import { shareRequest } from '@/lib/sharedRequest';
 
 /**
@@ -850,8 +850,12 @@ export async function fetchVideoById(
           || event.tags.some(t => t[0] === 'l' && t[1] === 'vine-archive');
         const metadata = extractVideoMetadata(event);
 
-        const mediaDecision = options?.verifyArchiveMedia
-          ? await checkArchiveMedia(archiveMediaHash(response, metadata?.url), url => fetch(url, {
+        // A replacement can carry stricter flags, but its blob cannot establish
+        // that the pinned event was removed. Let the hook reconcile the IDs.
+        const verifyMedia = options?.verifyArchiveMedia && event.id === identifier;
+        const mediaHash = verifyMedia ? archiveMediaHash(response, metadata?.url) : undefined;
+        const mediaDecision = verifyMedia
+          ? await checkArchiveMedia(mediaHash, url => fetch(url, {
             signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]),
           }))
           : undefined;
@@ -874,7 +878,8 @@ export async function fetchVideoById(
           content: event.content,
           thumbnail: metadata?.thumbnailUrl,
           video_url: metadata?.url ?? '',
-          hls_url: metadata?.hlsUrl,
+          hls_url: !verifyMedia || metadata?.hlsUrl === metadata?.url || divineMediaHash(metadata?.hlsUrl) === mediaHash
+            ? metadata?.hlsUrl : undefined,
           author_name: stats.author_name,
           author_avatar: stats.author_avatar,
           reactions: stats.reactions,

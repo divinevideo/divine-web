@@ -173,7 +173,8 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     // social previews and embeds match the hydrated player's moderation and removal state.
     const checkMedia = isLegacyAlias || isArchiveClip(payload);
     const shouldVerifyExactEvent = checkMedia
-      || (url.pathname.startsWith('/embed/') && !/^[0-9a-f]{64}$/i.test(identifier));
+      || (url.pathname.startsWith('/embed/') && !/^[0-9a-f]{64}$/i.test(identifier)
+        && payload.event.tags?.find(tag => tag[0] === 'd')?.[1] !== identifier);
     const resolvedEventId = payload.event.id;
     if (shouldVerifyExactEvent && !resolvedEventId) return null;
     if (shouldVerifyExactEvent && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
@@ -418,7 +419,7 @@ export async function onRequest(context: {
   if (embedMatch) {
     const meta = await fetchVideoMeta(url, embedMatch[1]);
     if (!meta?.videoUrl) {
-      return new Response('Video not found', { status: 404 });
+      return new Response('Video not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
 
     return new Response(renderEmbedPage(meta), {
