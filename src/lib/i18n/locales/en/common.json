@@ -364,6 +364,8 @@
     "weblnFailedTitle": "WebLN payment failed",
     "railFailedDescription": "{{error}}. Trying another way to pay.",
     "weblnRetryFailedDescription": "Your browser wallet didn't pay it. Scan or copy the invoice below to pay.",
+    "walletStorageFailedTitle": "Wallet couldn't save.",
+    "walletStorageFailedDescription": "Browser storage failed before any sats were sent. Free up space or try again.",
     "failedTitle": "Zap failed",
     "recentZapsSummary": "Recent zaps · {{total}} sats",
     "loadMoreZaps": "Load more zaps",

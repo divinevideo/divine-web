@@ -364,6 +364,8 @@
     "weblnFailedTitle": "Thanh toán WebLN thất bại",
     "railFailedDescription": "{{error}}. Đang thử cách thanh toán khác.",
     "weblnRetryFailedDescription": "Ví trình duyệt chưa thanh toán. Quét hoặc sao chép hóa đơn bên dưới để trả.",
+    "walletStorageFailedTitle": "Không thể lưu ví.",
+    "walletStorageFailedDescription": "Bộ nhớ trình duyệt bị lỗi trước khi gửi sat nào. Giải phóng dung lượng hoặc thử lại.",
     "failedTitle": "Zap thất bại",
     "recentZapsSummary": "Zap gần đây · {{total}} sats",
     "loadMoreZaps": "Tải thêm zap",

@@ -364,6 +364,8 @@
     "weblnFailedTitle": "WebLN ادائیگی ناکام ہو گئی",
     "railFailedDescription": "{{error}}۔ ادائیگی کا دوسرا طریقہ آزما رہے ہیں۔",
     "weblnRetryFailedDescription": "آپ کے براؤزر والیٹ نے ادائیگی نہیں کی۔ ادائیگی کے لیے نیچے دی گئی انوائس اسکین یا کاپی کریں۔",
+    "walletStorageFailedTitle": "والیٹ محفوظ نہیں ہو سکا۔",
+    "walletStorageFailedDescription": "کسی بھی سیٹ کے بھیجے جانے سے پہلے براؤزر اسٹوریج ناکام ہو گیا۔ جگہ خالی کریں یا دوبارہ کوشش کریں۔",
     "failedTitle": "Zap ناکام ہو گیا",
     "recentZapsSummary": "حالیہ زیپس · {{total}} سیٹس",
     "loadMoreZaps": "مزید زیپس لوڈ کریں",

@@ -364,6 +364,8 @@
     "weblnFailedTitle": "WebLN-betaling mislukt",
     "railFailedDescription": "{{error}}. We proberen een andere manier van betalen.",
     "weblnRetryFailedDescription": "Je browserwallet heeft niet betaald. Scan of kopieer de factuur hieronder om te betalen.",
+    "walletStorageFailedTitle": "Wallet kon niet opslaan.",
+    "walletStorageFailedDescription": "Browseropslag mislukte voordat er sats werden verzonden. Maak ruimte vrij of probeer opnieuw.",
     "failedTitle": "Zap mislukt",
     "recentZapsSummary": "Recente zaps · {{total}} sats",
     "loadMoreZaps": "Meer zaps laden",

@@ -364,6 +364,8 @@
     "weblnFailedTitle": "Pagamento WebLN non riuscito",
     "railFailedDescription": "{{error}}. Proviamo un altro modo di pagare.",
     "weblnRetryFailedDescription": "Il portafoglio del browser non ha pagato. Scansiona o copia la fattura qui sotto per pagare.",
+    "walletStorageFailedTitle": "Impossibile salvare il portafoglio.",
+    "walletStorageFailedDescription": "L'archiviazione del browser non è riuscita prima dell'invio dei sat. Libera spazio o riprova.",
     "failedTitle": "Zap non riuscito",
     "recentZapsSummary": "Zap recenti · {{total}} sats",
     "loadMoreZaps": "Carica altri zap",

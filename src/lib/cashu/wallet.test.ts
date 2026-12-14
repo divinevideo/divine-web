@@ -1729,13 +1729,80 @@ describe('nutzaps', () => {
     expect(persistentAbort).toEqual({ status: 'failed', reason: 'storage-error', message: 'disk full' });
     expect(persistentCleanup.wallet.getSnapshot().total).toBe(100);
 
-    // Once storage recovers, the next send cleans up the aborted unsent op and pays.
+    // Once storage recovers, a brand-new wallet instance sharing the store also
+    // recognises the aborted unsent op, clears it, records `unsigned`, and pays
+    // instead of returning a false payment-pending.
     failCleanupWrites = false;
-    const afterRecovery = await persistentCleanup.wallet.sendNutzap(recipientInfo(), 21, target, 'Recovered', {
+    const secondInstance = sender({
+      relay: persistentCleanup.relay,
+      mint: persistentCleanup.mint,
+      store: persistentCleanup.store,
+    });
+    await secondInstance.wallet.load();
+    expect(await secondInstance.wallet.settleEarlierNutzap(target)).toBeNull();
+    const afterRecovery = await secondInstance.wallet.sendNutzap(recipientInfo(), 21, target, 'Recovered', {
       refreshRouting: async () => recipientInfo(),
     });
     expect(afterRecovery).toEqual({ status: 'paid', spent: 21 });
     expect((await persistentCleanup.store.read()).pendingOps).toHaveLength(0);
+
+    // 10. A second tab that observed the lock op in `pendingOps` before the first
+    // tab aborted and cleaned it up reads the `unsigned` settlement record and
+    // returns null instead of payment-pending.
+    let crossTabLockHeld = false;
+    let releaseCrossTabLock = () => {};
+    const sharedExclusiveLocks = {
+      request: async <T>(_name: string, fn: () => Promise<T>): Promise<T> => {
+        while (crossTabLockHeld) {
+          await new Promise<void>((resolve) => {
+            const prev = releaseCrossTabLock;
+            releaseCrossTabLock = () => {
+              prev();
+              resolve();
+            };
+          });
+        }
+        crossTabLockHeld = true;
+        try {
+          return await fn();
+        } finally {
+          crossTabLockHeld = false;
+          releaseCrossTabLock();
+        }
+      },
+    } as unknown as Pick<LockManager, 'request'>;
+    const tab1 = sender({ locks: sharedExclusiveLocks });
+    await tab1.wallet.load();
+    await fund(tab1, 100);
+    const tab2 = sender({
+      relay: tab1.relay,
+      mint: tab1.mint,
+      store: tab1.store,
+      locks: sharedExclusiveLocks,
+    });
+    await tab2.wallet.load();
+
+    let tab1RefreshCount = 0;
+    let tab2SettlePromise: Promise<unknown> | null = null;
+    const tab1Abort = await tab1.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => {
+        tab1RefreshCount += 1;
+        if (tab1RefreshCount === 1) return recipientInfo();
+        // While Tab 1 holds the exclusive lock and has already journaled pendingOps,
+        // Tab 2 starts settleEarlierNutzap and observes the pending lock op before
+        // queuing behind Tab 1's lock.
+        tab2SettlePromise = tab2.wallet.settleEarlierNutzap(target);
+        // Yield so Tab 2 finishes its unlocked store.read() before Tab 1 cleans up.
+        await Promise.resolve();
+        await Promise.resolve();
+        return null;
+      },
+    });
+    expect(tab1Abort).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(tab2SettlePromise).not.toBeNull();
+    expect(await tab2SettlePromise).toBeNull();
+    expect((await tab1.store.read()).pendingOps).toHaveLength(0);
+    expect((await tab1.store.read()).settledLockOps.some((entry) => entry.status === 'unsigned')).toBe(true);
   });
 
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {

@@ -148,6 +148,7 @@ export function useZaps(
       // 1. Nutzap: refresh recipient routing before and again inside the wallet
       // lock right before locking ecash so replaced, withdrawn, or expired kind
       // 10019 routing is never used even if waiting on another tab's wallet lock.
+      let nutzapStorageError: string | undefined;
       if (wallet && isNutzapSendEnabled() && recipient) {
         const refreshRouting = () => fetchVerifiedNutzapInfo({
           apiUrl,
@@ -170,12 +171,23 @@ export function useZaps(
             return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
           }
           if (sent.status === 'unknown') return stopAsPending();
+          if (sent.reason === 'storage-error') {
+            nutzapStorageError = sent.message ?? '';
+          }
         }
       }
 
       // 2. Lightning zap: get an invoice for a signed zap request.
       const endpoint = await resolveZapEndpoint({ lud16, lud06 });
       if (!endpoint) {
+        if (nutzapStorageError !== undefined) {
+          toast({
+            title: t('zapDialog.walletStorageFailedTitle'),
+            description: t('zapDialog.walletStorageFailedDescription'),
+            variant: 'destructive',
+          });
+          return;
+        }
         toast({
           title: t('zapDialog.cannotReceiveTitle'),
           description: t('zapDialog.cannotReceiveDescription'),

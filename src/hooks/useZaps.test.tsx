@@ -507,5 +507,31 @@ describe('useZaps', () => {
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(toastTitles()).toContain('zapDialog.zappedTitle');
     });
+
+    it('surfaces the wallet storage failure toast for Cashu-only recipients instead of saying the creator cannot receive zaps', async () => {
+      mocks.nutzapsEnabled = true;
+      mocks.authorMetadata = {};
+      mocks.resolveZapEndpoint.mockResolvedValue(null);
+      mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'found', event: V9_NUTZAP_INFO });
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.sendNutzap.mockResolvedValue({
+        status: 'failed',
+        reason: 'storage-error',
+        message: 'disk full',
+      });
+
+      const { result } = setup();
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+      mocks.toast.mockClear();
+
+      await act(() => result.current.zap(21, 'Storage test'));
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+      expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'zapDialog.walletStorageFailedTitle',
+        description: 'zapDialog.walletStorageFailedDescription',
+        variant: 'destructive',
+      }));
+      expect(toastTitles()).not.toContain('zapDialog.cannotReceiveTitle');
+    });
   });
 });

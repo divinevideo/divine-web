@@ -364,6 +364,8 @@
     "weblnFailedTitle": "WebLN 支付失败",
     "railFailedDescription": "{{error}}。正在尝试其他支付方式。",
     "weblnRetryFailedDescription": "浏览器钱包未完成支付。扫描或复制下方发票即可付款。",
+    "walletStorageFailedTitle": "无法保存钱包。",
+    "walletStorageFailedDescription": "在发送任何聪之前浏览器存储失败。请释放空间或重试。",
     "failedTitle": "Zap 失败",
     "recentZapsSummary": "最近的 Zap · {{total}} sats",
     "loadMoreZaps": "加载更多 Zap",

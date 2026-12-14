@@ -61,6 +61,38 @@ const DEPOSIT_RECORD_SECONDS = 24 * 60 * 60;
 const DEPOSIT_EXPIRY_GRACE_SECONDS = 60 * 60;
 const MAX_REMEMBERED_IDS = 2000;
 const MAX_SETTLED_LOCK_OPS = 200;
+const MAX_ABORTED_UNSENT_LOCKS = 64;
+const abortedUnsentLocksByStore = new WeakMap<WalletStore, Set<string>>();
+
+function abortedUnsentLocksStorageKey(pubkey: string): string {
+  return `divine:cashu:aborted-unsent-locks:${pubkey}`;
+}
+
+function readAbortedUnsentLocksFromStorage(pubkey: string): string[] {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(abortedUnsentLocksStorageKey(pubkey));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeAbortedUnsentLocksToStorage(pubkey: string, ids: string[]): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const key = abortedUnsentLocksStorageKey(pubkey);
+    if (ids.length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(ids.slice(-MAX_ABORTED_UNSENT_LOCKS)));
+    }
+  } catch {
+    // Best-effort cross-tab hint; ignore unavailable or full WebStorage.
+  }
+}
 /** Most quotes the Lightning address server accepts in one report. */
 const LIGHTNING_REPORT_BATCH = 200;
 /**
@@ -309,7 +341,38 @@ function remember(ids: string[], added: string[]): string[] {
 }
 
 export class CashuWallet {
-  private readonly abortedUnsentLockOps = new Set<string>();
+  private markAbortedUnsentLockOp(id: string): void {
+    let set = abortedUnsentLocksByStore.get(this.deps.store);
+    if (!set) {
+      set = new Set<string>();
+      abortedUnsentLocksByStore.set(this.deps.store, set);
+    }
+    set.add(id);
+    if (set.size > MAX_ABORTED_UNSENT_LOCKS) {
+      const oldest = set.values().next().value;
+      if (oldest !== undefined) set.delete(oldest);
+    }
+    const stored = readAbortedUnsentLocksFromStorage(this.deps.pubkey);
+    if (!stored.includes(id)) {
+      writeAbortedUnsentLocksToStorage(this.deps.pubkey, [...stored, id]);
+    }
+  }
+
+  private unmarkAbortedUnsentLockOp(id: string): void {
+    abortedUnsentLocksByStore.get(this.deps.store)?.delete(id);
+    const stored = readAbortedUnsentLocksFromStorage(this.deps.pubkey);
+    if (stored.includes(id)) {
+      writeAbortedUnsentLocksToStorage(
+        this.deps.pubkey,
+        stored.filter((entry) => entry !== id),
+      );
+    }
+  }
+
+  private isAbortedUnsentLockOp(id: string): boolean {
+    if (abortedUnsentLocksByStore.get(this.deps.store)?.has(id)) return true;
+    return readAbortedUnsentLocksFromStorage(this.deps.pubkey).includes(id);
+  }
   private status: WalletStatus = 'idle';
   private privkey: string | null = null;
   /** Keys of wallets of ours that were replaced; nutzaps and quotes locked to them can still be collected. */
@@ -857,6 +920,14 @@ export class CashuWallet {
   private async resolveOperation(id: string, refused = false): Promise<Resolution> {
     const operation = (await this.readState()).pendingOps.find((pending) => pending.id === id);
     if (!operation) return { status: 'absent' };
+    if (operation.kind === 'lock' && this.isAbortedUnsentLockOp(id)) {
+      await this.update((state) => {
+        forgetOperation(state, id);
+        recordSettledLockOp(state, { id, status: 'unsigned' });
+      });
+      this.unmarkAbortedUnsentLockOp(id);
+      return { status: 'unsigned' };
+    }
     const { mint } = operation;
 
     const restored = await this.deps.mint.restoreOutputs(mint, operation.outputs);
@@ -1525,7 +1596,9 @@ export class CashuWallet {
           const outcomes = lockOps.map((pending) => state.settledLockOps.find((entry) => entry.id === pending.id));
           const delivered = outcomes.find((outcome): outcome is { id: string; status: 'delivered'; delivered: number } => outcome?.status === 'delivered');
           if (delivered) return { status: 'paid', delivered: delivered.delivered };
-          if (outcomes.every((outcome) => outcome?.status === 'unsigned')) return null;
+          if (outcomes.every((outcome, idx) => outcome?.status === 'unsigned' || this.isAbortedUnsentLockOp(lockOps[idx].id))) {
+            return null;
+          }
         }
         return { status: 'unknown', reason: 'payment-pending' };
       } catch (error) {
@@ -1566,10 +1639,13 @@ export class CashuWallet {
     // The locking request itself was never heard back from.
     let open = false;
     for (const operation of state.pendingOps.filter((pending) => pending.kind === 'lock' && sameTarget(pending.nutzap?.target, target))) {
-      if (this.abortedUnsentLockOps.has(operation.id)) {
+      if (this.isAbortedUnsentLockOp(operation.id)) {
         try {
-          await this.update((pendingState) => forgetOperation(pendingState, operation.id));
-          this.abortedUnsentLockOps.delete(operation.id);
+          await this.update((pendingState) => {
+            forgetOperation(pendingState, operation.id);
+            recordSettledLockOp(pendingState, { id: operation.id, status: 'unsigned' });
+          });
+          this.unmarkAbortedUnsentLockOp(operation.id);
         } catch {
           // Storage is still unavailable; this op was aborted before swap dispatch,
           // so never treat it as a potentially-sent pending payment.
@@ -1666,13 +1742,16 @@ export class CashuWallet {
         let lastError: unknown;
         for (let attempt = 0; attempt < CLEAR_UNSENT_LOCK_ATTEMPTS; attempt += 1) {
           try {
-            await this.update((pendingState) => forgetOperation(pendingState, operationId));
+            await this.update((pendingState) => {
+              forgetOperation(pendingState, operationId);
+              recordSettledLockOp(pendingState, { id: operationId, status: 'unsigned' });
+            });
             return;
           } catch (error) {
             lastError = error;
           }
         }
-        this.abortedUnsentLockOps.add(operationId);
+        this.markAbortedUnsentLockOp(operationId);
         console.warn('[cashu] Failed to clear unsent lock journal entry after retries', lastError);
         const detail = lastError instanceof Error ? lastError.message : undefined;
         throw new RoutingAbortBeforeCommit('storage-error', detail);

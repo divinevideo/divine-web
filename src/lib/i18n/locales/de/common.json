@@ -364,6 +364,8 @@
     "weblnFailedTitle": "WebLN-Zahlung fehlgeschlagen",
     "railFailedDescription": "{{error}}. Wir versuchen einen anderen Zahlungsweg.",
     "weblnRetryFailedDescription": "Deine Browser-Wallet hat nicht gezahlt. Scanne oder kopiere die Rechnung unten zum Bezahlen.",
+    "walletStorageFailedTitle": "Wallet konnte nicht speichern.",
+    "walletStorageFailedDescription": "Der Browser-Speicher schlug fehl, bevor Sats gesendet wurden. Gib Speicher frei oder versuche es erneut.",
     "failedTitle": "Zap fehlgeschlagen",
     "recentZapsSummary": "Letzte Zaps · {{total}} Sats",
     "loadMoreZaps": "Weitere Zaps laden",

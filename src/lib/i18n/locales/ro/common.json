@@ -364,6 +364,8 @@
     "weblnFailedTitle": "Plata WebLN a eșuat",
     "railFailedDescription": "{{error}}. Încercăm altă modalitate de plată.",
     "weblnRetryFailedDescription": "Portofelul browserului nu a plătit. Scanează sau copiază factura de mai jos pentru a plăti.",
+    "walletStorageFailedTitle": "Portofelul nu a putut salva.",
+    "walletStorageFailedDescription": "Stocarea browserului a eșuat înainte de a trimite sats. Eliberează spațiu sau încearcă din nou.",
     "failedTitle": "Zap-ul a eșuat",
     "recentZapsSummary": "Zap-uri recente · {{total}} sats",
     "loadMoreZaps": "Încarcă mai multe zap-uri",

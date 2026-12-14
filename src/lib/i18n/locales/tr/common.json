@@ -364,6 +364,8 @@
     "weblnFailedTitle": "WebLN ödemesi başarısız oldu",
     "railFailedDescription": "{{error}}. Başka bir ödeme yolu deniyoruz.",
     "weblnRetryFailedDescription": "Tarayıcı cüzdanın ödemeyi yapmadı. Ödemek için aşağıdaki faturayı tara veya kopyala.",
+    "walletStorageFailedTitle": "Cüzdan kaydedilemedi.",
+    "walletStorageFailedDescription": "Hiç sat gönderilmeden önce tarayıcı depolaması başarısız oldu. Yer aç veya tekrar dene.",
     "failedTitle": "Zap başarısız oldu",
     "recentZapsSummary": "Son zapler · {{total}} sats",
     "loadMoreZaps": "Daha fazla zap yükle",

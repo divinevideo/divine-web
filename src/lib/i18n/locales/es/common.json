@@ -364,6 +364,8 @@
     "weblnFailedTitle": "Falló el pago con WebLN",
     "railFailedDescription": "{{error}}. Probando otra forma de pago.",
     "weblnRetryFailedDescription": "Tu cartera del navegador no la pagó. Escanea o copia la factura de abajo para pagar.",
+    "walletStorageFailedTitle": "No se pudo guardar la cartera.",
+    "walletStorageFailedDescription": "Falló el almacenamiento del navegador antes de enviar sats. Libera espacio o inténtalo de nuevo.",
     "failedTitle": "Falló el zap",
     "recentZapsSummary": "Zaps recientes · {{total}} sats",
     "loadMoreZaps": "Cargar más zaps",
