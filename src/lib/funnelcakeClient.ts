@@ -1658,15 +1658,27 @@ function isRawNostrEvent(value: unknown): value is NostrEvent {
   );
 }
 
+export interface FetchUserNutzapInfoOptions {
+  /**
+   * Whether transport failures and successes should update the shared
+   * Funnelcake host circuit breaker. Defaults to `true`. Callers with shorter
+   * early-fallback budgets (e.g. `fetchVerifiedNutzapInfo`) pass `false` so
+   * slow or degraded kind-10019 lookups cannot disable unrelated core feeds.
+   */
+  recordHealth?: boolean;
+}
+
 export async function fetchUserNutzapInfo(
   apiUrl: string = API_CONFIG.funnelcake.baseUrl,
   pubkey: string,
   signal?: AbortSignal,
+  options: FetchUserNutzapInfoOptions = {},
 ): Promise<FunnelcakeNutzapInfoResult> {
   if (!pubkey || pubkey === '.' || pubkey === '..') {
     return { status: 'unavailable' };
   }
 
+  const recordHealth = options.recordHealth ?? true;
   const endpoint = API_CONFIG.funnelcake.endpoints.userNutzapInfo.replace(
     '{pubkey}',
     encodeURIComponent(pubkey),
@@ -1706,7 +1718,9 @@ export async function fetchUserNutzapInfo(
     }
 
     if (!response.ok) {
-      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
+      if (recordHealth) {
+        recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
+      }
       return { status: 'unavailable' };
     }
 
@@ -1715,10 +1729,17 @@ export async function fetchUserNutzapInfo(
       return { status: 'unavailable' };
     }
 
-    recordFunnelcakeSuccess(apiUrl);
+    if (recordHealth) {
+      recordFunnelcakeSuccess(apiUrl);
+    }
     return { status: 'found', event: data };
   } catch (err) {
     const signalTimedOut = isTimeoutRequestError(combinedSignal.reason);
+    const callerTimedOut = Boolean(
+      signal?.aborted
+      && !timeoutSignal.aborted
+      && isTimeoutRequestError(signal.reason),
+    );
     const abortedByCaller = signal?.aborted
       && combinedSignal.reason === signal.reason
       && !signalTimedOut;
@@ -1728,8 +1749,10 @@ export async function fetchUserNutzapInfo(
       throw err;
     }
 
-    const message = err instanceof Error ? err.message : 'Unknown error';
-    recordFunnelcakeFailure(apiUrl, message);
+    if (recordHealth && !callerTimedOut) {
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      recordFunnelcakeFailure(apiUrl, message);
+    }
     return { status: 'unavailable' };
   }
 }

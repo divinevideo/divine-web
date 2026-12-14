@@ -14,6 +14,7 @@ import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { isHex64 } from '@/lib/cashu/keys';
 import { tryNormalizeMintUrl } from '@/lib/cashu/mintUrl';
 import { KIND_NUTZAP, type WireProof } from '@/lib/cashu/nip60';
+import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { fetchEventById, fetchVideoZaps } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { isAbortError } from '@/lib/funnelcakeFallbackReporting';
@@ -427,24 +428,30 @@ export function useVideoZaps(
         query.state.data === true ? Infinity : 5 * 60_000,
       gcTime: 10 * 60_000,
       retry: false,
-      refetchInterval: (query: { state: { status: string } }) =>
-        query.state.status === 'error' ? ZAP_VERIFICATION_RETRY_INTERVAL_MS : false,
+      refetchInterval: (query: { state: { status: string; data?: boolean } }) =>
+        query.state.status === 'error' && query.state.data !== true
+          ? ZAP_VERIFICATION_RETRY_INTERVAL_MS
+          : false,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
         if (!target) return false;
         return runRevisionLookupLimited(signal, async () => {
           const wsSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_WS_TIMEOUT_MS)]);
+          const filters = [{ ids: [candidateId], limit: 1 }];
           let relayError: unknown = null;
           try {
-            const relayEvents = await nostr.query(
-              [{ ids: [candidateId], limit: 1 }],
-              { signal: wsSignal, relays: [PRIMARY_RELAY.url] },
-            );
+            // Production Nostrify NPool.query() swallows timeouts and CLOSED before EOSE,
+            // returning []. Use readUntilEose when the pool exposes relay().req() so an
+            // incomplete relay read throws instead of caching a 5-minute negative result.
+            const relayEvents = typeof (nostr as Partial<RelaySource>).relay === 'function'
+              ? await readUntilEose(nostr as RelaySource, PRIMARY_RELAY.url, filters, wsSignal)
+              : await nostr.query(filters, { signal: wsSignal, relays: [PRIMARY_RELAY.url] });
             const match = relayEvents.find((event) => event.id === candidateId);
             if (match && isVerifiedHistoricalVideoRevision(match, target)) {
               return true;
             }
+            wsSignal.throwIfAborted();
           } catch (err) {
-            if (isAbortError(err) && signal.aborted) throw err;
+            if (signal.aborted || (isAbortError(err) && !wsSignal.aborted)) throw err;
             relayError = err;
           }
           if (isFunnelcakeAvailable(apiUrl)) {

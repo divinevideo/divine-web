@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { NostrSigner } from '@nostrify/nostrify';
-import { recordFunnelcakeFailure } from './funnelcakeHealth';
+import { recordFunnelcakeFailure, recordFunnelcakeSuccess } from './funnelcakeHealth';
 import { createNip98AuthHeader } from './nip98Auth';
 import { SYNTHETIC_NSEC } from '@/test/secretKeyFixture';
 
@@ -1199,6 +1199,53 @@ describe('funnelcakeClient', () => {
       vi.mocked(global.fetch).mockRejectedValueOnce(abortError);
       await expect(fetchUserNutzapInfo(API_URL, TEST_PUBKEY, controller.signal)).rejects.toThrow();
       expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+    });
+
+    it('fetchUserNutzapInfo keeps caller-deadline timeouts and recordHealth:false out of the shared circuit breaker', async () => {
+      const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+
+      // Caller passes a shorter TimeoutError budget than the global 5s host timeout.
+      vi.mocked(global.fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY, AbortSignal.timeout(25))).toEqual({
+        status: 'unavailable',
+      });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      // Explicit recordHealth: false suppresses both failure and success writes to the shared breaker.
+      vi.mocked(global.fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY, undefined, { recordHealth: false })).toEqual({
+        status: 'unavailable',
+      });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      const event = {
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 1765500000,
+        kind: 10019,
+        tags: [['mint', 'https://mint.example.com', 'sat']],
+        content: '',
+        sig: '2'.repeat(128),
+      };
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => event,
+      } as Response);
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY, undefined, { recordHealth: false })).toEqual({
+        status: 'found',
+        event,
+      });
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
     });
 
     it('fetchVideoZaps fetches paginated raw zap events and passes cursor', async () => {

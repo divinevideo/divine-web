@@ -289,5 +289,92 @@ describe('fetchVerifiedNutzapInfo', () => {
     expect(outerSignal.aborted).toBe(false);
     expect(sawLiveWsSignal).toBe(true);
     expect(info?.mints[0].normalized).toBe(MINT_1);
+    expect(mocks.fetchUserNutzapInfo).toHaveBeenCalledWith(
+      API_URL,
+      NOSTR_PUBKEY,
+      expect.any(AbortSignal),
+      { recordHealth: false },
+    );
+  });
+
+  it('leaves the shared Funnelcake circuit breaker healthy for unrelated REST reads across repeated slow or failing kind-10019 fallbacks', async () => {
+    vi.resetModules();
+    vi.doUnmock('@/lib/funnelcakeClient');
+    vi.doUnmock('@/lib/funnelcakeHealth');
+
+    const { fetchVerifiedNutzapInfo: realFetchVerifiedNutzapInfo } = await import('./nutzapInfo');
+    const { fetchEventById } = await import('@/lib/funnelcakeClient');
+    const {
+      getFunnelcakeStatus,
+      isFunnelcakeAvailable,
+      resetFunnelcakeCircuit,
+    } = await import('@/lib/funnelcakeHealth');
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    resetFunnelcakeCircuit(API_URL);
+
+    try {
+      // Simulate 3 slow kind-10019 lookups (exceeding the zap early-fallback budget)
+      // plus a 503 on the kind-10019 route — more than the 3-failure shared breaker threshold.
+      let callCount = 0;
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (url.includes('/events/10019')) {
+          callCount += 1;
+          if (callCount <= 3) {
+            return new Promise((_resolve, reject) => {
+              const signal = init?.signal;
+              if (signal?.aborted) {
+                reject(signal.reason);
+                return;
+              }
+              signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+            });
+          }
+          return Promise.resolve({ ok: false, status: 503 } as Response);
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => V9_NUTZAP_INFO,
+        } as Response);
+      });
+
+      const nostr = {
+        query: vi.fn(async () => []),
+        relay: () => ({
+          async *req() {
+            yield ['EVENT', 'sub-1', V9_NUTZAP_INFO] as ['EVENT', string, typeof V9_NUTZAP_INFO];
+            yield ['EOSE', 'sub-1'] as ['EOSE', string];
+          },
+        }),
+      };
+
+      for (let i = 0; i < 4; i += 1) {
+        const info = await realFetchVerifiedNutzapInfo({
+          apiUrl: API_URL,
+          nostr,
+          pubkey: NOSTR_PUBKEY,
+          restTimeoutMs: 25,
+          requireComplete: true,
+        });
+        expect(info?.mints[0].normalized).toBe(MINT_1);
+      }
+
+      // Shared Funnelcake host breaker must stay closed so core feeds and other REST reads keep working.
+      expect(getFunnelcakeStatus(API_URL).errorCount).toBe(0);
+      expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+      const unrelatedEvent = await fetchEventById(API_URL, V9_NUTZAP_INFO.id);
+      expect(unrelatedEvent?.id).toBe(V9_NUTZAP_INFO.id);
+    } finally {
+      vi.unstubAllGlobals();
+      resetFunnelcakeCircuit(API_URL);
+      vi.doMock('@/lib/funnelcakeClient', () => ({
+        fetchUserNutzapInfo: mocks.fetchUserNutzapInfo,
+      }));
+      vi.doMock('@/lib/funnelcakeHealth', () => ({
+        isFunnelcakeAvailable: mocks.isFunnelcakeAvailable,
+      }));
+    }
   });
 });

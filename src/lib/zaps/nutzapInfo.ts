@@ -149,7 +149,11 @@ export async function fetchVerifiedNutzapInfo(params: {
     const restSignal = signal
       ? AbortSignal.any([signal, AbortSignal.timeout(restTimeoutMs)])
       : AbortSignal.timeout(restTimeoutMs);
-    const restResult = await fetchUserNutzapInfo(apiUrl, pubkey, restSignal);
+    // Read the shared Funnelcake breaker above, but never write to it: this
+    // zap-routing lookup uses a shorter early-fallback deadline (2.5s) and has
+    // its own EOSE relay fallback, so slow or degraded kind-10019 responses
+    // must not open the shared breaker and disable unrelated core video feeds.
+    const restResult = await fetchUserNutzapInfo(apiUrl, pubkey, restSignal, { recordHealth: false });
     if (restResult.status === 'found') {
       const verified = verifyNutzapInfoEvent(restResult.event, pubkey, { allowInsecureLocal, nowSec });
       // Treat any authentically signed winner (active, expired, or withdrawn/empty) as terminal:

@@ -27,6 +27,9 @@ const mocks = vi.hoisted(() => ({
   fetchVerifiedNutzapInfo: vi.fn(),
   resolveZapReceiptAuthorizer: vi.fn(),
   nostrQuery: vi.fn(async (_filters?: Array<{ ids?: string[] }>, _options?: unknown): Promise<unknown[]> => []),
+  nostrRelay: undefined as undefined | ((url: string) => {
+    req(filters: unknown, options?: { signal?: AbortSignal }): AsyncIterable<unknown>;
+  }),
   walletMints: [] as string[],
   defaultMints: [] as string[],
   authorMetadata: {} as { lud16?: string; lud06?: string },
@@ -42,7 +45,11 @@ vi.mock('light-bolt11-decoder', () => ({
 }));
 
 vi.mock('@nostrify/react', () => ({
-  useNostr: () => ({ nostr: { query: mocks.nostrQuery } }),
+  useNostr: () => ({
+    nostr: mocks.nostrRelay
+      ? { query: mocks.nostrQuery, relay: mocks.nostrRelay }
+      : { query: mocks.nostrQuery },
+  }),
 }));
 
 vi.mock('@/config/wallet', async (importOriginal) => ({
@@ -107,6 +114,7 @@ beforeEach(() => {
   mocks.authorMetadata = {};
   mocks.bolt11ByToken.clear();
   mocks.nostrQuery.mockResolvedValue([]);
+  mocks.nostrRelay = undefined;
   mocks.fetchEventById.mockResolvedValue(null);
   mocks.fetchVerifiedNutzapInfo.mockResolvedValue(parseNutzapInfo(V9_NUTZAP_INFO));
   mocks.resolveZapReceiptAuthorizer.mockResolvedValue(null);
@@ -285,6 +293,112 @@ describe('useVideoZaps', () => {
         await queryClient.invalidateQueries({ queryKey: ['video-zap-revision'] });
       });
       await waitFor(() => expect(mocks.nostrQuery).toHaveBeenCalledTimes(3));
+      expect(result.current.cashuTotalSats).toBe(8);
+      expect(result.current.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses EOSE-aware relay().req() for historical revision confirmation so CLOSED or timeout before EOSE retries and preserves confirmed revisions', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const oldRevision = finalizeEvent({
+        kind: 34236,
+        created_at: 1765490000,
+        content: 'Earlier edit',
+        tags: [['d', V9_VIDEO_D_TAG]],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      const senderSk = generateSecretKey();
+      const eOnlyHistoricalNutzap = finalizeEvent({
+        kind: 9321,
+        created_at: 1765495000,
+        content: 'Old revision zap via relay stream',
+        tags: [
+          ['proof', V6_PROOF_TAG],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', oldRevision.id],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, senderSk);
+
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [eOnlyHistoricalNutzap],
+        pagination: { next_cursor: null, has_more: false },
+      });
+      mocks.fetchEventById.mockResolvedValue(null);
+
+      let attempt = 0;
+      const relayReq = vi.fn(async function* (_filters: unknown, options?: { signal?: AbortSignal }) {
+        attempt += 1;
+        if (attempt === 1) {
+          // Relay closes before EOSE — NPool.query() would resolve [] instead of rejecting.
+          yield ['CLOSED', 'sub-1', 'error'] as ['CLOSED', string, string];
+          return;
+        }
+        if (attempt === 2) {
+          // Silent timeout before EOSE — stream stops once the WS timeout aborts.
+          await new Promise<void>((resolve) => {
+            if (options?.signal?.aborted) {
+              resolve();
+              return;
+            }
+            options?.signal?.addEventListener('abort', () => resolve(), { once: true });
+          });
+          return;
+        }
+        if (attempt === 3) {
+          yield ['EVENT', 'sub-1', oldRevision] as ['EVENT', string, typeof oldRevision];
+          yield ['EOSE', 'sub-1'] as ['EOSE', string];
+          return;
+        }
+        // Post-confirmation refetch hits CLOSED before EOSE.
+        yield ['CLOSED', 'sub-1', 'timeout'] as ['CLOSED', string, string];
+      });
+      mocks.nostrRelay = () => ({ req: relayReq });
+
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      );
+      const verifyDleq = vi.fn(async () => true);
+
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper });
+
+      // Attempt 1: CLOSED before EOSE must not cache false.
+      await waitFor(() => expect(relayReq).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.cashuTotalSats).toBe(0);
+      expect(mocks.nostrQuery).not.toHaveBeenCalled();
+
+      // Attempt 2 (after 30s): silent timeout before EOSE must also error and keep retrying.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(relayReq).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8_500);
+      });
+      expect(result.current.cashuTotalSats).toBe(0);
+
+      // Attempt 3 (after next 30s retry): relay reaches EOSE with oldRevision and confirms the zap.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
+      expect(relayReq).toHaveBeenCalledTimes(3);
+      expect(result.current.count).toBe(1);
+
+      // Attempt 4: a subsequent CLOSED before EOSE on refetch preserves the confirmed revision.
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: ['video-zap-revision'] });
+      });
+      await waitFor(() => expect(relayReq).toHaveBeenCalledTimes(4));
       expect(result.current.cashuTotalSats).toBe(8);
       expect(result.current.count).toBe(1);
     } finally {
