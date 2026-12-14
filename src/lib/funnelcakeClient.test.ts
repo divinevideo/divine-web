@@ -1093,4 +1093,156 @@ describe('funnelcakeClient', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
   });
+
+  describe('zap and nutzap REST endpoints', () => {
+    it('preserves lud06 and tri-state has_nutzap_info in fetchUserProfile', async () => {
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          pubkey: TEST_PUBKEY,
+          has_nutzap_info: true,
+          profile: {
+            name: 'creator',
+            lud16: 'creator@divine.video',
+            lud06: 'lnurl1dp68gurn8ghj7',
+          },
+          social: { follower_count: 1, following_count: 2 },
+          stats: { video_count: 3 },
+          engagement: { total_reactions: 4 },
+        }),
+      } as Response);
+
+      const result = await fetchUserProfile(API_URL, TEST_PUBKEY);
+
+      expect(result?.lud16).toBe('creator@divine.video');
+      expect(result?.lud06).toBe('lnurl1dp68gurn8ghj7');
+      expect(result?.has_nutzap_info).toBe(true);
+    });
+
+    it('normalizes empty lud06 string to undefined and preserves omitted has_nutzap_info', async () => {
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          pubkey: TEST_PUBKEY,
+          profile: { name: 'legacy', lud06: '' },
+          social: { follower_count: 0, following_count: 0 },
+          stats: { video_count: 0 },
+          engagement: { total_reactions: 0 },
+        }),
+      } as Response);
+
+      const result = await fetchUserProfile(API_URL, TEST_PUBKEY);
+
+      expect(result?.lud06).toBeUndefined();
+      expect(result?.has_nutzap_info).toBeUndefined();
+    });
+
+    it('fetchUserNutzapInfo returns found event with no-store cache', async () => {
+      const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
+      const event = {
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 1765500000,
+        kind: 10019,
+        tags: [['mint', 'https://mint.example.com', 'sat'], ['pubkey', '2'.repeat(64)]],
+        content: '',
+        sig: '3'.repeat(128),
+      };
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => event,
+      } as Response);
+
+      const result = await fetchUserNutzapInfo(API_URL, TEST_PUBKEY);
+
+      expect(result).toEqual({ status: 'found', event });
+      expect(global.fetch).toHaveBeenCalledWith(
+        `${API_URL}/api/users/${TEST_PUBKEY}/events/10019`,
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('fetchUserNutzapInfo treats 404, 403, and pre-rollout 400 without tripping circuit breaker', async () => {
+      const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
+
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'not_found' });
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'not_found' });
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'unavailable' });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('fetchUserNutzapInfo records failure on 503 and rethrows caller abort', async () => {
+      const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
+      vi.mocked(global.fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'unavailable' });
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+
+      const controller = new AbortController();
+      const abortError = new DOMException('Aborted', 'AbortError');
+      controller.abort(abortError);
+      vi.mocked(global.fetch).mockRejectedValueOnce(abortError);
+      await expect(fetchUserNutzapInfo(API_URL, TEST_PUBKEY, controller.signal)).rejects.toThrow();
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+    });
+
+    it('fetchVideoZaps fetches paginated raw zap events and passes cursor', async () => {
+      const { fetchVideoZaps } = await import('./funnelcakeClient');
+      const rawZap = {
+        id: '4'.repeat(64),
+        pubkey: '5'.repeat(64),
+        created_at: 1765500100,
+        kind: 9321,
+        tags: [['p', TEST_PUBKEY], ['e', '6'.repeat(64)]],
+        content: 'Nice!',
+        sig: '7'.repeat(128),
+      };
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [rawZap, { malformed: true }],
+          pagination: { next_cursor: 'z:abc123', has_more: true },
+        }),
+      } as Response);
+
+      const result = await fetchVideoZaps(API_URL, '6'.repeat(64), { limit: 25, cursor: 'z:prev' });
+
+      expect(result).toEqual({
+        data: [rawZap],
+        pagination: { next_cursor: 'z:abc123', has_more: true },
+      });
+      expect(global.fetch).toHaveBeenCalledWith(
+        `${API_URL}/api/videos/${'6'.repeat(64)}/zaps?limit=25&cursor=z%3Aprev`,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    it('fetchVideoZaps returns null on 404/400/dot-segments without tripping circuit breaker and throws on 503', async () => {
+      const { fetchVideoZaps } = await import('./funnelcakeClient');
+      expect(await fetchVideoZaps(API_URL, '..')).toBeNull();
+      expect(global.fetch).not.toHaveBeenCalled();
+
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toBeNull();
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toBeNull();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: 'Service Unavailable',
+        text: async () => 'overloaded',
+      } as Response);
+      await expect(fetchVideoZaps(API_URL, 'video-1')).rejects.toThrow('Funnelcake video zaps error: 503');
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+    });
+  });
 });

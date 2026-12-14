@@ -363,7 +363,9 @@
     "nwcFailedTitle": "NWC-Zahlung fehlgeschlagen",
     "weblnFailedTitle": "WebLN-Zahlung fehlgeschlagen",
     "railFailedDescription": "{{error}}. Wir versuchen einen anderen Zahlungsweg.",
-    "failedTitle": "Zap fehlgeschlagen"
+    "failedTitle": "Zap fehlgeschlagen",
+    "recentZapsSummary": "Letzte Zaps · {{total}} Sats",
+    "loadMoreZaps": "Weitere Zaps laden"
   },
   "walletModal": {
     "walletSettings": "Wallet-Einstellungen",

@@ -363,7 +363,9 @@
     "nwcFailedTitle": "NWC ادائیگی ناکام ہو گئی",
     "weblnFailedTitle": "WebLN ادائیگی ناکام ہو گئی",
     "railFailedDescription": "{{error}}۔ ادائیگی کا دوسرا طریقہ آزما رہے ہیں۔",
-    "failedTitle": "Zap ناکام ہو گیا"
+    "failedTitle": "Zap ناکام ہو گیا",
+    "recentZapsSummary": "حالیہ زیپس · {{total}} سیٹس",
+    "loadMoreZaps": "مزید زیپس لوڈ کریں"
   },
   "walletModal": {
     "walletSettings": "والٹ ترتیبات",

@@ -363,7 +363,9 @@
     "nwcFailedTitle": "Pagamento NWC falhou",
     "weblnFailedTitle": "Pagamento WebLN falhou",
     "railFailedDescription": "{{error}}. Tentando outra forma de pagar.",
-    "failedTitle": "O zap falhou"
+    "failedTitle": "O zap falhou",
+    "recentZapsSummary": "Zaps recentes · {{total}} sats",
+    "loadMoreZaps": "Carregar mais zaps"
   },
   "walletModal": {
     "walletSettings": "Configurações da carteira",

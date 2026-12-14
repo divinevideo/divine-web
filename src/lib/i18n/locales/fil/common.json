@@ -363,7 +363,9 @@
     "nwcFailedTitle": "Hindi natuloy ang bayad sa NWC",
     "weblnFailedTitle": "Hindi natuloy ang bayad sa WebLN",
     "railFailedDescription": "{{error}}. Sinusubukan ang ibang paraan ng pagbayad.",
-    "failedTitle": "Hindi natuloy ang zap"
+    "failedTitle": "Hindi natuloy ang zap",
+    "recentZapsSummary": "Mga kamakailang zap · {{total}} sats",
+    "loadMoreZaps": "Mag-load pa ng mga zap"
   },
   "walletModal": {
     "walletSettings": "Wallet Settings",

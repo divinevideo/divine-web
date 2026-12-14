@@ -363,7 +363,9 @@
     "nwcFailedTitle": "NWC 支付失败",
     "weblnFailedTitle": "WebLN 支付失败",
     "railFailedDescription": "{{error}}。正在尝试其他支付方式。",
-    "failedTitle": "Zap 失败"
+    "failedTitle": "Zap 失败",
+    "recentZapsSummary": "最近的 Zap · {{total}} sats",
+    "loadMoreZaps": "加载更多 Zap"
   },
   "walletModal": {
     "walletSettings": "钱包设置",

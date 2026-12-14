@@ -604,6 +604,15 @@ holds no Lightning or network code.
   zap dialog opens, so signing in raises no approval prompts.
 - [`src/hooks/useZaps.ts`](./src/hooks/useZaps.ts) pays a zap by the first of:
   nutzap, Divine wallet, Nostr Wallet Connect, WebLN, then a QR invoice. It
+  reads the recipient's kind-10019 nutzap info from Funnelcake REST
+  (`GET /api/users/{pubkey}/events/10019`, `no-store`) via
+  [`src/lib/zaps/nutzapInfo.ts`](./src/lib/zaps/nutzapInfo.ts), verifying the
+  event signature, author pubkey, and NIP-40 expiration client-side and falling
+  back to the primary relay WebSocket when REST is unavailable or pre-rollout.
+  `useAuthor` and `useBatchedAuthors` propagate `profile.lud06` and the cached
+  `has_nutzap_info` hint from Funnelcake profile/bulk responses so `VideoCard`
+  shows the zap trigger only for reachable creators while preserving fallback
+  behavior when the hint is absent. It
   moves to the next only after a definite failure: for the Divine wallet, one
   the mint confirms; for Nostr Wallet Connect, a failure before the request
   was sent or a NIP-47 error code with which a wallet declines to attempt the
@@ -613,6 +622,17 @@ holds no Lightning or network code.
   is decoded and refused unless it is for exactly the amount asked
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
   wallet is given that amount as a ceiling.
+- [`src/hooks/useVideoZaps.ts`](./src/hooks/useVideoZaps.ts) and
+  [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
+  keyset-paginated raw kind-9321 and kind-9735 receipts from
+  `GET /api/videos/{id}/zaps` (falling back to WebSocket on 404/outage) when
+  the lazy `ZapDialog` opens on a video. Every receipt is verified client-side:
+  NIP-57 receipts require valid outer and embedded kind-9734 signatures, matching
+  target tags, and exact BOLT11 amount/description-hash checks deduplicated by
+  payment hash; NIP-61 nutzaps require a valid signature, recipient kind-10019
+  mint and P2PK lock match, proof-secret deduplication, and NUT-12 DLEQ
+  verification limited strictly to default mints and the viewer's own wallet
+  mints so third-party mints are never contacted.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
   is the client for the name server's Lightning address API (4 endpoints:
   `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,

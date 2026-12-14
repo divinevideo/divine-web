@@ -379,7 +379,9 @@
     "nwcFailedTitle": "فشل الدفع عبر NWC",
     "weblnFailedTitle": "فشل الدفع عبر WebLN",
     "railFailedDescription": "{{error}}. نجرّب طريقة دفع أخرى.",
-    "failedTitle": "فشل الـZap"
+    "failedTitle": "فشل الـZap",
+    "recentZapsSummary": "آخر الزابات · {{total}} سات",
+    "loadMoreZaps": "تحميل المزيد من الزابات"
   },
   "walletModal": {
     "walletSettings": "إعدادات المحفظة",

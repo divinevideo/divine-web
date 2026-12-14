@@ -208,6 +208,7 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
     nip05: pickMetadataField(nostrMeta?.nip05, fcMeta?.nip05),
     website: pickMetadataField(nostrMeta?.website, fcMeta?.website),
     lud16: pickMetadataField(nostrMeta?.lud16, fcMeta?.lud16),
+    lud06: pickMetadataField(nostrMeta?.lud06, fcMeta?.lud06),
     // Flag to indicate name is still loading (used by ProfileHeader)
     _stillLoadingName: stillLoadingName,
   };

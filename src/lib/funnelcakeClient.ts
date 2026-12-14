@@ -14,11 +14,13 @@ import type {
   FunnelcakeHashtag,
   FunnelcakeViner,
   FunnelcakeCategory,
+  FunnelcakeNutzapInfoResult,
+  FunnelcakeVideoZapsResponse,
 } from '@/types/funnelcake';
 import type { RawNotificationsApiResponse } from '@/types/notification';
 import { transformNotificationsResponse } from '@/lib/notificationTransform';
 import type { NotificationsResponse } from '@/types/notification';
-import type { NostrSigner } from '@nostrify/nostrify';
+import type { NostrEvent, NostrSigner } from '@nostrify/nostrify';
 import { createNip98AuthHeader } from '@/lib/nip98Auth';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
 import { extractVideoMetadata } from '@/lib/videoParser';
@@ -1003,6 +1005,7 @@ export async function fetchUserLoopStats(
  */
 interface FunnelcakeUserResponse {
   pubkey: string;
+  has_nutzap_info?: boolean;
   profile: {
     name?: string;
     display_name?: string;
@@ -1011,6 +1014,7 @@ interface FunnelcakeUserResponse {
     about?: string;
     nip05?: string;
     lud16?: string;
+    lud06?: string;
     website?: string;
   } | null;
   social: {
@@ -1032,6 +1036,7 @@ interface FunnelcakeUserResponse {
  */
 export interface FunnelcakeProfile {
   pubkey: string;
+  has_nutzap_info?: boolean;
   name?: string;
   display_name?: string;
   picture?: string;
@@ -1039,6 +1044,7 @@ export interface FunnelcakeProfile {
   about?: string;
   nip05?: string;
   lud16?: string;
+  lud06?: string;
   website?: string;
   // Stats
   video_count?: number;
@@ -1077,6 +1083,7 @@ export async function fetchUserProfile(
     // Flatten the nested response into FunnelcakeProfile
     const profile: FunnelcakeProfile = {
       pubkey: response.pubkey,
+      has_nutzap_info: typeof response.has_nutzap_info === 'boolean' ? response.has_nutzap_info : undefined,
       // Profile fields (may be null)
       name: response.profile?.name,
       display_name: response.profile?.display_name,
@@ -1085,6 +1092,7 @@ export async function fetchUserProfile(
       about: response.profile?.about,
       nip05: response.profile?.nip05,
       lud16: response.profile?.lud16,
+      lud06: response.profile?.lud06 || undefined,
       website: response.profile?.website,
       // Stats
       video_count: response.stats?.video_count,
@@ -1113,6 +1121,7 @@ export async function fetchUserProfile(
 export interface FunnelcakeBulkUsersResponse {
   users: Array<{
     pubkey: string;
+    has_nutzap_info?: boolean;
     profile?: {
       name?: string;
       display_name?: string;
@@ -1121,6 +1130,7 @@ export interface FunnelcakeBulkUsersResponse {
       about?: string;
       nip05?: string;
       lud16?: string;
+      lud06?: string;
       website?: string;
     };
     social?: {
@@ -1629,4 +1639,169 @@ export async function fetchUserCollabs(
     options.signal,
   );
   return asVideoArray(raw);
+}
+
+function isRawNostrEvent(value: unknown): value is NostrEvent {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === 'string' &&
+    typeof candidate.pubkey === 'string' &&
+    typeof candidate.created_at === 'number' &&
+    Number.isFinite(candidate.created_at) &&
+    typeof candidate.kind === 'number' &&
+    Number.isInteger(candidate.kind) &&
+    Array.isArray(candidate.tags) &&
+    candidate.tags.every((tag) => Array.isArray(tag) && tag.every((item) => typeof item === 'string')) &&
+    typeof candidate.content === 'string' &&
+    typeof candidate.sig === 'string'
+  );
+}
+
+export async function fetchUserNutzapInfo(
+  apiUrl: string = API_CONFIG.funnelcake.baseUrl,
+  pubkey: string,
+  signal?: AbortSignal,
+): Promise<FunnelcakeNutzapInfoResult> {
+  if (!pubkey || pubkey === '.' || pubkey === '..') {
+    return { status: 'unavailable' };
+  }
+
+  const endpoint = API_CONFIG.funnelcake.endpoints.userNutzapInfo.replace(
+    '{pubkey}',
+    encodeURIComponent(pubkey),
+  );
+  const url = buildUrl(apiUrl, endpoint, {});
+  const timeoutSignal = AbortSignal.timeout(API_CONFIG.funnelcake.timeout);
+  const combinedSignal = signal
+    ? AbortSignal.any([signal, timeoutSignal])
+    : timeoutSignal;
+
+  try {
+    const response = await fetch(url, {
+      signal: combinedSignal,
+      cache: 'no-store',
+      headers: {
+        'Accept': 'application/json',
+      },
+    });
+
+    if (response.status === 404 || response.status === 403) {
+      return { status: 'not_found' };
+    }
+
+    if (response.status === 400) {
+      return { status: 'unavailable' };
+    }
+
+    if (!response.ok) {
+      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
+      return { status: 'unavailable' };
+    }
+
+    const data: unknown = await response.json();
+    if (!isRawNostrEvent(data)) {
+      return { status: 'unavailable' };
+    }
+
+    recordFunnelcakeSuccess(apiUrl);
+    return { status: 'found', event: data };
+  } catch (err) {
+    const signalTimedOut = isTimeoutRequestError(combinedSignal.reason);
+    const abortedByCaller = signal?.aborted
+      && combinedSignal.reason === signal.reason
+      && !signalTimedOut;
+    const timedOut = signalTimedOut || timeoutSignal.aborted || isTimeoutRequestError(err);
+
+    if (abortedByCaller || (!timedOut && isAbortRequestError(err))) {
+      throw err;
+    }
+
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    recordFunnelcakeFailure(apiUrl, message);
+    return { status: 'unavailable' };
+  }
+}
+
+export async function fetchVideoZaps(
+  apiUrl: string = API_CONFIG.funnelcake.baseUrl,
+  videoId: string,
+  options: {
+    limit?: number;
+    cursor?: string;
+    signal?: AbortSignal;
+  } = {},
+): Promise<FunnelcakeVideoZapsResponse | null> {
+  if (!videoId || videoId === '.' || videoId === '..') {
+    return null;
+  }
+
+  const { limit = 50, cursor, signal } = options;
+  const endpoint = API_CONFIG.funnelcake.endpoints.videoZaps.replace(
+    '{id}',
+    encodeURIComponent(videoId),
+  );
+  const url = buildUrl(apiUrl, endpoint, { limit, cursor });
+  const timeoutSignal = AbortSignal.timeout(API_CONFIG.funnelcake.timeout);
+  const combinedSignal = signal
+    ? AbortSignal.any([signal, timeoutSignal])
+    : timeoutSignal;
+
+  try {
+    const response = await fetch(url, {
+      signal: combinedSignal,
+      headers: {
+        'Accept': 'application/json',
+      },
+    });
+
+    if (response.status === 404 || response.status === 400) {
+      return null;
+    }
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => 'Unknown error');
+      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
+      throw new FunnelcakeApiError(
+        `Funnelcake video zaps error: ${response.status} ${response.statusText}`,
+        response.status,
+        errorText,
+      );
+    }
+
+    const body = await response.json() as {
+      data?: unknown;
+      pagination?: { next_cursor?: unknown; has_more?: unknown };
+    };
+    if (!body || !Array.isArray(body.data)) {
+      return null;
+    }
+
+    recordFunnelcakeSuccess(apiUrl);
+    return {
+      data: body.data.filter(isRawNostrEvent),
+      pagination: {
+        next_cursor: typeof body.pagination?.next_cursor === 'string' ? body.pagination.next_cursor : null,
+        has_more: body.pagination?.has_more === true,
+      },
+    };
+  } catch (err) {
+    const signalTimedOut = isTimeoutRequestError(combinedSignal.reason);
+    const abortedByCaller = signal?.aborted
+      && combinedSignal.reason === signal.reason
+      && !signalTimedOut;
+    const timedOut = signalTimedOut || timeoutSignal.aborted || isTimeoutRequestError(err);
+
+    if (abortedByCaller || (!timedOut && isAbortRequestError(err))) {
+      throw err;
+    }
+
+    if (err instanceof FunnelcakeApiError) {
+      throw err;
+    }
+
+    const message = err instanceof Error ? err.message : 'Unknown error';
+    recordFunnelcakeFailure(apiUrl, message);
+    throw new FunnelcakeApiError(message, null, undefined, timedOut);
+  }
 }

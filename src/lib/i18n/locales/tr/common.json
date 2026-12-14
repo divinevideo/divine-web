@@ -363,7 +363,9 @@
     "nwcFailedTitle": "NWC ödemesi başarısız oldu",
     "weblnFailedTitle": "WebLN ödemesi başarısız oldu",
     "railFailedDescription": "{{error}}. Başka bir ödeme yolu deniyoruz.",
-    "failedTitle": "Zap başarısız oldu"
+    "failedTitle": "Zap başarısız oldu",
+    "recentZapsSummary": "Son zapler · {{total}} sats",
+    "loadMoreZaps": "Daha fazla zap yükle"
   },
   "walletModal": {
     "walletSettings": "Cüzdan Ayarları",

@@ -363,7 +363,9 @@
     "nwcFailedTitle": "Thanh toán NWC thất bại",
     "weblnFailedTitle": "Thanh toán WebLN thất bại",
     "railFailedDescription": "{{error}}. Đang thử cách thanh toán khác.",
-    "failedTitle": "Zap thất bại"
+    "failedTitle": "Zap thất bại",
+    "recentZapsSummary": "Zap gần đây · {{total}} sats",
+    "loadMoreZaps": "Tải thêm zap"
   },
   "walletModal": {
     "walletSettings": "Cài đặt ví",

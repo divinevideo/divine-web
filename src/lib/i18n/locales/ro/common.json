@@ -363,7 +363,9 @@
     "nwcFailedTitle": "Plata NWC a eșuat",
     "weblnFailedTitle": "Plata WebLN a eșuat",
     "railFailedDescription": "{{error}}. Încercăm altă modalitate de plată.",
-    "failedTitle": "Zap-ul a eșuat"
+    "failedTitle": "Zap-ul a eșuat",
+    "recentZapsSummary": "Zap-uri recente · {{total}} sats",
+    "loadMoreZaps": "Încarcă mai multe zap-uri"
   },
   "walletModal": {
     "walletSettings": "Setări portofel",

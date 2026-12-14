@@ -3,10 +3,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { WebLNProvider } from 'webln';
 
+import { API_CONFIG } from '@/config/api';
 import { PRIMARY_RELAY } from '@/config/relays';
 import { isNutzapSendEnabled } from '@/config/wallet';
 import { useAppContext } from '@/hooks/useAppContext';
@@ -15,13 +16,12 @@ import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
-import { KIND_NUTZAP_INFO } from '@/lib/cashu/nip60';
-import { parseNutzapInfo, type NutzapInfo } from '@/lib/cashu/nip61';
+import type { NutzapInfo } from '@/lib/cashu/nip61';
+import { fetchVerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps/zapRequest';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
 
-const NUTZAP_INFO_TIMEOUT_MS = 5000;
 const INVOICE_TIMEOUT_MS = 15000;
 
 /** A timeout says nothing about whether the wallet paid; it must not be treated as a failure. */
@@ -36,6 +36,7 @@ export function useZaps(
 ) {
   const { t } = useTranslation();
   const { nostr } = useNostr();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const { user, signer } = useCurrentUser();
   const { config } = useAppContext();
@@ -44,27 +45,28 @@ export function useZaps(
   const { wallet, snapshot: walletSnapshot } = useCashuWallet();
   const [isZapping, setIsZapping] = useState(false);
   const [invoice, setInvoice] = useState<string | null>(null);
+  const apiUrl = API_CONFIG.funnelcake.baseUrl;
 
   const recipient = target?.pubkey;
   const lud16 = author.data?.metadata?.lud16;
   const lud06 = author.data?.metadata?.lud06;
   const hasLightningAddress = !!(lud16 || lud06);
 
-  // The API does not serve kind 10019 yet, so this is one relay read per
-  // opened zap dialog. It is never issued per feed card.
+  // Payment routing is served uncached from REST (`GET /api/users/{pubkey}/events/10019`,
+  // `no-store`) with WebSocket fallback when REST is unavailable or pre-rollout.
   const nutzapInfoQuery = useQuery<NutzapInfo | null>({
     queryKey: ['nutzap-info', recipient ?? ''],
     enabled: !!recipient && isNutzapSendEnabled(),
-    staleTime: 5 * 60_000,
+    staleTime: 0,
+    gcTime: 60_000,
     retry: false,
-    queryFn: async ({ signal }) => {
-      const events = await nostr.query(
-        [{ kinds: [KIND_NUTZAP_INFO], authors: [recipient!], limit: 1 }],
-        { signal: AbortSignal.any([signal, AbortSignal.timeout(NUTZAP_INFO_TIMEOUT_MS)]), relays: [PRIMARY_RELAY.url] },
-      );
-      const newest = events.sort((a, b) => b.created_at - a.created_at)[0];
-      return newest ? parseNutzapInfo(newest, { allowInsecureLocal: import.meta.env.DEV }) : null;
-    },
+    queryFn: ({ signal }) => fetchVerifiedNutzapInfo({
+      apiUrl,
+      nostr,
+      pubkey: recipient!,
+      signal,
+      allowInsecureLocal: import.meta.env.DEV,
+    }),
   });
   const nutzapInfo = nutzapInfoQuery.data ?? null;
 
@@ -87,6 +89,9 @@ export function useZaps(
 
     const succeed = (description: string) => {
       setInvoice(null);
+      if (target.event) {
+        void queryClient.invalidateQueries({ queryKey: ['video-zaps', target.event.id] });
+      }
       toast({ title: t('zapDialog.zappedTitle'), description });
       onZapSuccess?.();
     };
@@ -200,6 +205,7 @@ export function useZaps(
     resetInvoice,
     canReceive,
     isResolvingRecipient,
+    nutzapInfo,
     walletBalance: walletSnapshot.status === 'ready' ? walletSnapshot.total : null,
   };
 }

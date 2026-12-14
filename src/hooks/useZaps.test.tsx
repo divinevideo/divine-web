@@ -4,11 +4,11 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebLNProvider } from 'webln';
 
-import { V9_NUTZAP_INFO } from '@/lib/cashu/testVectors';
+import { NOSTR_PUBKEY, V9_NUTZAP_INFO } from '@/lib/cashu/testVectors';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { useZaps } from './useZaps';
 
-const CREATOR = 'aa'.repeat(32);
+const CREATOR = NOSTR_PUBKEY;
 const TARGET = { pubkey: CREATOR, event: { id: 'cc'.repeat(32), kind: 34236, dTag: 'loop-1' } };
 
 const mocks = vi.hoisted(() => ({
@@ -29,6 +29,10 @@ const mocks = vi.hoisted(() => ({
   t: vi.fn((key: string, _options?: object) => key),
   nutzapsEnabled: false,
   nostrQuery: vi.fn(async (): Promise<unknown[]> => []),
+  fetchUserNutzapInfo: vi.fn(async (): Promise<
+    { status: 'found'; event: typeof V9_NUTZAP_INFO } | { status: 'not_found' } | { status: 'unavailable' }
+  > => ({ status: 'unavailable' })),
+  isFunnelcakeAvailable: vi.fn(() => true),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -57,6 +61,12 @@ vi.mock('@/hooks/useCashuWallet', () => ({
     available: mocks.hasWallet,
     load: vi.fn(),
   }),
+}));
+vi.mock('@/lib/funnelcakeClient', () => ({
+  fetchUserNutzapInfo: mocks.fetchUserNutzapInfo,
+}));
+vi.mock('@/lib/funnelcakeHealth', () => ({
+  isFunnelcakeAvailable: mocks.isFunnelcakeAvailable,
 }));
 vi.mock('@/lib/zaps/zapRequest', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/zaps/zapRequest')>()),
@@ -87,6 +97,8 @@ beforeEach(() => {
   mocks.resolveZapEndpoint.mockResolvedValue('https://pay.example.com/cb');
   mocks.nutzapsEnabled = false;
   mocks.nostrQuery.mockResolvedValue([]);
+  mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'unavailable' });
+  mocks.isFunnelcakeAvailable.mockReturnValue(true);
   mocks.wallet.canNutzap.mockReturnValue(false);
   mocks.wallet.settleEarlierNutzap.mockResolvedValue(null);
 });
@@ -317,6 +329,20 @@ describe('useZaps', () => {
       expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
       expect(mocks.wallet.payInvoice).toHaveBeenCalledTimes(1);
       expect(toastTitles()).toEqual(['zapDialog.zappedTitle']);
+    });
+
+    it('reads recipient 10019 from Funnelcake REST without touching WebSocket when available', async () => {
+      mocks.nutzapsEnabled = true;
+      mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: V9_NUTZAP_INFO });
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.sendNutzap.mockResolvedValue({ status: 'paid', spent: 21 });
+
+      const { result } = setup();
+      await waitFor(() => expect(result.current.nutzapInfo).not.toBeNull());
+      expect(mocks.nostrQuery).not.toHaveBeenCalled();
+
+      await act(() => result.current.zap(21, 'From REST'));
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
     });
   });
 });

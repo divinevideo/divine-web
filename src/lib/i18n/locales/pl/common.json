@@ -363,7 +363,9 @@
     "nwcFailedTitle": "Płatność NWC nie powiodła się",
     "weblnFailedTitle": "Płatność WebLN nie powiodła się",
     "railFailedDescription": "{{error}}. Próbujemy innego sposobu płatności.",
-    "failedTitle": "Zap się nie udał"
+    "failedTitle": "Zap się nie udał",
+    "recentZapsSummary": "Ostatnie zapy · {{total}} sats",
+    "loadMoreZaps": "Załaduj więcej zapów"
   },
   "walletModal": {
     "walletSettings": "Ustawienia portfela",

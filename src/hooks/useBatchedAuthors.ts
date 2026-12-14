@@ -19,6 +19,7 @@ import {
 interface AuthorData {
   event?: NostrEvent;
   metadata?: NostrMetadata;
+  hasNutzapInfo?: boolean;
 }
 
 /**
@@ -96,10 +97,14 @@ export function useBatchedAuthors(pubkeys: string[]) {
                 about: user.profile?.about,
                 nip05: user.profile?.nip05,
                 lud16: user.profile?.lud16,
+                lud06: user.profile?.lud06 || undefined,
                 website: user.profile?.website,
               };
 
-              authorsMap[user.pubkey] = { metadata };
+              authorsMap[user.pubkey] = {
+                metadata,
+                ...(typeof user.has_nutzap_info === 'boolean' ? { hasNutzapInfo: user.has_nutzap_info } : {}),
+              };
             }
 
             debugLog(`[useBatchedAuthors] REST API returned ${response.users.length} users, ${response.missing.length} missing`);

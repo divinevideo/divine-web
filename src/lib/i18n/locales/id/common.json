@@ -363,7 +363,9 @@
     "nwcFailedTitle": "Pembayaran NWC gagal",
     "weblnFailedTitle": "Pembayaran WebLN gagal",
     "railFailedDescription": "{{error}}. Mencoba cara bayar lain.",
-    "failedTitle": "Zap gagal"
+    "failedTitle": "Zap gagal",
+    "recentZapsSummary": "Zap terbaru · {{total}} sats",
+    "loadMoreZaps": "Muat lebih banyak zap"
   },
   "walletModal": {
     "walletSettings": "Pengaturan Wallet",

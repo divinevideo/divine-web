@@ -25,11 +25,16 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ZAP_PRESET_AMOUNTS } from '@/config/wallet';
+import { useAuthor } from '@/hooks/useAuthor';
+import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
 import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { useToast } from '@/hooks/useToast';
+import { useVideoZaps } from '@/hooks/useVideoZaps';
 import { useZaps } from '@/hooks/useZaps';
 import { useWallet } from '@/hooks/useWallet';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { resolveDisplayName } from '@/lib/resolveDisplayName';
+import type { VerifiedZapEntry } from '@/lib/zaps/verifyVideoZaps';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
 import QRCode from 'qrcode';
 
@@ -54,6 +59,11 @@ interface ZapContentProps {
   walletBalance: number | null;
   canReceive: boolean;
   isResolvingRecipient: boolean;
+  recentZaps: VerifiedZapEntry[];
+  totalZappedSats: number;
+  hasMoreZaps: boolean;
+  isFetchingMoreZaps: boolean;
+  onLoadMoreZaps: () => void;
   handleZap: () => void;
   handleCopy: () => void;
   openInWallet: () => void;
@@ -61,6 +71,26 @@ interface ZapContentProps {
   setComment: (comment: string) => void;
   inputRef: React.RefObject<HTMLInputElement>;
   zap: (amount: number, comment: string) => void;
+}
+
+function RecentZapRow({ entry }: { entry: VerifiedZapEntry }) {
+  const { t } = useTranslation();
+  const author = useAuthor(entry.senderPubkey);
+  const displayName = resolveDisplayName(author.data?.metadata, entry.senderPubkey);
+
+  return (
+    <li className="flex items-start justify-between gap-2 text-xs">
+      <div className="min-w-0 flex-1">
+        <span className="font-medium text-foreground truncate block">{displayName}</span>
+        {entry.comment && (
+          <p className="text-muted-foreground break-words line-clamp-2">{entry.comment}</p>
+        )}
+      </div>
+      <span className="shrink-0 font-medium text-foreground">
+        {t('zapDialog.satsAmount', { amount: entry.amountSats.toLocaleString() })}
+      </span>
+    </li>
+  );
 }
 
 // Moved ZapContent outside of ZapDialog to prevent re-renders causing focus loss
@@ -75,6 +105,11 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   walletBalance,
   canReceive,
   isResolvingRecipient,
+  recentZaps,
+  totalZappedSats,
+  hasMoreZaps,
+  isFetchingMoreZaps,
+  onLoadMoreZaps,
   handleZap,
   handleCopy,
   openInWallet,
@@ -241,6 +276,31 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             )}
           </Button>
         </div>
+        {recentZaps.length > 0 && (
+          <div className="px-4 pb-4 space-y-2" data-testid="zap-recent-list">
+            <Separator />
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
+              <Zap className="h-3.5 w-3.5" />
+              <span>{t('zapDialog.recentZapsSummary', { total: totalZappedSats.toLocaleString() })}</span>
+            </div>
+            <ul className="space-y-2 max-h-36 overflow-y-auto pr-1">
+              {recentZaps.map((entry) => (
+                <RecentZapRow key={entry.id} entry={entry} />
+              ))}
+            </ul>
+            {hasMoreZaps && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-full text-xs"
+                onClick={onLoadMoreZaps}
+                disabled={isFetchingMoreZaps}
+              >
+                {t('zapDialog.loadMoreZaps')}
+              </Button>
+            )}
+          </div>
+        )}
       </>
     )}
   </div>
@@ -257,6 +317,9 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   const { load: loadWallet, available: walletAvailable } = useCashuWallet();
   const { zap, isZapping, invoice, setInvoice, canReceive, isResolvingRecipient, walletBalance } =
     useZaps(target, webln, () => setOpen(false));
+  const videoZaps = useVideoZaps(target, { enabled: open && Boolean(target.event) });
+  const recentZapSenders = videoZaps.entries.map((entry) => entry.senderPubkey);
+  useBatchedAuthors(open ? recentZapSenders : []);
   const [amount, setAmount] = useState<number | string>(DEFAULT_AMOUNT);
   const [comment, setComment] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -357,6 +420,11 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
     walletBalance,
     canReceive,
     isResolvingRecipient,
+    recentZaps: videoZaps.entries,
+    totalZappedSats: videoZaps.totalSats,
+    hasMoreZaps: videoZaps.hasMore,
+    isFetchingMoreZaps: videoZaps.isFetchingMore,
+    onLoadMoreZaps: videoZaps.loadMore,
     handleZap,
     handleCopy,
     openInWallet,

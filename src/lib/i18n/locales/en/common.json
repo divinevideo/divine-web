@@ -363,7 +363,9 @@
     "nwcFailedTitle": "NWC payment failed",
     "weblnFailedTitle": "WebLN payment failed",
     "railFailedDescription": "{{error}}. Trying another way to pay.",
-    "failedTitle": "Zap failed"
+    "failedTitle": "Zap failed",
+    "recentZapsSummary": "Recent zaps · {{total}} sats",
+    "loadMoreZaps": "Load more zaps"
   },
   "walletModal": {
     "walletSettings": "Wallet Settings",

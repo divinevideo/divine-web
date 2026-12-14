@@ -37,6 +37,7 @@ const authorMocks = vi.hoisted(() => ({
     name: 'Video Author',
     picture: 'https://example.com/avatar.jpg',
   } as Record<string, unknown>,
+  hasNutzapInfo: undefined as boolean | undefined,
   reposterMetadata: undefined as Record<string, unknown> | undefined,
   useNip05Validation: vi.fn(),
 }));
@@ -268,6 +269,7 @@ vi.mock('@/hooks/useAuthor', () => ({
       metadata: authorMocks.reposterMetadata && pubkey === 'b'.repeat(64)
         ? authorMocks.reposterMetadata
         : authorMocks.metadata,
+      hasNutzapInfo: authorMocks.hasNutzapInfo,
     },
     isLoading: false,
   }),
@@ -315,6 +317,10 @@ vi.mock('@/hooks/useCurrentUser', () => ({
 
 vi.mock('@/hooks/useAdultVerification', () => ({
   useAdultVerification: () => authMocks.useAdultVerification(),
+}));
+
+vi.mock('@/hooks/useProtectedMinorStatus', () => ({
+  useProtectedMinorStatus: () => ({ isKnown: true, state: 'not_protected' }),
 }));
 
 vi.mock('@/hooks/useVideoPlayback', () => ({
@@ -503,6 +509,7 @@ describe('VideoCard', () => {
       name: 'Video Author',
       picture: 'https://example.com/avatar.jpg',
     };
+    authorMocks.hasNutzapInfo = undefined;
     authorMocks.reposterMetadata = undefined;
     authorMocks.useNip05Validation.mockReturnValue({
       isValid: false,
@@ -1075,6 +1082,34 @@ describe('VideoCard', () => {
 
     it('keeps the zap flow out of the code a card loads with', () => {
       expect(zapFlowLoadedWithCard).toBe(false);
+    });
+
+    it('uses lud06 and hasNutzapInfo from author metadata to gate ZapButton visibility', () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'true');
+      authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+
+      try {
+        authorMocks.hasNutzapInfo = false;
+        const { rerender } = render(<VideoCard video={baseVideo} />);
+        expect(screen.queryByTestId('zap-button')).not.toBeInTheDocument();
+
+        authorMocks.hasNutzapInfo = true;
+        rerender(<VideoCard video={baseVideo} />);
+        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+
+        authorMocks.hasNutzapInfo = false;
+        authorMocks.metadata = { ...authorMocks.metadata, lud06: 'lnurl1dp68gurn8ghj7' };
+        rerender(<VideoCard video={baseVideo} />);
+        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+
+        authorMocks.metadata = { name: 'Video Author', picture: 'https://example.com/avatar.jpg' };
+        authorMocks.hasNutzapInfo = undefined;
+        rerender(<VideoCard video={baseVideo} />);
+        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it('asks for every dialog chunk to be fetched once the page is idle', async () => {

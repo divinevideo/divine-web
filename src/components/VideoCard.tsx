@@ -1093,8 +1093,9 @@ export function VideoCard({
           </Button>
 
           {/* Shown when the creator can be paid: a Lightning address in the profile the
-              feed already loaded, or (with nutzaps on) a wallet checked when the dialog opens. */}
-          {(rawMetadata?.lud16 || rawMetadata?.lud06 || isNutzapSendEnabled()) && (
+              feed already loaded, or (with nutzaps on) a wallet indexed on the server or
+              still unresolved (pre-rollout API / WebSocket fallback). */}
+          {(rawMetadata?.lud16 || rawMetadata?.lud06 || (isNutzapSendEnabled() && authorData.data?.hasNutzapInfo !== false)) && (
             <ZapButton target={zapTargetFromVideo(video)} className={cn(!isHorizontal && 'px-2')} />
           )}
           </>}

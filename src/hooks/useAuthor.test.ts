@@ -192,4 +192,27 @@ describe('useAuthor', () => {
     expect(fetchUrls.filter((u) => u.includes('/api/users/bulk'))).toHaveLength(1);
     expect(fetchUrls.filter((u) => u.includes('/api/users/pubkey-parent-child'))).toHaveLength(0);
   });
+
+  it('propagates lud06 and hasNutzapInfo from GET /api/users/{pubkey}', async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        pubkey: 'pubkey-zap',
+        has_nutzap_info: true,
+        profile: {
+          name: 'Zap Creator',
+          lud06: 'lnurl1dp68gurn8ghj7',
+        },
+        social: { follower_count: 1, following_count: 1 },
+        stats: { video_count: 1 },
+        engagement: { total_reactions: 0 },
+      }),
+    } as Response);
+
+    const { result } = renderHook(() => useAuthor('pubkey-zap'), { wrapper: createWrapper() });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.data?.metadata?.lud06).toBe('lnurl1dp68gurn8ghj7');
+    expect(result.current.data?.hasNutzapInfo).toBe(true);
+  });
 });
