@@ -32,7 +32,7 @@ import {
   V9_VIDEO_ID,
   WALLET_XONLY_ODD,
 } from './testVectors';
-import { verifyVideoZaps } from '@/lib/zaps/verifyVideoZaps';
+import { resetObserverKeysetFailureOrder, verifyVideoZaps } from '@/lib/zaps/verifyVideoZaps';
 
 const MINT = 'https://mint.example.com';
 
@@ -1016,6 +1016,7 @@ describe('a quote locked to a wallet key', () => {
     vi.useFakeTimers();
     try {
       resetObserverKeysetCache();
+      resetObserverKeysetFailureOrder();
       const stalledKeysetId = '00deadbeef999999';
       const stalledProof = JSON.stringify({
         ...JSON.parse(V6_PROOF_TAG),
@@ -1102,6 +1103,130 @@ describe('a quote locked to a wallet key', () => {
       expect(pass2.cashuTotalSats).toBe(8);
       expect(pass2.hasMintTransportFailure).toBe(true);
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('prevents two stalled historical keysets from alternating and starving a healthy sat receipt on the same mint', async () => {
+    vi.useFakeTimers();
+    try {
+      resetObserverKeysetCache();
+      resetObserverKeysetFailureOrder();
+      const stalledKeyset1 = '00deadbeef111111';
+      const stalledKeyset2 = '00deadbeef222222';
+      const makeStalledReceipt = (keysetId: string, createdAt: number, nonce: string) => finalizeEvent({
+        kind: 9321,
+        created_at: createdAt,
+        content: `Stalled receipt ${nonce}`,
+        tags: [
+          ['proof', JSON.stringify({
+            ...JSON.parse(V6_PROOF_TAG),
+            id: keysetId,
+            amount: 16,
+            secret: JSON.stringify(['P2PK', { nonce, data: `02${WALLET_XONLY_ODD}` }]),
+          })],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', V9_VIDEO_ID],
+          ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, generateSecretKey());
+
+      const stalled1 = makeStalledReceipt(stalledKeyset1, V9_NUTZAP.created_at - 200, 'two-stalls-1');
+      const stalled2 = makeStalledReceipt(stalledKeyset2, V9_NUTZAP.created_at - 100, 'two-stalls-2');
+
+      let stalled1Fetches = 0;
+      let stalled2Fetches = 0;
+      let healthyFetches = 0;
+      vi.stubGlobal('fetch', vi.fn((input: string | URL | Request, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/v1/keysets')) {
+          return Promise.resolve(new Response(JSON.stringify({
+            keysets: [
+              { id: stalledKeyset1, unit: 'sat', active: false },
+              { id: stalledKeyset2, unit: 'sat', active: false },
+              { id: V7_ID_V1, unit: 'sat', active: true },
+            ],
+          })));
+        }
+        if (url.endsWith(`/v1/keys/${stalledKeyset1}`)) {
+          stalled1Fetches += 1;
+          return new Promise<Response>((_resolve, reject) => {
+            if (init?.signal?.aborted) {
+              reject(init.signal.reason);
+              return;
+            }
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+          });
+        }
+        if (url.endsWith(`/v1/keys/${stalledKeyset2}`)) {
+          stalled2Fetches += 1;
+          return new Promise<Response>((_resolve, reject) => {
+            if (init?.signal?.aborted) {
+              reject(init.signal.reason);
+              return;
+            }
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+          });
+        }
+        if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+          healthyFetches += 1;
+          return Promise.resolve(new Response(JSON.stringify({
+            keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }],
+          })));
+        }
+        return Promise.resolve(new Response('not found', { status: 404 }));
+      }));
+
+      const verifyParams = {
+        events: [stalled1, stalled2, V9_NUTZAP],
+        target: { pubkey: NOSTR_PUBKEY, event: { id: V9_VIDEO_ID, kind: 34236, dTag: V9_VIDEO_D_TAG } },
+        recipientNutzapInfo: {
+          mints: [{ url: MINT_1, normalized: MINT_1, units: ['sat'] }],
+          relays: ['wss://relay.divine.video'],
+          lockPubkey: `02${WALLET_XONLY_ODD}`,
+        },
+        recipientLightningPubkey: null,
+        allowedMints: new Set([MINT_1]),
+        verifyDleq: verifyObserverDleq,
+      };
+
+      // Pass 1: stalledKeyset1 consumes the 8s per-mint budget.
+      const pass1Promise = verifyVideoZaps(verifyParams);
+      await vi.advanceTimersByTimeAsync(8_500);
+      const pass1 = await pass1Promise;
+      expect(pass1.entries).toEqual([]);
+      expect(pass1.hasMintTransportFailure).toBe(true);
+      expect(stalled1Fetches).toBe(1);
+      expect(stalled2Fetches).toBe(0);
+      expect(healthyFetches).toBe(0);
+
+      // Pass 2 (30s later): stalledKeyset2 (never tried) runs ahead of stalledKeyset1.
+      await vi.advanceTimersByTimeAsync(30_000);
+      const pass2Promise = verifyVideoZaps(verifyParams);
+      await vi.advanceTimersByTimeAsync(8_500);
+      const pass2 = await pass2Promise;
+      expect(pass2.entries).toEqual([]);
+      expect(pass2.hasMintTransportFailure).toBe(true);
+      expect(stalled1Fetches).toBe(1);
+      expect(stalled2Fetches).toBe(1);
+      expect(healthyFetches).toBe(0);
+
+      // Pass 3 (30s later): even though stalledKeyset1's 60s cooldown has expired,
+      // the unchecked healthy keyset runs FIRST and verifies before retrying stalledKeyset1.
+      await vi.advanceTimersByTimeAsync(30_000);
+      const pass3Promise = verifyVideoZaps(verifyParams);
+      await vi.advanceTimersByTimeAsync(8_500);
+      const pass3 = await pass3Promise;
+      expect(healthyFetches).toBe(1);
+      expect(pass3.entries).toHaveLength(1);
+      expect(pass3.entries[0].id).toBe(V9_NUTZAP.id);
+      expect(pass3.cashuTotalSats).toBe(8);
+      expect(pass3.hasMintTransportFailure).toBe(true);
+      expect(stalled1Fetches).toBe(2);
+    } finally {
+      resetObserverKeysetFailureOrder();
       vi.useRealTimers();
     }
   });

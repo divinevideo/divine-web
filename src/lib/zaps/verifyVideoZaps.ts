@@ -16,6 +16,34 @@ import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 export const KIND_ZAP_RECEIPT = 9735;
 const OBSERVER_MINT_PASS_BUDGET_MS = 8_000;
+const OBSERVER_KEYSET_FAILURE_ORDER_LIMIT = 512;
+
+let observerKeysetFailureSeq = 0;
+const observerKeysetFailureOrder = new Map<string, number>();
+
+function recordObserverKeysetFailureOrder(mintUrl: string, keysetId: string): void {
+  const key = `${mintUrl}\0${keysetId}`;
+  observerKeysetFailureOrder.delete(key);
+  if (observerKeysetFailureOrder.size >= OBSERVER_KEYSET_FAILURE_ORDER_LIMIT) {
+    const oldest = observerKeysetFailureOrder.keys().next().value;
+    if (oldest !== undefined) observerKeysetFailureOrder.delete(oldest);
+  }
+  observerKeysetFailureSeq += 1;
+  observerKeysetFailureOrder.set(key, observerKeysetFailureSeq);
+}
+
+function clearObserverKeysetFailureOrder(mintUrl: string, keysetId: string): void {
+  observerKeysetFailureOrder.delete(`${mintUrl}\0${keysetId}`);
+}
+
+function getObserverKeysetFailureOrder(mintUrl: string, keysetId: string): number {
+  return observerKeysetFailureOrder.get(`${mintUrl}\0${keysetId}`) ?? 0;
+}
+
+export function resetObserverKeysetFailureOrder(): void {
+  observerKeysetFailureOrder.clear();
+  observerKeysetFailureSeq = 0;
+}
 
 export interface VerifiedZapEntry {
   id: string;
@@ -399,6 +427,12 @@ export async function verifyVideoZaps(params: {
   const mintDeadlineSignals = new Map<string, AbortSignal>();
   const recipientLockXOnly = recipientNutzapInfo ? toXOnly(recipientNutzapInfo.lockPubkey) : null;
   const entries: VerifiedZapEntry[] = [];
+  const cashuCandidates: Array<{
+    order: number;
+    event: NostrEvent;
+    mint: string;
+    proofs: WireProof[];
+  }> = [];
 
   for (const event of uniqueEvents) {
     if (signal?.aborted) {
@@ -452,44 +486,74 @@ export async function verifyVideoZaps(params: {
     // D11 privacy boundary: never contact a mint outside default + viewer mints.
     if (!allowedMints.has(nutzap.mint)) continue;
 
-    // Deduplicate proofs within the event and across loaded events so shared
-    // proofs are counted once without dropping unique proofs.
-    const uniqueProofs: WireProof[] = [];
-    const uniqueKeys: string[] = [];
+    // Deduplicate proofs within the event so each proof is checked once.
+    const dedupedProofs: WireProof[] = [];
     const seenInEvent = new Set<string>();
     for (const proof of nutzap.proofs) {
       const key = `${nutzap.mint}\0${proof.secret}`;
-      if (seenInEvent.has(key) || seenProofSecrets.has(key)) continue;
+      if (seenInEvent.has(key)) continue;
       seenInEvent.add(key);
-      uniqueProofs.push(proof);
-      uniqueKeys.push(key);
+      dedupedProofs.push(proof);
     }
-    if (uniqueProofs.length === 0) continue;
+    if (dedupedProofs.length === 0) continue;
 
-    // Reuse previously verified proof checks within the same video/routing scope
-    // so a transport failure on an older page never drops already-verified rows.
-    const unverifiedProofs = verifiedProofKeys
-      ? uniqueProofs.filter((proof) => !verifiedProofKeys.has(verifiedProofCacheKey(nutzap.mint, proof)))
-      : uniqueProofs;
+    cashuCandidates.push({
+      order: cashuCandidates.length,
+      event,
+      mint: nutzap.mint,
+      proofs: dedupedProofs,
+    });
+  }
+
+  // Verify unverified Cashu receipts prioritizing keysets that have not recently
+  // failed ahead of previously stalled keysets (round-robin across retries),
+  // so multiple stalled historical keysets can never alternate and starve
+  // healthy keysets on the same mint. Crediting below remains strictly
+  // oldest-first for deterministic proof-secret deduplication.
+  const passVerifiedProofKeys = new Set<string>(verifiedProofKeys);
+  const verifiedCandidateIds = new Set<string>();
+
+  const candidateFailurePriority = (candidate: typeof cashuCandidates[number]): number => {
+    let maxSeq = 0;
+    for (const proof of candidate.proofs) {
+      if (passVerifiedProofKeys.has(verifiedProofCacheKey(candidate.mint, proof))) continue;
+      const seq = getObserverKeysetFailureOrder(candidate.mint, proof.id);
+      if (seq > maxSeq) maxSeq = seq;
+    }
+    return maxSeq;
+  };
+
+  const verificationOrder = [...cashuCandidates].sort((a, b) => (
+    (candidateFailurePriority(a) - candidateFailurePriority(b)) || (a.order - b.order)
+  ));
+
+  for (const candidate of verificationOrder) {
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
+    }
+
+    const unverifiedProofs = candidate.proofs.filter(
+      (proof) => !passVerifiedProofKeys.has(verifiedProofCacheKey(candidate.mint, proof)),
+    );
 
     if (unverifiedProofs.length > 0) {
-      if (failedMints.has(nutzap.mint)) continue;
-      if (unverifiedProofs.some((proof) => failedKeysets.has(`${nutzap.mint}\0${proof.id}`))) continue;
+      if (failedMints.has(candidate.mint)) continue;
+      if (unverifiedProofs.some((proof) => failedKeysets.has(`${candidate.mint}\0${proof.id}`))) continue;
 
-      let mintDeadline = mintDeadlineSignals.get(nutzap.mint);
+      let mintDeadline = mintDeadlineSignals.get(candidate.mint);
       if (!mintDeadline) {
         mintDeadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
-        mintDeadlineSignals.set(nutzap.mint, mintDeadline);
+        mintDeadlineSignals.set(candidate.mint, mintDeadline);
       }
       if (mintDeadline.aborted) {
-        failedMints.add(nutzap.mint);
+        failedMints.add(candidate.mint);
         continue;
       }
       const mintSignal = signal ? AbortSignal.any([signal, mintDeadline]) : mintDeadline;
 
       let dleqValid = false;
       try {
-        dleqValid = await verifyDleq(nutzap.mint, unverifiedProofs, mintSignal);
+        dleqValid = await verifyDleq(candidate.mint, unverifiedProofs, mintSignal);
       } catch (err) {
         if (signal?.aborted) {
           throw err;
@@ -500,44 +564,55 @@ export async function verifyVideoZaps(params: {
           && typeof (err as { keysetId?: unknown }).keysetId === 'string'
           ? (err as { keysetId: string }).keysetId
           : null;
-        if (!mintDeadline.aborted && failedKeysetId) {
-          // Single-keyset transport failure: isolate only that keyset so receipts
-          // on healthy keysets at the same mint still verify within the pass budget.
-          failedKeysets.add(`${nutzap.mint}\0${failedKeysetId}`);
-        } else {
+        if (failedKeysetId) {
+          // Record the stalled/failed keyset even when the pass deadline fired so
+          // subsequent retries check unseen keysets before retrying this one.
+          recordObserverKeysetFailureOrder(candidate.mint, failedKeysetId);
+          failedKeysets.add(`${candidate.mint}\0${failedKeysetId}`);
+        }
+        if (mintDeadline.aborted || !failedKeysetId) {
           // Mint-wide transport failure or shared per-mint budget expiry: skip
           // further requests to this mint for the rest of the verification pass.
-          failedMints.add(nutzap.mint);
+          failedMints.add(candidate.mint);
         }
         dleqValid = false;
       }
       if (!dleqValid) continue;
 
-      if (verifiedProofKeys) {
-        for (const proof of unverifiedProofs) {
-          verifiedProofKeys.add(verifiedProofCacheKey(nutzap.mint, proof));
-        }
+      for (const proof of unverifiedProofs) {
+        const cacheKey = verifiedProofCacheKey(candidate.mint, proof);
+        passVerifiedProofKeys.add(cacheKey);
+        verifiedProofKeys?.add(cacheKey);
+        clearObserverKeysetFailureOrder(candidate.mint, proof.id);
       }
     }
 
-    for (const key of uniqueKeys) {
-      seenProofSecrets.add(key);
-    }
+    verifiedCandidateIds.add(candidate.event.id);
+  }
 
-    const creditedAmount = uniqueProofs.reduce((sum, proof) => sum + proof.amount, 0);
+  for (const candidate of cashuCandidates) {
+    if (!verifiedCandidateIds.has(candidate.event.id)) continue;
+
+    let creditedAmount = 0;
+    for (const proof of candidate.proofs) {
+      const key = `${candidate.mint}\0${proof.secret}`;
+      if (seenProofSecrets.has(key)) continue;
+      seenProofSecrets.add(key);
+      creditedAmount += proof.amount;
+    }
     if (creditedAmount <= 0) continue;
 
     // NUT-12 DLEQ establishes mint-signed sat proofs locked to the creator's
     // 10019 key, not which Nostr event first published them, so sender/comment
     // attribution is intentionally omitted on public 9321 display rows.
     entries.push({
-      id: event.id,
+      id: candidate.event.id,
       senderPubkey: null,
       attributionVerified: false,
       amountMsat: creditedAmount * 1000,
       amountSats: creditedAmount,
       comment: '',
-      createdAt: event.created_at,
+      createdAt: candidate.event.created_at,
       kind: 9321,
     });
   }

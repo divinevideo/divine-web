@@ -17,7 +17,7 @@ import {
   V9_VIDEO_ID,
   WALLET_XONLY_ODD,
 } from '@/lib/cashu/testVectors';
-import { plainSingleKeyP2pkXOnly, verifyVideoZaps } from './verifyVideoZaps';
+import { plainSingleKeyP2pkXOnly, resetObserverKeysetFailureOrder, verifyVideoZaps } from './verifyVideoZaps';
 
 const MOCK_BOLT11_BY_TOKEN = vi.hoisted(() => new Map<string, Array<{ name: string; value?: unknown }>>());
 
@@ -642,6 +642,7 @@ describe('verifyVideoZaps', () => {
   });
 
   it('isolates single-keyset transport failures so newer receipts on healthy keysets at the same mint still verify', async () => {
+    resetObserverKeysetFailureOrder();
     const sk = generateSecretKey();
     const brokenKeysetId = '00deadbeef999999';
     const healthyKeysetId = '0011223344556677';
