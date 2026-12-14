@@ -329,11 +329,12 @@ export function useVideoZaps(
         }
       }
 
-      // If this video already has cached paginated REST pages, treat a transient
-      // REST outage on refresh as an error so React Query keeps all loaded REST
-      // pages and their cursor intact instead of overwriting with a single WS page.
+      // If this video already has cached REST pages (including an authoritative
+      // denial), treat a transient REST outage on refresh as an error so React
+      // Query preserves both loaded pages/cursors and prior denials instead of
+      // overwriting them with an unpaginated or unfiltered WebSocket snapshot.
       const existingData = queryClient.getQueryData<InfiniteData<RawVideoZapsPage>>(rawQueryKey);
-      if (existingData?.pages.some((page) => page.source === 'rest' && !page.denied)) {
+      if (existingData?.pages.some((page) => page.source === 'rest')) {
         throw new Error('Funnelcake API temporarily unavailable during zap refresh');
       }
 

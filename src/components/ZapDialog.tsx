@@ -128,12 +128,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   const { t } = useTranslation();
   return (
   <div ref={ref}>
-    {!isResolvingRecipient && !canReceive ? (
-      <div className="px-4 py-8 text-center space-y-2" data-testid="zap-cannot-receive">
-        <p className="font-medium">{t('zapDialog.cannotReceiveTitle')}</p>
-        <p className="text-sm text-muted-foreground">{t('zapDialog.cannotReceiveDescription')}</p>
-      </div>
-    ) : invoice ? (
+    {invoice ? (
       <div className="flex flex-col h-full min-h-0">
         {/* Payment amount display */}
         <div className="text-center pt-4">
@@ -218,6 +213,11 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             </div>
           </div>
         </div>
+      </div>
+    ) : !isResolvingRecipient && !canReceive ? (
+      <div className="px-4 py-8 text-center space-y-2" data-testid="zap-cannot-receive">
+        <p className="font-medium">{t('zapDialog.cannotReceiveTitle')}</p>
+        <p className="text-sm text-muted-foreground">{t('zapDialog.cannotReceiveDescription')}</p>
       </div>
     ) : (
       <>

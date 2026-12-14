@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   zap: vi.fn(),
   setInvoice: vi.fn(),
   canReceive: true,
+  invoice: null as string | null,
   useVideoZaps: vi.fn(),
   useBatchedAuthors: vi.fn(),
 }));
@@ -40,7 +41,7 @@ vi.mock('@/hooks/useZaps', () => ({
   useZaps: () => ({
     zap: mocks.zap,
     isZapping: false,
-    invoice: null,
+    invoice: mocks.invoice,
     setInvoice: mocks.setInvoice,
     canReceive: mocks.canReceive,
     isResolvingRecipient: false,
@@ -59,6 +60,7 @@ const TARGET = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.canReceive = true;
+  mocks.invoice = null;
   mocks.useVideoZaps.mockReturnValue({
     entries: [
       {
@@ -143,5 +145,16 @@ describe('ZapDialog', () => {
     const loadMoreBtn = screen.getByRole('button', { name: 'zapDialog.loadMoreZaps' });
     fireEvent.click(loadMoreBtn);
     expect(mocks.loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an already-issued Lightning invoice payable even if recipient eligibility later becomes unavailable', () => {
+    mocks.canReceive = false;
+    mocks.invoice = 'lnbc210n1issuedinvoice';
+
+    render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
+
+    expect(screen.queryByTestId('zap-cannot-receive')).not.toBeInTheDocument();
+    expect(screen.getByDisplayValue('lnbc210n1issuedinvoice')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'zapDialog.openInLightningWallet' })).toBeInTheDocument();
   });
 });

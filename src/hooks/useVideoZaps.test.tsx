@@ -716,6 +716,46 @@ describe('useVideoZaps', () => {
     expect(result.current.hasMore).toBe(true);
   });
 
+  it('preserves an authoritative REST denial through a transient refresh outage and clears it once REST succeeds', async () => {
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({ status: 'not_found' })
+      .mockResolvedValueOnce({ status: 'unavailable' })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: null, has_more: false },
+      });
+    mocks.nostrQuery.mockResolvedValue([V9_NUTZAP]);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const verifyDleq = vi.fn(async () => true);
+
+    const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.count).toBe(0);
+    expect(mocks.nostrQuery).not.toHaveBeenCalled();
+
+    // Transient REST outage on refresh must retain the authoritative denial
+    // and never fall back to WebSocket.
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['video-zaps', V9_VIDEO_ID] });
+    });
+    expect(result.current.count).toBe(0);
+    expect(mocks.nostrQuery).not.toHaveBeenCalled();
+
+    // Once REST succeeds again, the denial clears and verified rows appear.
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['video-zaps', V9_VIDEO_ID] });
+    });
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.cashuTotalSats).toBe(8);
+    expect(mocks.nostrQuery).not.toHaveBeenCalled();
+  });
+
   it('uses a structured recipient mint authorization key so removing sat support invalidates cached Cashu rows even with delimiter characters', async () => {
     const wrapper = createWrapper();
     mocks.fetchVideoZaps.mockResolvedValueOnce({
