@@ -170,17 +170,8 @@ describe('listQuotes', () => {
     expect((await api.listQuotes()).quotes.map((quote) => quote.quoteId)).toEqual(['good']);
   });
 
-  it.each(['a/b', 'base64/id+1=', 'a?b', 'a#b', 'a%2Fb', 'a\\b'])(
-    'accepts printable non-whitespace ASCII quote ids aligned with the name server: %s',
-    async (quoteId) => {
-      const { api } = harness(() => Response.json({ ok: true, quotes: [quoteRow({ quote_id: quoteId })], next_cursor: null }));
-
-      expect((await api.listQuotes()).quotes.map((quote) => quote.quoteId)).toEqual([quoteId]);
-    },
-  );
-
-  it.each(['', 'a b', 'q\u00e9', 'a\nb', 'a\tb', 'x'.repeat(256)])(
-    'drops a quote whose id contains whitespace, non-ASCII, or exceeds length limits: %s',
+  it.each(['../../v1/info', 'a/b', 'a?b', 'a#b', 'a%2Fb', 'a\\b', '.', '..', '', 'a b', 'q\u00e9', 'a\nb', 'x'.repeat(256)])(
+    'drops a quote whose id violates the name server path-safe ASCII contract: %s',
     async (quoteId) => {
       const { api } = harness(() => Response.json({ ok: true, quotes: [quoteRow({ quote_id: quoteId })], next_cursor: null }));
 

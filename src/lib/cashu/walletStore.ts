@@ -90,6 +90,14 @@ export type SettledLockOutcome =
   | { id: string; status: 'unsigned' }
   | { id: string; status: 'delivered'; delivered: number };
 
+/** Persisted monotonic quote progress so stale UNPAID/older snapshots cannot close an unresolved quote across reloads. */
+export interface QuoteProgressRecord {
+  mint: string;
+  quote: string;
+  paidOrIssued: boolean;
+  updatedAt?: number;
+}
+
 export interface WalletState {
   version: 1;
   /**
@@ -121,6 +129,8 @@ export interface WalletState {
   dirtyMints: string[];
   /** Bounded history of settled nutzap lock operations, shared across tabs via the store. */
   settledLockOps: SettledLockOutcome[];
+  /** Bounded monotonic progress for unresolved quotes, persisted across reloads. */
+  quoteProgress: QuoteProgressRecord[];
 }
 
 export interface WalletStore {
@@ -150,6 +160,7 @@ export function emptyWalletState(): WalletState {
     redeemedNutzaps: [],
     dirtyMints: [],
     settledLockOps: [],
+    quoteProgress: [],
   };
 }
 

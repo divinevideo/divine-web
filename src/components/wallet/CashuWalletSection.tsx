@@ -56,11 +56,14 @@ export function CashuWalletSection() {
       if (checking.current) return;
       checking.current = true;
       try {
+        const beforeTotal = wallet.getSnapshot().total;
         const landed = await wallet.checkDeposit(depositQuote, depositMint);
         if (landed && !stopped) {
+          const credited = wallet.getSnapshot().total - beforeTotal;
+          const displaySats = credited > 0 ? credited : (depositSats ?? 0);
           toast({
             title: t('walletModal.depositLandedTitle'),
-            description: t('walletModal.depositLandedDescription', { amount: (depositSats ?? 0).toLocaleString() }),
+            description: t('walletModal.depositLandedDescription', { amount: displaySats.toLocaleString() }),
           });
         }
       } catch (error) {

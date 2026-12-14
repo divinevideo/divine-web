@@ -4468,5 +4468,133 @@ describe('Lightning address', () => {
 
       expect(s.server.registration?.walletPubkey).toBe(newerPubkey);
     });
+
+    it('rejects a stale follow-up ISSUED snapshot and persists quote progress across reload so stale UNPAID never closes a partially issued quote', async () => {
+      const clock = nowSeconds * 1000;
+      const s = await ready({ now: () => clock });
+      const partialOutput = s.mint.output(8);
+      s.mint.signed.add(partialOutput.secret);
+      await s.store.update((state) => {
+        state.pendingOps.push({
+          id: 'partial-op',
+          kind: 'deposit',
+          mint: MINT,
+          quote: 'q-reload-stale',
+          outputs: { keep: [partialOutput], send: [] },
+          spends: [],
+          createdAt: 0,
+          stale: true,
+        });
+      });
+
+      // Listed quote is PAID (updatedAt: 200, 13 sats remaining) after 8 sats were issued.
+      // Follow-up read returns an older stale ISSUED snapshot (updatedAt: 100): must NOT report!
+      let checks = 0;
+      vi.spyOn(s.mint, 'getDeposit').mockImplementation(async () => {
+        checks++;
+        if (checks === 1) {
+          return { amount: 13, state: 'PAID', hasIssuance: true, lockXOnly: s.key, updatedAt: 200 };
+        }
+        return { amount: 21, state: 'ISSUED', hasIssuance: true, lockXOnly: s.key, updatedAt: 100 };
+      });
+      s.server.add('q-reload-stale', s.key, { expiresAt: nowSeconds - 86_400 });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(8);
+      expect(s.server.reported).toEqual([]);
+      expect((await s.store.read()).pendingOps).toEqual([]);
+
+      // Reopen a brand new wallet instance on the same store (simulating page reload).
+      const reopened = setup({
+        signer: s.signer,
+        relay: s.relay,
+        mint: s.mint,
+        store: s.store,
+        lightningAddress: s.server,
+        now: () => clock + 6 * 60_000,
+      }).wallet;
+      await reopened.load();
+      vi.spyOn(s.mint, 'getDeposit').mockResolvedValue({
+        amount: 21,
+        state: 'UNPAID',
+        lockXOnly: s.key,
+        expiry: nowSeconds - 86_400,
+        updatedAt: 50,
+      });
+
+      expect(await reopened.syncLightningAddress()).toBe(0);
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('restores saved outputs when quote status is PENDING (inconclusive) while keeping the quote open', async () => {
+      const s = await ready();
+      const partialOutput = s.mint.output(8);
+      s.mint.signed.add(partialOutput.secret);
+      s.mint.deposits.set('q-pending-restore', { amount: 21, state: 'PENDING', lockXOnly: s.key });
+      s.server.add('q-pending-restore', s.key);
+      await s.store.update((state) => {
+        state.pendingOps.push({
+          id: 'pending-stale-op',
+          kind: 'deposit',
+          mint: MINT,
+          quote: 'q-pending-restore',
+          outputs: { keep: [partialOutput], send: [] },
+          spends: [],
+          createdAt: 0,
+          stale: true,
+        });
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(8);
+      expect(s.wallet.getSnapshot().total).toBe(8);
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('enforces the per-mint restore failure budget inside settleFailedRequest when mint requests fail', async () => {
+      const s = await ready();
+      for (const id of ['q-f1', 'q-f2', 'q-f3', 'q-f4']) {
+        s.mint.lockedQuote(id, 21, s.key);
+        s.server.add(id, s.key);
+      }
+      s.mint.fault = 'refused';
+      let restoreCalls = 0;
+      vi.spyOn(s.mint, 'restoreOutputs').mockImplementation(async () => {
+        restoreCalls++;
+        throw new MintUnreachableError('restore unavailable');
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect(restoreCalls).toBe(2);
+      expect((await s.store.read()).pendingOps).toHaveLength(4);
+    });
+
+    it('checks each candidate mint capability independently when server registration changes mid-discovery', async () => {
+      const MINT_2 = v.MINT_2;
+      const s = await ready();
+      await s.wallet.addMint(MINT_2);
+      // Initial registration is MINT_1; during discovery it changes to MINT_2 which cannot receive.
+      s.server.registration = { mintUrl: MINT, walletPubkey: '00'.repeat(32), address: 'alice@divine.video' };
+      const checkedMints: string[] = [];
+      vi.spyOn(s.mint, 'canReceive').mockImplementation(async (mintUrl) => {
+        checkedMints.push(mintUrl);
+        return mintUrl === MINT;
+      });
+      const baseGetReg = s.server.getRegistration.bind(s.server);
+      let regReads = 0;
+      vi.spyOn(s.server, 'getRegistration').mockImplementation(async () => {
+        regReads++;
+        if (regReads >= 2) {
+          s.server.registration = { mintUrl: MINT_2, walletPubkey: '00'.repeat(32), address: 'alice@divine.video' };
+        }
+        return baseGetReg();
+      });
+      vi.spyOn(s.server, 'register').mockImplementation(async (mintUrl) => {
+        if (mintUrl === MINT) return { status: 'mint-not-allowed' };
+        throw new Error(`Should not register uncapable mint ${mintUrl}`);
+      });
+
+      await s.wallet.syncLightningAddress();
+      expect(checkedMints).toContain(MINT);
+      expect(checkedMints).toContain(MINT_2);
+    });
   });
 });

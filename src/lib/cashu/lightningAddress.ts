@@ -81,14 +81,17 @@ function parseRegistration(body: Record<string, unknown>): LightningRegistration
 }
 
 /**
- * Printable non-whitespace ASCII quote ID, matching the name server's validation.
- * The mint client percent-encodes the quote ID into a single path segment so
- * special characters such as `/` cannot alter the mint request path.
+ * Printable non-whitespace ASCII quote ID without path-reserved or dot-only
+ * segments, matching the merged `divine-name-server` validator.
  */
 const QUOTE_ID_PATTERN = /^[\x21-\x7e]{1,255}$/;
+const QUOTE_ID_PATH_CHARACTERS = /[/?#%\\]/;
 
 function isUsableQuoteId(value: unknown): value is string {
-  return typeof value === 'string' && QUOTE_ID_PATTERN.test(value);
+  return typeof value === 'string' &&
+    QUOTE_ID_PATTERN.test(value) &&
+    !QUOTE_ID_PATH_CHARACTERS.test(value) &&
+    value !== '.' && value !== '..';
 }
 
 function parseQuote(row: unknown): LightningQuote | null {

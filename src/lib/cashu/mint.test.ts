@@ -830,9 +830,13 @@ describe('a quote locked to a wallet key', () => {
     expect(seenCredentials).toBe('omit');
     expect(seenReferrerPolicy).toBe('no-referrer');
 
-    const slashQuote = await ops.getDeposit(MINT, 'a/b');
-    expect(slashQuote).toMatchObject({ state: 'PAID', amount: 21, updatedAt: 1700000123, lockXOnly: xOnly });
-    expect(requestedPaths).toContain('/v1/mint/quote/bolt11/a%2Fb');
+    // Dot-only and path-reserved quote IDs are refused before fetch so URL parsing
+    // cannot normalize them out of `/v1/mint/quote/bolt11/<id>`.
+    const pathsBefore = requestedPaths.length;
+    await expect(ops.getDeposit(MINT, '..')).rejects.toBeInstanceOf(MintRefusedError);
+    await expect(ops.getDeposit(MINT, '.')).rejects.toBeInstanceOf(MintRefusedError);
+    await expect(ops.getDeposit(MINT, 'a/b')).rejects.toBeInstanceOf(MintRefusedError);
+    expect(requestedPaths.length).toBe(pathsBefore);
 
     mode = 'rate-limit';
     const rateLimited = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);

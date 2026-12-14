@@ -532,9 +532,20 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async getDeposit(mintUrl, quote) {
+      if (!quote || quote === '.' || quote === '..' || /[/?#%\\]/.test(quote)) {
+        throw new MintRefusedError('Invalid deposit quote identifier');
+      }
       const { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
       let raw: RawQuoteFields | undefined;
       const endpoint = `${mintUrl.replace(/\/+$/, '')}/v1/mint/quote/bolt11/${encodeQuotePathSegment(quote)}`;
+      const parsedEndpoint = new URL(endpoint);
+      const expectedPrefix = `${new URL(mintUrl).pathname.replace(/\/+$/, '')}/v1/mint/quote/bolt11/`;
+      if (
+        !parsedEndpoint.pathname.startsWith(expectedPrefix)
+        || parsedEndpoint.pathname.slice(expectedPrefix.length).includes('/')
+      ) {
+        throw new MintRefusedError('Invalid deposit quote identifier');
+      }
       const current = await wallet.mint.checkMintQuoteBolt11(
         quote,
         createQuoteCapturingRequest(lib, endpoint, (fields) => {
