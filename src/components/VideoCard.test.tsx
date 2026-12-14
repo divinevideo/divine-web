@@ -37,7 +37,6 @@ const authorMocks = vi.hoisted(() => ({
     name: 'Video Author',
     picture: 'https://example.com/avatar.jpg',
   } as Record<string, unknown>,
-  hasNutzapInfo: undefined as boolean | undefined,
   reposterMetadata: undefined as Record<string, unknown> | undefined,
   useNip05Validation: vi.fn(),
 }));
@@ -269,7 +268,6 @@ vi.mock('@/hooks/useAuthor', () => ({
       metadata: authorMocks.reposterMetadata && pubkey === 'b'.repeat(64)
         ? authorMocks.reposterMetadata
         : authorMocks.metadata,
-      hasNutzapInfo: authorMocks.hasNutzapInfo,
     },
     isLoading: false,
   }),
@@ -509,7 +507,6 @@ describe('VideoCard', () => {
       name: 'Video Author',
       picture: 'https://example.com/avatar.jpg',
     };
-    authorMocks.hasNutzapInfo = undefined;
     authorMocks.reposterMetadata = undefined;
     authorMocks.useNip05Validation.mockReturnValue({
       isValid: false,
@@ -1084,20 +1081,15 @@ describe('VideoCard', () => {
       expect(zapFlowLoadedWithCard).toBe(false);
     });
 
-    it('keeps ZapButton reachable even when non-authoritative profile hints report no Lightning address or hasNutzapInfo false', () => {
+    it('keeps ZapButton reachable even when the loaded profile shows no Lightning address', () => {
       vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
       vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'true');
       authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
 
       try {
-        // Funnelcake's has_nutzap_info: false can result from a stats read failure,
-        // so the Zap entry point stays reachable for live routing checks and history.
-        authorMocks.hasNutzapInfo = false;
+        // The feed's profile is not authoritative, so the Zap entry point stays
+        // reachable for live routing checks and history.
         const { rerender } = render(<VideoCard video={baseVideo} />);
-        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
-
-        authorMocks.hasNutzapInfo = true;
-        rerender(<VideoCard video={baseVideo} />);
         expect(screen.getByTestId('zap-button')).toBeInTheDocument();
 
         // Remains reachable when nutzap send is disabled so verified history stays viewable.

@@ -621,8 +621,8 @@ holds no Lightning or network code.
   relays, retrying cleanup of any unsent journal entry and surfacing persistent
   cleanup failures explicitly) so replaced, withdrawn, or expired payment
   routing is never reused. `useAuthor` and `useBatchedAuthors` propagate
-  `profile.lud06` and the cached `has_nutzap_info` hint from Funnelcake
-  profile/bulk responses; `VideoCard` keeps `ZapButton` mounted and reachable
+  `profile.lud06` from Funnelcake profile/bulk responses and leave out the
+  cached `has_nutzap_info` hint; `VideoCard` keeps `ZapButton` mounted and reachable
   whenever the wallet feature flag is on because Funnelcake's
   `has_nutzap_info: false` is non-authoritative (also returned on stats read
   failure) and keeping `ZapButton` mounted preserves both verified zap history

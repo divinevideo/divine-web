@@ -355,7 +355,6 @@ export function useZaps(
     isZapping,
     issuedInvoice,
     invoice: issuedInvoice?.bolt11 ?? null,
-    invoiceAmount: issuedInvoice?.amount ?? null,
     resetInvoice,
     canReceive,
     canRetryEligibility,

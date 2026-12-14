@@ -54,7 +54,6 @@ vi.mock('@/hooks/useZaps', () => ({
     isZapping: mocks.isZapping,
     issuedInvoice: mocks.issuedInvoice,
     invoice: mocks.issuedInvoice?.bolt11 ?? null,
-    invoiceAmount: mocks.issuedInvoice?.amount ?? null,
     resetInvoice: mocks.resetInvoice,
     canReceive: mocks.canReceive,
     canRetryEligibility: mocks.canRetryEligibility,

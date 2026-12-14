@@ -6,7 +6,6 @@ import type { NostrEvent, NostrMetadata } from '@nostrify/nostrify';
 export interface BatchedAuthorEntry {
   event?: NostrEvent;
   metadata?: NostrMetadata;
-  hasNutzapInfo?: boolean;
 }
 
 interface PendingBatchSlot {

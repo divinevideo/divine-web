@@ -19,7 +19,6 @@ import {
 interface AuthorData {
   event?: NostrEvent;
   metadata?: NostrMetadata;
-  hasNutzapInfo?: boolean;
 }
 
 /**
@@ -101,10 +100,7 @@ export function useBatchedAuthors(pubkeys: string[]) {
                 website: user.profile?.website,
               };
 
-              authorsMap[user.pubkey] = {
-                metadata,
-                ...(typeof user.has_nutzap_info === 'boolean' ? { hasNutzapInfo: user.has_nutzap_info } : {}),
-              };
+              authorsMap[user.pubkey] = { metadata };
             }
 
             debugLog(`[useBatchedAuthors] REST API returned ${response.users.length} users, ${response.missing.length} missing`);

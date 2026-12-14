@@ -193,12 +193,11 @@ describe('useAuthor', () => {
     expect(fetchUrls.filter((u) => u.includes('/api/users/pubkey-parent-child'))).toHaveLength(0);
   });
 
-  it('propagates lud06 and hasNutzapInfo from GET /api/users/{pubkey}', async () => {
+  it('propagates lud06 from GET /api/users/{pubkey}', async () => {
     vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         pubkey: 'pubkey-zap',
-        has_nutzap_info: true,
         profile: {
           name: 'Zap Creator',
           lud06: 'lnurl1dp68gurn8ghj7',
@@ -213,6 +212,5 @@ describe('useAuthor', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data?.metadata?.lud06).toBe('lnurl1dp68gurn8ghj7');
-    expect(result.current.data?.hasNutzapInfo).toBe(true);
   });
 });

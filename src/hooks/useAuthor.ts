@@ -48,7 +48,7 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
     };
   }, [options?.initialMetadata, options?.initialName, options?.initialAvatar]);
 
-  return useQuery<{ event?: NostrEvent; metadata?: NostrMetadata; hasNutzapInfo?: boolean }>({
+  return useQuery<{ event?: NostrEvent; metadata?: NostrMetadata }>({
     queryKey: ['author', pubkey ?? ''],
 
     queryFn: async ({ signal }) => {
@@ -75,7 +75,7 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
         } finally {
           if (onAbort) signal.removeEventListener('abort', onAbort);
         }
-        if (batched?.metadata || batched?.event || batched?.hasNutzapInfo !== undefined) {
+        if (batched?.metadata || batched?.event) {
           return batched;
         }
       }
@@ -109,10 +109,7 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
               website: profile.website,
             };
             debugLog(`[useAuthor] REST got profile for ${pubkey}`);
-            return {
-              metadata,
-              ...(typeof profile.has_nutzap_info === 'boolean' ? { hasNutzapInfo: profile.has_nutzap_info } : {}),
-            };
+            return { metadata };
           }
 
           reportFallback('REST returned no profile');

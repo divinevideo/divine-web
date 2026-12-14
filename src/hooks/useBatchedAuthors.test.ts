@@ -106,19 +106,17 @@ describe('useBatchedAuthors', () => {
     expect(mockNostrQuery).not.toHaveBeenCalled();
   });
 
-  it('propagates lud06 and hasNutzapInfo from POST /api/users/bulk', async () => {
+  it('propagates lud06 from POST /api/users/bulk', async () => {
     vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,
       json: async () => ({
         users: [
           {
             pubkey: 'pubkey-1',
-            has_nutzap_info: true,
             profile: { name: 'Creator 1', lud06: 'lnurl1example' },
           },
           {
             pubkey: 'pubkey-2',
-            has_nutzap_info: false,
             profile: { name: 'Creator 2', lud06: '' },
           },
         ],
@@ -134,8 +132,6 @@ describe('useBatchedAuthors', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.data?.['pubkey-1']?.metadata?.lud06).toBe('lnurl1example');
-    expect(result.current.data?.['pubkey-1']?.hasNutzapInfo).toBe(true);
     expect(result.current.data?.['pubkey-2']?.metadata?.lud06).toBeUndefined();
-    expect(result.current.data?.['pubkey-2']?.hasNutzapInfo).toBe(false);
   });
 });

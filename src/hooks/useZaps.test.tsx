@@ -482,7 +482,7 @@ describe('useZaps', () => {
       // First zap issues an invoice and leaves it displayed after WebLN declines.
       await act(() => result.current.zap(21, 'Initial'));
       expect(result.current.invoice).toBe('lnbc1invoice');
-      expect(result.current.invoiceAmount).toBe(21);
+      expect(result.current.issuedInvoice?.amount).toBe(21);
       expect(sendPayment).toHaveBeenCalledTimes(1);
 
       // Creator removes their Lightning address while the invoice is displayed.
@@ -499,7 +499,7 @@ describe('useZaps', () => {
       expect(sendPayment).toHaveBeenCalledTimes(2);
       expect(sendPayment).toHaveBeenLastCalledWith('lnbc1invoice');
       expect(result.current.invoice).toBe('lnbc1invoice');
-      expect(result.current.invoiceAmount).toBe(21);
+      expect(result.current.issuedInvoice?.amount).toBe(21);
       expect(mocks.toast).toHaveBeenLastCalledWith(expect.objectContaining({
         title: 'zapDialog.weblnFailedTitle',
         description: 'zapDialog.weblnRetryFailedDescription',
@@ -514,7 +514,7 @@ describe('useZaps', () => {
       expect(mocks.resolveZapEndpoint).not.toHaveBeenCalled();
       expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
       expect(result.current.invoice).toBeNull();
-      expect(result.current.invoiceAmount).toBeNull();
+      expect(result.current.issuedInvoice).toBeNull();
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(toastTitles()).toContain('zapDialog.zappedTitle');
     });
@@ -653,7 +653,7 @@ describe('useZaps', () => {
 
       await act(() => second.result.current.payInvoiceWithWebLN());
       expect(second.result.current.invoice).toBeNull();
-      expect(second.result.current.invoiceAmount).toBeNull();
+      expect(second.result.current.issuedInvoice).toBeNull();
       expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
         title: 'zapDialog.pendingTitle',
         description: 'zapDialog.pendingDescription',
@@ -687,7 +687,7 @@ describe('useZaps', () => {
 
       await act(() => fourth.result.current.payInvoiceWithWebLN());
       expect(fourth.result.current.invoice).toBeNull();
-      expect(fourth.result.current.invoiceAmount).toBeNull();
+      expect(fourth.result.current.issuedInvoice).toBeNull();
       expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({
         title: 'zapDialog.pendingTitle',
         description: 'zapDialog.pendingDescription',
