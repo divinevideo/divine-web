@@ -6,7 +6,13 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { API_CONFIG } from '@/config/api';
 import { parseNutzapInfo, type NutzapInfo } from '@/lib/cashu/nip61';
+import {
+  isFunnelcakeAvailable,
+  recordFunnelcakeFailure,
+  resetFunnelcakeCircuit,
+} from '@/lib/funnelcakeHealth';
 import {
   MINT_1,
   NOSTR_PRIVKEY,
@@ -23,7 +29,6 @@ import { createConcurrencyLimiter, useVideoZaps } from './useVideoZaps';
 const mocks = vi.hoisted(() => ({
   fetchVideoZaps: vi.fn(),
   fetchEventById: vi.fn(),
-  isFunnelcakeAvailable: vi.fn(() => true),
   fetchVerifiedNutzapInfo: vi.fn(),
   resolveZapReceiptAuthorizer: vi.fn(),
   nostrQuery: vi.fn(async (_filters?: Array<{ ids?: string[] }>, _options?: unknown): Promise<unknown[]> => []),
@@ -80,10 +85,6 @@ vi.mock('@/lib/funnelcakeClient', () => ({
   fetchEventById: mocks.fetchEventById,
 }));
 
-vi.mock('@/lib/funnelcakeHealth', () => ({
-  isFunnelcakeAvailable: mocks.isFunnelcakeAvailable,
-}));
-
 vi.mock('@/lib/zaps/nutzapInfo', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/zaps/nutzapInfo')>()),
   fetchVerifiedNutzapInfo: mocks.fetchVerifiedNutzapInfo,
@@ -108,7 +109,7 @@ function createWrapper() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.isFunnelcakeAvailable.mockReturnValue(true);
+  resetFunnelcakeCircuit(API_CONFIG.funnelcake.baseUrl);
   mocks.walletMints = [MINT_1];
   mocks.defaultMints = [];
   mocks.authorMetadata = {};
@@ -481,66 +482,77 @@ describe('useVideoZaps', () => {
     }
   });
 
-  it('retries an unconfirmed historical revision when the shared REST breaker skips lookup and confirms after REST recovers', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const oldRevision = finalizeEvent({
-        kind: 34236,
-        created_at: 1765490000,
-        content: 'Breaker-gated historical revision',
-        tags: [['d', V9_VIDEO_D_TAG]],
-      }, hexToBytes(NOSTR_PRIVKEY));
-
-      const senderSk = generateSecretKey();
-      const eOnlyHistoricalNutzap = finalizeEvent({
-        kind: 9321,
-        created_at: 1765495000,
-        content: 'Historical zap during open breaker',
-        tags: [
-          ['proof', V6_PROOF_TAG],
-          ['unit', 'sat'],
-          ['u', MINT_1],
-          ['e', oldRevision.id],
-          ['p', NOSTR_PUBKEY],
-        ],
-      }, senderSk);
-
-      // First history load comes via relay fallback while the shared breaker is open.
-      mocks.isFunnelcakeAvailable.mockReturnValue(false);
-      mocks.fetchEventById.mockResolvedValue(oldRevision);
-
-      const relayReq = vi.fn(async function* (filters: Array<{ ids?: string[] }>) {
-        if (filters[0]?.ids) {
-          // Relay reaches EOSE without the historical revision while REST is circuit-open.
-          yield ['EOSE', 'sub-rev'] as ['EOSE', string];
-          return;
-        }
-        yield ['EVENT', 'sub-zaps', eOnlyHistoricalNutzap] as ['EVENT', string, typeof eOnlyHistoricalNutzap];
-        yield ['EOSE', 'sub-zaps'] as ['EOSE', string];
-      });
-      mocks.nostrRelay = () => ({ req: relayReq });
-
-      const verifyDleq = vi.fn(async () => true);
-      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
-
-      // Revision lookup ran once on relay and skipped REST because the breaker was open.
-      await waitFor(() => expect(relayReq).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(result.current.isLoading).toBe(false));
-      expect(mocks.fetchEventById).not.toHaveBeenCalled();
-      expect(result.current.cashuTotalSats).toBe(0);
-
-      // Once REST becomes available again, the 30s retry must run and confirm the revision.
-      mocks.isFunnelcakeAvailable.mockReturnValue(true);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-
-      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
-      expect(mocks.fetchEventById).toHaveBeenCalledTimes(1);
-      expect(result.current.count).toBe(1);
-    } finally {
-      vi.useRealTimers();
+  it('still queries REST for authoritative visibility denials, Load more pagination, and historical revisions when the shared Funnelcake breaker is open', async () => {
+    const apiUrl = API_CONFIG.funnelcake.baseUrl;
+    for (let i = 0; i < 3; i += 1) {
+      recordFunnelcakeFailure(apiUrl, 'unrelated core feed outage');
     }
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+    // 1. Initial load must still ask REST so an authoritative denial blocks unfiltered relay receipts.
+    mocks.fetchVideoZaps.mockResolvedValueOnce({ status: 'not_found' });
+    mocks.nostrQuery.mockResolvedValue([V9_NUTZAP]);
+    const verifyDleq = vi.fn(async () => true);
+
+    const deniedHook = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+    await waitFor(() => expect(deniedHook.result.current.isLoading).toBe(false));
+    expect(mocks.fetchVideoZaps).toHaveBeenCalledTimes(1);
+    expect(mocks.nostrQuery).not.toHaveBeenCalled();
+    expect(deniedHook.result.current.count).toBe(0);
+    deniedHook.unmount();
+
+    // 2. Cursor pagination (Load more) and historical revision REST fallback still work while the shared breaker is open.
+    const oldRevision = finalizeEvent({
+      kind: 34236,
+      created_at: 1765490000,
+      content: 'Revision confirmed via REST while breaker open',
+      tags: [['d', V9_VIDEO_D_TAG]],
+    }, hexToBytes(NOSTR_PRIVKEY));
+    const historicalNutzap = finalizeEvent({
+      kind: 9321,
+      created_at: 1765495000,
+      content: 'Page 2 historical zap',
+      tags: [
+        ['proof', JSON.stringify({
+          ...JSON.parse(V6_PROOF_TAG),
+          amount: 16,
+          secret: JSON.stringify(['P2PK', { nonce: 'open-breaker-page2', data: `02${WALLET_XONLY_ODD}` }]),
+        })],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', oldRevision.id],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, generateSecretKey());
+
+    mocks.fetchVideoZaps
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: 'z:page2', has_more: true },
+      })
+      .mockResolvedValueOnce({
+        status: 'ok',
+        data: [historicalNutzap],
+        pagination: { next_cursor: null, has_more: false },
+      });
+    mocks.fetchEventById.mockResolvedValueOnce(oldRevision);
+    mocks.nostrRelay = () => ({
+      req: vi.fn(async function* () {
+        yield ['EOSE', 'sub-rev'] as ['EOSE', string];
+      }),
+    });
+
+    const pageHook = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+    await waitFor(() => expect(pageHook.result.current.count).toBe(1));
+    expect(pageHook.result.current.hasMore).toBe(true);
+
+    act(() => pageHook.result.current.loadMore());
+    await waitFor(() => expect(pageHook.result.current.count).toBe(2));
+    expect(pageHook.result.current.cashuTotalSats).toBe(24);
+    expect(pageHook.result.current.hasMore).toBe(false);
+    expect(mocks.fetchEventById).toHaveBeenCalledTimes(1);
+    pageHook.unmount();
   });
 
   it('uses EOSE-aware relay().req() for the first WebSocket fallback page and retries incomplete reads while open', async () => {

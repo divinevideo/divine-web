@@ -16,7 +16,6 @@ import { tryNormalizeMintUrl } from '@/lib/cashu/mintUrl';
 import { KIND_NUTZAP, type WireProof } from '@/lib/cashu/nip60';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { fetchEventById, fetchVideoZaps } from '@/lib/funnelcakeClient';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { isAbortError } from '@/lib/funnelcakeFallbackReporting';
 import { fetchVerifiedNutzapInfo, type VerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
 import {
@@ -31,6 +30,7 @@ import { resolveZapReceiptAuthorizer } from '@/lib/zaps/zapRequest';
 import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 const VIDEO_ZAPS_PAGE_SIZE = 50;
+const VIDEO_ZAPS_REST_TIMEOUT_MS = 2500;
 const VIDEO_ZAPS_WS_TIMEOUT_MS = 8000;
 const ZAP_VERIFICATION_RETRY_INTERVAL_MS = 30_000;
 const MAX_CONCURRENT_REVISION_LOOKUPS = 4;
@@ -256,9 +256,9 @@ export function useVideoZaps(
       const cursor = typeof pageParam === 'string' ? pageParam : undefined;
 
       if (cursor !== undefined) {
-        if (!isFunnelcakeAvailable(apiUrl)) {
-          throw new Error('Funnelcake API unavailable for next zap page');
-        }
+        // Attempt cursor pagination directly (independent of the shared feed
+        // breaker) so unrelated REST failures cannot permanently disable
+        // Load more while /api/videos/{id}/zaps is reachable.
         const restResult = await fetchVideoZaps(apiUrl, videoId, {
           limit: VIDEO_ZAPS_PAGE_SIZE,
           cursor,
@@ -284,34 +284,36 @@ export function useVideoZaps(
         };
       }
 
-      if (isFunnelcakeAvailable(apiUrl)) {
-        try {
-          const restResult = await fetchVideoZaps(apiUrl, videoId, {
-            limit: VIDEO_ZAPS_PAGE_SIZE,
-            signal,
-          });
-          if (restResult.status === 'ok') {
-            return {
-              events: restResult.data,
-              source: 'rest',
-              nextCursor: restResult.pagination.next_cursor,
-              hasMore: restResult.pagination.has_more,
-            };
-          }
-          // Authoritative REST denial / missing video (403 or Funnelcake 404 "Video not found"):
-          // do NOT bypass visibility enforcement by falling back to an unfiltered relay read.
-          if (restResult.status === 'not_found') {
-            return {
-              events: [],
-              source: 'rest',
-              nextCursor: null,
-              hasMore: false,
-              denied: true,
-            };
-          }
-        } catch (err) {
-          if (isAbortError(err)) throw err;
+      // Give initial zap history a bounded REST attempt independent of the
+      // shared feed breaker so authoritative 403/404 visibility denials are
+      // never bypassed when an unrelated endpoint tripped the breaker.
+      try {
+        const restSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_REST_TIMEOUT_MS)]);
+        const restResult = await fetchVideoZaps(apiUrl, videoId, {
+          limit: VIDEO_ZAPS_PAGE_SIZE,
+          signal: restSignal,
+        });
+        if (restResult.status === 'ok') {
+          return {
+            events: restResult.data,
+            source: 'rest',
+            nextCursor: restResult.pagination.next_cursor,
+            hasMore: restResult.pagination.has_more,
+          };
         }
+        // Authoritative REST denial / missing video (403 or Funnelcake 404 "Video not found"):
+        // do NOT bypass visibility enforcement by falling back to an unfiltered relay read.
+        if (restResult.status === 'not_found') {
+          return {
+            events: [],
+            source: 'rest',
+            nextCursor: null,
+            hasMore: false,
+            denied: true,
+          };
+        }
+      } catch (err) {
+        if (signal.aborted || isAbortError(err)) throw err;
       }
 
       // If this video already has cached REST pages (including an authoritative
@@ -467,20 +469,10 @@ export function useVideoZaps(
               if (signal.aborted || (isAbortError(err) && !wsSignal.aborted)) throw err;
               relayError = err;
             }
-            if (isFunnelcakeAvailable(apiUrl)) {
-              const event = await fetchEventById(apiUrl, candidateId, signal);
-              if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
-                return true;
-              }
-            } else {
-              if (queryClient.getQueryData<boolean>(revisionQueryKey) === true) {
-                // Preserve an already cryptographically verified immutable revision
-                // when REST cannot be consulted because the host circuit is open.
-                return true;
-              }
-              // Shared host circuit is open so REST could not be consulted for an
-              // unconfirmed revision: throw to retry while open instead of caching false.
-              throw relayError ?? new Error('Funnelcake API unavailable for historical revision lookup');
+            const restSignal = AbortSignal.any([signal, AbortSignal.timeout(VIDEO_ZAPS_REST_TIMEOUT_MS)]);
+            const event = await fetchEventById(apiUrl, candidateId, restSignal);
+            if (event && event.id === candidateId && isVerifiedHistoricalVideoRevision(event, target)) {
+              return true;
             }
             if (relayError) {
               throw relayError;
