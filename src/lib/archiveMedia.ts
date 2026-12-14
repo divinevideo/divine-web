@@ -9,20 +9,27 @@ function normalizeHash(value: unknown) {
   return typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value) ? value.toLowerCase() : undefined;
 }
 
-export function archiveMediaHash(detail: VideoDetail) {
+export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) {
+  if (!mediaUrl) return undefined;
   const hashes = new Set<string>();
   const add = (value: unknown) => {
     const hash = normalizeHash(value);
     if (hash) hashes.add(hash);
   };
-  add(detail.stats?.sha256);
-  for (const [name, ...fields] of detail.event.tags ?? []) {
-    if (name === 'x') add(fields[0]);
-    if (name !== 'imeta') continue;
-    for (const field of fields) {
+  const tags = detail.event.tags ?? [];
+  const renditions = tags.filter(tag => tag[0] === 'imeta');
+  add(/^https:\/\/(?:media|cdn)\.divine\.video\/([a-f0-9]{64})(?:[./?#]|$)/i.exec(mediaUrl)?.[1]);
+  for (const tag of renditions) {
+    const urls = tag.filter(field => field.startsWith('url ')).map(field => field.slice(4).trim());
+    if (!urls.includes(mediaUrl)) continue;
+    if (urls.length !== 1) return undefined;
+    for (const field of tag) {
       if (field.startsWith('x ')) add(field.slice(2));
-      add(/^url https:\/\/(?:media|cdn)\.divine\.video\/([a-f0-9]{64})(?:[./?#]|$)/i.exec(field)?.[1]);
     }
+  }
+  if (renditions.length <= 1) {
+    add(detail.stats?.sha256);
+    add(tags.find(tag => tag[0] === 'x')?.[1]);
   }
   return hashes.size === 1 ? [...hashes][0] : undefined;
 }

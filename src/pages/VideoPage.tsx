@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useSeoMeta, useHead } from '@unhead/react';
 import { Hash, User, X, CircleNotch as Loader2, Play, Repeat } from '@phosphor-icons/react';
 import InfiniteScroll from 'react-infinite-scroll-component';
+import { ArchiveLookupError } from '@/components/ArchiveLookupError';
 import { Card, CardContent } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
@@ -279,15 +280,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const restorationPages = restorations?.query.data?.pages;
   const archiveWithRestorationRestrictions = useMemo(() => {
     if (!rawArchiveVideo) return rawArchiveVideo;
-    let merged = rawArchiveVideo;
-    if (standardPlayback.directVideo) {
-      merged = mergeKnownRestrictions(merged, standardPlayback.directVideo);
-    }
+    const verified = standardPlayback.directVideo ?? standardPlayback.directPreservedRestrictions;
+    let merged = verified ? mergeKnownRestrictions(verified, rawArchiveVideo) : rawArchiveVideo;
     if (standardPlayback.directRevision) {
       merged = mergeKnownRestrictions(merged, standardPlayback.directRevision);
-    }
-    if (standardPlayback.directPreservedRestrictions) {
-      merged = mergeKnownRestrictions(merged, standardPlayback.directPreservedRestrictions);
     }
     if (restorationPages?.length) {
       for (const page of restorationPages) {
@@ -466,7 +462,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     : undefined;
   const resolvedCurrentVideo = (isPinnedArchiveRemoved || awaitingArchiveVerification)
     ? undefined
-    : (funnelcakeVideo || wsVideo || fallbackArchiveVideo);
+    : (fallbackArchiveVideo || funnelcakeVideo || wsVideo);
   const currentVideo = useMemo(
     () => resolvedCurrentVideo
       ? mergeKnownRestrictions(resolvedCurrentVideo, knownArchiveRestrictions)
@@ -524,7 +520,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const applyArchiveQueue = useCallback((list: ParsedVideoData[] | undefined, pinArchive: boolean) => {
     if (!list?.length) return list;
     const mergedList = knownArchiveRestrictions
-      ? list.map((video) => mergeKnownRestrictions(video, knownArchiveRestrictions))
+      ? list.map((video) => video.id === knownArchiveRestrictions.id
+        ? mergeKnownRestrictions(knownArchiveRestrictions, video)
+        : mergeKnownRestrictions(video, knownArchiveRestrictions))
       : list;
     if (!pinArchive || !fallbackArchiveVideo) return mergedList;
     // Also merge any moderation flags from a matching copy in the feed onto the pinned item.
@@ -1353,14 +1351,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   }
 
   if (archiveLookupFailed) {
-    return (
-      <div className="container py-6 space-y-4" role="alert">
-        <p>{t('profilePage.failedToLoadVideos')}</p>
-        <Button variant="outline" disabled={standardPlayback.isLookupPending} onClick={standardPlayback.retryLookup}>
-          {t('profilePage.tryAgain')}
-        </Button>
-      </div>
-    );
+    return <ArchiveLookupError pending={standardPlayback.isLookupPending} retry={standardPlayback.retryLookup} />;
   }
 
   if (isRestorations && !isLoading && !currentVideo) {

@@ -851,7 +851,7 @@ export async function fetchVideoById(
         const metadata = extractVideoMetadata(event);
 
         const mediaDecision = options?.verifyArchiveMedia
-          ? await checkArchiveMedia(archiveMediaHash(response), url => fetch(url, {
+          ? await checkArchiveMedia(archiveMediaHash(response, metadata?.url), url => fetch(url, {
             signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]),
           }))
           : undefined;

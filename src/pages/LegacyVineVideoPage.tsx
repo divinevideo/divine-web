@@ -2,6 +2,7 @@ import { decode } from 'nostr-tools/nip19';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 
+import { ArchiveLookupError } from '@/components/ArchiveLookupError';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
@@ -37,7 +38,7 @@ export function LegacyVineVideoPage() {
   const directVideo = Boolean(target.address || (target.eventId && couldNameVideoEvent(legacyVineId)));
   const needsLookup = Boolean(legacyVineId && !directVideo);
 
-  const { video, isLookupPending, isDefinitiveNotFound } = useVideoByIdFunnelcake({
+  const { video, isLookupPending, isDefinitiveNotFound, needsLookupRetry, retryLookup } = useVideoByIdFunnelcake({
     videoId: legacyVineId,
     enabled: needsLookup,
     distinguishNotFound: true,
@@ -119,6 +120,10 @@ export function LegacyVineVideoPage() {
         <div className="text-muted-foreground">Finding this Vine...</div>
       </div>
     );
+  }
+
+  if (!archiveEventId && needsLookupRetry) {
+    return <ArchiveLookupError pending={isLookupPending} retry={retryLookup} />;
   }
 
   if (!archiveVideo || !archiveEventId) {

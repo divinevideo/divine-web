@@ -206,11 +206,12 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     const pageUrl = isLegacyAlias
       ? new URL(`/v/${encodedId}`, 'https://divine.video')
       : new URL(`/video/${lookupId}`, url);
-    if (!shouldVerifyExactEvent || isVideoPreviewRestricted(payload)) return buildVideoPageMeta(pageUrl, payload);
-    const decision = await checkArchiveMedia(archiveMediaHash(payload), endpoint =>
+    const meta = buildVideoPageMeta(pageUrl, payload);
+    if (!shouldVerifyExactEvent || isVideoPreviewRestricted(payload)) return meta;
+    const decision = await checkArchiveMedia(archiveMediaHash(payload, meta.videoUrl), endpoint =>
       fetch(endpoint, { signal: AbortSignal.timeout(5000) }));
     if (decision === 'blocked') return null;
-    return buildVideoPageMeta(pageUrl, decision === 'age' ? { ...payload, age_restricted: true } : payload);
+    return decision === 'age' ? buildVideoPageMeta(pageUrl, { ...payload, age_restricted: true }) : meta;
   } catch {
     return null;
   }

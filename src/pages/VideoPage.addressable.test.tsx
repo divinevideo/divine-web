@@ -94,7 +94,7 @@ vi.mock('react-infinite-scroll-component', () => ({
 }));
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
-    <div data-testid="video-card" data-pubkey={video.pubkey} data-share-url={shareUrl}
+    <div data-testid="video-card" data-src={video.videoUrl} data-pubkey={video.pubkey} data-share-url={shareUrl}
       data-age-restricted={String(Boolean(video.ageRestricted))}
       data-effective-share-url={shareUrl ?? getVideoShareUrl(video)}>{video.id}</div>
   ),
@@ -272,6 +272,33 @@ describe('VideoPage author-named video links', () => {
     }
 
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent('e'.repeat(64)));
+  });
+
+  it('retries the original ID after a transient failure without losing the URL', async () => {
+    const clip = {
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+    };
+    mockFetchVideoById.mockRejectedValueOnce(new Error('Temporary outage')).mockResolvedValue(clip);
+    const path = '/v/legacy12345?utm_source=archive#comments';
+    client = renderAt(path);
+    fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(clip.id);
+    expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
+  });
+
+  it('plays the verified media even when the matching search row has a different URL', async () => {
+    const clip = {
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/verified.mp4',
+      thumbnail: 'https://media.example/verified.jpg',
+    };
+    const stale = { ...clip, video_url: 'https://media.example/stale.mp4', thumbnail: 'https://media.example/stale.jpg' };
+    mockFetchVideoById.mockResolvedValueOnce(stale).mockResolvedValue(clip);
+    mockSearchVideos.mockResolvedValue({ videos: [stale] });
+    client = renderAt('/v/legacy12345?source=search&q=classic');
+    expect(await screen.findByTestId('video-card')).toHaveAttribute('data-src', clip.video_url);
+    await waitFor(() => expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', clip.thumbnail));
   });
 
   it('covers an unverified archive clip until retry succeeds and keeps it through a failed refresh', async () => {

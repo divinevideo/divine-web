@@ -1145,7 +1145,7 @@ async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
     return { status: 'error' };
   }
   console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
-  return { status: 'ok', meta, hash: archiveMediaHash(result) };
+  return { status: 'ok', meta, hash: archiveMediaHash(result, meta.videoUrl) };
 }
 
 function fetchArchiveModeration(url) {
