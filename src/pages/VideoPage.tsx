@@ -387,14 +387,19 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // For /v/ archive routes, retain the already-resolved clip if a later event-ID lookup fails,
   // unless the restoration batch filters or disallows that clip (including while the batch is still loading).
   // Reconcile moderation restrictions in both directions between the initial
-  // archive lookup and any refreshed event-ID / relay / raw-restoration lookup for the same video.
+  // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
+  // lookup for the same video so both the pinned card and head metadata share one state.
+  const rawVideos = funnelcakeVideos || wsVideos;
+  const isUsingFunnelcakeVideos = Boolean(funnelcakeVideos);
   const knownArchiveRestrictions = useMemo(() => {
     if (!archiveWithRestorationRestrictions) return undefined;
     let merged = archiveWithRestorationRestrictions;
     if (funnelcakeVideo) merged = mergeKnownRestrictions(merged, funnelcakeVideo);
     if (wsVideo) merged = mergeKnownRestrictions(merged, wsVideo);
+    const matchingFeedVideo = rawVideos?.find((video) => isSameVideoOrAddress(video, archiveWithRestorationRestrictions));
+    if (matchingFeedVideo) merged = mergeKnownRestrictions(merged, matchingFeedVideo);
     return merged;
-  }, [archiveWithRestorationRestrictions, funnelcakeVideo, wsVideo]);
+  }, [archiveWithRestorationRestrictions, funnelcakeVideo, wsVideo, rawVideos]);
   const fallbackArchiveVideo = knownArchiveRestrictions
     && !(isRestorations && (
       exactRestorationWasFiltered
@@ -415,8 +420,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     && (routeTarget.eventId || routeTarget.relayHints?.length)
     ? getVideoShareUrl(currentVideo, routeTarget)
     : undefined;
-  const rawVideos = funnelcakeVideos || wsVideos;
-  const isUsingFunnelcakeVideos = Boolean(funnelcakeVideos);
   const isSameRouteOrArchive = useCallback(
     (video: ParsedVideoData) =>
       isRouteVideo(video) || (fallbackArchiveVideo ? isSameVideoOrAddress(video, fallbackArchiveVideo) : false),

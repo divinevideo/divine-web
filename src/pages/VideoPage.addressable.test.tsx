@@ -480,6 +480,41 @@ describe('VideoPage author-named video links', () => {
     });
   });
 
+  it('suppresses og:image and twitter:image when the source feed flags a same-address replacement age-restricted', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    const replacementEventId = '7'.repeat(64);
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-feed-flagged' || lookupId === resolvedEventId) {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'feed-flagged-d', video_url: 'https://media.example/older.mp4',
+          thumbnail: 'https://media.example/older-secret.jpg',
+          classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+    mockSearchVideos.mockResolvedValue({
+      videos: [{
+        id: replacementEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
+        d_tag: 'feed-flagged-d', video_url: 'https://media.example/newer.mp4',
+        thumbnail: 'https://media.example/newer-secret.jpg',
+        age_restricted: true,
+      }],
+    });
+
+    client = renderAt('/v/legacy-feed-flagged?source=search&q=classic');
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards).toHaveLength(1);
+      expect(cards[0]).toHaveTextContent(resolvedEventId);
+      expect(cards[0]).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+      expect(document.head.querySelector('meta[name="twitter:image"]')?.getAttribute('content')).toBe('/og.avif');
+    });
+  });
+
   it('applies updated age-restriction from the event-ID lookup onto the pinned archive card in the queue', async () => {
     const resolvedEventId = 'd'.repeat(64);
     const otherClip = 'e'.repeat(64);

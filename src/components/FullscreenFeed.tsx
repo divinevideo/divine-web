@@ -245,7 +245,18 @@ export function FullscreenFeed({
   const { t } = useTranslation();
   const { share: shareDirect } = useShare();
   const containerRef = useRef<HTMLDivElement>(null);
-  const [currentIndex, setCurrentIndex] = useState(startIndex);
+  const [selection, setSelection] = useState<{ index: number; videoId: string | null }>(() => ({
+    index: startIndex,
+    videoId: videos[startIndex]?.id ?? null,
+  }));
+  const currentIndex = useMemo(() => {
+    if (videos.length === 0) return 0;
+    if (selection.videoId) {
+      const survivingIndex = videos.findIndex((video) => video.id === selection.videoId);
+      if (survivingIndex >= 0) return survivingIndex;
+    }
+    return Math.min(Math.max(selection.index, 0), videos.length - 1);
+  }, [selection.index, selection.videoId, videos]);
   const [isAutoAdvance, setIsAutoAdvance] = useState(autoAdvance);
   // The clip that reported it loaded or started while it was the active one.
   const [readyClipId, setReadyClipId] = useState<string | null>(null);
@@ -255,36 +266,19 @@ export function FullscreenFeed({
   const previousMutedState = useRef(globalMuted);
   const onVideoChangeRef = useRef(onVideoChange);
   const lastReportedVideoIdRef = useRef<string>();
-  const trackedActiveIdRef = useRef<string | null>(videos[startIndex]?.id ?? null);
-  const prevVideosRef = useRef(videos);
   const programmaticScrollIndexRef = useRef<number | null>(null);
   const programmaticScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const videosChanged = prevVideosRef.current !== videos;
-    prevVideosRef.current = videos;
     if (videos.length === 0) {
-      trackedActiveIdRef.current = null;
       onClose();
       return;
     }
-    if (videosChanged && trackedActiveIdRef.current) {
-      const survivingIndex = videos.findIndex((video) => video.id === trackedActiveIdRef.current);
-      if (survivingIndex >= 0) {
-        if (survivingIndex !== currentIndex) {
-          setCurrentIndex(survivingIndex);
-        }
-        return;
-      }
+    const nextId = videos[currentIndex]?.id ?? null;
+    if (selection.index !== currentIndex || selection.videoId !== nextId) {
+      setSelection({ index: currentIndex, videoId: nextId });
     }
-    if (currentIndex >= videos.length) {
-      const clamped = videos.length - 1;
-      trackedActiveIdRef.current = videos[clamped]?.id ?? null;
-      setCurrentIndex(clamped);
-      return;
-    }
-    trackedActiveIdRef.current = videos[currentIndex]?.id ?? null;
-  }, [currentIndex, onClose, videos]);
+  }, [currentIndex, onClose, selection.index, selection.videoId, videos]);
 
   useEffect(() => {
     setIsAutoAdvance(autoAdvance);
@@ -377,12 +371,12 @@ export function FullscreenFeed({
   }, [currentIndex, videos]);
 
   const selectIndex = useCallback((index: number) => {
-    setCurrentIndex(index);
+    setSelection({ index, videoId: videos[index]?.id ?? null });
     const prefetchThreshold = isAutoAdvance ? 5 : 3;
     if (!awaitingNextPage && hasMore && onLoadMore && index >= videos.length - prefetchThreshold) {
       onLoadMore();
     }
-  }, [awaitingNextPage, hasMore, isAutoAdvance, onLoadMore, videos.length]);
+  }, [awaitingNextPage, hasMore, isAutoAdvance, onLoadMore, videos]);
 
   const jumpToIndex = useCallback((targetIndex: number) => {
     if (targetIndex < 0 || targetIndex >= videos.length) {

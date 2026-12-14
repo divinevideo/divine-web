@@ -488,4 +488,65 @@ describe('FullscreenFeed', () => {
     );
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the surviving clip active without reporting a shifted neighbor or skipping on pending advance', () => {
+    const onVideoChange = vi.fn();
+    const onLoadMore = vi.fn();
+    const videoA = makeVideo('video-a');
+    const videoB = makeVideo('video-b');
+    const videoC = makeVideo('video-c');
+    const videoD = makeVideo('video-d');
+
+    // Dropping a prefix clip from [A, B, C] -> [B, C] while B is active must
+    // keep B active and never emit a spurious report for C.
+    const { rerender, unmount } = render(
+      <FullscreenFeed
+        videos={[videoA, videoB, videoC]}
+        startIndex={1}
+        onClose={vi.fn()}
+        onVideoChange={onVideoChange}
+      />,
+    );
+    expect(onVideoChange).toHaveBeenCalledTimes(1);
+    expect(onVideoChange).toHaveBeenLastCalledWith('video-b', 1);
+
+    rerender(
+      <FullscreenFeed
+        videos={[videoB, videoC]}
+        startIndex={1}
+        onClose={vi.fn()}
+        onVideoChange={onVideoChange}
+      />,
+    );
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+    expect(onVideoChange).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // Waiting at the tail on B in [A, B] when the next page arrives alongside
+    // removing A ([B, C, D]) must advance to C (not skip to D).
+    const view2 = render(
+      <FullscreenFeed
+        videos={[videoA, videoB]}
+        startIndex={1}
+        onClose={vi.fn()}
+        autoAdvance
+        hasMore
+        onLoadMore={onLoadMore}
+      />,
+    );
+    fireEvent.click(view2.getByRole('button', { name: 'end-video-b' }));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+
+    view2.rerender(
+      <FullscreenFeed
+        videos={[videoB, videoC, videoD]}
+        startIndex={1}
+        onClose={vi.fn()}
+        autoAdvance
+        hasMore={false}
+        onLoadMore={onLoadMore}
+      />,
+    );
+    expect(view2.getByTestId('fullscreen-item-video-c')).toHaveAttribute('data-active', 'true');
+  });
 });
