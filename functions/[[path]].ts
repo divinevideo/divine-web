@@ -10,11 +10,13 @@ import {
   extractCategoryName,
   extractProfileNpub,
   getDefaultPageMeta,
+  isVideoPreviewRestricted,
   safeDecodeURIComponent,
   type PageMeta,
   type ProfileApiResponse,
   type VideoApiResponse,
 } from '../src/lib/serverSocialMeta';
+import { archiveMediaHash, checkArchiveMedia } from '../src/lib/archiveMedia';
 import { getDiscoveryMeta } from '../src/lib/discoveryMeta';
 import { getProgressive720pUrl } from '../src/lib/divineMediaUrls';
 import { parseCoordinateWithOptionalDTag } from '../src/lib/nostrCoordinates';
@@ -151,8 +153,7 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
 async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
   const identifier = safeDecodeURIComponent(encodedId);
   const isLegacyAlias = url.pathname.startsWith('/v/');
-  const shouldVerifyExactEvent = isLegacyAlias
-    || (url.pathname.startsWith('/embed/') && !/^[0-9a-f]{64}$/i.test(identifier));
+  const shouldVerifyExactEvent = isLegacyAlias || url.pathname.startsWith('/embed/');
   if (isAddressableVideoRoute(identifier)) {
     return null;
   }
@@ -172,13 +173,14 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     // Reconcile archive aliases against the resolved exact-event endpoint so
     // social previews and embeds match the hydrated player's moderation and removal state.
     const resolvedEventId = payload.event.id;
-    if (shouldVerifyExactEvent && resolvedEventId && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
+    if (shouldVerifyExactEvent && !resolvedEventId) return null;
+    if (shouldVerifyExactEvent && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
       const exactResponse = await fetch(`${FUNNELCAKE_API_URL}/api/videos/${encodeURIComponent(resolvedEventId)}`);
       if (!exactResponse.ok) {
         return null;
       }
       const exactPayload = await exactResponse.json() as VideoApiResponse;
-      if (!exactPayload.event) {
+      if (exactPayload.event?.id !== resolvedEventId) {
         return null;
       }
       const exactWarningTags = (exactPayload.event.tags ?? []).filter(
@@ -204,7 +206,11 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     const pageUrl = isLegacyAlias
       ? new URL(`/v/${encodedId}`, 'https://divine.video')
       : new URL(`/video/${lookupId}`, url);
-    return buildVideoPageMeta(pageUrl, payload);
+    if (!shouldVerifyExactEvent || isVideoPreviewRestricted(payload)) return buildVideoPageMeta(pageUrl, payload);
+    const decision = await checkArchiveMedia(archiveMediaHash(payload), endpoint =>
+      fetch(endpoint, { signal: AbortSignal.timeout(5000) }));
+    if (decision === 'blocked') return null;
+    return buildVideoPageMeta(pageUrl, decision === 'age' ? { ...payload, age_restricted: true } : payload);
   } catch {
     return null;
   }

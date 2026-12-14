@@ -107,6 +107,14 @@ describe('fixed restoration page metadata', () => {
 
 describe('original classic video paths', () => {
   const eventId = 'a'.repeat(64);
+  const publicHash = 'b'.repeat(64);
+
+  function publicResponse(url, payload) {
+    if (url === `https://moderation-api.divine.video/check-result/${publicHash}`) {
+      return Response.json({ sha256: publicHash, moderated: true, blocked: false, age_restricted: false });
+    }
+    return Response.json({ ...payload, stats: { ...payload.stats, sha256: publicHash, moderation_labels: [] } });
+  }
 
   it('keeps the clip preview for search crawlers when the static asset index is missing', async () => {
     vi.resetModules();
@@ -115,7 +123,7 @@ describe('original classic video paths', () => {
     publisher.serveRequest = async () => new Response('<html><title>Divine</title></html>', {
       headers: { 'Content-Type': 'text/html' },
     });
-    const fetchVideo = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+    const fetchVideo = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => publicResponse(url, {
       event: {
         id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
         content: '',
@@ -125,7 +133,7 @@ describe('original classic video paths', () => {
         ],
       },
       stats: {},
-    })));
+    }));
     try {
       const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': 'Googlebot/2.1' });
       const html = await response.text();
@@ -134,7 +142,7 @@ describe('original classic video paths', () => {
       expect(html).toContain('<title>Classic clip</title>');
       expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
       expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
-      expect(fetchVideo).toHaveBeenCalledTimes(2);
+      expect(fetchVideo).toHaveBeenCalledTimes(3);
     } finally {
       fetchVideo.mockRestore();
     }
@@ -149,7 +157,7 @@ describe('original classic video paths', () => {
   ])(
     'looks up the original clip ID and serves video metadata for %s at %s%s',
     async (userAgent, encodedId, suffix) => {
-      const fetchVideo = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+      const fetchVideo = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => publicResponse(url, {
         event: {
           id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
           content: '',
@@ -159,7 +167,7 @@ describe('original classic video paths', () => {
           ],
         },
         stats: {},
-      }), { headers: { 'Content-Type': 'application/json' } }));
+      }));
       try {
         const response = await dispatch(`/v/${encodedId}${suffix}`, 'divine.video', { 'User-Agent': userAgent });
         const html = await response.text();
@@ -344,10 +352,7 @@ describe('original classic video paths', () => {
       },
       stats: { loops: 10 },
     };
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(payload), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    }));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => publicResponse(url, payload));
     try {
       const crawlerResp = await dispatch('/v/warn-only-clip', 'divine.video', {
         'User-Agent': 'Twitterbot/1.0',
@@ -381,7 +386,7 @@ describe('original classic video paths', () => {
       status: 200,
       headers: { 'Content-Type': 'text/html' },
     });
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => publicResponse(url, {
       event: {
         id: 'e'.repeat(64),
         pubkey: 'a'.repeat(64),
@@ -395,7 +400,7 @@ describe('original classic video paths', () => {
         ],
       },
       stats: { loops: 10 },
-    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }));
     try {
       const browserResp = await dispatch(path, 'divine.video');
       const browserHtml = await browserResp.text();
@@ -419,6 +424,29 @@ describe('original classic video paths', () => {
       expect(searchCrawlerHtml).toContain('VideoObject');
     } finally {
       fetchSpy.mockRestore();
+    }
+  });
+
+  it.each(['age', 'unavailable', 'blocked'])('withholds archive media and embeds for the %s blob result', async (result) => {
+    const sha256 = 'e'.repeat(64);
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === `https://moderation-api.divine.video/check-result/${sha256}`) {
+        if (result === 'unavailable') return new Response(null, { status: 503 });
+        return Response.json({ sha256, moderated: true, age_restricted: result === 'age', blocked: result === 'blocked' });
+      }
+      return Response.json({
+        event: { id: eventId, tags: [['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg']] },
+        stats: { sha256, moderation_labels: [] },
+      });
+    });
+    try {
+      for (const agent of ['Mozilla/5.0', 'Twitterbot/1.0']) {
+        const page = await dispatch('/v/classic', 'divine.video', { 'User-Agent': agent });
+        expect(await page.text()).not.toContain('media.example/clip');
+      }
+      expect((await dispatch(`/embed/${eventId}`, 'divine.video')).status).toBe(404);
+    } finally {
+      spy.mockRestore();
     }
   });
 

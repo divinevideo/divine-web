@@ -22,6 +22,7 @@ import type { NostrSigner } from '@nostrify/nostrify';
 import { createNip98AuthHeader } from '@/lib/nip98Auth';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
 import { extractVideoMetadata } from '@/lib/videoParser';
+import { archiveMediaHash, checkArchiveMedia } from './archiveMedia';
 import { shareRequest } from '@/lib/sharedRequest';
 
 /**
@@ -796,6 +797,7 @@ interface VideoByIdResponse {
     embedded_loops?: number;
     author_name?: string;
     author_avatar?: string;
+    sha256?: string;
     age_restricted?: boolean;
     moderation_status?: string;
   };
@@ -817,7 +819,7 @@ export async function fetchVideoById(
   identifier: string,
   pubkey?: string,
   signal?: AbortSignal,
-  options?: { throwOnError?: boolean },
+  options?: { throwOnError?: boolean; verifyArchiveMedia?: boolean },
 ): Promise<FunnelcakeVideoRaw | null> {
   debugLog(`[FunnelcakeClient] fetchVideoById: ${identifier}, pubkey: ${pubkey || 'none'}`);
 
@@ -848,9 +850,16 @@ export async function fetchVideoById(
           || event.tags.some(t => t[0] === 'l' && t[1] === 'vine-archive');
         const metadata = extractVideoMetadata(event);
 
+        const mediaDecision = options?.verifyArchiveMedia
+          ? await checkArchiveMedia(archiveMediaHash(response), url => fetch(url, {
+            signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5000)]),
+          }))
+          : undefined;
+        if (mediaDecision === 'blocked') return null;
         const moderationStatus = response.moderation_status ?? stats.moderation_status;
         const ageRestricted =
-          response.age_restricted === true
+          mediaDecision === 'age'
+          || response.age_restricted === true
           || response.moderation_status === 'age_restricted'
           || stats.age_restricted === true
           || stats.moderation_status === 'age_restricted';

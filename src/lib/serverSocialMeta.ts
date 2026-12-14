@@ -58,6 +58,7 @@ export interface VideoApiResponse {
   };
   stats?: {
     author_name?: string;
+    sha256?: string;
     age_restricted?: boolean;
     moderation_status?: string;
   };
@@ -265,6 +266,14 @@ export function extractCategoryName(pathname: string): string | null {
   return safeDecodeURIComponent(match[1]);
 }
 
+export function isVideoPreviewRestricted(payload: VideoApiResponse): boolean {
+  return payload.age_restricted === true
+    || payload.moderation_status === 'age_restricted'
+    || payload.stats?.age_restricted === true
+    || payload.stats?.moderation_status === 'age_restricted'
+    || hasAgeRestrictedContentWarning(payload.event.tags);
+}
+
 export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMeta {
   const authorName = cleanText(payload.stats?.author_name);
   const title = pickFirstNonEmpty(
@@ -287,12 +296,7 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
     200
   );
 
-  const isAgeRestricted =
-    payload.age_restricted === true
-    || payload.moderation_status === 'age_restricted'
-    || payload.stats?.age_restricted === true
-    || payload.stats?.moderation_status === 'age_restricted'
-    || hasAgeRestrictedContentWarning(payload.event.tags);
+  const isAgeRestricted = isVideoPreviewRestricted(payload);
   const media = isAgeRestricted ? {} : parseImeta(payload.event.tags);
 
   const hasPlayableVideo = Boolean(media.url);

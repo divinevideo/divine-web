@@ -1136,6 +1136,36 @@ describe('funnelcakeClient', () => {
   });
 
   describe('fetchVideoById throwOnError', () => {
+    it.each(['public', 'age', 'blocked', 'unavailable', 'wrong hash', 'missing hash', 'unknown'])(
+      'checks the archive blob against the public moderation result (%s)', async (outcome) => {
+        const id = 'd'.repeat(64);
+        const sha256 = 'e'.repeat(64);
+        vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+          event: {
+            id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '',
+            tags: [['d', 'classic'], ['imeta', 'url https://media.example/clip.mp4', 'm video/mp4']],
+          },
+          stats: { moderation_labels: [], sha256: outcome === 'missing hash' ? '' : sha256 },
+        })).mockResolvedValueOnce(outcome === 'unavailable'
+          ? new Response(null, { status: 503 })
+          : Response.json({
+            sha256: outcome === 'wrong hash' ? 'c'.repeat(64) : sha256,
+            moderated: outcome !== 'unknown', age_restricted: outcome === 'age', blocked: outcome === 'blocked',
+          }));
+        const lookup = fetchVideoById(API_URL, id, undefined, undefined, { throwOnError: true, verifyArchiveMedia: true });
+        if (['unavailable', 'wrong hash', 'missing hash', 'unknown'].includes(outcome)) {
+          await expect(lookup).rejects.toThrow();
+        } else if (outcome === 'blocked') {
+          await expect(lookup).resolves.toBeNull();
+        } else {
+          const raw = await lookup;
+          expect(raw?.id).toBe(id);
+          expect(Boolean(raw?.age_restricted)).toBe(outcome === 'age');
+          expect(global.fetch).toHaveBeenCalledWith(`https://moderation-api.divine.video/check-result/${sha256}`, expect.anything());
+        }
+      },
+    );
+
     it('returns null only on 404/410 and throws on malformed 200 responses when throwOnError is set', async () => {
       const { fetchVideoById } = await import('./funnelcakeClient');
 

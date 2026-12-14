@@ -279,8 +279,16 @@ Vine URLs, both edges and the app use the original path as the canonical link.
 The app resolves the exact Nostr event even when the Vine archive ID differs
 from the event ID and the `d` tag. Until the exact event is verified, the app
 withholds playback and preview media and offers a retry on failure. A failed
-background refresh keeps the previously verified clip and its restrictions. Archive pages publish the same thumbnail card in the app
-and playable social-crawler metadata on both edges as `/video/` pages.
+background refresh keeps the previously verified clip and its restrictions.
+
+Public archive pages use the same thumbnail and player previews as `/video/`.
+Funnelcake detail reads identify the event but do not supply a per-blob age
+decision. The app checks the resolved event and both edges check archive
+previews and embeds against `https://moderation-api.divine.video/check-result/{sha256}`.
+Fastly uses a dynamic backend for that fixed host. The lookup requires a
+single media hash and a matching, completed result. Unknown results and
+lookup failures keep media covered. Blocked or quarantined media is unavailable,
+and an age restriction still requires verification in the player.
 
 ## Styling
 

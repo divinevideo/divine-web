@@ -502,7 +502,10 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       // revalidation decisions rely strictly on `/api/videos/{id}` rather than
       // stale profile-feed rows.
       const raw = distinguishNotFound
-        ? await fetchVideoById(funnelcakeUrl, videoId, undefined, signal, { throwOnError: true })
+        ? await fetchVideoById(funnelcakeUrl, videoId, undefined, signal, {
+          throwOnError: true,
+          ...(routeTarget?.eventId && { verifyArchiveMedia: true }),
+        })
         : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
 
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;

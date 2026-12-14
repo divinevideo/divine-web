@@ -2,6 +2,8 @@
 // ABOUTME: Handles www redirects, external redirects, NIP-05 from KV, subdomain profiles, dynamic OG tags, and SPA fallback
 
 /// <reference types="@fastly/js-compute" />
+import { Backend } from 'fastly:backend';
+import { archiveMediaHash, checkArchiveMedia, MODERATION_HOST } from '../../src/lib/archiveMedia.ts';
 import { env } from 'fastly:env';
 import { KVStore } from 'fastly:kv-store';
 import { SecretStore } from 'fastly:secret-store';
@@ -224,7 +226,7 @@ async function routeRequest(event) {
       let videoMeta = null;
       try {
         videoMeta = await fetchVideoMetadata(videoId, undefined, {
-          verifyExactEvent: !/^[0-9a-f]{64}$/i.test(decodeRouteId(videoId)),
+          verifyExactEvent: true,
         });
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
@@ -1143,7 +1145,21 @@ async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
     return { status: 'error' };
   }
   console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
-  return { status: 'ok', meta };
+  return { status: 'ok', meta, hash: archiveMediaHash(result) };
+}
+
+function fetchArchiveModeration(url) {
+  const backend = new Backend({
+    target: MODERATION_HOST,
+    hostOverride: MODERATION_HOST,
+    useSSL: true,
+    sniHostname: MODERATION_HOST,
+    certificateHostname: MODERATION_HOST,
+    connectTimeout: 2000,
+    firstByteTimeout: 5000,
+    betweenBytesTimeout: 2000,
+  });
+  return fetch(url, { backend });
 }
 
 /**
@@ -1165,33 +1181,21 @@ async function fetchVideoMetadataWithStatus(
       return primary;
     }
 
+    if (!verifyExactEvent) return primary;
     const meta = primary.meta;
-    const resolvedEventId = typeof meta.id === 'string' ? meta.id : null;
-    if (
-      verifyExactEvent
-      && resolvedEventId
-      && resolvedEventId.toLowerCase() !== decodeRouteId(videoId).toLowerCase()
-    ) {
-      const exact = await fetchSingleVideoMetadataWithStatus(
-        encodeURIComponent(resolvedEventId),
-        funnelcakeTarget,
-      );
-      if (exact.status === 'not_found') {
-        return { status: 'not_found' };
-      }
-      if (exact.status !== 'ok') {
-        return { status: 'error' };
-      }
-      return {
-        status: 'ok',
-        meta: {
-          ...meta,
-          age_restricted: Boolean(meta.age_restricted || exact.meta.age_restricted),
-          has_content_warning: Boolean(meta.has_content_warning || exact.meta.has_content_warning),
-        },
-      };
+    if (!meta.id) return { status: 'error' };
+    if (meta.id.toLowerCase() !== decodeRouteId(videoId).toLowerCase()) {
+      const exact = await fetchSingleVideoMetadataWithStatus(encodeURIComponent(meta.id), funnelcakeTarget);
+      if (exact.status !== 'ok') return exact;
+      if (exact.meta.id !== meta.id) return { status: 'not_found' };
+      meta.age_restricted ||= exact.meta.age_restricted;
+      meta.has_content_warning ||= exact.meta.has_content_warning;
     }
-
+    if (!meta.age_restricted) {
+      const decision = await checkArchiveMedia(primary.hash, fetchArchiveModeration);
+      if (decision === 'blocked') return { status: 'not_found' };
+      meta.age_restricted = decision === 'age';
+    }
     return primary;
   } catch (err) {
     console.error('Failed to fetch video metadata:', err.message);

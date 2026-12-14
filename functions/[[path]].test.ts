@@ -19,6 +19,9 @@ describe('functions/[[path]]', () => {
           ? input.toString()
           : input.url;
 
+      if (url === `https://moderation-api.divine.video/check-result/${OLD_BLOB_HASH}`) {
+        return Response.json({ sha256: OLD_BLOB_HASH, moderated: true, blocked: false, age_restricted: false });
+      }
       if (url.endsWith('/index.html')) {
         return new Response(INDEX_HTML, {
           status: 200,
@@ -46,6 +49,7 @@ describe('functions/[[path]]', () => {
           },
           stats: {
             author_name: 'TravelTelly',
+            sha256: OLD_BLOB_HASH, moderation_labels: [],
           },
         }), {
           status: 200,
@@ -206,6 +210,29 @@ describe('functions/[[path]]', () => {
     expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
     expect(html).toContain('property="og:url" content="https://divine.video/v/legacy12345"');
     expect(html).not.toContain('preview.pages.dev/v/');
+  });
+
+  it.each(['age', 'unavailable', 'quarantine'])('covers archive media for the %s blob result', async (result) => {
+    const sha256 = 'e'.repeat(64);
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/index.html')) return new Response(INDEX_HTML);
+      if (url === `https://moderation-api.divine.video/check-result/${sha256}`) {
+        if (result === 'unavailable') return new Response(null, { status: 503 });
+        return Response.json({ sha256, moderated: true, age_restricted: result === 'age', blocked: false, quarantined: result === 'quarantine' });
+      }
+      return Response.json({
+        event: { id: ARCHIVE_EVENT_ID, tags: [['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg']] },
+        stats: { sha256, moderation_labels: [] },
+      });
+    }));
+    const request = (path: string) => onRequest({
+      request: new Request(`https://divine.video${path}`),
+      next: async () => new Response(null, { status: 404 }),
+      env: {},
+    });
+    expect(await (await request('/v/classic')).text()).not.toContain('media.example/clip');
+    expect((await request(`/embed/${ARCHIVE_EVENT_ID}`)).status).toBe(404);
   });
 
   it('suppresses /v/ clip media when the exact-event lookup adds an age restriction omitted by the alias lookup', async () => {
@@ -576,6 +603,9 @@ describe('functions/[[path]]', () => {
   it('keeps clip media metadata on /v/ previews for warn-only labels like flashing-lights', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
+      if (url === `https://moderation-api.divine.video/check-result/${OLD_BLOB_HASH}`) {
+        return Response.json({ sha256: OLD_BLOB_HASH, moderated: true, blocked: false, age_restricted: false });
+      }
       if (url.endsWith('/index.html')) {
         return new Response(INDEX_HTML, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });
       }
@@ -589,7 +619,7 @@ describe('functions/[[path]]', () => {
             ['imeta', 'url https://media.example/strobe.mp4', 'm video/mp4', 'image https://media.example/strobe.jpg'],
           ],
         },
-        stats: { author_name: 'Creator' },
+        stats: { author_name: 'Creator', sha256: OLD_BLOB_HASH, moderation_labels: [] },
       }), { status: 200, headers: { 'content-type': 'application/json' } });
     }));
 

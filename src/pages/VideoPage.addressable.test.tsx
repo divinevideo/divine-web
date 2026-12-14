@@ -181,6 +181,9 @@ describe('VideoPage author-named video links', () => {
     expect(mockFetchVideoById).toHaveBeenCalledWith(
       expect.any(String), 'legacy12345', undefined, expect.any(AbortSignal), { throwOnError: true },
     );
+    expect(mockFetchVideoById).toHaveBeenCalledWith(
+      expect.any(String), archiveEventId, undefined, expect.any(AbortSignal), { throwOnError: true, verifyArchiveMedia: true },
+    );
   });
 
   it('shares a plain archive link by its stable video address', async () => {
