@@ -41,6 +41,7 @@ describe('getLightningAddressApiUrl', () => {
 
 describe('getDefaultCashuMints', () => {
   it('returns an empty list when unset or empty string', () => {
+    vi.stubEnv('VITE_CASHU_DEFAULT_MINTS', undefined);
     expect(getDefaultCashuMints()).toEqual([]);
     vi.stubEnv('VITE_CASHU_DEFAULT_MINTS', '');
     expect(getDefaultCashuMints()).toEqual([]);
