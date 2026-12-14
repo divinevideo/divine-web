@@ -33,7 +33,7 @@ class FakeMint implements MintOps {
   readonly spent = new Set<string>();
   /** Secrets of the outputs this mint has signed. */
   readonly signed = new Set<string>();
-  readonly deposits = new Map<string, { amount: number; state: QuoteState; lockXOnly?: string; expiry?: number }>();
+  readonly deposits = new Map<string, { amount: number; state: QuoteState; hasIssuance?: boolean; updatedAt?: number; lockXOnly?: string; expiry?: number }>();
   /** Mint URLs asked about a deposit quote, in order. */
   readonly depositChecks: string[] = [];
   failDepositChecks = false;
@@ -84,7 +84,7 @@ class FakeMint implements MintOps {
     };
   }
 
-  private output(amount: number, secret = `secret-${++this.counter}`): FakeOutput {
+  output(amount: number, secret = `secret-${++this.counter}`): FakeOutput {
     return { amount, secret };
   }
 
@@ -171,12 +171,15 @@ class FakeMint implements MintOps {
   }
 
   async getDeposit(mint: string, quote: string): Promise<DepositStatus> {
+    await this.holdDepositState;
     this.depositChecks.push(mint);
     this.onDepositCheck(this.depositChecks.length);
     if (this.failDepositChecks) throw new MintUnreachableError('Failed to fetch');
     const deposit = this.deposits.get(quote);
     if (!deposit) throw new Error('quote not found');
-    return { ...deposit };
+    const snapshot = { ...deposit };
+    this.afterDepositState?.();
+    return snapshot;
   }
 
   async mintDeposit(
@@ -3800,6 +3803,7 @@ describe('Lightning address', () => {
       };
       const payment = s.wallet.payInvoice('lnbc:10');
       await atMint;
+      s.mint.depositChecks.length = 0;
 
       const sync = s.wallet.syncLightningAddress();
       await vi.waitFor(() => expect(s.mint.depositChecks).toHaveLength(1));
@@ -4212,6 +4216,7 @@ describe('Lightning address', () => {
       s.mint.fault = 'none';
 
       await s.wallet.refresh();
+      s.mint.depositChecks.length = 0;
       await s.wallet.syncLightningAddress();
 
       // The quote is not asked about the way a Lightning address quote is.
@@ -4325,6 +4330,143 @@ describe('Lightning address', () => {
 
       expect([first, second]).toEqual([21, 21]);
       expect(s.server.calls.filter((call) => call.startsWith('list'))).toHaveLength(1);
+    });
+
+    it('mints only the remaining amount for a partially issued ordinary deposit and keeps inconclusive expired deposits', async () => {
+      let clock = 1_700_000_000_000;
+      const s = await ready({ now: () => clock });
+      const { quote } = await s.wallet.startDeposit(21);
+      // 8 sats were already issued earlier; 13 sats remain payable.
+      s.mint.deposits.set(quote, { amount: 13, state: 'PAID', hasIssuance: true });
+
+      expect(await s.wallet.checkDeposit(quote)).toBe(true);
+      expect(s.wallet.getSnapshot().total).toBe(13);
+
+      // An inconclusive (PENDING) ordinary deposit past expiry is never dropped.
+      const { quote: pendingQuote } = await s.wallet.startDeposit(10);
+      s.mint.deposits.set(pendingQuote, { amount: 10, state: 'PENDING' });
+      clock += 48 * 60 * 60_000;
+      expect(await s.wallet.checkDeposit(pendingQuote)).toBe(false);
+      expect((await s.store.read()).deposits.some((d) => d.quote === pendingQuote)).toBe(true);
+    });
+
+    it('never reports a stale UNPAID snapshot after a paid quote had a dropped mint request or newer updatedAt', async () => {
+      let clock = nowSeconds * 1000;
+      const s = await ready({ now: () => clock });
+      s.mint.deposits.set('q-stale', {
+        amount: 21,
+        state: 'PAID',
+        lockXOnly: s.key,
+        expiry: nowSeconds - 86_400,
+        updatedAt: 200,
+      });
+      s.server.add('q-stale', s.key, { expiresAt: nowSeconds - 86_400 });
+
+      // First sync records a mint request whose answer is dropped.
+      s.mint.fault = 'dropped';
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect((await s.store.read()).pendingOps).toHaveLength(1);
+      s.mint.fault = 'none';
+
+      // A stale read replica returns an older UNPAID snapshot after expiry.
+      s.mint.deposits.set('q-stale', {
+        amount: 21,
+        state: 'UNPAID',
+        lockXOnly: s.key,
+        expiry: nowSeconds - 86_400,
+        updatedAt: 100,
+      });
+      clock += 6 * 60_000;
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect(s.server.reported).toEqual([]);
+
+      // When the mint returns PAID again, the quote still collects.
+      s.mint.deposits.set('q-stale', {
+        amount: 21,
+        state: 'PAID',
+        lockXOnly: s.key,
+        expiry: nowSeconds - 86_400,
+        updatedAt: 250,
+      });
+      expect(await s.wallet.syncLightningAddress()).toBe(21);
+      expect(s.server.reported).toEqual([{ mintUrl: MINT, quoteId: 'q-stale' }]);
+    });
+
+    it('recovers signed outputs from a stale record on a partially issued quote even when unlisted', async () => {
+      const s = await ready();
+      const partialOutput = s.mint.output(8);
+      s.mint.signed.add(partialOutput.secret);
+      s.mint.deposits.set('q-partial', { amount: 13, state: 'PAID', hasIssuance: true, lockXOnly: s.key });
+      await s.store.update((state) => {
+        state.pendingOps.push({
+          id: 'stale-partial',
+          kind: 'deposit',
+          mint: MINT,
+          quote: 'q-partial',
+          outputs: { keep: [partialOutput], send: [] },
+          spends: [],
+          createdAt: 0,
+          stale: true,
+        });
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(8);
+      expect(s.wallet.getSnapshot().total).toBe(8);
+    });
+
+    it('shares the per-mint restore failure budget across record recovery and listed-quote collection in one sync', async () => {
+      const s = await ready();
+      s.mint.lockedQuote('q-budget', 21, s.key, 'ISSUED');
+      s.server.add('q-budget', s.key);
+      await s.store.update((state) => {
+        for (let i = 0; i < 6; i++) {
+          state.pendingOps.push({
+            id: `op-${i}`,
+            kind: 'deposit',
+            mint: MINT,
+            quote: 'q-budget',
+            outputs: { keep: [s.mint.output(21)], send: [] },
+            spends: [],
+            createdAt: 0,
+            stale: true,
+          });
+        }
+      });
+      let restoreCalls = 0;
+      vi.spyOn(s.mint, 'restoreOutputs').mockImplementation(async () => {
+        restoreCalls++;
+        throw new MintUnreachableError('restore unavailable');
+      });
+
+      expect(await s.wallet.syncLightningAddress()).toBe(0);
+      expect(restoreCalls).toBe(2);
+      expect(s.server.reported).toEqual([]);
+    });
+
+    it('reconciles a newer kind 17375 wallet on the relay even when the server registration matches the cached wallet', async () => {
+      const s = await ready();
+      await s.wallet.syncLightningAddress();
+      expect(s.server.registration?.walletPubkey).toBe(s.key);
+
+      // Another device publishes a newer kind 17375 wallet with a new key.
+      const newerPrivkey = '22'.repeat(32);
+      const newerPubkey = walletPubkeyXOnly(newerPrivkey);
+      const accountPubkey = await s.signer.getPublicKey();
+      const content = await s.signer.nip44!.encrypt(
+        accountPubkey,
+        encodeWalletContent({ privkey: newerPrivkey, mints: [MINT] }),
+      );
+      const newerWalletEvent = await s.signer.signEvent({
+        kind: KIND_WALLET,
+        content,
+        tags: [],
+        created_at: nowSeconds + 120,
+      });
+      s.relay.events.push(newerWalletEvent);
+
+      await s.wallet.syncLightningAddress();
+
+      expect(s.server.registration?.walletPubkey).toBe(newerPubkey);
     });
   });
 });

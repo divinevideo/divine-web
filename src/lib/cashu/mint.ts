@@ -81,6 +81,13 @@ interface RawQuoteFields {
   state?: unknown;
   amount_paid?: unknown;
   amount_issued?: unknown;
+  updated_at?: unknown;
+}
+
+function encodeQuotePathSegment(quote: string): string {
+  if (quote === '.') return '%2E';
+  if (quote === '..') return '%2E%2E';
+  return encodeURIComponent(quote);
 }
 
 function parseQuoteCounter(value: unknown): number | undefined | 'invalid' {
@@ -103,48 +110,64 @@ function resolveDepositQuote(
   raw: RawQuoteFields | undefined,
   normalizedState: string,
   fallbackAmount: number,
-): { state: QuoteState; amount: number } {
+): { state: QuoteState; amount: number; hasIssuance: boolean; updatedAt?: number } {
   const rawState = typeof raw?.state === 'string' ? raw.state : undefined;
   const paid = parseQuoteCounter(raw?.amount_paid);
   const issued = parseQuoteCounter(raw?.amount_issued);
+  const updatedAt = typeof raw?.updated_at === 'number' && Number.isFinite(raw.updated_at) && raw.updated_at >= 0
+    ? raw.updated_at
+    : undefined;
+  const withUpdatedAt = (res: { state: QuoteState; amount: number; hasIssuance: boolean }) => (
+    updatedAt !== undefined ? { ...res, updatedAt } : res
+  );
 
   if (paid === 'invalid' || issued === 'invalid') {
-    return { state: 'PENDING', amount: fallbackAmount };
+    return withUpdatedAt({
+      state: 'PENDING',
+      amount: fallbackAmount,
+      hasIssuance: typeof issued === 'number' && issued > 0,
+    });
   }
 
   const hasCounters = paid !== undefined || issued !== undefined;
   if (hasCounters) {
     // One-sided counter responses cannot prove full issuance or unpaid status.
     if (typeof paid !== 'number' || typeof issued !== 'number') {
-      return { state: 'PENDING', amount: fallbackAmount };
+      return withUpdatedAt({
+        state: 'PENDING',
+        amount: fallbackAmount,
+        hasIssuance: typeof issued === 'number' && issued > 0,
+      });
     }
-    if (issued > paid) return { state: 'PENDING', amount: fallbackAmount };
-    if (paid > issued) return { state: 'PAID', amount: paid - issued };
-    if (paid > 0) return { state: 'ISSUED', amount: fallbackAmount };
+    if (issued > paid) return withUpdatedAt({ state: 'PENDING', amount: fallbackAmount, hasIssuance: issued > 0 });
+    if (paid > issued) return withUpdatedAt({ state: 'PAID', amount: paid - issued, hasIssuance: issued > 0 });
+    if (paid > 0) return withUpdatedAt({ state: 'ISSUED', amount: paid, hasIssuance: true });
     // Both counters are 0: a response claiming PAID or ISSUED contradicts the counters.
     if (rawState === 'UNPAID' || (raw && !raw.hasState)) {
-      return { state: 'UNPAID', amount: fallbackAmount };
+      return withUpdatedAt({ state: 'UNPAID', amount: fallbackAmount, hasIssuance: false });
     }
-    return { state: 'PENDING', amount: fallbackAmount };
+    return withUpdatedAt({ state: 'PENDING', amount: fallbackAmount, hasIssuance: false });
   }
 
   if (rawState === 'PAID' || rawState === 'ISSUED') {
-    return { state: rawState, amount: fallbackAmount };
+    return withUpdatedAt({ state: rawState, amount: fallbackAmount, hasIssuance: rawState === 'ISSUED' });
   }
   if (rawState === 'UNPAID') {
-    return { state: 'UNPAID', amount: fallbackAmount };
+    return withUpdatedAt({ state: 'UNPAID', amount: fallbackAmount, hasIssuance: false });
   }
   if (raw !== undefined) {
-    return { state: 'PENDING', amount: fallbackAmount };
+    return withUpdatedAt({ state: 'PENDING', amount: fallbackAmount, hasIssuance: false });
   }
-  return {
+  return withUpdatedAt({
     state: normalizedState === 'PAID' || normalizedState === 'ISSUED' ? normalizedState : 'PENDING',
     amount: fallbackAmount,
-  };
+    hasIssuance: normalizedState === 'ISSUED',
+  });
 }
 
 function createQuoteCapturingRequest(
   lib: CashuLib,
+  endpoint: string,
   onRaw: (raw: RawQuoteFields) => void,
 ) {
   return async <T = unknown>(options: {
@@ -156,11 +179,13 @@ function createQuoteCapturingRequest(
     let response: Response;
     let text: string;
     try {
-      response = await fetch(options.endpoint, {
+      response = await fetch(endpoint, {
         method: options.method ?? 'GET',
         headers: options.headers,
         redirect: options.redirect,
         cache: 'no-store',
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
         signal: AbortSignal.timeout(MINT_REQUEST_TIMEOUT_MS),
       });
       text = await response.text();
@@ -191,6 +216,7 @@ function createQuoteCapturingRequest(
         state: record.state,
         amount_paid: record.amount_paid,
         amount_issued: record.amount_issued,
+        updated_at: record.updated_at,
       });
     }
     return body as T;
@@ -207,8 +233,12 @@ export interface DepositQuote {
 /** A deposit quote as the mint reports it now. */
 export interface DepositStatus {
   state: QuoteState;
-  /** Sats the quote is for, by the mint's own account. */
+  /** Sats remaining to mint (or total paid when ISSUED), by the mint's own account. */
   amount: number;
+  /** True when the mint reports any ecash has been issued for this quote (partial or full). */
+  hasIssuance?: boolean;
+  /** Monotonic quote timestamp reported by the mint, when present. */
+  updatedAt?: number;
   expiry?: number;
   /** x-only key whose signature the mint requires to mint this quote (NUT-20), when it is locked. */
   lockXOnly?: string;
@@ -498,16 +528,16 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async getDepositState(mintUrl, quote) {
-      const { wallet } = await connect(mintUrl, { anyKeyset: true });
-      return (await wallet.checkMintQuoteBolt11(quote)).state as QuoteState;
+      return (await this.getDeposit(mintUrl, quote)).state;
     },
 
     async getDeposit(mintUrl, quote) {
       const { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
       let raw: RawQuoteFields | undefined;
+      const endpoint = `${mintUrl.replace(/\/+$/, '')}/v1/mint/quote/bolt11/${encodeQuotePathSegment(quote)}`;
       const current = await wallet.mint.checkMintQuoteBolt11(
         quote,
-        createQuoteCapturingRequest(lib, (fields) => {
+        createQuoteCapturingRequest(lib, endpoint, (fields) => {
           raw = fields;
         }),
       );
@@ -516,6 +546,8 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
       return {
         state: resolved.state,
         amount: resolved.amount,
+        ...(resolved.hasIssuance ? { hasIssuance: true } : {}),
+        ...(resolved.updatedAt !== undefined ? { updatedAt: resolved.updatedAt } : {}),
         ...(current.expiry ? { expiry: current.expiry } : {}),
         ...(lockXOnly ? { lockXOnly } : {}),
       };
@@ -578,7 +610,7 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
 
     async getMeltState(mintUrl, quote) {
-      const { wallet } = await connect(mintUrl);
+      const { wallet } = await connect(mintUrl, { anyKeyset: true });
       return (await wallet.checkMeltQuoteBolt11(quote)).state as QuoteState;
     },
 

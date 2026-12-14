@@ -308,6 +308,8 @@ export class CashuWallet {
   /** Last kind 17375 event ID and retired count hydrated into this instance's cached keys. */
   private hydratedWalletEventId: string | null = null;
   private hydratedRetiredCount = 0;
+  /** Highest observed quote progress per (mint, quote) to ignore stale UNPAID/older snapshots. */
+  private readonly seenQuoteProgress = new Map<string, { updatedAt?: number; paidOrIssued: boolean }>();
   /** Whether the current wallet event was observed on a relay rather than existing only in local storage. */
   private walletConfirmedOnRelay = false;
   /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
@@ -1206,40 +1208,64 @@ export class CashuWallet {
     // The quote is asked about first and the recorded requests second. In
     // that order a request that lands in between is seen by the second
     // question; the other way round, neither would see it.
-    const quoteState = await this.deps.mint.getDepositState(deposit.mint, quote);
-    if (quoteState === 'ISSUED') {
-      // A quote is issued once: one of the requests recorded for it holds the ecash, or none does.
-      if ((await this.askRecordedRequests(deposit.mint, quote, true)).recovered !== null) {
+    const status = await this.deps.mint.getDeposit(deposit.mint, quote);
+    if (this.observeDepositQuote(deposit.mint, quote, status) === 'stale') return false;
+    if (status.state === 'ISSUED') {
+      // A quote is issued once: settle every recorded request independently and
+      // retain unresolved records until all outputs are accounted for.
+      const earlier = await this.askRecordedRequests(deposit.mint, quote, true);
+      if (earlier.recovered !== null) {
+        const fullyRecovered = status.amount > 0 && earlier.recovered >= status.amount;
+        if (fullyRecovered || (!earlier.open && !earlier.incomplete)) {
+          await this.update(drop);
+        }
         this.syncInBackground();
         return true;
       }
+      if (earlier.open || earlier.incomplete) return false;
       // Asked after the mint said it had issued, and none of them was signed.
       // There is nothing here to rebuild the ecash from.
       console.warn('[cashu] Deposit was already issued by the mint');
       await this.update(drop);
       return false;
     }
-    if (quoteState !== 'PAID') {
-      // Unpaid: the invoice can still be paid, so the record stays until the quote runs out.
+    if (status.state === 'UNPAID') {
+      // Unpaid: the invoice can still be paid, so the record stays until the quote runs out,
+      // and never drops while any unresolved mint request exists for it.
+      const hasRecordedOps = (await this.readState()).pendingOps.some((op) => (
+        op.kind === 'deposit' && op.mint === deposit.mint && op.quote === quote
+      ));
       const expiresAt = deposit.expiry ?? deposit.createdAt + DEPOSIT_RECORD_SECONDS;
-      if (this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS) await this.update(drop);
+      if (!hasRecordedOps && this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS) {
+        await this.update(drop);
+      }
+      return false;
+    }
+    if (status.state !== 'PAID') {
+      // Inconclusive / pending state: keep both the deposit and any recorded requests.
       return false;
     }
 
-    // Paid and not issued. A request still within its wait holds a new one
-    // back. One whose wait is over need not be asked about again until the
-    // quote is issued.
-    const earlier = await this.askRecordedRequests(deposit.mint, quote, false);
-    if (earlier.recovered !== null) {
+    // Paid and not fully issued. When counters show partial issuance, check all
+    // recorded requests (including stale ones) so signed outputs are recovered.
+    const earlier = await this.askRecordedRequests(deposit.mint, quote, Boolean(status.hasIssuance));
+    if (earlier.recovered !== null && !status.hasIssuance) {
       this.syncInBackground();
       return true;
     }
-    if (earlier.open) return false;
+    if (earlier.open || earlier.incomplete) {
+      if (earlier.recovered !== null) {
+        this.syncInBackground();
+        return true;
+      }
+      return false;
+    }
 
+    const mintAmount = status.amount > 0 ? status.amount : deposit.amount;
     const operationId = crypto.randomUUID();
     let proofs: WireProof[];
     try {
-      proofs = await this.deps.mint.mintDeposit(deposit.mint, deposit.amount, quote, {
+      proofs = await this.deps.mint.mintDeposit(deposit.mint, mintAmount, quote, {
         beforeSend: this.recordOperation({ id: operationId, kind: 'deposit', mint: deposit.mint, quote }),
       });
     } catch (error) {
@@ -1248,7 +1274,16 @@ export class CashuWallet {
       this.syncInBackground();
       return true;
     }
-    await this.addProofs(deposit.mint, proofs, drop);
+    await this.addProofs(deposit.mint, proofs, (state) => forgetOperation(state, operationId));
+    const after = await this.deps.mint.getDeposit(deposit.mint, quote).catch(() => null);
+    if (after?.state === 'ISSUED') {
+      const remaining = await this.askRecordedRequests(deposit.mint, quote, true);
+      if (!remaining.open && !remaining.incomplete) {
+        await this.update(drop);
+      }
+    } else if (!after && !status.hasIssuance && sumProofs(proofs) >= deposit.amount) {
+      await this.update(drop);
+    }
     this.syncInBackground();
     return true;
   }
@@ -1783,22 +1818,47 @@ export class CashuWallet {
     return this.lightningSync;
   }
 
+  /** Track highest observed quote progress so stale UNPAID/older snapshots are ignored. */
+  private observeDepositQuote(
+    mint: string,
+    quote: string,
+    status: { state: string; hasIssuance?: boolean; updatedAt?: number },
+  ): 'fresh' | 'stale' {
+    const key = JSON.stringify([mint, quote]);
+    const previous = this.seenQuoteProgress.get(key);
+    if (status.updatedAt !== undefined && previous?.updatedAt !== undefined && status.updatedAt < previous.updatedAt) {
+      return 'stale';
+    }
+    if (status.state === 'UNPAID' && previous?.paidOrIssued) {
+      return 'stale';
+    }
+    const paidOrIssued = Boolean(
+      previous?.paidOrIssued || status.state === 'PAID' || status.state === 'ISSUED' || status.hasIssuance,
+    );
+    const updatedAt = status.updatedAt !== undefined
+      ? Math.max(previous?.updatedAt ?? status.updatedAt, status.updatedAt)
+      : previous?.updatedAt;
+    this.seenQuoteProgress.set(key, { paidOrIssued, ...(updatedAt !== undefined ? { updatedAt } : {}) });
+    return 'fresh';
+  }
+
   private async runLightningSync(): Promise<number> {
     const api = this.deps.lightningAddress;
     if (!api || this.status !== 'ready' || !this.privkey) return 0;
     // The server takes the account from each request's signature. A signer for
     // any other account would register this wallet's key under that account.
     if ((await this.deps.signer.getPublicKey()) !== this.deps.pubkey) return 0;
+    const restoreUnreachable = new Map<string, number>();
     // Requests already on record come first: the server may no longer list their quotes.
     let recovered = 0;
     if ((await this.quotesWithOnlyRecords()).length > 0) {
       await this.settle(async () => {
-        recovered = await this.exclusive(() => this.settleQuoteRecords());
+        recovered = await this.exclusive(() => this.settleQuoteRecords(restoreUnreachable));
       });
     }
     // Quotes already handed out stay collectable whether or not registering works.
-    await this.settle(() => this.registerLightningAddress(api, this.privkey!));
-    return recovered + await this.collectLightningPayments(api);
+    await this.settle(() => this.registerLightningAddress(api));
+    return recovered + await this.collectLightningPayments(api, restoreUnreachable);
   }
 
   /**
@@ -1812,23 +1872,28 @@ export class CashuWallet {
    * be what brings such a request back: its own record does. It needs no
    * server, so it runs with the rest of the wallet's recovery.
    */
-  private async settleQuoteRecords(): Promise<number> {
+  private async settleQuoteRecords(restoreUnreachable = new Map<string, number>()): Promise<number> {
     let recovered = 0;
     const quoteUnreachable = new Map<string, number>();
-    const restoreUnreachable = new Map<string, number>();
     for (const { mint, quote } of await this.quotesWithOnlyRecords()) {
       const quoteDown = (quoteUnreachable.get(mint) ?? 0) >= FAILURES_PER_MINT;
       const restoreDown = (restoreUnreachable.get(mint) ?? 0) >= FAILURES_PER_MINT;
       if (quoteDown && restoreDown) continue;
       let quoteIssued = false;
+      let quoteHasIssuance = false;
       let quoteAmount: number | undefined;
       let quoteInconclusive = quoteDown;
       if (!quoteDown) {
         try {
-          // Until the quote is issued, none of its requests can hold ecash.
+          // Until the quote has issued any ecash, none of its stale requests can hold ecash.
           const quoteStatus = await this.deps.mint.getDeposit(mint, quote);
-          quoteIssued = quoteStatus.state === 'ISSUED';
-          if (quoteIssued) quoteAmount = quoteStatus.amount;
+          if (this.observeDepositQuote(mint, quote, quoteStatus) === 'stale') {
+            quoteInconclusive = true;
+          } else {
+            quoteIssued = quoteStatus.state === 'ISSUED';
+            quoteHasIssuance = quoteIssued || Boolean(quoteStatus.hasIssuance);
+            if (quoteIssued) quoteAmount = quoteStatus.amount;
+          }
         } catch (error) {
           if (isMintUnreachable(error)) {
             quoteUnreachable.set(mint, (quoteUnreachable.get(mint) ?? 0) + 1);
@@ -1839,7 +1904,7 @@ export class CashuWallet {
           console.warn('[cashu] Could not check quote status while settling a recorded request', error);
         }
       }
-      if (!quoteIssued && !quoteInconclusive) continue;
+      if (!quoteHasIssuance && !quoteInconclusive) continue;
       if (restoreDown) continue;
       const earlier = await this.askRecordedRequests(mint, quote, true, restoreUnreachable);
       if (earlier.recovered !== null) {
@@ -1954,24 +2019,15 @@ export class CashuWallet {
   }
 
   /** Make the server's registration name this wallet's key and one of its durable mints. */
-  private async registerLightningAddress(api: LightningAddressApi, privkey: string): Promise<void> {
-    await this.refreshCachedKeysFromState(await this.readState());
-    let activePrivkey = this.privkey ?? privkey;
+  private async registerLightningAddress(api: LightningAddressApi): Promise<void> {
+    // Reconcile kind 17375 before trusting a matching registration or updating it,
+    // so a newer wallet event on the relay is never masked by a stale local cache.
+    const confirmed = await this.confirmWalletForRegistration();
+    if (!confirmed) return;
+    let activePrivkey = confirmed.privkey;
     let walletPubkey = walletPubkeyXOnly(activePrivkey);
     let current = await api.getRegistration();
     let currentMint = current ? tryNormalizeMintUrl(current.mintUrl, this.deps.mintUrlOptions) : null;
-    let mintInUse = currentMint !== null && this.durableMints.includes(currentMint);
-    let currentCapability: boolean | null = mintInUse
-      ? await this.deps.mint.canReceive(currentMint!).catch(() => null)
-      : false;
-    if (current?.walletPubkey === walletPubkey && mintInUse && currentCapability !== false) return;
-
-    // Before any first registration or key/mint update, reconcile kind 17375 so
-    // an unconfirmed local wallet never registers ahead of or overwrites a newer wallet.
-    const confirmed = await this.confirmWalletForRegistration();
-    if (!confirmed) return;
-    activePrivkey = confirmed.privkey;
-    walletPubkey = walletPubkeyXOnly(activePrivkey);
     const isCurrentKeyRetired = current
       ? this.retiredPrivkeys.some((key) => walletPubkeyXOnly(key) === current!.walletPubkey)
       : false;
@@ -1980,8 +2036,8 @@ export class CashuWallet {
     }
 
     const mints = [...confirmed.mints];
-    mintInUse = currentMint !== null && mints.includes(currentMint);
-    currentCapability = mintInUse ? await this.deps.mint.canReceive(currentMint!).catch(() => null) : false;
+    const mintInUse = currentMint !== null && mints.includes(currentMint);
+    const currentCapability = mintInUse ? await this.deps.mint.canReceive(currentMint!).catch(() => null) : false;
     if (current?.walletPubkey === walletPubkey && mintInUse && currentCapability !== false) return;
 
     // Keep the registered mint when only the key changed. One that could not
@@ -2023,9 +2079,12 @@ export class CashuWallet {
     // concurrent migration to a healthy mint.
   }
 
-  private async collectLightningPayments(api: LightningAddressApi): Promise<number> {
+  private async collectLightningPayments(
+    api: LightningAddressApi,
+    restoreUnreachable: Map<string, number>,
+  ): Promise<number> {
     let collected = 0;
-    // Mints that did not answer in this run, and how often.
+    // Mints whose quote endpoint did not answer in this run, and how often.
     const unreachable = new Map<string, number>();
     for (let page = 0; page < LIGHTNING_PAGES_PER_RUN; page++) {
       const cursor = this.lightningCursor ?? undefined;
@@ -2034,7 +2093,7 @@ export class CashuWallet {
       // the oldest quote and so comes back to it.
       this.lightningCursor = null;
       const { quotes, nextCursor } = await api.listQuotes(cursor);
-      collected += await this.collectLightningPage(api, quotes, unreachable);
+      collected += await this.collectLightningPage(api, quotes, unreachable, restoreUnreachable);
       this.lightningCursor = nextCursor;
       if (nextCursor === null) break;
     }
@@ -2045,6 +2104,7 @@ export class CashuWallet {
     api: LightningAddressApi,
     quotes: LightningQuote[],
     unreachable: Map<string, number>,
+    restoreUnreachable: Map<string, number>,
   ): Promise<number> {
     const state = await this.readState();
     await this.refreshCachedKeysFromState(state);
@@ -2066,7 +2126,7 @@ export class CashuWallet {
       // A mint that is down is left alone for the rest of the run: each try can take a minute.
       if ((unreachable.get(mint) ?? 0) >= FAILURES_PER_MINT) continue;
       try {
-        const settled = await this.collectLightningQuote(mint, quote, privkey);
+        const settled = await this.collectLightningQuote(mint, quote, privkey, restoreUnreachable);
         if (settled === null) continue;
         collected += settled.sats;
         if (settled.report) {
@@ -2099,10 +2159,12 @@ export class CashuWallet {
     mint: string,
     quoteId: string,
     sats: number,
+    restoreUnreachable: Map<string, number>,
   ): Promise<{ sats: number; report: boolean }> {
     const after = await this.deps.mint.getDeposit(mint, quoteId).catch(() => null);
+    if (after) this.observeDepositQuote(mint, quoteId, after);
     if (after?.state !== 'ISSUED') return { sats, report: false };
-    const remaining = await this.askRecordedRequests(mint, quoteId, true, new Map());
+    const remaining = await this.askRecordedRequests(mint, quoteId, true, restoreUnreachable);
     const total = sats + (remaining.recovered ?? 0);
     const fullyRecovered = after.amount > 0 && total >= after.amount;
     if (fullyRecovered || (!remaining.open && !remaining.incomplete)) {
@@ -2121,15 +2183,21 @@ export class CashuWallet {
     mint: string,
     quote: LightningQuote,
     privkey: string,
+    restoreUnreachable: Map<string, number>,
   ): Promise<{ sats: number; report: boolean } | null> {
     const status = await this.deps.mint.getDeposit(mint, quote.quoteId);
     // Sign only for a quote the mint itself says is locked to this key.
     if (status.lockXOnly !== walletPubkeyXOnly(privkey)) return null;
+    if (this.observeDepositQuote(mint, quote.quoteId, status) === 'stale') return null;
     if (status.state === 'UNPAID') {
       // Reporting takes the quote off the server's list, so an unpaid one is
-      // reported only on the mint's explicit word, well after it could be paid.
-      // With no expiry from the server there is no telling when that is.
+      // reported only on the mint's explicit word, well after it could be paid,
+      // and never while any recorded mint request exists for it.
       if (quote.expiresAt === null) return null;
+      const hasRecordedOps = (await this.readState()).pendingOps.some((op) => (
+        op.kind === 'deposit' && op.mint === mint && op.quote === quote.quoteId
+      ));
+      if (hasRecordedOps) return null;
       const expiresAt = Math.max(quote.expiresAt, status.expiry ?? 0);
       return this.now() > expiresAt + DEPOSIT_EXPIRY_GRACE_SECONDS ? { sats: 0, report: true } : null;
     }
@@ -2137,7 +2205,12 @@ export class CashuWallet {
 
     return this.exclusive(async () => {
       const issued = status.state === 'ISSUED';
-      const earlier = await this.askRecordedRequests(mint, quote.quoteId, issued);
+      const earlier = await this.askRecordedRequests(
+        mint,
+        quote.quoteId,
+        issued || Boolean(status.hasIssuance),
+        restoreUnreachable,
+      );
       if (earlier.recovered !== null) {
         if (issued) {
           const fullyRecovered = status.amount > 0 && earlier.recovered >= status.amount;
@@ -2147,9 +2220,9 @@ export class CashuWallet {
           }
           return { sats: earlier.recovered, report: false };
         }
-        return this.confirmIssuedLightningQuote(mint, quote.quoteId, earlier.recovered);
+        return this.confirmIssuedLightningQuote(mint, quote.quoteId, earlier.recovered, restoreUnreachable);
       }
-      // One may still go through, so a new request must wait.
+      // One may still go through, or restore could not confirm it, so a new request must wait.
       if (earlier.open || earlier.incomplete) return null;
       // Every request on record was asked about after the mint said it had
       // issued, and none was signed: another holder of the key has the ecash.
@@ -2169,11 +2242,11 @@ export class CashuWallet {
       } catch (error) {
         const settled = await this.settleFailedRequest(operationId, error);
         if (settled.status !== 'recovered') throw error;
-        return this.confirmIssuedLightningQuote(mint, quote.quoteId, settled.amount);
+        return this.confirmIssuedLightningQuote(mint, quote.quoteId, settled.amount, restoreUnreachable);
       }
       const minted = sumProofs(proofs);
       await this.addProofs(mint, proofs, (state) => forgetOperation(state, operationId));
-      return this.confirmIssuedLightningQuote(mint, quote.quoteId, minted);
+      return this.confirmIssuedLightningQuote(mint, quote.quoteId, minted, restoreUnreachable);
     });
   }
 }

@@ -764,8 +764,8 @@ describe('a quote locked to a wallet key', () => {
       raw: { amount_paid: 21 },
     });
 
-    expect(await ops.getDeposit(MINT, 'q-partial-issued-state')).toMatchObject({ state: 'PAID', amount: 13 });
-    expect(await ops.getDeposit(MINT, 'q-partial-paid-state')).toMatchObject({ state: 'PAID', amount: 13 });
+    expect(await ops.getDeposit(MINT, 'q-partial-issued-state')).toMatchObject({ state: 'PAID', amount: 13, hasIssuance: true });
+    expect(await ops.getDeposit(MINT, 'q-partial-paid-state')).toMatchObject({ state: 'PAID', amount: 13, hasIssuance: true });
     expect((await ops.getDeposit(MINT, 'q-contradictory')).state).toBe('PENDING');
     expect((await ops.getDeposit(MINT, 'q-issued-bad-counter')).state).toBe('PENDING');
     expect((await ops.getDeposit(MINT, 'q-null-state')).state).toBe('PENDING');
@@ -774,18 +774,24 @@ describe('a quote locked to a wallet key', () => {
     expect((await ops.getDeposit(MINT, 'q-issued-only-paid-counter')).state).toBe('PENDING');
   });
 
-  it('uses no-store caching and keeps 429/5xx JSON errors and body-read aborts unreachable on quote reads', async () => {
+  it('uses no-store caching, omit credentials, no-referrer, encodes quote IDs, and keeps 429/5xx JSON errors and body-read aborts unreachable on quote reads', async () => {
     const { xOnly } = keyWithParity(2);
     const quote = mint.lockedQuote(100, `02${xOnly}`);
     const ops = createMintOps();
     const baseFetch = globalThis.fetch;
     let mode: 'normal' | 'rate-limit' | 'server-error' | 'body-abort' = 'normal';
     let seenCache: RequestCache | undefined;
+    let seenCredentials: RequestCredentials | undefined;
+    let seenReferrerPolicy: ReferrerPolicy | undefined;
+    const requestedPaths: string[] = [];
 
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      requestedPaths.push(url.pathname);
       if (url.pathname === `/v1/mint/quote/bolt11/${quote}`) {
         seenCache = init?.cache;
+        seenCredentials = init?.credentials;
+        seenReferrerPolicy = init?.referrerPolicy;
         if (mode === 'rate-limit') {
           return new Response(JSON.stringify({ code: 42900, detail: 'Slow down' }), { status: 429 });
         }
@@ -803,11 +809,30 @@ describe('a quote locked to a wallet key', () => {
           } as unknown as Response;
         }
       }
+      if (url.pathname === '/v1/mint/quote/bolt11/a%2Fb') {
+        return Response.json({
+          quote: 'a/b',
+          request: 'lnbc-slash',
+          amount: 21,
+          unit: 'sat',
+          state: 'PAID',
+          amount_paid: 21,
+          amount_issued: 0,
+          updated_at: 1700000123,
+          pubkey: `02${xOnly}`,
+        });
+      }
       return baseFetch(input, init);
     });
 
     expect((await ops.getDeposit(MINT, quote)).state).toBe('PAID');
     expect(seenCache).toBe('no-store');
+    expect(seenCredentials).toBe('omit');
+    expect(seenReferrerPolicy).toBe('no-referrer');
+
+    const slashQuote = await ops.getDeposit(MINT, 'a/b');
+    expect(slashQuote).toMatchObject({ state: 'PAID', amount: 21, updatedAt: 1700000123, lockXOnly: xOnly });
+    expect(requestedPaths).toContain('/v1/mint/quote/bolt11/a%2Fb');
 
     mode = 'rate-limit';
     const rateLimited = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);
@@ -823,5 +848,17 @@ describe('a quote locked to a wallet key', () => {
     const aborted = await ops.getDeposit(MINT, quote).then(() => null, (error: unknown) => error);
     expect(aborted).toBeInstanceOf(cashu.NetworkError);
     expect(isMintUnreachable(aborted)).toBe(true);
+  });
+
+  it('still reads melt quote status via getMeltState after a warm cache sees the active keyset retire', async () => {
+    const ops = createMintOps();
+    expect(await ops.canReceive(MINT)).toBe(true);
+
+    // Mint retires its supported keyset; canReceive refreshes the warm cache.
+    mint.moveToUnsupportedKeyset();
+    expect(await ops.canReceive(MINT)).toBe(false);
+
+    // Existing melts must still be inspectable so unspent proofs can be settled.
+    await expect(ops.getMeltState(MINT, 'melt-1')).resolves.toBe('UNPAID');
   });
 });
