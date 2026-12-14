@@ -10,6 +10,10 @@
             "comment": "Video deep links"
           },
           {
+            "/": "/l/*",
+            "comment": "Short link deep links"
+          },
+          {
             "/": "/profile/*",
             "comment": "Profile deep links"
           },
@@ -32,6 +36,10 @@
           {
             "/": "/people-lists/*",
             "comment": "People list deep links"
+          },
+          {
+            "/": "/series/*",
+            "comment": "Creator series deep links"
           },
           {
             "/": "/app/callback",

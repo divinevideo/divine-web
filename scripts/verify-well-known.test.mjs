@@ -51,6 +51,6 @@ describe('verify-well-known universal link guard', () => {
           ],
         }],
       },
-    })).toEqual(['/profile/*', '/invite/*', '/people-lists/*']);
+    })).toEqual(['/l/*', '/profile/*', '/invite/*', '/people-lists/*', '/series/*']);
   });
 });

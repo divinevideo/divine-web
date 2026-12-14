@@ -31,10 +31,12 @@ function componentsClaimPath(components, candidatePath) {
 
 export const REQUIRED_AASA_PATHS = Object.freeze([
   '/video/*',
+  '/l/*',
   '/profile/*',
   '/invite/*',
   '/list/*',
   '/people-lists/*',
+  '/series/*',
 ]);
 
 export function missingRequiredAasaPaths(aasa) {
