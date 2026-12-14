@@ -661,6 +661,8 @@ holds no Lightning or network code.
   terminal `null` while observer verification checks `created_at < expiresAt`.
   For Lightning, LNURL `nostrPubkey` (validated as a BIP-340 secp256k1 point)
   is read via `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false.
+  Transient LNURL errors retain the last successful authorization and retry
+  while history is open.
   Observer mint lookups cache `/v1/keysets` inventory per mint, enforce a shared
   8-second per-mint budget across keysets and receipts in each pass, and
   distinguish transport/timeout failures (failing fast for the rest of the pass

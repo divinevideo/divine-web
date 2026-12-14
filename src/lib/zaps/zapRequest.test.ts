@@ -158,6 +158,21 @@ describe('resolveZapProviderInfo', () => {
     expect(await resolveZapReceiptAuthorizer({ lud16: 'alice@pay.example.com' })).toBe(PROVIDER_PUBKEY);
   });
 
+  it('keeps temporary LNURL errors separate from a provider without a receipt key', async () => {
+    const address = { lud16: 'alice@pay.example.com' };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(resolveZapReceiptAuthorizer(address)).rejects.toThrow('HTTP 503');
+    await expect(resolveZapReceiptAuthorizer(address)).rejects.toThrow('Failed to fetch');
+    await expect(resolveZapReceiptAuthorizer(address)).resolves.toBeNull();
+    await expect(resolveZapProviderInfo(address)).resolves.toBeNull();
+  });
+
   it('rejects 64-char hex nostrPubkey values that are not valid BIP-340 secp256k1 points', async () => {
     const offCurveHex = 'ff'.repeat(32);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({

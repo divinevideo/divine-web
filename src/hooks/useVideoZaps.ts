@@ -31,6 +31,7 @@ import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 const VIDEO_ZAPS_PAGE_SIZE = 50;
 const VIDEO_ZAPS_WS_TIMEOUT_MS = 8000;
+const ZAP_VERIFICATION_RETRY_INTERVAL_MS = 30_000;
 const MAX_CONCURRENT_REVISION_LOOKUPS = 4;
 const EMPTY_ALLOWED_MINTS: ReadonlySet<string> = new Set();
 const UNUSED_VERIFY_DLEQ: VerifyDleqFn = async () => false;
@@ -405,6 +406,7 @@ export function useVideoZaps(
     staleTime: 5 * 60_000,
     gcTime: 10 * 60_000,
     retry: false,
+    refetchInterval: (query) => query.state.status === 'error' ? ZAP_VERIFICATION_RETRY_INTERVAL_MS : false,
     queryFn: ({ signal }) => resolveZapReceiptAuthorizer({ lud16, lud06 }, signal),
   });
 

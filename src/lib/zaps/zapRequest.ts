@@ -77,17 +77,15 @@ async function fetchLnurlPayMetadata(
   const timeoutSignal = AbortSignal.timeout(LNURL_TIMEOUT_MS);
   const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
-  try {
-    const response = await fetch(lnurl, {
-      signal: combinedSignal,
-      headers: { Accept: 'application/json' },
-    });
-    if (!response.ok) return null;
-    return await response.json() as LnurlPayMetadata;
-  } catch (err) {
-    if (signal?.aborted && err instanceof DOMException && err.name === 'AbortError') throw err;
-    return null;
+  const response = await fetch(lnurl, {
+    signal: combinedSignal,
+    headers: { Accept: 'application/json' },
+  });
+  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    throw new Error(`LNURL provider unavailable (HTTP ${response.status})`);
   }
+  if (!response.ok) return null;
+  return await response.json() as LnurlPayMetadata;
 }
 
 /**
@@ -98,7 +96,10 @@ export async function resolveZapProviderInfo(
   address: LightningAddress,
   signal?: AbortSignal,
 ): Promise<ZapProviderInfo | null> {
-  const body = await fetchLnurlPayMetadata(address, signal);
+  const body = await fetchLnurlPayMetadata(address, signal).catch(() => {
+    signal?.throwIfAborted();
+    return null;
+  });
   if (body?.allowsNostr !== true) return null;
   if (typeof body.callback !== 'string' || typeof body.nostrPubkey !== 'string') return null;
 
