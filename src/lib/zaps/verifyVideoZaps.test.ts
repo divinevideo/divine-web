@@ -1,3 +1,4 @@
+import { getP2PKExpectedWitnessPubkeys } from '@cashu/cashu-ts';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure';
@@ -585,5 +586,58 @@ describe('verifyVideoZaps', () => {
       amountMsat: 1500,
       amountSats: 1.5,
     });
+  });
+
+  it('rejects Cashu P2PK lock encodings that the pinned Cashu redemption SDK rejects', async () => {
+    const verifyDleq = vi.fn(async () => true);
+    const sk = generateSecretKey();
+
+    const whitespaceLockedSecret = JSON.stringify(['P2PK', {
+      nonce: 'aa'.repeat(16),
+      data: ` 02${WALLET_XONLY_ODD} `,
+    }]);
+    const oversizedSecret = JSON.stringify(['P2PK', {
+      nonce: 'a'.repeat(1024),
+      data: `02${WALLET_XONLY_ODD}`,
+    }]);
+    const escapedLoneSurrogateSecret = `["P2PK",{"nonce":"\\ud800","data":"02${WALLET_XONLY_ODD}"}]`;
+    const rawLoneSurrogateSecret = `["P2PK",{"nonce":"\ud800","data":"02${WALLET_XONLY_ODD}"}]`;
+
+    // Confirm the pinned redemption SDK rejects each serialized lock.
+    for (const badSecret of [whitespaceLockedSecret, oversizedSecret, rawLoneSurrogateSecret]) {
+      expect(() => getP2PKExpectedWitnessPubkeys(badSecret)).toThrow();
+    }
+
+    const badEvents = [
+      whitespaceLockedSecret,
+      oversizedSecret,
+      escapedLoneSurrogateSecret,
+      rawLoneSurrogateSecret,
+    ].map((secret, idx) => finalizeEvent({
+      kind: 9321,
+      created_at: V9_NUTZAP.created_at + 10 + idx,
+      content: 'Unredeemable lock encoding',
+      tags: [
+        ['proof', makeProofTag({ secret })],
+        ['unit', 'sat'],
+        ['u', MINT_1],
+        ['e', V9_VIDEO_ID],
+        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+        ['p', NOSTR_PUBKEY],
+      ],
+    }, sk));
+
+    const result = await verifyVideoZaps({
+      events: badEvents,
+      target: TARGET,
+      recipientNutzapInfo: RECIPIENT_INFO,
+      recipientLightningPubkey: null,
+      allowedMints: ALLOWED_MINTS,
+      verifyDleq,
+    });
+
+    expect(result.entries).toEqual([]);
+    expect(result.cashuTotalSats).toBe(0);
+    expect(verifyDleq).not.toHaveBeenCalled();
   });
 });

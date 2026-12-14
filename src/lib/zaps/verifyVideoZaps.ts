@@ -186,14 +186,37 @@ function extractStrictVideoTarget(
   return { aTag: null, eTag };
 }
 
+/** Matches `@cashu/cashu-ts` `MAX_SECRET_LENGTH` (`NUT10.ts`). */
+const MAX_CASHU_SECRET_LENGTH = 1024;
+/** Matches `@cashu/cashu-ts` `normalizePubkey` without trimming surrounding whitespace. */
+const STRICT_P2PK_PUBKEY_HEX = /^(?:(?:02|03)[0-9a-f]{64}|[0-9a-f]{64})$/i;
+
+function hasLoneSurrogate(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+      i += 1;
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Returns the x-only P2PK lock key ONLY when the proof is an unconditional
- * single-key NUT-11 P2PK lock (no `p2pk_e`, no duplicate spending tags, no
- * multisig `n_sigs > 1`, no `pubkeys`, no `locktime`/`refund`, no `SIG_ALL`,
- * and no unknown spending tags).
+ * single-key NUT-11 P2PK lock that also satisfies the pinned Cashu redemption
+ * SDK's serialized secret rules (length <= 1024, no lone UTF-16 surrogates,
+ * exact compressed or x-only hex key with no surrounding whitespace, no `p2pk_e`,
+ * no duplicate or empty spending tags, no multisig `n_sigs > 1`, no `pubkeys`,
+ * no `locktime`/`refund`, no `SIG_ALL`, and no unknown spending tags).
  */
 export function plainSingleKeyP2pkXOnly(proof: WireProof): string | null {
   if ('p2pk_e' in proof && proof.p2pk_e !== undefined) return null;
+  if (typeof proof.secret !== 'string' || proof.secret.length > MAX_CASHU_SECRET_LENGTH) return null;
+  if (hasLoneSurrogate(proof.secret)) return null;
 
   let parsed: unknown;
   try {
@@ -205,17 +228,21 @@ export function plainSingleKeyP2pkXOnly(proof: WireProof): string | null {
   if (!Array.isArray(parsed) || parsed.length !== 2 || parsed[0] !== 'P2PK') return null;
   const body = parsed[1] as { nonce?: unknown; data?: unknown; tags?: unknown } | undefined;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-  if (typeof body.nonce !== 'string' || body.nonce.length === 0) return null;
-  if (typeof body.data !== 'string') return null;
+  if (typeof body.nonce !== 'string' || body.nonce.length === 0 || hasLoneSurrogate(body.nonce)) return null;
+  if (typeof body.data !== 'string' || !STRICT_P2PK_PUBKEY_HEX.test(body.data)) return null;
 
-  const lockKey = toXOnly(body.data);
-  if (!lockKey) return null;
+  const normalized = body.data.toLowerCase();
+  const lockKey = normalized.length === 66 ? normalized.slice(2) : normalized;
 
   if (body.tags !== undefined) {
     if (!Array.isArray(body.tags)) return null;
     const seenTagKeys = new Set<string>();
     for (const tag of body.tags) {
-      if (!Array.isArray(tag) || tag.length < 2 || !tag.every((item) => typeof item === 'string')) {
+      if (
+        !Array.isArray(tag)
+        || tag.length < 2
+        || !tag.every((item) => typeof item === 'string' && item.length > 0)
+      ) {
         return null;
       }
       const [key, ...values] = tag;
