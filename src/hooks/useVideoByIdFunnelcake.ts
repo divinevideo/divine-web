@@ -44,9 +44,9 @@ interface UseVideoByIdOptions {
 }
 
 type SingleVideoLookupResult =
-  | { status: 'matched'; video: ParsedVideoData }
-  | { status: 'other'; video: ParsedVideoData }
-  | { status: 'not_found' };
+  | { status: 'matched'; video: ParsedVideoData; wasRemoved?: false }
+  | { status: 'other'; video: ParsedVideoData; wasRemoved?: boolean }
+  | { status: 'not_found'; wasRemoved?: true };
 
 interface UseVideoByIdResult {
   video: ParsedVideoData | null;
@@ -469,22 +469,24 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     distinguishNotFound || !contextVideo
   );
 
+  // The author is part of the key so an author-held lookup never reuses a
+  // bare lookup's cached answer, which can be another account's video.
+  // Separate strict (`distinguishNotFound`) cache entries from ordinary lookups so
+  // a transient error collapsed to `null` by an ordinary route never masquerades
+  // as a definitive removal on an archive route sharing the same QueryClient.
+  const singleVideoQueryKey = useMemo(() => [
+    ...(routeTarget
+      ? ['funnelcake-video', videoId, funnelcakeUrl, routeTarget]
+      : author
+      ? ['funnelcake-video', videoId, funnelcakeUrl, author]
+      : ['funnelcake-video', videoId, funnelcakeUrl]),
+    ...(distinguishNotFound ? ['strict'] : []),
+  ] as const, [author, distinguishNotFound, funnelcakeUrl, routeTarget, videoId]);
+
   // Direct video links are addressable Nostr events. Feed/profile navigation is
   // filtered, but the detail fallback intentionally stays unfiltered.
   const singleVideoQuery = useQuery({
-    // The author is part of the key so an author-held lookup never reuses a
-    // bare lookup's cached answer, which can be another account's video.
-    // Separate strict (`distinguishNotFound`) cache entries from ordinary lookups so
-    // a transient error collapsed to `null` by an ordinary route never masquerades
-    // as a definitive removal on an archive route sharing the same QueryClient.
-    queryKey: [
-      ...(routeTarget
-        ? ['funnelcake-video', videoId, funnelcakeUrl, routeTarget]
-        : author
-        ? ['funnelcake-video', videoId, funnelcakeUrl, author]
-        : ['funnelcake-video', videoId, funnelcakeUrl]),
-      ...(distinguishNotFound ? ['strict'] : []),
-    ],
+    queryKey: singleVideoQueryKey,
     queryFn: async ({ signal }): Promise<SingleVideoLookupResult> => {
       debugLog(`[useVideoByIdFunnelcake] Fetching single video ${videoId}${author ? ` by ${author}` : ''}`);
       // With an author named, no pubkey goes to fetchVideoById: its own
@@ -502,15 +504,17 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         throw new Error('Video lookup returned an unusable payload');
       }
       if (!author) {
-        if (!video) return { status: 'not_found' };
+        if (!video) return { status: 'not_found', wasRemoved: true };
         if (!routeTarget || isTarget(video)) return { status: 'matched', video };
-        return { status: 'other', video };
+        const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
+        const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
+        return { status: 'other', video, wasRemoved };
       }
       if (video && isTarget(video)) return { status: 'matched', video };
       // `/api/videos/{d}` found nothing, or answered with another account's
       // video for a shared d tag.
       const authorVideo = await fetchAuthorVideoByDTag(funnelcakeUrl, author, videoId, signal, isTarget);
-      return authorVideo ? { status: 'matched', video: authorVideo } : { status: 'not_found' };
+      return authorVideo ? { status: 'matched', video: authorVideo } : { status: 'not_found', wasRemoved: true };
     },
     // Fall back to a direct lookup when the narrowed context window misses the target.
     enabled: shouldLookupSingleVideo,
@@ -622,7 +626,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     isDefinitiveNotFound: Boolean(
       enabled
       && distinguishNotFound
-      && singleVideoQuery.data?.status === 'not_found'
+      && (singleVideoQuery.data?.status === 'not_found' || singleVideoQuery.data?.wasRemoved)
     ),
     error,
   };

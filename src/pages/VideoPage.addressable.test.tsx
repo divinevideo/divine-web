@@ -484,9 +484,10 @@ describe('VideoPage author-named video links', () => {
     );
   });
 
-  it('keeps a confirmed pinned-event removal in effect through a transient refetch failure until positively revalidated', async () => {
+  it('keeps a confirmed pinned-event removal in effect through a transient refetch failure and newer revision until positively revalidated', async () => {
     const resolvedEventId = 'd'.repeat(64);
-    let eventLookupMode: 'remove' | 'error' | 'restore' = 'remove';
+    const newerRevisionId = '7'.repeat(64);
+    let eventLookupMode: 'remove' | 'error' | 'other' | 'restore' = 'remove';
     mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
       if (lookupId === 'legacy-latched-removal') {
         return {
@@ -497,6 +498,13 @@ describe('VideoPage author-named video links', () => {
       }
       if (eventLookupMode === 'remove') return null;
       if (eventLookupMode === 'error') throw new Error('Transient 503 during revalidation');
+      if (eventLookupMode === 'other') {
+        return {
+          id: newerRevisionId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_050,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/newer.mp4',
+          classic: true, platform: 'vine',
+        };
+      }
       return {
         id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
         d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
@@ -513,6 +521,15 @@ describe('VideoPage author-named video links', () => {
 
     // A later transient failure while revalidating must NOT resurrect the removed clip.
     eventLookupMode = 'error';
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    });
+
+    // A newer revision at the same address (different event ID) arriving after
+    // removal must ALSO keep the removal in force until the exact event is found.
+    eventLookupMode = 'other';
     await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
     await waitFor(() => {
       expect(screen.getByText('Video not found')).toBeInTheDocument();
