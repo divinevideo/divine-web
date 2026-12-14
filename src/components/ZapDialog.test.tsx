@@ -11,8 +11,8 @@ const mocks = vi.hoisted(() => ({
   canReceive: true,
   hasWebLN: false,
   isZapping: false,
-  invoice: null as string | null,
-  invoiceAmount: null as number | null,
+  issuedInvoice: null as { bolt11: string; amount: number } | null,
+  language: 'en',
   useVideoZaps: vi.fn(),
   useBatchedAuthors: vi.fn(),
 }));
@@ -22,6 +22,10 @@ vi.mock('react-i18next', () => ({
     t: (key: string, opts?: Record<string, unknown>) => (
       opts ? `${key}:${JSON.stringify(opts)}` : key
     ),
+    i18n: {
+      language: mocks.language,
+      resolvedLanguage: mocks.language,
+    },
   }),
 }));
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -46,9 +50,9 @@ vi.mock('@/hooks/useZaps', () => ({
     zap: mocks.zap,
     payInvoiceWithWebLN: mocks.payInvoiceWithWebLN,
     isZapping: mocks.isZapping,
-    invoice: mocks.invoice,
-    invoiceAmount: mocks.invoiceAmount,
-    setInvoice: mocks.resetInvoice,
+    issuedInvoice: mocks.issuedInvoice,
+    invoice: mocks.issuedInvoice?.bolt11 ?? null,
+    invoiceAmount: mocks.issuedInvoice?.amount ?? null,
     resetInvoice: mocks.resetInvoice,
     canReceive: mocks.canReceive,
     isResolvingRecipient: false,
@@ -69,8 +73,8 @@ beforeEach(() => {
   mocks.canReceive = true;
   mocks.hasWebLN = false;
   mocks.isZapping = false;
-  mocks.invoice = null;
-  mocks.invoiceAmount = null;
+  mocks.issuedInvoice = null;
+  mocks.language = 'en';
   mocks.useVideoZaps.mockReturnValue({
     entries: [
       {
@@ -165,12 +169,13 @@ describe('ZapDialog', () => {
   it('keeps an already-issued Lightning invoice payable via WebLN directly even if recipient eligibility later becomes unavailable', () => {
     mocks.canReceive = false;
     mocks.hasWebLN = true;
-    mocks.invoice = 'lnbc210n1issuedinvoice';
+    mocks.issuedInvoice = { bolt11: 'lnbc210n1issuedinvoice', amount: 21 };
 
     render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
 
     expect(screen.queryByTestId('zap-cannot-receive')).not.toBeInTheDocument();
     expect(screen.getByDisplayValue('lnbc210n1issuedinvoice')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.satsAmount:{"amount":"21"}')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'zapDialog.openInLightningWallet' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'zapDialog.payWithWebLN' }));
@@ -246,12 +251,56 @@ describe('ZapDialog', () => {
     }
 
     mocks.isZapping = false;
-    mocks.invoice = 'lnbc210n1issuedinvoice';
-    mocks.invoiceAmount = 21;
+    mocks.issuedInvoice = { bolt11: 'lnbc210n1issuedinvoice', amount: 21 };
     rerender(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
 
     expect(screen.getByDisplayValue('lnbc210n1issuedinvoice')).toBeInTheDocument();
-    expect(screen.getByText('zapDialog.satsAmount:{"amount":21}')).toBeInTheDocument();
-    expect(screen.queryByText('zapDialog.satsAmount:{"amount":1}')).not.toBeInTheDocument();
+    expect(screen.getByText('zapDialog.satsAmount:{"amount":"21"}')).toBeInTheDocument();
+    expect(screen.queryByText('zapDialog.satsAmount:{"amount":"1"}')).not.toBeInTheDocument();
+  });
+
+  it('formats zap history rows and totals using the active app i18n language', () => {
+    mocks.language = 'de';
+    mocks.useVideoZaps.mockReturnValue({
+      entries: [
+        {
+          id: '55'.repeat(32),
+          kind: 9735,
+          amountMsat: 1234,
+          amountSats: 1.234,
+          senderPubkey: 'bb'.repeat(32),
+          attributionVerified: true,
+          comment: 'Präzise',
+          createdAt: 1765500400,
+        },
+        {
+          id: '66'.repeat(32),
+          kind: 9321,
+          amountMsat: 1500000,
+          amountSats: 1500,
+          senderPubkey: null,
+          attributionVerified: false,
+          comment: '',
+          createdAt: 1765500399,
+        },
+      ],
+      lightningTotalMsat: 1234,
+      lightningTotalSats: 1.234,
+      cashuTotalSats: 1500,
+      count: 2,
+      isLoading: false,
+      hasMore: false,
+      isFetchingMore: false,
+      isLoadMoreError: false,
+      loadMore: mocks.loadMore,
+    });
+
+    render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
+
+    // German uses comma as decimal separator and dot as thousands separator.
+    expect(screen.getByText('zapDialog.recentZapsSummary:{"total":"1,234"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.satsAmount:{"amount":"1,234"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.cashuProofsSummary:{"total":"1.500"}')).toBeInTheDocument();
+    expect(screen.getByText('zapDialog.satsAmount:{"amount":"1.500"}')).toBeInTheDocument();
   });
 });

@@ -37,6 +37,11 @@ function isUnknownOutcome(error: unknown): boolean {
   return error instanceof Error && /timed? ?out|timeout/i.test(error.message);
 }
 
+export interface IssuedZapInvoice {
+  bolt11: string;
+  amount: number;
+}
+
 export function useZaps(
   target: ZapTarget | null,
   webln: WebLNProvider | null,
@@ -52,8 +57,7 @@ export function useZaps(
   const { sendPayment, getActiveConnection } = useNWC();
   const { wallet, snapshot: walletSnapshot } = useCashuWallet();
   const [isZapping, setIsZapping] = useState(false);
-  const [invoice, setInvoice] = useState<string | null>(null);
-  const [invoiceAmount, setInvoiceAmount] = useState<number | null>(null);
+  const [issuedInvoice, setIssuedInvoice] = useState<IssuedZapInvoice | null>(null);
   const apiUrl = API_CONFIG.funnelcake.baseUrl;
 
   const recipient = target?.pubkey;
@@ -104,8 +108,7 @@ export function useZaps(
 
   useEffect(() => () => {
     setIsZapping(false);
-    setInvoice(null);
-    setInvoiceAmount(null);
+    setIssuedInvoice(null);
   }, []);
 
   const zap = async (amount: number, comment: string) => {
@@ -118,8 +121,7 @@ export function useZaps(
     if (!target) return;
 
     const succeed = (description: string) => {
-      setInvoice(null);
-      setInvoiceAmount(null);
+      setIssuedInvoice(null);
       if (target.event) {
         void queryClient.invalidateQueries({ queryKey: ['video-zaps', target.event.id] });
       }
@@ -127,15 +129,13 @@ export function useZaps(
       onZapSuccess?.();
     };
     const stopAsPending = () => {
-      setInvoice(null);
-      setInvoiceAmount(null);
+      setIssuedInvoice(null);
       toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
       onZapSuccess?.();
     };
 
     setIsZapping(true);
-    setInvoice(null);
-    setInvoiceAmount(null);
+    setIssuedInvoice(null);
     try {
       // An earlier nutzap to this target that was never heard back from comes
       // first, whatever the balance is now: it may already have gone through.
@@ -232,8 +232,7 @@ export function useZaps(
       }
 
       // 4. No wallet paid it: show the invoice to pay by hand.
-      setInvoice(newInvoice);
-      setInvoiceAmount(amount);
+      setIssuedInvoice({ bolt11: newInvoice, amount });
     } catch (error) {
       console.error('Zap error:', error);
       toast({
@@ -248,25 +247,23 @@ export function useZaps(
 
   /** Pay the already-issued Lightning invoice directly via WebLN without restarting the zap flow. */
   const payInvoiceWithWebLN = async () => {
-    if (!invoice || !webln || isZapping) return;
+    if (!issuedInvoice || !webln || isZapping) return;
     setIsZapping(true);
     try {
-      await webln.sendPayment(invoice);
-      setInvoice(null);
-      setInvoiceAmount(null);
+      await webln.sendPayment(issuedInvoice.bolt11);
+      setIssuedInvoice(null);
       if (target?.event) {
         void queryClient.invalidateQueries({ queryKey: ['video-zaps', target.event.id] });
       }
       toast({
         title: t('zapDialog.zappedTitle'),
-        description: t('zapDialog.zappedDescription', { amount: invoiceAmount ?? '' }),
+        description: t('zapDialog.zappedDescription', { amount: issuedInvoice.amount }),
       });
       onZapSuccess?.();
     } catch (error) {
       console.error('WebLN payment failed:', error);
       if (isUnknownOutcome(error)) {
-        setInvoice(null);
-        setInvoiceAmount(null);
+        setIssuedInvoice(null);
         toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
         onZapSuccess?.();
         return;
@@ -282,17 +279,16 @@ export function useZaps(
   };
 
   const resetInvoice = useCallback(() => {
-    setInvoice(null);
-    setInvoiceAmount(null);
+    setIssuedInvoice(null);
   }, []);
 
   return {
     zap,
     payInvoiceWithWebLN,
     isZapping,
-    invoice,
-    invoiceAmount,
-    setInvoice,
+    issuedInvoice,
+    invoice: issuedInvoice?.bolt11 ?? null,
+    invoiceAmount: issuedInvoice?.amount ?? null,
     resetInvoice,
     canReceive,
     isResolvingRecipient,

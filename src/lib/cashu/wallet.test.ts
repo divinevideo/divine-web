@@ -1537,6 +1537,68 @@ describe('nutzaps', () => {
       rotatedKey,
       expect.any(Function),
     );
+
+    // 4. Routing withdrawn during the durable journal write right before swap
+    // dispatch: discard the unsent journal entry, skip the swap, keep balance intact.
+    const withdrawnDuringJournal = sender();
+    await withdrawnDuringJournal.wallet.load();
+    await fund(withdrawnDuringJournal, 100);
+    let currentRoute: ReturnType<typeof recipientInfo> | null = recipientInfo();
+    const origWithdrawUpdate = withdrawnDuringJournal.store.update.bind(withdrawnDuringJournal.store);
+    vi.spyOn(withdrawnDuringJournal.store, 'update').mockImplementation(async (change) => {
+      const result = await origWithdrawUpdate(change);
+      if (currentRoute && result.pendingOps.some((op) => op.kind === 'lock')) {
+        currentRoute = null;
+      }
+      return result;
+    });
+    const origWithdrawSendLocked = withdrawnDuringJournal.mint.sendLocked.bind(withdrawnDuringJournal.mint);
+    let withdrawSwapSubmitted = false;
+    vi.spyOn(withdrawnDuringJournal.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      withdrawSwapSubmitted = true;
+      return origWithdrawSendLocked(m, p, a, l);
+    });
+    const withdrawRefresh = vi.fn(async () => currentRoute);
+    const withdrawnAtDispatch = await withdrawnDuringJournal.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: withdrawRefresh,
+    });
+    expect(withdrawRefresh).toHaveBeenCalledTimes(2);
+    expect(withdrawnAtDispatch).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(withdrawSwapSubmitted).toBe(false);
+    expect(withdrawnDuringJournal.wallet.getSnapshot().total).toBe(100);
+    expect((await withdrawnDuringJournal.store.read()).pendingOps).toHaveLength(0);
+
+    // 5. Recipient rotates lock key during the durable journal write right before
+    // swap dispatch: never lock to the superseded key, discard the unsent journal entry.
+    const rotatedDuringJournal = sender();
+    await rotatedDuringJournal.wallet.load();
+    await fund(rotatedDuringJournal, 100);
+    let rotatingRoute = recipientInfo();
+    const origRotateUpdate = rotatedDuringJournal.store.update.bind(rotatedDuringJournal.store);
+    vi.spyOn(rotatedDuringJournal.store, 'update').mockImplementation(async (change) => {
+      const result = await origRotateUpdate(change);
+      if (rotatingRoute.lockPubkey !== rotatedKey && result.pendingOps.some((op) => op.kind === 'lock')) {
+        rotatingRoute = { ...recipientInfo(), lockPubkey: rotatedKey };
+      }
+      return result;
+    });
+    const origRotateSendLocked = rotatedDuringJournal.mint.sendLocked.bind(rotatedDuringJournal.mint);
+    let rotateSwapSubmitted = false;
+    vi.spyOn(rotatedDuringJournal.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      rotateSwapSubmitted = true;
+      return origRotateSendLocked(m, p, a, l);
+    });
+    const rotateRefresh = vi.fn(async () => rotatingRoute);
+    const rotatedAtDispatch = await rotatedDuringJournal.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: rotateRefresh,
+    });
+    expect(rotateRefresh).toHaveBeenCalledTimes(2);
+    expect(rotatedAtDispatch).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(rotateSwapSubmitted).toBe(false);
+    expect(rotatedDuringJournal.wallet.getSnapshot().total).toBe(100);
+    expect((await rotatedDuringJournal.store.read()).pendingOps).toHaveLength(0);
   });
 
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {

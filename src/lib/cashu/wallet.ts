@@ -1641,7 +1641,16 @@ export class CashuWallet {
         relays: Array.from(new Set([...activeInfo.relays, this.deps.relayUrl])),
       };
       const recordLock = this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap });
-      class RoutingExpiredBeforeCommit extends Error {}
+      class RoutingAbortBeforeCommit extends Error {
+        constructor(readonly reason: 'routing-expired' | 'routing-unavailable') {
+          super(reason);
+        }
+      }
+      const clearUnsentLockOp = async () => {
+        await this.settle(() => this.update((pendingState) => {
+          pendingState.pendingOps = pendingState.pendingOps.filter((pending) => pending.id !== operationId);
+        }));
+      };
       let split;
       try {
         split = await this.deps.mint.sendLocked(
@@ -1650,24 +1659,45 @@ export class CashuWallet {
           amount,
           activeInfo.lockPubkey,
           async (outputs, spends) => {
-            // Re-check expiry before and immediately after the durable journal
-            // commit so clock advancement during mint setup or IndexedDB writes
-            // never dispatches a swap against expired routing.
+            // Re-check expiry before writing the durable journal, then re-verify
+            // live recipient routing (withdrawal, key rotation, mint removal, and
+            // expiry) immediately after the journal commit and right before swap
+            // dispatch so stale or rotated routing can never lock ecash.
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
-              throw new RoutingExpiredBeforeCommit();
+              throw new RoutingAbortBeforeCommit('routing-expired');
             }
             await recordLock(outputs, spends);
+            const abortAfterJournal = async (
+              reason: 'routing-expired' | 'routing-unavailable',
+            ): Promise<never> => {
+              await clearUnsentLockOp();
+              throw new RoutingAbortBeforeCommit(reason);
+            };
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
-              await this.settle(() => this.update((pendingState) => {
-                pendingState.pendingOps = pendingState.pendingOps.filter((pending) => pending.id !== operationId);
-              }));
-              throw new RoutingExpiredBeforeCommit();
+              await abortAfterJournal('routing-expired');
+            }
+            if (options?.refreshRouting) {
+              let latest: (NutzapInfo & { expiresAt?: number }) | null = null;
+              try {
+                latest = await options.refreshRouting();
+              } catch {
+                await abortAfterJournal('routing-unavailable');
+              }
+              if (!latest) {
+                await abortAfterJournal('routing-unavailable');
+              }
+              if (latest.expiresAt !== undefined && this.now() >= latest.expiresAt) {
+                await abortAfterJournal('routing-expired');
+              }
+              if (latest.lockPubkey !== activeInfo.lockPubkey || !findSharedMint(latest, [mint])) {
+                await abortAfterJournal('routing-unavailable');
+              }
             }
           },
         );
       } catch (error) {
-        if (error instanceof RoutingExpiredBeforeCommit) {
-          return { status: 'failed', reason: 'routing-expired' };
+        if (error instanceof RoutingAbortBeforeCommit) {
+          return { status: 'failed', reason: error.reason };
         }
         const message = error instanceof Error ? error.message : undefined;
         const settled = await this.settleFailedRequest(operationId, error);
