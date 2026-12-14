@@ -243,7 +243,8 @@ export function useVideoZaps(
     gcTime: 5 * 60_000,
     retry: false,
     refetchInterval: (query) => (
-      query.state.status === 'error' && !query.state.data
+      (query.state.status === 'error' && !query.state.data)
+      || query.state.data?.pages.some((page) => page.source === 'ws')
         ? ZAP_VERIFICATION_RETRY_INTERVAL_MS
         : false
     ),

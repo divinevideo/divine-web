@@ -593,6 +593,58 @@ describe('useVideoZaps', () => {
     }
   });
 
+  it('rechecks REST while open on a WebSocket fallback page to restore pagination or apply an authoritative denial', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const verifyDleq = vi.fn(async () => true);
+
+      // Case 1: initial REST outage falls back to WS (no cursor); 30s recheck restores REST pagination.
+      mocks.fetchVideoZaps
+        .mockResolvedValueOnce({ status: 'unavailable' })
+        .mockResolvedValueOnce({
+          status: 'ok',
+          data: [V9_NUTZAP],
+          pagination: { next_cursor: 'z:recovered-page2', has_more: true },
+        });
+      mocks.nostrRelay = () => ({
+        req: vi.fn(async function* () {
+          yield ['EVENT', 'sub-1', V9_NUTZAP] as ['EVENT', string, typeof V9_NUTZAP];
+          yield ['EOSE', 'sub-1'] as ['EOSE', string];
+        }),
+      });
+
+      const recovered = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+      await waitFor(() => expect(recovered.result.current.count).toBe(1));
+      expect(recovered.result.current.hasMore).toBe(false);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(recovered.result.current.hasMore).toBe(true));
+      expect(mocks.fetchVideoZaps).toHaveBeenCalledTimes(2);
+      recovered.unmount();
+
+      // Case 2: initial REST outage falls back to WS; 30s recheck applies authoritative denial.
+      mocks.fetchVideoZaps.mockReset();
+      mocks.fetchVideoZaps
+        .mockResolvedValueOnce({ status: 'unavailable' })
+        .mockResolvedValueOnce({ status: 'not_found' });
+
+      const denied = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+      await waitFor(() => expect(denied.result.current.count).toBe(1));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(denied.result.current.count).toBe(0));
+      expect(denied.result.current.cashuTotalSats).toBe(0);
+      expect(mocks.fetchVideoZaps).toHaveBeenCalledTimes(2);
+      denied.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('clears previously loaded rows and stops pagination on an authoritative cursor denial (403 / Video not found)', async () => {
     mocks.fetchVideoZaps
       .mockResolvedValueOnce({
