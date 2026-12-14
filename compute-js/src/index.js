@@ -1182,6 +1182,9 @@ async function fetchVideoMetadataWithStatus(
       if (exact.meta.id !== meta.id) return { status: 'not_found' };
       meta.age_restricted ||= exact.meta.age_restricted;
       meta.has_content_warning ||= exact.meta.has_content_warning;
+      if ((isLegacyAlias || primary.archive) && !meta.age_restricted && exact.hash !== primary.hash) {
+        return { status: 'not_found' };
+      }
     }
     if ((isLegacyAlias || primary.archive) && !meta.age_restricted && (meta.videoUrl || meta.thumbnail !== DEFAULT_OG_IMAGE)) {
       const decision = await checkArchiveMedia(primary.hash, fetchArchiveModeration);

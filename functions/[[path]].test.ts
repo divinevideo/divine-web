@@ -20,7 +20,7 @@ describe('functions/[[path]]', () => {
           : input.url;
 
       if (url === `https://moderation-api.divine.video/check-result/${OLD_BLOB_HASH}`) {
-        return Response.json({ sha256: OLD_BLOB_HASH, moderated: true, blocked: false, age_restricted: false });
+        return Response.json({ sha256: OLD_BLOB_HASH, moderated: true, action: 'SAFE', status: 'safe', needs_review: false, quarantined: false, blocked: false, age_restricted: false });
       }
       if (url.endsWith('/index.html')) {
         return new Response(INDEX_HTML, {
@@ -280,7 +280,7 @@ describe('functions/[[path]]', () => {
     expect(embed.headers.get('cache-control')).toBe('no-store');
   });
 
-  it.each(['age', 'warning', 'wrong event'])('withholds /v/ media when the exact event adds a restriction or differs (%s)', async reason => {
+  it.each(['age', 'warning', 'wrong event', 'conflicting hash'])('withholds /v/ media when the exact event adds a restriction or differs (%s)', async reason => {
     const restrictedEventId = 'e'.repeat(64);
     const baseFetch = vi.mocked(fetch).getMockImplementation()!;
     vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
@@ -311,7 +311,7 @@ describe('functions/[[path]]', () => {
               ['imeta', `url https://media.divine.video/${OLD_BLOB_HASH}.mp4`, 'm video/mp4', 'image https://media.divine.video/secret.jpg'],
             ],
           },
-          stats: {},
+          stats: { sha256: reason === 'conflicting hash' ? 'b'.repeat(64) : OLD_BLOB_HASH },
           age_restricted: reason === 'age',
         }), { status: 200, headers: { 'content-type': 'application/json' } });
       }
@@ -653,7 +653,7 @@ describe('functions/[[path]]', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url === `https://moderation-api.divine.video/check-result/${OLD_BLOB_HASH}`) {
-        return Response.json({ sha256: OLD_BLOB_HASH, moderated: true, blocked: false, age_restricted: false });
+        return Response.json({ sha256: OLD_BLOB_HASH, moderated: true, action: 'SAFE', status: 'safe', needs_review: false, quarantined: false, blocked: false, age_restricted: false });
       }
       if (url.endsWith('/index.html')) {
         return new Response(INDEX_HTML, { status: 200, headers: { 'content-type': 'text/html; charset=UTF-8' } });

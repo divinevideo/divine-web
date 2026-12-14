@@ -294,8 +294,8 @@ Fastly uses the static `archive-moderation` TLS backend. New services must
 provision that named backend before deployment using the settings in
 `compute-js/fastly.toml`. Local Compute uses the matching local server entry.
 
-The lookup requires one hash for the selected rendition and a response with
-that same hash. An explicit `status: unknown` with `moderated: false` and no
+The archive alias and the exact event must agree on the selected media hash.
+The service must return that hash and a consistent decision. An explicit `status: unknown` with `moderated: false` and no
 restrictions means the blob has not been scanned. It plays on direct links
 and keeps its preview, matching mobile. Failed lookups and malformed responses
 keep media covered. HLS fallbacks must belong to the same blob.

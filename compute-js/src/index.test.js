@@ -111,7 +111,7 @@ describe('original classic video paths', () => {
 
   function publicResponse(url, payload) {
     if (url === `https://moderation-api.divine.video/check-result/${publicHash}`) {
-      return Response.json({ sha256: publicHash, moderated: true, blocked: false, age_restricted: false });
+      return Response.json({ sha256: publicHash, moderated: true, action: 'SAFE', status: 'safe', needs_review: false, quarantined: false, blocked: false, age_restricted: false });
     }
     return Response.json({ ...payload, stats: { ...payload.stats, sha256: publicHash, moderation_labels: [] } });
   }
@@ -504,7 +504,7 @@ describe('original classic video paths', () => {
     }
   });
 
-  it.each(['age', 'wrong event'])('withholds /v/ and /embed/ media when exact verification fails (%s)', async reason => {
+  it.each(['age', 'wrong event', 'conflicting hash', 'missing hash'])('withholds /v/ and /embed/ media when exact verification fails (%s)', async reason => {
     kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
     kv.set('default_files_sha256_abc', INDEX_HTML);
     const exactId = '9'.repeat(64);
@@ -516,6 +516,7 @@ describe('original classic video paths', () => {
       content: 'Disputed archive clip',
       tags: [
         ['d', 'disputed-d'],
+        ['platform', 'vine'],
         ['title', 'Disputed archive clip'],
         ['imeta', 'url https://media.example/secret.mp4', 'm video/mp4', 'image https://media.example/secret.jpg'],
       ],
@@ -526,7 +527,8 @@ describe('original classic video paths', () => {
       if (url.includes(`/api/videos/${exactId}`)) {
         return new Response(JSON.stringify({
           event: reason === 'wrong event' ? { ...baseEvent, id: 'c'.repeat(64) } : baseEvent,
-          stats: { loops: 10, sha256: publicHash },
+          stats: { loops: 10, sha256: reason === 'conflicting hash' ? 'c'.repeat(64)
+            : reason === 'missing hash' ? undefined : publicHash },
           age_restricted: reason === 'age',
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
@@ -538,7 +540,7 @@ describe('original classic video paths', () => {
     try {
       const browserResp = await dispatch('/v/legacy-disputed', 'divine.video');
       const browserHtml = await browserResp.text();
-      expect(browserResp.status).toBe(reason === 'wrong event' ? 404 : 200);
+      expect(browserResp.status).toBe(reason === 'age' ? 200 : 404);
       expect(browserHtml).not.toContain('https://media.example/secret.jpg');
       expect(browserHtml).not.toContain('https://media.example/secret.mp4');
       expect(browserHtml).not.toContain('VideoObject');

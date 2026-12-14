@@ -58,8 +58,24 @@ describe('checkArchiveMedia', () => {
   const check = (overrides: object) => checkArchiveMedia(sha256, async () =>
     Response.json({ ...unscanned, ...overrides }));
 
+  it.each(['SAFE', 'REVIEW'])('keeps the %s action public on a direct link', async action => {
+    await expect(check({ moderated: true, status: action.toLowerCase(), action, quarantined: false, needs_review: action === 'REVIEW' }))
+      .resolves.toBe('public');
+  });
+
+  it.each([
+    { status: undefined }, { status: 'error' }, { status: 'safe' },
+    { status: 'safe', action: 'SAFE', needs_review: undefined },
+    { status: 'safe', action: 'SAFE', needs_review: true },
+    { status: 'error', action: 'SAFE' }, { status: 'review', action: 'SAFE' },
+    { status: 'other', action: 'OTHER' }, { status: 'safe', action: 'SAFE', quarantined: undefined },
+  ])('withholds incomplete or unrecognized scanned decisions (%j)', async fields => {
+    await expect(check({ moderated: true, quarantined: false, needs_review: false, ...fields })).rejects.toThrow();
+  });
+
   it('accepts the public API’s explicit unscanned response', async () => {
     await expect(check({})).resolves.toBe('public');
+    await expect(check({ quarantined: false, needs_review: false })).resolves.toBe('public');
   });
 
   it.each([

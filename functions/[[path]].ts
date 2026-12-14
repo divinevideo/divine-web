@@ -175,6 +175,7 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     const shouldVerifyExactEvent = checkMedia
       || (url.pathname.startsWith('/embed/') && !/^[0-9a-f]{64}$/i.test(identifier)
         && payload.event.tags?.find(tag => tag[0] === 'd')?.[1] !== identifier);
+    let exactPayload: VideoApiResponse | undefined;
     const resolvedEventId = payload.event.id;
     if (shouldVerifyExactEvent && !resolvedEventId) return null;
     if (shouldVerifyExactEvent && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
@@ -182,7 +183,7 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
       if (!exactResponse.ok) {
         return null;
       }
-      const exactPayload = await exactResponse.json() as VideoApiResponse;
+      exactPayload = await exactResponse.json() as VideoApiResponse;
       if (exactPayload.event?.id !== resolvedEventId) {
         return null;
       }
@@ -211,7 +212,12 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
       : new URL(`/video/${lookupId}`, url);
     const meta = buildVideoPageMeta(pageUrl, payload);
     if (!checkMedia || isVideoPreviewRestricted(payload)) return meta;
-    const decision = await checkArchiveMedia(archiveMediaHash(payload, meta.videoUrl), endpoint =>
+    const hash = archiveMediaHash(payload, meta.videoUrl);
+    if (exactPayload) {
+      const exactMeta = buildVideoPageMeta(pageUrl, exactPayload);
+      if (archiveMediaHash(exactPayload, exactMeta.videoUrl) !== hash) return null;
+    }
+    const decision = await checkArchiveMedia(hash, endpoint =>
       fetch(endpoint, { signal: AbortSignal.timeout(5000) }));
     if (decision === 'blocked') return null;
     return decision === 'age' ? buildVideoPageMeta(pageUrl, { ...payload, age_restricted: true }) : meta;

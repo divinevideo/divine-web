@@ -1146,7 +1146,7 @@ describe('funnelcakeClient', () => {
           tags: [['d', 'classic'], ['imeta', `url ${playlist}`, 'm application/x-mpegURL']],
         },
         stats: {},
-      })).mockResolvedValueOnce(Response.json({ sha256, moderated: true, age_restricted: false, blocked: false }));
+      })).mockResolvedValueOnce(Response.json({ sha256, moderated: true, action: 'SAFE', status: 'safe', needs_review: false, quarantined: false, age_restricted: false, blocked: false }));
       const raw = await fetchVideoById(API_URL, id, undefined, undefined, {
         throwOnError: true, verifyArchiveMedia: true,
       });
@@ -1188,7 +1188,8 @@ describe('funnelcakeClient', () => {
           ? new Response(null, { status: 503 })
           : Response.json({
             sha256: outcome === 'wrong hash' ? 'c'.repeat(64) : sha256,
-            ...(outcome === 'unknown' && { status: 'unknown' }),
+            ...(outcome === 'unknown' ? { status: 'unknown' }
+              : { status: 'safe', action: 'SAFE', quarantined: false, needs_review: false }),
             moderated: outcome !== 'unknown' && outcome !== 'incomplete', age_restricted: outcome === 'age', blocked: outcome === 'blocked',
           }));
         const lookup = fetchVideoById(API_URL, id, undefined, undefined, { throwOnError: true, verifyArchiveMedia: true });
