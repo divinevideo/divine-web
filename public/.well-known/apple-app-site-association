@@ -48,6 +48,11 @@
             "comment": "Keep percent-encoded /u/* identifiers on the web"
           },
           {
+            "/": "/u/*_*",
+            "exclude": true,
+            "comment": "Keep underscore NIP-05 /u/* paths on the web"
+          },
+          {
             "/": "/u/*",
             "comment": "Divine username and npub profile deep links"
           },

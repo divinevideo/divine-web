@@ -6,6 +6,7 @@ import {
   componentPatternMatchesPath,
   componentsClaimPath,
   declaredComponentsClaimExit,
+  declaredComponentsClaimSupportedUsernamePaths,
   declaredComponentsClaimUnsupportedUsernamePaths,
   missingRequiredAasaPaths,
 } from './verify-well-known.mjs';
@@ -51,7 +52,7 @@ describe('verify-well-known universal link guard', () => {
     expect(claimsPath(`/series/${'0'.repeat(64)}`)).toBe(false);
   });
 
-  it('claims Divine username /u/* links while leaving empty, subpath, encoded, and third-party NIP-05 paths on the web', () => {
+  it('claims Divine username /u/* links while leaving empty, subpath, encoded, underscore, and dotted/email NIP-05 paths on the web', () => {
     const claimsPath = (path) => servedAasa.applinks.details.some(({ components }) =>
       componentsClaimPath(components, path),
     );
@@ -61,6 +62,7 @@ describe('verify-well-known universal link guard', () => {
     expect(claimsPath('/u/npub1example')).toBe(true);
     expect(claimsPath('/u/')).toBe(false);
     expect(claimsPath('/u//')).toBe(false);
+    expect(claimsPath('/u/alice//')).toBe(false);
     expect(claimsPath('/u/alice/play')).toBe(false);
     expect(claimsPath('/u/alice/videos')).toBe(false);
     expect(claimsPath('/u/alice.primal.net')).toBe(false);
@@ -69,6 +71,12 @@ describe('verify-well-known universal link guard', () => {
     expect(claimsPath('/u/alice@primal.net')).toBe(false);
     expect(claimsPath('/u/%40alice')).toBe(false);
     expect(claimsPath('/u/alice%2Eprimal')).toBe(false);
+    expect(claimsPath('/u/alice_bob')).toBe(false);
+    expect(
+      servedAasa.applinks.details.some(({ components }) =>
+        declaredComponentsClaimSupportedUsernamePaths(components),
+      ),
+    ).toBe(true);
     expect(
       servedAasa.applinks.details.some(({ components }) =>
         declaredComponentsClaimUnsupportedUsernamePaths(components),
@@ -76,7 +84,11 @@ describe('verify-well-known universal link guard', () => {
     ).toBe(false);
   });
 
-  it('flags /u/* associations that omit or misorder exclusions for empty, subpath, encoded, or third-party NIP-05 paths', () => {
+  it('flags /u/* associations that omit, misorder, or shadow username claims and exclusions', () => {
+    expect(declaredComponentsClaimSupportedUsernamePaths([
+      { '/': '/u/*/*', exclude: true },
+      { '/': '/u/*' },
+    ])).toBe(false);
     expect(declaredComponentsClaimUnsupportedUsernamePaths([
       { '/': '/u/*' },
     ])).toBe(true);
@@ -88,6 +100,7 @@ describe('verify-well-known universal link guard', () => {
       { '/': '/u/*.*', exclude: true },
       { '/': '/u/*@*', exclude: true },
       { '/': '/u/*%*', exclude: true },
+      { '/': '/u/*_*', exclude: true },
     ])).toBe(true);
     expect(declaredComponentsClaimUnsupportedUsernamePaths([
       { '/': '/u/', exclude: true },
@@ -96,6 +109,7 @@ describe('verify-well-known universal link guard', () => {
       { '/': '/u/*.*', exclude: true },
       { '/': '/u/*@*', exclude: true },
       { '/': '/u/*%*', exclude: true },
+      { '/': '/u/*_*', exclude: true },
       { '/': '/u/*' },
     ])).toBe(false);
   });

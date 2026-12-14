@@ -145,14 +145,16 @@ catch-all fallback.
 
 The Apple association (`public/.well-known/apple-app-site-association`) maps
 `/u/*` to the Divine app ID while excluding `/u/`, `/u//*`, `/u/*/?*` (profile
-subpaths such as `/u/<id>/play`), `/u/*.*` (dotted third-party NIP-05 names
-such as `/u/alice.primal.net`), `/u/*@*` (email-style NIP-05 names), and
-`/u/*%*` (percent-encoded identifiers) so those links remain web-routed. The
+subpaths such as `/u/<id>/play`), `/u/*.*` (dotted NIP-05 names such as
+`/u/alice.primal.net` and `/u/jacky.dvine.video`), `/u/*@*` (email-style
+NIP-05 names), `/u/*%*` (percent-encoded identifiers), and `/u/*_*`
+(underscore NIP-05 local parts) so those links remain web-routed. The
 mobile `/u/:username` receiver landed in divinevideo/divine-mobile#12097;
 because Apple applies the association globally and AASA wildcards cannot
-distinguish 15–20 digit legacy Vine user IDs from alphanumeric Divine
-usernames, publishing `/u/*` requires an App Store release with `#12097` plus
-legacy Vine ID / fallback handling or a Mobile Release cutoff decision.
+distinguish 15–20 digit legacy Vine user IDs or unregistered legacy Vine
+usernames from alphanumeric Divine usernames, publishing `/u/*` requires an
+App Store release with `#12097` plus legacy Vine ID / fallback handling or a
+Mobile Release cutoff decision.
 
 Supported compilation routes append `/play` to the source path and use a
 one-based clip index or clip ID in the fragment. The root `/play` route uses
