@@ -1243,23 +1243,12 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       cleanBasePath = '/home';
     }
 
-    const rawMatchingArchive = knownArchiveRestrictions && rawVideos
-      ? rawVideos.find(video => isSameVideoOrAddress(video, knownArchiveRestrictions))
-      : undefined;
-    const archiveAddsStricterRestrictions = Boolean(
-      (!isRestorations && standardPlayback.directRestrictionsAdded)
-      || (knownArchiveRestrictions && rawMatchingArchive && (
-        (Boolean(knownArchiveRestrictions.ageRestricted) && !rawMatchingArchive.ageRestricted)
-        || (knownArchiveRestrictions.contentWarnings ?? []).some(
-          warning => !(rawMatchingArchive.contentWarnings ?? []).includes(warning),
-        )
-      )),
-    );
-    const startVideoInSourceFeed = !startVideo || !prependedFallbackArchive || Boolean(rawVideos?.some(video => video.id === startVideo.id));
-    if (cleanBasePath && startVideoInSourceFeed && !archiveAddsStricterRestrictions) {
+    // Archive routes stay on the current `/v/` route so exact-event verification,
+    // removal detection, and moderation reconciliation remain active throughout
+    // compilation playback.
+    if (cleanBasePath && !archiveEventId) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
         videoId: startVideo?.id,
-        exactEventId: Boolean(archiveEventId),
         extraParams: { sort: effectiveNavigationContext?.sortMode },
       });
       const ownerPubkey = profileContextPubkey
@@ -1290,16 +1279,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,
-    isRestorations,
-    knownArchiveRestrictions,
     navigate,
     pathname,
     prefetchVideos,
-    prependedFallbackArchive,
     profileContextPubkey,
-    rawVideos,
     search,
-    standardPlayback.directRestrictionsAdded,
     visibleVideos,
   ]);
 

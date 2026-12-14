@@ -697,6 +697,13 @@ describe('VideoPage author-named video links', () => {
       expect(cards[0]).toHaveAttribute('data-age-restricted', 'false');
     });
 
+    // Clicking Play all while the exact-event lookup is still pending must stay on
+    // the archive route so verification continues updating the compilation session.
+    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/v/legacy-feed-first?source=search&q=classic&play=compilation&event=${resolvedEventId}`,
+    );
+
     // Late exact-event lookup arrives with age_restricted: true.
     resolveExact({
       id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
@@ -711,11 +718,6 @@ describe('VideoPage author-named video links', () => {
       expect(cards[0]).toHaveAttribute('data-age-restricted', 'true');
       expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
     });
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
-    expect(mockNavigate).toHaveBeenCalledWith(
-      `/v/legacy-feed-first?source=search&q=classic&play=compilation&event=${resolvedEventId}`,
-    );
   });
 
   it('keeps the resolved archive clip and source search queue when both archive lookups succeed via REST', async () => {

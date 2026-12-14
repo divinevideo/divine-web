@@ -47,8 +47,6 @@ interface UseVideoByIdResult {
   video: ParsedVideoData | null;
   /** Result of the direct `/api/videos/{id}` lookup, independent of context feeds. */
   directVideo: ParsedVideoData | null;
-  /** True when `directVideo` added stricter moderation restrictions onto a matching feed row. */
-  directRestrictionsAdded: boolean;
   videos: ParsedVideoData[] | null;  // Neighboring videos for navigation
   featuredNavigationState: FeaturedNavigationState;
   featuredTab: ResolvedFeaturedTab | null;
@@ -516,10 +514,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     return directVideo;
   }, [contextVideo, directVideo]);
   const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
-  const { videos, directRestrictionsAdded } = useMemo(() => {
-    if (!baseVideos || !directVideo) {
-      return { videos: baseVideos, directRestrictionsAdded: false };
-    }
+  const videos = useMemo(() => {
+    if (!baseVideos || !directVideo) return baseVideos;
     const directKey = videoAddress(directVideo);
     let changed = false;
     const merged = baseVideos.map((item) => {
@@ -528,10 +524,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       if (next !== item) changed = true;
       return next;
     });
-    return {
-      videos: changed ? merged : baseVideos,
-      directRestrictionsAdded: changed,
-    };
+    return changed ? merged : baseVideos;
   }, [baseVideos, directVideo]);
   const featuredPagesLoaded = featuredVideosData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
@@ -580,7 +573,6 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   return {
     video,
     directVideo,
-    directRestrictionsAdded,
     videos,
     featuredNavigationState,
     featuredTab: featuredTabState.tab,
