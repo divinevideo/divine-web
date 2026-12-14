@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
   zap: vi.fn(),
   payInvoiceWithWebLN: vi.fn(),
   resetInvoice: vi.fn(),
+  retryEligibility: vi.fn(),
   canReceive: true,
+  canRetryEligibility: true,
   hasWebLN: false,
   isZapping: false,
   issuedInvoice: null as { bolt11: string; amount: number } | null,
@@ -55,6 +57,8 @@ vi.mock('@/hooks/useZaps', () => ({
     invoiceAmount: mocks.issuedInvoice?.amount ?? null,
     resetInvoice: mocks.resetInvoice,
     canReceive: mocks.canReceive,
+    canRetryEligibility: mocks.canRetryEligibility,
+    retryEligibility: mocks.retryEligibility,
     isResolvingRecipient: false,
     walletBalance: 500,
   }),
@@ -71,6 +75,7 @@ const TARGET = {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.canReceive = true;
+  mocks.canRetryEligibility = true;
   mocks.hasWebLN = false;
   mocks.isZapping = false;
   mocks.issuedInvoice = null;
@@ -156,6 +161,8 @@ describe('ZapDialog', () => {
     render(<ZapDialog target={TARGET} open onOpenChange={vi.fn()} />);
 
     expect(screen.getByTestId('zap-cannot-receive')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'walletModal.retry' }));
+    expect(mocks.retryEligibility).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('zap-recent-list')).toBeInTheDocument();
     expect(screen.queryByText(/zapDialog\.recentZapsSummary/)).not.toBeInTheDocument();
     expect(screen.getByText('zapDialog.cashuProofsSummary:{"total":"8"}')).toBeInTheDocument();

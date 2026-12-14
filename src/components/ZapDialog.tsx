@@ -62,6 +62,8 @@ interface ZapContentProps {
   hasWebLN: boolean;
   walletBalance: number | null;
   canReceive: boolean;
+  canRetryEligibility: boolean;
+  retryEligibility: () => void;
   isResolvingRecipient: boolean;
   recentZaps: VerifiedZapEntry[];
   lightningTotalSats: number;
@@ -113,6 +115,8 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   hasWebLN,
   walletBalance,
   canReceive,
+  canRetryEligibility,
+  retryEligibility,
   isResolvingRecipient,
   recentZaps,
   lightningTotalSats,
@@ -220,6 +224,13 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
       <div className="px-4 py-8 text-center space-y-2" data-testid="zap-cannot-receive">
         <p className="font-medium">{t('zapDialog.cannotReceiveTitle')}</p>
         <p className="text-sm text-muted-foreground">{t('zapDialog.cannotReceiveDescription')}</p>
+        {canRetryEligibility && (
+          <div className="pt-2">
+            <Button variant="outline" size="sm" onClick={retryEligibility}>
+              {t('walletModal.retry')}
+            </Button>
+          </div>
+        )}
       </div>
     ) : (
       <>
@@ -345,8 +356,19 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   const { toast } = useToast();
   const { webln, hasWebLN, detectWebLN } = useWallet();
   const { load: loadWallet, available: walletAvailable } = useCashuWallet();
-  const { zap, payInvoiceWithWebLN, isZapping, issuedInvoice, invoice, resetInvoice, canReceive, isResolvingRecipient, walletBalance } =
-    useZaps(target, webln, () => setOpen(false));
+  const {
+    zap,
+    payInvoiceWithWebLN,
+    isZapping,
+    issuedInvoice,
+    invoice,
+    resetInvoice,
+    canReceive,
+    canRetryEligibility,
+    retryEligibility,
+    isResolvingRecipient,
+    walletBalance,
+  } = useZaps(target, webln, () => setOpen(false), { enabled: open });
   const videoZaps = useVideoZaps(target, { enabled: open && Boolean(target.event) });
   const recentZapSenders = videoZaps.entries
     .filter((entry) => entry.attributionVerified && entry.senderPubkey)
@@ -451,6 +473,8 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
     hasWebLN,
     walletBalance,
     canReceive,
+    canRetryEligibility,
+    retryEligibility,
     isResolvingRecipient,
     recentZaps: videoZaps.entries,
     lightningTotalSats: videoZaps.lightningTotalSats,

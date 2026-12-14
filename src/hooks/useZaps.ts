@@ -46,7 +46,9 @@ export function useZaps(
   target: ZapTarget | null,
   webln: WebLNProvider | null,
   onZapSuccess?: () => void,
+  options?: { enabled?: boolean },
 ) {
+  const isEnabled = options?.enabled ?? true;
   const { t } = useTranslation();
   const { nostr } = useNostr();
   const queryClient = useQueryClient();
@@ -70,7 +72,7 @@ export function useZaps(
   // committing ecash so replaced, expired, or withdrawn routing is never reused.
   const nutzapInfoQuery = useQuery<NutzapInfo | null>({
     queryKey: ['nutzap-info-send', recipient ?? ''],
-    enabled: !!recipient && isNutzapSendEnabled(),
+    enabled: isEnabled && !!recipient && isNutzapSendEnabled(),
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
@@ -88,23 +90,36 @@ export function useZaps(
     ? (nutzapInfoQuery.data ?? null)
     : null;
 
-  // Verify live NIP-57 LNURL zap eligibility before enabling the send form so a
-  // stale or zap-disabled Lightning address does not fail only on submit.
+  // Verify live NIP-57 LNURL zap eligibility whenever the dialog opens so a
+  // stale or zap-disabled Lightning address does not fail only on submit, and a
+  // transient LNURL outage is retried on reopen or explicit retry.
   const zapEndpointQuery = useQuery<string | null>({
     queryKey: ['zap-endpoint', recipient ?? '', lud16 ?? '', lud06 ?? ''],
-    enabled: !!recipient && hasLightningAddress,
-    staleTime: 60_000,
-    gcTime: 5 * 60_000,
+    enabled: isEnabled && !!recipient && hasLightningAddress,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: 'always',
     retry: false,
     queryFn: ({ signal }) => resolveZapEndpoint({ lud16, lud06 }, signal),
   });
-  const hasUsableLightningRoute = zapEndpointQuery.isSuccess && Boolean(zapEndpointQuery.data);
+  const hasUsableLightningRoute = zapEndpointQuery.isSuccess && !zapEndpointQuery.isFetching && Boolean(zapEndpointQuery.data);
   const hasUsableCashuRoute = hasSatNutzapMint(nutzapInfo);
 
   const isResolvingRecipient = author.isLoading
-    || (isNutzapSendEnabled() && nutzapInfoQuery.isFetching)
-    || (hasLightningAddress && zapEndpointQuery.isLoading);
+    || (isEnabled && isNutzapSendEnabled() && nutzapInfoQuery.isFetching)
+    || (isEnabled && hasLightningAddress && zapEndpointQuery.isFetching);
   const canReceive = hasUsableLightningRoute || hasUsableCashuRoute;
+  const canRetryEligibility = Boolean(recipient && (hasLightningAddress || isNutzapSendEnabled()));
+
+  const retryEligibility = useCallback(() => {
+    if (!recipient) return;
+    if (hasLightningAddress) {
+      void zapEndpointQuery.refetch();
+    }
+    if (isNutzapSendEnabled()) {
+      void nutzapInfoQuery.refetch();
+    }
+  }, [hasLightningAddress, nutzapInfoQuery, recipient, zapEndpointQuery]);
 
   useEffect(() => () => {
     setIsZapping(false);
@@ -205,7 +220,10 @@ export function useZaps(
       const newInvoice = await fetchZapInvoice(endpoint, amountMsat, zapRequest, AbortSignal.timeout(INVOICE_TIMEOUT_MS));
 
       // 3. Pay it. Move to the next way of paying only after a definite failure.
-      if (wallet && walletSnapshot.status === 'ready' && walletSnapshot.total > amount) {
+      // Skip the Divine wallet melt when this send already hit an explicit
+      // pre-dispatch storage failure so broken browser storage cannot throw
+      // before NWC, WebLN, or the manual invoice fallback.
+      if (nutzapStorageError === undefined && wallet && walletSnapshot.status === 'ready' && walletSnapshot.total > amount) {
         const paid = await wallet.payInvoice(newInvoice, { maxAmount: amount });
         if (paid.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
         if (paid.status === 'unknown') return stopAsPending();
@@ -303,6 +321,8 @@ export function useZaps(
     invoiceAmount: issuedInvoice?.amount ?? null,
     resetInvoice,
     canReceive,
+    canRetryEligibility,
+    retryEligibility,
     isResolvingRecipient,
     nutzapInfo,
     walletBalance: walletSnapshot.status === 'ready' ? walletSnapshot.total : null,

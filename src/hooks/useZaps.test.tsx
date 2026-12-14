@@ -99,9 +99,12 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-function setup(webln: WebLNProvider | null = null) {
+function setup(webln: WebLNProvider | null = null, enabled = true) {
   const onSuccess = vi.fn();
-  const hook = renderHook(() => useZaps(TARGET, webln, onSuccess), { wrapper });
+  const hook = renderHook(
+    (props?: { isEnabled?: boolean }) => useZaps(TARGET, webln, onSuccess, { enabled: props?.isEnabled ?? enabled }),
+    { wrapper, initialProps: { isEnabled: enabled } as { isEnabled?: boolean } | undefined },
+  );
   return { ...hook, onSuccess };
 }
 
@@ -532,6 +535,56 @@ describe('useZaps', () => {
         variant: 'destructive',
       }));
       expect(toastTitles()).not.toContain('zapDialog.cannotReceiveTitle');
+    });
+
+    it('rechecks Lightning eligibility when the zap dialog reopens and supports explicit retry after a transient LNURL outage', async () => {
+      // First open hits a transient LNURL failure (resolved as null).
+      mocks.resolveZapEndpoint.mockResolvedValueOnce(null);
+      const { result, rerender } = setup(null, true);
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+      expect(result.current.canReceive).toBe(false);
+      expect(result.current.canRetryEligibility).toBe(true);
+
+      // Closing and reopening the mounted dialog rechecks eligibility and recovers.
+      mocks.resolveZapEndpoint.mockResolvedValueOnce('https://pay.example.com/cb');
+      rerender({ isEnabled: false });
+      rerender({ isEnabled: true });
+      await waitFor(() => expect(result.current.canReceive).toBe(true));
+
+      // Explicit retry also rechecks after another transient failure while open.
+      mocks.resolveZapEndpoint.mockResolvedValueOnce(null);
+      act(() => result.current.retryEligibility());
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+      expect(result.current.canReceive).toBe(false);
+
+      mocks.resolveZapEndpoint.mockResolvedValueOnce('https://pay.example.com/cb');
+      act(() => result.current.retryEligibility());
+      await waitFor(() => expect(result.current.canReceive).toBe(true));
+    });
+
+    it('skips Divine wallet melt and continues Lightning fallback to NWC after a pre-dispatch Cashu storage-error', async () => {
+      mocks.nutzapsEnabled = true;
+      mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+      mocks.nwcSendPayment.mockResolvedValue({ preimage: '00' });
+      mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'found', event: V9_NUTZAP_INFO });
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.sendNutzap.mockResolvedValue({
+        status: 'failed',
+        reason: 'storage-error',
+        message: 'disk full',
+      });
+      mocks.wallet.payInvoice.mockRejectedValue(new Error('disk full'));
+
+      const { result, onSuccess } = setup();
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+      await act(() => result.current.zap(21, 'Fallback after storage failure'));
+
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+      expect(mocks.wallet.payInvoice).not.toHaveBeenCalled();
+      expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice');
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+      expect(toastTitles()).toContain('zapDialog.zappedTitle');
     });
   });
 });
