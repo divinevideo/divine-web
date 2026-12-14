@@ -1270,11 +1270,144 @@ describe('a quote locked to a wallet key', () => {
     expect(await verifyObserverDleq('https://rotating-mint.example.com', [rotatedProof])).toBe(true);
     expect(inventoryFetches).toBe(2);
 
-    // Confirmed unknown keyset refreshes once, gets negative-cached, and throttles burst unknown keysets.
+    // Confirmed unknown keyset refreshes once, gets negative-cached, and defers
+    // a different unseen keyset within the 5s refresh cooldown as retryable.
     expect(await verifyObserverDleq('https://rotating-mint.example.com', [{ ...rotatedProof, id: '00ffff0000111122' }])).toBe(false);
     expect(inventoryFetches).toBe(3);
     expect(await verifyObserverDleq('https://rotating-mint.example.com', [{ ...rotatedProof, id: '00ffff0000111122' }])).toBe(false);
-    expect(await verifyObserverDleq('https://rotating-mint.example.com', [{ ...rotatedProof, id: '00ffff0000333344' }])).toBe(false);
+    await expect(
+      verifyObserverDleq('https://rotating-mint.example.com', [{ ...rotatedProof, id: '00ffff0000333344' }]),
+    ).rejects.toMatchObject({ keysetId: '00ffff0000333344' });
     expect(inventoryFetches).toBe(3);
+  });
+
+  it('retries a newly rotated keyset deferred by the 5s miss-refresh cooldown and verifies it on the next pass', async () => {
+    vi.useFakeTimers();
+    try {
+      resetObserverKeysetCache();
+      resetObserverKeysetFailureOrder();
+      const oldKeysetId = '00aaaa1111bbbb22';
+      const unknownKeysetId = '00ffff0000999988';
+      let rotated = false;
+      let inventoryFetches = 0;
+
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith('/v1/keysets')) {
+          inventoryFetches += 1;
+          return new Response(JSON.stringify({
+            keysets: rotated
+              ? [
+                  { id: oldKeysetId, unit: 'sat', active: false },
+                  { id: V7_ID_V1, unit: 'sat', active: true },
+                ]
+              : [{ id: oldKeysetId, unit: 'sat', active: true }],
+          }));
+        }
+        if (url.endsWith(`/v1/keys/${oldKeysetId}`)) {
+          return new Response(JSON.stringify({ keysets: [{ id: oldKeysetId, unit: 'sat', keys: V7_KEYS }] }));
+        }
+        if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+          return new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }] }));
+        }
+        return new Response('not found', { status: 404 });
+      }));
+
+      const rotatedProof = JSON.parse(V6_PROOF_TAG);
+      // Warm cache, then trigger a miss-refresh with an unknown keyset to enter the 5s cooldown.
+      await verifyObserverDleq(MINT_1, [{ ...rotatedProof, id: oldKeysetId }]);
+      expect(await verifyObserverDleq(MINT_1, [{ ...rotatedProof, id: unknownKeysetId }])).toBe(false);
+      expect(inventoryFetches).toBe(2);
+
+      // Mint rotates within the 5s cooldown window.
+      rotated = true;
+      const verifyParams = {
+        events: [V9_NUTZAP],
+        target: { pubkey: NOSTR_PUBKEY, event: { id: V9_VIDEO_ID, kind: 34236, dTag: V9_VIDEO_D_TAG } },
+        recipientNutzapInfo: {
+          mints: [{ url: MINT_1, normalized: MINT_1, units: ['sat'] }],
+          relays: ['wss://relay.divine.video'],
+          lockPubkey: `02${WALLET_XONLY_ODD}`,
+        },
+        recipientLightningPubkey: null,
+        allowedMints: new Set([MINT_1]),
+        verifyDleq: verifyObserverDleq,
+      };
+
+      // Pass 1 (inside 5s cooldown): deferred as incomplete so useVideoZaps schedules retry.
+      const pass1 = await verifyVideoZaps(verifyParams);
+      expect(pass1.entries).toEqual([]);
+      expect(pass1.hasMintTransportFailure).toBe(true);
+      expect(inventoryFetches).toBe(2);
+
+      // Pass 2 (after cooldown, matching retry): refreshes inventory and verifies the rotated receipt.
+      await vi.advanceTimersByTimeAsync(30_000);
+      const pass2 = await verifyVideoZaps(verifyParams);
+      expect(inventoryFetches).toBe(3);
+      expect(pass2.entries).toHaveLength(1);
+      expect(pass2.cashuTotalSats).toBe(8);
+      expect(pass2.hasMintTransportFailure).toBe(false);
+    } finally {
+      resetObserverKeysetFailureOrder();
+      vi.useRealTimers();
+    }
+  });
+
+  it('coalesces overlapping observer inventory refreshes per mint while keeping caller cancellation independent', async () => {
+    resetObserverKeysetCache();
+    resetObserverKeysetFailureOrder();
+    const oldKeysetId = '00aaaa1111bbbb22';
+    const rotatedProof = JSON.parse(V6_PROOF_TAG);
+    let inventoryFetches = 0;
+    let releaseSecondInventory!: () => void;
+
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/v1/keysets')) {
+        inventoryFetches += 1;
+        if (inventoryFetches === 1) {
+          return Promise.resolve(new Response(JSON.stringify({
+            keysets: [{ id: oldKeysetId, unit: 'sat', active: true }],
+          })));
+        }
+        return new Promise<Response>((resolve) => {
+          releaseSecondInventory = () => resolve(new Response(JSON.stringify({
+            keysets: [
+              { id: oldKeysetId, unit: 'sat', active: false },
+              { id: V7_ID_V1, unit: 'sat', active: true },
+            ],
+          })));
+        });
+      }
+      if (url.endsWith(`/v1/keys/${oldKeysetId}`)) {
+        return Promise.resolve(new Response(JSON.stringify({ keysets: [{ id: oldKeysetId, unit: 'sat', keys: V7_KEYS }] })));
+      }
+      if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+        return Promise.resolve(new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }] })));
+      }
+      return Promise.resolve(new Response('not found', { status: 404 }));
+    }));
+
+    // Warm the inventory cache first.
+    await verifyObserverDleq('https://coalesce-mint.example.com', [{ ...rotatedProof, id: oldKeysetId }]);
+    expect(inventoryFetches).toBe(1);
+
+    // Two overlapping misses against the warm cache must issue only one refresh;
+    // cancelling the first caller must not abort the second caller's verification.
+    const caller1 = new AbortController();
+    const p1 = verifyObserverDleq(
+      'https://coalesce-mint.example.com',
+      [{ ...rotatedProof, id: '00bbbb2222cccc33' }],
+      caller1.signal,
+    );
+    const p2 = verifyObserverDleq('https://coalesce-mint.example.com', [rotatedProof]);
+
+    await vi.waitFor(() => expect(inventoryFetches).toBe(2));
+    caller1.abort();
+    await expect(p1).rejects.toThrow();
+
+    releaseSecondInventory();
+    expect(await p2).toBe(true);
+    expect(inventoryFetches).toBe(2);
   });
 });

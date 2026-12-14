@@ -729,6 +729,11 @@ const observerMintInventoryCache = new Map<string, {
   lastMissRefreshAt: number;
   unitsByKeysetId: Map<string, string>;
 }>();
+const observerInFlightInventoryFetches = new Map<string, {
+  promise: Promise<Map<string, string>>;
+  controller: AbortController;
+  activeWaiters: number;
+}>();
 const observerFailedMintCache = new Map<string, number>();
 const observerFailedKeysetCache = new Map<string, number>();
 const observerFailedKeysetTransportCache = new Map<string, number>();
@@ -780,6 +785,11 @@ function hasRecentObserverFailure(cache: Map<string, number>, key: string): bool
 export function resetObserverKeysetCache(): void {
   observerSatKeysetCache.clear();
   observerMintInventoryCache.clear();
+  for (const entry of observerInFlightInventoryFetches.values()) {
+    entry.activeWaiters = 0;
+    entry.controller.abort();
+  }
+  observerInFlightInventoryFetches.clear();
   observerFailedMintCache.clear();
   observerFailedKeysetCache.clear();
   observerFailedKeysetTransportCache.clear();
@@ -806,6 +816,31 @@ function isCallerCancellation(signal?: AbortSignal): boolean {
   return !(reason instanceof DOMException && reason.name === 'TimeoutError');
 }
 
+function awaitWithCallerSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(
+      signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'),
+    );
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 async function loadObserverMintInventory(
   mintUrl: string,
   signal?: AbortSignal,
@@ -829,36 +864,91 @@ async function loadObserverMintInventory(
     observerMintInventoryCache.delete(mintUrl);
   }
 
-  let keysetsPayload: { keysets?: Array<{ id?: unknown; unit?: unknown }> };
-  try {
-    keysetsPayload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, signal) as {
-      keysets?: Array<{ id?: unknown; unit?: unknown }>;
-    };
-  } catch (err) {
-    if (isCallerCancellation(signal)) throw err;
+  if (signal?.aborted) {
+    if (isCallerCancellation(signal)) {
+      throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
+    }
     rememberObserverFailure(observerFailedMintCache, mintUrl);
-    throw err instanceof ObserverMintTransportError
-      ? err
-      : new ObserverMintTransportError('Mint observer inventory fetch failed', { cause: err });
+    throw new ObserverMintTransportError('Mint observer inventory deadline elapsed', { cause: signal.reason });
   }
 
-  const unitsByKeysetId = new Map<string, string>();
-  if (Array.isArray(keysetsPayload?.keysets)) {
-    for (const entry of keysetsPayload.keysets) {
-      if (typeof entry?.id === 'string' && typeof entry?.unit === 'string') {
-        unitsByKeysetId.set(entry.id, entry.unit);
+  // Coalesce overlapping /v1/keysets requests per mint while keeping each
+  // caller's own deadline and cancellation independent.
+  let inFlight = observerInFlightInventoryFetches.get(mintUrl);
+  if (!inFlight) {
+    const controller = new AbortController();
+    const entry = {
+      controller,
+      activeWaiters: 0,
+      promise: Promise.resolve(new Map<string, string>()),
+    };
+    const fetchPromise = (async () => {
+      let keysetsPayload: { keysets?: Array<{ id?: unknown; unit?: unknown }> };
+      try {
+        keysetsPayload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, controller.signal) as {
+          keysets?: Array<{ id?: unknown; unit?: unknown }>;
+        };
+      } catch (err) {
+        if (entry.activeWaiters > 0) {
+          rememberObserverFailure(observerFailedMintCache, mintUrl);
+        }
+        throw err instanceof ObserverMintTransportError
+          ? err
+          : new ObserverMintTransportError('Mint observer inventory fetch failed', { cause: err });
       }
+
+      const unitsByKeysetId = new Map<string, string>();
+      if (Array.isArray(keysetsPayload?.keysets)) {
+        for (const entryItem of keysetsPayload.keysets) {
+          if (typeof entryItem?.id === 'string' && typeof entryItem?.unit === 'string') {
+            unitsByKeysetId.set(entryItem.id, entryItem.unit);
+          }
+        }
+      }
+      const discoveredNewKeyset = previousIds !== null
+        && Array.from(unitsByKeysetId.keys()).some((id) => !previousIds.has(id));
+      const lastMissRefreshAt = options.forceRefresh && !discoveredNewKeyset ? Date.now() : 0;
+      rememberObserverInventory(mintUrl, unitsByKeysetId, lastMissRefreshAt);
+      return unitsByKeysetId;
+    })();
+    entry.promise = fetchPromise;
+    observerInFlightInventoryFetches.set(mintUrl, entry);
+    // Clean up and suppress unhandled rejection on the derived finally() promise
+    // (individual callers still observe rejections via awaitWithCallerSignal).
+    fetchPromise.finally(() => {
+      if (observerInFlightInventoryFetches.get(mintUrl) === entry) {
+        observerInFlightInventoryFetches.delete(mintUrl);
+      }
+    }).catch(() => {});
+    inFlight = entry;
+  }
+
+  inFlight.activeWaiters += 1;
+  try {
+    const unitsByKeysetId = await awaitWithCallerSignal(inFlight.promise, signal);
+    return {
+      unitsByKeysetId,
+      fromCache: false,
+      canRefreshOnMiss: false,
+    };
+  } catch (err) {
+    if (isCallerCancellation(signal)) {
+      throw err;
+    }
+    if (signal?.aborted) {
+      rememberObserverFailure(observerFailedMintCache, mintUrl);
+      throw err instanceof ObserverMintTransportError
+        ? err
+        : new ObserverMintTransportError('Mint observer inventory deadline elapsed', { cause: err });
+    }
+    throw err;
+  } finally {
+    inFlight.activeWaiters = Math.max(0, inFlight.activeWaiters - 1);
+    if (inFlight.activeWaiters === 0 && observerInFlightInventoryFetches.get(mintUrl) === inFlight) {
+      observerInFlightInventoryFetches.delete(mintUrl);
+      inFlight.controller.abort();
     }
   }
-  const discoveredNewKeyset = previousIds !== null
-    && Array.from(unitsByKeysetId.keys()).some((id) => !previousIds.has(id));
-  const lastMissRefreshAt = options.forceRefresh && !discoveredNewKeyset ? Date.now() : 0;
-  rememberObserverInventory(mintUrl, unitsByKeysetId, lastMissRefreshAt);
-  return {
-    unitsByKeysetId,
-    fromCache: false,
-    canRefreshOnMiss: false,
-  };
 }
 
 async function loadVerifiedObserverSatKeyset(
@@ -882,15 +972,19 @@ async function loadVerifiedObserverSatKeyset(
   }
 
   let inventoryResult = await loadObserverMintInventory(mintUrl, signal);
-  if (!inventoryResult.unitsByKeysetId.has(keysetId) && inventoryResult.fromCache && inventoryResult.canRefreshOnMiss) {
+  if (!inventoryResult.unitsByKeysetId.has(keysetId) && inventoryResult.fromCache) {
+    if (!inventoryResult.canRefreshOnMiss) {
+      // Refresh is temporarily throttled after a recent miss refresh; mark this
+      // unseen keyset lookup as incomplete so callers retry after cooldown
+      // instead of silently dropping a newly rotated keyset.
+      throw new ObserverKeysetTransportError(keysetId, 'Mint observer inventory refresh deferred');
+    }
     // A warm cached inventory may predate a mint keyset rotation; refresh once
     // within the existing mint deadline before rejecting an unseen keyset ID.
     inventoryResult = await loadObserverMintInventory(mintUrl, signal, { forceRefresh: true });
   }
   if (inventoryResult.unitsByKeysetId.get(keysetId) !== WALLET_UNIT) {
-    if (!inventoryResult.fromCache || inventoryResult.unitsByKeysetId.has(keysetId)) {
-      rememberObserverFailure(observerFailedKeysetCache, cacheKey);
-    }
+    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
     return null;
   }
 
