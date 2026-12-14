@@ -453,4 +453,39 @@ describe('FullscreenFeed', () => {
       window.history.replaceState(null, '', '/');
     }
   });
+
+  it('reconciles active selection when the fullscreen queue shrinks and removes the active clip', () => {
+    const onClose = vi.fn();
+    const videoA = makeVideo('video-a');
+    const videoB = makeVideo('video-b');
+    const { rerender } = render(
+      <FullscreenFeed
+        videos={[videoA, videoB]}
+        startIndex={1}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByTestId('fullscreen-item-video-b')).toHaveAttribute('data-active', 'true');
+
+    // Removing the active second clip activates the surviving first clip.
+    rerender(
+      <FullscreenFeed
+        videos={[videoA]}
+        startIndex={1}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-active', 'true');
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Emptying the queue closes fullscreen.
+    rerender(
+      <FullscreenFeed
+        videos={[]}
+        startIndex={1}
+        onClose={onClose}
+      />,
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });

@@ -604,4 +604,44 @@ describe('Restorations playback', () => {
       localStorage.removeItem('hide-age-restricted-videos');
     }
   });
+
+  it('shows expired-batch recovery when an uncached restoration batch returns HTTP 410 even with archiveVideo', async () => {
+    const row = rawVideo(0, 'Expired batch archive clip');
+    const fetchPage = vi.fn().mockResolvedValueOnce(new Response('Batch expired', { status: 410 }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={row.id}
+                  archiveVideo={{
+                    id: row.id,
+                    pubkey: row.pubkey,
+                    kind: 34236,
+                    createdAt: row.created_at,
+                    content: 'Expired batch archive clip',
+                    title: 'Expired batch archive clip',
+                    videoUrl: row.video_url,
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: row.d_tag,
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Expired batch archive clip' })).toBeNull();
+  });
 });

@@ -361,7 +361,10 @@ describe('original classic video paths', () => {
       const browserHtml = await browserResp.text();
       expect(browserResp.status).toBe(200);
       expect(browserHtml).not.toContain('<video');
-      expect(browserHtml).toContain('https://media.example/strobe.jpg');
+      expect(browserHtml).not.toContain('rel="preload" href="https://media.example/strobe.jpg"');
+      const bodyHtml = browserHtml.split('<body')[1] ?? '';
+      expect(bodyHtml).not.toContain('https://media.example/strobe.jpg');
+      expect(browserHtml).toContain('property="og:image" content="https://media.example/strobe.jpg"');
     } finally {
       fetchSpy.mockRestore();
     }

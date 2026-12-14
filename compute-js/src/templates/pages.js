@@ -119,10 +119,11 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
   const publicVideo = isAgeRestricted
     ? { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
     : video;
-  // Warn-only content warnings keep public crawler metadata, while deferring
-  // inline browser playback until the app renders the viewer reveal step.
+  // Warn-only content warnings keep public crawler metadata, while omitting
+  // inline video and unblurred poster media from the browser body until the
+  // app renders the viewer reveal step.
   const detailVideo = hasContentWarning
-    ? { ...publicVideo, video_url: undefined, videoUrl: undefined }
+    ? { ...publicVideo, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
     : publicVideo;
   const thumbnail = publicVideo.thumbnail || 'https://divine.video/og.png';
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
@@ -138,10 +139,10 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
   </div>
 </div>`;
 
-  // Preload the poster only when it can be published in the shell.
+  // Preload the poster only when it is rendered in the browser body.
   let preloadLinks = '';
-  if (publicVideo.thumbnail) {
-    preloadLinks = `<link rel="preload" href="${escapeHtml(publicVideo.thumbnail)}" as="image" fetchpriority="high">`;
+  if (detailVideo.thumbnail) {
+    preloadLinks = `<link rel="preload" href="${escapeHtml(detailVideo.thumbnail)}" as="image" fetchpriority="high">`;
   }
 
   // Rich results include an embeddable player, so they follow the media policy.

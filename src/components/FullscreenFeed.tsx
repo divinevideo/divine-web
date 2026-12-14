@@ -255,8 +255,36 @@ export function FullscreenFeed({
   const previousMutedState = useRef(globalMuted);
   const onVideoChangeRef = useRef(onVideoChange);
   const lastReportedVideoIdRef = useRef<string>();
+  const trackedActiveIdRef = useRef<string | null>(videos[startIndex]?.id ?? null);
+  const prevVideosRef = useRef(videos);
   const programmaticScrollIndexRef = useRef<number | null>(null);
   const programmaticScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const videosChanged = prevVideosRef.current !== videos;
+    prevVideosRef.current = videos;
+    if (videos.length === 0) {
+      trackedActiveIdRef.current = null;
+      onClose();
+      return;
+    }
+    if (videosChanged && trackedActiveIdRef.current) {
+      const survivingIndex = videos.findIndex((video) => video.id === trackedActiveIdRef.current);
+      if (survivingIndex >= 0) {
+        if (survivingIndex !== currentIndex) {
+          setCurrentIndex(survivingIndex);
+        }
+        return;
+      }
+    }
+    if (currentIndex >= videos.length) {
+      const clamped = videos.length - 1;
+      trackedActiveIdRef.current = videos[clamped]?.id ?? null;
+      setCurrentIndex(clamped);
+      return;
+    }
+    trackedActiveIdRef.current = videos[currentIndex]?.id ?? null;
+  }, [currentIndex, onClose, videos]);
 
   useEffect(() => {
     setIsAutoAdvance(autoAdvance);

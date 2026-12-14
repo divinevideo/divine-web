@@ -396,7 +396,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     return merged;
   }, [archiveWithRestorationRestrictions, funnelcakeVideo, wsVideo]);
   const fallbackArchiveVideo = knownArchiveRestrictions
-    && !(isRestorations && (exactRestorationWasFiltered || !restorations.isVideoAllowed(knownArchiveRestrictions)))
+    && !(isRestorations && (
+      exactRestorationWasFiltered
+      || (restorations.expired && !restorationVideo)
+      || !restorations.isVideoAllowed(knownArchiveRestrictions)
+    ))
     ? knownArchiveRestrictions
     : undefined;
   const resolvedCurrentVideo = funnelcakeVideo || wsVideo || fallbackArchiveVideo;
