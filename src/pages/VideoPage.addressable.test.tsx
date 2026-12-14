@@ -401,6 +401,172 @@ describe('VideoPage author-named video links', () => {
     );
   });
 
+  it('keeps a confirmed pinned-event removal in effect through a transient refetch failure until positively revalidated', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    let eventLookupMode: 'remove' | 'error' | 'restore' = 'remove';
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-latched-removal') {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+          classic: true, platform: 'vine',
+        };
+      }
+      if (eventLookupMode === 'remove') return null;
+      if (eventLookupMode === 'error') throw new Error('Transient 503 during revalidation');
+      return {
+        id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+        d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
+        classic: true, platform: 'vine',
+      };
+    });
+
+    client = renderAt('/v/legacy-latched-removal');
+
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    });
+
+    // A later transient failure while revalidating must NOT resurrect the removed clip.
+    eventLookupMode = 'error';
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
+    await waitFor(() => {
+      expect(screen.getByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+    });
+
+    // Positive revalidation of the exact event restores playback.
+    eventLookupMode = 'restore';
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', resolvedEventId] });
+    await waitFor(() => {
+      expect(screen.getByTestId('video-card')).toHaveTextContent(resolvedEventId);
+    });
+  });
+
+  it('keeps exact-event age restriction when an unflagged matching search result arrives later', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    let resolveSearch!: (value: unknown) => void;
+    mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-exact-first') {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'exact-first-d', video_url: 'https://media.example/clip.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+          classic: true, platform: 'vine',
+        };
+      }
+      if (lookupId === resolvedEventId) {
+        return {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'exact-first-d', video_url: 'https://media.example/clip.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+          age_restricted: true, classic: true, platform: 'vine',
+        };
+      }
+      return null;
+    });
+    mockSearchVideos.mockImplementation(() => new Promise((resolve) => {
+      resolveSearch = resolve;
+    }));
+
+    client = renderAt('/v/legacy-exact-first?source=search&q=classic');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+    });
+
+    // Late search feed arrives without age_restricted on the matching event.
+    resolveSearch({
+      videos: [
+        {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'exact-first-d', video_url: 'https://media.example/clip.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+        },
+        {
+          id: 'f'.repeat(64), pubkey: 'b'.repeat(64), kind: 34236, created_at: 1_700_000_005,
+          d_tag: 'other-clip', video_url: 'https://media.example/other.mp4',
+        },
+      ],
+    });
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards).toHaveLength(2);
+      expect(cards[0]).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/v/legacy-exact-first?source=search&q=classic&play=compilation&event=${resolvedEventId}`,
+    );
+  });
+
+  it('applies exact-event age restriction when an unflagged matching search result arrives first', async () => {
+    const resolvedEventId = 'd'.repeat(64);
+    let resolveExact!: (value: unknown) => void;
+    mockFetchVideoById.mockImplementation((_apiUrl: string, lookupId: string) => {
+      if (lookupId === 'legacy-feed-first') {
+        return Promise.resolve({
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'feed-first-d', video_url: 'https://media.example/clip.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+          classic: true, platform: 'vine',
+        });
+      }
+      if (lookupId === resolvedEventId) {
+        return new Promise((resolve) => {
+          resolveExact = resolve;
+        });
+      }
+      return Promise.resolve(null);
+    });
+    mockSearchVideos.mockResolvedValue({
+      videos: [
+        {
+          id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+          d_tag: 'feed-first-d', video_url: 'https://media.example/clip.mp4',
+          thumbnail: 'https://media.example/secret.jpg',
+        },
+        {
+          id: 'f'.repeat(64), pubkey: 'b'.repeat(64), kind: 34236, created_at: 1_700_000_005,
+          d_tag: 'other-clip', video_url: 'https://media.example/other.mp4',
+        },
+      ],
+    });
+
+    client = renderAt('/v/legacy-feed-first?source=search&q=classic');
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards).toHaveLength(2);
+      expect(cards[0]).toHaveAttribute('data-age-restricted', 'false');
+    });
+
+    // Late exact-event lookup arrives with age_restricted: true.
+    resolveExact({
+      id: resolvedEventId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: 'feed-first-d', video_url: 'https://media.example/clip.mp4',
+      thumbnail: 'https://media.example/secret.jpg',
+      age_restricted: true, classic: true, platform: 'vine',
+    });
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards).toHaveLength(2);
+      expect(cards[0]).toHaveAttribute('data-age-restricted', 'true');
+      expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/v/legacy-feed-first?source=search&q=classic&play=compilation&event=${resolvedEventId}`,
+    );
+  });
+
   it('keeps the resolved archive clip and source search queue when both archive lookups succeed via REST', async () => {
     const resolvedEventId = 'd'.repeat(64);
     mockFetchVideoById.mockImplementation(async (_apiUrl: string, lookupId: string) => {

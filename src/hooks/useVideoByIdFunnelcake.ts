@@ -45,6 +45,10 @@ interface UseVideoByIdOptions {
 
 interface UseVideoByIdResult {
   video: ParsedVideoData | null;
+  /** Result of the direct `/api/videos/{id}` lookup, independent of context feeds. */
+  directVideo: ParsedVideoData | null;
+  /** True when `directVideo` added stricter moderation restrictions onto a matching feed row. */
+  directRestrictionsAdded: boolean;
   videos: ParsedVideoData[] | null;  // Neighboring videos for navigation
   featuredNavigationState: FeaturedNavigationState;
   featuredTab: ResolvedFeaturedTab | null;
@@ -457,7 +461,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     contextError = featuredVideosError as Error | null;
   }
   const shouldLookupSingleVideo = enabled && !!videoId && (
-    !contextVideo
+    distinguishNotFound || !contextVideo
   );
 
   // Direct video links are addressable Nostr events. Feed/profile navigation is
@@ -495,8 +499,31 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     gcTime: 900000,
   });
 
-  const video = contextVideo || singleVideoQuery.data || null;
-  const videos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
+  const directVideo = singleVideoQuery.data ?? null;
+  const video = useMemo(() => {
+    if (contextVideo) {
+      return directVideo ? mergeDuplicateRestrictions(contextVideo, directVideo) : contextVideo;
+    }
+    return directVideo;
+  }, [contextVideo, directVideo]);
+  const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
+  const { videos, directRestrictionsAdded } = useMemo(() => {
+    if (!baseVideos || !directVideo) {
+      return { videos: baseVideos, directRestrictionsAdded: false };
+    }
+    const directKey = videoAddress(directVideo);
+    let changed = false;
+    const merged = baseVideos.map((item) => {
+      if (item.id !== directVideo.id && videoAddress(item) !== directKey) return item;
+      const next = mergeDuplicateRestrictions(item, directVideo);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return {
+      videos: changed ? merged : baseVideos,
+      directRestrictionsAdded: changed,
+    };
+  }, [baseVideos, directVideo]);
   const featuredPagesLoaded = featuredVideosData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
     if (!featuredTabId) return 'not-featured';
@@ -543,6 +570,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
   return {
     video,
+    directVideo,
+    directRestrictionsAdded,
     videos,
     featuredNavigationState,
     featuredTab: featuredTabState.tab,

@@ -328,8 +328,26 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     preserveContextVideos: Boolean(archiveEventId),
     distinguishNotFound: Boolean(archiveEventId),
   });
+  const [confirmedRemovedEventId, setConfirmedRemovedEventId] = useState<string | null>(null);
+  const exactArchiveRevalidated = Boolean(
+    archiveEventId
+    && !isRestorations
+    && standardPlayback.directVideo?.id === archiveEventId,
+  );
+  const nextConfirmedRemovedEventId = !archiveEventId || isRestorations
+    ? null
+    : standardPlayback.isDefinitiveNotFound
+      ? archiveEventId
+      : exactArchiveRevalidated
+        ? null
+        : confirmedRemovedEventId === archiveEventId
+          ? archiveEventId
+          : null;
+  if (nextConfirmedRemovedEventId !== confirmedRemovedEventId) {
+    setConfirmedRemovedEventId(nextConfirmedRemovedEventId);
+  }
   const isPinnedArchiveRemoved = Boolean(
-    archiveEventId && !isRestorations && standardPlayback.isDefinitiveNotFound,
+    archiveEventId && !isRestorations && nextConfirmedRemovedEventId === archiveEventId,
   );
   const {
     video: funnelcakeVideo,
@@ -1234,12 +1252,13 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       ? rawVideos.find(video => isSameVideoOrAddress(video, knownArchiveRestrictions))
       : undefined;
     const archiveAddsStricterRestrictions = Boolean(
-      knownArchiveRestrictions && rawMatchingArchive && (
+      (!isRestorations && standardPlayback.directRestrictionsAdded)
+      || (knownArchiveRestrictions && rawMatchingArchive && (
         (Boolean(knownArchiveRestrictions.ageRestricted) && !rawMatchingArchive.ageRestricted)
         || (knownArchiveRestrictions.contentWarnings ?? []).some(
           warning => !(rawMatchingArchive.contentWarnings ?? []).includes(warning),
         )
-      ),
+      )),
     );
     const startVideoInSourceFeed = !startVideo || !prependedFallbackArchive || Boolean(rawVideos?.some(video => video.id === startVideo.id));
     if (cleanBasePath && startVideoInSourceFeed && !archiveAddsStricterRestrictions) {
@@ -1276,6 +1295,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,
+    isRestorations,
     knownArchiveRestrictions,
     navigate,
     pathname,
@@ -1284,6 +1304,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     profileContextPubkey,
     rawVideos,
     search,
+    standardPlayback.directRestrictionsAdded,
     visibleVideos,
   ]);
 
