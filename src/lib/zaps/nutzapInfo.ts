@@ -10,7 +10,6 @@ import { parseNutzapInfo, type NutzapInfo } from '@/lib/cashu/nip61';
 import type { NormalizeMintUrlOptions } from '@/lib/cashu/mintUrl';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { fetchUserNutzapInfo } from '@/lib/funnelcakeClient';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 
 const NUTZAP_INFO_REST_TIMEOUT_MS = 2500;
 const NUTZAP_INFO_WS_TIMEOUT_MS = 5000;
@@ -145,28 +144,27 @@ export async function fetchVerifiedNutzapInfo(params: {
     return verified.info;
   };
 
-  if (isFunnelcakeAvailable(apiUrl)) {
-    const restSignal = signal
-      ? AbortSignal.any([signal, AbortSignal.timeout(restTimeoutMs)])
-      : AbortSignal.timeout(restTimeoutMs);
-    // Read the shared Funnelcake breaker above, but never write to it: this
-    // zap-routing lookup uses a shorter early-fallback deadline (2.5s) and has
-    // its own EOSE relay fallback, so slow or degraded kind-10019 responses
-    // must not open the shared breaker and disable unrelated core video feeds.
-    const restResult = await fetchUserNutzapInfo(apiUrl, pubkey, restSignal, { recordHealth: false });
-    if (restResult.status === 'found') {
-      const verified = verifyNutzapInfoEvent(restResult.event, pubkey, { allowInsecureLocal, nowSec });
-      // Treat any authentically signed winner (active, expired, or withdrawn/empty) as terminal:
-      // never fall back to a relay that might still hold an older superseded kind 10019.
-      if (verified.valid) {
-        return extractVerified(verified);
-      }
-    } else if (restResult.status === 'not_found') {
-      return null;
+  // Always give the uncached kind-10019 REST endpoint a bounded attempt
+  // independent of the shared feed circuit breaker (and without writing to it)
+  // so a withdrawn or rotated route is honored during send revalidation even
+  // when unrelated feed requests tripped the breaker, while falling back to
+  // EOSE-complete primary relay reads if REST is actually unavailable.
+  const restSignal = signal
+    ? AbortSignal.any([signal, AbortSignal.timeout(restTimeoutMs)])
+    : AbortSignal.timeout(restTimeoutMs);
+  const restResult = await fetchUserNutzapInfo(apiUrl, pubkey, restSignal, { recordHealth: false });
+  if (restResult.status === 'found') {
+    const verified = verifyNutzapInfoEvent(restResult.event, pubkey, { allowInsecureLocal, nowSec });
+    // Treat any authentically signed winner (active, expired, or withdrawn/empty) as terminal:
+    // never fall back to a relay that might still hold an older superseded kind 10019.
+    if (verified.valid) {
+      return extractVerified(verified);
     }
-    if (signal?.aborted) {
-      throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
-    }
+  } else if (restResult.status === 'not_found') {
+    return null;
+  }
+  if (signal?.aborted) {
+    throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
   }
 
   const wsSignal = signal

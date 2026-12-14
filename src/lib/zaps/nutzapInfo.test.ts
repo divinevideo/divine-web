@@ -6,15 +6,10 @@ import { fetchVerifiedNutzapInfo, verifyNutzapInfoEvent } from './nutzapInfo';
 
 const mocks = vi.hoisted(() => ({
   fetchUserNutzapInfo: vi.fn(),
-  isFunnelcakeAvailable: vi.fn(() => true),
 }));
 
 vi.mock('@/lib/funnelcakeClient', () => ({
   fetchUserNutzapInfo: mocks.fetchUserNutzapInfo,
-}));
-
-vi.mock('@/lib/funnelcakeHealth', () => ({
-  isFunnelcakeAvailable: mocks.isFunnelcakeAvailable,
 }));
 
 const API_URL = 'https://api.divine.video';
@@ -35,7 +30,6 @@ function signNutzapInfo(secretKey: Uint8Array, extraTags: string[][] = [], creat
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.isFunnelcakeAvailable.mockReturnValue(true);
 });
 
 describe('verifyNutzapInfoEvent', () => {
@@ -90,7 +84,7 @@ describe('fetchVerifiedNutzapInfo', () => {
     expect(nostr.query).not.toHaveBeenCalled();
   });
 
-  it('falls back to WebSocket when REST is unavailable or circuit breaker is open', async () => {
+  it('falls back to WebSocket when REST is unavailable', async () => {
     mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'unavailable' });
     const nostr = { query: vi.fn(async () => [V9_NUTZAP_INFO]) };
 
@@ -98,12 +92,6 @@ describe('fetchVerifiedNutzapInfo', () => {
 
     expect(info?.mints[0].normalized).toBe(MINT_1);
     expect(nostr.query).toHaveBeenCalledTimes(1);
-
-    mocks.isFunnelcakeAvailable.mockReturnValue(false);
-    mocks.fetchUserNutzapInfo.mockClear();
-    const info2 = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY });
-    expect(info2?.mints[0].normalized).toBe(MINT_1);
-    expect(mocks.fetchUserNutzapInfo).not.toHaveBeenCalled();
   });
 
   it('falls back to WebSocket when REST returns a forged signature', async () => {
@@ -120,7 +108,7 @@ describe('fetchVerifiedNutzapInfo', () => {
   });
 
   it('selects the newest replaceable winner from WebSocket and does not resurrect an older revision if the newest is expired', async () => {
-    mocks.isFunnelcakeAvailable.mockReturnValue(false);
+    mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'unavailable' });
     const sk = generateSecretKey();
     const pk = getPublicKey(sk);
     const older = signNutzapInfo(sk, [], 1765500000);
@@ -300,13 +288,13 @@ describe('fetchVerifiedNutzapInfo', () => {
   it('leaves the shared Funnelcake circuit breaker healthy for unrelated REST reads across repeated slow or failing kind-10019 fallbacks', async () => {
     vi.resetModules();
     vi.doUnmock('@/lib/funnelcakeClient');
-    vi.doUnmock('@/lib/funnelcakeHealth');
 
     const { fetchVerifiedNutzapInfo: realFetchVerifiedNutzapInfo } = await import('./nutzapInfo');
     const { fetchEventById } = await import('@/lib/funnelcakeClient');
     const {
       getFunnelcakeStatus,
       isFunnelcakeAvailable,
+      recordFunnelcakeFailure,
       resetFunnelcakeCircuit,
     } = await import('@/lib/funnelcakeHealth');
 
@@ -366,14 +354,36 @@ describe('fetchVerifiedNutzapInfo', () => {
       expect(isFunnelcakeAvailable(API_URL)).toBe(true);
       const unrelatedEvent = await fetchEventById(API_URL, V9_NUTZAP_INFO.id);
       expect(unrelatedEvent?.id).toBe(V9_NUTZAP_INFO.id);
+
+      // Even when an unrelated core feed trips the shared breaker, kind-10019 still
+      // attempts REST with no-store and honors a terminal 404 withdrawal instead of
+      // falling back to a lagging relay's older signed routing.
+      for (let i = 0; i < 3; i += 1) {
+        recordFunnelcakeFailure(API_URL, 'unrelated feed outage');
+      }
+      expect(isFunnelcakeAvailable(API_URL)).toBe(false);
+      fetchMock.mockResolvedValueOnce({
+        ok: false,
+        status: 404,
+        json: async () => ({ error: 'Event not found' }),
+      } as Response);
+      const relayReq = vi.fn(async function* () {
+        yield ['EVENT', 'sub-1', V9_NUTZAP_INFO] as ['EVENT', string, typeof V9_NUTZAP_INFO];
+        yield ['EOSE', 'sub-1'] as ['EOSE', string];
+      });
+      const withdrawn = await realFetchVerifiedNutzapInfo({
+        apiUrl: API_URL,
+        nostr: { query: vi.fn(async () => [V9_NUTZAP_INFO]), relay: () => ({ req: relayReq }) },
+        pubkey: NOSTR_PUBKEY,
+        requireComplete: true,
+      });
+      expect(withdrawn).toBeNull();
+      expect(relayReq).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
       resetFunnelcakeCircuit(API_URL);
       vi.doMock('@/lib/funnelcakeClient', () => ({
         fetchUserNutzapInfo: mocks.fetchUserNutzapInfo,
-      }));
-      vi.doMock('@/lib/funnelcakeHealth', () => ({
-        isFunnelcakeAvailable: mocks.isFunnelcakeAvailable,
       }));
     }
   });
