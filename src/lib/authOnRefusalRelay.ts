@@ -5,6 +5,7 @@ import {
   NRelay1,
   type NRelay1Opts,
   type NostrClientREQ,
+  type NostrEvent,
   type NostrRelayCLOSED,
   type NostrRelayMsg,
   type NostrSigner,
@@ -174,12 +175,18 @@ export class AuthOnRefusalRelay extends NRelay1 {
       const timeout = setTimeout(() => settle(false), this.authTimeoutMs);
       this.openSignIns.add(settle);
       // Started inside then(), and caught after the send, so a signer that
-      // throws, rejects, or resolves without an event counts as a refusal.
+      // throws or rejects counts as a refusal.
       Promise.resolve()
         .then(() => signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge)))
-        .then((event) => {
+        .then((event: NostrEvent | undefined) => {
           // Timed out or closed while the signer was busy.
           if (!this.openSignIns.has(settle)) return;
+          // Not a signed event. The relay answers an AUTH by its id, so without
+          // one the sign-in could only wait out its time limit.
+          if (typeof event?.id !== 'string' || event.id === '') {
+            settle(false);
+            return;
+          }
           // Signed for a connection that has since closed or been replaced.
           if (!this.isOpen(connection)) {
             settle(false);
