@@ -92,7 +92,15 @@ export async function checkArchiveMedia(
   if (!hash) throw new MissingArchiveHashError('Archive media hash unavailable');
   const response = await request(`https://${MODERATION_HOST}/check-result/${hash}`);
   if (!response.ok) throw new Error('Archive media lookup unavailable');
-  const result = await response.json();
+  let result;
+  try {
+    result = await response.json();
+  } catch (err) {
+    if (err instanceof SyntaxError) {
+      throw new ArchiveLookupRejectedError('Invalid archive media result');
+    }
+    throw err;
+  }
   if (normalizeHash(result?.sha256) !== hash || typeof result.blocked !== 'boolean'
     || typeof result.age_restricted !== 'boolean' || typeof result.moderated !== 'boolean'
     || (result.quarantined !== undefined && typeof result.quarantined !== 'boolean')

@@ -572,7 +572,7 @@ describe('original classic video paths', () => {
     }
   });
 
-  it.each(['wrong event', 'conflicting hash', 'blocked'])('preserves a previously verified cached /v/ page on %s unless confirmed blocked', async reason => {
+  it.each(['wrong event', 'conflicting hash', 'media-free', 'blocked'])('preserves a previously verified cached /v/ page on %s unless confirmed blocked', async reason => {
     kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
     kv.set('default_files_sha256_abc', INDEX_HTML);
     const cachedHtml = '<html><body><h1>Previously verified classic</h1></body></html>';
@@ -593,7 +593,9 @@ describe('original classic video paths', () => {
         ['d', 'disputed-d'],
         ['platform', 'vine'],
         ['title', 'Disputed archive clip'],
-        ['imeta', 'url https://media.example/verified.mp4', 'm video/mp4', 'image https://media.example/verified.jpg'],
+        ...(reason === 'media-free'
+          ? []
+          : [['imeta', 'url https://media.example/verified.mp4', 'm video/mp4', 'image https://media.example/verified.jpg']]),
       ],
     };
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -616,12 +618,12 @@ describe('original classic video paths', () => {
       if (url.includes(`/api/videos/${exactId}`)) {
         return new Response(JSON.stringify({
           event: reason === 'wrong event' ? { ...baseEvent, id: 'c'.repeat(64) } : baseEvent,
-          stats: { loops: 10, sha256: reason === 'conflicting hash' ? 'c'.repeat(64) : publicHash },
+          stats: { loops: 10, sha256: reason === 'conflicting hash' ? 'c'.repeat(64) : (reason === 'media-free' ? undefined : publicHash) },
         }), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
       return new Response(JSON.stringify({
         event: baseEvent,
-        stats: { loops: 10, sha256: publicHash },
+        stats: { loops: 10, sha256: reason === 'media-free' ? undefined : publicHash },
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     try {
@@ -632,6 +634,9 @@ describe('original classic video paths', () => {
       expect(bgTasks).toHaveLength(1);
       await Promise.all(bgTasks);
       expect(kv.has('page:v:legacy-disputed')).toBe(reason !== 'blocked');
+      if (reason !== 'blocked') {
+        expect(JSON.parse(kv.get('page:v:legacy-disputed')).html).toBe(cachedHtml);
+      }
     } finally {
       fetchSpy.mockRestore();
     }

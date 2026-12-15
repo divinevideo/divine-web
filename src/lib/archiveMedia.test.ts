@@ -110,6 +110,12 @@ describe('checkArchiveMedia', () => {
     expect(error).not.toBeInstanceOf(ArchiveLookupRejectedError);
   });
 
+  it('marks an HTTP 200 moderation response with invalid JSON as rejected', async () => {
+    await expect(
+      checkArchiveMedia(sha256, async () => new Response('<html>bad</html>', { status: 200 })),
+    ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+  });
+
   const age = {
     moderated: true, status: 'age_restricted', action: 'AGE_RESTRICTED',
     age_restricted: true, quarantined: false, needs_review: false,

@@ -1162,7 +1162,7 @@ function fetchArchiveModeration(url) {
 async function fetchVideoMetadataWithStatus(
   videoId,
   funnelcakeTarget = getFunnelcakeOriginForApiHost(),
-  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias } = {},
+  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias, requireArchiveMedia = false } = {},
 ) {
   if (isAddressableVideoRouteId(videoId)) return { status: 'not_found' };
   try {
@@ -1186,10 +1186,14 @@ async function fetchVideoMetadataWithStatus(
         return { status: 'error' };
       }
     }
-    if ((isLegacyAlias || primary.archive) && !meta.age_restricted && (meta.videoUrl || meta.thumbnail !== DEFAULT_OG_IMAGE)) {
-      const decision = await checkArchiveMedia(primary.hash, fetchArchiveModeration);
-      if (decision === 'blocked') return { status: 'not_found' };
-      meta.age_restricted = decision === 'age';
+    if ((isLegacyAlias || primary.archive) && !meta.age_restricted) {
+      if (meta.videoUrl || meta.thumbnail !== DEFAULT_OG_IMAGE) {
+        const decision = await checkArchiveMedia(primary.hash, fetchArchiveModeration);
+        if (decision === 'blocked') return { status: 'not_found' };
+        meta.age_restricted = decision === 'age';
+      } else if (requireArchiveMedia) {
+        return { status: 'error' };
+      }
     }
     return primary;
   } catch (err) {
@@ -1320,7 +1324,10 @@ function handleVideoPage(event, request, { videoId, isLegacyAlias, staticAssets,
     isLegacyAlias,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
-    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, { isLegacyAlias }),
+    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, {
+      isLegacyAlias,
+      requireArchiveMedia: true,
+    }),
     renderVideoPage,
     createHeaders: createEdgeTemplateHeaders,
     createResponse: (html, headers) => compressHtmlResponse(html, request, headers),
