@@ -1244,6 +1244,33 @@ describe('funnelcakeClient', () => {
         fetchVideoById(API_URL, 'clip-null-tag', undefined, undefined, { throwOnError: true }),
       ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
 
+      // A complete event with no stats object is still rejected.
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({
+          event: { id: 'a'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '', tags: [] },
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-no-stats', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      // So is a complete event whose content is not text.
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({
+          event: { id: 'a'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: 42, tags: [] },
+          stats: {},
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-numeric-content', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
       vi.mocked(global.fetch).mockResolvedValueOnce(
         new Response('<html>not json</html>', {
           status: 200,
