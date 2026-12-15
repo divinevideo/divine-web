@@ -190,6 +190,27 @@ function socket(): FakeRelaySocket {
   return FakeRelaySocket.instances[0];
 }
 
+/**
+ * How many sign-ins are still waiting for the relay's answer. A sign-in left
+ * here after it ended changes nothing a caller would normally see; it only
+ * swallows a later OK with the same id. So this reads the private field.
+ */
+function waitingSignIns(relay: AuthOnRefusalRelay): number {
+  return (relay as unknown as { sentSignIns: Map<string, unknown> }).sentSignIns.size;
+}
+
+/** A signed event whose id reads as a different valid id each time. */
+function withShiftingId(event: NostrEvent): NostrEvent {
+  let reads = 0;
+  return {
+    ...event,
+    get id() {
+      reads += 1;
+      return String(((reads - 1) % 9) + 1).repeat(64);
+    },
+  };
+}
+
 beforeEach(() => {
   FakeRelaySocket.instances = [];
   vi.stubGlobal('WebSocket', FakeRelaySocket);
@@ -373,26 +394,157 @@ describe('AuthOnRefusalRelay', () => {
     }
   });
 
-  it('ends the read when the signer resolves without an event', async () => {
-    // A broken remote signer can resolve with nothing. That must count as a
-    // refused sign-in at once, not leave the read waiting out the time limit
-    // with an unhandled rejection.
+  it.each([
+    ['nothing', undefined],
+    ['an object without an id', {}],
+    ['an empty id', { id: '' }],
+    ['a malformed id', { id: 'abc' }],
+    ['an uppercase id', { id: 'A'.repeat(64) }],
+  ])('ends the read at once when the signer resolves with %s instead of an event', async (_label, signed) => {
+    // A broken remote signer can resolve with something that is not a signed
+    // event, or with an id that is not 64 lowercase hex. That must count as a
+    // refused sign-in at once: no AUTH whose answer NRelay1 could never pass
+    // on, no wait for the time limit, and no unhandled rejection.
     const reader = createReader();
-    reader.signEvent.mockResolvedValueOnce(undefined as unknown as NostrEvent);
-    behave({});
+    reader.signEvent.mockResolvedValueOnce(signed as unknown as NostrEvent);
+    behave({ answerSignIn: false });
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
 
     try {
-      const events = await openRelay(reader.signer, 5000).query(inboxFilter(reader.pubkey));
+      const started = Date.now();
+      const events = await openRelay(reader.signer, 1000).query(inboxFilter(reader.pubkey));
+      const elapsed = Date.now() - started;
       await new Promise((resolve) => setTimeout(resolve, 20));
 
       expect(events).toEqual([]);
+      expect(elapsed).toBeLessThan(500);
       expect(socket().frames('AUTH')).toHaveLength(0);
       expect(unhandled).not.toHaveBeenCalled();
     } finally {
       process.off('unhandledRejection', unhandled);
     }
+  });
+
+  it('sends the AUTH with the id it checked, and waits for the answer to that id', async () => {
+    // The relay answers an AUTH by its id. If the signer's event reads a
+    // different id each time, the sign-in must still send one id and wait for
+    // the answer to that same id, not time out waiting on another.
+    const reader = createReader();
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    reader.signEvent.mockImplementationOnce(async (template) => withShiftingId(await signEvent(template)));
+    const inbox = createInboxEvent(reader.pubkey);
+    behave({ events: [inbox] });
+
+    const relay = openRelay(reader.signer, 1000);
+    const started = Date.now();
+    const events = await relay.query(inboxFilter(reader.pubkey));
+    const elapsed = Date.now() - started;
+
+    expect(events).toEqual([inbox]);
+    expect(elapsed).toBeLessThan(500);
+    const auths = socket().frames('AUTH');
+    expect(auths).toHaveLength(1);
+    expect((auths[0][1] as NostrEvent).id).toBe('1'.repeat(64));
+    expect(waitingSignIns(relay)).toBe(0);
+  });
+
+  it('sends the id it checked even when the signer result serializes to another one', async () => {
+    // A toJSON on the signer's result decides what JSON.stringify writes. The
+    // AUTH must still carry the id the sign-in waits for, so the relay's
+    // answer reaches it.
+    const reader = createReader();
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    let signed!: NostrEvent;
+    reader.signEvent.mockImplementationOnce(async (template) => {
+      signed = await signEvent(template);
+      return { ...signed, toJSON: () => ({ ...signed, id: 'f'.repeat(64) }) };
+    });
+    const inbox = createInboxEvent(reader.pubkey);
+    behave({ events: [inbox] });
+
+    const relay = openRelay(reader.signer, 1000);
+    const started = Date.now();
+    const events = await relay.query(inboxFilter(reader.pubkey));
+    const elapsed = Date.now() - started;
+
+    expect(events).toEqual([inbox]);
+    expect(elapsed).toBeLessThan(500);
+    const auths = socket().frames('AUTH');
+    expect(auths).toHaveLength(1);
+    expect((auths[0][1] as NostrEvent).id).toBe(signed.id);
+    expect(waitingSignIns(relay)).toBe(0);
+  });
+
+  it.each([
+    ['reading its id throws', (_event: NostrEvent) => ({
+      get id(): string {
+        throw new Error('broken signer');
+      },
+    })],
+    // Object.assign keeps the id getter, which a spread would read once. The
+    // throwing toJSON sits on the tags, which the AUTH sends as they are.
+    ['serializing it throws', (event: NostrEvent) => Object.assign(withShiftingId(event), {
+      tags: Object.assign([...event.tags], {
+        toJSON(): never {
+          throw new Error('broken signer');
+        },
+      }),
+    })],
+  ])('ends the read at once and forgets the sign-in when %s', async (_label, breakEvent) => {
+    // A broken remote signer's result can fail while the sign-in reads its id
+    // or sends it. The read must end at once, and the sign-in must not stay
+    // registered under any id once it has ended.
+    const reader = createReader();
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    reader.signEvent.mockImplementationOnce(
+      async (template) => breakEvent(await signEvent(template)) as unknown as NostrEvent,
+    );
+    behave({ answerSignIn: false });
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+
+    try {
+      const relay = openRelay(reader.signer, 1000);
+      const started = Date.now();
+      const events = await relay.query(inboxFilter(reader.pubkey));
+      const elapsed = Date.now() - started;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(events).toEqual([]);
+      expect(elapsed).toBeLessThan(500);
+      expect(socket().frames('AUTH')).toHaveLength(0);
+      expect(waitingSignIns(relay)).toBe(0);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('forgets the sign-in when reading the signer result closes the relay', async () => {
+    // Every read of the signer's result happens before the connection check,
+    // so a getter that closes the relay while it is read leaves nothing
+    // waiting for an answer that can never come.
+    const reader = createReader();
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    behave({ answerSignIn: false });
+    const relay = openRelay(reader.signer, 1000);
+    reader.signEvent.mockImplementationOnce(async (template) => {
+      const signed = await signEvent(template);
+      return Object.defineProperty({ ...signed }, 'kind', {
+        enumerable: true,
+        get() {
+          void relay.close();
+          return signed.kind;
+        },
+      });
+    });
+
+    await expect(relay.query(inboxFilter(reader.pubkey))).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(socket().frames('AUTH')).toHaveLength(0);
+    expect(waitingSignIns(relay)).toBe(0);
   });
 
   it('does not send a signature that arrives after the time limit', async () => {

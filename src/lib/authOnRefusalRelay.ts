@@ -3,8 +3,10 @@
 
 import {
   NRelay1,
+  NSchema,
   type NRelay1Opts,
   type NostrClientREQ,
+  type NostrEvent,
   type NostrRelayCLOSED,
   type NostrRelayMsg,
   type NostrSigner,
@@ -174,20 +176,36 @@ export class AuthOnRefusalRelay extends NRelay1 {
       const timeout = setTimeout(() => settle(false), this.authTimeoutMs);
       this.openSignIns.add(settle);
       // Started inside then(), and caught after the send, so a signer that
-      // throws, rejects, or resolves without an event counts as a refusal.
+      // throws or rejects, or a result that fails to read or to send, counts
+      // as a refusal.
       Promise.resolve()
         .then(() => signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge)))
-        .then((event) => {
+        .then((event: NostrEvent | undefined) => {
           // Timed out or closed while the signer was busy.
           if (!this.openSignIns.has(settle)) return;
+          // The relay answers an AUTH by its id, and NRelay1 drops any OK whose
+          // id is not 64 lowercase hex. Without such an id the sign-in could
+          // only wait out its time limit. The id is read once, so the AUTH
+          // sent, the answer waited for, and the cleanup all use the same one.
+          const id = NSchema.id().safeParse(event?.id);
+          if (!event || !id.success) {
+            settle(false);
+            return;
+          }
+          // Built field by field, not copied, so nothing else on the signer's
+          // result, such as its own toJSON, can put another id on the wire.
+          const { kind, created_at, tags, content, pubkey, sig } = event;
+          const auth: NostrEvent = { kind, created_at, tags, content, pubkey, id: id.data, sig };
           // Signed for a connection that has since closed or been replaced.
+          // Checked after every read of the signer's result, since a read can
+          // run code that closes it.
           if (!this.isOpen(connection)) {
             settle(false);
             return;
           }
-          authEventId = event.id;
-          this.sentSignIns.set(event.id, settle);
-          this.send(['AUTH', event]);
+          authEventId = id.data;
+          this.sentSignIns.set(id.data, settle);
+          this.send(['AUTH', auth]);
         })
         .catch(() => settle(false));
     });
