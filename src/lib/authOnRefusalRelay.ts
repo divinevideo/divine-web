@@ -176,7 +176,8 @@ export class AuthOnRefusalRelay extends NRelay1 {
       const timeout = setTimeout(() => settle(false), this.authTimeoutMs);
       this.openSignIns.add(settle);
       // Started inside then(), and caught after the send, so a signer that
-      // throws or rejects counts as a refusal.
+      // throws or rejects, or a result that fails to read or to send, counts
+      // as a refusal.
       Promise.resolve()
         .then(() => signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge)))
         .then((event: NostrEvent | undefined) => {
@@ -184,8 +185,10 @@ export class AuthOnRefusalRelay extends NRelay1 {
           if (!this.openSignIns.has(settle)) return;
           // The relay answers an AUTH by its id, and NRelay1 drops any OK whose
           // id is not 64 lowercase hex. Without such an id the sign-in could
-          // only wait out its time limit.
-          if (!event || !NSchema.id().safeParse(event.id).success) {
+          // only wait out its time limit. The id is read once, so the AUTH
+          // sent, the answer waited for, and the cleanup all use the same one.
+          const id = NSchema.id().safeParse(event?.id);
+          if (!event || !id.success) {
             settle(false);
             return;
           }
@@ -194,9 +197,9 @@ export class AuthOnRefusalRelay extends NRelay1 {
             settle(false);
             return;
           }
-          authEventId = event.id;
-          this.sentSignIns.set(event.id, settle);
-          this.send(['AUTH', event]);
+          authEventId = id.data;
+          this.sentSignIns.set(id.data, settle);
+          this.send(['AUTH', { ...event, id: id.data }]);
         })
         .catch(() => settle(false));
     });
