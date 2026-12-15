@@ -202,8 +202,9 @@ function getDirectMessageRelayUrls(): string[] {
  * read with `auth-required` (see {@link AuthOnRefusalRelay}). A relay that
  * challenges every connection but serves the read anyway, as the Divine relay
  * does while kind 1059 is unprotected, then costs no signature. The inbox
- * check runs every minute in every signed-in tab, so signing each challenge
- * would mean a remote-signer round trip or an extension prompt each time.
+ * check runs every minute in each visible signed-in tab, and again on focus,
+ * so signing each challenge would mean a remote-signer round trip or an
+ * extension prompt each time.
  *
  * The publish pool gets no signer: NIP-59 wraps are signed with throwaway
  * keys so the relay cannot tell who sent them, and signing in on that
