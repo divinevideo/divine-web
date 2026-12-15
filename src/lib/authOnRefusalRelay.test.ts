@@ -192,8 +192,8 @@ function socket(): FakeRelaySocket {
 
 /**
  * How many sign-ins are still waiting for the relay's answer. A sign-in left
- * here after it ended changes nothing a caller can see, so this reads the
- * private field.
+ * here after it ended changes nothing a caller would normally see; it only
+ * swallows a later OK with the same id. So this reads the private field.
  */
 function waitingSignIns(relay: AuthOnRefusalRelay): number {
   return (relay as unknown as { sentSignIns: Map<string, unknown> }).sentSignIns.size;
