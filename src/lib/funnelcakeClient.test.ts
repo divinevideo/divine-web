@@ -1443,6 +1443,9 @@ describe('funnelcakeClient', () => {
       vi.mocked(global.fetch).mockRejectedValueOnce(new TypeError('network down'));
       await expect(fetchEventById(API_URL, rawEvent.id)).rejects.toThrow('network down');
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+  });
+
   describe('fetchVideoById throwOnError', () => {
     it.each(['480p', '720p'])('plays a verified HLS-only archive rendition (%s)', async quality => {
       const id = 'a'.repeat(64);
