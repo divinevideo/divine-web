@@ -482,6 +482,74 @@ describe('useVideoZaps', () => {
     }
   });
 
+  it('keeps a confirmed historical revision when the history reopens after five minutes and the relay no longer serves it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const oldRevision = finalizeEvent({
+        kind: 34236,
+        created_at: 1765490000,
+        content: 'Earlier edit',
+        tags: [['d', V9_VIDEO_D_TAG]],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      const senderSk = generateSecretKey();
+      const eOnlyHistoricalNutzap = finalizeEvent({
+        kind: 9321,
+        created_at: 1765495000,
+        content: 'Old revision zap',
+        tags: [
+          ['proof', V6_PROOF_TAG],
+          ['unit', 'sat'],
+          ['u', MINT_1],
+          ['e', oldRevision.id],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, senderSk);
+
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [eOnlyHistoricalNutzap],
+        pagination: { next_cursor: null, has_more: false },
+      });
+      // REST drops superseded revisions (404), and after the first lookup the relay
+      // reaches EOSE without the old revision.
+      mocks.fetchEventById.mockResolvedValue(null);
+      mocks.nostrQuery.mockResolvedValueOnce([oldRevision]);
+
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      );
+      const verifyDleq = vi.fn(async () => true);
+      const revisionLookups = () => mocks.nostrQuery.mock.calls.filter(
+        ([filters]) => filters?.[0]?.ids?.includes(oldRevision.id),
+      ).length;
+
+      const first = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper });
+      await waitFor(() => expect(first.result.current.cashuTotalSats).toBe(8));
+      expect(revisionLookups()).toBe(1);
+      first.unmount();
+
+      // Reopen after the old 5-minute revision staleTime but inside its 10-minute gcTime.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6 * 60_000);
+      });
+
+      const reopened = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper });
+      await waitFor(() => expect(reopened.result.current.cashuTotalSats).toBe(8));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(revisionLookups()).toBe(1);
+      expect(reopened.result.current.cashuTotalSats).toBe(8);
+      expect(reopened.result.current.count).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('still queries REST for authoritative visibility denials, Load more pagination, and historical revisions when the shared Funnelcake breaker is open', async () => {
     const apiUrl = API_CONFIG.funnelcake.baseUrl;
     for (let i = 0; i < 3; i += 1) {
