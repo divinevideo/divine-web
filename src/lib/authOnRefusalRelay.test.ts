@@ -23,6 +23,8 @@ interface FakeRelayBehavior {
   acceptSignIn: boolean;
   /** Answer an AUTH at all. */
   answerSignIn: boolean;
+  /** Drop the first connection as soon as it receives an AUTH, before answering. */
+  dropOnFirstSignIn: boolean;
   events: NostrEvent[];
 }
 
@@ -117,6 +119,10 @@ class FakeRelaySocket extends EventTarget {
       }
       this.deliver(['COUNT', subscriptionId, { count: behavior.events.length }]);
     }
+    if (frame[0] === 'AUTH' && behavior.dropOnFirstSignIn && this === FakeRelaySocket.instances[0]) {
+      this.drop();
+      return;
+    }
     if (frame[0] === 'AUTH' && behavior.answerSignIn) {
       const event = frame[1] as NostrEvent;
       const challengeTag = event.tags.find(([name]) => name === 'challenge')?.[1];
@@ -154,6 +160,7 @@ function behave(overrides: Partial<FakeRelayBehavior>): void {
     refuseAfterSignIn: false,
     acceptSignIn: true,
     answerSignIn: true,
+    dropOnFirstSignIn: false,
     events: [],
     ...overrides,
   };
@@ -489,6 +496,42 @@ describe('AuthOnRefusalRelay', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(ended).toBe(false);
+    controller.abort();
+    await live;
+  });
+
+  it('signs in on the new connection when the old one drops before answering the sign-in', async () => {
+    // The connection drops after the AUTH is sent and before the relay's OK.
+    // NRelay1 sends the read again on the new connection, which refuses it
+    // until it signs in with its own challenge. The old sign-in later times
+    // out and must neither end the read nor send it a third time.
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    behave({ events: [inboxEvent], dropOnFirstSignIn: true });
+    const relay = new AuthOnRefusalRelay(RELAY_URL, {
+      signer: reader.signer,
+      authTimeoutMs: 100,
+      backoff: new ConstantBackoff(1),
+      idleTimeout: false,
+    });
+    opened.push(relay);
+    const received: string[] = [];
+    let ended = false;
+    const controller = new AbortController();
+    const live = (async () => {
+      for await (const msg of relay.req(inboxFilter(reader.pubkey), { signal: controller.signal })) {
+        if (msg[0] === 'EVENT') received.push(msg[2].id);
+      }
+      ended = true;
+    })().catch(() => undefined);
+
+    await vi.waitFor(() => expect(received).toEqual([inboxEvent.id]));
+    const [[, authEvent]] = FakeRelaySocket.instances[1].frames('AUTH') as [[string, NostrEvent]];
+    expect(authEvent.tags).toContainEqual(['challenge', 'challenge-from-connect-2']);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    expect(ended).toBe(false);
+    expect(FakeRelaySocket.instances[1].frames('REQ')).toHaveLength(2);
     controller.abort();
     await live;
   });
