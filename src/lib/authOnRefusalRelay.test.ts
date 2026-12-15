@@ -25,6 +25,8 @@ interface FakeRelayBehavior {
   answerSignIn: boolean;
   /** Drop the first connection as soon as it receives an AUTH, before answering. */
   dropOnFirstSignIn: boolean;
+  /** Send the same challenge string on every connection. */
+  reuseChallenge: boolean;
   events: NostrEvent[];
 }
 
@@ -58,7 +60,9 @@ class FakeRelaySocket extends EventTarget {
     FakeRelaySocket.instances.push(this);
     // Each connection gets its own challenge, as on the real relay.
     const connection = FakeRelaySocket.instances.length;
-    this.challenge = connection === 1 ? FIRST_CHALLENGE : `challenge-from-connect-${connection}`;
+    this.challenge = connection === 1 || FakeRelaySocket.behavior.reuseChallenge
+      ? FIRST_CHALLENGE
+      : `challenge-from-connect-${connection}`;
     setTimeout(() => {
       this.readyState = 1;
       this.dispatchEvent(new Event('open'));
@@ -161,6 +165,7 @@ function behave(overrides: Partial<FakeRelayBehavior>): void {
     acceptSignIn: true,
     answerSignIn: true,
     dropOnFirstSignIn: false,
+    reuseChallenge: false,
     events: [],
     ...overrides,
   };
@@ -338,6 +343,29 @@ describe('AuthOnRefusalRelay', () => {
     expect(socket().frames('AUTH')).toHaveLength(0);
   });
 
+  it('ends the read when the signer throws instead of rejecting', async () => {
+    // A signer that throws synchronously must count as a refused sign-in,
+    // not leave the read open with an unhandled rejection.
+    const reader = createReader();
+    reader.signEvent.mockImplementationOnce(() => {
+      throw new Error('signer unavailable');
+    });
+    behave({});
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+
+    try {
+      const events = await openRelay(reader.signer, 5000).query(inboxFilter(reader.pubkey));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(events).toEqual([]);
+      expect(socket().frames('AUTH')).toHaveLength(0);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('does not send a signature that arrives after the time limit', async () => {
     const reader = createReader();
     let release!: () => void;
@@ -492,10 +520,15 @@ describe('AuthOnRefusalRelay', () => {
     FakeRelaySocket.instances[0].drop();
     await vi.waitFor(() => expect(received).toEqual([inboxEvent.id]));
     release();
-    await vi.waitFor(() => expect(FakeRelaySocket.instances[1].frames('AUTH')).toHaveLength(2));
+    await vi.waitFor(() => expect(reader.signEvent).toHaveBeenCalledTimes(2));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(ended).toBe(false);
+    // Only the new connection's own sign-in goes out on it.
+    const challenges = FakeRelaySocket.instances[1].frames('AUTH').map(
+      ([, event]) => (event as NostrEvent).tags.find(([name]) => name === 'challenge')?.[1],
+    );
+    expect(challenges).toEqual(['challenge-from-connect-2']);
     controller.abort();
     await live;
   });
@@ -532,6 +565,35 @@ describe('AuthOnRefusalRelay', () => {
 
     expect(ended).toBe(false);
     expect(FakeRelaySocket.instances[1].frames('REQ')).toHaveLength(2);
+    controller.abort();
+    await live;
+  });
+
+  it('signs in again after a reconnect even when the relay reuses its challenge', async () => {
+    // A sign-in proves the identity to one connection. A relay that sends the
+    // same challenge string on the next connection still needs a new AUTH.
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    behave({ events: [inboxEvent], reuseChallenge: true });
+    const relay = new AuthOnRefusalRelay(RELAY_URL, {
+      signer: reader.signer,
+      backoff: new ConstantBackoff(1),
+      idleTimeout: false,
+    });
+    opened.push(relay);
+    const received: string[] = [];
+    const controller = new AbortController();
+    const live = (async () => {
+      for await (const msg of relay.req(inboxFilter(reader.pubkey), { signal: controller.signal })) {
+        if (msg[0] === 'EVENT') received.push(msg[2].id);
+      }
+    })().catch(() => undefined);
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+
+    FakeRelaySocket.instances[0].drop();
+
+    await vi.waitFor(() => expect(received).toEqual([inboxEvent.id, inboxEvent.id]));
+    expect(FakeRelaySocket.instances[1].frames('AUTH')).toHaveLength(1);
     controller.abort();
     await live;
   });

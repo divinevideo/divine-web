@@ -108,6 +108,7 @@ export class AuthOnRefusalRelay extends NRelay1 {
     if (current === this.connection) return;
     this.connection = current;
     this.challenge = undefined;
+    this.signIn = undefined;
     this.retriedReads = new WeakSet();
   }
 
@@ -146,6 +147,7 @@ export class AuthOnRefusalRelay extends NRelay1 {
   }
 
   private signInWith(signer: NostrSigner, challenge: string): Promise<boolean> {
+    const connection = this.socket.underlyingWebsocket;
     return new Promise<boolean>((resolve) => {
       let authEventId: string | undefined;
       const settle = (accepted: boolean) => {
@@ -156,10 +158,16 @@ export class AuthOnRefusalRelay extends NRelay1 {
       };
       const timeout = setTimeout(() => settle(false), this.authTimeoutMs);
       this.openSignIns.add(settle);
-      signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge)).then(
+      // Started inside then() so a signer that throws counts as a refusal.
+      Promise.resolve().then(() => signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge))).then(
         (event) => {
           // Timed out or closed while the signer was busy.
           if (!this.openSignIns.has(settle)) return;
+          // Signed for a connection that has since been replaced.
+          if (this.socket.underlyingWebsocket !== connection) {
+            settle(false);
+            return;
+          }
           authEventId = event.id;
           this.sentSignIns.set(event.id, settle);
           this.send(['AUTH', event]);
