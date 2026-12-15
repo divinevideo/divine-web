@@ -429,8 +429,9 @@ export function KidsPolicyPage() {
               </ul>
               <p>
                 What Divine won't host is an account held by someone under
-                16. The account belongs to the parent or guardian, and the
-                kids join in through it.
+                16, unless it was approved through Divine Greenlight on or
+                before December 15, 2026. Otherwise the account belongs to the
+                parent or guardian, and the kids join in through it.
               </p>
               <p className="text-muted-foreground">
                 Most family-channel use of Divine is just adults sharing

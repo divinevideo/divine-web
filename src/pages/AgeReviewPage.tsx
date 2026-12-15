@@ -63,7 +63,9 @@ export function AgeReviewPage() {
           </h1>
           <p className="text-lg md:text-xl text-brand-light-green max-w-3xl leading-relaxed">
             We think you might be under 16, so we have paused your account
-            while we check. If you're 16 or older, tell us within{" "}
+            while we check. If you're 16 or older, or your family was
+            approved through Divine Greenlight on or before December 15,
+            2026, tell us within{" "}
             <strong className="text-brand-off-white">
               {REVIEW_WINDOW_DAYS} days
             </strong>{" "}
@@ -109,7 +111,7 @@ export function AgeReviewPage() {
             eyebrow="If you're under 16"
             icon={<Hourglass weight="fill" className="h-7 w-7" />}
             title="Divine accounts are for people 16 and older"
-            lead="Divine doesn't offer accounts to people under 16. If the review finds this account belongs to someone under 16, we close it. You can make a new account when you're 16."
+            lead="Divine doesn't offer accounts to people under 16. If the review finds this account belongs to someone under 16 and wasn't approved through Divine Greenlight on or before December 15, 2026, we close it. You can make a new account when you're 16."
           />
 
           <Card variant="brand" accent="green">
@@ -131,6 +133,21 @@ export function AgeReviewPage() {
                   {SUPPORT_EMAIL}
                 </a>{" "}
                 to ask for those protections to be lifted.
+              </p>
+              <p>
+                Reports that an account approved through Divine Greenlight
+                belongs to someone under 16 are cleared automatically, so
+                those accounts shouldn't normally reach this review. If your
+                family was approved on or before December 15, 2026 and you got
+                this notice anyway, a parent or guardian should email{" "}
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}`}
+                  className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 break-all"
+                >
+                  {SUPPORT_EMAIL}
+                </a>{" "}
+                and say the account was approved through Divine Greenlight.
+                Support will check the approval.
               </p>
               <p>
                 If you already emailed support about this account, the team
@@ -269,7 +286,7 @@ export function AgeReviewPage() {
                 </li>
               </ul>
               <p className="text-sm text-muted-foreground pt-2">
-                For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older stops the clock while Divine reviews the submission. An email does not pause closure of an account once Divine confirms or has actual knowledge that the account holder is under 13.
+                For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older stops the clock while Divine reviews the submission. For accounts approved through Divine Greenlight on or before December 15, 2026, a parent or guardian should email {SUPPORT_EMAIL} and say the account was approved through Divine Greenlight; support will check the approval. An email does not pause closure of an account once Divine confirms or has actual knowledge that the account holder is under 13.
               </p>
             </CardContent>
           </Card>

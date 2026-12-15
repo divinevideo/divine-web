@@ -78,6 +78,14 @@ describe('16+ account policy pages', () => {
       expect(container.querySelector('a[href="#13-15"]')?.textContent).toBe('Divine Greenlight accounts');
     });
 
+    it('makes the prior-approval exception when saying who cannot hold an account', () => {
+      const { text } = renderPage(<KidsPolicyPage />);
+
+      expect(text).toContain(
+        "What Divine won't host is an account held by someone under 16, unless it was approved through Divine Greenlight on or before December 15, 2026.",
+      );
+    });
+
     it('keeps the links to family resources and the action page', () => {
       const { hrefs } = renderPage(<KidsPolicyPage />);
 
@@ -88,6 +96,30 @@ describe('16+ account policy pages', () => {
   });
 
   describe('/age-review', () => {
+    it('closes only under-16 accounts that were not approved through Divine Greenlight', () => {
+      const { text } = renderPage(<AgeReviewPage />);
+
+      expect(text).toContain(
+        "If the review finds this account belongs to someone under 16 and wasn't approved through Divine Greenlight on or before December 15, 2026, we close it.",
+      );
+      expect(text).not.toContain('If the review finds this account belongs to someone under 16, we close it.');
+    });
+
+    it('tells a previously approved family what to do, without promising the clock stops', () => {
+      const { text } = renderPage(<AgeReviewPage />);
+
+      expect(text).toContain(
+        "If you're 16 or older, or your family was approved through Divine Greenlight on or before December 15, 2026, tell us within 15 days of the in-app notice.",
+      );
+      expect(text).toContain(
+        'If your family was approved on or before December 15, 2026 and you got this notice anyway, a parent or guardian should email support@divine.video and say the account was approved through Divine Greenlight. Support will check the approval.',
+      );
+      expect(text).toContain(
+        'For accounts approved through Divine Greenlight on or before December 15, 2026, a parent or guardian should email support@divine.video and say the account was approved through Divine Greenlight; support will check the approval.',
+      );
+      expect(text).not.toMatch(/approved through Divine Greenlight[^.]*stops the clock/);
+    });
+
     it('states that Divine does not offer accounts to people under 16', () => {
       const { text } = renderPage(<AgeReviewPage />);
 
