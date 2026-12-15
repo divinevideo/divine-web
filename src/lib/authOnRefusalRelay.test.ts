@@ -109,6 +109,14 @@ class FakeRelaySocket extends EventTarget {
       for (const event of behavior.events) this.deliver(['EVENT', subscriptionId, event]);
       this.deliver(['EOSE', subscriptionId]);
     }
+    if (frame[0] === 'COUNT') {
+      const [, subscriptionId] = frame as [string, string, ...NostrFilter[]];
+      if (behavior.protectedReads && !this.signedIn) {
+        this.deliver(['CLOSED', subscriptionId, behavior.refusal]);
+        return;
+      }
+      this.deliver(['COUNT', subscriptionId, { count: behavior.events.length }]);
+    }
     if (frame[0] === 'AUTH' && behavior.answerSignIn) {
       const event = frame[1] as NostrEvent;
       const challengeTag = event.tags.find(([name]) => name === 'challenge')?.[1];
@@ -308,6 +316,74 @@ describe('AuthOnRefusalRelay', () => {
     expect(events).toEqual([]);
     expect(socket().frames('AUTH')).toHaveLength(1);
     expect(socket().frames('REQ')).toHaveLength(1);
+  });
+
+  it('stops waiting when the signer never answers', async () => {
+    // A remote signer that never replies must not hold a refused read open
+    // longer than the sign-in time limit.
+    const reader = createReader();
+    reader.signEvent.mockImplementationOnce(() => new Promise<NostrEvent>(() => {}));
+    behave({});
+
+    const events = await openRelay(reader.signer, 50).query(inboxFilter(reader.pubkey));
+
+    expect(events).toEqual([]);
+    expect(socket().frames('AUTH')).toHaveLength(0);
+  });
+
+  it('does not send a signature that arrives after the time limit', async () => {
+    const reader = createReader();
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    reader.signEvent.mockImplementationOnce(async (template) => {
+      await released;
+      return signEvent(template);
+    });
+    behave({});
+
+    const events = await openRelay(reader.signer, 30).query(inboxFilter(reader.pubkey));
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(events).toEqual([]);
+    expect(socket().frames('AUTH')).toHaveLength(0);
+  });
+
+  it('does not sign for a refused count, which it cannot send again', async () => {
+    const reader = createReader();
+    behave({});
+
+    await expect(openRelay(reader.signer).count(inboxFilter(reader.pubkey))).rejects.toThrow();
+
+    expect(reader.signEvent).not.toHaveBeenCalled();
+    expect(socket().frames('AUTH')).toHaveLength(0);
+  });
+
+  it('stops its sign-in timer when the connection closes', async () => {
+    vi.useFakeTimers();
+    try {
+      const reader = createReader();
+      reader.signEvent.mockImplementationOnce(() => new Promise<NostrEvent>(() => {}));
+      behave({});
+      const relay = new AuthOnRefusalRelay(RELAY_URL, {
+        signer: reader.signer,
+        backoff: false,
+        idleTimeout: false,
+      });
+      const read = relay.query(inboxFilter(reader.pubkey)).catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(reader.signEvent).toHaveBeenCalled();
+
+      const closing = relay.close();
+      await vi.advanceTimersByTimeAsync(10);
+      await closing;
+      await read;
+
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('signs once for reads refused together', async () => {

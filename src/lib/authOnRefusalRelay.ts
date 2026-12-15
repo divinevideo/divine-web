@@ -4,7 +4,7 @@
 import {
   NRelay1,
   type NRelay1Opts,
-  type NostrEvent,
+  type NostrClientREQ,
   type NostrRelayCLOSED,
   type NostrRelayMsg,
   type NostrSigner,
@@ -16,7 +16,7 @@ const DEFAULT_AUTH_TIMEOUT_MS = 10_000;
 export interface AuthOnRefusalRelayOpts extends Omit<NRelay1Opts, 'auth'> {
   /** Signs the relay's challenge when a read is refused. Without one, a refused read just ends. */
   signer?: NostrSigner;
-  /** How long to wait for the relay to accept a sign-in before giving up on it. */
+  /** How long a sign-in may take, signing and the relay's answer together, before it counts as failed. */
   authTimeoutMs?: number;
 }
 
@@ -35,8 +35,10 @@ export interface AuthOnRefusalRelayOpts extends Omit<NRelay1Opts, 'auth'> {
  * read with `auth-required:`, it signs the challenge, waits for the relay to
  * accept the sign-in, and sends the same subscription again, once. One
  * sign-in serves every read refused under the same challenge. If there is no
- * signer, signing fails, the relay rejects the sign-in, or the caller has
- * already closed the read, the refusal reaches the caller as before.
+ * signer, signing fails, the relay rejects the sign-in, the sign-in takes
+ * longer than `authTimeoutMs`, or the caller has already closed the read, the
+ * refusal reaches the caller as before. A refused COUNT is passed on without
+ * signing, since there is no held subscription to send again.
  *
  * The challenge, the sign-in, and the one retry each read gets all belong to
  * one connection. When NRelay1 reconnects, it sends every open read again,
@@ -50,8 +52,15 @@ export class AuthOnRefusalRelay extends NRelay1 {
   private connection?: WebSocket;
   private challenge?: string;
   private signIn?: { challenge: string; accepted: Promise<boolean> };
-  private readonly pendingSignIns = new Map<string, (accepted: boolean) => void>();
-  private readonly retriedReads = new Set<string>();
+  /** Sign-ins still running, so close() can end them. */
+  private readonly openSignIns = new Set<(accepted: boolean) => void>();
+  /** Sign-ins waiting for the relay's OK, by AUTH event id. */
+  private readonly sentSignIns = new Map<string, (accepted: boolean) => void>();
+  /**
+   * Reads already sent again after a sign-in, keyed by the REQ NRelay1 holds
+   * while the read is open, so a closed read drops out on its own.
+   */
+  private retriedReads = new WeakSet<NostrClientREQ>();
 
   constructor(
     url: string,
@@ -70,22 +79,28 @@ export class AuthOnRefusalRelay extends NRelay1 {
         this.challenge = msg[1];
         return;
       case 'OK': {
-        const settle = this.pendingSignIns.get(msg[1]);
+        const settle = this.sentSignIns.get(msg[1]);
         if (settle) {
           settle(msg[2]);
           return;
         }
         break;
       }
-      case 'CLOSED':
-        if (this.canRetry(msg)) {
-          void this.retryAfterSignIn(msg);
+      case 'CLOSED': {
+        const read = this.retryableRead(msg);
+        if (read) {
+          void this.retryAfterSignIn(msg, read);
           return;
         }
-        this.retriedReads.delete(msg[1]);
         break;
+      }
     }
     super.receive(msg);
+  }
+
+  override async close(): Promise<void> {
+    for (const settle of [...this.openSignIns]) settle(false);
+    await super.close();
   }
 
   private noticeNewConnection(): void {
@@ -93,26 +108,31 @@ export class AuthOnRefusalRelay extends NRelay1 {
     if (current === this.connection) return;
     this.connection = current;
     this.challenge = undefined;
-    this.retriedReads.clear();
+    this.retriedReads = new WeakSet();
   }
 
-  private canRetry([, subscriptionId, reason]: NostrRelayCLOSED): boolean {
-    return reason.startsWith('auth-required:') && !this.retriedReads.has(subscriptionId);
+  /**
+   * The open read a refusal can be retried for: an `auth-required` refusal of
+   * a subscription the caller still holds and that has not been retried on
+   * this connection. A refused COUNT is not a held subscription, so it is
+   * never retried and costs no signature.
+   */
+  private retryableRead([, subscriptionId, reason]: NostrRelayCLOSED): NostrClientREQ | undefined {
+    if (!reason.startsWith('auth-required:')) return undefined;
+    const read = this.subscriptions.find(([, id]) => id === subscriptionId);
+    return read && !this.retriedReads.has(read) ? read : undefined;
   }
 
-  private async retryAfterSignIn(closed: NostrRelayCLOSED): Promise<void> {
-    const [, subscriptionId] = closed;
+  private async retryAfterSignIn(closed: NostrRelayCLOSED, read: NostrClientREQ): Promise<void> {
     const connection = this.connection;
-    this.retriedReads.add(subscriptionId);
+    this.retriedReads.add(read);
     const accepted = await this.signInOnce();
     // A reconnect has already sent the read again on the new connection.
     if (this.socket.underlyingWebsocket !== connection) return;
-    const read = this.subscriptions.find(([, id]) => id === subscriptionId);
-    if (accepted && read) {
+    if (accepted && this.subscriptions.includes(read)) {
       this.send(read);
       return;
     }
-    this.retriedReads.delete(subscriptionId);
     super.receive(closed);
   }
 
@@ -125,22 +145,27 @@ export class AuthOnRefusalRelay extends NRelay1 {
     return this.signIn.accepted;
   }
 
-  private async signInWith(signer: NostrSigner, challenge: string): Promise<boolean> {
-    let event: NostrEvent;
-    try {
-      event = await signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge));
-    } catch {
-      return false;
-    }
+  private signInWith(signer: NostrSigner, challenge: string): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
-      const timeout = setTimeout(() => settle(false), this.authTimeoutMs);
+      let authEventId: string | undefined;
       const settle = (accepted: boolean) => {
         clearTimeout(timeout);
-        this.pendingSignIns.delete(event.id);
+        this.openSignIns.delete(settle);
+        if (authEventId) this.sentSignIns.delete(authEventId);
         resolve(accepted);
       };
-      this.pendingSignIns.set(event.id, settle);
-      this.send(['AUTH', event]);
+      const timeout = setTimeout(() => settle(false), this.authTimeoutMs);
+      this.openSignIns.add(settle);
+      signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge)).then(
+        (event) => {
+          // Timed out or closed while the signer was busy.
+          if (!this.openSignIns.has(settle)) return;
+          authEventId = event.id;
+          this.sentSignIns.set(event.id, settle);
+          this.send(['AUTH', event]);
+        },
+        () => settle(false),
+      );
     });
   }
 }
