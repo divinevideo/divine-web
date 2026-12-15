@@ -173,9 +173,11 @@ export class AuthOnRefusalRelay extends NRelay1 {
       };
       const timeout = setTimeout(() => settle(false), this.authTimeoutMs);
       this.openSignIns.add(settle);
-      // Started inside then() so a signer that throws counts as a refusal.
-      Promise.resolve().then(() => signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge))).then(
-        (event) => {
+      // Started inside then(), and caught after the send, so a signer that
+      // throws, rejects, or resolves without an event counts as a refusal.
+      Promise.resolve()
+        .then(() => signer.signEvent(nip42.makeAuthEvent(this.relayUrl, challenge)))
+        .then((event) => {
           // Timed out or closed while the signer was busy.
           if (!this.openSignIns.has(settle)) return;
           // Signed for a connection that has since closed or been replaced.
@@ -186,9 +188,8 @@ export class AuthOnRefusalRelay extends NRelay1 {
           authEventId = event.id;
           this.sentSignIns.set(event.id, settle);
           this.send(['AUTH', event]);
-        },
-        () => settle(false),
-      );
+        })
+        .catch(() => settle(false));
     });
   }
 }

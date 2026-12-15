@@ -373,6 +373,28 @@ describe('AuthOnRefusalRelay', () => {
     }
   });
 
+  it('ends the read when the signer resolves without an event', async () => {
+    // A broken remote signer can resolve with nothing. That must count as a
+    // refused sign-in at once, not leave the read waiting out the time limit
+    // with an unhandled rejection.
+    const reader = createReader();
+    reader.signEvent.mockResolvedValueOnce(undefined as unknown as NostrEvent);
+    behave({});
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+
+    try {
+      const events = await openRelay(reader.signer, 5000).query(inboxFilter(reader.pubkey));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(events).toEqual([]);
+      expect(socket().frames('AUTH')).toHaveLength(0);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('does not send a signature that arrives after the time limit', async () => {
     const reader = createReader();
     let release!: () => void;
