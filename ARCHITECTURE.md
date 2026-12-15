@@ -300,7 +300,7 @@ The service must return that hash and a consistent decision. An explicit `status
 restrictions means the blob has not been scanned. It plays on direct links
 and keeps its preview, matching mobile. Failed lookups and malformed responses
 keep media covered. HLS fallbacks must belong to the same blob.
-Blocked or quarantined media is unavailable,
+Blocked, quarantined or deleted media is unavailable,
 and an age restriction still requires verification in the player. Both edges
 also check clips tagged as Vine archives on `/video/` and `/embed/`. Ordinary
 non-archive embeds do not depend on the archive moderation lookup.

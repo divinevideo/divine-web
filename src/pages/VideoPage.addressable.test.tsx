@@ -330,7 +330,7 @@ describe('VideoPage author-named video links', () => {
           const sha256 = 'f'.repeat(64);
           const unscanned = { sha256, status: 'unknown', moderated: false, blocked: false, age_restricted: false };
           return checkArchiveMedia(sha256, async () => Response.json(reason === 'unrecognized scanned action'
-            ? { ...unscanned, moderated: true, status: 'delete', action: 'DELETE', quarantined: false, needs_review: false }
+            ? { ...unscanned, moderated: true, status: 'other', action: 'OTHER', quarantined: false, needs_review: false }
             : reason === 'malformed quarantined flag'
               ? { ...unscanned, quarantined: 'false' }
               : { ...unscanned, age_restricted: true }));

@@ -92,7 +92,7 @@ describe('checkArchiveMedia', () => {
     ['a contradictory unscanned answer', { age_restricted: true }],
     ['a malformed quarantined flag', { quarantined: 'false' }],
     ['a malformed needs_review flag', { needs_review: 'false' }],
-    ['an unrecognized scanned action', { moderated: true, status: 'delete', action: 'DELETE', quarantined: false, needs_review: false }],
+    ['an unrecognized scanned action', { moderated: true, status: 'other', action: 'OTHER', quarantined: false, needs_review: false }],
   ])('marks %s as rejected, so repeating the lookup cannot help', async (_label, fields) => {
     await expect(check(fields)).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
   });
@@ -136,5 +136,13 @@ describe('checkArchiveMedia', () => {
     { blocked: true }, { quarantined: true }, { action: 'quarantine' }, { action: 'PERMANENT_BAN' },
   ])('preserves an explicit block (%j)', async fields => {
     await expect(check(fields)).resolves.toBe('blocked');
+  });
+
+  it('treats a deleted blob as blocked', async () => {
+    // The public check-result shape for a DELETE decision.
+    await expect(check({
+      moderated: true, status: 'delete', action: 'DELETE',
+      blocked: false, quarantined: false, age_restricted: false, needs_review: false,
+    })).resolves.toBe('blocked');
   });
 });

@@ -108,7 +108,10 @@ export async function checkArchiveMedia(
     throw new ArchiveLookupRejectedError('Invalid archive media result');
   }
   const action = typeof result.action === 'string' ? result.action.toUpperCase() : undefined;
-  if (result.blocked || result.quarantined || action === 'QUARANTINE' || action === 'PERMANENT_BAN') return 'blocked';
+  // DELETE reports blocked: false, but the media was removed. Funnelcake's
+  // blocked-media sync counts it as blocking too.
+  if (result.blocked || result.quarantined || action === 'QUARANTINE' || action === 'PERMANENT_BAN'
+    || action === 'DELETE') return 'blocked';
 
   // The public API distinguishes an unscanned blob from a failed lookup.
   // A matching unscanned response has no restriction on direct playback.
