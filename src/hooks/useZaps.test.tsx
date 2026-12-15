@@ -27,6 +27,8 @@ const mocks = vi.hoisted(() => ({
   fetchZapInvoice: vi.fn(async () => 'lnbc1invoice'),
   signEvent: vi.fn(async (event: object) => ({ ...event, id: 'id', pubkey: 'bb'.repeat(32), sig: 'sig' })),
   t: vi.fn((key: string, _options?: object) => key),
+  confirmStanding: vi.fn(async (..._args: unknown[]): Promise<'allowed' | 'restricted' | 'unknown'> => 'allowed'),
+  walletHookOptions: [] as Array<{ active?: boolean } | undefined>,
   nutzapsEnabled: false,
   nostrQuery: vi.fn(async (): Promise<unknown[]> => []),
 }));
@@ -51,7 +53,11 @@ vi.mock('@/hooks/useNWCContext', () => ({
   useNWC: () => ({ sendPayment: mocks.nwcSendPayment, getActiveConnection: () => mocks.nwcConnection }),
 }));
 vi.mock('@/hooks/useCashuWallet', () => ({
-  useCashuWallet: () => ({
+  useCashuWallet: (options?: { active?: boolean }) => ({
+    confirmStanding: (...args: unknown[]) => {
+      mocks.walletHookOptions.push(options);
+      return mocks.confirmStanding(...args);
+    },
     wallet: mocks.hasWallet ? mocks.wallet : null,
     snapshot: mocks.walletSnapshot,
     available: mocks.hasWallet,
@@ -89,6 +95,8 @@ beforeEach(() => {
   mocks.nostrQuery.mockResolvedValue([]);
   mocks.wallet.canNutzap.mockReturnValue(false);
   mocks.wallet.settleEarlierNutzap.mockResolvedValue(null);
+  mocks.confirmStanding.mockResolvedValue('allowed');
+  mocks.walletHookOptions.length = 0;
 });
 
 describe('useZaps', () => {
@@ -317,6 +325,55 @@ describe('useZaps', () => {
       expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
       expect(mocks.wallet.payInvoice).toHaveBeenCalledTimes(1);
       expect(toastTitles()).toEqual(['zapDialog.zappedTitle']);
+    });
+  });
+
+  describe('an account that may not send zaps', () => {
+    const everyWayOfPaying = () => {
+      mocks.nutzapsEnabled = true;
+      mocks.nostrQuery.mockResolvedValue([V9_NUTZAP_INFO]);
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.sendNutzap.mockResolvedValue({ status: 'paid', spent: 21 });
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+      mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+      mocks.nwcSendPayment.mockResolvedValue({ preimage: '00' });
+      return weblnWith(async () => ({}));
+    };
+
+    it.each([
+      ['restricted', 'zapDialog.pausedDescription'],
+      ['unknown', 'zapDialog.checkFailedDescription'],
+    ] as const)('pays nothing, by any way of paying, while its standing is %s', async (standing, description) => {
+      mocks.confirmStanding.mockResolvedValue(standing);
+      const webln = everyWayOfPaying();
+      const { result, onSuccess } = setup(webln);
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+      await act(() => result.current.zap(21, ''));
+
+      expect(mocks.wallet.settleEarlierNutzap).not.toHaveBeenCalled();
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.signEvent).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+      expect(mocks.wallet.payInvoice).not.toHaveBeenCalled();
+      expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+      expect(webln.sendPayment).not.toHaveBeenCalled();
+      expect(result.current.invoice).toBeNull();
+      expect(onSuccess).not.toHaveBeenCalled();
+      expect(mocks.toast).toHaveBeenCalledWith({ title: 'zapDialog.pausedTitle', description, variant: 'destructive' });
+    });
+
+    it('checks the account\'s standing afresh for each zap, with the dialog counted as the person asking', async () => {
+      const { result } = setup(everyWayOfPaying());
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+      await act(() => result.current.zap(21, ''));
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+
+      mocks.confirmStanding.mockResolvedValue('restricted');
+      await act(() => result.current.zap(21, ''));
+      expect(mocks.confirmStanding).toHaveBeenCalledTimes(2);
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+      expect(mocks.walletHookOptions.every((options) => options?.active === true)).toBe(true);
     });
   });
 });

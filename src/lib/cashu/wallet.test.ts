@@ -9,6 +9,7 @@ import { KIND_NUTZAP, KIND_NUTZAP_INFO, KIND_TOKEN, KIND_WALLET, encodeWalletCon
 import { parseNutzapInfo } from './nip61';
 import * as v from './testVectors';
 import { CashuWallet, type WalletNostrClient } from './wallet';
+import { retractNutzapInfo } from './nutzapRetraction';
 import { createMemoryWalletStore, type WalletStore } from './walletStore';
 
 const RELAY = 'wss://relay.divine.video';
@@ -4468,5 +4469,115 @@ describe('Lightning address', () => {
 
       expect(s.server.registration?.walletPubkey).toBe(newerPubkey);
     });
+  });
+});
+
+describe('an account that may not send or receive', () => {
+  const recipientInfo = () => parseNutzapInfo(v.V9_NUTZAP_INFO)!;
+  const target = { pubkey: v.NOSTR_PUBKEY, event: { id: v.V9_VIDEO_ID, kind: 34236, dTag: v.V9_VIDEO_D_TAG } };
+  const retract = (s: Setup) => retractNutzapInfo({ pubkey: v.NOSTR_PUBKEY, signer: s.signer, nostr: s.relay, store: s.store, relayUrl: RELAY });
+
+  it('sends nothing, collects nothing, takes no deposit and adds no mint while paused, and leaves the balance alone', async () => {
+    let paused = false;
+    const s = setup({ pubkey: v.SENDER_PUBKEY, signer: signerFor(v.SENDER_PRIVKEY), paused: () => paused });
+    await s.wallet.load();
+    await fund(s, 100);
+    const arrived = s.mint.arrived;
+    paused = true;
+
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toEqual({ status: 'failed', reason: 'paused' });
+    expect(await s.wallet.payInvoice('lnbc:10')).toEqual({ status: 'failed', reason: 'paused' });
+    await expect(s.wallet.startDeposit(50)).rejects.toThrow('Wallet is paused');
+    await expect(s.wallet.addMint(v.MINT_2)).rejects.toThrow('Wallet is paused');
+    expect(await s.wallet.claimNutzaps()).toBe(0);
+    expect(await s.wallet.syncLightningAddress()).toBe(0);
+
+    expect(s.mint.arrived).toBe(arrived);
+    expect(s.relay.ofKind(KIND_NUTZAP)).toEqual([]);
+    expect(s.wallet.getSnapshot().total).toBe(100);
+
+    paused = false;
+    expect(await s.wallet.sendNutzap(recipientInfo(), 21, target, '')).toMatchObject({ status: 'paid' });
+  });
+
+  it('does not collect a nutzap that is waiting while paused, and collects it once that is lifted', async () => {
+    const sender = setup({ pubkey: v.SENDER_PUBKEY, signer: signerFor(v.SENDER_PRIVKEY) });
+    await sender.wallet.load();
+    await fund(sender, 100);
+    let paused = false;
+    const recipient = setup({ relay: sender.relay, mint: sender.mint, defaultMints: [], paused: () => paused });
+    sender.relay.events.push(await recipient.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 }));
+    await recipient.wallet.load();
+    const info = parseNutzapInfo(sender.relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
+    await sender.wallet.sendNutzap(info, 21, target, '');
+
+    paused = true;
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(await recipient.store.read()).toMatchObject({ redeemedNutzaps: [], pendingOps: [] });
+
+    paused = false;
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
+  });
+
+  it('publishes no receive record when it loads paused', async () => {
+    const s = setup({ paused: () => true });
+    await s.wallet.load();
+    expect(s.wallet.getSnapshot().status).toBe('ready');
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
+    expect((await s.store.read()).nutzapInfoEvent).toBeUndefined();
+  });
+
+  it('does not put a withdrawn receive record back while paused, however often the wallet is loaded', async () => {
+    let paused = false;
+    const s = setup({ paused: () => paused });
+    await s.wallet.load();
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toHaveLength(1);
+
+    paused = true;
+    expect(await retract(s)).toBe('retracted');
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
+
+    for (let i = 0; i < 2; i++) {
+      const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store, paused: () => paused });
+      await reloaded.wallet.load();
+      await reloaded.wallet.refresh();
+      expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
+    }
+  });
+
+  it('publishes a fresh receive record, dated after the withdrawal, once the account may receive again', async () => {
+    const s = setup();
+    await s.wallet.load();
+    const [first] = s.relay.ofKind(KIND_NUTZAP_INFO);
+    await retract(s);
+    const withdrawal = (await s.store.read()).nutzapRetraction!;
+
+    const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+    await reloaded.wallet.load();
+    const [second] = s.relay.ofKind(KIND_NUTZAP_INFO);
+    expect(second.id).not.toBe(first.id);
+    expect(second.created_at).toBeGreaterThan(withdrawal.created_at);
+    expect(parseNutzapInfo(second)!.lockPubkey).toBe(parseNutzapInfo(first)!.lockPubkey);
+    // The withdrawal has done its work and no longer holds anything back.
+    expect((await s.store.read()).nutzapRetraction).toBeUndefined();
+  });
+
+  it('never re-sends the old record after a withdrawal, even if this browser still holds it or a relay still serves it', async () => {
+    const s = setup();
+    await s.wallet.load();
+    const [old] = s.relay.ofKind(KIND_NUTZAP_INFO);
+    await retract(s);
+    // The relay did not act on the deletion, and the stored copy was not cleared.
+    s.relay.events.push(old);
+    await s.store.update((state) => {
+      state.nutzapInfoEvent = old;
+    });
+
+    const reloaded = setup({ relay: s.relay, mint: s.mint, store: s.store });
+    await reloaded.wallet.load();
+    const current = s.relay.ofKind(KIND_NUTZAP_INFO);
+    expect(current).toHaveLength(1);
+    expect(current[0].id).not.toBe(old.id);
+    expect(current[0].created_at).toBeGreaterThan(old.created_at);
   });
 });

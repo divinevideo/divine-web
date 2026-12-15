@@ -9,6 +9,7 @@ import { LazyOverlay } from '@/components/LazyOverlay';
 import { Button } from '@/components/ui/button';
 import { isCashuWalletEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useAccountEnforcement } from '@/hooks/useAccountEnforcement';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
 import { cn } from '@/lib/utils';
@@ -29,12 +30,18 @@ function EnabledZapButton({ target, className }: ZapButtonProps) {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
   const minor = useProtectedMinorStatus();
+  // The check is a signed request, so it is not made here for a signer that
+  // would prompt for it; for those it is made when the dialog opens.
+  const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
+  const enforcement = useAccountEnforcement({ enabled: !!user && !promptsOnUse });
   const [open, setOpen] = useState(false);
   const [everOpened, setEverOpened] = useState(false);
 
   // Hidden for signed-out viewers, on your own content, and (failing closed) for protected minors.
   if (!user || user.pubkey === target.pubkey) return null;
   if (!minor.isKnown || minor.state === 'protected') return null;
+  // Hidden for a suspended, banned or closed account, and (failing closed) until that is known.
+  if (enforcement.state === 'enforced' || (!promptsOnUse && enforcement.state !== 'clear')) return null;
 
   return (
     <>

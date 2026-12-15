@@ -8,6 +8,7 @@ import type { NostrSigner } from '@nostrify/nostrify';
 import { PRIMARY_RELAY, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { getDefaultCashuMints, getLightningAddressApiUrl, isCashuWalletEnabled, isNutzapSendEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useAccountEnforcement } from '@/hooks/useAccountEnforcement';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import type { CashuWallet, WalletNostrClient, WalletSnapshot } from '@/lib/cashu/wallet';
@@ -30,6 +31,8 @@ interface WalletEntry {
   /** The signer is rebuilt when a hosted session renews; the wallet always uses the latest. */
   signer: { current: NostrSigner };
   nostr: { current: AppNostr };
+  /** Whether the account may not send or receive right now. The wallet asks before each such action. */
+  paused: { current: boolean };
 }
 
 const entries = new Map<string, WalletEntry>();
@@ -43,6 +46,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
   if (!entry) {
     const signerRef = { current: signer };
     const nostrRef = { current: nostr };
+    const pausedRef = { current: false };
     const liveSigner: NostrSigner = {
       getPublicKey: () => signerRef.current.getPublicKey(),
       signEvent: (event) => signerRef.current.signEvent(event),
@@ -75,6 +79,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       autoCreate: isHosted,
       lookupRelays: getRelayUrls(PROFILE_RELAYS),
       nutzapsEnabled: isNutzapSendEnabled(),
+      paused: () => pausedRef.current,
       // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
       locks: navigator.locks ?? null,
       lightningAddress: lightningAddressApiUrl
@@ -82,12 +87,13 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
         : undefined,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
-    entry = { wallet, signer: signerRef, nostr: nostrRef };
+    entry = { wallet, signer: signerRef, nostr: nostrRef, paused: pausedRef };
     entries.set(pubkey, entry);
     wallet.catch(() => entries.delete(pubkey));
   }
   entry.signer.current = signer;
   entry.nostr.current = nostr;
+  entry.paused.current = false;
   return entry;
 }
 
@@ -98,9 +104,22 @@ export function resetCashuWallets(): void {
 
 const noSubscription = () => () => {};
 
+export type AccountStanding = 'allowed' | 'restricted' | 'unknown';
+
 export interface UseCashuWalletResult {
   /** The wallet feature is on and this account may use it. */
   available: boolean;
+  /**
+   * The account is known to be barred from sending and receiving: a marked
+   * minor, or suspended, banned or closed. Its receive record is withdrawn.
+   */
+  restricted: boolean;
+  /**
+   * Check the account's standing now. `allowed`: it may send and receive.
+   * `restricted`: it may not. `unknown`: that could not be checked, which is
+   * not permission.
+   */
+  confirmStanding: () => Promise<AccountStanding>;
   wallet: CashuWallet | null;
   snapshot: WalletSnapshot;
   /** Read the wallet from the relay, creating it if there is none. Safe to call repeatedly. */
@@ -114,22 +133,41 @@ export interface UseCashuWalletResult {
  * the account is known, but only hosted accounts can be given a new wallet
  * without asking. Extension and bunker signers load on demand, so signing in
  * never raises approval prompts nobody asked for.
+ *
+ * `active` says the person has opened something that uses the wallet. For
+ * those signers that is when the account's standing is checked, since the
+ * check is a signed request.
  */
-export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWalletResult {
+export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean } = {}): UseCashuWalletResult {
   const { user, signer, isHostedAccount } = useCurrentUser();
   const { nostr } = useNostr();
   const minor = useProtectedMinorStatus();
 
   const pubkey = user?.pubkey;
-  // Fail closed while the protected-minor check is pending or unknown.
-  const available = isCashuWalletEnabled() && !!pubkey && !!signer && minor.isKnown && minor.state !== 'protected';
+  const enabled = isCashuWalletEnabled() && !!pubkey && !!signer;
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
+  const enforcement = useAccountEnforcement({ enabled: enabled && (!promptsOnUse || !!options.active) });
+
+  const isMinor = minor.isKnown && minor.state === 'protected';
+  const restricted = enabled && (isMinor || enforcement.state === 'enforced');
+  // Fail closed while either check is pending or unknown.
+  const available = enabled && minor.isKnown && !isMinor && enforcement.state === 'clear';
+  const { confirm } = enforcement;
+  const confirmStanding = useCallback(async (): Promise<AccountStanding> => {
+    if (isMinor) return 'restricted';
+    if (!enabled || !minor.isKnown) return 'unknown';
+    const state = await confirm();
+    return state === 'clear' ? 'allowed' : state === 'enforced' ? 'restricted' : 'unknown';
+  }, [enabled, minor.isKnown, isMinor, confirm]);
 
   const [loaded, setLoaded] = useState<{ pubkey: string; wallet: CashuWallet } | null>(null);
   const wallet = available && loaded?.pubkey === pubkey ? loaded?.wallet ?? null : null;
 
   useEffect(() => {
     if (!available || !pubkey || !signer) {
+      // A wallet already open for this account stops sending and receiving at once.
+      const open = pubkey ? entries.get(pubkey) : undefined;
+      if (open) open.paused.current = true;
       setLoaded(null);
       // Signed out, or not allowed a wallet: forget any wallet held for a previous account.
       if (!pubkey) resetCashuWallets();
@@ -173,5 +211,8 @@ export function useCashuWallet(options: { autoLoad?: boolean } = {}): UseCashuWa
     }
   }, [options.autoLoad, wallet, promptsOnUse, load]);
 
-  return useMemo(() => ({ available, wallet, snapshot, load }), [available, wallet, snapshot, load]);
+  return useMemo(
+    () => ({ available, restricted, confirmStanding, wallet, snapshot, load }),
+    [available, restricted, confirmStanding, wallet, snapshot, load],
+  );
 }

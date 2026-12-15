@@ -2,9 +2,15 @@
 // ABOUTME: Separate from the wallet panel so the app shell does not pull in the panel's UI
 
 import { useCashuWallet } from '@/hooks/useCashuWallet';
+import { useNutzapRetraction } from '@/hooks/useNutzapRetraction';
 
-/** Loads (and when missing, creates) the wallet for signers that do not prompt, and collects incoming nutzaps. */
+/**
+ * Loads (and when missing, creates) the wallet for signers that do not prompt,
+ * and collects incoming nutzaps. For an account that may not receive, it
+ * withdraws the account's nutzap receive record.
+ */
 export function CashuWalletAutoInit() {
-  useCashuWallet({ autoLoad: true });
+  const { restricted } = useCashuWallet({ autoLoad: true });
+  useNutzapRetraction(restricted);
   return null;
 }

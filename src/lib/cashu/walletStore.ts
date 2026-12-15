@@ -102,6 +102,13 @@ export interface WalletState {
   retiredWalletEvents: NostrEvent[];
   /** Our newest signed nutzap info event (kind 10019), re-sent as is rather than re-signed. */
   nutzapInfoEvent?: NostrEvent;
+  /**
+   * Our signed deletion (kind 5) of the nutzap info event, kept from the
+   * moment it is signed. While it is here, no nutzap info event dated at or
+   * before it counts as published, and the same deletion is sent again rather
+   * than a new one signed.
+   */
+  nutzapRetraction?: NostrEvent;
   mints: string[];
   /** Spendable proofs by normalized mint URL. */
   proofs: Record<string, WireProof[]>;

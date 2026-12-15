@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   walletDeps: [] as Array<{ locks?: unknown; lightningAddress?: unknown }>,
   syncLightningAddress: vi.fn(async () => 0),
   minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
+  enforcement: 'clear' as 'clear' | 'enforced' | 'unknown',
+  enforcementEnabled: [] as boolean[],
+  walletDeps2: [] as Array<{ paused?: () => boolean }>,
 }));
 
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: mocks.nostr }) }));
@@ -28,10 +31,17 @@ vi.mock('@/hooks/useCurrentUser', () => ({
 vi.mock('@/hooks/useProtectedMinorStatus', () => ({
   useProtectedMinorStatus: () => mocks.minor,
 }));
+vi.mock('@/hooks/useAccountEnforcement', () => ({
+  useAccountEnforcement: (options: { enabled?: boolean } = {}) => {
+    mocks.enforcementEnabled.push(options.enabled ?? true);
+    return { state: mocks.enforcement, confirm: async () => mocks.enforcement };
+  },
+}));
 vi.mock('@/lib/cashu/wallet', () => ({
   CashuWallet: class {
-    constructor(deps: { locks?: unknown; lightningAddress?: unknown }) {
+    constructor(deps: { locks?: unknown; lightningAddress?: unknown; paused?: () => boolean }) {
       mocks.walletDeps.push(deps);
+      mocks.walletDeps2.push(deps);
     }
     private snapshot = { status: 'ready' };
     subscribe = () => () => {};
@@ -55,6 +65,9 @@ beforeEach(() => {
   mocks.createLightningAddressApi.mockClear();
   mocks.syncLightningAddress.mockClear();
   mocks.minor = { isKnown: true, state: 'not_protected' };
+  mocks.enforcement = 'clear';
+  mocks.enforcementEnabled.length = 0;
+  mocks.walletDeps2.length = 0;
 });
 
 // A test that stubs a global and then fails must not hand the stub to the tests after it.
@@ -143,5 +156,68 @@ describe('Lightning address', () => {
     expect(mocks.walletDeps).toHaveLength(0);
     expect(mocks.createLightningAddressApi).not.toHaveBeenCalled();
     expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
+  });
+});
+
+describe('an account that may not send or receive', () => {
+  it.each(['enforced', 'unknown'] as const)('gets no wallet while its standing is %s', async (enforcement) => {
+    mocks.enforcement = enforcement;
+    const { result } = renderHook(() => useCashuWallet({ autoLoad: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(result.current.available).toBe(false);
+    expect(result.current.wallet).toBeNull();
+    expect(mocks.walletDeps).toHaveLength(0);
+    // Only a confirmed restriction withdraws the receive record; "could not check" does not.
+    expect(result.current.restricted).toBe(enforcement === 'enforced');
+    expect(await result.current.confirmStanding()).toBe(enforcement === 'enforced' ? 'restricted' : 'unknown');
+  });
+
+  it('counts a protected minor as restricted, and an unknown minor status as neither', async () => {
+    mocks.minor = { isKnown: true, state: 'protected' };
+    const minor = renderHook(() => useCashuWallet());
+    expect(minor.result.current).toMatchObject({ available: false, restricted: true });
+    expect(await minor.result.current.confirmStanding()).toBe('restricted');
+    minor.unmount();
+
+    mocks.minor = { isKnown: false, state: 'unknown' };
+    const unknown = renderHook(() => useCashuWallet());
+    expect(unknown.result.current).toMatchObject({ available: false, restricted: false });
+    expect(await unknown.result.current.confirmStanding()).toBe('unknown');
+  });
+
+  it('pauses a wallet that is already open the moment the account is restricted, and resumes it when that is lifted', async () => {
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    const [deps] = mocks.walletDeps2;
+    expect(deps.paused!()).toBe(false);
+
+    mocks.enforcement = 'enforced';
+    rerender();
+    expect(result.current.wallet).toBeNull();
+    expect(deps.paused!()).toBe(true);
+
+    mocks.enforcement = 'clear';
+    rerender();
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    expect(deps.paused!()).toBe(false);
+  });
+
+  it.each(['extension', 'bunker'])('does not check a %s account\'s standing until the person opens something that uses the wallet', (method) => {
+    mocks.method = method;
+    mocks.enforcement = 'unknown';
+    const idle = renderHook(() => useCashuWallet({ autoLoad: true }));
+    expect(mocks.enforcementEnabled.every((enabled) => enabled === false)).toBe(true);
+    expect(idle.result.current.restricted).toBe(false);
+    idle.unmount();
+
+    mocks.enforcementEnabled.length = 0;
+    renderHook(() => useCashuWallet({ active: true }));
+    expect(mocks.enforcementEnabled.every((enabled) => enabled === true)).toBe(true);
+  });
+
+  it('checks the standing of an account whose signer does not prompt as soon as it is signed in', () => {
+    renderHook(() => useCashuWallet({ autoLoad: true }));
+    expect(mocks.enforcementEnabled.every((enabled) => enabled === true)).toBe(true);
   });
 });

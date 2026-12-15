@@ -41,7 +41,8 @@ export function useZaps(
   const { config } = useAppContext();
   const author = useAuthor(target?.pubkey);
   const { sendPayment, getActiveConnection } = useNWC();
-  const { wallet, snapshot: walletSnapshot } = useCashuWallet();
+  // The dialog is open, so the account's standing is checked even for signers that prompt.
+  const { wallet, snapshot: walletSnapshot, confirmStanding } = useCashuWallet({ active: true });
   const [isZapping, setIsZapping] = useState(false);
   const [invoice, setInvoice] = useState<string | null>(null);
 
@@ -84,6 +85,18 @@ export function useZaps(
       return;
     }
     if (!target) return;
+
+    // Before any way of paying: an account that may not send zaps must not
+    // reach an outside wallet either, and "could not check" is not permission.
+    const standing = await confirmStanding();
+    if (standing !== 'allowed') {
+      toast({
+        title: t('zapDialog.pausedTitle'),
+        description: t(standing === 'restricted' ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),
+        variant: 'destructive',
+      });
+      return;
+    }
 
     const succeed = (description: string) => {
       setInvoice(null);

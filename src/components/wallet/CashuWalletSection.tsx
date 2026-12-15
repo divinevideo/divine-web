@@ -28,7 +28,7 @@ function mintLabel(mint: string): string {
 export function CashuWalletSection() {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { available, wallet, snapshot, load } = useCashuWallet();
+  const { available, restricted, wallet, snapshot, load } = useCashuWallet({ active: true });
   const [mintUrl, setMintUrl] = useState(() => getDefaultCashuMints()[0] ?? '');
   const [isAddingMint, setIsAddingMint] = useState(false);
   const [depositAmount, setDepositAmount] = useState<string>(String(DEFAULT_DEPOSIT_SATS));
@@ -90,6 +90,16 @@ export function CashuWalletSection() {
     };
   }, [depositRequest]);
 
+  if (restricted) {
+    return (
+      <section className="space-y-4 px-4" data-testid="cashu-wallet-paused">
+        <div>
+          <h3 className="font-medium">{t('walletModal.divineWallet')}</h3>
+          <p className="text-sm text-muted-foreground">{t('walletModal.walletPaused')}</p>
+        </div>
+      </section>
+    );
+  }
   if (!available) return null;
 
   const handleAddMint = async () => {
