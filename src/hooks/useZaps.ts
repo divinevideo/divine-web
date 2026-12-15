@@ -43,10 +43,13 @@ interface SendRoutingFloor {
   highestRevision?: NutzapInfoRevision;
   /**
    * Set when Funnelcake REST returns an authoritative `not_found` (404 withdrawal/expiry or 403 denial).
-   * Prevents lagging WebSocket fallbacks from re-enabling Cashu sends until Funnelcake REST itself
-   * returns a non-regressed verified active kind-10019 event.
+   * Prevents lagging WebSocket fallbacks (or stale in-flight REST responses started before the denial)
+   * from re-enabling Cashu sends until a new Funnelcake REST lookup started after the denial returns
+   * a non-regressed verified active kind-10019 event.
    */
   restDeniedOrWithdrawn: boolean;
+  /** Monotonic counter incremented on every authoritative REST `not_found` denial for this recipient. */
+  denialEpoch: number;
 }
 
 const MAX_TRACKED_SEND_FLOORS = 500;
@@ -66,12 +69,14 @@ function applySendRoutingOutcome(
   pubkey: string,
   info: VerifiedNutzapInfo | null,
   outcome: VerifiedNutzapInfoOutcome | null,
+  startedDenialEpoch: number,
 ): VerifiedNutzapInfo | null {
   const floors = getSendRoutingFloors(queryClient);
   const existing = floors.get(pubkey);
   const next: SendRoutingFloor = {
     highestRevision: existing?.highestRevision,
     restDeniedOrWithdrawn: existing?.restDeniedOrWithdrawn ?? false,
+    denialEpoch: existing?.denialEpoch ?? 0,
   };
 
   const setFloor = (floor: SendRoutingFloor) => {
@@ -86,6 +91,7 @@ function applySendRoutingOutcome(
 
   if (outcome?.kind === 'not_found') {
     next.restDeniedOrWithdrawn = true;
+    next.denialEpoch += 1;
     setFloor(next);
     return null;
   }
@@ -94,11 +100,19 @@ function applySendRoutingOutcome(
     if (next.highestRevision && isRegressedNutzapInfo(outcome.revision, next.highestRevision)) {
       return null;
     }
-    if (outcome.source === 'ws' && next.restDeniedOrWithdrawn) {
-      return null;
-    }
+    // Always advance the cryptographically verified revision floor, even while a REST
+    // denial is active, so REST cannot later clear the denial with an older superseded event.
     next.highestRevision = outcome.revision;
-    if (outcome.source === 'rest' && outcome.active) {
+    if (outcome.source === 'ws') {
+      setFloor(next);
+      return next.restDeniedOrWithdrawn ? null : info;
+    }
+    if (outcome.active) {
+      // Only a REST lookup started at or after the latest denial epoch may clear it.
+      if (next.restDeniedOrWithdrawn && startedDenialEpoch < next.denialEpoch) {
+        setFloor(next);
+        return null;
+      }
       next.restDeniedOrWithdrawn = false;
     }
     setFloor(next);
@@ -176,6 +190,7 @@ export function useZaps(
     targetPubkey: string,
     fetchOptions: { signal?: AbortSignal; restTimeoutMs?: number },
   ): Promise<VerifiedNutzapInfo | null> => {
+    const startedDenialEpoch = getSendRoutingFloors(queryClient).get(targetPubkey)?.denialEpoch ?? 0;
     let outcome: VerifiedNutzapInfoOutcome | null = null;
     const info = await fetchVerifiedNutzapInfo({
       apiUrl,
@@ -189,7 +204,7 @@ export function useZaps(
         outcome = observed;
       },
     });
-    return applySendRoutingOutcome(queryClient, targetPubkey, info, outcome);
+    return applySendRoutingOutcome(queryClient, targetPubkey, info, outcome, startedDenialEpoch);
   }, [apiUrl, nostr, queryClient]);
 
   // Payment routing is fetched fresh from REST (`GET /api/users/{pubkey}/events/10019`,

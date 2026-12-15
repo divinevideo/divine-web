@@ -696,6 +696,124 @@ describe('useZaps', () => {
       expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
     });
 
+    it('keeps a newer REST denial active when an earlier in-flight REST response settles and advances the revision floor on verified WS events during denial', async () => {
+      const { finalizeEvent } = await import('nostr-tools/pure');
+      const { hexToBytes } = await import('@noble/hashes/utils.js');
+      const { MINT_1, NOSTR_PRIVKEY, WALLET_XONLY_EVEN } = await import('@/lib/cashu/testVectors');
+      const newerEventB = finalizeEvent({
+        kind: 10019,
+        created_at: V9_NUTZAP_INFO.created_at + 240,
+        content: '',
+        tags: [
+          ['relay', 'wss://relay.divine.video'],
+          ['mint', MINT_1, 'sat'],
+          ['pubkey', WALLET_XONLY_EVEN],
+        ],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      // 1. In-flight REST response started BEFORE a newer REST not_found denial must NOT
+      // clear the denial when it settles afterwards.
+      const raceClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const raceWrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={raceClient}>{children}</QueryClientProvider>
+      );
+      mocks.nutzapsEnabled = true;
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+      mocks.wallet.sendNutzap.mockResolvedValue({ status: 'paid', spent: 21 });
+      mocks.relayEvents = [V9_NUTZAP_INFO];
+      mocks.relayEndsBeforeEose = false;
+
+      let resolveSlowRestA!: (value: { status: 'found'; event: typeof V9_NUTZAP_INFO }) => void;
+      const slowRestAPromise = new Promise<{ status: 'found'; event: typeof V9_NUTZAP_INFO }>((resolve) => {
+        resolveSlowRestA = resolve;
+      });
+      // Dialog 1 starts on open (slow A); Dialog 2 hits immediate not_found; then REST goes unavailable.
+      mocks.fetchUserNutzapInfo
+        .mockReturnValueOnce(slowRestAPromise)
+        .mockResolvedValueOnce({ status: 'not_found' })
+        .mockResolvedValueOnce({ status: 'unavailable' });
+
+      const dialog1 = renderHook(
+        () => useZaps(TARGET, null, vi.fn(), { enabled: true }),
+        { wrapper: raceWrapper },
+      );
+      await waitFor(() => expect(mocks.fetchUserNutzapInfo).toHaveBeenCalledTimes(1));
+
+      // While Dialog 1's REST request for A is still in flight, Dialog 2 calls zap() and gets
+      // an authoritative REST not_found denial.
+      const targetVideo2 = { pubkey: CREATOR, event: { id: 'f1'.repeat(32), kind: 34236, dTag: 'loop-4' } };
+      const dialog2 = renderHook(
+        () => useZaps(targetVideo2, null, vi.fn(), { enabled: false }),
+        { wrapper: raceWrapper },
+      );
+      await act(() => dialog2.result.current.zap(21, 'Triggers denial while slow A is in flight'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+
+      // Now Dialog 1's pre-denial REST response A finally resolves: it must NOT clear the denial.
+      await act(async () => {
+        resolveSlowRestA({ status: 'found', event: V9_NUTZAP_INFO });
+        await slowRestAPromise;
+      });
+      await waitFor(() => expect(dialog1.result.current.isResolvingRecipient).toBe(false));
+      expect(dialog1.result.current.nutzapInfo).toBeNull();
+
+      // Subsequent submit during a REST outage still refuses relay A.
+      mocks.fetchZapInvoice.mockClear();
+      await act(() => dialog2.result.current.zap(21, 'After slow pre-denial A settled'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+      dialog1.unmount();
+      dialog2.unmount();
+
+      // 2. While a REST denial is active, a verified newer signed WS event B advances the
+      // revision floor so a later REST response carrying older A cannot clear the denial
+      // and lock ecash to superseded key A; only REST returning >= B re-enables sends.
+      const floorClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const floorWrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={floorClient}>{children}</QueryClientProvider>
+      );
+      mocks.wallet.sendNutzap.mockClear();
+      mocks.fetchZapInvoice.mockClear();
+      mocks.relayEvents = [newerEventB];
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'not_found' }) // open: records denial
+        .mockResolvedValueOnce({ status: 'unavailable' }) // submit 1: WS returns newer B (still blocked, advances floor to B)
+        .mockResolvedValueOnce({ status: 'found', event: V9_NUTZAP_INFO }) // submit 2: REST returns stale A < B (rejected!)
+        .mockResolvedValueOnce({ status: 'found', event: newerEventB }); // submit 3: REST returns B >= B (re-enables!)
+
+      const hook = renderHook(
+        () => useZaps(TARGET, null, vi.fn(), { enabled: true }),
+        { wrapper: floorWrapper },
+      );
+      await waitFor(() => expect(hook.result.current.isResolvingRecipient).toBe(false));
+      expect(hook.result.current.nutzapInfo).toBeNull();
+
+      await act(() => hook.result.current.zap(21, 'WS sees newer B during denial'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+
+      mocks.fetchZapInvoice.mockClear();
+      await act(() => hook.result.current.zap(21, 'Stale REST A must not beat WS B floor'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+
+      mocks.fetchZapInvoice.mockClear();
+      await act(() => hook.result.current.zap(21, 'REST B clears denial at >= floor'));
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lockPubkey: `02${WALLET_XONLY_EVEN}`,
+          eventId: newerEventB.id,
+          createdAt: newerEventB.created_at,
+        }),
+        21,
+        TARGET,
+        'REST B clears denial at >= floor',
+        expect.objectContaining({ refreshRouting: expect.any(Function) }),
+      );
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+    });
+
     it('keeps canReceive false when lud16 does not accept zaps and kind 10019 lacks sat mint support', async () => {
       mocks.nutzapsEnabled = true;
       mocks.resolveZapEndpoint.mockResolvedValue(null);
