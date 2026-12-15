@@ -398,8 +398,9 @@ export function useVideoZaps(
     [rawCashuEvents, targetCoordinate, videoId],
   );
 
+  const nutzapInfoQueryKey = ['nutzap-info-observer', target?.pubkey ?? ''] as const;
   const nutzapInfoQuery = useQuery<{ info: VerifiedNutzapInfo | null; source: 'rest' | 'ws' }>({
-    queryKey: ['nutzap-info-observer', target?.pubkey ?? ''],
+    queryKey: nutzapInfoQueryKey,
     enabled: enabled && !isAuthoritativelyDenied && hasRawPages && hasAnyNutzap && options.recipientNutzapInfo === undefined,
     staleTime: 30_000,
     gcTime: 60_000,
@@ -414,7 +415,7 @@ export function useVideoZaps(
     ),
     queryFn: async ({ signal }) => {
       let source: 'rest' | 'ws' = 'rest';
-      const { info } = await fetchTrackedNutzapInfo(queryClient, {
+      const { info, behindFloor } = await fetchTrackedNutzapInfo(queryClient, {
         apiUrl,
         nostr: nostr as NutzapInfoRelayClient,
         pubkey: target!.pubkey,
@@ -425,6 +426,13 @@ export function useVideoZaps(
           source = resolvedSource;
         },
       });
+      // An answer below the shared revision floor (an older revision, or an empty
+      // relay read after a verified one) is not an authoritative change, so keep the
+      // routing these rows were verified with, and keep polling while on the relay.
+      const previous = behindFloor
+        ? queryClient.getQueryData<{ info: VerifiedNutzapInfo | null; source: 'rest' | 'ws' }>(nutzapInfoQueryKey)
+        : undefined;
+      if (previous) return { info: previous.info, source };
       return { info, source };
     },
   });

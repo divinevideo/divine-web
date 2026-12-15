@@ -22,6 +22,7 @@ import {
   V9_NUTZAP_INFO,
   V9_VIDEO_D_TAG,
   V9_VIDEO_ID,
+  WALLET_XONLY_EVEN,
   WALLET_XONLY_ODD,
 } from '@/lib/cashu/testVectors';
 import { createConcurrencyLimiter, useVideoZaps } from './useVideoZaps';
@@ -122,6 +123,81 @@ beforeEach(() => {
 });
 
 describe('useVideoZaps', () => {
+  it('keeps verified Cashu rows when a later relay poll serves a revision the shared floor rejects as regressed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: null, has_more: false },
+      });
+      const verifyDleq = vi.fn(async () => true);
+      const current = parseNutzapInfo(V9_NUTZAP_INFO)!;
+      const older = { ...current, lockPubkey: '02' + WALLET_XONLY_EVEN };
+      mocks.fetchVerifiedNutzapInfo
+        .mockImplementationOnce(async (params: { onSource?: (s: 'rest' | 'ws') => void; onOutcome?: (o: unknown) => void }) => {
+          params.onOutcome?.({ source: 'ws', kind: 'event', revision: { createdAt: 2000, eventId: 'b'.repeat(64) }, active: true });
+          params.onSource?.('ws');
+          return current;
+        })
+        .mockImplementation(async (params: { onSource?: (s: 'rest' | 'ws') => void; onOutcome?: (o: unknown) => void }) => {
+          // lagging relay node serves the superseded revision (older created_at)
+          params.onOutcome?.({ source: 'ws', kind: 'event', revision: { createdAt: 1000, eventId: 'a'.repeat(64) }, active: true });
+          params.onSource?.('ws');
+          return older;
+        });
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8), { timeout: 3000 });
+      // Give a re-verification against the downgraded routing time to land.
+      await new Promise((r) => setTimeout(r, 500));
+      expect(result.current.cashuTotalSats).toBe(8);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps verified Cashu rows when a later relay poll returns an empty EOSE below the revision floor', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: null, has_more: false },
+      });
+      const verifyDleq = vi.fn(async () => true);
+      const current = parseNutzapInfo(V9_NUTZAP_INFO)!;
+      mocks.fetchVerifiedNutzapInfo
+        .mockImplementationOnce(async (params: { onSource?: (s: 'rest' | 'ws') => void; onOutcome?: (o: unknown) => void }) => {
+          params.onOutcome?.({ source: 'ws', kind: 'event', revision: { createdAt: 2000, eventId: 'b'.repeat(64) }, active: true });
+          params.onSource?.('ws');
+          return current;
+        })
+        .mockImplementation(async (params: { onSource?: (s: 'rest' | 'ws') => void; onOutcome?: (o: unknown) => void }) => {
+          // lagging relay node answers EOSE without the verified revision
+          params.onOutcome?.({ source: 'ws', kind: 'empty' });
+          params.onSource?.('ws');
+          return null;
+        });
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper() });
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8), { timeout: 3000 });
+      // Give a re-verification against the downgraded routing time to land.
+      await new Promise((r) => setTimeout(r, 500));
+      expect(result.current.cashuTotalSats).toBe(8);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('fetches from Funnelcake REST first, verifies 9321 nutzaps, and paginates with cursor', async () => {
     mocks.fetchVideoZaps
       .mockResolvedValueOnce({

@@ -16,6 +16,15 @@ interface SendRoutingFloor {
   denialEpoch: number;
 }
 
+interface RoutingOutcomeResult {
+  canSend: boolean;
+  /**
+   * The lookup answered below what this record already verified: a revision older than the
+   * floor, or an empty relay read after a verified revision. Neither is an authoritative change.
+   */
+  behindFloor: boolean;
+}
+
 const MAX_TRACKED_RECIPIENTS = 500;
 const floorsByClient = new WeakMap<QueryClient, Map<string, SendRoutingFloor>>();
 
@@ -33,8 +42,11 @@ function recordRoutingOutcome(
   pubkey: string,
   outcome: VerifiedNutzapInfoOutcome | undefined,
   startedDenialEpoch: number,
-): boolean {
-  if (!outcome || outcome.kind === 'empty') return false;
+): RoutingOutcomeResult {
+  if (!outcome) return { canSend: false, behindFloor: false };
+  if (outcome.kind === 'empty') {
+    return { canSend: false, behindFloor: floors.get(pubkey)?.highestRevision !== undefined };
+  }
 
   const floor = floors.get(pubkey) ?? { denialEpoch: 0, restDeniedOrWithdrawn: false };
   if (outcome.kind === 'not_found') {
@@ -42,7 +54,7 @@ function recordRoutingOutcome(
     floor.restDeniedOrWithdrawn = true;
   } else {
     if (floor.highestRevision && isRegressedNutzapInfo(outcome.revision, floor.highestRevision)) {
-      return false;
+      return { canSend: false, behindFloor: true };
     }
     floor.highestRevision = outcome.revision;
     if (outcome.source === 'rest' && outcome.active && startedDenialEpoch === floor.denialEpoch) {
@@ -56,7 +68,10 @@ function recordRoutingOutcome(
     if (oldest !== undefined) floors.delete(oldest);
   }
   floors.set(pubkey, floor);
-  return outcome.kind === 'event' && outcome.active && !floor.restDeniedOrWithdrawn;
+  return {
+    canSend: outcome.kind === 'event' && outcome.active && !floor.restDeniedOrWithdrawn,
+    behindFloor: false,
+  };
 }
 
 export async function fetchTrackedNutzapInfo(
@@ -72,6 +87,6 @@ export async function fetchTrackedNutzapInfo(
       outcome = observed;
     },
   });
-  const canSend = recordRoutingOutcome(floors, params.pubkey, outcome, startedDenialEpoch);
-  return { info, sendInfo: canSend ? info : null };
+  const { canSend, behindFloor } = recordRoutingOutcome(floors, params.pubkey, outcome, startedDenialEpoch);
+  return { info, sendInfo: canSend ? info : null, behindFloor };
 }
