@@ -12,11 +12,12 @@ import {
   getDefaultPageMeta,
   isVideoPreviewRestricted,
   safeDecodeURIComponent,
+  videoMediaUrl,
   type PageMeta,
   type ProfileApiResponse,
   type VideoApiResponse,
 } from '../src/lib/serverSocialMeta';
-import { archiveMediaHash, checkArchiveMedia, isArchiveClip } from '../src/lib/archiveMedia';
+import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../src/lib/archiveMedia';
 import { getDiscoveryMeta } from '../src/lib/discoveryMeta';
 import { getProgressive720pUrl } from '../src/lib/divineMediaUrls';
 import { parseCoordinateWithOptionalDTag } from '../src/lib/nostrCoordinates';
@@ -211,14 +212,19 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
       ? new URL(`/v/${encodedId}`, 'https://divine.video')
       : new URL(`/video/${lookupId}`, url);
     const meta = buildVideoPageMeta(pageUrl, payload);
-    if (!checkMedia || isVideoPreviewRestricted(payload)) return meta;
+    if (!checkMedia) return meta;
+    const requestModeration = (endpoint: string) => fetch(endpoint, { signal: AbortSignal.timeout(5000) });
+    if (isVideoPreviewRestricted(payload)) {
+      // The age label already omits media, but a blocked blob removes the preview, as on the app's /v/ route.
+      const hashes = [payload, exactPayload].map(source => source && archiveMediaHash(source, videoMediaUrl(source)));
+      return await isArchiveMediaBlocked(hashes, requestModeration) ? null : meta;
+    }
     const hash = archiveMediaHash(payload, meta.videoUrl);
     if (exactPayload) {
       const exactMeta = buildVideoPageMeta(pageUrl, exactPayload);
       if (archiveMediaHash(exactPayload, exactMeta.videoUrl) !== hash) return null;
     }
-    const decision = await checkArchiveMedia(hash, endpoint =>
-      fetch(endpoint, { signal: AbortSignal.timeout(5000) }));
+    const decision = await checkArchiveMedia(hash, requestModeration);
     if (decision === 'blocked') return null;
     return decision === 'age' ? buildVideoPageMeta(pageUrl, { ...payload, age_restricted: true }) : meta;
   } catch {

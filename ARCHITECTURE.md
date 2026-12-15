@@ -301,7 +301,9 @@ restrictions means the blob has not been scanned. It plays on direct links
 and keeps its preview, matching mobile. Failed lookups and malformed responses
 keep media covered. HLS fallbacks must belong to the same blob.
 Blocked, quarantined or deleted media is unavailable,
-and an age restriction still requires verification in the player. Both edges
+and an age restriction still requires verification in the player. Edge
+previews of age-restricted clips already omit media, so a confirmed block
+still removes them while a failed check keeps the media-free card. Both edges
 also check clips tagged as Vine archives on `/video/` and `/embed/`. Ordinary
 non-archive embeds do not depend on the archive moderation lookup.
 

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { ArchiveLookupRejectedError, archiveMediaHash, checkArchiveMedia, MissingArchiveHashError } from './archiveMedia';
+import {
+  ArchiveLookupRejectedError,
+  archiveMediaHash,
+  checkArchiveMedia,
+  isArchiveMediaBlocked,
+  MissingArchiveHashError,
+} from './archiveMedia';
 
 describe('archiveMediaHash', () => {
   const hash = 'b'.repeat(64);
@@ -144,5 +150,27 @@ describe('checkArchiveMedia', () => {
       moderated: true, status: 'delete', action: 'DELETE',
       blocked: false, quarantined: false, age_restricted: false, needs_review: false,
     })).resolves.toBe('blocked');
+  });
+});
+
+describe('isArchiveMediaBlocked', () => {
+  const blocked = 'a'.repeat(64);
+  const safe = 'b'.repeat(64);
+  const answers: Record<string, object> = {
+    [blocked]: { sha256: blocked, moderated: true, status: 'permanent_ban', action: 'PERMANENT_BAN', blocked: true, age_restricted: false, quarantined: false, needs_review: true },
+    [safe]: { sha256: safe, moderated: true, status: 'safe', action: 'SAFE', blocked: false, age_restricted: false, quarantined: false, needs_review: false },
+  };
+  const request = async (url: string) => {
+    const hash = url.slice(-64);
+    return answers[hash] ? Response.json(answers[hash]) : new Response('', { status: 503 });
+  };
+
+  it('reports a block on any of the given blobs', async () => {
+    await expect(isArchiveMediaBlocked([safe, blocked], request)).resolves.toBe(true);
+  });
+
+  it('does not treat a public, unavailable or missing answer as a block', async () => {
+    await expect(isArchiveMediaBlocked([safe, 'c'.repeat(64), undefined], request)).resolves.toBe(false);
+    await expect(isArchiveMediaBlocked([], request)).resolves.toBe(false);
   });
 });

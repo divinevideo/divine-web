@@ -455,6 +455,42 @@ describe('original classic video paths', () => {
     }
   });
 
+  it.each(['PERMANENT_BAN', 'SAFE'])('applies a %s blob answer to an age-labelled archive clip', async (action) => {
+    const sha256 = 'f'.repeat(64);
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === `https://moderation-api.divine.video/check-result/${sha256}`) {
+        return Response.json({
+          sha256, moderated: true, action, status: action.toLowerCase(),
+          blocked: action === 'PERMANENT_BAN', quarantined: false, age_restricted: false,
+          needs_review: action === 'PERMANENT_BAN',
+        });
+      }
+      return Response.json({
+        event: {
+          id: eventId,
+          content: 'Labelled classic',
+          tags: [
+            ['platform', 'vine'],
+            ['title', 'Labelled classic'],
+            ['l', 'nudity', 'content-warning'],
+            ['imeta', 'url https://media.example/labelled.mp4', 'image https://media.example/labelled.jpg'],
+          ],
+        },
+        stats: { sha256, moderation_labels: [] },
+      });
+    });
+    try {
+      for (const [path, agent] of [['/v/labelled', 'Mozilla/5.0'], ['/v/labelled', 'Twitterbot/1.0'], [`/video/${eventId}`, 'Twitterbot/1.0']]) {
+        const html = await (await dispatch(path, 'divine.video', { 'User-Agent': agent })).text();
+        expect(html.includes('Labelled classic')).toBe(action === 'SAFE');
+        expect(html).not.toContain('media.example/labelled');
+      }
+      expect(kv.has('page:v:labelled')).toBe(action === 'SAFE');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('keeps player cards and embeds for an unscanned archive clip', async () => {
     const media = 'https://media.example/unscanned.mp4';
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {

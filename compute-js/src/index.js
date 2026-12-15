@@ -2,7 +2,7 @@
 // ABOUTME: Handles www redirects, external redirects, NIP-05 from KV, subdomain profiles, dynamic OG tags, and SPA fallback
 
 /// <reference types="@fastly/js-compute" />
-import { archiveMediaHash, checkArchiveMedia, isArchiveClip } from '../../src/lib/archiveMedia.ts';
+import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../../src/lib/archiveMedia.ts';
 import { env } from 'fastly:env';
 import { KVStore } from 'fastly:kv-store';
 import { SecretStore } from 'fastly:secret-store';
@@ -1176,17 +1176,24 @@ async function fetchVideoMetadataWithStatus(
     if (!primary.archive && (!verifyExactEvent || ordinaryEmbed)) return primary;
     const meta = primary.meta;
     if (!meta.id) return { status: 'error' };
+    let exactHash;
     if (meta.id.toLowerCase() !== decodeRouteId(videoId).toLowerCase()) {
       const exact = await fetchSingleVideoMetadataWithStatus(encodeURIComponent(meta.id), funnelcakeTarget);
       if (exact.status !== 'ok') return exact;
       if (exact.meta.id !== meta.id) return { status: 'error' };
       meta.age_restricted ||= exact.meta.age_restricted;
       meta.has_content_warning ||= exact.meta.has_content_warning;
+      exactHash = exact.hash;
       if ((isLegacyAlias || primary.archive) && !meta.age_restricted && exact.hash !== primary.hash) {
         return { status: 'error' };
       }
     }
-    if ((isLegacyAlias || primary.archive) && !meta.age_restricted) {
+    if ((isLegacyAlias || primary.archive) && meta.age_restricted) {
+      // The age label already omits media, but a blocked blob removes the page, as on the app's /v/ route.
+      if (await isArchiveMediaBlocked([primary.hash, exactHash], fetchArchiveModeration)) {
+        return { status: 'not_found' };
+      }
+    } else if (isLegacyAlias || primary.archive) {
       if (meta.videoUrl || meta.thumbnail !== DEFAULT_OG_IMAGE) {
         const decision = await checkArchiveMedia(primary.hash, fetchArchiveModeration);
         if (decision === 'blocked') return { status: 'not_found' };

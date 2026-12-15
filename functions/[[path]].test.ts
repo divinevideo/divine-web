@@ -285,6 +285,43 @@ describe('functions/[[path]]', () => {
     expect(embed.headers.get('cache-control')).toBe('no-store');
   });
 
+  it.each(['QUARANTINE', 'SAFE'])('applies a %s blob answer to an age-labelled archive clip', async (action) => {
+    const sha256 = 'f'.repeat(64);
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/index.html')) return new Response(INDEX_HTML);
+      if (url === `https://moderation-api.divine.video/check-result/${sha256}`) {
+        return Response.json({
+          sha256, moderated: true, action, status: action.toLowerCase(),
+          blocked: false, quarantined: action === 'QUARANTINE', age_restricted: false,
+          needs_review: action === 'QUARANTINE',
+        });
+      }
+      return Response.json({
+        event: {
+          id: ARCHIVE_EVENT_ID,
+          content: 'Labelled classic',
+          tags: [
+            ['platform', 'vine'],
+            ['title', 'Labelled classic'],
+            ['l', 'nudity', 'content-warning'],
+            ['imeta', 'url https://media.example/labelled.mp4', 'image https://media.example/labelled.jpg'],
+          ],
+        },
+        stats: { sha256, moderation_labels: [] },
+      });
+    }));
+    for (const path of ['/v/labelled', `/video/${ARCHIVE_EVENT_ID}`]) {
+      const html = await (await onRequest({
+        request: new Request(`https://divine.video${path}`),
+        next: async () => new Response(null, { status: 404 }),
+        env: {},
+      })).text();
+      expect(html.includes('Labelled classic')).toBe(action === 'SAFE');
+      expect(html).not.toContain('media.example/labelled');
+    }
+  });
+
   it.each(['age', 'warning', 'wrong event', 'conflicting hash'])('withholds /v/ media when the exact event adds a restriction or differs (%s)', async reason => {
     const restrictedEventId = 'e'.repeat(64);
     const baseFetch = vi.mocked(fetch).getMockImplementation()!;

@@ -274,6 +274,11 @@ export function isVideoPreviewRestricted(payload: VideoApiResponse): boolean {
     || hasAgeRestrictedContentWarning(payload.event.tags);
 }
 
+/** The clip's media URL, including when its preview withholds media. */
+export function videoMediaUrl(payload: VideoApiResponse): string | undefined {
+  return parseImeta(payload.event.tags).url;
+}
+
 export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMeta {
   const authorName = cleanText(payload.stats?.author_name);
   const title = pickFirstNonEmpty(

@@ -129,3 +129,24 @@ export async function checkArchiveMedia(
   }
   return result.age_restricted ? 'age' : 'public';
 }
+
+/**
+ * Whether any of the given blobs is confirmed blocked. Edge previews of
+ * age-restricted clips already omit media, so they consult this instead of
+ * `checkArchiveMedia`: a confirmed block still removes the page, and an
+ * unavailable or unusable answer keeps the media-free preview.
+ */
+export async function isArchiveMediaBlocked(
+  hashes: Array<string | undefined>,
+  request: (url: string) => Promise<Response>,
+): Promise<boolean> {
+  for (const hash of new Set(hashes)) {
+    if (!hash) continue;
+    try {
+      if (await checkArchiveMedia(hash, request) === 'blocked') return true;
+    } catch {
+      // Not a confirmed block; the caller keeps its media-free preview.
+    }
+  }
+  return false;
+}
