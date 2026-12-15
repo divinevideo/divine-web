@@ -12,7 +12,7 @@ import { VideoPage } from './VideoPage';
 import { LegacyVineVideoPage } from './LegacyVineVideoPage';
 import { NIP19Page } from './NIP19Page';
 import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
-import { checkArchiveMedia } from '@/lib/archiveMedia';
+import { ArchiveLookupRejectedError, checkArchiveMedia } from '@/lib/archiveMedia';
 import { initializeI18n } from '@/lib/i18n';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import type { ParsedVideoData } from '@/types/video';
@@ -311,8 +311,9 @@ describe('VideoPage author-named video links', () => {
   });
 
   it.each([
-    'missing hash', 'different revision', 'bad request', 'contradictory unscanned answer', 'unrecognized scanned action',
-    'unusable payload',
+    'missing hash', 'different revision', 'bad request', 'contradictory unscanned answer',
+    'malformed quarantined flag', 'unrecognized scanned action', 'unusable payload',
+    'invalid detail response',
   ])(
     'does not repeat an archive lookup or offer retry for %s', async reason => {
       const clip = {
@@ -321,15 +322,22 @@ describe('VideoPage author-named video links', () => {
       };
       mockFetchVideoById.mockResolvedValueOnce(clip).mockImplementation(async () => {
         if (reason === 'missing hash') return checkArchiveMedia(undefined, vi.fn());
-        if (reason === 'contradictory unscanned answer' || reason === 'unrecognized scanned action') {
+        if (
+          reason === 'contradictory unscanned answer'
+          || reason === 'malformed quarantined flag'
+          || reason === 'unrecognized scanned action'
+        ) {
           const sha256 = 'f'.repeat(64);
           const unscanned = { sha256, status: 'unknown', moderated: false, blocked: false, age_restricted: false };
           return checkArchiveMedia(sha256, async () => Response.json(reason === 'unrecognized scanned action'
             ? { ...unscanned, moderated: true, status: 'delete', action: 'DELETE', quarantined: false, needs_review: false }
-            : { ...unscanned, age_restricted: true }));
+            : reason === 'malformed quarantined flag'
+              ? { ...unscanned, quarantined: 'false' }
+              : { ...unscanned, age_restricted: true }));
         }
         if (reason === 'bad request') throw Object.assign(new Error('Bad request'), { statusCode: 400 });
         if (reason === 'unusable payload') return { ...clip, d_tag: undefined, tags: [], kind: undefined };
+        if (reason === 'invalid detail response') throw new ArchiveLookupRejectedError('Invalid video lookup response');
         return { ...clip, id: 'e'.repeat(64) };
       });
       client = renderAt('/v/legacy12345', new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } }));

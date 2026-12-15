@@ -94,7 +94,9 @@ export async function checkArchiveMedia(
   if (!response.ok) throw new Error('Archive media lookup unavailable');
   const result = await response.json();
   if (normalizeHash(result?.sha256) !== hash || typeof result.blocked !== 'boolean'
-    || typeof result.age_restricted !== 'boolean' || typeof result.moderated !== 'boolean') {
+    || typeof result.age_restricted !== 'boolean' || typeof result.moderated !== 'boolean'
+    || (result.quarantined !== undefined && typeof result.quarantined !== 'boolean')
+    || (result.needs_review !== undefined && typeof result.needs_review !== 'boolean')) {
     throw new ArchiveLookupRejectedError('Invalid archive media result');
   }
   const action = typeof result.action === 'string' ? result.action.toUpperCase() : undefined;

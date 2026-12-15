@@ -22,7 +22,7 @@ import type { NostrSigner } from '@nostrify/nostrify';
 import { createNip98AuthHeader } from '@/lib/nip98Auth';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
 import { extractVideoMetadata } from '@/lib/videoParser';
-import { archiveMediaHash, checkArchiveMedia, divineMediaHash } from './archiveMedia';
+import { ArchiveLookupRejectedError, archiveMediaHash, checkArchiveMedia, divineMediaHash } from './archiveMedia';
 import { shareRequest } from '@/lib/sharedRequest';
 
 /**
@@ -837,7 +837,13 @@ export async function fetchVideoById(
           15000,
         );
 
-      if (response && response.event) {
+      if (
+        response
+        && response.event
+        && Array.isArray(response.event.tags)
+        && response.stats
+        && typeof response.stats === 'object'
+      ) {
         debugLog(`[FunnelcakeClient] Found video via direct lookup`);
         // Transform the response to FunnelcakeVideoRaw format
         const event = response.event;
@@ -896,7 +902,7 @@ export async function fetchVideoById(
         };
       }
       if (options?.throwOnError && identifier !== '.' && identifier !== '..') {
-        throw new FunnelcakeApiError('Invalid video lookup response', 502);
+        throw new ArchiveLookupRejectedError('Invalid video lookup response');
       }
     } catch (err) {
       if (isAbortRequestError(err)) {

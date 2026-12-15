@@ -1212,13 +1212,24 @@ describe('funnelcakeClient', () => {
 
     it('returns null only on 404/410 and throws on malformed 200 responses when throwOnError is set', async () => {
       const { fetchVideoById } = await import('./funnelcakeClient');
+      const { ArchiveLookupRejectedError } = await import('./archiveMedia');
 
       vi.mocked(global.fetch).mockResolvedValueOnce(
         new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } }),
       );
       await expect(
         fetchVideoById(API_URL, 'clip-malformed', undefined, undefined, { throwOnError: true }),
-      ).rejects.toThrow('Invalid video lookup response');
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ event: { id: 'a'.repeat(64), tags: [] } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-missing-stats', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
 
       vi.mocked(global.fetch).mockResolvedValueOnce(
         new Response('Not Found', { status: 404 }),
@@ -1240,9 +1251,10 @@ describe('funnelcakeClient', () => {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }));
-      await expect(
-        fetchVideoById(API_URL, 'clip-503', TEST_PUBKEY, undefined, { throwOnError: true }),
-      ).rejects.toThrow();
+      const err503 = await fetchVideoById(API_URL, 'clip-503', TEST_PUBKEY, undefined, { throwOnError: true })
+        .catch(e => e);
+      expect(err503).toBeInstanceOf(Error);
+      expect(err503).not.toBeInstanceOf(ArchiveLookupRejectedError);
     });
   });
 });

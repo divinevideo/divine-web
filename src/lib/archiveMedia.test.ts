@@ -82,7 +82,7 @@ describe('checkArchiveMedia', () => {
     { sha256: 'b'.repeat(64) }, { status: 'error' }, { status: undefined }, { moderated: undefined },
     { age_restricted: true }, { action: 'AGE_RESTRICTED' },
     { blocked: undefined }, { age_restricted: undefined }, { action: 'SAFE' }, { moderated: true },
-    { needs_review: true },
+    { needs_review: true }, { needs_review: 'false' }, { quarantined: 'false' }, { quarantined: null },
   ])('withholds an incomplete or contradictory unscanned answer (%j)', async fields => {
     await expect(check(fields)).rejects.toThrow();
   });
@@ -90,6 +90,8 @@ describe('checkArchiveMedia', () => {
   it.each([
     ['a mismatched hash', { sha256: 'b'.repeat(64) }],
     ['a contradictory unscanned answer', { age_restricted: true }],
+    ['a malformed quarantined flag', { quarantined: 'false' }],
+    ['a malformed needs_review flag', { needs_review: 'false' }],
     ['an unrecognized scanned action', { moderated: true, status: 'delete', action: 'DELETE', quarantined: false, needs_review: false }],
   ])('marks %s as rejected, so repeating the lookup cannot help', async (_label, fields) => {
     await expect(check(fields)).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
