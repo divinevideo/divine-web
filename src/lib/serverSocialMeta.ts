@@ -7,6 +7,33 @@ const CATEGORY_LABEL_OVERRIDES: Record<string, string> = {
 };
 
 const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const WARN_ONLY_CONTENT_WARNING_LABELS = new Set(['flashing-lights', 'spoiler', 'misleading']);
+
+/**
+ * Mirrors `contentWarningsRequireAge(parseContentWarningLabels(tags))` in
+ * `src/lib/contentWarnings.ts` without pulling Vite path aliases into edge code.
+ */
+function hasAgeRestrictedContentWarning(tags: string[][] | undefined): boolean {
+  if (!Array.isArray(tags)) return false;
+  for (const tag of tags) {
+    if (!Array.isArray(tag)) continue;
+    const [name, value, namespace] = tag;
+    if (name === 'l' && namespace === 'content-warning' && typeof value === 'string') {
+      const normalized = value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-');
+      if (normalized && !WARN_ONLY_CONTENT_WARNING_LABELS.has(normalized)) {
+        return true;
+      }
+    } else if (name === 'content-warning') {
+      const normalized = typeof value === 'string'
+        ? value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-')
+        : '';
+      if (!normalized || !WARN_ONLY_CONTENT_WARNING_LABELS.has(normalized)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 export interface PageMeta {
   title: string;
@@ -31,7 +58,12 @@ export interface VideoApiResponse {
   };
   stats?: {
     author_name?: string;
+    sha256?: string;
+    age_restricted?: boolean;
+    moderation_status?: string;
   };
+  age_restricted?: boolean;
+  moderation_status?: string;
 }
 
 export interface ProfileApiResponse {
@@ -234,6 +266,19 @@ export function extractCategoryName(pathname: string): string | null {
   return safeDecodeURIComponent(match[1]);
 }
 
+export function isVideoPreviewRestricted(payload: VideoApiResponse): boolean {
+  return payload.age_restricted === true
+    || payload.moderation_status === 'age_restricted'
+    || payload.stats?.age_restricted === true
+    || payload.stats?.moderation_status === 'age_restricted'
+    || hasAgeRestrictedContentWarning(payload.event.tags);
+}
+
+/** The clip's media URL, including when its preview withholds media. */
+export function videoMediaUrl(payload: VideoApiResponse): string | undefined {
+  return parseImeta(payload.event.tags).url;
+}
+
 export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMeta {
   const authorName = cleanText(payload.stats?.author_name);
   const title = pickFirstNonEmpty(
@@ -256,7 +301,8 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
     200
   );
 
-  const media = parseImeta(payload.event.tags);
+  const isAgeRestricted = isVideoPreviewRestricted(payload);
+  const media = isAgeRestricted ? {} : parseImeta(payload.event.tags);
 
   const hasPlayableVideo = Boolean(media.url);
 
@@ -266,7 +312,7 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
     ogType: 'video.other',
     url: url.toString(),
     image: media.image || DEFAULT_OG_IMAGE,
-    imageAlt: title,
+    imageAlt: isAgeRestricted ? 'Divine' : title,
     twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
     videoUrl: media.url,
     videoMimeType: media.mimeType,

@@ -603,6 +603,47 @@ describe('funnelcakeClient', () => {
       );
       expect(timeoutSpy).toHaveBeenCalledWith(15000);
     });
+
+    it.each<
+      [string, { age_restricted?: boolean; moderation_status?: string; stats: { age_restricted?: boolean; moderation_status?: string } }]
+    >([
+      ['top-level age_restricted', { age_restricted: true, stats: {} }],
+      ['top-level moderation_status', { moderation_status: 'age_restricted', stats: {} }],
+      ['stats.age_restricted', { stats: { age_restricted: true } }],
+      ['stats.moderation_status', { stats: { moderation_status: 'age_restricted' } }],
+    ])('preserves %s from /api/videos/{id} into transformFunnelcakeVideo', async (_label, variant) => {
+      const id = 'd'.repeat(64);
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        ...(variant.age_restricted ? { age_restricted: true } : {}),
+        ...(variant.moderation_status ? { moderation_status: variant.moderation_status } : {}),
+        event: {
+          id,
+          pubkey: TEST_PUBKEY,
+          kind: 34236,
+          created_at: 1_700_000_000,
+          content: 'Restricted clip',
+          tags: [
+            ['d', 'restricted-id'],
+            ['title', 'Restricted classic'],
+            ['imeta', 'url https://media.example/restricted.mp4', 'm video/mp4', 'image https://media.example/restricted.jpg'],
+          ],
+          sig: '0'.repeat(128),
+        },
+        stats: {
+          reactions: 0,
+          comments: 0,
+          reposts: 0,
+          engagement_score: 0,
+          trending_score: 0,
+          ...variant.stats,
+        },
+      }));
+
+      const raw = await fetchVideoById(API_URL, 'restricted-id');
+      expect(raw).not.toBeNull();
+      const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      expect(transformFunnelcakeVideo(raw!)?.ageRestricted).toBe(true);
+    });
   });
 
   describe('notification auth requests', () => {
@@ -1402,6 +1443,176 @@ describe('funnelcakeClient', () => {
       vi.mocked(global.fetch).mockRejectedValueOnce(new TypeError('network down'));
       await expect(fetchEventById(API_URL, rawEvent.id)).rejects.toThrow('network down');
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+  describe('fetchVideoById throwOnError', () => {
+    it.each(['480p', '720p'])('plays a verified HLS-only archive rendition (%s)', async quality => {
+      const id = 'a'.repeat(64);
+      const sha256 = 'e'.repeat(64);
+      const playlist = `https://media.divine.video/${sha256}/hls/stream_${quality}.m3u8`;
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '',
+          tags: [['d', 'classic'], ['imeta', `url ${playlist}`, 'm application/x-mpegURL']],
+        },
+        stats: {},
+      })).mockResolvedValueOnce(Response.json({ sha256, moderated: true, action: 'SAFE', status: 'safe', needs_review: false, quarantined: false, age_restricted: false, blocked: false }));
+      const raw = await fetchVideoById(API_URL, id, undefined, undefined, {
+        throwOnError: true, verifyArchiveMedia: true,
+      });
+      expect(raw).toMatchObject({ video_url: playlist, hls_url: playlist });
+      expect(global.fetch).toHaveBeenCalledWith(`https://moderation-api.divine.video/check-result/${sha256}`, expect.anything());
+    });
+
+    it('does not treat a different revision’s blocked media as removal of the requested event', async () => {
+      const id = 'a'.repeat(64);
+      const sha256 = 'e'.repeat(64);
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '',
+          tags: [['d', 'classic'], ['imeta', 'url https://media.example/revision.mp4', 'm video/mp4']],
+        },
+        stats: { sha256, age_restricted: true },
+      })).mockResolvedValueOnce(Response.json({ sha256, moderated: true, age_restricted: true, blocked: true }));
+      const result = await fetchVideoById(API_URL, 'd'.repeat(64), undefined, undefined, {
+        throwOnError: true, verifyArchiveMedia: true,
+      });
+      expect(result).toMatchObject({ id, age_restricted: true });
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['public', 'same blob', 'age', 'conflicting age', 'blocked', 'unavailable', 'wrong hash', 'missing hash', 'unknown', 'incomplete'])(
+      'checks the archive blob against the public moderation result (%s)', async (outcome) => {
+        const id = 'd'.repeat(64);
+        const sha256 = 'e'.repeat(64);
+        const hls = outcome === 'same blob'
+          ? `https://media.divine.video/${sha256}/hls/master.m3u8`
+          : 'https://media.example/other.m3u8';
+        vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+          event: {
+            id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '',
+            tags: [['d', 'classic'], ['imeta', 'url https://media.example/clip.mp4', 'm video/mp4', `hls ${hls}`]],
+          },
+          stats: { moderation_labels: [], sha256: outcome === 'missing hash' ? '' : sha256 },
+        })).mockResolvedValueOnce(outcome === 'unavailable'
+          ? new Response(null, { status: 503 })
+          : Response.json({
+            sha256: outcome === 'wrong hash' ? 'c'.repeat(64) : sha256,
+            ...(outcome === 'unknown' ? { status: 'unknown' }
+              : { status: 'safe', action: 'SAFE', quarantined: false, needs_review: false }),
+            ...(outcome === 'age' ? { status: 'age_restricted', action: 'AGE_RESTRICTED' } : {}),
+            moderated: outcome !== 'unknown' && outcome !== 'incomplete',
+            age_restricted: outcome === 'age' || outcome === 'conflicting age',
+            blocked: outcome === 'blocked',
+          }));
+        const lookup = fetchVideoById(API_URL, id, undefined, undefined, { throwOnError: true, verifyArchiveMedia: true });
+        if (['unavailable', 'wrong hash', 'missing hash', 'incomplete', 'conflicting age'].includes(outcome)) {
+          await expect(lookup).rejects.toThrow();
+        } else if (outcome === 'blocked') {
+          await expect(lookup).resolves.toBeNull();
+        } else {
+          const raw = await lookup;
+          expect(raw?.id).toBe(id);
+          expect(raw?.hls_url).toBe(outcome === 'same blob' ? hls : undefined);
+          expect(Boolean(raw?.age_restricted)).toBe(outcome === 'age');
+          expect(global.fetch).toHaveBeenCalledWith(`https://moderation-api.divine.video/check-result/${sha256}`, expect.anything());
+        }
+      },
+    );
+
+    it('returns null only on 404/410 and throws on malformed 200 responses when throwOnError is set', async () => {
+      const { fetchVideoById } = await import('./funnelcakeClient');
+      const { ArchiveLookupRejectedError } = await import('./archiveMedia');
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-malformed', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ event: { id: 'a'.repeat(64), tags: [] } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-missing-stats', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({
+          event: { id: 'a'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '', tags: [null] },
+          stats: {},
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-null-tag', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      // A complete event with no stats object is still rejected.
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({
+          event: { id: 'a'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '', tags: [] },
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-no-stats', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      // So is a complete event whose content is not text.
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({
+          event: { id: 'a'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: 42, tags: [] },
+          stats: {},
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-numeric-content', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response('<html>not json</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-invalid-json', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response('Not Found', { status: 404 }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-gone', undefined, undefined, { throwOnError: true }),
+      ).resolves.toBeNull();
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response('Gone', { status: 410 }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-deleted', TEST_PUBKEY, undefined, { throwOnError: true }),
+      ).resolves.toBeNull();
+
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce(new Response('Service Unavailable', { status: 503 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ videos: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }));
+      const err503 = await fetchVideoById(API_URL, 'clip-503', TEST_PUBKEY, undefined, { throwOnError: true })
+        .catch(e => e);
+      expect(err503).toBeInstanceOf(Error);
+      expect(err503).not.toBeInstanceOf(ArchiveLookupRejectedError);
     });
   });
 });

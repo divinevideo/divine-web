@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   componentPatternMatchesPath,
+  componentsClaimPath,
   declaredComponentsClaimExit,
   missingRequiredAasaPaths,
 } from './verify-well-known.mjs';
@@ -40,6 +41,15 @@ describe('verify-well-known universal link guard', () => {
     expect(missingRequiredAasaPaths(servedAasa)).toEqual([]);
   });
 
+  it('claims short links but leaves Series links on the web', () => {
+    const claimsPath = (path) => servedAasa.applinks.details.some(({ components }) =>
+      componentsClaimPath(components, path),
+    );
+
+    expect(claimsPath('/l/Abc12345')).toBe(true);
+    expect(claimsPath(`/series/${'0'.repeat(64)}`)).toBe(false);
+  });
+
   it('reports a required path the association leaves out or excludes', () => {
     expect(missingRequiredAasaPaths({
       applinks: {
@@ -51,6 +61,6 @@ describe('verify-well-known universal link guard', () => {
           ],
         }],
       },
-    })).toEqual(['/profile/*', '/invite/*', '/people-lists/*']);
+    })).toEqual(['/l/*', '/profile/*', '/invite/*', '/people-lists/*']);
   });
 });

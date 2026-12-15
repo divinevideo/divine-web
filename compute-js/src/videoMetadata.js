@@ -4,6 +4,50 @@
 import { cleanText, truncateText } from './ogTags.js';
 
 const DIVINE_ORIGINAL_BLOB_URL = /^https:\/\/media\.divine\.video\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
+const WARN_ONLY_CONTENT_WARNING_LABELS = new Set(['flashing-lights', 'spoiler', 'misleading']);
+
+export function hasAnyContentWarning(tags) {
+  if (!Array.isArray(tags)) return false;
+  for (const tag of tags) {
+    if (!Array.isArray(tag)) continue;
+    const [name, value, namespace] = tag;
+    if (name === 'l' && namespace === 'content-warning' && typeof value === 'string' && value.trim()) {
+      return true;
+    }
+    if (name === 'content-warning') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether any NIP-32 / NIP-36 content-warning tag requires 18+ gating.
+ * Mirrors `contentWarningsRequireAge(parseContentWarningLabels(tags))` in
+ * `src/lib/contentWarnings.ts` (warn-only labels stay public; everything else
+ * including empty/unknown labels fails closed as age-restricted).
+ */
+export function hasAgeRestrictedContentWarning(tags) {
+  if (!Array.isArray(tags)) return false;
+  for (const tag of tags) {
+    if (!Array.isArray(tag)) continue;
+    const [name, value, namespace] = tag;
+    if (name === 'l' && namespace === 'content-warning' && typeof value === 'string') {
+      const normalized = value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-');
+      if (normalized && !WARN_ONLY_CONTENT_WARNING_LABELS.has(normalized)) {
+        return true;
+      }
+    } else if (name === 'content-warning') {
+      const normalized = typeof value === 'string'
+        ? value.trim().toLowerCase().replace(/_/g, '-').replace(/\s+/g, '-')
+        : '';
+      if (!normalized || !WARN_ONLY_CONTENT_WARNING_LABELS.has(normalized)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 /**
  * The progressive 720p MP4 that the media server makes from an original Divine
@@ -19,6 +63,15 @@ export function progressive720pUrl(url) {
 // line breaks included; the SPA holds all of these to the author.
 const ADDRESSABLE_ROUTE_ID = /^\d+:[0-9a-f]{64}:/i;
 
+/** Percent-decode a raw path segment, keeping it as written if it is malformed. */
+export function decodeRouteId(rawId) {
+  try {
+    return decodeURIComponent(rawId);
+  } catch {
+    return rawId;
+  }
+}
+
 /**
  * Whether a raw `/video/:id` segment is an author-named `kind:pubkey:d` route,
  * which the app writes for an naddr1. Funnelcake's `/api/videos/{id}` reads the
@@ -27,13 +80,12 @@ const ADDRESSABLE_ROUTE_ID = /^\d+:[0-9a-f]{64}:/i;
  * and the app resolves the video itself.
  */
 export function isAddressableVideoRouteId(rawId) {
-  let id = rawId;
-  try {
-    id = decodeURIComponent(rawId);
-  } catch {
-    // A malformed escape is not a coordinate the app wrote.
-  }
+  const id = decodeRouteId(rawId);
   return ADDRESSABLE_ROUTE_ID.test(id) || /^(?:naddr|nevent|note)1/i.test(id);
+}
+
+export function videoPageCanonicalUrl(videoId, isLegacyAlias) {
+  return `https://divine.video/${isLegacyAlias ? 'v' : 'video'}/${videoId}`;
 }
 
 export function parseImetaTag(tag) {
@@ -112,9 +164,15 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
   const createdAt = typeof event.created_at === 'number' && Number.isFinite(event.created_at) && event.created_at > 0
     ? event.created_at
     : null;
-  const ageRestricted = stats.age_restricted === true || stats.moderation_status === 'age_restricted';
+  const ageRestricted =
+    result.age_restricted === true
+    || result.moderation_status === 'age_restricted'
+    || stats.age_restricted === true
+    || stats.moderation_status === 'age_restricted'
+    || hasAgeRestrictedContentWarning(event.tags);
 
   return {
+    id: typeof event.id === 'string' ? event.id : null,
     title: title || 'Video on Divine',
     description,
     thumbnail: imeta.image || defaultOgImage,
@@ -133,5 +191,6 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
     originExternalId: getVineExternalId(event),
     created_at: createdAt,
     age_restricted: ageRestricted,
+    has_content_warning: hasAnyContentWarning(event.tags),
   };
 }

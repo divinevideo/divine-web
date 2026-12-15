@@ -25,7 +25,7 @@ export function isNutzapSendEnabled(): boolean {
  */
 export function getDefaultCashuMints(): string[] {
   const raw: unknown = import.meta.env.VITE_CASHU_DEFAULT_MINTS;
-  if (typeof raw !== 'string') return [];
+  if (typeof raw !== 'string' || raw === '') return [];
   return raw.split(',').map((mint) => mint.trim()).filter(Boolean);
 }
 

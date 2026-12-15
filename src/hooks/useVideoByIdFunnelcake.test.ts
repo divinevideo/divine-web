@@ -65,10 +65,14 @@ vi.mock('@/lib/featuredTabsClient', () => ({
   fetchFeaturedTabVideos: mockFetchFeaturedTabVideos,
 }));
 
-vi.mock('@/lib/funnelcakeTransform', () => ({
-  transformFunnelcakeVideo: mockTransformFunnelcakeVideo,
-  transformToVideoPage: mockTransformToVideoPage,
-}));
+vi.mock('@/lib/funnelcakeTransform', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/funnelcakeTransform')>();
+  return {
+    ...actual,
+    transformFunnelcakeVideo: mockTransformFunnelcakeVideo,
+    transformToVideoPage: mockTransformToVideoPage,
+  };
+});
 
 vi.mock('@/hooks/useFeaturedTab', () => ({
   useFeaturedTab: mockUseFeaturedTab,
