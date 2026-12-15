@@ -142,6 +142,59 @@ describe('compilationPlayback', () => {
     expect(getCompilationStartIndex({ play: true, videoId: 'vine-b' }, videos)).toBe(1);
     expect(getCompilationStartIndex({ play: true, videoId: 'missing' }, videos)).toBe(-1);
 
+    // Exact event id match takes precedence over an earlier clip whose vineId matches it.
+    const colliding = [
+      { id: 'other-event', vineId: 'exact-event-id' },
+      { id: 'exact-event-id', vineId: 'classic-d' },
+    ];
+    expect(getCompilationStartIndex({ play: true, videoId: 'exact-event-id' }, colliding)).toBe(1);
+
+    // Legacy ?play=compilation&video=<64-hex-d-tag> links still match by vineId without hanging pagination.
+    const hexDTag = 'd'.repeat(64);
+    const page1WithHexDTag = [{ id: 'a'.repeat(64), vineId: hexDTag }];
+    const legacyHexRequest = parseCompilationPlaybackParams(new URLSearchParams(`play=compilation&video=${hexDTag}`));
+    expect(legacyHexRequest).toEqual({ play: true, start: undefined, videoId: hexDTag, isPlayPath: false });
+    expect(needsMoreVideosForCompilationStart(legacyHexRequest, page1WithHexDTag)).toBe(false);
+    expect(getCompilationStartIndex(legacyHexRequest, page1WithHexDTag)).toBe(0);
+
+    // Explicit exact-event handoffs (#event:<id> / ?play=compilation&event=<id>) keep paginating past a vineId collision.
+    const exactPlayUrl = buildCompilationPlaybackUrl('/search?q=cats', { videoId: hexDTag, exactEventId: true });
+    expect(exactPlayUrl).toBe(`/search/play?q=cats#event:${hexDTag}`);
+    const exactPlayRequest = parseCompilationPlaybackParams(new URLSearchParams('q=cats'), {
+      pathname: '/search/play',
+      hash: `#event:${hexDTag}`,
+    });
+    expect(exactPlayRequest).toEqual({
+      play: true,
+      start: undefined,
+      videoId: hexDTag,
+      exactEventId: true,
+      isPlayPath: true,
+    });
+    expect(needsMoreVideosForCompilationStart(exactPlayRequest, page1WithHexDTag)).toBe(true);
+    expect(getCompilationStartIndex(exactPlayRequest, page1WithHexDTag)).toBe(-1);
+    expect(needsMoreVideosForCompilationStart(
+      exactPlayRequest,
+      [...page1WithHexDTag, { id: hexDTag, vineId: 'classic-d' }],
+    )).toBe(false);
+
+    const exactLegacyUrl = buildCompilationPlaybackUrl('/v/legacy123?source=search&q=cats', {
+      videoId: hexDTag,
+      exactEventId: true,
+    });
+    expect(exactLegacyUrl).toBe(`/v/legacy123?source=search&q=cats&play=compilation&event=${hexDTag}`);
+    expect(parseCompilationPlaybackParams(new URLSearchParams(`play=compilation&event=${hexDTag}`))).toEqual({
+      play: true,
+      start: undefined,
+      videoId: hexDTag,
+      exactEventId: true,
+      isPlayPath: false,
+    });
+
+    // Non-exact videoIds literally starting with "event:" round-trip without setting exactEventId.
+    const literalAnchor = formatCompilationAnchor({ videoId: 'event:clip-1' });
+    expect(parseCompilationAnchor(literalAnchor)).toEqual({ videoId: 'event:clip-1' });
+
     expect(needsMoreVideosForCompilationStart({ play: true, start: 1 }, videos)).toBe(false);
     expect(needsMoreVideosForCompilationStart({ play: true, start: 5 }, videos)).toBe(true);
     expect(needsMoreVideosForCompilationStart({ play: true, videoId: 'missing' }, videos)).toBe(true);

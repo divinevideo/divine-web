@@ -64,7 +64,7 @@ interface MockFullscreenFeedProps {
   videos: ParsedVideoData[];
   onClose: () => void;
   onVideoChange?: (videoId: string, index: number) => void;
-  onAutoAdvanceChange?: (enabled: boolean, index: number) => void;
+  onAutoAdvanceChange?: (enabled: boolean, index: number, videoId?: string) => void;
 }
 
 vi.mock('@/components/FullscreenFeed', () => ({
@@ -95,8 +95,11 @@ function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChang
 
   return (
     <div>
-      <button type="button" onClick={() => onAutoAdvanceChange?.(false, 0)}>
+      <button type="button" onClick={() => onAutoAdvanceChange?.(false, 0, 'video-1')}>
         disable autoplay
+      </button>
+      <button type="button" onClick={() => onAutoAdvanceChange?.(true, 1, 'video-2')}>
+        enable autoplay on video 2
       </button>
       <button type="button" onClick={onClose}>
         close fullscreen
@@ -399,6 +402,21 @@ describe('AppLayout', () => {
     expect(window.location.search).toBe('?q=x&play=compilation&video=video-2');
   });
 
+  it('updates the exact-event param as compilation advances so reopening resumes on the current clip', async () => {
+    const user = userEvent.setup();
+    const replaceStateSpy = vi.fn(originalReplaceState.bind(window.history));
+    window.history.replaceState = replaceStateSpy;
+
+    renderLayout('/v/legacy123?source=search&q=classic&play=compilation&event=video-1');
+    const reportVideo2Button = await screen.findByRole('button', { name: 'report video 2' });
+    replaceStateSpy.mockClear();
+
+    await user.click(reportVideo2Button);
+
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?source=search&q=classic&play=compilation&event=video-2');
+  });
+
   it('clears compilation playback params when fullscreen closes', async () => {
     const user = userEvent.setup();
     const replaceStateSpy = vi.fn(originalReplaceState.bind(window.history));
@@ -460,6 +478,47 @@ describe('AppLayout', () => {
     expect(window.location.pathname).toBe('/search');
     expect(window.location.search).toBe('?q=loops');
     expect(window.location.hash).toBe('');
+  });
+
+  it('restores play=compilation and exact event on /v/ when autoplay is toggled off and back on at a later clip', async () => {
+    const user = userEvent.setup();
+    renderLayout('/v/legacy12345?source=search&q=loops&play=compilation&event=video-2');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    expect(window.location.pathname).toBe('/v/legacy12345');
+    expect(window.location.search).toBe('?source=search&q=loops');
+
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(window.location.pathname).toBe('/v/legacy12345');
+    expect(window.location.search).toBe('?source=search&q=loops&play=compilation&event=video-2');
+  });
+
+  it('preserves the #event: exact-event anchor on /play routes when autoplay is toggled off and back on', async () => {
+    const user = userEvent.setup();
+    renderLayout('/search/play?q=loops#event:video-1');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    expect(window.location.pathname).toBe('/search');
+    expect(window.location.search).toBe('?q=loops');
+    expect(window.location.hash).toBe('');
+
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(window.location.pathname).toBe('/search/play');
+    expect(window.location.search).toBe('?q=loops');
+    expect(window.location.hash).toBe('#event:video-2');
+  });
+
+  it('preserves the exact-event query param on /video/ routes when autoplay is toggled off and back on', async () => {
+    const user = userEvent.setup();
+    renderLayout('/video/abc123?source=search&q=loops&play=compilation&event=video-1');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    expect(window.location.pathname).toBe('/video/abc123');
+    expect(window.location.search).toBe('?source=search&q=loops');
+
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(window.location.pathname).toBe('/video/abc123');
+    expect(window.location.search).toBe('?source=search&q=loops&play=compilation&event=video-2');
   });
 
 });

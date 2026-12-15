@@ -767,3 +767,27 @@ describe('regular video detail references', () => {
     expect(video?.vineId).toBeNull();
   });
 });
+
+describe('transformFunnelcakeResponse same-page moderation deduplication', () => {
+  it('preserves stricter ageRestricted and contentWarnings when an unflagged duplicate precedes a flagged row', () => {
+    const videos = transformFunnelcakeResponse([
+      makeRawVideo({
+        id: '1'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        d_tag: 'shared-vine',
+      }),
+      makeRawVideo({
+        id: '2'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        d_tag: 'shared-vine',
+        age_restricted: true,
+        tags: [['d', 'shared-vine'], ['l', 'nudity', 'content-warning']],
+      }),
+    ]);
+
+    expect(videos).toHaveLength(1);
+    expect(videos[0].id).toBe('1'.repeat(64));
+    expect(videos[0].ageRestricted).toBe(true);
+    expect(videos[0].contentWarnings).toEqual(['nudity']);
+  });
+});

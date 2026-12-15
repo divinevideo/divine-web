@@ -246,6 +246,27 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
 }
 
 /**
+ * Merge moderation restrictions from a duplicate row onto the surviving video
+ * without changing object identity when nothing stricter is added.
+ */
+export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
+  base: T,
+  incoming: ParsedVideoData,
+): T {
+  const mergedAgeRestricted = Boolean(base.ageRestricted || incoming.ageRestricted);
+  const mergedWarnings = incoming.contentWarnings?.length
+    ? Array.from(new Set([...(base.contentWarnings ?? []), ...incoming.contentWarnings]))
+    : base.contentWarnings;
+  const warningsChanged = (mergedWarnings?.length ?? 0) !== (base.contentWarnings?.length ?? 0);
+  if (Boolean(base.ageRestricted) === mergedAgeRestricted && !warningsChanged) return base;
+  return {
+    ...base,
+    ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
+    ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
+  };
+}
+
+/**
  * Transform a Funnelcake API response to an array of ParsedVideoData
  */
 export function transformFunnelcakeResponse(response: FunnelcakeResponse | FunnelcakeVideoRaw[]): ParsedVideoData[] {
@@ -268,14 +289,20 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
     .filter((v): v is ParsedVideoData => v !== null);
 
   // Deduplicate by pubkey:kind:d-tag (addressable event key per NIP-33)
-  // The API may return duplicate rows for the same video
-  const seen = new Set<string>();
-  const videos = transformed.filter(v => {
+  // The API may return duplicate rows for the same video; preserve stricter
+  // moderation flags before dropping duplicates.
+  const indexByKey = new Map<string, number>();
+  const videos: ParsedVideoData[] = [];
+  for (const v of transformed) {
     const key = videoAddress(v);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex !== undefined) {
+      videos[existingIndex] = mergeDuplicateRestrictions(videos[existingIndex], v);
+      continue;
+    }
+    indexByKey.set(key, videos.length);
+    videos.push(v);
+  }
 
   if (videos.length < transformed.length) {
     debugLog(`[FunnelcakeTransform] Deduplicated ${transformed.length} → ${videos.length} videos`);

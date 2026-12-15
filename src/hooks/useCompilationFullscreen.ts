@@ -34,22 +34,39 @@ export function useCompilationFullscreen({
     }),
     [location.hash, location.pathname, searchParams]
   );
-  const { setVideosForFullscreen, updateVideos, enterFullscreen } = useFullscreenFeed();
+  const {
+    state: fullscreenState,
+    setVideosForFullscreen,
+    updateVideos,
+    enterFullscreen,
+    exitFullscreen,
+  } = useFullscreenFeed();
   const hasOpenedRef = useRef(false);
+  const releaseFeedRef = useRef<() => boolean>();
   const fetchedAtProgressRef = useRef<number | null>(null);
   const fetchNextPageRef = useRef(fetchNextPage);
   fetchNextPageRef.current = fetchNextPage;
+  const fullscreenStateRef = useRef(fullscreenState);
+  fullscreenStateRef.current = fullscreenState;
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || videos.length === 0) {
+      const released = releaseFeedRef.current?.();
+      releaseFeedRef.current = undefined;
+      if (released) {
+        const live = fullscreenStateRef.current;
+        if (live.isOpen) {
+          exitFullscreen(live.requestId);
+        }
+      }
       return;
     }
 
-    setVideosForFullscreen([...videos], fetchNextPage, hasNextPage);
-  }, [enabled, fetchNextPage, hasNextPage, setVideosForFullscreen, videos]);
+    releaseFeedRef.current = setVideosForFullscreen([...videos], fetchNextPage, hasNextPage);
+  }, [enabled, exitFullscreen, fetchNextPage, hasNextPage, setVideosForFullscreen, videos]);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || videos.length === 0) {
       return;
     }
 

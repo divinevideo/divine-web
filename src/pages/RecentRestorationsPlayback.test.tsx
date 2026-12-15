@@ -1,21 +1,34 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 
+import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { initializeI18n } from '@/lib/i18n';
 import type { ParsedVideoData } from '@/types/video';
 import RecentRestorationsPage from './RecentRestorationsPage';
 import VideoPage from './VideoPage';
 
-const lookups = vi.hoisted(() => ({ rest: vi.fn(), relay: vi.fn() }));
+const lookups = vi.hoisted(() => ({ rest: vi.fn(), relay: vi.fn(), isDefinitiveNotFound: false }));
 vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
 vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
   useVideoByIdFunnelcake: (options: { enabled: boolean }) => {
     lookups.rest(options);
-    return { video: null, videos: null, isLoading: false, windowOffset: 0, fetchedCount: 0 };
+    return {
+      video: null,
+      directVideo: null,
+      directRevision: null,
+      directPreservedRestrictions: null,
+      videos: null,
+      isLoading: false,
+      isLookupPending: false,
+      isInitialLookupPending: false,
+      isDefinitiveNotFound: Boolean(options.enabled && lookups.isDefinitiveNotFound),
+      windowOffset: 0,
+      fetchedCount: 0,
+    };
   },
 }));
 vi.mock('@/hooks/useVideoNavigation', async (original) => ({
@@ -321,5 +334,663 @@ describe('Restorations playback', () => {
     expect(fetchPage).toHaveBeenCalledTimes(2);
     expect(new URL(fetchPage.mock.calls[1][0]).searchParams.get('batch')).toBe(String(batch));
     expect(client.getQueryData<{ pages: Array<{ batch: number }> }>(gridQuery!.queryKey)?.pages[0].batch).toBe(batch + 3600);
+  });
+
+  it('does not re-insert a muted restoration clip from archive fallback even while the batch is loading', async () => {
+    const mutedId = videoId(0);
+    let resolveBatch!: (response: Response) => void;
+    const pendingBatch = new Promise<Response>((resolve) => { resolveBatch = resolve; });
+    const fetchPage = vi.fn()
+      .mockReturnValueOnce(pendingBatch)
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/legacy-muted?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={mutedId}
+                  archiveVideo={{
+                    id: mutedId,
+                    pubkey: 'a'.repeat(64),
+                    kind: 34236,
+                    createdAt: 1_700_000_000,
+                    content: 'Muted video',
+                    title: 'Muted video',
+                    videoUrl: 'https://media.example/muted.mp4',
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: 'legacy-muted',
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    // Filtered before the batch even resolves so the muted clip never flashes on screen.
+    expect(screen.queryByRole('article', { name: 'Muted video' })).toBeNull();
+    resolveBatch(Response.json({ batch, next_offset: 24, data: [rawVideo(0, 'Muted video'), rawVideo(1)] }));
+    expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Muted video' })).toBeNull();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps restoration pagination active when pinning an un-filtered archive clip absent from page 1', async () => {
+    const pinnedId = '9'.repeat(64);
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [rawVideo(24)] }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/legacy-pinned?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={pinnedId}
+                  archiveVideo={{
+                    id: pinnedId,
+                    pubkey: 'a'.repeat(64),
+                    kind: 34236,
+                    createdAt: 1_700_000_000,
+                    content: 'Pinned archive clip',
+                    title: 'Pinned archive clip',
+                    videoUrl: 'https://media.example/pinned.mp4',
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: 'legacy-pinned',
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    // Seeking automatically fetches page 2 while keeping the pinned archive clip visible.
+    expect(await screen.findByRole('article', { name: 'Pinned archive clip' })).toBeVisible();
+    expect(await screen.findByRole('article', { name: 'Rank 25' })).toBeVisible();
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides a stale restoration batch row when archiveVideo flags it age-restricted and Hide age-restricted is enabled', async () => {
+    const restrictedRow = rawVideo(0, 'Stale unflagged restoration');
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [restrictedRow, rawVideo(1)],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/v/legacy-stale-age?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={restrictedRow.id}
+                    archiveVideo={{
+                      id: restrictedRow.id,
+                      pubkey: restrictedRow.pubkey,
+                      kind: 34236,
+                      createdAt: restrictedRow.created_at,
+                      content: 'Stale unflagged restoration',
+                      title: 'Stale unflagged restoration',
+                      videoUrl: restrictedRow.video_url,
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: restrictedRow.d_tag,
+                      ageRestricted: true,
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+      expect(screen.queryByRole('article', { name: 'Stale unflagged restoration' })).toBeNull();
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
+
+  it('does not pin an unflagged older archive clip when the restoration batch flags a newer event at the same address', async () => {
+    const olderId = '1'.repeat(64);
+    const newerRestrictedRow = {
+      ...rawVideo(0, 'Newer restricted restoration'),
+      d_tag: 'shared-vine-slug',
+      age_restricted: true,
+    };
+    let resolveBatch!: (response: Response) => void;
+    const fetchPage = vi.fn(() => new Promise<Response>((resolve) => {
+      resolveBatch = resolve;
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/v/shared-vine-slug?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={olderId}
+                    archiveVideo={{
+                      id: olderId,
+                      pubkey: newerRestrictedRow.pubkey,
+                      kind: 34236,
+                      createdAt: newerRestrictedRow.created_at - 10,
+                      content: 'Older unflagged archive copy',
+                      title: 'Older unflagged archive copy',
+                      videoUrl: 'https://media.example/older.mp4',
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: 'shared-vine-slug',
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      // Must stay in loading state until the restoration batch establishes eligibility.
+      expect(screen.queryByRole('article', { name: 'Older unflagged archive copy' })).toBeNull();
+      resolveBatch(Response.json({
+        batch,
+        next_offset: null,
+        data: [newerRestrictedRow, rawVideo(1)],
+      }));
+
+      expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+      expect(screen.queryByRole('article', { name: 'Older unflagged archive copy' })).toBeNull();
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
+
+  it('keeps fullscreen stable without a render loop on archive restorations and closes fullscreen if moderation empties the queue', async () => {
+    const row = rawVideo(0, 'Single restoration clip');
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [row],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+
+    let renderCount = 0;
+    function FullscreenObserver() {
+      const { state, enterFullscreen } = useFullscreenFeed();
+      renderCount++;
+      return (
+        <div>
+          <output aria-label="Fullscreen open">{String(state.isOpen)}</output>
+          <button type="button" onClick={() => enterFullscreen(state.videos.length ? state.videos : [{
+            id: row.id,
+            pubkey: row.pubkey,
+            kind: 34236,
+            createdAt: row.created_at,
+            content: 'Single restoration clip',
+            title: 'Single restoration clip',
+            videoUrl: row.video_url,
+            hashtags: [],
+            reposts: [],
+            isVineMigrated: true,
+            vineId: row.d_tag,
+          }], 0)}>
+            Open fullscreen
+          </button>
+        </div>
+      );
+    }
+
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+      const baseArchive = {
+        id: row.id,
+        pubkey: row.pubkey,
+        kind: 34236,
+        createdAt: row.created_at,
+        content: 'Single restoration clip',
+        title: 'Single restoration clip',
+        videoUrl: row.video_url,
+        hashtags: [],
+        reposts: [],
+        isVineMigrated: true,
+        vineId: row.d_tag,
+      };
+      const tree = (ageRestricted: boolean) => (
+        <QueryClientProvider client={client}>
+          <FullscreenFeedProvider>
+            <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+              <FullscreenObserver />
+              <Routes>
+                <Route
+                  path="/v/:legacyVineId"
+                  element={<VideoPage archiveEventId={row.id} archiveVideo={{ ...baseArchive, ageRestricted }} />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </FullscreenFeedProvider>
+        </QueryClientProvider>
+      );
+
+      const view = render(tree(false));
+      expect(await screen.findByRole('article', { name: 'Single restoration clip' })).toBeVisible();
+
+      const countBeforeOpen = renderCount;
+      fireEvent.click(screen.getByRole('button', { name: 'Open fullscreen' }));
+      expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('true');
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+      expect(renderCount - countBeforeOpen).toBeLessThan(10);
+
+      // Refreshed archive metadata marks the sole clip age-restricted:
+      // Hide age-restricted empties the queue and must close the open fullscreen feed.
+      view.rerender(tree(true));
+      await waitFor(() => {
+        expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('false');
+      });
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
+
+  it('shows expired-batch recovery when an uncached restoration batch returns HTTP 410 even with archiveVideo', async () => {
+    const row = rawVideo(0, 'Expired batch archive clip');
+    const fetchPage = vi.fn().mockResolvedValueOnce(new Response('Batch expired', { status: 410 }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={row.id}
+                  archiveVideo={{
+                    id: row.id,
+                    pubkey: row.pubkey,
+                    kind: 34236,
+                    createdAt: row.created_at,
+                    content: 'Expired batch archive clip',
+                    title: 'Expired batch archive clip',
+                    videoUrl: row.video_url,
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: row.d_tag,
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Expired batch archive clip' })).toBeNull();
+  });
+
+  it('hides a restoration clip when an unflagged row precedes a stricter duplicate in the same batch response', async () => {
+    const baseRow = rawVideo(0, 'Same-page duplicate restoration');
+    const flaggedDuplicate = {
+      ...baseRow,
+      id: '8'.repeat(64),
+      age_restricted: true,
+    };
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [baseRow, flaggedDuplicate, rawVideo(1)],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    try {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/v/${baseRow.d_tag}?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={baseRow.id}
+                    archiveVideo={{
+                      id: baseRow.id,
+                      pubkey: baseRow.pubkey,
+                      kind: 34236,
+                      createdAt: baseRow.created_at,
+                      content: 'Same-page duplicate restoration',
+                      title: 'Same-page duplicate restoration',
+                      videoUrl: baseRow.video_url,
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: baseRow.d_tag,
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+      expect(screen.queryByRole('article', { name: 'Same-page duplicate restoration' })).toBeNull();
+    } finally {
+      localStorage.removeItem('hide-age-restricted-videos');
+    }
+  });
+
+  it('stays in loading state when the restoration batch lookup pauses offline with archiveVideo', async () => {
+    const row = rawVideo(0, 'Offline archive clip');
+    const fetchPage = vi.fn();
+    vi.stubGlobal('fetch', fetchPage);
+    onlineManager.setOnline(false);
+    try {
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, retryDelay: 0, networkMode: 'online' } },
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={row.id}
+                    archiveVideo={{
+                      id: row.id,
+                      pubkey: row.pubkey,
+                      kind: 34236,
+                      createdAt: row.created_at,
+                      content: 'Offline archive clip',
+                      title: 'Offline archive clip',
+                      videoUrl: row.video_url,
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: row.d_tag,
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>,
+      );
+
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+      expect(screen.queryByRole('article', { name: 'Offline archive clip' })).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(fetchPage).not.toHaveBeenCalled();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('shows the retry screen instead of archive fallback when the first restoration page returns HTTP 503', async () => {
+    const row = rawVideo(0, 'First-page 503 archive clip');
+    const fetchPage = vi.fn().mockResolvedValue(new Response('Service Unavailable', { status: 503 }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={row.id}
+                  archiveVideo={{
+                    id: row.id,
+                    pubkey: row.pubkey,
+                    kind: 34236,
+                    createdAt: row.created_at,
+                    content: 'First-page 503 archive clip',
+                    title: 'First-page 503 archive clip',
+                    videoUrl: row.video_url,
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: row.d_tag,
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'First-page 503 archive clip' })).toBeNull();
+  });
+
+  it('shows the retry screen instead of archive fallback when seeking a later restoration page returns HTTP 503', async () => {
+    const missingId = '9'.repeat(64);
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [rawVideo(0)] }))
+      .mockResolvedValue(new Response('Service Unavailable', { status: 503 }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/legacy-seek-503?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={missingId}
+                  archiveVideo={{
+                    id: missingId,
+                    pubkey: 'a'.repeat(64),
+                    kind: 34236,
+                    createdAt: 1_700_000_000,
+                    content: 'Seeking 503 archive clip',
+                    title: 'Seeking 503 archive clip',
+                    videoUrl: 'https://media.example/seek503.mp4',
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: 'legacy-seek-503',
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Seeking 503 archive clip' })).toBeNull();
+  });
+
+  it('honors definitive exact-event removal in Restorations playback and closes fullscreen', async () => {
+    const row = rawVideo(0, 'Removed restoration archive clip');
+    const fetchPage = vi.fn().mockResolvedValueOnce(Response.json({
+      batch,
+      next_offset: null,
+      data: [row, rawVideo(1)],
+    }));
+    vi.stubGlobal('fetch', fetchPage);
+    lookups.isDefinitiveNotFound = false;
+
+    function FullscreenProbe() {
+      const { state, enterFullscreen } = useFullscreenFeed();
+      return (
+        <>
+          <output aria-label="Fullscreen open">{String(state.isOpen)}</output>
+          <button
+            type="button"
+            onClick={() => enterFullscreen([{
+              id: row.id,
+              pubkey: row.pubkey,
+              kind: 34236,
+              createdAt: row.created_at,
+              content: 'Removed restoration archive clip',
+              title: 'Removed restoration archive clip',
+              videoUrl: row.video_url,
+              hashtags: [],
+              reposts: [],
+              isVineMigrated: true,
+              vineId: row.d_tag,
+            }], 0)}
+          >
+            Open fullscreen
+          </button>
+        </>
+      );
+    }
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    const tree = () => (
+      <QueryClientProvider client={client}>
+        <FullscreenFeedProvider>
+          <FullscreenProbe />
+          <MemoryRouter initialEntries={[`/v/${row.d_tag}?source=restorations&batch=${batch}`]}>
+            <Routes>
+              <Route
+                path="/v/:legacyVineId"
+                element={(
+                  <VideoPage
+                    archiveEventId={row.id}
+                    archiveVideo={{
+                      id: row.id,
+                      pubkey: row.pubkey,
+                      kind: 34236,
+                      createdAt: row.created_at,
+                      content: 'Removed restoration archive clip',
+                      title: 'Removed restoration archive clip',
+                      videoUrl: row.video_url,
+                      hashtags: [],
+                      reposts: [],
+                      isVineMigrated: true,
+                      vineId: row.d_tag,
+                    }}
+                  />
+                )}
+              />
+            </Routes>
+          </MemoryRouter>
+        </FullscreenFeedProvider>
+      </QueryClientProvider>
+    );
+
+    try {
+      const view = render(tree());
+      expect(await screen.findByRole('article', { name: 'Removed restoration archive clip' })).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Open fullscreen' }));
+      expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('true');
+
+      // Exact-event lookup confirms definitive removal: both inline playback and fullscreen close.
+      lookups.isDefinitiveNotFound = true;
+      view.rerender(tree());
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Load the latest batch' })).toBeVisible();
+        expect(screen.queryByRole('article', { name: 'Removed restoration archive clip' })).toBeNull();
+        expect(screen.getByLabelText('Fullscreen open')).toHaveTextContent('false');
+      });
+    } finally {
+      lookups.isDefinitiveNotFound = false;
+    }
+  });
+
+  it('keeps an eligible archive clip playable when an earlier page contains a different event at the same address', async () => {
+    const newerRow = {
+      ...rawVideo(0, 'Newer version at same address'),
+      d_tag: 'shared-eligible-d',
+    };
+    const pinnedRow = {
+      ...rawVideo(24, 'Pinned eligible archive version'),
+      id: '7'.repeat(64),
+      pubkey: newerRow.pubkey,
+      d_tag: 'shared-eligible-d',
+    };
+    const otherRow = rawVideo(1, 'Other restoration clip');
+    const fetchPage = vi.fn()
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 24, data: [newerRow, otherRow] }))
+      .mockResolvedValueOnce(Response.json({ batch, next_offset: 48, data: [pinnedRow] }));
+    vi.stubGlobal('fetch', fetchPage);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[`/v/shared-eligible-d?source=restorations&batch=${batch}`]}>
+          <Routes>
+            <Route
+              path="/v/:legacyVineId"
+              element={(
+                <VideoPage
+                  archiveEventId={pinnedRow.id}
+                  archiveVideo={{
+                    id: pinnedRow.id,
+                    pubkey: pinnedRow.pubkey,
+                    kind: 34236,
+                    createdAt: pinnedRow.created_at,
+                    content: 'Pinned eligible archive version',
+                    title: 'Pinned eligible archive version',
+                    videoUrl: pinnedRow.video_url,
+                    hashtags: [],
+                    reposts: [],
+                    isVineMigrated: true,
+                    vineId: pinnedRow.d_tag,
+                  }}
+                />
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByRole('article', { name: 'Pinned eligible archive version' })).toBeVisible();
+    expect(await screen.findByRole('article', { name: 'Other restoration clip' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'Newer version at same address' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Stops seeking after finding the eligible exact event on page 2 (does not request page 3).
+    expect(fetchPage).toHaveBeenCalledTimes(2);
   });
 });

@@ -10,11 +10,14 @@ import {
   extractCategoryName,
   extractProfileNpub,
   getDefaultPageMeta,
+  isVideoPreviewRestricted,
   safeDecodeURIComponent,
+  videoMediaUrl,
   type PageMeta,
   type ProfileApiResponse,
   type VideoApiResponse,
 } from '../src/lib/serverSocialMeta';
+import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../src/lib/archiveMedia';
 import { getDiscoveryMeta } from '../src/lib/discoveryMeta';
 import { getProgressive720pUrl } from '../src/lib/divineMediaUrls';
 import { parseCoordinateWithOptionalDTag } from '../src/lib/nostrCoordinates';
@@ -68,8 +71,9 @@ function upsertMetaTag(html: string, attribute: 'name' | 'property', key: string
   );
 }
 
-function upsertLinkTag(html: string, rel: string, type: string, href: string): string {
-  const linkTag = `<link rel="${rel}" type="${type}" href="${href}">`;
+function upsertLinkTag(html: string, rel: string, href: string, type?: string): string {
+  const typeAttribute = type ? ` type="${type}"` : '';
+  const linkTag = `<link rel="${rel}"${typeAttribute} href="${escapeHtml(href)}">`;
   const pattern = new RegExp(`<link[^>]+rel="${rel}"[^>]*>`, 'i');
 
   if (pattern.test(html)) {
@@ -79,12 +83,8 @@ function upsertLinkTag(html: string, rel: string, type: string, href: string): s
   return html.replace('</head>', () => `${linkTag}</head>`);
 }
 
-function isVideoPage(path: string): boolean {
-  return /^\/video\/([^/]+)$/.test(path);
-}
-
 function extractVideoId(path: string): string | null {
-  const match = path.match(/^\/video\/([^/]+)$/);
+  const match = path.match(/^\/(?:video|v)\/([^/]+)\/?$/);
   return match ? match[1] : null;
 }
 
@@ -139,42 +139,94 @@ function injectMetaTags(html: string, meta: PageMeta, path: string): string {
     );
   }
 
-  if (isVideoPage(path)) {
-    const videoId = extractVideoId(path);
-    if (videoId && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
-      const videoUrl = `https://divine.video/video/${videoId}`;
-      const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
-      updatedHtml = upsertLinkTag(updatedHtml, 'alternate', 'application/json+oembed', oembedUrl);
-    }
+  const videoId = extractVideoId(path);
+  if (path.startsWith('/v/') && meta.ogType === 'video.other') {
+    updatedHtml = upsertLinkTag(updatedHtml, 'canonical', meta.url);
+  } else if (videoId && path.startsWith('/video/') && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))) {
+    const videoUrl = `https://divine.video/video/${videoId}`;
+    const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;
+    updatedHtml = upsertLinkTag(updatedHtml, 'alternate', oembedUrl, 'application/json+oembed');
   }
 
   return updatedHtml;
 }
 
-async function fetchVideoMeta(url: URL): Promise<PageMeta | null> {
-  const match = url.pathname.match(/^\/(?:video|embed)\/([^/]+)$/);
-  if (!match) {
-    return null;
-  }
-
-  const identifier = safeDecodeURIComponent(match[1]);
+async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
+  const identifier = safeDecodeURIComponent(encodedId);
+  const isLegacyAlias = url.pathname.startsWith('/v/');
   if (isAddressableVideoRoute(identifier)) {
     return null;
   }
 
   try {
-    const response = await fetch(`${FUNNELCAKE_API_URL}/api/videos/${identifier}`);
+    const lookupId = encodeURIComponent(identifier);
+    const response = await fetch(`${FUNNELCAKE_API_URL}/api/videos/${lookupId}`);
     if (!response.ok) {
       return null;
     }
 
-    const payload = await response.json() as VideoApiResponse;
+    let payload = await response.json() as VideoApiResponse;
     if (!payload.event) {
       return null;
     }
 
-    const pageUrl = new URL(`/video/${encodeURIComponent(identifier)}`, url);
-    return buildVideoPageMeta(pageUrl, payload);
+    // Reconcile archive aliases against the resolved exact-event endpoint so
+    // social previews and embeds match the hydrated player's moderation and removal state.
+    const checkMedia = isLegacyAlias || isArchiveClip(payload);
+    const shouldVerifyExactEvent = checkMedia
+      || (url.pathname.startsWith('/embed/') && !/^[0-9a-f]{64}$/i.test(identifier)
+        && payload.event.tags?.find(tag => tag[0] === 'd')?.[1] !== identifier);
+    let exactPayload: VideoApiResponse | undefined;
+    const resolvedEventId = payload.event.id;
+    if (shouldVerifyExactEvent && !resolvedEventId) return null;
+    if (shouldVerifyExactEvent && resolvedEventId.toLowerCase() !== identifier.toLowerCase()) {
+      const exactResponse = await fetch(`${FUNNELCAKE_API_URL}/api/videos/${encodeURIComponent(resolvedEventId)}`);
+      if (!exactResponse.ok) {
+        return null;
+      }
+      exactPayload = await exactResponse.json() as VideoApiResponse;
+      if (exactPayload.event?.id !== resolvedEventId) {
+        return null;
+      }
+      const exactWarningTags = (exactPayload.event.tags ?? []).filter(
+        (tag) => tag[0] === 'content-warning' || (tag[0] === 'l' && tag[2] === 'content-warning'),
+      );
+      const exactAgeRestricted =
+        exactPayload.age_restricted === true
+        || exactPayload.moderation_status === 'age_restricted'
+        || exactPayload.stats?.age_restricted === true
+        || exactPayload.stats?.moderation_status === 'age_restricted';
+      payload = {
+        ...payload,
+        ...(exactAgeRestricted ? { age_restricted: true } : {}),
+        ...(exactWarningTags.length > 0
+          ? { event: { ...payload.event, tags: [...(payload.event.tags ?? []), ...exactWarningTags] } }
+          : {}),
+      };
+    }
+
+    // Funnelcake can resolve origin IDs that /video/ would not recognize. The
+    // archive URL becomes the canonical link, so it names divine.video, as the
+    // app and Fastly do, whichever host served this request.
+    const pageUrl = isLegacyAlias
+      ? new URL(`/v/${encodedId}`, 'https://divine.video')
+      : new URL(`/video/${lookupId}`, url);
+    const meta = buildVideoPageMeta(pageUrl, payload);
+    if (!checkMedia) return meta;
+    const requestModeration = (endpoint: string) => fetch(endpoint, { signal: AbortSignal.timeout(5000) });
+    if (isVideoPreviewRestricted(payload)) {
+      // The age label already omits media, but a blocked blob removes the preview, as on the app's /v/ route.
+      const hashes = [payload, exactPayload].map(source => source && archiveMediaHash(source, videoMediaUrl(source)));
+      return await isArchiveMediaBlocked(hashes, requestModeration) ? null : meta;
+    }
+    const hash = archiveMediaHash(payload, meta.videoUrl);
+    if (exactPayload) {
+      const exactMeta = buildVideoPageMeta(pageUrl, exactPayload);
+      if (archiveMediaHash(exactPayload, exactMeta.videoUrl) !== hash) return null;
+    }
+    const decision = await checkArchiveMedia(hash, requestModeration);
+    if (decision === 'blocked') return null;
+    return decision === 'age' ? buildVideoPageMeta(pageUrl, { ...payload, age_restricted: true }) : meta;
   } catch {
     return null;
   }
@@ -315,8 +367,9 @@ async function fetchCategoryMeta(url: URL): Promise<PageMeta | null> {
 }
 
 async function fetchRouteMeta(url: URL): Promise<PageMeta | null> {
-  if (url.pathname.startsWith('/video/')) {
-    return fetchVideoMeta(url);
+  const videoId = extractVideoId(url.pathname);
+  if (videoId) {
+    return fetchVideoMeta(url, videoId);
   }
 
   if (url.pathname === '/category' || url.pathname.startsWith('/category/')) {
@@ -374,10 +427,11 @@ export async function onRequest(context: {
     return context.next();
   }
 
-  if (/^\/embed\/[^/]+$/.test(path)) {
-    const meta = await fetchVideoMeta(url);
+  const embedMatch = path.match(/^\/embed\/([^/]+)$/);
+  if (embedMatch) {
+    const meta = await fetchVideoMeta(url, embedMatch[1]);
     if (!meta?.videoUrl) {
-      return new Response('Video not found', { status: 404 });
+      return new Response('Video not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
 
     return new Response(renderEmbedPage(meta), {
@@ -409,10 +463,11 @@ export async function onRequest(context: {
   // If the response is a 404 and not a file request (no extension or is .html),
   // serve index.html with a 200 status code
   if (response.status === 404) {
-    // Check if this is a route (not a static asset)
+    // Check if this is a route (not a static asset); video routes may carry dotted d-tags in coordinates.
     const hasExtension = path.includes('.') && !path.endsWith('.html');
+    const isVideoRoute = extractVideoId(path) !== null;
 
-    if (!hasExtension) {
+    if (!hasExtension || isVideoRoute) {
       // Fetch index.html from the static assets
       const indexUrl = new URL('/index.html', context.request.url);
       const indexResponse = await fetch(indexUrl);
