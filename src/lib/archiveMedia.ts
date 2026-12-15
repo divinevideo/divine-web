@@ -81,7 +81,9 @@ export function archiveMediaHash(detail: VideoDetail, mediaUrl?: string | null) 
   return hashes.size === 1 ? [...hashes][0] : undefined;
 }
 
-export class MissingArchiveHashError extends Error {}
+// A well-formed answer that no retry can turn into a playable one.
+export class ArchiveLookupRejectedError extends Error {}
+export class MissingArchiveHashError extends ArchiveLookupRejectedError {}
 
 export async function checkArchiveMedia(
   hash: string | undefined,
@@ -93,7 +95,7 @@ export async function checkArchiveMedia(
   const result = await response.json();
   if (normalizeHash(result?.sha256) !== hash || typeof result.blocked !== 'boolean'
     || typeof result.age_restricted !== 'boolean' || typeof result.moderated !== 'boolean') {
-    throw new Error('Invalid archive media result');
+    throw new ArchiveLookupRejectedError('Invalid archive media result');
   }
   const action = typeof result.action === 'string' ? result.action.toUpperCase() : undefined;
   if (result.blocked || result.quarantined || action === 'QUARANTINE' || action === 'PERMANENT_BAN') return 'blocked';
@@ -104,13 +106,13 @@ export async function checkArchiveMedia(
     if (!result.age_restricted && result.status === 'unknown' && result.action == null
       && (result.quarantined === undefined || result.quarantined === false)
       && (result.needs_review === undefined || result.needs_review === false)) return 'public';
-    throw new Error('Incomplete archive media result');
+    throw new ArchiveLookupRejectedError('Incomplete archive media result');
   }
   // REVIEW is an internal queue decision. Like SAFE it allows direct links.
   if ((action !== 'SAFE' && action !== 'REVIEW' && action !== 'AGE_RESTRICTED')
     || result.status !== action.toLowerCase() || result.age_restricted !== (action === 'AGE_RESTRICTED')
     || result.quarantined !== false || result.needs_review !== (action === 'REVIEW')) {
-    throw new Error('Invalid scanned archive media result');
+    throw new ArchiveLookupRejectedError('Invalid scanned archive media result');
   }
   return result.age_restricted ? 'age' : 'public';
 }

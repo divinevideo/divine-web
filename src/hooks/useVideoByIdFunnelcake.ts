@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { MissingArchiveHashError } from '@/lib/archiveMedia';
+import { ArchiveLookupRejectedError } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
@@ -48,6 +48,12 @@ type SingleVideoLookupResult =
   | { status: 'matched'; video: ParsedVideoData; wasRemoved?: false }
   | { status: 'other'; video: ParsedVideoData; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
   | { status: 'not_found'; wasRemoved?: true };
+
+// Repeating a lookup cannot improve a rejected archive answer or a malformed request.
+function isDeterministicLookupError(error: unknown) {
+  return error instanceof ArchiveLookupRejectedError
+    || (typeof error === 'object' && error !== null && 'statusCode' in error && error.statusCode === 400);
+}
 
 interface UseVideoByIdResult {
   video: ParsedVideoData | null;
@@ -511,7 +517,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
       if (distinguishNotFound && raw && !video) {
-        throw new Error('Video lookup returned an unusable payload');
+        throw new ArchiveLookupRejectedError('Video lookup returned an unusable payload');
       }
       if (!author) {
         if (!video) return { status: 'not_found', wasRemoved: true };
@@ -533,16 +539,17 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     },
     // Fall back to a direct lookup when the narrowed context window misses the target.
     enabled: shouldLookupSingleVideo,
-    // Show the retry control immediately for network failures. Invalid archive
-    // data cannot improve by repeating the same lookup in the background.
-    ...(distinguishNotFound && { retry: false }),
+    // Transient failures retry in the background before the error control shows.
+    // Invalid archive data cannot improve by repeating the same lookup.
+    ...(distinguishNotFound && {
+      retry: (failureCount: number, error: unknown) => failureCount < 3 && !isDeterministicLookupError(error),
+    }),
     staleTime: 300000,
     gcTime: 900000,
   });
 
   const lookupError = singleVideoQuery.error;
-  const canRetryLookup = lookupError && !(lookupError instanceof MissingArchiveHashError)
-    && !(typeof lookupError === 'object' && 'statusCode' in lookupError && lookupError.statusCode === 400);
+  const canRetryLookup = lookupError && !isDeterministicLookupError(lookupError);
   const directVideo = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
   const directRevision = singleVideoQuery.data?.status === 'other' ? singleVideoQuery.data.video : null;
   const directPreservedRestrictions = singleVideoQuery.data?.status === 'other'

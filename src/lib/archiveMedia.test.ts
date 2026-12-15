@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { archiveMediaHash, checkArchiveMedia } from './archiveMedia';
+import { ArchiveLookupRejectedError, archiveMediaHash, checkArchiveMedia, MissingArchiveHashError } from './archiveMedia';
 
 describe('archiveMediaHash', () => {
   const hash = 'b'.repeat(64);
@@ -84,6 +84,27 @@ describe('checkArchiveMedia', () => {
     { blocked: undefined }, { age_restricted: undefined }, { action: 'SAFE' }, { moderated: true },
   ])('withholds an incomplete or contradictory unscanned answer (%j)', async fields => {
     await expect(check(fields)).rejects.toThrow();
+  });
+
+  it.each([
+    ['a mismatched hash', { sha256: 'b'.repeat(64) }],
+    ['a contradictory unscanned answer', { age_restricted: true }],
+    ['an unrecognized scanned action', { moderated: true, status: 'delete', action: 'DELETE', quarantined: false, needs_review: false }],
+  ])('marks %s as rejected, so repeating the lookup cannot help', async (_label, fields) => {
+    await expect(check(fields)).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+  });
+
+  it('marks a missing hash as rejected', async () => {
+    await expect(checkArchiveMedia(undefined, async () => Response.json(unscanned)))
+      .rejects.toBeInstanceOf(MissingArchiveHashError);
+    await expect(checkArchiveMedia(undefined, async () => Response.json(unscanned)))
+      .rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+  });
+
+  it.each([503, 404])('leaves a failed service request (%i) retryable', async status => {
+    const error = await checkArchiveMedia(sha256, async () => new Response('', { status })).catch(e => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ArchiveLookupRejectedError);
   });
 
   const age = {

@@ -281,8 +281,9 @@ the SPA shell for dotted video coordinate paths on both routes. For original
 Vine URLs, both edges and the app use the original path as the canonical link.
 The app resolves the exact Nostr event even when the Vine archive ID differs
 from the event ID and the `d` tag. Until the exact event is verified, the app
-withholds playback and preview media. Temporary failures offer a manual retry.
-Missing or conflicting hashes, bad requests and unmatched revisions without
+withholds playback and preview media. Temporary failures retry in the
+background, then offer a manual retry. Missing or conflicting hashes,
+bad requests, rejected moderation answers and unmatched revisions without
 a verified clip stay covered without a retry button. A failed
 background refresh keeps the previously verified clip and its restrictions.
 

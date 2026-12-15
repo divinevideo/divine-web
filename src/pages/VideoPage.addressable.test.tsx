@@ -101,7 +101,8 @@ vi.mock('@/components/VideoCard', () => ({
   ),
 }));
 
-function renderAt(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+// The strict archive lookup sets its own retry rule; retryDelay 0 keeps those retries instant.
+function renderAt(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })) {
   render(
     <UnheadProvider head={createHead()}>
       <QueryClientProvider client={client}>
@@ -280,10 +281,17 @@ describe('VideoPage author-named video links', () => {
       id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/classic.mp4',
     };
-    mockFetchVideoById.mockRejectedValueOnce(new Error('Temporary outage')).mockResolvedValue(clip);
+    // The outage outlasts the automatic retries, so the viewer retries by hand.
+    let available = false;
+    mockFetchVideoById.mockImplementation(async () => {
+      if (!available) throw new Error('Temporary outage');
+      return clip;
+    });
     const path = '/v/legacy12345?utm_source=archive#comments';
     client = renderAt(path);
-    fireEvent.click(await screen.findByRole('button', { name: /try again/i }));
+    const retry = await screen.findByRole('button', { name: /try again/i });
+    available = true;
+    fireEvent.click(retry);
     expect(await screen.findByTestId('video-card')).toHaveTextContent(clip.id);
     expect(screen.getByLabelText('Current URL')).toHaveTextContent(path);
   });
@@ -302,7 +310,10 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(document.querySelector('meta[property="og:image"]')).toHaveAttribute('content', clip.thumbnail));
   });
 
-  it.each(['missing hash', 'different revision', 'bad request'])(
+  it.each([
+    'missing hash', 'different revision', 'bad request', 'contradictory unscanned answer', 'unrecognized scanned action',
+    'unusable payload',
+  ])(
     'does not repeat an archive lookup or offer retry for %s', async reason => {
       const clip = {
         id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
@@ -310,7 +321,15 @@ describe('VideoPage author-named video links', () => {
       };
       mockFetchVideoById.mockResolvedValueOnce(clip).mockImplementation(async () => {
         if (reason === 'missing hash') return checkArchiveMedia(undefined, vi.fn());
+        if (reason === 'contradictory unscanned answer' || reason === 'unrecognized scanned action') {
+          const sha256 = 'f'.repeat(64);
+          const unscanned = { sha256, status: 'unknown', moderated: false, blocked: false, age_restricted: false };
+          return checkArchiveMedia(sha256, async () => Response.json(reason === 'unrecognized scanned action'
+            ? { ...unscanned, moderated: true, status: 'delete', action: 'DELETE', quarantined: false, needs_review: false }
+            : { ...unscanned, age_restricted: true }));
+        }
         if (reason === 'bad request') throw Object.assign(new Error('Bad request'), { statusCode: 400 });
+        if (reason === 'unusable payload') return { ...clip, d_tag: undefined, tags: [], kind: undefined };
         return { ...clip, id: 'e'.repeat(64) };
       });
       client = renderAt('/v/legacy12345', new QueryClient({ defaultOptions: { queries: { retry: 2, retryDelay: 0 } } }));
@@ -318,6 +337,27 @@ describe('VideoPage author-named video links', () => {
       expect(mockFetchVideoById).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole('button', { name: /try again/i })).toBeNull();
       expect(screen.queryByTestId('video-card')).toBeNull();
+    },
+  );
+
+  it('stops after three background retries of a persistent outage before offering a manual retry', async () => {
+    mockFetchVideoById.mockRejectedValue(new Error('Funnelcake temporarily unavailable (503)'));
+    client = renderAt('/v/legacy12345');
+    expect(await screen.findByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(mockFetchVideoById).toHaveBeenCalledTimes(4);
+  });
+
+  it.each(['Funnelcake temporarily unavailable (503)', 'Failed to fetch'])(
+    'recovers from one transient failure (%s) without showing an error', async message => {
+      const clip = {
+        id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+        d_tag: SHARED_D_TAG, video_url: 'https://media.example/clip.mp4',
+      };
+      mockFetchVideoById.mockRejectedValueOnce(new Error(message)).mockResolvedValue(clip);
+      client = renderAt('/v/legacy12345', new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } }));
+      expect(await screen.findByTestId('video-card')).toHaveTextContent('d'.repeat(64));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(mockFetchVideoById.mock.calls.length).toBeGreaterThanOrEqual(2);
     },
   );
 
@@ -334,7 +374,7 @@ describe('VideoPage author-named video links', () => {
       throw new Error('Funnelcake temporarily unavailable (503)');
     });
     mockSearchVideos.mockResolvedValue({ videos: [clip] });
-    client = renderAt('/v/legacy12345?source=search&q=classic');
+    client = renderAt('/v/legacy12345?source=search&q=classic', new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } }));
 
     const retry = await screen.findByRole('button', { name: /try again/i });
     expect(screen.queryByTestId('video-card')).toBeNull();
