@@ -21,9 +21,42 @@ export interface NutzapInfoRelayClient extends Partial<RelaySource> {
   ) => Promise<NostrEvent[]>;
 }
 
+export interface NutzapInfoRevision {
+  /** Signed kind-10019 created_at timestamp (Unix seconds). */
+  createdAt: number;
+  /** Signed kind-10019 event ID. */
+  eventId: string;
+}
+
 export interface VerifiedNutzapInfo extends NutzapInfo {
+  /** Signed kind-10019 event ID for NIP-01 replaceable revision ordering. */
+  eventId?: string;
+  /** Signed kind-10019 created_at timestamp (Unix seconds) for monotonic revision checks. */
+  createdAt?: number;
   /** NIP-40 expiration timestamp (Unix seconds) when present on the signed kind-10019 event. */
   expiresAt?: number;
+}
+
+/**
+ * Returns true when `candidate` is strictly older than `baseline` under NIP-01
+ * replaceable-event ordering (higher `createdAt` wins; on equal `createdAt`,
+ * lexicographically lower `eventId` wins), or when `baseline` carries revision
+ * metadata and `candidate` omits it.
+ */
+export function isRegressedNutzapInfo(
+  candidate: Partial<NutzapInfoRevision>,
+  baseline: Partial<NutzapInfoRevision>,
+): boolean {
+  if (baseline.createdAt === undefined || baseline.eventId === undefined) {
+    return false;
+  }
+  if (candidate.createdAt === undefined || candidate.eventId === undefined) {
+    return true;
+  }
+  if (candidate.createdAt !== baseline.createdAt) {
+    return candidate.createdAt < baseline.createdAt;
+  }
+  return candidate.eventId > baseline.eventId;
 }
 
 export function getNostrEventExpiration(event: Pick<NostrEvent, 'tags'>): number | null {
@@ -76,7 +109,12 @@ export function verifyNutzapInfoEvent(
   const parsed = parseNutzapInfo(event, { allowInsecureLocal: options?.allowInsecureLocal });
   const expiresAt = getNostrEventExpiration(event);
   const annotated: VerifiedNutzapInfo | null = parsed
-    ? (expiresAt !== null ? { ...parsed, expiresAt } : parsed)
+    ? {
+        ...parsed,
+        eventId: event.id,
+        createdAt: event.created_at,
+        ...(expiresAt !== null ? { expiresAt } : {}),
+      }
     : null;
   const nowSec = options?.nowSec ?? Math.floor(Date.now() / 1000);
   if (expiresAt !== null && nowSec >= expiresAt) {
@@ -130,6 +168,12 @@ export async function fetchVerifiedNutzapInfo(params: {
    * Funnelcake REST (`'rest'`) or the WebSocket relay fallback (`'ws'`).
    */
   onSource?: (source: 'rest' | 'ws') => void;
+  /**
+   * Optional callback receiving the winning verified kind-10019 revision
+   * metadata (including expired or withdrawn/empty signed winners) so callers
+   * can enforce monotonic revision ordering across REST/relay fallbacks.
+   */
+  onVerifiedRevision?: (revision: NutzapInfoRevision) => void;
 }): Promise<VerifiedNutzapInfo | null> {
   const {
     apiUrl,
@@ -142,6 +186,7 @@ export async function fetchVerifiedNutzapInfo(params: {
     requireComplete = false,
     includeExpired = false,
     onSource,
+    onVerifiedRevision,
   } = params;
 
   const extractVerified = (verified: VerifyNutzapInfoResult): VerifiedNutzapInfo | null => {
@@ -164,6 +209,7 @@ export async function fetchVerifiedNutzapInfo(params: {
     // Treat any authentically signed winner (active, expired, or withdrawn/empty) as terminal:
     // never fall back to a relay that might still hold an older superseded kind 10019.
     if (verified.valid) {
+      onVerifiedRevision?.({ createdAt: restResult.event.created_at, eventId: restResult.event.id });
       onSource?.('rest');
       return extractVerified(verified);
     }
@@ -197,6 +243,9 @@ export async function fetchVerifiedNutzapInfo(params: {
     }
   }
   const winner = selectReplaceableWinner(verifiedCandidates);
+  if (winner) {
+    onVerifiedRevision?.({ createdAt: winner.event.created_at, eventId: winner.event.id });
+  }
   onSource?.('ws');
   return winner ? winner.info : null;
 }

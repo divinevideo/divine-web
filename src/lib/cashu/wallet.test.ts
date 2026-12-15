@@ -1865,6 +1865,122 @@ describe('nutzaps', () => {
     expect(initialWriteFail.wallet.getSnapshot().total).toBe(100);
   });
 
+  it('refuses lagging relay kind-10019 rollback while allowing forward key rotation', async () => {
+    const rotatedKey = `02${v.WALLET_XONLY_EVEN}`;
+    const olderRevA = {
+      ...recipientInfo(),
+      createdAt: 1_765_500_100,
+      eventId: '11'.repeat(32),
+    };
+    const newerRevB = {
+      ...recipientInfo(),
+      lockPubkey: rotatedKey,
+      createdAt: 1_765_500_200,
+      eventId: '22'.repeat(32),
+    };
+
+    // 1. B -> A -> A rollback (older createdAt from lagging relay after REST saw B):
+    // must abort before calling sendLocked so ecash is never locked to the superseded key.
+    const rollbackByTimestamp = sender();
+    await rollbackByTimestamp.wallet.load();
+    await fund(rollbackByTimestamp, 100);
+    const sendLockedSpy = vi.spyOn(rollbackByTimestamp.mint, 'sendLocked');
+    const tsRefresh = vi.fn(async () => olderRevA);
+    const tsResult = await rollbackByTimestamp.wallet.sendNutzap(newerRevB, 21, target, 'Rollback', {
+      refreshRouting: tsRefresh,
+    });
+    expect(tsResult).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(tsRefresh).toHaveBeenCalledTimes(1);
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+    expect(rollbackByTimestamp.wallet.getSnapshot().total).toBe(100);
+    expect((await rollbackByTimestamp.store.read()).pendingOps).toHaveLength(0);
+
+    // 2. Equal createdAt NIP-01 tie-breaker rollback (higher eventId loses to lower eventId):
+    const tieWinnerB = {
+      ...recipientInfo(),
+      lockPubkey: rotatedKey,
+      createdAt: 1_765_500_200,
+      eventId: '11'.repeat(32),
+    };
+    const tieLoserA = {
+      ...recipientInfo(),
+      createdAt: 1_765_500_200,
+      eventId: '99'.repeat(32),
+    };
+    const tieResult = await rollbackByTimestamp.wallet.sendNutzap(tieWinnerB, 21, target, 'Tie rollback', {
+      refreshRouting: async () => tieLoserA,
+    });
+    expect(tieResult).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+
+    // 3. Versioned baseline rejects an unversioned candidate (missing createdAt/eventId):
+    const unversionedResult = await rollbackByTimestamp.wallet.sendNutzap(newerRevB, 21, target, 'Unversioned', {
+      refreshRouting: async () => recipientInfo(),
+    });
+    expect(unversionedResult).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+
+    // 4. Pre-dispatch rollback during journal write even when lockPubkey/mint/relays match
+    // (e.g., lagging relay serves older revision without a newly added NIP-40 expiration):
+    const preDispatchRollback = sender();
+    await preDispatchRollback.wallet.load();
+    await fund(preDispatchRollback, 100);
+    const newerSameKey = {
+      ...recipientInfo(),
+      createdAt: 1_765_500_300,
+      eventId: '33'.repeat(32),
+      expiresAt: 9_999_999_999,
+    };
+    let activeRoute: typeof newerSameKey | typeof olderRevA = newerSameKey;
+    const origUpdate = preDispatchRollback.store.update.bind(preDispatchRollback.store);
+    vi.spyOn(preDispatchRollback.store, 'update').mockImplementation(async (change) => {
+      const result = await origUpdate(change);
+      if (activeRoute === newerSameKey && result.pendingOps.some((op) => op.kind === 'lock')) {
+        activeRoute = olderRevA;
+      }
+      return result;
+    });
+    const origPreDispatchSendLocked = preDispatchRollback.mint.sendLocked.bind(preDispatchRollback.mint);
+    let preDispatchSwapSubmitted = false;
+    vi.spyOn(preDispatchRollback.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      preDispatchSwapSubmitted = true;
+      return origPreDispatchSendLocked(m, p, a, l);
+    });
+    const preDispatchRefresh = vi.fn(async () => activeRoute);
+    const preDispatchResult = await preDispatchRollback.wallet.sendNutzap(olderRevA, 21, target, 'Pre-dispatch', {
+      refreshRouting: preDispatchRefresh,
+    });
+    expect(preDispatchRefresh).toHaveBeenCalledTimes(2);
+    expect(preDispatchResult).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(preDispatchSwapSubmitted).toBe(false);
+    expect(preDispatchRollback.wallet.getSnapshot().total).toBe(100);
+    expect((await preDispatchRollback.store.read()).pendingOps).toHaveLength(0);
+
+    // 5. Genuine forward rotation with revision metadata (A -> B -> B) succeeds and locks to B:
+    const forward = sender();
+    await forward.wallet.load();
+    await fund(forward, 100);
+    const forwardSendLockedSpy = vi.spyOn(forward.mint, 'sendLocked');
+    const forwardResult = await forward.wallet.sendNutzap(olderRevA, 21, target, 'Forward rotation', {
+      refreshRouting: async () => newerRevB,
+    });
+    expect(forwardResult).toEqual({ status: 'paid', spent: 21 });
+    expect(forwardSendLockedSpy).toHaveBeenCalledWith(
+      v.MINT_1,
+      expect.any(Array),
+      21,
+      rotatedKey,
+      expect.any(Function),
+    );
+
+    // Equal createdAt forward tie-breaker (lower eventId beats higher eventId) also succeeds:
+    const forwardTieResult = await forward.wallet.sendNutzap(tieLoserA, 11, target, 'Tie forward', {
+      refreshRouting: async () => tieWinnerB,
+    });
+    expect(forwardTieResult).toEqual({ status: 'paid', spent: 11 });
+  });
+
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {
     const s = sender();
     await s.wallet.load();

@@ -443,6 +443,96 @@ describe('useZaps', () => {
       expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
     });
 
+    it('rejects a lagging relay kind-10019 rollback after observing a newer signed revision', async () => {
+      const { finalizeEvent } = await import('nostr-tools/pure');
+      const { hexToBytes } = await import('@noble/hashes/utils.js');
+      const { MINT_1, NOSTR_PRIVKEY, WALLET_XONLY_EVEN } = await import('@/lib/cashu/testVectors');
+      const rotatedEventB = finalizeEvent({
+        kind: 10019,
+        created_at: V9_NUTZAP_INFO.created_at + 60,
+        content: '',
+        tags: [
+          ['relay', 'wss://relay.divine.video'],
+          ['mint', MINT_1, 'sat'],
+          ['pubkey', WALLET_XONLY_EVEN],
+        ],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      // 1. Dialog open sees newer rotated kind-10019 B from REST; at submit time REST is
+      // unavailable and the lagging relay serves older V9_NUTZAP_INFO A. Never call sendNutzap with A.
+      mocks.nutzapsEnabled = true;
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+      mocks.relayEvents = [V9_NUTZAP_INFO];
+      mocks.relayEndsBeforeEose = false;
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'found', event: rotatedEventB })
+        .mockResolvedValueOnce({ status: 'unavailable' });
+
+      const first = setup();
+      await waitFor(() => expect(first.result.current.nutzapInfo?.lockPubkey).toBe(`02${WALLET_XONLY_EVEN}`));
+
+      await act(() => first.result.current.zap(21, 'Dialog B then relay A'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+
+      // 2. Dialog open sees A, submit's initial refresh sees B from REST, then the wallet's
+      // inner refreshRouting hits unavailable REST and lagging relay A: inner refreshRouting
+      // returns null instead of rolling back to A.
+      mocks.wallet.sendNutzap.mockClear();
+      mocks.fetchZapInvoice.mockClear();
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'found', event: V9_NUTZAP_INFO })
+        .mockResolvedValueOnce({ status: 'found', event: rotatedEventB })
+        .mockResolvedValueOnce({ status: 'unavailable' });
+      let innerRefreshResult: unknown = 'unset';
+      mocks.wallet.sendNutzap.mockImplementationOnce(async (_info, _amt, _target, _comment, opts) => {
+        innerRefreshResult = await opts?.refreshRouting?.();
+        return { status: 'failed', reason: 'routing-unavailable' };
+      });
+
+      const second = setup();
+      await waitFor(() => expect(second.result.current.nutzapInfo?.eventId).toBe(V9_NUTZAP_INFO.id));
+
+      await act(() => second.result.current.zap(21, 'Submit B then inner relay A'));
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lockPubkey: `02${WALLET_XONLY_EVEN}`,
+          eventId: rotatedEventB.id,
+          createdAt: rotatedEventB.created_at,
+        }),
+        21,
+        TARGET,
+        'Submit B then inner relay A',
+        expect.objectContaining({ refreshRouting: expect.any(Function) }),
+      );
+      expect(innerRefreshResult).toBeNull();
+
+      // 3. Dialog open sees a newer signed withdrawal (empty kind-10019) from REST; at submit
+      // time REST is unavailable and the lagging relay serves older active V9_NUTZAP_INFO A:
+      // must NOT roll back and send a nutzap to the withdrawn key.
+      const withdrawnEventC = finalizeEvent({
+        kind: 10019,
+        created_at: V9_NUTZAP_INFO.created_at + 120,
+        content: '',
+        tags: [],
+      }, hexToBytes(NOSTR_PRIVKEY));
+      mocks.wallet.sendNutzap.mockClear();
+      mocks.fetchZapInvoice.mockClear();
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'found', event: withdrawnEventC })
+        .mockResolvedValueOnce({ status: 'unavailable' });
+
+      const third = setup();
+      await waitFor(() => expect(third.result.current.isResolvingRecipient).toBe(false));
+      expect(third.result.current.nutzapInfo).toBeNull();
+
+      await act(() => third.result.current.zap(21, 'Withdrawn C then relay A'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps canReceive false when lud16 does not accept zaps and kind 10019 lacks sat mint support', async () => {
       mocks.nutzapsEnabled = true;
       mocks.resolveZapEndpoint.mockResolvedValue(null);

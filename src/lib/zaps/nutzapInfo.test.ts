@@ -2,7 +2,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MINT_1, NOSTR_PUBKEY, V9_NUTZAP_INFO, WALLET_XONLY_ODD } from '@/lib/cashu/testVectors';
-import { fetchVerifiedNutzapInfo, verifyNutzapInfoEvent } from './nutzapInfo';
+import { fetchVerifiedNutzapInfo, isRegressedNutzapInfo, verifyNutzapInfoEvent } from './nutzapInfo';
 
 const mocks = vi.hoisted(() => ({
   fetchUserNutzapInfo: vi.fn(),
@@ -39,6 +39,8 @@ describe('verifyNutzapInfoEvent', () => {
     if (result.valid) {
       expect(result.info?.mints[0].normalized).toBe(MINT_1);
       expect(result.info?.lockPubkey).toBe(`02${WALLET_XONLY_ODD}`);
+      expect(result.info?.eventId).toBe(V9_NUTZAP_INFO.id);
+      expect(result.info?.createdAt).toBe(V9_NUTZAP_INFO.created_at);
     }
   });
 
@@ -54,12 +56,38 @@ describe('verifyNutzapInfoEvent', () => {
       expired: true,
       expiresAt: 1700000000,
       info: null,
+      historicalInfo: expect.objectContaining({
+        eventId: expired.id,
+        createdAt: expired.created_at,
+        expiresAt: 1700000000,
+      }),
     });
     expect(verifyNutzapInfoEvent(expired, pk, { nowSec: 1699999999 })).toMatchObject({
       valid: true,
       expired: false,
       expiresAt: 1700000000,
     });
+  });
+});
+
+describe('isRegressedNutzapInfo', () => {
+  it('enforces NIP-01 replaceable-event ordering and fails closed when revision metadata is dropped', () => {
+    const revA = { createdAt: 100, eventId: 'aa'.repeat(32) };
+    const revB = { createdAt: 200, eventId: 'bb'.repeat(32) };
+    expect(isRegressedNutzapInfo(revA, revB)).toBe(true);
+    expect(isRegressedNutzapInfo(revB, revA)).toBe(false);
+    expect(isRegressedNutzapInfo(revB, revB)).toBe(false);
+
+    // Equal created_at tie-breaker: lexicographically lower eventId wins per NIP-01.
+    const tieWinner = { createdAt: 200, eventId: '11'.repeat(32) };
+    const tieLoser = { createdAt: 200, eventId: '99'.repeat(32) };
+    expect(isRegressedNutzapInfo(tieLoser, tieWinner)).toBe(true);
+    expect(isRegressedNutzapInfo(tieWinner, tieLoser)).toBe(false);
+
+    // Versioned baseline rejects unversioned candidate; unversioned baseline permits fixtures.
+    expect(isRegressedNutzapInfo({}, revB)).toBe(true);
+    expect(isRegressedNutzapInfo({ createdAt: 200 }, revB)).toBe(true);
+    expect(isRegressedNutzapInfo(revA, {})).toBe(false);
   });
 });
 
@@ -71,7 +99,28 @@ describe('fetchVerifiedNutzapInfo', () => {
     const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY });
 
     expect(info?.mints[0].normalized).toBe(MINT_1);
+    expect(info?.eventId).toBe(V9_NUTZAP_INFO.id);
+    expect(info?.createdAt).toBe(V9_NUTZAP_INFO.created_at);
     expect(nostr.query).not.toHaveBeenCalled();
+
+    // onVerifiedRevision fires even for signed withdrawn/empty winners so callers
+    // can reject lagging relay rollbacks to older active events.
+    const sk = generateSecretKey();
+    const pk = getPublicKey(sk);
+    const withdrawn = finalizeEvent({ kind: 10019, created_at: 1765500500, content: '', tags: [] }, sk);
+    mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: withdrawn });
+    const onVerifiedRevision = vi.fn();
+    const withdrawnInfo = await fetchVerifiedNutzapInfo({
+      apiUrl: API_URL,
+      nostr,
+      pubkey: pk,
+      onVerifiedRevision,
+    });
+    expect(withdrawnInfo).toBeNull();
+    expect(onVerifiedRevision).toHaveBeenCalledWith({
+      createdAt: withdrawn.created_at,
+      eventId: withdrawn.id,
+    });
   });
 
   it('returns null on REST not_found without falling back to WebSocket and reports rest source', async () => {

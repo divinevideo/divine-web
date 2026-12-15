@@ -213,13 +213,36 @@ export interface WalletNostrClient {
   event: (event: NostrEvent, options?: { signal?: AbortSignal; relays?: string[] }) => Promise<unknown>;
 }
 
+export type SendNutzapInfo = NutzapInfo & {
+  eventId?: string;
+  createdAt?: number;
+  expiresAt?: number;
+};
+
+function isRegressedNutzapInfo(
+  candidate: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
+  baseline: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
+): boolean {
+  if (baseline.createdAt === undefined || baseline.eventId === undefined) {
+    return false;
+  }
+  if (candidate.createdAt === undefined || candidate.eventId === undefined) {
+    return true;
+  }
+  if (candidate.createdAt !== baseline.createdAt) {
+    return candidate.createdAt < baseline.createdAt;
+  }
+  return candidate.eventId > baseline.eventId;
+}
+
 export interface SendNutzapOptions {
   /**
    * Re-fetch and verify recipient kind-10019 routing after acquiring the
    * wallet lock and resolving earlier pending sends, right before committing
-   * `sendLocked`. Returning null or throwing aborts cleanly without locking.
+   * `sendLocked`. Returning null, throwing, or regressing to an older
+   * kind-10019 revision aborts cleanly without locking.
    */
-  refreshRouting?: () => Promise<(NutzapInfo & { expiresAt?: number }) | null>;
+  refreshRouting?: () => Promise<SendNutzapInfo | null>;
 }
 
 export interface CashuWalletDeps {
@@ -1678,7 +1701,7 @@ export class CashuWallet {
 
   /** Send ecash locked to the recipient's wallet key and announce it with a 9321 event. */
   sendNutzap(
-    info: NutzapInfo & { expiresAt?: number },
+    info: SendNutzapInfo,
     amount: number,
     target: NutzapTarget,
     comment: string,
@@ -1695,18 +1718,23 @@ export class CashuWallet {
       if (earlier) return earlier;
 
       // Revalidate recipient kind-10019 routing inside the wallet lock and after
-      // any pending-send recovery so routing that expired, rotated, or was
-      // withdrawn while waiting on the lock is never used for `sendLocked`.
-      let activeInfo: NutzapInfo & { expiresAt?: number } = info;
+      // any pending-send recovery so routing that expired, rotated, was
+      // withdrawn, or regressed to an older revision on a lagging relay while
+      // waiting on the lock is never used for `sendLocked`.
+      let activeInfo: SendNutzapInfo = info;
+      let highestSeen: SendNutzapInfo = info;
       if (options?.refreshRouting) {
-        let refreshed: (NutzapInfo & { expiresAt?: number }) | null = null;
+        let refreshed: SendNutzapInfo | null = null;
         try {
           refreshed = await options.refreshRouting();
         } catch {
           return { status: 'failed', reason: 'routing-unavailable' };
         }
-        if (!refreshed) return { status: 'failed', reason: 'routing-unavailable' };
+        if (!refreshed || isRegressedNutzapInfo(refreshed, highestSeen)) {
+          return { status: 'failed', reason: 'routing-unavailable' };
+        }
         activeInfo = refreshed;
+        highestSeen = refreshed;
       }
       if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
         return { status: 'failed', reason: 'routing-expired' };
@@ -1787,14 +1815,14 @@ export class CashuWallet {
               throw new RoutingAbortBeforeCommit('routing-expired');
             }
             if (options?.refreshRouting) {
-              let latest: (NutzapInfo & { expiresAt?: number }) | null = null;
+              let latest: SendNutzapInfo | null = null;
               try {
                 latest = await options.refreshRouting();
               } catch {
                 await clearUnsentLockOp();
                 throw new RoutingAbortBeforeCommit('routing-unavailable');
               }
-              if (!latest) {
+              if (!latest || isRegressedNutzapInfo(latest, highestSeen)) {
                 await clearUnsentLockOp();
                 throw new RoutingAbortBeforeCommit('routing-unavailable');
               }

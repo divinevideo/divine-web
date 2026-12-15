@@ -18,7 +18,12 @@ import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
 import { WALLET_UNIT } from '@/lib/cashu/nip60';
 import type { NutzapInfo } from '@/lib/cashu/nip61';
-import { fetchVerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
+import {
+  fetchVerifiedNutzapInfo,
+  isRegressedNutzapInfo,
+  type NutzapInfoRevision,
+  type VerifiedNutzapInfo,
+} from '@/lib/zaps/nutzapInfo';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps/zapRequest';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
@@ -86,24 +91,43 @@ export function useZaps(
   const lud06 = author.data?.metadata?.lud06;
   const hasLightningAddress = !!(lud16 || lud06);
 
+  // Track the highest verified kind-10019 revision seen per recipient in this
+  // hook instance so a lagging relay fallback cannot roll back a newer signed
+  // routing update, rotation, expiration, or withdrawal.
+  const highestSeenRevisionRef = useRef<Map<string, NutzapInfoRevision>>(new Map());
+  const recordVerifiedRevision = useCallback((pubkey: string, revision: NutzapInfoRevision) => {
+    const existing = highestSeenRevisionRef.current.get(pubkey);
+    if (!existing || !isRegressedNutzapInfo(revision, existing)) {
+      highestSeenRevisionRef.current.set(pubkey, revision);
+    }
+  }, []);
+
   // Payment routing is fetched fresh from REST (`GET /api/users/{pubkey}/events/10019`,
   // `no-store`) in its own non-retained cache entry, and re-fetched right before
   // committing ecash so replaced, expired, or withdrawn routing is never reused.
-  const nutzapInfoQuery = useQuery<NutzapInfo | null>({
+  const nutzapInfoQuery = useQuery<VerifiedNutzapInfo | null>({
     queryKey: ['nutzap-info-send', recipient ?? ''],
     enabled: isEnabled && !!recipient && isNutzapSendEnabled(),
     staleTime: 0,
     gcTime: 0,
     refetchOnMount: 'always',
     retry: false,
-    queryFn: ({ signal }) => fetchVerifiedNutzapInfo({
-      apiUrl,
-      nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
-      pubkey: recipient!,
-      signal,
-      allowInsecureLocal: import.meta.env.DEV,
-      requireComplete: true,
-    }),
+    queryFn: async ({ signal }) => {
+      const info = await fetchVerifiedNutzapInfo({
+        apiUrl,
+        nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
+        pubkey: recipient!,
+        signal,
+        allowInsecureLocal: import.meta.env.DEV,
+        requireComplete: true,
+        onVerifiedRevision: (revision) => recordVerifiedRevision(recipient!, revision),
+      });
+      const highest = highestSeenRevisionRef.current.get(recipient!);
+      if (info && highest && isRegressedNutzapInfo(info, highest)) {
+        return null;
+      }
+      return info;
+    },
   });
   const nutzapInfo = nutzapInfoQuery.isSuccess && !nutzapInfoQuery.isFetching
     ? (nutzapInfoQuery.data ?? null)
@@ -202,16 +226,24 @@ export function useZaps(
       // 10019 routing is never used even if waiting on another tab's wallet lock.
       let nutzapStorageError: string | undefined;
       if (wallet && isNutzapSendEnabled() && recipient) {
-        const refreshRouting = () => fetchVerifiedNutzapInfo({
-          apiUrl,
-          nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
-          pubkey: recipient,
-          signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
-          restTimeoutMs: NUTZAP_SEND_REST_TIMEOUT_MS,
-          allowInsecureLocal: import.meta.env.DEV,
-          requireComplete: true,
-        });
-        let freshNutzapInfo: NutzapInfo | null = null;
+        const refreshRouting = async (): Promise<VerifiedNutzapInfo | null> => {
+          const info = await fetchVerifiedNutzapInfo({
+            apiUrl,
+            nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
+            pubkey: recipient,
+            signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
+            restTimeoutMs: NUTZAP_SEND_REST_TIMEOUT_MS,
+            allowInsecureLocal: import.meta.env.DEV,
+            requireComplete: true,
+            onVerifiedRevision: (revision) => recordVerifiedRevision(recipient, revision),
+          });
+          const highest = highestSeenRevisionRef.current.get(recipient);
+          if (info && highest && isRegressedNutzapInfo(info, highest)) {
+            return null;
+          }
+          return info;
+        };
+        let freshNutzapInfo: VerifiedNutzapInfo | null = null;
         try {
           freshNutzapInfo = await refreshRouting();
         } catch {
