@@ -1330,6 +1330,36 @@ describe('funnelcakeClient', () => {
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
 
+    it('fetchVideoZaps reports network errors and caller deadlines as failures without tripping the shared breaker', async () => {
+      const { fetchVideoZaps } = await import('./funnelcakeClient');
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+
+      vi.mocked(global.fetch).mockRejectedValueOnce(new TypeError('network down'));
+      await expect(fetchVideoZaps(API_URL, 'video-1')).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        message: 'network down',
+        isTimeout: false,
+      });
+
+      // useVideoZaps caps the first page with its own short deadline. That deadline
+      // must surface as a timeout (so the hook falls back to the relay), not as a
+      // cancel, and must not count against the breaker the feeds share.
+      vi.mocked(global.fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
+      await expect(fetchVideoZaps(API_URL, 'video-1', { signal: AbortSignal.timeout(25) })).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        isTimeout: true,
+      });
+
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
     it('fetchEventById returns null on 404/403/400, throws on 503 or network error, and never writes to the shared circuit breaker', async () => {
       const { fetchEventById } = await import('./funnelcakeClient');
       vi.mocked(recordFunnelcakeFailure).mockClear();
