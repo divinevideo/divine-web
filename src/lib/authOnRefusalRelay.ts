@@ -43,7 +43,8 @@ export interface AuthOnRefusalRelayOpts extends Omit<NRelay1Opts, 'auth'> {
  * The challenge, the sign-in, and the one retry each read gets all belong to
  * one connection. When NRelay1 reconnects, it sends every open read again,
  * the relay challenges the new connection, and each read can sign in once
- * more. A sign-in still pending from the old connection is ignored.
+ * more. A sign-in that ends after its connection has closed, even while
+ * NRelay1 is still waiting to reconnect, leaves the read for the next one.
  */
 export class AuthOnRefusalRelay extends NRelay1 {
   private readonly relayUrl: string;
@@ -113,6 +114,15 @@ export class AuthOnRefusalRelay extends NRelay1 {
   }
 
   /**
+   * Whether a connection is still the one in use, and still open. While
+   * NRelay1 waits out its reconnect delay, the closed connection is still the
+   * one in use.
+   */
+  private isOpen(connection: WebSocket | undefined): boolean {
+    return connection === this.socket.underlyingWebsocket && connection.readyState === WebSocket.OPEN;
+  }
+
+  /**
    * The open read a refusal can be retried for: an `auth-required` refusal of
    * a subscription the caller still holds and that has not been retried on
    * this connection. A refused COUNT is not a held subscription, so it is
@@ -128,8 +138,9 @@ export class AuthOnRefusalRelay extends NRelay1 {
     const connection = this.connection;
     this.retriedReads.add(read);
     const accepted = await this.signInOnce();
-    // A reconnect has already sent the read again on the new connection.
-    if (this.socket.underlyingWebsocket !== connection) return;
+    // The connection is gone. NRelay1 sends the read again on the next one, or
+    // has already, so the dead connection's sign-in must not end it.
+    if (!this.isOpen(connection)) return;
     if (accepted && this.subscriptions.includes(read)) {
       this.send(read);
       return;
@@ -163,8 +174,8 @@ export class AuthOnRefusalRelay extends NRelay1 {
         (event) => {
           // Timed out or closed while the signer was busy.
           if (!this.openSignIns.has(settle)) return;
-          // Signed for a connection that has since been replaced.
-          if (this.socket.underlyingWebsocket !== connection) {
+          // Signed for a connection that has since closed or been replaced.
+          if (!this.isOpen(connection)) {
             settle(false);
             return;
           }

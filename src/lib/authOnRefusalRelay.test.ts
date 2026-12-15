@@ -598,6 +598,120 @@ describe('AuthOnRefusalRelay', () => {
     await live;
   });
 
+  it('keeps a refused read for the reconnect when its sign-in times out while the connection is down', async () => {
+    // The connection drops after the AUTH is sent, and the sign-in times out
+    // before the reconnect. The read belongs to the next connection now, so the
+    // dead connection's failed sign-in must not end it.
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    behave({ events: [inboxEvent], dropOnFirstSignIn: true });
+    const relay = new AuthOnRefusalRelay(RELAY_URL, {
+      signer: reader.signer,
+      authTimeoutMs: 100,
+      backoff: new ConstantBackoff(250),
+      idleTimeout: false,
+    });
+    opened.push(relay);
+    const received: string[] = [];
+    let ended = false;
+    const controller = new AbortController();
+    const live = (async () => {
+      for await (const msg of relay.req(inboxFilter(reader.pubkey), { signal: controller.signal })) {
+        if (msg[0] === 'EVENT') received.push(msg[2].id);
+      }
+      ended = true;
+    })().catch(() => undefined);
+
+    await vi.waitFor(() => expect(received).toEqual([inboxEvent.id]), { timeout: 2000 });
+
+    expect(ended).toBe(false);
+    const [[, authEvent]] = FakeRelaySocket.instances[1].frames('AUTH') as [[string, NostrEvent]];
+    expect(authEvent.tags).toContainEqual(['challenge', 'challenge-from-connect-2']);
+    controller.abort();
+    await live;
+  });
+
+  it('keeps a refused read for the reconnect when its signature arrives while the connection is down', async () => {
+    // The signer finishes after the connection drops and before the reconnect.
+    // There is no connection to send the AUTH on, so the read must wait for
+    // the next connection rather than end when the sign-in times out.
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    reader.signEvent.mockImplementationOnce(async (template) => {
+      await released;
+      return signEvent(template);
+    });
+    behave({ events: [inboxEvent] });
+    const relay = new AuthOnRefusalRelay(RELAY_URL, {
+      signer: reader.signer,
+      authTimeoutMs: 100,
+      backoff: new ConstantBackoff(250),
+      idleTimeout: false,
+    });
+    opened.push(relay);
+    const received: string[] = [];
+    let ended = false;
+    const controller = new AbortController();
+    const live = (async () => {
+      for await (const msg of relay.req(inboxFilter(reader.pubkey), { signal: controller.signal })) {
+        if (msg[0] === 'EVENT') received.push(msg[2].id);
+      }
+      ended = true;
+    })().catch(() => undefined);
+    await vi.waitFor(() => expect(reader.signEvent).toHaveBeenCalledTimes(1));
+
+    FakeRelaySocket.instances[0].drop();
+    release();
+
+    await vi.waitFor(() => expect(received).toEqual([inboxEvent.id]), { timeout: 2000 });
+    expect(ended).toBe(false);
+    expect(FakeRelaySocket.instances[0].frames('AUTH')).toHaveLength(0);
+    const [[, authEvent]] = FakeRelaySocket.instances[1].frames('AUTH') as [[string, NostrEvent]];
+    expect(authEvent.tags).toContainEqual(['challenge', 'challenge-from-connect-2']);
+    controller.abort();
+    await live;
+  });
+
+  it('ends a sign-in at once when its signature arrives after the connection closed', async () => {
+    // With no connection to send the AUTH on, the sign-in must end now rather
+    // than leave its timer running to the time limit.
+    vi.useFakeTimers();
+    try {
+      const reader = createReader();
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => { release = resolve; });
+      const signEvent = reader.signEvent.getMockImplementation()!;
+      reader.signEvent.mockImplementationOnce(async (template) => {
+        await released;
+        return signEvent(template);
+      });
+      behave({});
+      const relay = new AuthOnRefusalRelay(RELAY_URL, {
+        signer: reader.signer,
+        backoff: false,
+        idleTimeout: false,
+      });
+      opened.push(relay);
+      const controller = new AbortController();
+      const read = relay.query(inboxFilter(reader.pubkey), { signal: controller.signal }).catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(reader.signEvent).toHaveBeenCalled();
+
+      FakeRelaySocket.instances[0].drop();
+      release();
+      await vi.advanceTimersByTimeAsync(10);
+
+      expect(vi.getTimerCount()).toBe(0);
+      controller.abort();
+      await read;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not sign the old connection challenge after a reconnect', async () => {
     const reader = createReader();
     const inboxEvent = createInboxEvent(reader.pubkey);
