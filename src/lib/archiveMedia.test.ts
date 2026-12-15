@@ -82,6 +82,7 @@ describe('checkArchiveMedia', () => {
     { sha256: 'b'.repeat(64) }, { status: 'error' }, { status: undefined }, { moderated: undefined },
     { age_restricted: true }, { action: 'AGE_RESTRICTED' },
     { blocked: undefined }, { age_restricted: undefined }, { action: 'SAFE' }, { moderated: true },
+    { needs_review: true },
   ])('withholds an incomplete or contradictory unscanned answer (%j)', async fields => {
     await expect(check(fields)).rejects.toThrow();
   });
