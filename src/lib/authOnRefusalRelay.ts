@@ -53,7 +53,7 @@ export class AuthOnRefusalRelay extends NRelay1 {
   private connection?: WebSocket;
   private challenge?: string;
   private signIn?: { challenge: string; accepted: Promise<boolean> };
-  /** Sign-ins still running, so close() can end them. */
+  /** Sign-ins still running, so close() or a new connection can end them. */
   private readonly openSignIns = new Set<(accepted: boolean) => void>();
   /** Sign-ins waiting for the relay's OK, by AUTH event id. */
   private readonly sentSignIns = new Map<string, (accepted: boolean) => void>();
@@ -107,6 +107,10 @@ export class AuthOnRefusalRelay extends NRelay1 {
   private noticeNewConnection(): void {
     const current = this.socket.underlyingWebsocket;
     if (current === this.connection) return;
+    // End the old connection's sign-ins before this one can start its own.
+    // Their timers would otherwise keep running, and with a reused challenge
+    // signed in the same second, an AUTH here has the same id as an old one.
+    for (const settle of [...this.openSignIns]) settle(false);
     this.connection = current;
     this.challenge = undefined;
     this.signIn = undefined;

@@ -27,6 +27,8 @@ interface FakeRelayBehavior {
   dropOnFirstSignIn: boolean;
   /** Send the same challenge string on every connection. */
   reuseChallenge: boolean;
+  /** Wait this long before answering an AUTH, as a slow relay would. */
+  signInAnswerDelayMs: number;
   events: NostrEvent[];
 }
 
@@ -131,8 +133,12 @@ class FakeRelaySocket extends EventTarget {
       const event = frame[1] as NostrEvent;
       const challengeTag = event.tags.find(([name]) => name === 'challenge')?.[1];
       const accepted = behavior.acceptSignIn && challengeTag === this.challenge;
-      if (accepted) this.signedIn = true;
-      this.deliver(['OK', event.id, accepted, accepted ? '' : 'auth-required: sign-in refused']);
+      const answer = () => {
+        if (accepted) this.signedIn = true;
+        this.deliver(['OK', event.id, accepted, accepted ? '' : 'auth-required: sign-in refused']);
+      };
+      if (behavior.signInAnswerDelayMs) setTimeout(answer, behavior.signInAnswerDelayMs);
+      else answer();
     }
   }
 }
@@ -166,6 +172,7 @@ function behave(overrides: Partial<FakeRelayBehavior>): void {
     answerSignIn: true,
     dropOnFirstSignIn: false,
     reuseChallenge: false,
+    signInAnswerDelayMs: 0,
     events: [],
     ...overrides,
   };
@@ -710,6 +717,49 @@ describe('AuthOnRefusalRelay', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('lets the new connection hear its sign-in answer when both sign-ins have the same event id', async () => {
+    // A relay that reuses its challenge, signed within the same second, gives
+    // the old and new connections' AUTH events the same id. The old
+    // connection's sign-in timing out must not take the new one's answer.
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    reader.signEvent.mockImplementation((template) => signEvent({ ...template, created_at: 1_700_000_000 }));
+    behave({
+      events: [inboxEvent],
+      reuseChallenge: true,
+      dropOnFirstSignIn: true,
+      // Answer the new connection after the old sign-in has timed out, and
+      // before the new one does.
+      signInAnswerDelayMs: 250,
+    });
+    const relay = new AuthOnRefusalRelay(RELAY_URL, {
+      signer: reader.signer,
+      authTimeoutMs: 300,
+      backoff: new ConstantBackoff(100),
+      idleTimeout: false,
+    });
+    opened.push(relay);
+    const received: string[] = [];
+    let ended = false;
+    const controller = new AbortController();
+    const live = (async () => {
+      for await (const msg of relay.req(inboxFilter(reader.pubkey), { signal: controller.signal })) {
+        if (msg[0] === 'EVENT') received.push(msg[2].id);
+      }
+      ended = true;
+    })().catch(() => undefined);
+
+    await vi.waitFor(() => expect(received).toEqual([inboxEvent.id]), { timeout: 2000 });
+
+    expect(ended).toBe(false);
+    const [[, oldAuth]] = FakeRelaySocket.instances[0].frames('AUTH') as [[string, NostrEvent]];
+    const [[, newAuth]] = FakeRelaySocket.instances[1].frames('AUTH') as [[string, NostrEvent]];
+    expect(newAuth.id).toBe(oldAuth.id);
+    controller.abort();
+    await live;
   });
 
   it('does not sign the old connection challenge after a reconnect', async () => {
