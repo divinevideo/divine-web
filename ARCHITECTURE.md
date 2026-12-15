@@ -629,7 +629,8 @@ holds no Lightning or network code.
   verified revisions and REST denials to the same record. An expired revision
   can still verify older receipts, and it leaves any send denial in place. When
   a later lookup answers below that record (an older revision, or an empty relay
-  read), history keeps the routing it already verified rows with.
+  read), history keeps the routing it already verified rows with and rechecks
+  every 30 seconds while open until a lookup is no longer behind.
   The record keeps up to 500 recipients in memory per `QueryClient` across zap
   dialogs. A page reload starts a new record. `useAuthor` and `useBatchedAuthors`
   propagate `profile.lud06` from Funnelcake profile/bulk responses and leave out the

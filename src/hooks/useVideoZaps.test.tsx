@@ -25,6 +25,7 @@ import {
   WALLET_XONLY_EVEN,
   WALLET_XONLY_ODD,
 } from '@/lib/cashu/testVectors';
+import { fetchTrackedNutzapInfo } from '@/lib/zaps/nutzapRoutingFloor';
 import { createConcurrencyLimiter, useVideoZaps } from './useVideoZaps';
 
 const mocks = vi.hoisted(() => ({
@@ -101,8 +102,9 @@ const TARGET = {
   event: { id: V9_VIDEO_ID, kind: 34236, dTag: V9_VIDEO_D_TAG },
 };
 
-function createWrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function createWrapper(
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   };
@@ -193,6 +195,57 @@ describe('useVideoZaps', () => {
       // Give a re-verification against the downgraded routing time to land.
       await new Promise((r) => setTimeout(r, 500));
       expect(result.current.cashuTotalSats).toBe(8);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps polling after a REST answer behind the floor until REST serves the verified revision', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mocks.fetchVideoZaps.mockResolvedValue({
+        status: 'ok',
+        data: [V9_NUTZAP],
+        pagination: { next_cursor: null, has_more: false },
+      });
+      const verifyDleq = vi.fn(async () => true);
+      const current = parseNutzapInfo(V9_NUTZAP_INFO)!;
+      const older = { ...current, lockPubkey: '02' + WALLET_XONLY_EVEN };
+      type LookupParams = { onSource?: (s: 'rest' | 'ws') => void; onOutcome?: (o: unknown) => void };
+      const restRevision = (createdAt: number, eventId: string, info: typeof current) => async (params: LookupParams) => {
+        params.onOutcome?.({ source: 'rest', kind: 'event', revision: { createdAt, eventId }, active: true });
+        params.onSource?.('rest');
+        return info;
+      };
+      mocks.fetchVerifiedNutzapInfo
+        // The send path verifies revision B first and sets the shared floor.
+        .mockImplementationOnce(restRevision(2000, 'b'.repeat(64), current))
+        // History opens while REST is down and the relay answers EOSE without it.
+        .mockImplementationOnce(async (params: LookupParams) => {
+          params.onOutcome?.({ source: 'ws', kind: 'empty' });
+          params.onSource?.('ws');
+          return null;
+        })
+        // A lagging REST answer serves the older revision A.
+        .mockImplementationOnce(restRevision(1000, 'a'.repeat(64), older))
+        // REST catches up to B.
+        .mockImplementation(restRevision(2000, 'b'.repeat(64), current));
+
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      await fetchTrackedNutzapInfo(client, { apiUrl: API_CONFIG.funnelcake.baseUrl, nostr: {} as never, pubkey: TARGET.pubkey });
+      const { result } = renderHook(() => useVideoZaps(TARGET, { verifyDleq }), { wrapper: createWrapper(client) });
+      await waitFor(() => expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(2));
+      expect(result.current.cashuTotalSats).toBe(0);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(3));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      await waitFor(() => expect(mocks.fetchVerifiedNutzapInfo).toHaveBeenCalledTimes(4));
+      await waitFor(() => expect(result.current.cashuTotalSats).toBe(8));
     } finally {
       vi.useRealTimers();
     }

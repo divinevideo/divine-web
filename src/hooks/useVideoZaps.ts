@@ -34,6 +34,14 @@ const VIDEO_ZAPS_PAGE_SIZE = 50;
 const VIDEO_ZAPS_REST_TIMEOUT_MS = 2500;
 const VIDEO_ZAPS_WS_TIMEOUT_MS = 8000;
 const ZAP_VERIFICATION_RETRY_INTERVAL_MS = 30_000;
+
+interface ObserverNutzapInfo {
+  info: VerifiedNutzapInfo | null;
+  source: 'rest' | 'ws';
+  /** The lookup answered behind the shared kind-10019 revision floor, so history keeps polling. */
+  behindFloor: boolean;
+}
+
 const MAX_CONCURRENT_REVISION_LOOKUPS = 4;
 const EMPTY_ALLOWED_MINTS: ReadonlySet<string> = new Set();
 const UNUSED_VERIFY_DLEQ: VerifyDleqFn = async () => false;
@@ -399,17 +407,18 @@ export function useVideoZaps(
   );
 
   const nutzapInfoQueryKey = ['nutzap-info-observer', target?.pubkey ?? ''] as const;
-  const nutzapInfoQuery = useQuery<{ info: VerifiedNutzapInfo | null; source: 'rest' | 'ws' }>({
+  const nutzapInfoQuery = useQuery<ObserverNutzapInfo>({
     queryKey: nutzapInfoQueryKey,
     enabled: enabled && !isAuthoritativelyDenied && hasRawPages && hasAnyNutzap && options.recipientNutzapInfo === undefined,
     staleTime: 30_000,
     gcTime: 60_000,
     retry: false,
-    // Recheck REST while the dialog stays open after an error or WebSocket
-    // fallback (e.g. REST unavailable + empty relay EOSE) so Cashu receipts
-    // appear once REST recovers; authoritative REST misses stay terminal.
+    // Recheck REST while the dialog stays open after an error, a WebSocket
+    // fallback (e.g. REST unavailable + empty relay EOSE), or an answer behind
+    // the shared revision floor, so Cashu receipts appear once REST recovers;
+    // authoritative REST misses stay terminal.
     refetchInterval: (query) => (
-      query.state.status === 'error' || query.state.data?.source === 'ws'
+      query.state.status === 'error' || query.state.data?.source === 'ws' || query.state.data?.behindFloor
         ? ZAP_VERIFICATION_RETRY_INTERVAL_MS
         : false
     ),
@@ -426,14 +435,12 @@ export function useVideoZaps(
           source = resolvedSource;
         },
       });
+      if (!behindFloor) return { info, source, behindFloor };
       // An answer below the shared revision floor (an older revision, or an empty
       // relay read after a verified one) is not an authoritative change, so keep the
-      // routing these rows were verified with, and keep polling while on the relay.
-      const previous = behindFloor
-        ? queryClient.getQueryData<{ info: VerifiedNutzapInfo | null; source: 'rest' | 'ws' }>(nutzapInfoQueryKey)
-        : undefined;
-      if (previous) return { info: previous.info, source };
-      return { info, source };
+      // routing these rows were verified with, and keep polling until one isn't behind.
+      const previous = queryClient.getQueryData<ObserverNutzapInfo>(nutzapInfoQueryKey);
+      return { info: previous ? previous.info : info, source, behindFloor };
     },
   });
 
