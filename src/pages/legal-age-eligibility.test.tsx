@@ -5,8 +5,9 @@ import { render } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { PrivacyPage } from './PrivacyPage';
-import { TermsPage } from './TermsPage';
+
+import { PrivacyPage } from '@/pages/PrivacyPage';
+import { TermsPage } from '@/pages/TermsPage';
 
 vi.mock('@/components/MarketingLayout', () => ({
   MarketingLayout: ({ children }: { children: ReactNode }) => children,
@@ -30,15 +31,19 @@ function renderedText(page: ReactNode): string {
 
 describe('under-16 account rules', () => {
   describe('Terms of Service', () => {
-    it('requires account holders to be at least 16', () => {
+    it('keeps the 16+ age floor and states both exceptions for use', () => {
       const text = renderedText(<TermsPage />);
 
+      expect(text).toContain('Divine does not offer accounts to people under 16.');
       expect(text).toContain(
-        'You must be at least 16 years old to create an account or use the Service. Divine does not offer accounts to people under 16.',
+        'You must be at least 16 years old to use the Service, except as described below for families and previously approved accounts.',
+      );
+      expect(text).toContain(
+        'A parent or legal guardian may hold their own account and use it with their family.',
       );
     });
 
-    it('no longer lets under-16s use the Service with parental consent', () => {
+    it('removes the general parental-consent pathway', () => {
       const text = renderedText(<TermsPage />);
 
       expect(text).not.toContain('If you are under 16, you may use the Service only with the involvement and consent');
@@ -61,10 +66,13 @@ describe('under-16 account rules', () => {
   });
 
   describe('Privacy Policy', () => {
-    it('says Divine does not offer accounts to people under 16', () => {
+    it('states the 16+ account rule and permits parent-led family use', () => {
       const text = renderedText(<PrivacyPage />);
 
       expect(text).toContain('Divine does not offer accounts to people under 16.');
+      expect(text).toContain(
+        'A parent or legal guardian may hold their own account and use it with their family.',
+      );
       expect(text).not.toContain(
         'Individuals under the age of 16 may use the Service only with the involvement and consent',
       );
