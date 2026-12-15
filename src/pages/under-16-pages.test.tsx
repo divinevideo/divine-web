@@ -1,0 +1,143 @@
+// ABOUTME: Pins the 16+ account policy on the public /kids and /age-review pages
+// ABOUTME: Divine Greenlight is retired, approved families keep their accounts, and no page asks for consent
+
+import { render } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it, vi } from 'vitest';
+
+import { AgeReviewPage } from '@/pages/AgeReviewPage';
+import { KidsPolicyPage } from '@/pages/KidsPolicyPage';
+
+vi.mock('@/components/MarketingLayout', () => ({
+  MarketingLayout: ({ children }: { children: ReactNode }) => children,
+}));
+
+vi.mock('@/components/ZendeskWidget', () => ({
+  ZendeskWidget: () => null,
+}));
+
+const GRANDFATHERED =
+  'If your family was approved through Divine Greenlight on or before December 15, 2026, nothing changes. Your account stays open with the same protections. When your teen turns 16, a parent or guardian can email support@divine.video to ask for those protections to be lifted.';
+
+/** The rendered page, plus its visible text with whitespace and quotes normalized. */
+function renderPage(page: ReactNode) {
+  const { container } = render(<MemoryRouter>{page}</MemoryRouter>);
+  const text = (container.textContent ?? '').replace(/’/g, "'").replace(/\s+/g, ' ');
+  const hrefs = Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href') ?? '');
+  return { container, text, hrefs };
+}
+
+/** Phrases only the retired parental-consent route used. */
+const CONSENT_ROUTE_PHRASES = [
+  'What the video should show',
+  'A parent or guardian, also on camera, speaking.',
+  'teens 13-15 can use Divine',
+  'Divine Greenlight: a guided start',
+  'teen-held accounts need a parent or guardian video',
+  "from a parent or guardian's email address",
+  'Attach the video',
+  'complete the Divine Greenlight process',
+];
+
+describe('16+ account policy pages', () => {
+  describe('/kids', () => {
+    it('states that Divine does not offer accounts to people under 16', () => {
+      const { text } = renderPage(<KidsPolicyPage />);
+
+      expect(text).toContain("Divine doesn't offer accounts to people under 16.");
+    });
+
+    it('keeps families approved through Divine Greenlight open, with a way to lift protections', () => {
+      const { text, hrefs } = renderPage(<KidsPolicyPage />);
+
+      expect(text).toContain(GRANDFATHERED);
+      expect(hrefs).toContain('mailto:support@divine.video');
+    });
+
+    it('no longer describes or invites a parental-consent video', () => {
+      const { text, hrefs } = renderPage(<KidsPolicyPage />);
+
+      for (const phrase of CONSENT_ROUTE_PHRASES) expect(text).not.toContain(phrase);
+      expect(hrefs.some((href) => /greenlight/i.test(decodeURIComponent(href)))).toBe(false);
+    });
+
+    it('sends people under 16 to a new account at 16, not 13', () => {
+      const { text } = renderPage(<KidsPolicyPage />);
+
+      expect(text).toContain("When they're 16 or older, the same person can create a new account from scratch.");
+      expect(text).not.toContain("When they're 13 or older");
+    });
+
+    it('keeps the anchor the mobile app links to, now describing the retired program', () => {
+      const { container } = renderPage(<KidsPolicyPage />);
+
+      const section = container.querySelector('[id="13-15"]');
+      expect(section).not.toBeNull();
+      expect(section?.textContent).toContain('Divine Greenlight has ended');
+      expect(container.querySelector('a[href="#13-15"]')?.textContent).toBe('Divine Greenlight accounts');
+    });
+
+    it('keeps the links to family resources and the action page', () => {
+      const { hrefs } = renderPage(<KidsPolicyPage />);
+
+      expect(hrefs).toContain('/family');
+      expect(hrefs).toContain('/family/talking-to-your-teen');
+      expect(hrefs).toContain('/age-review');
+    });
+  });
+
+  describe('/age-review', () => {
+    it('states that Divine does not offer accounts to people under 16', () => {
+      const { text } = renderPage(<AgeReviewPage />);
+
+      expect(text).toContain("Divine doesn't offer accounts to people under 16.");
+    });
+
+    it('keeps families approved through Divine Greenlight open', () => {
+      const { text } = renderPage(<AgeReviewPage />);
+
+      expect(text).toContain(GRANDFATHERED);
+    });
+
+    it('no longer invites a parental-consent video or email', () => {
+      const { container, text, hrefs } = renderPage(<AgeReviewPage />);
+
+      for (const phrase of CONSENT_ROUTE_PHRASES) expect(text).not.toContain(phrase);
+      expect(hrefs.some((href) => /greenlight/i.test(decodeURIComponent(href)))).toBe(false);
+      expect(hrefs.some((href) => href.includes('path-13-15'))).toBe(false);
+      expect(container.querySelector('[id="path-13-15"]')).toBeNull();
+    });
+
+    it('keeps the 16+ mistake-flag email and only that email stops the clock', () => {
+      const { text, hrefs } = renderPage(<AgeReviewPage />);
+
+      expect(
+        hrefs.some((href) =>
+          decodeURIComponent(href).includes('I am 16 or older and think this account was flagged by mistake'),
+        ),
+      ).toBe(true);
+      expect(text).toContain(
+        'For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older stops the clock while Divine reviews the submission.',
+      );
+      expect(text).not.toMatch(/Greenlight \(13-15\) accounts, an email/);
+      expect(text).not.toContain("A \"we're working on it\" reply counts.");
+    });
+
+    it('tells people with an open case that support will follow up by email', () => {
+      const { text } = renderPage(<AgeReviewPage />);
+
+      expect(text).toContain(
+        'If you already emailed support about this account, the team will reply in that email thread.',
+      );
+    });
+
+    it('points under-16s to a new account at 16 and keeps the link to the kids policy', () => {
+      const { text, hrefs } = renderPage(<AgeReviewPage />);
+
+      expect(text).toContain("you can come back and create a new account when you're 16 or older");
+      expect(text).not.toContain("when you're 13 or older");
+      expect(hrefs).toContain('/kids');
+    });
+  });
+});

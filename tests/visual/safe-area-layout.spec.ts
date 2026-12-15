@@ -180,7 +180,7 @@ for (const direct of [true, false]) {
     const heading = section.getByRole('heading').first();
     await expect(heading).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    if (!direct) await page.getByRole('navigation', { name: 'On this page' }).getByRole('link', { name: 'Divine Greenlight (13-15)', exact: true }).click();
+    if (!direct) await page.getByRole('navigation', { name: 'On this page' }).getByRole('link', { name: 'Divine Greenlight accounts', exact: true }).click();
     await expect(heading).toBeInViewport({ ratio: 1 });
     if (!direct) {
       await expect.poll(() => section.evaluate((element) => Math.abs(

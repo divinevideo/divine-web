@@ -160,11 +160,11 @@ export const PAGE_SEO: readonly PageSeoRow[] = [
   },
   {
     path: '/kids',
-    // source: existing (formerly src/lib/serverSocialMeta.ts; the old Fastly copy lacked the Greenlight clause the page has)
+    // source: existing (formerly src/lib/serverSocialMeta.ts); description updated for the 16+ account policy of 2026-12-15
     title: 'Kids on Divine — How accounts work for under-16s',
-    description: 'How Divine handles accounts for people under 16 — the rules, the reasoning, Divine Greenlight for teens 13-15, and what families can do together regardless of age.',
+    description: 'How Divine handles accounts for people under 16 — the 16+ rule, the reasoning, what families can do together, and what happens to existing Divine Greenlight accounts.',
     imageAlt: 'Divine — how accounts work for kids and families',
-    lastModified: '2026-07-22',
+    lastModified: '2026-12-15',
   },
   {
     path: '/download',
