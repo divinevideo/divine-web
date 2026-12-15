@@ -32,7 +32,7 @@ vi.mock('@nostrify/nostrify', async () => {
 
       // The real NPool opens one relay per routed url, once, and caches it.
       // Mirroring that is what makes the `open` factory — and therefore the
-      // `auth` option it builds — observable from a test.
+      // `signer` it passes each connection — observable from a test.
       relay(url: string) {
         let connection = this.connections.get(url);
         if (!connection) {
@@ -68,6 +68,7 @@ import {
   groupDmConversations,
   probeBunkerNip44,
   publishDmMessages,
+  resolveDmReadRelays,
   unwrapDmGiftWrap,
 } from '@/lib/dm';
 
@@ -245,6 +246,23 @@ describe('DM relay pool NIP-42 wiring', () => {
     const connection = relayStub.opened.find((relay) => relay.url === RELAY_URL);
     expect(connection).toBeDefined();
     expect(connection!.opts.signer).toBe(recipient.signer);
+  });
+
+  it('leaves the DM relay-list lookup without a signer', async () => {
+    // Relay lists (kind 10050) are public, so the lookup never needs to sign
+    // in, and a refused lookup must not prompt the reader for a signature.
+    const reader = createTestSigner();
+    relayStub.opened = [];
+
+    await resolveDmReadRelays({
+      appRelayUrls: [RELAY_URL],
+      signer: reader.signer,
+      currentUserPubkey: reader.pubkey,
+    });
+
+    const connection = relayStub.opened.find((relay) => relay.url === RELAY_URL);
+    expect(connection).toBeDefined();
+    expect(connection!.opts.signer).toBeUndefined();
   });
 
   it('leaves the publish connection without a signer so gift wraps stay anonymous', async () => {
