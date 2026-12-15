@@ -620,7 +620,12 @@ holds no Lightning or network code.
   dispatch—checking withdrawal, expiry, lock key, exact mint URL, and delivery
   relays, retrying cleanup of any unsent journal entry and surfacing persistent
   cleanup failures explicitly) so replaced, withdrawn, or expired payment
-  routing is never reused. `useAuthor` and `useBatchedAuthors` propagate
+  routing is never reused. Every one of those lookups refuses a kind 10019
+  older, in NIP-01 order, than the newest revision already verified for that
+  creator, and after REST answers `404 Event not found` or `403` it ignores
+  relay-only routing until REST serves an active kind 10019 again. That record
+  is kept in memory per `QueryClient`, so it is shared across zap dialogs but
+  not across page loads. `useAuthor` and `useBatchedAuthors` propagate
   `profile.lud06` from Funnelcake profile/bulk responses and leave out the
   cached `has_nutzap_info` hint; `VideoCard` keeps `ZapButton` mounted and reachable
   whenever the wallet feature flag is on because Funnelcake's
@@ -663,12 +668,19 @@ holds no Lightning or network code.
   is read via `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false.
   Transient LNURL errors retain the last successful authorization and retry
   while history is open.
-  Observer mint lookups cache `/v1/keysets` inventory per mint, enforce a shared
-  8-second per-mint budget across keysets and receipts in each pass, and
-  distinguish transport/timeout failures (failing fast for the rest of the pass
-  and caching mint failure briefly) from proof-level DLEQ rejections. An
-  incomplete verification pass keeps verified rows and retries while history
-  is open.
+  Observer mint lookups cache `/v1/keysets` inventory per mint, share one
+  in-flight inventory request per mint, and enforce a shared 8-second per-mint
+  budget across keysets and receipts in each pass. A keyset missing from a
+  cached inventory triggers a refresh before it counts as absent; refreshes
+  after a miss are limited to one per pass and one every 5 seconds, and a
+  lookup held back by that limit is retried. Transport and timeout failures are
+  kept apart from proof-level DLEQ rejections. A failed `/v1/keysets` request
+  skips the mint and is remembered for 30 seconds, and running out of the pass
+  budget skips the mint for the rest of that pass. A failed or stalled
+  `/v1/keys/{id}` request skips only that keyset, for 60 seconds, and the next
+  pass checks receipts on keysets that have not failed before retrying the ones
+  that have. An incomplete verification pass keeps verified rows and retries
+  while history is open.
   Specifically, NIP-57 receipts
   require signer authorization against the recipient's LNURL `nostrPubkey`
   (bounded by an 8-second lookup timeout), valid outer and embedded kind-9734
@@ -833,7 +845,11 @@ accepts NIP-57 zaps, and again to zap over Lightning; zap history contacts it
 to verify Lightning receipts. Kinds 17375 and 7375, and the nutzaps addressed to the user (kind
 9321 by `#p`), are read from the relay over WebSocket because the REST API does
 not serve them. A creator's kind 10019 and a video's zap receipts come from
-REST first, as described above.
+REST first, as described above. Those zap reads, and the `GET /api/event/{id}`
+fallback that confirms older video revisions, neither read nor write the
+shared Funnelcake circuit breaker: they try REST even while it is open, so a
+slow zap route cannot send the feeds to the relay and a feed outage cannot
+skip a REST visibility denial.
 
 ### Browser performance monitoring
 
