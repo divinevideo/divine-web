@@ -744,7 +744,8 @@ describe('AuthOnRefusalRelay', () => {
   it('lets the new connection hear its sign-in answer when both sign-ins have the same event id', async () => {
     // A relay that reuses its challenge, signed within the same second, gives
     // the old and new connections' AUTH events the same id. The old
-    // connection's sign-in timing out must not take the new one's answer.
+    // connection's sign-in must not take the new one's answer when its time
+    // limit would have passed.
     const reader = createReader();
     const inboxEvent = createInboxEvent(reader.pubkey);
     const signEvent = reader.signEvent.getMockImplementation()!;
@@ -753,8 +754,8 @@ describe('AuthOnRefusalRelay', () => {
       events: [inboxEvent],
       reuseChallenge: true,
       dropOnFirstSignIn: true,
-      // Answer the new connection after the old sign-in has timed out, and
-      // before the new one does.
+      // Answer the new connection after the old sign-in's time limit would
+      // have passed, and before the new one's.
       signInAnswerDelayMs: 250,
     });
     const relay = new AuthOnRefusalRelay(RELAY_URL, {
