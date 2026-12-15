@@ -28,6 +28,12 @@ export interface NutzapInfoRevision {
   eventId: string;
 }
 
+export type VerifiedNutzapInfoOutcome =
+  | { source: 'rest'; kind: 'event'; revision: NutzapInfoRevision; active: boolean }
+  | { source: 'rest'; kind: 'not_found' }
+  | { source: 'ws'; kind: 'event'; revision: NutzapInfoRevision; active: boolean }
+  | { source: 'ws'; kind: 'empty' };
+
 export interface VerifiedNutzapInfo extends NutzapInfo {
   /** Signed kind-10019 event ID for NIP-01 replaceable revision ordering. */
   eventId?: string;
@@ -174,6 +180,12 @@ export async function fetchVerifiedNutzapInfo(params: {
    * can enforce monotonic revision ordering across REST/relay fallbacks.
    */
   onVerifiedRevision?: (revision: NutzapInfoRevision) => void;
+  /**
+   * Optional callback reporting the authoritative outcome (`rest` event,
+   * `rest` 404/403 `not_found`, `ws` event, or `ws` empty EOSE) so callers
+   * can preserve both monotonic revision floors and REST withdrawals/denials.
+   */
+  onOutcome?: (outcome: VerifiedNutzapInfoOutcome) => void;
 }): Promise<VerifiedNutzapInfo | null> {
   const {
     apiUrl,
@@ -187,6 +199,7 @@ export async function fetchVerifiedNutzapInfo(params: {
     includeExpired = false,
     onSource,
     onVerifiedRevision,
+    onOutcome,
   } = params;
 
   const extractVerified = (verified: VerifyNutzapInfoResult): VerifiedNutzapInfo | null => {
@@ -209,11 +222,15 @@ export async function fetchVerifiedNutzapInfo(params: {
     // Treat any authentically signed winner (active, expired, or withdrawn/empty) as terminal:
     // never fall back to a relay that might still hold an older superseded kind 10019.
     if (verified.valid) {
-      onVerifiedRevision?.({ createdAt: restResult.event.created_at, eventId: restResult.event.id });
+      const info = extractVerified(verified);
+      const revision = { createdAt: restResult.event.created_at, eventId: restResult.event.id };
+      onVerifiedRevision?.(revision);
+      onOutcome?.({ source: 'rest', kind: 'event', revision, active: info !== null });
       onSource?.('rest');
-      return extractVerified(verified);
+      return info;
     }
   } else if (restResult.status === 'not_found') {
+    onOutcome?.({ source: 'rest', kind: 'not_found' });
     onSource?.('rest');
     return null;
   }
@@ -244,7 +261,11 @@ export async function fetchVerifiedNutzapInfo(params: {
   }
   const winner = selectReplaceableWinner(verifiedCandidates);
   if (winner) {
-    onVerifiedRevision?.({ createdAt: winner.event.created_at, eventId: winner.event.id });
+    const revision = { createdAt: winner.event.created_at, eventId: winner.event.id };
+    onVerifiedRevision?.(revision);
+    onOutcome?.({ source: 'ws', kind: 'event', revision, active: winner.info !== null });
+  } else {
+    onOutcome?.({ source: 'ws', kind: 'empty' });
   }
   onSource?.('ws');
   return winner ? winner.info : null;

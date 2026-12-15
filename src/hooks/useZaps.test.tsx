@@ -533,6 +533,169 @@ describe('useZaps', () => {
       expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
     });
 
+    it('shares the kind-10019 revision floor across videos and dialogs for the same creator on a shared QueryClient', async () => {
+      const { finalizeEvent } = await import('nostr-tools/pure');
+      const { hexToBytes } = await import('@noble/hashes/utils.js');
+      const { MINT_1, NOSTR_PRIVKEY, WALLET_XONLY_EVEN } = await import('@/lib/cashu/testVectors');
+      const rotatedEventB = finalizeEvent({
+        kind: 10019,
+        created_at: V9_NUTZAP_INFO.created_at + 60,
+        content: '',
+        tags: [
+          ['relay', 'wss://relay.divine.video'],
+          ['mint', MINT_1, 'sat'],
+          ['pubkey', WALLET_XONLY_EVEN],
+        ],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      const sharedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const sharedWrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={sharedClient}>{children}</QueryClientProvider>
+      );
+      const targetVideo2 = { pubkey: CREATOR, event: { id: 'dd'.repeat(32), kind: 34236, dTag: 'loop-2' } };
+
+      mocks.nutzapsEnabled = true;
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+      mocks.relayEvents = [V9_NUTZAP_INFO];
+      mocks.relayEndsBeforeEose = false;
+
+      // 1. Video 1 dialog observes rotated B from REST, then unmounts; Video 2 dialog for
+      // the same creator opens while REST is unavailable and relay returns older A.
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'found', event: rotatedEventB })
+        .mockResolvedValueOnce({ status: 'unavailable' })
+        .mockResolvedValueOnce({ status: 'unavailable' });
+
+      const video1 = renderHook(
+        () => useZaps(TARGET, null, vi.fn(), { enabled: true }),
+        { wrapper: sharedWrapper },
+      );
+      await waitFor(() => expect(video1.result.current.nutzapInfo?.eventId).toBe(rotatedEventB.id));
+      video1.unmount();
+
+      const video2 = renderHook(
+        () => useZaps(targetVideo2, null, vi.fn(), { enabled: true }),
+        { wrapper: sharedWrapper },
+      );
+      await waitFor(() => expect(video2.result.current.isResolvingRecipient).toBe(false));
+      expect(video2.result.current.nutzapInfo).toBeNull();
+
+      await act(() => video2.result.current.zap(21, 'Video 2 after Video 1 saw B'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+      video2.unmount();
+
+      // 2. Two concurrent hooks sharing the same QueryClient deduplicate the initial query
+      // that returned B; when REST later becomes unavailable and relay serves A, the second
+      // hook's zap() still enforces B's revision floor and refuses A.
+      const concurrentClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const concurrentWrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={concurrentClient}>{children}</QueryClientProvider>
+      );
+      mocks.wallet.sendNutzap.mockClear();
+      mocks.fetchZapInvoice.mockClear();
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'found', event: rotatedEventB })
+        .mockResolvedValueOnce({ status: 'unavailable' });
+
+      const both = renderHook(
+        () => ({
+          first: useZaps(TARGET, null, vi.fn(), { enabled: true }),
+          second: useZaps(targetVideo2, null, vi.fn(), { enabled: true }),
+        }),
+        { wrapper: concurrentWrapper },
+      );
+      await waitFor(() => expect(both.result.current.second.nutzapInfo?.eventId).toBe(rotatedEventB.id));
+
+      await act(() => both.result.current.second.zap(21, 'Concurrent second dialog'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves authoritative REST not_found across later REST outages until REST serves a verified active route', async () => {
+      const { finalizeEvent } = await import('nostr-tools/pure');
+      const { hexToBytes } = await import('@noble/hashes/utils.js');
+      const { MINT_1, NOSTR_PRIVKEY, WALLET_XONLY_EVEN } = await import('@/lib/cashu/testVectors');
+      const reactivatedEvent = finalizeEvent({
+        kind: 10019,
+        created_at: V9_NUTZAP_INFO.created_at + 180,
+        content: '',
+        tags: [
+          ['relay', 'wss://relay.divine.video'],
+          ['mint', MINT_1, 'sat'],
+          ['pubkey', WALLET_XONLY_EVEN],
+        ],
+      }, hexToBytes(NOSTR_PRIVKEY));
+
+      const sharedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const sharedWrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={sharedClient}>{children}</QueryClientProvider>
+      );
+
+      mocks.nutzapsEnabled = true;
+      mocks.wallet.canNutzap.mockReturnValue(true);
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+      mocks.wallet.sendNutzap.mockResolvedValue({ status: 'paid', spent: 21 });
+      mocks.relayEvents = [V9_NUTZAP_INFO];
+      mocks.relayEndsBeforeEose = false;
+
+      // Dialog open gets authoritative REST not_found (404 withdrawal or 403 denial);
+      // on submit REST is unavailable and lagging relay returns old active V9_NUTZAP_INFO.
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'not_found' })
+        .mockResolvedValueOnce({ status: 'unavailable' });
+
+      const first = renderHook(
+        () => useZaps(TARGET, null, vi.fn(), { enabled: true }),
+        { wrapper: sharedWrapper },
+      );
+      await waitFor(() => expect(first.result.current.isResolvingRecipient).toBe(false));
+      expect(first.result.current.nutzapInfo).toBeNull();
+      expect(first.result.current.canReceive).toBe(true); // Lightning still available
+
+      await act(() => first.result.current.zap(21, 'After REST 404 then outage'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+      first.unmount();
+
+      // Reopening for another video by the same creator while REST is still down must
+      // still refuse the relay's stale active route.
+      mocks.fetchZapInvoice.mockClear();
+      mocks.fetchUserNutzapInfo
+        .mockResolvedValueOnce({ status: 'unavailable' })
+        .mockResolvedValueOnce({ status: 'unavailable' });
+      const targetVideo2 = { pubkey: CREATOR, event: { id: 'ee'.repeat(32), kind: 34236, dTag: 'loop-3' } };
+      const second = renderHook(
+        () => useZaps(targetVideo2, null, vi.fn(), { enabled: true }),
+        { wrapper: sharedWrapper },
+      );
+      await waitFor(() => expect(second.result.current.isResolvingRecipient).toBe(false));
+      expect(second.result.current.nutzapInfo).toBeNull();
+
+      await act(() => second.result.current.zap(21, 'Second dialog still blocked'));
+      expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+
+      // Once Funnelcake REST recovers with a verified active kind-10019, Cashu sends work again.
+      mocks.fetchZapInvoice.mockClear();
+      mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: reactivatedEvent });
+      await act(() => second.result.current.zap(21, 'REST recovered active route'));
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+      expect(mocks.wallet.sendNutzap).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lockPubkey: `02${WALLET_XONLY_EVEN}`,
+          eventId: reactivatedEvent.id,
+          createdAt: reactivatedEvent.created_at,
+        }),
+        21,
+        targetVideo2,
+        'REST recovered active route',
+        expect.objectContaining({ refreshRouting: expect.any(Function) }),
+      );
+      expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+    });
+
     it('keeps canReceive false when lud16 does not accept zaps and kind 10019 lacks sat mint support', async () => {
       mocks.nutzapsEnabled = true;
       mocks.resolveZapEndpoint.mockResolvedValue(null);

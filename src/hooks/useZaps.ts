@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { WebLNProvider } from 'webln';
 
@@ -23,6 +23,7 @@ import {
   isRegressedNutzapInfo,
   type NutzapInfoRevision,
   type VerifiedNutzapInfo,
+  type VerifiedNutzapInfoOutcome,
 } from '@/lib/zaps/nutzapInfo';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps/zapRequest';
@@ -35,6 +36,82 @@ const NUTZAP_SEND_REST_TIMEOUT_MS = 2500;
 /** Whether a recipient kind-10019 advertises at least one mint accepting sats (empty units means sat per NIP-61). */
 function hasSatNutzapMint(info: NutzapInfo | null): boolean {
   return Boolean(info?.mints.some((mint) => mint.units.length === 0 || mint.units.includes(WALLET_UNIT)));
+}
+
+interface SendRoutingFloor {
+  /** Highest verified kind-10019 revision seen for this recipient (active, expired, or withdrawn). */
+  highestRevision?: NutzapInfoRevision;
+  /**
+   * Set when Funnelcake REST returns an authoritative `not_found` (404 withdrawal/expiry or 403 denial).
+   * Prevents lagging WebSocket fallbacks from re-enabling Cashu sends until Funnelcake REST itself
+   * returns a non-regressed verified active kind-10019 event.
+   */
+  restDeniedOrWithdrawn: boolean;
+}
+
+const MAX_TRACKED_SEND_FLOORS = 500;
+const sendRoutingFloorsByClient = new WeakMap<QueryClient, Map<string, SendRoutingFloor>>();
+
+function getSendRoutingFloors(queryClient: QueryClient): Map<string, SendRoutingFloor> {
+  let floors = sendRoutingFloorsByClient.get(queryClient);
+  if (!floors) {
+    floors = new Map();
+    sendRoutingFloorsByClient.set(queryClient, floors);
+  }
+  return floors;
+}
+
+function applySendRoutingOutcome(
+  queryClient: QueryClient,
+  pubkey: string,
+  info: VerifiedNutzapInfo | null,
+  outcome: VerifiedNutzapInfoOutcome | null,
+): VerifiedNutzapInfo | null {
+  const floors = getSendRoutingFloors(queryClient);
+  const existing = floors.get(pubkey);
+  const next: SendRoutingFloor = {
+    highestRevision: existing?.highestRevision,
+    restDeniedOrWithdrawn: existing?.restDeniedOrWithdrawn ?? false,
+  };
+
+  const setFloor = (floor: SendRoutingFloor) => {
+    if (floors.has(pubkey)) {
+      floors.delete(pubkey);
+    } else if (floors.size >= MAX_TRACKED_SEND_FLOORS) {
+      const oldestKey = floors.keys().next().value;
+      if (oldestKey !== undefined) floors.delete(oldestKey);
+    }
+    floors.set(pubkey, floor);
+  };
+
+  if (outcome?.kind === 'not_found') {
+    next.restDeniedOrWithdrawn = true;
+    setFloor(next);
+    return null;
+  }
+
+  if (outcome?.kind === 'event') {
+    if (next.highestRevision && isRegressedNutzapInfo(outcome.revision, next.highestRevision)) {
+      return null;
+    }
+    if (outcome.source === 'ws' && next.restDeniedOrWithdrawn) {
+      return null;
+    }
+    next.highestRevision = outcome.revision;
+    if (outcome.source === 'rest' && outcome.active) {
+      next.restDeniedOrWithdrawn = false;
+    }
+    setFloor(next);
+    return info;
+  }
+
+  if (info && next.restDeniedOrWithdrawn) {
+    return null;
+  }
+  if (info && next.highestRevision && isRegressedNutzapInfo(info, next.highestRevision)) {
+    return null;
+  }
+  return info;
 }
 
 const DEFINITE_WEBLN_REFUSAL_NAMES = new Set([
@@ -91,16 +168,29 @@ export function useZaps(
   const lud06 = author.data?.metadata?.lud06;
   const hasLightningAddress = !!(lud16 || lud06);
 
-  // Track the highest verified kind-10019 revision seen per recipient in this
-  // hook instance so a lagging relay fallback cannot roll back a newer signed
-  // routing update, rotation, expiration, or withdrawal.
-  const highestSeenRevisionRef = useRef<Map<string, NutzapInfoRevision>>(new Map());
-  const recordVerifiedRevision = useCallback((pubkey: string, revision: NutzapInfoRevision) => {
-    const existing = highestSeenRevisionRef.current.get(pubkey);
-    if (!existing || !isRegressedNutzapInfo(revision, existing)) {
-      highestSeenRevisionRef.current.set(pubkey, revision);
-    }
-  }, []);
+  // Fetch recipient send routing while enforcing the shared QueryClient-scoped
+  // monotonic revision floor and REST withdrawal/denial state across dialog
+  // instances so a lagging relay fallback cannot roll back a newer signed
+  // kind-10019 revision or re-enable Cashu sends after an authoritative REST miss.
+  const fetchSendRouting = useCallback(async (
+    targetPubkey: string,
+    fetchOptions: { signal?: AbortSignal; restTimeoutMs?: number },
+  ): Promise<VerifiedNutzapInfo | null> => {
+    let outcome: VerifiedNutzapInfoOutcome | null = null;
+    const info = await fetchVerifiedNutzapInfo({
+      apiUrl,
+      nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
+      pubkey: targetPubkey,
+      signal: fetchOptions.signal,
+      restTimeoutMs: fetchOptions.restTimeoutMs,
+      allowInsecureLocal: import.meta.env.DEV,
+      requireComplete: true,
+      onOutcome: (observed) => {
+        outcome = observed;
+      },
+    });
+    return applySendRoutingOutcome(queryClient, targetPubkey, info, outcome);
+  }, [apiUrl, nostr, queryClient]);
 
   // Payment routing is fetched fresh from REST (`GET /api/users/{pubkey}/events/10019`,
   // `no-store`) in its own non-retained cache entry, and re-fetched right before
@@ -112,22 +202,7 @@ export function useZaps(
     gcTime: 0,
     refetchOnMount: 'always',
     retry: false,
-    queryFn: async ({ signal }) => {
-      const info = await fetchVerifiedNutzapInfo({
-        apiUrl,
-        nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
-        pubkey: recipient!,
-        signal,
-        allowInsecureLocal: import.meta.env.DEV,
-        requireComplete: true,
-        onVerifiedRevision: (revision) => recordVerifiedRevision(recipient!, revision),
-      });
-      const highest = highestSeenRevisionRef.current.get(recipient!);
-      if (info && highest && isRegressedNutzapInfo(info, highest)) {
-        return null;
-      }
-      return info;
-    },
+    queryFn: ({ signal }) => fetchSendRouting(recipient!, { signal }),
   });
   const nutzapInfo = nutzapInfoQuery.isSuccess && !nutzapInfoQuery.isFetching
     ? (nutzapInfoQuery.data ?? null)
@@ -226,23 +301,10 @@ export function useZaps(
       // 10019 routing is never used even if waiting on another tab's wallet lock.
       let nutzapStorageError: string | undefined;
       if (wallet && isNutzapSendEnabled() && recipient) {
-        const refreshRouting = async (): Promise<VerifiedNutzapInfo | null> => {
-          const info = await fetchVerifiedNutzapInfo({
-            apiUrl,
-            nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
-            pubkey: recipient,
-            signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
-            restTimeoutMs: NUTZAP_SEND_REST_TIMEOUT_MS,
-            allowInsecureLocal: import.meta.env.DEV,
-            requireComplete: true,
-            onVerifiedRevision: (revision) => recordVerifiedRevision(recipient, revision),
-          });
-          const highest = highestSeenRevisionRef.current.get(recipient);
-          if (info && highest && isRegressedNutzapInfo(info, highest)) {
-            return null;
-          }
-          return info;
-        };
+        const refreshRouting = () => fetchSendRouting(recipient, {
+          signal: AbortSignal.timeout(NUTZAP_SEND_REFRESH_TIMEOUT_MS),
+          restTimeoutMs: NUTZAP_SEND_REST_TIMEOUT_MS,
+        });
         let freshNutzapInfo: VerifiedNutzapInfo | null = null;
         try {
           freshNutzapInfo = await refreshRouting();

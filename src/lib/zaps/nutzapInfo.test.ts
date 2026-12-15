@@ -96,30 +96,45 @@ describe('fetchVerifiedNutzapInfo', () => {
     mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'found', event: V9_NUTZAP_INFO });
     const nostr = { query: vi.fn(async () => []) };
 
-    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY });
+    const onOutcome = vi.fn();
+    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY, onOutcome });
 
     expect(info?.mints[0].normalized).toBe(MINT_1);
     expect(info?.eventId).toBe(V9_NUTZAP_INFO.id);
     expect(info?.createdAt).toBe(V9_NUTZAP_INFO.created_at);
+    expect(onOutcome).toHaveBeenCalledWith({
+      source: 'rest',
+      kind: 'event',
+      revision: { createdAt: V9_NUTZAP_INFO.created_at, eventId: V9_NUTZAP_INFO.id },
+      active: true,
+    });
     expect(nostr.query).not.toHaveBeenCalled();
 
-    // onVerifiedRevision fires even for signed withdrawn/empty winners so callers
+    // onVerifiedRevision and onOutcome fire even for signed withdrawn/empty winners so callers
     // can reject lagging relay rollbacks to older active events.
     const sk = generateSecretKey();
     const pk = getPublicKey(sk);
     const withdrawn = finalizeEvent({ kind: 10019, created_at: 1765500500, content: '', tags: [] }, sk);
     mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: withdrawn });
     const onVerifiedRevision = vi.fn();
+    const onWithdrawnOutcome = vi.fn();
     const withdrawnInfo = await fetchVerifiedNutzapInfo({
       apiUrl: API_URL,
       nostr,
       pubkey: pk,
       onVerifiedRevision,
+      onOutcome: onWithdrawnOutcome,
     });
     expect(withdrawnInfo).toBeNull();
     expect(onVerifiedRevision).toHaveBeenCalledWith({
       createdAt: withdrawn.created_at,
       eventId: withdrawn.id,
+    });
+    expect(onWithdrawnOutcome).toHaveBeenCalledWith({
+      source: 'rest',
+      kind: 'event',
+      revision: { createdAt: withdrawn.created_at, eventId: withdrawn.id },
+      active: false,
     });
   });
 
@@ -127,12 +142,14 @@ describe('fetchVerifiedNutzapInfo', () => {
     mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'not_found' });
     const nostr = { query: vi.fn(async () => [V9_NUTZAP_INFO]) };
     const onSource = vi.fn();
+    const onOutcome = vi.fn();
 
-    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY, onSource });
+    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY, onSource, onOutcome });
 
     expect(info).toBeNull();
     expect(nostr.query).not.toHaveBeenCalled();
     expect(onSource).toHaveBeenCalledWith('rest');
+    expect(onOutcome).toHaveBeenCalledWith({ source: 'rest', kind: 'not_found' });
   });
 
   it('falls back to WebSocket when REST is unavailable and reports ws source even on an empty EOSE', async () => {
