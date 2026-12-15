@@ -1,11 +1,22 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { hexToBytes } from '@noble/hashes/utils.js';
+import { finalizeEvent } from 'nostr-tools/pure';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebLNProvider } from 'webln';
 
-import { NOSTR_PUBKEY, V9_NUTZAP_INFO } from '@/lib/cashu/testVectors';
+import {
+  MINT_1,
+  NOSTR_PRIVKEY,
+  NOSTR_PUBKEY,
+  V9_NUTZAP,
+  V9_NUTZAP_INFO,
+  V9_VIDEO_D_TAG,
+  WALLET_XONLY_EVEN,
+} from '@/lib/cashu/testVectors';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
+import { useVideoZaps } from './useVideoZaps';
 import { useZaps } from './useZaps';
 
 const CREATOR = NOSTR_PUBKEY;
@@ -31,6 +42,7 @@ const mocks = vi.hoisted(() => ({
   nostrQuery: vi.fn(async (): Promise<unknown[]> => []),
   relayEvents: [] as unknown[],
   relayEndsBeforeEose: false,
+  fetchVideoZaps: vi.fn(),
   fetchUserNutzapInfo: vi.fn(async (): Promise<
     { status: 'found'; event: typeof V9_NUTZAP_INFO } | { status: 'not_found' } | { status: 'unavailable' }
   > => ({ status: 'unavailable' })),
@@ -83,12 +95,13 @@ vi.mock('@/hooks/useNWCContext', () => ({
 vi.mock('@/hooks/useCashuWallet', () => ({
   useCashuWallet: () => ({
     wallet: mocks.hasWallet ? mocks.wallet : null,
-    snapshot: mocks.walletSnapshot,
+    snapshot: { ...mocks.walletSnapshot, mints: [MINT_1] },
     available: mocks.hasWallet,
     load: vi.fn(),
   }),
 }));
 vi.mock('@/lib/funnelcakeClient', () => ({
+  fetchVideoZaps: mocks.fetchVideoZaps,
   fetchUserNutzapInfo: mocks.fetchUserNutzapInfo,
 }));
 vi.mock('@/lib/funnelcakeHealth', () => ({
@@ -812,6 +825,94 @@ describe('useZaps', () => {
         expect.objectContaining({ refreshRouting: expect.any(Function) }),
       );
       expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+    });
+
+    describe('with video zap history in the same dialog', () => {
+      const target = { ...TARGET, event: { ...TARGET.event, dTag: V9_VIDEO_D_TAG } };
+      const rotatedRoute = finalizeEvent({
+        kind: V9_NUTZAP_INFO.kind,
+        created_at: V9_NUTZAP_INFO.created_at + 1,
+        content: '',
+        tags: [['mint', MINT_1, 'sat'], ['pubkey', WALLET_XONLY_EVEN]],
+      }, hexToBytes(NOSTR_PRIVKEY));
+      const observerKey = ['nutzap-info-observer', CREATOR];
+
+      function setupWithHistory() {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const wrapper = ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        );
+        mocks.nutzapsEnabled = true;
+        mocks.wallet.canNutzap.mockReturnValue(true);
+        mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+        mocks.wallet.sendNutzap.mockResolvedValue({ status: 'paid', spent: 21 });
+        mocks.fetchVideoZaps.mockResolvedValue({
+          status: 'ok',
+          data: [V9_NUTZAP],
+          pagination: { next_cursor: null, has_more: false },
+        });
+        const hook = renderHook(({ historyEnabled }) => {
+          const send = useZaps(target, null);
+          const history = useVideoZaps(target, { enabled: historyEnabled, verifyDleq: async () => true });
+          return { send, history };
+        }, { wrapper, initialProps: { historyEnabled: false } });
+        return { ...hook, client };
+      }
+
+      it.each(['rotation', 'REST miss'] as const)(
+        'blocks stale relay routing after history observes a %s',
+        async (observation) => {
+          mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: V9_NUTZAP_INFO });
+          const { result, rerender, client } = setupWithHistory();
+          await waitFor(() => expect(result.current.send.nutzapInfo?.eventId).toBe(V9_NUTZAP_INFO.id));
+
+          mocks.fetchUserNutzapInfo.mockResolvedValueOnce(observation === 'rotation'
+            ? { status: 'found', event: rotatedRoute }
+            : { status: 'not_found' });
+          rerender({ historyEnabled: true });
+          await waitFor(() => expect(client.getQueryState(observerKey)?.status).toBe('success'));
+
+          mocks.relayEvents = [V9_NUTZAP_INFO];
+          await act(() => result.current.send.zap(21, ''));
+          expect(mocks.nostrQuery).toHaveBeenCalledTimes(1);
+          expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+          expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+        },
+      );
+
+      it('keeps expired routing for history and requires active REST recovery before sending', async () => {
+        const expiration = V9_NUTZAP.created_at + 1;
+        const expiredRoute = finalizeEvent({
+          kind: V9_NUTZAP_INFO.kind,
+          created_at: V9_NUTZAP_INFO.created_at,
+          content: '',
+          tags: [...V9_NUTZAP_INFO.tags, ['expiration', String(expiration)]],
+        }, hexToBytes(NOSTR_PRIVKEY));
+        mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'not_found' });
+        const { result, rerender, client } = setupWithHistory();
+        await waitFor(() => expect(result.current.send.canReceive).toBe(true));
+        expect(result.current.send.nutzapInfo).toBeNull();
+
+        mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: expiredRoute });
+        rerender({ historyEnabled: true });
+        await waitFor(() => expect(result.current.history.entries.map(({ id }) => id)).toEqual([V9_NUTZAP.id]));
+
+        mocks.relayEvents = [rotatedRoute];
+        await act(() => result.current.send.zap(21, ''));
+        expect(mocks.wallet.sendNutzap).not.toHaveBeenCalled();
+
+        mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: rotatedRoute });
+        await act(() => client.refetchQueries({ queryKey: observerKey }));
+        await act(() => result.current.send.zap(21, ''));
+        expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
+        expect(mocks.wallet.sendNutzap).toHaveBeenCalledWith(
+          expect.objectContaining({ eventId: rotatedRoute.id }),
+          21,
+          target,
+          '',
+          expect.objectContaining({ refreshRouting: expect.any(Function) }),
+        );
+      });
     });
 
     it('keeps canReceive false when lud16 does not accept zaps and kind 10019 lacks sat mint support', async () => {

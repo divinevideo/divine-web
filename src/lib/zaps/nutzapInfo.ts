@@ -28,6 +28,7 @@ export interface NutzapInfoRevision {
   eventId: string;
 }
 
+/** An event is active if it supplies live routing, even when the caller requests expired history. */
 export type VerifiedNutzapInfoOutcome =
   | { source: 'rest'; kind: 'event'; revision: NutzapInfoRevision; active: boolean }
   | { source: 'rest'; kind: 'not_found' }
@@ -225,7 +226,7 @@ export async function fetchVerifiedNutzapInfo(params: {
       const info = extractVerified(verified);
       const revision = { createdAt: restResult.event.created_at, eventId: restResult.event.id };
       onVerifiedRevision?.(revision);
-      onOutcome?.({ source: 'rest', kind: 'event', revision, active: info !== null });
+      onOutcome?.({ source: 'rest', kind: 'event', revision, active: !verified.expired && verified.info !== null });
       onSource?.('rest');
       return info;
     }
@@ -252,18 +253,22 @@ export async function fetchVerifiedNutzapInfo(params: {
     events = await nostr.query(filters, { signal: wsSignal, relays: [PRIMARY_RELAY.url] });
   }
 
-  const verifiedCandidates: Array<{ event: NostrEvent; info: VerifiedNutzapInfo | null }> = [];
+  const verifiedCandidates: Array<{ event: NostrEvent; info: VerifiedNutzapInfo | null; active: boolean }> = [];
   for (const event of events) {
     const verified = verifyNutzapInfoEvent(event, pubkey, { allowInsecureLocal, nowSec });
     if (verified.valid) {
-      verifiedCandidates.push({ event, info: extractVerified(verified) });
+      verifiedCandidates.push({
+        event,
+        info: extractVerified(verified),
+        active: !verified.expired && verified.info !== null,
+      });
     }
   }
   const winner = selectReplaceableWinner(verifiedCandidates);
   if (winner) {
     const revision = { createdAt: winner.event.created_at, eventId: winner.event.id };
     onVerifiedRevision?.(revision);
-    onOutcome?.({ source: 'ws', kind: 'event', revision, active: winner.info !== null });
+    onOutcome?.({ source: 'ws', kind: 'event', revision, active: winner.active });
   } else {
     onOutcome?.({ source: 'ws', kind: 'empty' });
   }

@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
 import type { WebLNProvider } from 'webln';
 
@@ -18,13 +18,8 @@ import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
 import { WALLET_UNIT } from '@/lib/cashu/nip60';
 import type { NutzapInfo } from '@/lib/cashu/nip61';
-import {
-  fetchVerifiedNutzapInfo,
-  isRegressedNutzapInfo,
-  type NutzapInfoRevision,
-  type VerifiedNutzapInfo,
-  type VerifiedNutzapInfoOutcome,
-} from '@/lib/zaps/nutzapInfo';
+import type { NutzapInfoRelayClient, VerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
+import { fetchTrackedNutzapInfo } from '@/lib/zaps/nutzapRoutingFloor';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps/zapRequest';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
@@ -36,96 +31,6 @@ const NUTZAP_SEND_REST_TIMEOUT_MS = 2500;
 /** Whether a recipient kind-10019 advertises at least one mint accepting sats (empty units means sat per NIP-61). */
 function hasSatNutzapMint(info: NutzapInfo | null): boolean {
   return Boolean(info?.mints.some((mint) => mint.units.length === 0 || mint.units.includes(WALLET_UNIT)));
-}
-
-interface SendRoutingFloor {
-  /** Highest verified kind-10019 revision seen for this recipient (active, expired, or withdrawn). */
-  highestRevision?: NutzapInfoRevision;
-  /**
-   * Set when Funnelcake REST returns an authoritative `not_found` (404 withdrawal/expiry or 403 denial).
-   * Prevents lagging WebSocket fallbacks (or stale in-flight REST responses started before the denial)
-   * from re-enabling Cashu sends until a new Funnelcake REST lookup started after the denial returns
-   * a non-regressed verified active kind-10019 event.
-   */
-  restDeniedOrWithdrawn: boolean;
-  /** Monotonic counter incremented on every authoritative REST `not_found` denial for this recipient. */
-  denialEpoch: number;
-}
-
-const MAX_TRACKED_SEND_FLOORS = 500;
-const sendRoutingFloorsByClient = new WeakMap<QueryClient, Map<string, SendRoutingFloor>>();
-
-function getSendRoutingFloors(queryClient: QueryClient): Map<string, SendRoutingFloor> {
-  let floors = sendRoutingFloorsByClient.get(queryClient);
-  if (!floors) {
-    floors = new Map();
-    sendRoutingFloorsByClient.set(queryClient, floors);
-  }
-  return floors;
-}
-
-function applySendRoutingOutcome(
-  queryClient: QueryClient,
-  pubkey: string,
-  info: VerifiedNutzapInfo | null,
-  outcome: VerifiedNutzapInfoOutcome | null,
-  startedDenialEpoch: number,
-): VerifiedNutzapInfo | null {
-  const floors = getSendRoutingFloors(queryClient);
-  const existing = floors.get(pubkey);
-  const next: SendRoutingFloor = {
-    highestRevision: existing?.highestRevision,
-    restDeniedOrWithdrawn: existing?.restDeniedOrWithdrawn ?? false,
-    denialEpoch: existing?.denialEpoch ?? 0,
-  };
-
-  const setFloor = (floor: SendRoutingFloor) => {
-    if (floors.has(pubkey)) {
-      floors.delete(pubkey);
-    } else if (floors.size >= MAX_TRACKED_SEND_FLOORS) {
-      const oldestKey = floors.keys().next().value;
-      if (oldestKey !== undefined) floors.delete(oldestKey);
-    }
-    floors.set(pubkey, floor);
-  };
-
-  if (outcome?.kind === 'not_found') {
-    next.restDeniedOrWithdrawn = true;
-    next.denialEpoch += 1;
-    setFloor(next);
-    return null;
-  }
-
-  if (outcome?.kind === 'event') {
-    if (next.highestRevision && isRegressedNutzapInfo(outcome.revision, next.highestRevision)) {
-      return null;
-    }
-    // Always advance the cryptographically verified revision floor, even while a REST
-    // denial is active, so REST cannot later clear the denial with an older superseded event.
-    next.highestRevision = outcome.revision;
-    if (outcome.source === 'ws') {
-      setFloor(next);
-      return next.restDeniedOrWithdrawn ? null : info;
-    }
-    if (outcome.active) {
-      // Only a REST lookup started at or after the latest denial epoch may clear it.
-      if (next.restDeniedOrWithdrawn && startedDenialEpoch < next.denialEpoch) {
-        setFloor(next);
-        return null;
-      }
-      next.restDeniedOrWithdrawn = false;
-    }
-    setFloor(next);
-    return info;
-  }
-
-  if (info && next.restDeniedOrWithdrawn) {
-    return null;
-  }
-  if (info && next.highestRevision && isRegressedNutzapInfo(info, next.highestRevision)) {
-    return null;
-  }
-  return info;
 }
 
 const DEFINITE_WEBLN_REFUSAL_NAMES = new Set([
@@ -190,21 +95,16 @@ export function useZaps(
     targetPubkey: string,
     fetchOptions: { signal?: AbortSignal; restTimeoutMs?: number },
   ): Promise<VerifiedNutzapInfo | null> => {
-    const startedDenialEpoch = getSendRoutingFloors(queryClient).get(targetPubkey)?.denialEpoch ?? 0;
-    let outcome: VerifiedNutzapInfoOutcome | null = null;
-    const info = await fetchVerifiedNutzapInfo({
+    const { sendInfo } = await fetchTrackedNutzapInfo(queryClient, {
       apiUrl,
-      nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
+      nostr: nostr as NutzapInfoRelayClient,
       pubkey: targetPubkey,
       signal: fetchOptions.signal,
       restTimeoutMs: fetchOptions.restTimeoutMs,
       allowInsecureLocal: import.meta.env.DEV,
       requireComplete: true,
-      onOutcome: (observed) => {
-        outcome = observed;
-      },
     });
-    return applySendRoutingOutcome(queryClient, targetPubkey, info, outcome, startedDenialEpoch);
+    return sendInfo;
   }, [apiUrl, nostr, queryClient]);
 
   // Payment routing is fetched fresh from REST (`GET /api/users/{pubkey}/events/10019`,

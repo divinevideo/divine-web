@@ -17,7 +17,8 @@ import { KIND_NUTZAP, type WireProof } from '@/lib/cashu/nip60';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { fetchEventById, fetchVideoZaps } from '@/lib/funnelcakeClient';
 import { isAbortError } from '@/lib/funnelcakeFallbackReporting';
-import { fetchVerifiedNutzapInfo, type VerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
+import type { NutzapInfoRelayClient, VerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
+import { fetchTrackedNutzapInfo } from '@/lib/zaps/nutzapRoutingFloor';
 import {
   isVerifiedHistoricalVideoRevision,
   KIND_ZAP_RECEIPT,
@@ -413,9 +414,9 @@ export function useVideoZaps(
     ),
     queryFn: async ({ signal }) => {
       let source: 'rest' | 'ws' = 'rest';
-      const info = await fetchVerifiedNutzapInfo({
+      const { info } = await fetchTrackedNutzapInfo(queryClient, {
         apiUrl,
-        nostr: nostr as Parameters<typeof fetchVerifiedNutzapInfo>[0]['nostr'],
+        nostr: nostr as NutzapInfoRelayClient,
         pubkey: target!.pubkey,
         signal,
         allowInsecureLocal,

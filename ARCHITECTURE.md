@@ -625,10 +625,12 @@ holds no Lightning or network code.
   creator, and after REST answers `404 Event not found` or `403` it ignores
   relay-only routing (while still advancing the verified revision floor on
   newer signed relay events) until a REST lookup started after that denial
-  serves an active kind 10019 at or above that floor. That record is kept in
-  memory per `QueryClient`, so it is shared across zap dialogs but not across
-  page loads. `useAuthor` and `useBatchedAuthors` propagate
-  `profile.lud06` from Funnelcake profile/bulk responses and leave out the
+  serves an active kind 10019 at or above that floor. Zap history contributes
+  verified revisions and REST denials to the same record. An expired revision
+  can still verify older receipts, and it leaves any send denial in place.
+  The record keeps up to 500 recipients in memory per `QueryClient` across zap
+  dialogs. A page reload starts a new record. `useAuthor` and `useBatchedAuthors`
+  propagate `profile.lud06` from Funnelcake profile/bulk responses and leave out the
   cached `has_nutzap_info` hint; `VideoCard` keeps `ZapButton` mounted and reachable
   whenever the wallet feature flag is on because Funnelcake's
   `has_nutzap_info: false` is non-authoritative (also returned on stats read
