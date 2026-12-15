@@ -673,16 +673,18 @@ holds no Lightning or network code.
   Observer mint lookups cache `/v1/keysets` inventory per mint, share one
   in-flight inventory request per mint, and enforce a shared 8-second per-mint
   budget across keysets and receipts in each pass. A keyset missing from a
-  cached inventory triggers a refresh before it counts as absent; refreshes
-  after a miss are limited to one per pass and one every 5 seconds, and a
-  lookup held back by that limit is retried. Transport and timeout failures are
-  kept apart from proof-level DLEQ rejections. A failed `/v1/keysets` request
-  skips the mint and is remembered for 30 seconds, and running out of the pass
-  budget skips the mint for the rest of that pass. A failed or stalled
-  `/v1/keys/{id}` request skips only that keyset, for 60 seconds, and the next
-  pass checks receipts on keysets that have not failed before retrying the ones
-  that have. An incomplete verification pass keeps verified rows and retries
-  while history is open.
+  cached inventory triggers one refresh, unless the pass already fetched that
+  mint's inventory; later misses in the same pass count as absent against that
+  snapshot for 30 seconds. After a refresh that finds no new keyset, the next
+  one waits 5 seconds, and a lookup that has to wait is retried on a later pass.
+  Transport and timeout failures are kept apart from proof-level DLEQ
+  rejections. A failed `/v1/keysets` request skips the mint and is remembered
+  for 30 seconds, and running out of the pass budget skips the mint for the
+  rest of that pass. A failed `/v1/keys/{id}` request skips only that keyset,
+  while a stalled one also uses up the pass budget. Either way the keyset is
+  skipped for 60 seconds, and the next pass checks receipts on keysets that
+  have not failed before retrying the ones that have. An incomplete
+  verification pass keeps verified rows and retries while history is open.
   Specifically, NIP-57 receipts
   require signer authorization against the recipient's LNURL `nostrPubkey`
   (bounded by an 8-second lookup timeout), valid outer and embedded kind-9734
