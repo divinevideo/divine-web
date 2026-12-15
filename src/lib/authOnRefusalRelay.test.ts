@@ -377,11 +377,13 @@ describe('AuthOnRefusalRelay', () => {
     ['nothing', undefined],
     ['an object without an id', {}],
     ['an empty id', { id: '' }],
+    ['a malformed id', { id: 'abc' }],
+    ['an uppercase id', { id: 'A'.repeat(64) }],
   ])('ends the read at once when the signer resolves with %s instead of an event', async (_label, signed) => {
     // A broken remote signer can resolve with something that is not a signed
-    // event. That must count as a refused sign-in at once: no AUTH the relay
-    // could never answer by id, no wait for the time limit, and no unhandled
-    // rejection.
+    // event, or with an id that is not 64 lowercase hex. That must count as a
+    // refused sign-in at once: no AUTH whose answer NRelay1 could never pass
+    // on, no wait for the time limit, and no unhandled rejection.
     const reader = createReader();
     reader.signEvent.mockResolvedValueOnce(signed as unknown as NostrEvent);
     behave({ answerSignIn: false });

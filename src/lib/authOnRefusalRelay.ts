@@ -3,6 +3,7 @@
 
 import {
   NRelay1,
+  NSchema,
   type NRelay1Opts,
   type NostrClientREQ,
   type NostrEvent,
@@ -181,9 +182,10 @@ export class AuthOnRefusalRelay extends NRelay1 {
         .then((event: NostrEvent | undefined) => {
           // Timed out or closed while the signer was busy.
           if (!this.openSignIns.has(settle)) return;
-          // Not a signed event. The relay answers an AUTH by its id, so without
-          // one the sign-in could only wait out its time limit.
-          if (typeof event?.id !== 'string' || event.id === '') {
+          // The relay answers an AUTH by its id, and NRelay1 drops any OK whose
+          // id is not 64 lowercase hex. Without such an id the sign-in could
+          // only wait out its time limit.
+          if (!event || !NSchema.id().safeParse(event.id).success) {
             settle(false);
             return;
           }
