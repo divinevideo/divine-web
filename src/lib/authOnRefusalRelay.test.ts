@@ -449,17 +449,47 @@ describe('AuthOnRefusalRelay', () => {
     expect(waitingSignIns(relay)).toBe(0);
   });
 
+  it('sends the id it checked even when the signer result serializes to another one', async () => {
+    // A toJSON on the signer's result decides what JSON.stringify writes. The
+    // AUTH must still carry the id the sign-in waits for, so the relay's
+    // answer reaches it.
+    const reader = createReader();
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    let signed!: NostrEvent;
+    reader.signEvent.mockImplementationOnce(async (template) => {
+      signed = await signEvent(template);
+      return { ...signed, toJSON: () => ({ ...signed, id: 'f'.repeat(64) }) };
+    });
+    const inbox = createInboxEvent(reader.pubkey);
+    behave({ events: [inbox] });
+
+    const relay = openRelay(reader.signer, 1000);
+    const started = Date.now();
+    const events = await relay.query(inboxFilter(reader.pubkey));
+    const elapsed = Date.now() - started;
+
+    expect(events).toEqual([inbox]);
+    expect(elapsed).toBeLessThan(500);
+    const auths = socket().frames('AUTH');
+    expect(auths).toHaveLength(1);
+    expect((auths[0][1] as NostrEvent).id).toBe(signed.id);
+    expect(waitingSignIns(relay)).toBe(0);
+  });
+
   it.each([
     ['reading its id throws', (_event: NostrEvent) => ({
       get id(): string {
         throw new Error('broken signer');
       },
     })],
-    // Object.assign keeps the id getter, which a spread would read once.
+    // Object.assign keeps the id getter, which a spread would read once. The
+    // throwing toJSON sits on the tags, which the AUTH sends as they are.
     ['serializing it throws', (event: NostrEvent) => Object.assign(withShiftingId(event), {
-      toJSON(): never {
-        throw new Error('broken signer');
-      },
+      tags: Object.assign([...event.tags], {
+        toJSON(): never {
+          throw new Error('broken signer');
+        },
+      }),
     })],
   ])('ends the read at once and forgets the sign-in when %s', async (_label, breakEvent) => {
     // A broken remote signer's result can fail while the sign-in reads its id
