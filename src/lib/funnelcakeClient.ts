@@ -98,10 +98,23 @@ async function funnelcakeRequest<T>(
       );
     }
 
-    const data = await response.json();
+    let data: unknown;
+    try {
+      data = await response.json();
+    } catch (jsonErr) {
+      if (jsonErr instanceof SyntaxError) {
+        throw new FunnelcakeApiError(jsonErr.message, response.status, undefined, false, true);
+      }
+      throw jsonErr;
+    }
     recordFunnelcakeSuccess(apiUrl);
 
-    debugLog(`[FunnelcakeClient] Response OK:`, { endpoint, resultCount: Array.isArray(data?.videos) ? data.videos.length : 'N/A' });
+    debugLog(`[FunnelcakeClient] Response OK:`, {
+      endpoint,
+      resultCount: typeof data === 'object' && data !== null && 'videos' in data && Array.isArray((data as { videos?: unknown }).videos)
+        ? (data as { videos: unknown[] }).videos.length
+        : 'N/A',
+    });
 
     return data as T;
   } catch (err) {
@@ -140,7 +153,8 @@ export class FunnelcakeApiError extends Error {
     message: string,
     public statusCode: number | null,
     public details?: string,
-    public isTimeout: boolean = false
+    public isTimeout: boolean = false,
+    public isInvalidJson: boolean = false,
   ) {
     super(message);
     this.name = 'FunnelcakeApiError';
@@ -840,7 +854,14 @@ export async function fetchVideoById(
       if (
         response
         && response.event
+        && typeof response.event === 'object'
+        && typeof response.event.id === 'string'
+        && typeof response.event.pubkey === 'string'
+        && typeof response.event.kind === 'number'
+        && typeof response.event.created_at === 'number'
+        && (response.event.content === undefined || typeof response.event.content === 'string')
         && Array.isArray(response.event.tags)
+        && response.event.tags.every((tag) => Array.isArray(tag) && tag.every((item) => typeof item === 'string'))
         && response.stats
         && typeof response.stats === 'object'
       ) {
@@ -912,15 +933,24 @@ export async function fetchVideoById(
         debugLog(`[FunnelcakeClient] Video permanently removed (410): ${identifier}`);
         return null;
       }
-      const isDefinitiveMiss = err instanceof FunnelcakeApiError && err.statusCode === 404;
-      if (options?.throwOnError && !isDefinitiveMiss) {
+      if (options?.throwOnError && err instanceof FunnelcakeApiError && err.isInvalidJson) {
+        const rejected = new ArchiveLookupRejectedError('Invalid video lookup response');
         if (!pubkey) {
-          throw err;
+          throw rejected;
         }
-        directError = err;
-      }
+        directError = rejected;
+        debugLog(`[FunnelcakeClient] Direct lookup returned invalid JSON, trying fallbacks`);
+      } else {
+        const isDefinitiveMiss = err instanceof FunnelcakeApiError && err.statusCode === 404;
+        if (options?.throwOnError && !isDefinitiveMiss) {
+          if (!pubkey) {
+            throw err;
+          }
+          directError = err;
+        }
 
-      debugLog(`[FunnelcakeClient] Direct lookup failed, trying fallbacks`);
+        debugLog(`[FunnelcakeClient] Direct lookup failed, trying fallbacks`);
+      }
     }
 
     // If we have pubkey, try fetching user's videos

@@ -564,6 +564,54 @@ describe('original classic video paths', () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it.each(['wrong event', 'conflicting hash'])('preserves a previously verified cached /v/ page when refresh hits %s', async reason => {
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    const cachedHtml = '<html><body><h1>Previously verified classic</h1></body></html>';
+    kv.set('page:v:legacy-disputed', JSON.stringify({
+      html: cachedHtml,
+      timestamp: 0,
+      assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+      ageRestricted: false,
+    }));
+    const exactId = '9'.repeat(64);
+    const baseEvent = {
+      id: exactId,
+      pubkey: ALICE_PUBKEY,
+      kind: 34236,
+      created_at: 1_700_000_000,
+      content: 'Disputed archive clip',
+      tags: [
+        ['d', 'disputed-d'],
+        ['platform', 'vine'],
+        ['title', 'Disputed archive clip'],
+        ['imeta', 'url https://media.example/verified.mp4', 'm video/mp4', 'image https://media.example/verified.jpg'],
+      ],
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.endsWith(`/check-result/${publicHash}`)) return publicResponse(url, {});
+      if (url.includes(`/api/videos/${exactId}`)) {
+        return new Response(JSON.stringify({
+          event: reason === 'wrong event' ? { ...baseEvent, id: 'c'.repeat(64) } : baseEvent,
+          stats: { loops: 10, sha256: reason === 'conflicting hash' ? 'c'.repeat(64) : publicHash },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        event: baseEvent,
+        stats: { loops: 10, sha256: publicHash },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    try {
+      const resp = await dispatch('/v/legacy-disputed', 'divine.video');
+      expect(resp.status).toBe(200);
+      expect(await resp.text()).toBe(cachedHtml);
+      expect(kv.has('page:v:legacy-disputed')).toBe(true);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });
 
 describe('subdomain misses never reach a shared cache', () => {

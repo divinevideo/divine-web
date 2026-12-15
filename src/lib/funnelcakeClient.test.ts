@@ -1232,6 +1232,29 @@ describe('funnelcakeClient', () => {
       ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
 
       vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({
+          event: { id: 'a'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1_700_000_000, content: '', tags: [null] },
+          stats: {},
+        }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-null-tag', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
+        new Response('<html>not json</html>', {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+      await expect(
+        fetchVideoById(API_URL, 'clip-invalid-json', undefined, undefined, { throwOnError: true }),
+      ).rejects.toBeInstanceOf(ArchiveLookupRejectedError);
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(
         new Response('Not Found', { status: 404 }),
       );
       await expect(
