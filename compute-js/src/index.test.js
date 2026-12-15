@@ -18,6 +18,9 @@ vi.mock('fastly:kv-store', () => ({
     async put(key, value) {
       kv.set(key, value);
     }
+    async delete(key) {
+      kv.delete(key);
+    }
   },
 }));
 vi.mock('@fastly/compute-js-static-publish', () => ({
@@ -45,12 +48,16 @@ function seedKv() {
   kv.set('user:gone', JSON.stringify({ status: 'reserved', pubkey: ALICE_PUBKEY }));
 }
 
-async function dispatch(path, host, headers = {}) {
+async function dispatch(path, host, headers = {}, waitUntilTasks = null) {
   const request = new Request(`https://divine-web.edgecompute.app${path}`, {
     headers: { 'X-Original-Host': host, 'X-Forwarded-Host': host, ...headers },
   });
   let responsePromise;
-  fetchHandler({ request, respondWith: (p) => { responsePromise = p; }, waitUntil: () => {} });
+  fetchHandler({
+    request,
+    respondWith: (p) => { responsePromise = p; },
+    waitUntil: (p) => { waitUntilTasks?.push(p); },
+  });
   return responsePromise;
 }
 
@@ -565,13 +572,13 @@ describe('original classic video paths', () => {
     }
   });
 
-  it.each(['wrong event', 'conflicting hash'])('preserves a previously verified cached /v/ page when refresh hits %s', async reason => {
+  it.each(['wrong event', 'conflicting hash', 'blocked'])('preserves a previously verified cached /v/ page on %s unless confirmed blocked', async reason => {
     kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
     kv.set('default_files_sha256_abc', INDEX_HTML);
     const cachedHtml = '<html><body><h1>Previously verified classic</h1></body></html>';
     kv.set('page:v:legacy-disputed', JSON.stringify({
       html: cachedHtml,
-      timestamp: 0,
+      timestamp: Math.floor(Date.now() / 1000) - 600,
       assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
       ageRestricted: false,
     }));
@@ -591,7 +598,21 @@ describe('original classic video paths', () => {
     };
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.url;
-      if (url.endsWith(`/check-result/${publicHash}`)) return publicResponse(url, {});
+      if (url.endsWith(`/check-result/${publicHash}`)) {
+        if (reason === 'blocked') {
+          return Response.json({
+            sha256: publicHash,
+            moderated: true,
+            action: 'PERMANENT_BAN',
+            status: 'permanent_ban',
+            needs_review: false,
+            quarantined: false,
+            blocked: true,
+            age_restricted: false,
+          });
+        }
+        return publicResponse(url, {});
+      }
       if (url.includes(`/api/videos/${exactId}`)) {
         return new Response(JSON.stringify({
           event: reason === 'wrong event' ? { ...baseEvent, id: 'c'.repeat(64) } : baseEvent,
@@ -604,10 +625,13 @@ describe('original classic video paths', () => {
       }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     });
     try {
-      const resp = await dispatch('/v/legacy-disputed', 'divine.video');
+      const bgTasks = [];
+      const resp = await dispatch('/v/legacy-disputed', 'divine.video', {}, bgTasks);
       expect(resp.status).toBe(200);
       expect(await resp.text()).toBe(cachedHtml);
-      expect(kv.has('page:v:legacy-disputed')).toBe(true);
+      expect(bgTasks).toHaveLength(1);
+      await Promise.all(bgTasks);
+      expect(kv.has('page:v:legacy-disputed')).toBe(reason !== 'blocked');
     } finally {
       fetchSpy.mockRestore();
     }
