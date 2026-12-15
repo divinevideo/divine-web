@@ -197,8 +197,9 @@ export class AuthOnRefusalRelay extends NRelay1 {
           const { kind, created_at, tags, content, pubkey, sig } = event;
           const auth: NostrEvent = { kind, created_at, tags, content, pubkey, id: id.data, sig };
           // Signed for a connection that has since closed or been replaced.
-          // Checked after every read of the signer's result, since a read can
-          // run code that closes it.
+          // Checked after the result's fields are read, since a read can run
+          // code that closes it. Reads while the AUTH is serialized come after
+          // registration, so settle still cleans them up.
           if (!this.isOpen(connection)) {
             settle(false);
             return;

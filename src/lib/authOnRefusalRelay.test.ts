@@ -522,7 +522,7 @@ describe('AuthOnRefusalRelay', () => {
   });
 
   it('forgets the sign-in when reading the signer result closes the relay', async () => {
-    // Every read of the signer's result happens before the connection check,
+    // Every field of the signer's result is read before the connection check,
     // so a getter that closes the relay while it is read leaves nothing
     // waiting for an answer that can never come.
     const reader = createReader();
@@ -540,7 +540,8 @@ describe('AuthOnRefusalRelay', () => {
       });
     });
 
-    await expect(relay.query(inboxFilter(reader.pubkey))).rejects.toThrow();
+    // Closing the relay aborts the read in progress.
+    await expect(relay.query(inboxFilter(reader.pubkey))).rejects.toMatchObject({ name: 'AbortError' });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(socket().frames('AUTH')).toHaveLength(0);
