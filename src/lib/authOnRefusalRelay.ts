@@ -37,11 +37,17 @@ export interface AuthOnRefusalRelayOpts extends Omit<NRelay1Opts, 'auth'> {
  * sign-in serves every read refused under the same challenge. If there is no
  * signer, signing fails, the relay rejects the sign-in, or the caller has
  * already closed the read, the refusal reaches the caller as before.
+ *
+ * The challenge, the sign-in, and the one retry each read gets all belong to
+ * one connection. When NRelay1 reconnects, it sends every open read again,
+ * the relay challenges the new connection, and each read can sign in once
+ * more. A sign-in still pending from the old connection is ignored.
  */
 export class AuthOnRefusalRelay extends NRelay1 {
   private readonly relayUrl: string;
   private readonly signer?: NostrSigner;
   private readonly authTimeoutMs: number;
+  private connection?: WebSocket;
   private challenge?: string;
   private signIn?: { challenge: string; accepted: Promise<boolean> };
   private readonly pendingSignIns = new Map<string, (accepted: boolean) => void>();
@@ -58,6 +64,7 @@ export class AuthOnRefusalRelay extends NRelay1 {
   }
 
   protected override receive(msg: NostrRelayMsg): void {
+    this.noticeNewConnection();
     switch (msg[0]) {
       case 'AUTH':
         this.challenge = msg[1];
@@ -81,14 +88,25 @@ export class AuthOnRefusalRelay extends NRelay1 {
     super.receive(msg);
   }
 
+  private noticeNewConnection(): void {
+    const current = this.socket.underlyingWebsocket;
+    if (current === this.connection) return;
+    this.connection = current;
+    this.challenge = undefined;
+    this.retriedReads.clear();
+  }
+
   private canRetry([, subscriptionId, reason]: NostrRelayCLOSED): boolean {
     return reason.startsWith('auth-required:') && !this.retriedReads.has(subscriptionId);
   }
 
   private async retryAfterSignIn(closed: NostrRelayCLOSED): Promise<void> {
     const [, subscriptionId] = closed;
+    const connection = this.connection;
     this.retriedReads.add(subscriptionId);
     const accepted = await this.signInOnce();
+    // A reconnect has already sent the read again on the new connection.
+    if (this.socket.underlyingWebsocket !== connection) return;
     const read = this.subscriptions.find(([, id]) => id === subscriptionId);
     if (accepted && read) {
       this.send(read);
