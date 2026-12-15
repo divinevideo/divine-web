@@ -192,15 +192,17 @@ export class AuthOnRefusalRelay extends NRelay1 {
             settle(false);
             return;
           }
-          // Signed for a connection that has since closed or been replaced.
-          if (!this.isOpen(connection)) {
-            settle(false);
-            return;
-          }
           // Built field by field, not copied, so nothing else on the signer's
           // result, such as its own toJSON, can put another id on the wire.
           const { kind, created_at, tags, content, pubkey, sig } = event;
           const auth: NostrEvent = { kind, created_at, tags, content, pubkey, id: id.data, sig };
+          // Signed for a connection that has since closed or been replaced.
+          // Checked after every read of the signer's result, since a read can
+          // run code that closes it.
+          if (!this.isOpen(connection)) {
+            settle(false);
+            return;
+          }
           authEventId = id.data;
           this.sentSignIns.set(id.data, settle);
           this.send(['AUTH', auth]);

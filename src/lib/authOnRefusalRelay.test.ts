@@ -521,6 +521,32 @@ describe('AuthOnRefusalRelay', () => {
     }
   });
 
+  it('forgets the sign-in when reading the signer result closes the relay', async () => {
+    // Every read of the signer's result happens before the connection check,
+    // so a getter that closes the relay while it is read leaves nothing
+    // waiting for an answer that can never come.
+    const reader = createReader();
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    behave({ answerSignIn: false });
+    const relay = openRelay(reader.signer, 1000);
+    reader.signEvent.mockImplementationOnce(async (template) => {
+      const signed = await signEvent(template);
+      return Object.defineProperty({ ...signed }, 'kind', {
+        enumerable: true,
+        get() {
+          void relay.close();
+          return signed.kind;
+        },
+      });
+    });
+
+    await expect(relay.query(inboxFilter(reader.pubkey))).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(socket().frames('AUTH')).toHaveLength(0);
+    expect(waitingSignIns(relay)).toBe(0);
+  });
+
   it('does not send a signature that arrives after the time limit', async () => {
     const reader = createReader();
     let release!: () => void;
