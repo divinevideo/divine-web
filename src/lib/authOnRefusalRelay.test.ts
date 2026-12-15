@@ -1,0 +1,359 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NPool, NSecSigner, type NostrEvent, type NostrFilter, type NostrSigner } from '@nostrify/nostrify';
+import { finalizeEvent, generateSecretKey, getPublicKey, verifyEvent } from 'nostr-tools';
+
+import { AuthOnRefusalRelay } from '@/lib/authOnRefusalRelay';
+
+const RELAY_URL = 'wss://relay.example';
+const FIRST_CHALLENGE = 'challenge-from-connect';
+
+type Frame = [string, ...unknown[]];
+
+interface FakeRelayBehavior {
+  /** Send a challenge as soon as the connection opens. */
+  challengeOnConnect: boolean;
+  /** Refuse reads from a connection that has not signed in. */
+  protectedReads: boolean;
+  /** The reason sent with a refusal. */
+  refusal: string;
+  /** Keep refusing even after a sign-in the relay accepted. */
+  refuseAfterSignIn: boolean;
+  /** Answer an AUTH with OK true; false answers OK false. */
+  acceptSignIn: boolean;
+  /** Answer an AUTH at all. */
+  answerSignIn: boolean;
+  events: NostrEvent[];
+}
+
+/**
+ * A relay behind a fake WebSocket. Like the Divine relay with NIP-42 on, it
+ * sends a challenge as soon as the connection opens, then answers each frame
+ * the client sends. The real NRelay1 drives it, so these tests exercise the
+ * relay library's actual frame handling rather than a stub of it.
+ */
+class FakeRelaySocket extends EventTarget {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
+  static readonly CLOSED = 3;
+  readonly CONNECTING = 0;
+  readonly OPEN = 1;
+  readonly CLOSING = 2;
+  readonly CLOSED = 3;
+
+  static instances: FakeRelaySocket[] = [];
+  static behavior: FakeRelayBehavior;
+
+  readyState = 0;
+  binaryType = 'blob';
+  readonly sent: Frame[] = [];
+  private signedIn = false;
+  private challenge = FIRST_CHALLENGE;
+
+  constructor(readonly url: string) {
+    super();
+    FakeRelaySocket.instances.push(this);
+    setTimeout(() => {
+      this.readyState = 1;
+      this.dispatchEvent(new Event('open'));
+      if (FakeRelaySocket.behavior.challengeOnConnect) this.deliver(['AUTH', this.challenge]);
+    }, 0);
+  }
+
+  send(data: string): void {
+    const frame = JSON.parse(data) as Frame;
+    this.sent.push(frame);
+    setTimeout(() => this.respond(frame), 0);
+  }
+
+  close(): void {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    setTimeout(() => this.dispatchEvent(new Event('close')), 0);
+  }
+
+  /** Issue a new challenge, as the relay does on a fresh connection. */
+  rechallenge(challenge: string): void {
+    this.signedIn = false;
+    this.challenge = challenge;
+    this.deliver(['AUTH', challenge]);
+  }
+
+  frames(type: string): Frame[] {
+    return this.sent.filter((frame) => frame[0] === type);
+  }
+
+  private deliver(frame: Frame): void {
+    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) }));
+  }
+
+  private respond(frame: Frame): void {
+    const behavior = FakeRelaySocket.behavior;
+    if (frame[0] === 'REQ') {
+      const [, subscriptionId] = frame as [string, string, ...NostrFilter[]];
+      const refused = behavior.protectedReads && (!this.signedIn || behavior.refuseAfterSignIn);
+      if (refused) {
+        this.deliver(['CLOSED', subscriptionId, behavior.refusal]);
+        return;
+      }
+      for (const event of behavior.events) this.deliver(['EVENT', subscriptionId, event]);
+      this.deliver(['EOSE', subscriptionId]);
+    }
+    if (frame[0] === 'AUTH' && behavior.answerSignIn) {
+      const event = frame[1] as NostrEvent;
+      const challengeTag = event.tags.find(([name]) => name === 'challenge')?.[1];
+      const accepted = behavior.acceptSignIn && challengeTag === this.challenge;
+      if (accepted) this.signedIn = true;
+      this.deliver(['OK', event.id, accepted, accepted ? '' : 'auth-required: sign-in refused']);
+    }
+  }
+}
+
+function createReader() {
+  const secretKey = generateSecretKey();
+  const inner = new NSecSigner(secretKey);
+  const signEvent = vi.fn((template: Parameters<NostrSigner['signEvent']>[0]) => inner.signEvent(template));
+  const signer: NostrSigner = { getPublicKey: () => inner.getPublicKey(), signEvent };
+  return { pubkey: getPublicKey(secretKey), signer, signEvent };
+}
+
+function createInboxEvent(recipient: string): NostrEvent {
+  return finalizeEvent(
+    { kind: 1059, created_at: Math.floor(Date.now() / 1000), tags: [['p', recipient]], content: 'sealed' },
+    generateSecretKey(),
+  );
+}
+
+function inboxFilter(recipient: string): NostrFilter[] {
+  return [{ kinds: [1059], '#p': [recipient], limit: 10 }];
+}
+
+function behave(overrides: Partial<FakeRelayBehavior>): void {
+  FakeRelaySocket.behavior = {
+    challengeOnConnect: true,
+    protectedReads: true,
+    refusal: 'auth-required: authentication required to read this event kind',
+    refuseAfterSignIn: false,
+    acceptSignIn: true,
+    answerSignIn: true,
+    events: [],
+    ...overrides,
+  };
+}
+
+const opened: AuthOnRefusalRelay[] = [];
+
+function openRelay(signer: NostrSigner | undefined, authTimeoutMs?: number): AuthOnRefusalRelay {
+  const relay = new AuthOnRefusalRelay(RELAY_URL, { signer, authTimeoutMs, backoff: false, idleTimeout: false });
+  opened.push(relay);
+  return relay;
+}
+
+function socket(): FakeRelaySocket {
+  return FakeRelaySocket.instances[0];
+}
+
+beforeEach(() => {
+  FakeRelaySocket.instances = [];
+  vi.stubGlobal('WebSocket', FakeRelaySocket);
+});
+
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((relay) => relay.close()));
+  vi.unstubAllGlobals();
+});
+
+describe('AuthOnRefusalRelay', () => {
+  it('leaves the challenge unsigned while the relay serves the read', async () => {
+    // With NIP-42 on and no protected kinds, the relay challenges every
+    // connection but serves the inbox read anyway. Signing then costs a
+    // signer round trip, or a prompt, for nothing.
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    behave({ protectedReads: false, events: [inboxEvent] });
+
+    const events = await openRelay(reader.signer).query(inboxFilter(reader.pubkey));
+
+    expect(events.map((event) => event.id)).toEqual([inboxEvent.id]);
+    expect(reader.signEvent).not.toHaveBeenCalled();
+    expect(socket().frames('AUTH')).toHaveLength(0);
+  });
+
+  it('signs the challenge after an auth-required refusal and sends the read again', async () => {
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    behave({ events: [inboxEvent] });
+
+    const events = await openRelay(reader.signer).query(inboxFilter(reader.pubkey));
+
+    expect(events.map((event) => event.id)).toEqual([inboxEvent.id]);
+    const [[, authEvent]] = socket().frames('AUTH') as [[string, NostrEvent]];
+    expect(socket().frames('AUTH')).toHaveLength(1);
+    expect(authEvent.kind).toBe(22242);
+    expect(authEvent.pubkey).toBe(reader.pubkey);
+    expect(authEvent.tags).toEqual(
+      expect.arrayContaining([
+        ['relay', RELAY_URL],
+        ['challenge', FIRST_CHALLENGE],
+      ]),
+    );
+    expect(verifyEvent(authEvent)).toBe(true);
+    const reads = socket().frames('REQ');
+    expect(reads).toHaveLength(2);
+    expect(reads[1][1]).toBe(reads[0][1]);
+  });
+
+  it('serves a pool read after signing in', async () => {
+    // The DM inbox reads through an NPool, which listens on the relay's
+    // subscription rather than calling its query.
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    behave({ events: [inboxEvent] });
+    const pool = new NPool({
+      open: () => openRelay(reader.signer),
+      reqRouter: (filters) => new Map([[RELAY_URL, filters]]),
+      eventRouter: () => [RELAY_URL],
+    });
+
+    const events = await pool.query(inboxFilter(reader.pubkey), {
+      relays: [RELAY_URL],
+      signal: AbortSignal.timeout(2000),
+    });
+
+    expect(events.map((event) => event.id)).toEqual([inboxEvent.id]);
+  });
+
+  it('sends the read again only once when the relay keeps refusing it', async () => {
+    const reader = createReader();
+    behave({ refuseAfterSignIn: true });
+
+    const events = await openRelay(reader.signer).query(inboxFilter(reader.pubkey));
+
+    expect(events).toEqual([]);
+    expect(socket().frames('AUTH')).toHaveLength(1);
+    expect(socket().frames('REQ')).toHaveLength(2);
+  });
+
+  it('ends a refused read without signing when there is no signer', async () => {
+    behave({});
+
+    const events = await openRelay(undefined).query(inboxFilter('a'.repeat(64)));
+
+    expect(events).toEqual([]);
+    expect(socket().frames('AUTH')).toHaveLength(0);
+    expect(socket().frames('REQ')).toHaveLength(1);
+  });
+
+  it('ends a refused read without signing when the relay sent no challenge', async () => {
+    const reader = createReader();
+    behave({ challengeOnConnect: false });
+
+    const events = await openRelay(reader.signer).query(inboxFilter(reader.pubkey));
+
+    expect(events).toEqual([]);
+    expect(reader.signEvent).not.toHaveBeenCalled();
+    expect(socket().frames('REQ')).toHaveLength(1);
+  });
+
+  it('does not sign for a refusal other than auth-required', async () => {
+    const reader = createReader();
+    behave({ refusal: 'restricted: not authorized to read events for another pubkey' });
+
+    const events = await openRelay(reader.signer).query(inboxFilter(reader.pubkey));
+
+    expect(events).toEqual([]);
+    expect(reader.signEvent).not.toHaveBeenCalled();
+    expect(socket().frames('REQ')).toHaveLength(1);
+  });
+
+  it('ends the read when the signer refuses to sign', async () => {
+    const reader = createReader();
+    reader.signEvent.mockRejectedValueOnce(new Error('User rejected'));
+    behave({});
+
+    const events = await openRelay(reader.signer).query(inboxFilter(reader.pubkey));
+
+    expect(events).toEqual([]);
+    expect(socket().frames('AUTH')).toHaveLength(0);
+    expect(socket().frames('REQ')).toHaveLength(1);
+  });
+
+  it('ends the read when the relay rejects the sign-in', async () => {
+    const reader = createReader();
+    behave({ acceptSignIn: false });
+
+    const events = await openRelay(reader.signer).query(inboxFilter(reader.pubkey));
+
+    expect(events).toEqual([]);
+    expect(socket().frames('AUTH')).toHaveLength(1);
+    expect(socket().frames('REQ')).toHaveLength(1);
+  });
+
+  it('stops waiting when the relay never answers the sign-in', async () => {
+    const reader = createReader();
+    behave({ answerSignIn: false });
+
+    const events = await openRelay(reader.signer, 50).query(inboxFilter(reader.pubkey));
+
+    expect(events).toEqual([]);
+    expect(socket().frames('AUTH')).toHaveLength(1);
+    expect(socket().frames('REQ')).toHaveLength(1);
+  });
+
+  it('signs once for reads refused together', async () => {
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    behave({ events: [inboxEvent] });
+    const relay = openRelay(reader.signer);
+
+    const [first, second] = await Promise.all([
+      relay.query(inboxFilter(reader.pubkey)),
+      relay.query(inboxFilter(reader.pubkey)),
+    ]);
+
+    expect(first.map((event) => event.id)).toEqual([inboxEvent.id]);
+    expect(second.map((event) => event.id)).toEqual([inboxEvent.id]);
+    expect(reader.signEvent).toHaveBeenCalledTimes(1);
+    expect(socket().frames('REQ')).toHaveLength(4);
+  });
+
+  it('signs the new challenge when the relay issues one', async () => {
+    const reader = createReader();
+    const inboxEvent = createInboxEvent(reader.pubkey);
+    behave({ events: [inboxEvent] });
+    const relay = openRelay(reader.signer);
+    await relay.query(inboxFilter(reader.pubkey));
+
+    socket().rechallenge('challenge-after-reconnect');
+    const events = await relay.query(inboxFilter(reader.pubkey));
+
+    expect(events.map((event) => event.id)).toEqual([inboxEvent.id]);
+    const challenges = socket().frames('AUTH').map(
+      ([, event]) => (event as NostrEvent).tags.find(([name]) => name === 'challenge')?.[1],
+    );
+    expect(challenges).toEqual([FIRST_CHALLENGE, 'challenge-after-reconnect']);
+  });
+
+  it('does not send a read again after the caller abandons it during sign-in', async () => {
+    const reader = createReader();
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const signEvent = reader.signEvent.getMockImplementation()!;
+    reader.signEvent.mockImplementationOnce(async (template) => {
+      await released;
+      return signEvent(template);
+    });
+    behave({});
+    const controller = new AbortController();
+
+    const read = openRelay(reader.signer).query(inboxFilter(reader.pubkey), { signal: controller.signal });
+    await vi.waitFor(() => expect(reader.signEvent).toHaveBeenCalled());
+    controller.abort();
+    await read.catch(() => undefined);
+    release();
+    await vi.waitFor(() => expect(socket().frames('AUTH')).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(socket().frames('REQ')).toHaveLength(1);
+  });
+});
