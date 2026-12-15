@@ -331,7 +331,7 @@ export function PrivacyPage() {
               Divine does not offer accounts to people under 16. A parent or legal guardian may hold their own
               account and use it with their family. Accounts approved through Divine&rsquo;s earlier
               parental-consent process on or before December 15, 2026 remain open on the terms under which they
-              were approved. If Divine becomes aware that any other account is held by someone under 16, Divine
+              were approved, including any account protections that apply to them. If Divine becomes aware that any other account is held by someone under 16, Divine
               may restrict or terminate access and delete associated data as required or permitted by applicable
               law.
             </p>

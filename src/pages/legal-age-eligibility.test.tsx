@@ -49,7 +49,7 @@ describe('under-16 account rules', () => {
       const text = renderedText(<TermsPage />);
 
       expect(text).toContain(
-        "Accounts approved through Divine's earlier parental-consent process on or before December 15, 2026 remain open on the terms under which they were approved",
+        "Accounts approved through Divine's earlier parental-consent process on or before December 15, 2026 remain open on the terms under which they were approved, including any account protections that apply to them.",
       );
     });
 
@@ -74,7 +74,15 @@ describe('under-16 account rules', () => {
       const text = renderedText(<PrivacyPage />);
 
       expect(text).toContain(
-        "Accounts approved through Divine's earlier parental-consent process on or before December 15, 2026 remain open on the terms under which they were approved.",
+        "Accounts approved through Divine's earlier parental-consent process on or before December 15, 2026 remain open on the terms under which they were approved, including any account protections that apply to them.",
+      );
+    });
+
+    it('may still restrict other accounts held by someone under 16', () => {
+      const text = renderedText(<PrivacyPage />);
+
+      expect(text).toContain(
+        'If Divine becomes aware that any other account is held by someone under 16, Divine may restrict or terminate access and delete associated data as required or permitted by applicable law.',
       );
     });
 
