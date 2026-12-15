@@ -540,7 +540,8 @@ describe('AuthOnRefusalRelay', () => {
       });
     });
 
-    await expect(relay.query(inboxFilter(reader.pubkey))).rejects.toThrow();
+    // Closing the relay aborts the read in progress.
+    await expect(relay.query(inboxFilter(reader.pubkey))).rejects.toMatchObject({ name: 'AbortError' });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(socket().frames('AUTH')).toHaveLength(0);
