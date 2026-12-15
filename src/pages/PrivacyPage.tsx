@@ -12,7 +12,7 @@ export function PrivacyPage() {
       <div className="container mx-auto px-4 py-8 max-w-4xl">
         <ZendeskWidget />
         <h1 className="text-4xl font-extrabold mb-4">{t('privacyPage.title')}</h1>
-        <p className="text-muted-foreground mb-8">{t('privacyPage.lastUpdated', { date: 'November 5, 2026' })}</p>
+        <p className="text-muted-foreground mb-8">{t('privacyPage.lastUpdated', { date: 'December 15, 2026' })}</p>
 
         <div className="space-y-8 text-muted-foreground leading-relaxed">
           {/* 1. Overview */}
@@ -327,12 +327,15 @@ export function PrivacyPage() {
           {/* 14. Children */}
           <section>
             <h2 className="text-2xl font-extrabold text-foreground mb-3">14. Children</h2>
-            <p>
-              Individuals under the age of 16 may use the Service only with the involvement and consent of a
-              parent or legal guardian, where permitted by applicable law. If Divine becomes aware that such
-              consent is not present where required, Divine may restrict or terminate access and delete associated
-              data as required or permitted by applicable law.
+            <p className="mb-3">
+              Divine does not offer accounts to people under 16. A parent or legal guardian may hold their own
+              account and use it with their family. Accounts approved through Divine&rsquo;s earlier
+              parental-consent process on or before December 15, 2026 remain open on the terms under which they
+              were approved. If Divine becomes aware that any other account is held by someone under 16, Divine
+              may restrict or terminate access and delete associated data as required or permitted by applicable
+              law.
             </p>
+            <p>The changes to this Section 14 are effective December 15, 2026.</p>
           </section>
 
           {/* 15. Decentralized System Notice */}
