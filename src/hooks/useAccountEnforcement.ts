@@ -55,14 +55,22 @@ export function useAccountEnforcement(options: { enabled?: boolean } = {}): Acco
   // A signer that asks for approval is not asked a second time for a check the person just declined.
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
 
-  const query = useQuery({
+  const query = useQuery<'clear' | 'enforced'>({
     queryKey: ['account-enforcement', pubkey],
     enabled: (options.enabled ?? true) && !!pubkey && !!signer,
     staleTime: FRESH_MS,
-    refetchOnWindowFocus: true,
+    // Offline is a failed check, at once. The default would hold the check
+    // until the network returns, and a zap waiting on it would then go out
+    // long after it was asked for.
+    networkMode: 'always',
+    // A signer that prompts is asked when the person does something, not each time they come back to the tab.
+    refetchOnWindowFocus: !promptsOnUse,
     // Not on mount: components come and go as a feed scrolls, and each would sign a request.
     refetchOnMount: false,
     retry: promptsOnUse ? 0 : 1,
+    // After a failed check, try again each minute without being asked, so an
+    // outage ends for the person when it ends. Never for a signer that prompts.
+    refetchInterval: (current) => (!promptsOnUse && current.state.status === 'error' ? FRESH_MS : false),
     queryFn: async ({ signal }) => {
       const answer = await fetchAccountEnforcement(apiUrl, pubkey!, signer!, signal);
       if (answer === 'enforced') confirmedRestricted.add(pubkey!);

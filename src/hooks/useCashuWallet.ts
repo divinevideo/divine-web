@@ -23,6 +23,9 @@ const EMPTY_SNAPSHOT: WalletSnapshot = Object.freeze({
   undeliveredNutzaps: 0,
 });
 
+/** The longest a caller of `openWallet` waits for a wallet's first load. */
+const OPEN_WALLET_WAIT_MS = 4000;
+
 /** The app's relay pool: pooled queries and publishes, plus direct access to one relay. */
 type AppNostr = Pick<WalletNostrClient, 'query' | 'event'> & RelaySource;
 
@@ -213,7 +216,17 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if ((await confirmStanding()) !== 'allowed') return null;
     try {
       const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet;
-      await instance.load();
+      // Wait only for a first load, and not for long. A wallet already found
+      // absent or unreadable is not looked for again here (that is several
+      // relay reads), and a zap paid some other way must not sit behind a
+      // slow relay, mint or signer. A wallet that is not ready is simply not used.
+      const status = instance.getSnapshot().status;
+      if (status === 'idle' || status === 'loading') {
+        const loading = instance.load().catch((error) => {
+          console.warn('[cashu] Wallet did not load', error);
+        });
+        await Promise.race([loading, new Promise((resolve) => setTimeout(resolve, OPEN_WALLET_WAIT_MS))]);
+      }
       return instance;
     } catch (error) {
       console.warn('[cashu] Wallet could not be opened', error);

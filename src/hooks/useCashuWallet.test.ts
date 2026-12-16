@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   enforcementFailed: false,
   walletLoads: 0,
   walletResumes: 0,
+  walletStatus: 'ready' as string,
+  walletLoad: null as null | (() => Promise<void>),
+  failWalletCode: false,
   enforcementEnabled: [] as boolean[],
   walletDeps2: [] as Array<{ paused?: () => boolean }>,
 }));
@@ -46,11 +49,17 @@ vi.mock('@/lib/cashu/wallet', () => ({
       mocks.walletDeps.push(deps);
       mocks.walletDeps2.push(deps);
     }
-    private snapshot = { status: 'ready' };
+    constructorCheck = (() => {
+      if (mocks.failWalletCode) throw new Error('Wallet code failed to load');
+    })();
+    private get snapshot() {
+      return { status: mocks.walletStatus };
+    }
     subscribe = () => () => {};
     getSnapshot = () => this.snapshot;
     load = async () => {
       mocks.walletLoads += 1;
+      await mocks.walletLoad?.();
     };
     resume = async () => {
       mocks.walletResumes += 1;
@@ -77,6 +86,9 @@ beforeEach(() => {
   mocks.enforcementFailed = false;
   mocks.walletLoads = 0;
   mocks.walletResumes = 0;
+  mocks.walletStatus = 'ready';
+  mocks.walletLoad = null;
+  mocks.failWalletCode = false;
   mocks.enforcementEnabled.length = 0;
   mocks.walletDeps2.length = 0;
 });
@@ -274,9 +286,49 @@ describe('an account that may not send or receive', () => {
     expect(result.current.wallet).toBeNull();
 
     mocks.enforcement = 'clear';
+    mocks.walletStatus = 'idle';
     const opened = await result.current.openWallet();
     expect(opened).not.toBeNull();
     expect(mocks.walletLoads).toBe(1);
+  });
+
+  it.each(['ready', 'needs-mint', 'error', 'unavailable'])('does not look for the wallet again when opening one already found %s', async (status) => {
+    // Looking is several relay reads, and a zap paid some other way waits on this.
+    mocks.walletStatus = status;
+    const { result } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    mocks.walletLoads = 0;
+
+    expect(await result.current.openWallet()).not.toBeNull();
+    expect(await result.current.openWallet()).not.toBeNull();
+    expect(mocks.walletLoads).toBe(0);
+  });
+
+  it('does not keep a caller waiting on a first load that is slow, and hands over the wallet as it is', async () => {
+    vi.useFakeTimers();
+    try {
+      mocks.walletStatus = 'loading';
+      mocks.walletLoad = () => new Promise(() => {}); // a relay or signer that never answers
+      const { result } = renderHook(() => useCashuWallet());
+      let opened: unknown = 'waiting';
+      void result.current.openWallet().then((value) => {
+        opened = value;
+      });
+      await vi.advanceTimersByTimeAsync(3_900);
+      expect(opened).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(200);
+      expect(opened).not.toBe('waiting');
+      expect(opened).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers with no wallet, without throwing, when the wallet cannot be opened', async () => {
+    mocks.failWalletCode = true;
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { result } = renderHook(() => useCashuWallet());
+    await expect(result.current.openWallet()).resolves.toBeNull();
   });
 
   it.each(['enforced', 'unknown'] as const)('opens no wallet while the standing is %s', async (enforcement) => {

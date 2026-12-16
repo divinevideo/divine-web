@@ -415,6 +415,8 @@ describe('useZaps', () => {
     it('stops, and pays by no other wallet, when the built-in wallet refuses a nutzap because the account was restricted mid-zap', async () => {
       const webln = everyWayOfPaying();
       mocks.wallet.sendNutzap.mockResolvedValue({ status: 'failed', reason: 'paused' });
+      // Clear when the zap began, restricted by the time the wallet was asked to pay.
+      mocks.confirmStanding.mockResolvedValueOnce('allowed').mockResolvedValue('restricted');
       const { result, onSuccess } = setup(webln);
       await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
 
@@ -433,6 +435,7 @@ describe('useZaps', () => {
       const webln = everyWayOfPaying();
       mocks.wallet.canNutzap.mockReturnValue(false);
       mocks.wallet.payInvoice.mockResolvedValue({ status: 'failed', reason: 'paused' });
+      mocks.confirmStanding.mockResolvedValueOnce('allowed').mockResolvedValue('restricted');
       const { result } = setup(webln);
       await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
 
@@ -445,6 +448,45 @@ describe('useZaps', () => {
       expect(result.current.invoice).toBeNull();
       expect(mocks.toast).toHaveBeenCalledWith({ title: 'zapDialog.pausedTitle', description: 'zapDialog.pausedDescription', variant: 'destructive' });
     });
+
+    it('says the account could not be checked, not that it is restricted, when the wallet paused because a check failed', async () => {
+      const webln = everyWayOfPaying();
+      mocks.wallet.sendNutzap.mockResolvedValue({ status: 'failed', reason: 'paused' });
+      mocks.confirmStanding.mockResolvedValueOnce('allowed').mockResolvedValue('unknown');
+      const { result } = setup(webln);
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+      await act(() => result.current.zap(21, ''));
+
+      expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+      expect(webln.sendPayment).not.toHaveBeenCalled();
+      expect(mocks.toast).toHaveBeenCalledWith({
+        title: 'zapDialog.checkFailedTitle',
+        description: 'zapDialog.checkFailedDescription',
+        variant: 'destructive',
+      });
+    });
+
+    it.each(['restricted', 'unknown'] as const)(
+      'asks once more before an outside wallet pays, and stops if the account is %s by then',
+      async (later) => {
+        // No built-in wallet is tried here (it holds too little), so nothing else would notice.
+        const webln = everyWayOfPaying();
+        mocks.wallet.canNutzap.mockReturnValue(false);
+        mocks.walletSnapshot = { status: 'ready', total: 0 };
+        mocks.confirmStanding.mockResolvedValueOnce('allowed').mockResolvedValue(later);
+        const { result } = setup(webln);
+        await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+        await act(() => result.current.zap(21, ''));
+
+        expect(mocks.wallet.payInvoice).not.toHaveBeenCalled();
+        expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+        expect(webln.sendPayment).not.toHaveBeenCalled();
+        // And no invoice is left on screen to pay by hand.
+        expect(result.current.invoice).toBeNull();
+      },
+    );
 
     it('still moves on to another wallet when the built-in wallet fails for any other reason', async () => {
       const webln = everyWayOfPaying();

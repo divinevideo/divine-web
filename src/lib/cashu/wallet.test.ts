@@ -4639,6 +4639,57 @@ describe('an account that may not send or receive', () => {
     expect(fresh.created_at).toBeGreaterThan(old.created_at);
   });
 
+  it('signs such a fresh record once: if that one goes unserved too, the relay is not serving this account\'s record, and no more are signed', async () => {
+    let clock = Date.parse('2026-12-16T00:00:00Z');
+    const base = signerFor(v.NOSTR_PRIVKEY);
+    let signedInfos = 0;
+    const signer: NostrSigner = {
+      getPublicKey: () => base.getPublicKey(),
+      nip44: base.nip44,
+      signEvent: (event) => {
+        if (event.kind === KIND_NUTZAP_INFO) signedInfos += 1;
+        return base.signEvent(event);
+      },
+    };
+    const s = setup({ signer, now: () => clock });
+    await s.wallet.load();
+    expect(signedInfos).toBe(1);
+    // A relay that accepts this account's record and never serves it.
+    const hide = () => {
+      s.relay.events = s.relay.events.filter((event) => event.kind !== KIND_NUTZAP_INFO);
+    };
+
+    for (let visit = 0; visit < 4; visit++) {
+      hide();
+      clock += 11 * 60_000;
+      const again = setup({ signer, relay: s.relay, mint: s.mint, store: s.store, now: () => clock });
+      await again.wallet.load();
+    }
+    expect(signedInfos).toBe(2);
+  });
+
+  it('signs nothing while the relay serves its record, however old the record is', async () => {
+    let clock = Date.parse('2026-12-16T00:00:00Z');
+    const base = signerFor(v.NOSTR_PRIVKEY);
+    let signedInfos = 0;
+    const signer: NostrSigner = {
+      getPublicKey: () => base.getPublicKey(),
+      nip44: base.nip44,
+      signEvent: (event) => {
+        if (event.kind === KIND_NUTZAP_INFO) signedInfos += 1;
+        return base.signEvent(event);
+      },
+    };
+    const s = setup({ signer, now: () => clock });
+    await s.wallet.load();
+
+    clock += 30 * 24 * 60 * 60_000;
+    const later = setup({ signer, relay: s.relay, mint: s.mint, store: s.store, now: () => clock });
+    await later.wallet.load();
+    expect(signedInfos).toBe(1);
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toHaveLength(1);
+  });
+
   it('never re-sends the old record after a withdrawal, even if this browser still holds it or a relay still serves it', async () => {
     const s = setup();
     await s.wallet.load();
