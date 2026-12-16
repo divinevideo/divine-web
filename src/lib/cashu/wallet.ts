@@ -221,7 +221,7 @@ export interface CashuWalletDeps {
    */
   paused?: () => boolean;
   /**
-   * The accounts this one has blocked. Nutzaps from them are not collected
+   * The accounts this one has blocked or muted. Nutzaps from them are not collected
    * unasked; they stay claimable, and the person can collect them by hand.
    * Must throw when the list cannot be established: a list that failed to load
    * is not an empty one, and that pass then collects nothing unasked.
@@ -267,7 +267,7 @@ export interface WalletSnapshot {
   /** Nutzaps whose ecash is locked to the recipient but not yet delivered to a relay. */
   undeliveredNutzaps: number;
   /**
-   * Nutzaps from accounts this one has blocked that the last collection left
+   * Nutzaps from accounts this one has blocked or muted that the last collection left
    * alone, as a count and their sats. Collected only when the person asks.
    */
   heldNutzaps: { count: number; total: number };
@@ -1815,7 +1815,7 @@ export class CashuWallet {
   /**
    * Swap nutzaps addressed to us into the wallet. Resolves with the sats collected.
    *
-   * Nutzaps from accounts this one has blocked are left alone: not collected,
+   * Nutzaps from accounts this one has blocked or muted are left alone: not collected,
    * not marked, so they stay claimable. `includeBlocked` collects them too,
    * and is for when the person asks to.
    */

@@ -1,4 +1,4 @@
-// ABOUTME: The accounts the signed-in person has blocked, for deciding whose nutzaps are not collected unasked
+// ABOUTME: The accounts the signed-in person has blocked or muted, for deciding whose nutzaps are not collected unasked
 // ABOUTME: Throws when the relay could not be read in full: a list that failed to load is not an empty list
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
@@ -24,12 +24,14 @@ export interface BlockedSendersDeps {
 const pTags = (tags: string[][]): string[] => tags.filter((tag) => tag[0] === 'p' && !!tag[1]).map((tag) => tag[1]);
 
 /**
- * Every account the person has blocked, as far as this client can tell.
+ * Every account the person has blocked or muted, as far as this client can tell.
  *
- * On web a block is stored as an entry in the account's mute list (kind
- * 10000), and older accounts also have a kind 30000 `d=block` list. Both are
+ * On web a block and a mute are both stored as an entry in the account's mute
+ * list (kind 10000), and the list does not say which an entry is, so every
+ * entry counts. Older accounts also have a kind 30000 `d=block` list. Both are
  * read from the account's relay with a read that must complete. Only people
- * this account blocked are included: someone who blocked this account is not.
+ * this account blocked or muted are included: someone who blocked this account
+ * is not.
  *
  * The mute list used is the newest of two copies: the one the relay serves
  * and the one this browser remembers. Whichever is newer wins outright, so a
