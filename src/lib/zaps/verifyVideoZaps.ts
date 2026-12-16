@@ -16,34 +16,6 @@ import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 export const KIND_ZAP_RECEIPT = 9735;
 const OBSERVER_MINT_PASS_BUDGET_MS = 8_000;
-const OBSERVER_KEYSET_FAILURE_ORDER_LIMIT = 512;
-
-let observerKeysetFailureSeq = 0;
-const observerKeysetFailureOrder = new Map<string, number>();
-
-function recordObserverKeysetFailureOrder(mintUrl: string, keysetId: string): void {
-  const key = `${mintUrl}\0${keysetId}`;
-  observerKeysetFailureOrder.delete(key);
-  if (observerKeysetFailureOrder.size >= OBSERVER_KEYSET_FAILURE_ORDER_LIMIT) {
-    const oldest = observerKeysetFailureOrder.keys().next().value;
-    if (oldest !== undefined) observerKeysetFailureOrder.delete(oldest);
-  }
-  observerKeysetFailureSeq += 1;
-  observerKeysetFailureOrder.set(key, observerKeysetFailureSeq);
-}
-
-function clearObserverKeysetFailureOrder(mintUrl: string, keysetId: string): void {
-  observerKeysetFailureOrder.delete(`${mintUrl}\0${keysetId}`);
-}
-
-function getObserverKeysetFailureOrder(mintUrl: string, keysetId: string): number {
-  return observerKeysetFailureOrder.get(`${mintUrl}\0${keysetId}`) ?? 0;
-}
-
-export function resetObserverKeysetFailureOrder(): void {
-  observerKeysetFailureOrder.clear();
-  observerKeysetFailureSeq = 0;
-}
 
 export interface VerifiedZapEntry {
   id: string;
@@ -72,7 +44,6 @@ export interface VerifyVideoZapsResult {
   /** Wallet-verified NIP-61 Cashu proof total deduplicated across loaded receipts (not video-exclusive). */
   cashuTotalSats: number;
   count: number;
-  hasMintTransportFailure: boolean;
 }
 
 export type VerifyDleqFn = (
@@ -369,19 +340,6 @@ function verifyLightningZapReceipt(
   };
 }
 
-function verifiedProofCacheKey(mintUrl: string, proof: WireProof): string {
-  return JSON.stringify([
-    mintUrl,
-    proof.id,
-    proof.amount,
-    proof.secret,
-    proof.C,
-    proof.dleq?.e ?? '',
-    proof.dleq?.s ?? '',
-    proof.dleq?.r ?? '',
-  ]);
-}
-
 export async function verifyVideoZaps(params: {
   events: NostrEvent[];
   target: ZapTarget;
@@ -390,12 +348,6 @@ export async function verifyVideoZaps(params: {
   allowedMints: ReadonlySet<string>;
   verifyDleq: VerifyDleqFn;
   confirmedRevisionIds?: ReadonlySet<string>;
-  /**
-   * Optional per-scope cache of proof signatures already verified against their
-   * mint within the same video/routing scope, so a transport failure on an
-   * older paginated receipt does not drop previously verified newer rows.
-   */
-  verifiedProofKeys?: Set<string>;
   signal?: AbortSignal;
   nowSec?: number;
 } & NormalizeMintUrlOptions): Promise<VerifyVideoZapsResult> {
@@ -407,7 +359,6 @@ export async function verifyVideoZaps(params: {
     allowedMints,
     verifyDleq,
     confirmedRevisionIds,
-    verifiedProofKeys,
     signal,
     allowInsecureLocal,
     nowSec = Math.floor(Date.now() / 1000),
@@ -423,16 +374,9 @@ export async function verifyVideoZaps(params: {
   const seenPaymentHashes = new Set<string>();
   const seenProofSecrets = new Set<string>();
   const failedMints = new Set<string>();
-  const failedKeysets = new Set<string>();
   const mintBudgets = new Map<string, { deadline: AbortSignal; signal: AbortSignal }>();
   const recipientLockXOnly = recipientNutzapInfo ? toXOnly(recipientNutzapInfo.lockPubkey) : null;
   const entries: VerifiedZapEntry[] = [];
-  const cashuCandidates: Array<{
-    order: number;
-    event: NostrEvent;
-    mint: string;
-    proofs: WireProof[];
-  }> = [];
 
   for (const event of uniqueEvents) {
     if (signal?.aborted) {
@@ -485,6 +429,7 @@ export async function verifyVideoZaps(params: {
 
     // D11 privacy boundary: never contact a mint outside default + viewer mints.
     if (!allowedMints.has(nutzap.mint)) continue;
+    if (failedMints.has(nutzap.mint)) continue;
 
     // Deduplicate proofs within the event so each proof is checked once.
     const dedupedProofs: WireProof[] = [];
@@ -497,109 +442,33 @@ export async function verifyVideoZaps(params: {
     }
     if (dedupedProofs.length === 0) continue;
 
-    cashuCandidates.push({
-      order: cashuCandidates.length,
-      event,
-      mint: nutzap.mint,
-      proofs: dedupedProofs,
-    });
-  }
-
-  // Verify unverified Cashu receipts prioritizing keysets that have not recently
-  // failed ahead of previously stalled keysets (round-robin across retries),
-  // so multiple stalled historical keysets can never alternate and starve
-  // healthy keysets on the same mint. Crediting below remains strictly
-  // oldest-first for deterministic proof-secret deduplication.
-  const passVerifiedProofKeys = new Set<string>(verifiedProofKeys);
-  const verifiedCandidateIds = new Set<string>();
-
-  const candidateFailurePriority = (candidate: typeof cashuCandidates[number]): number => {
-    let maxSeq = 0;
-    for (const proof of candidate.proofs) {
-      if (passVerifiedProofKeys.has(verifiedProofCacheKey(candidate.mint, proof))) continue;
-      const seq = getObserverKeysetFailureOrder(candidate.mint, proof.id);
-      if (seq > maxSeq) maxSeq = seq;
+    let mintBudget = mintBudgets.get(nutzap.mint);
+    if (!mintBudget) {
+      const deadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
+      mintBudget = {
+        deadline,
+        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      };
+      mintBudgets.set(nutzap.mint, mintBudget);
     }
-    return maxSeq;
-  };
-
-  const verificationOrder = [...cashuCandidates].sort((a, b) => (
-    (candidateFailurePriority(a) - candidateFailurePriority(b)) || (a.order - b.order)
-  ));
-
-  for (const candidate of verificationOrder) {
-    if (signal?.aborted) {
-      throw new DOMException('The operation was aborted.', 'AbortError');
+    if (mintBudget.deadline.aborted) {
+      failedMints.add(nutzap.mint);
+      continue;
     }
 
-    const unverifiedProofs = candidate.proofs.filter(
-      (proof) => !passVerifiedProofKeys.has(verifiedProofCacheKey(candidate.mint, proof)),
-    );
-
-    if (unverifiedProofs.length > 0) {
-      if (failedMints.has(candidate.mint)) continue;
-      if (unverifiedProofs.some((proof) => failedKeysets.has(`${candidate.mint}\0${proof.id}`))) continue;
-
-      let mintBudget = mintBudgets.get(candidate.mint);
-      if (!mintBudget) {
-        const deadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
-        mintBudget = {
-          deadline,
-          signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-        };
-        mintBudgets.set(candidate.mint, mintBudget);
-      }
-      const { deadline: mintDeadline, signal: mintSignal } = mintBudget;
-      if (mintDeadline.aborted) {
-        failedMints.add(candidate.mint);
-        continue;
-      }
-
-      let dleqValid = false;
-      try {
-        dleqValid = await verifyDleq(candidate.mint, unverifiedProofs, mintSignal);
-      } catch (err) {
-        if (signal?.aborted) {
-          throw err;
-        }
-        const failedKeysetId = typeof err === 'object'
-          && err !== null
-          && 'keysetId' in err
-          && typeof (err as { keysetId?: unknown }).keysetId === 'string'
-          ? (err as { keysetId: string }).keysetId
-          : null;
-        if (failedKeysetId) {
-          // Record the stalled/failed keyset even when the pass deadline fired so
-          // subsequent retries check unseen keysets before retrying this one.
-          recordObserverKeysetFailureOrder(candidate.mint, failedKeysetId);
-          failedKeysets.add(`${candidate.mint}\0${failedKeysetId}`);
-        }
-        if (mintDeadline.aborted || !failedKeysetId) {
-          // Mint-wide transport failure or shared per-mint budget expiry: skip
-          // further requests to this mint for the rest of the verification pass.
-          failedMints.add(candidate.mint);
-        }
-        dleqValid = false;
-      }
-      if (!dleqValid) continue;
-
-      for (const proof of unverifiedProofs) {
-        const cacheKey = verifiedProofCacheKey(candidate.mint, proof);
-        passVerifiedProofKeys.add(cacheKey);
-        verifiedProofKeys?.add(cacheKey);
-        clearObserverKeysetFailureOrder(candidate.mint, proof.id);
-      }
+    let dleqValid = false;
+    try {
+      dleqValid = await verifyDleq(nutzap.mint, dedupedProofs, mintBudget.signal);
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      failedMints.add(nutzap.mint);
+      continue;
     }
-
-    verifiedCandidateIds.add(candidate.event.id);
-  }
-
-  for (const candidate of cashuCandidates) {
-    if (!verifiedCandidateIds.has(candidate.event.id)) continue;
+    if (!dleqValid) continue;
 
     let creditedAmount = 0;
-    for (const proof of candidate.proofs) {
-      const key = `${candidate.mint}\0${proof.secret}`;
+    for (const proof of dedupedProofs) {
+      const key = `${nutzap.mint}\0${proof.secret}`;
       if (seenProofSecrets.has(key)) continue;
       seenProofSecrets.add(key);
       creditedAmount += proof.amount;
@@ -610,13 +479,13 @@ export async function verifyVideoZaps(params: {
     // 10019 key, not which Nostr event first published them, so sender/comment
     // attribution is intentionally omitted on public 9321 display rows.
     entries.push({
-      id: candidate.event.id,
+      id: event.id,
       senderPubkey: null,
       attributionVerified: false,
       amountMsat: creditedAmount * 1000,
       amountSats: creditedAmount,
       comment: '',
-      createdAt: candidate.event.created_at,
+      createdAt: event.created_at,
       kind: 9321,
     });
   }
@@ -635,6 +504,5 @@ export async function verifyVideoZaps(params: {
     lightningTotalSats: lightningTotalMsat / 1000,
     cashuTotalSats,
     count: entries.length,
-    hasMintTransportFailure: failedMints.size > 0 || failedKeysets.size > 0,
   };
 }

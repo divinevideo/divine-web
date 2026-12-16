@@ -1228,18 +1228,18 @@ describe('funnelcakeClient', () => {
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
 
-    it('fetchUserNutzapInfo records failure on 503 and rethrows caller abort', async () => {
+    it('fetchUserNutzapInfo returns unavailable on 503 without tripping the shared breaker and rethrows caller abort', async () => {
       const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
       vi.mocked(global.fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
       expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'unavailable' });
-      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
 
       const controller = new AbortController();
       const abortError = new DOMException('Aborted', 'AbortError');
       controller.abort(abortError);
       vi.mocked(global.fetch).mockRejectedValueOnce(abortError);
       await expect(fetchUserNutzapInfo(API_URL, TEST_PUBKEY, controller.signal)).rejects.toThrow();
-      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
 
     it('fetchUserNutzapInfo keeps caller-deadline timeouts and recordHealth:false out of the shared circuit breaker', async () => {
@@ -1261,9 +1261,9 @@ describe('funnelcakeClient', () => {
       });
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
 
-      // Explicit recordHealth: false suppresses both failure and success writes to the shared breaker.
+      // 5xx responses and successes never write to the shared feed breaker.
       vi.mocked(global.fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
-      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY, undefined, { recordHealth: false })).toEqual({
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({
         status: 'unavailable',
       });
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
@@ -1282,7 +1282,7 @@ describe('funnelcakeClient', () => {
         status: 200,
         json: async () => event,
       } as Response);
-      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY, undefined, { recordHealth: false })).toEqual({
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({
         status: 'found',
         event,
       });

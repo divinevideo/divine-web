@@ -41,6 +41,10 @@ const authorMocks = vi.hoisted(() => ({
   useNip05Validation: vi.fn(),
 }));
 
+vi.mock('@/hooks/useAccountEnforcement', () => ({
+  useAccountEnforcement: () => ({ state: 'clear', failed: false, confirm: vi.fn(async () => 'clear') }),
+}));
+
 vi.mock('@/components/ui/card', () => ({
   Card: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => (
     <div {...props}>{children}</div>

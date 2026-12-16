@@ -647,37 +647,20 @@ holds no Lightning or network code.
   (`GET /api/users/{pubkey}/events/10019`, `no-store`) via
   [`src/lib/zaps/nutzapInfo.ts`](./src/lib/zaps/nutzapInfo.ts), verifying the
   event signature and author pubkey first (treating an authentically signed
-  expired or empty winner as terminal without falling back to an older relay
-  revision) and falling back to the primary relay WebSocket with a reserved
-  timeout budget when REST is unavailable or pre-rollout.
-  `useZaps` keeps its send lookup out of the observer cache, requires EOSE
-  completion on WebSocket fallback via `readUntilEose`, resolves live LNURL zap
-  eligibility (`allowsNostr` + `callback` + `nostrPubkey`) and sat mint support
-  on kind 10019 before enabling the send form, and revalidates kind 10019 both
-  before and inside the wallet lock (after settling any earlier pending send,
-  and again after committing the durable lock journal right before swap
-  dispatch—checking withdrawal, expiry, lock key, exact mint URL, and delivery
-  relays, retrying cleanup of any unsent journal entry and surfacing persistent
-  cleanup failures explicitly) so replaced, withdrawn, or expired payment
-  routing is never reused. Every one of those lookups refuses a kind 10019
-  older, in NIP-01 order, than the newest revision already verified for that
-  creator, and after REST answers `404 Event not found` or `403` it ignores
-  relay-only routing (while still advancing the verified revision floor on
-  newer signed relay events) until a REST lookup started after that denial
-  serves an active kind 10019 at or above that floor. Zap history contributes
-  verified revisions and REST denials to the same record. An expired revision
-  can still verify older receipts, and it leaves any send denial in place. When
-  a later lookup answers below that record (an older revision, or an empty relay
-  read), history keeps the routing it already verified rows with and rechecks
-  every 30 seconds while open until a lookup is no longer behind.
-  The record keeps up to 500 recipients in memory per `QueryClient` across zap
-  dialogs. A page reload starts a new record. `useAuthor` and `useBatchedAuthors`
-  propagate `profile.lud06` from Funnelcake profile/bulk responses and leave out the
-  cached `has_nutzap_info` hint; `VideoCard` keeps `ZapButton` mounted and reachable
-  whenever the wallet feature flag is on because Funnelcake's
-  `has_nutzap_info: false` is non-authoritative (also returned on stats read
-  failure) and keeping `ZapButton` mounted preserves both verified zap history
-  and any open `ZapDialog` holding an issued invoice. It
+  expired or empty winner, or Funnelcake `404 Event not found`/`403`, as
+  terminal without falling back to an older relay revision) and falling back to
+  an EOSE-complete primary relay WebSocket read (`readUntilEose`) when REST is
+  unavailable. `useZaps` keeps its send lookup out of the observer cache,
+  resolves live LNURL zap eligibility (`allowsNostr` + `https:` `callback` +
+  BIP-340 `nostrPubkey`) and sat mint support on kind 10019 before enabling the
+  send form, and revalidates kind 10019 inside the wallet lock (after settling
+  any earlier pending send, before committing `sendLocked`) so replaced,
+  withdrawn, or expired routing is never used. `useAuthor` and
+  `useBatchedAuthors` propagate `profile.lud06` from Funnelcake profile/bulk
+  responses; `VideoCard` keeps `ZapButton` mounted whenever the wallet feature
+  flag is on because Funnelcake's `has_nutzap_info: false` is non-authoritative
+  and keeping `ZapButton` mounted preserves both verified zap history and any
+  open `ZapDialog` holding an issued invoice. It
   moves to the next only after a definite failure: for the Divine wallet, one
   the mint confirms; for Nostr Wallet Connect, a failure before the request
   was sent or a NIP-47 error code with which a wallet declines to attempt the
@@ -691,18 +674,11 @@ holds no Lightning or network code.
   [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
   keyset-paginated raw kind-9321 and kind-9735 receipts from
   `GET /api/videos/{id}/zaps` (preserving authoritative `403` and
-  `Video not found` `404` denials on both initial and paginated cursor loads,
-  clearing loaded rows on denial, and falling back to WebSocket only on route
-  absence or outages) when the lazy `ZapDialog` opens on a video. Loading the
-  next page waits for the current request to finish. Lightning
-  (`9735`) and Cashu (`9321`) verification run in separate queries so a stalled
-  mint never blocks Lightning rows and a slow LNURL server never blocks Cashu
-  rows. Historical `e`-tag revisions are confirmed and cached individually per
-  `(coordinate, revisionId)` via concurrency-bounded single-ID relay lookups
-  (`relay_events_by_id`, with `GET /api/event/{id}` fallback, queued across all
-  revisions represented on loaded pages under a 4-way concurrency limit) so loading
-  additional revisions on later pages preserves already-verified rows (including
-  on the same payment rail when confirmations monotonically add revisions).
+  `Video not found` `404` denials on both initial and cursor loads, preserving
+  loaded REST pages across transient refresh outages, and falling back to
+  EOSE-complete WebSocket reads on initial REST unavailability) when the lazy
+  `ZapDialog` opens on a video. Historical `e`-tag revisions are confirmed via
+  single-ID relay lookup with `GET /api/event/{id}` fallback.
   Observer verification remains fail-closed under NIP-57 Appendix F and NIP-61
   D11 (never counting receipts without authenticated creator routing).
   Funnelcake's `GET /api/users/{pubkey}/events/10019` returns `404 Event not found`
@@ -712,41 +688,24 @@ holds no Lightning or network code.
   terminal `null` while observer verification checks `created_at < expiresAt`.
   For Lightning, LNURL `nostrPubkey` (validated as a BIP-340 secp256k1 point)
   is read via `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false.
-  Transient LNURL errors retain the last successful authorization and retry
-  while history is open.
-  Observer mint lookups cache `/v1/keysets` inventory per mint, share one
-  in-flight inventory request per mint, and enforce a shared 8-second per-mint
-  budget across keysets and receipts in each pass. A keyset missing from a
-  cached inventory triggers one refresh, unless the pass already fetched that
-  mint's inventory; later misses in the same pass count as absent against that
-  snapshot for 30 seconds. After a refresh that finds no new keyset, the next
-  one waits 5 seconds, and a lookup that has to wait is retried on a later pass.
-  Transport and timeout failures are kept apart from proof-level DLEQ
-  rejections. A failed `/v1/keysets` request skips the mint and is remembered
-  for 30 seconds, and running out of the pass budget skips the mint for the
-  rest of that pass. A failed `/v1/keys/{id}` request skips only that keyset,
-  while a stalled one also uses up the pass budget. Either way the keyset is
-  skipped for 60 seconds, and the next pass checks receipts on keysets that
-  have not failed before retrying the ones that have. An incomplete
-  verification pass keeps verified rows and retries while history is open.
-  Specifically, NIP-57 receipts
-  require signer authorization against the recipient's LNURL `nostrPubkey`
-  (bounded by an 8-second lookup timeout), valid outer and embedded kind-9734
-  signatures carrying identical single-recipient/single-video targets, mandatory
-  BOLT11 `description_hash` and `payment_hash` checks, and exact amount
-  matching; NIP-61 nutzaps require a valid signature, unambiguous target match,
-  recipient kind-10019 mint and unconditional single-key P2PK lock match (with
-  no duplicate NUT-11 tags), per-proof secret deduplication, and observer NUT-12
-  DLEQ verification (`verifyObserverDleq`) enforcing a supported `sat` keyset
-  and `redirect: 'error'` strictly on default mints and the viewer's own wallet
-  mints. Because NUT-12 DLEQ establishes mint issuance to the creator's wallet
-  rather than exclusive sender or video attribution across unloaded pages or
-  videos, public `9321` display rows omit unverified sender/comment attribution,
-  display a neutral Cashu nutzap label, and keep wallet-verified Cashu totals
-  (`cashuTotalSats`) labeled separately from video-attributed Lightning zap
-  totals (`lightningTotalSats`). The dynamic `@/lib/cashu/mint` import
-  stays build-time gated on `isCashuWalletEnabled()` so flag-off production
-  builds emit no Cashu chunk.
+  Specifically, NIP-57 receipts require signer authorization against the
+  recipient's LNURL `nostrPubkey` (8-second timeout), valid outer and embedded
+  kind-9734 signatures carrying identical single-recipient/single-video targets,
+  mandatory BOLT11 `description_hash` and `payment_hash` checks, and exact
+  amount matching; NIP-61 nutzaps require a valid signature, unambiguous target
+  match, recipient kind-10019 mint and unconditional single-key P2PK lock match
+  (with no duplicate NUT-11 tags), per-proof secret deduplication, and observer
+  NUT-12 DLEQ verification (`verifyObserverDleq`, caching verified `sat`
+  keysets and refreshing `/v1/keysets` once on a warm miss) enforcing
+  `redirect: 'error'` and an 8-second per-mint budget strictly on default mints
+  and the viewer's own wallet mints. Because NUT-12 DLEQ establishes mint
+  issuance to the creator's wallet rather than exclusive sender or video
+  attribution, public `9321` display rows omit unverified sender/comment
+  attribution, display a neutral Cashu nutzap label, and keep wallet-verified
+  Cashu totals (`cashuTotalSats`) labeled separately from video-attributed
+  Lightning zap totals (`lightningTotalSats`). The dynamic `@/lib/cashu/mint`
+  import stays build-time gated on `isCashuWalletEnabled()` so flag-off
+  production builds emit no Cashu chunk.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
   is the client for the name server's Lightning address API (4 endpoints:
   `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,

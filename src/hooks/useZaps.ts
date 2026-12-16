@@ -18,8 +18,11 @@ import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
 import { WALLET_UNIT } from '@/lib/cashu/nip60';
 import type { NutzapInfo } from '@/lib/cashu/nip61';
-import type { NutzapInfoRelayClient, VerifiedNutzapInfo } from '@/lib/zaps/nutzapInfo';
-import { fetchTrackedNutzapInfo } from '@/lib/zaps/nutzapRoutingFloor';
+import {
+  fetchVerifiedNutzapInfo,
+  type NutzapInfoRelayClient,
+  type VerifiedNutzapInfo,
+} from '@/lib/zaps/nutzapInfo';
 import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { buildZapRequest, fetchZapInvoice, resolveZapEndpoint } from '@/lib/zaps/zapRequest';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
@@ -90,25 +93,18 @@ export function useZaps(
   const lud06 = author.data?.metadata?.lud06;
   const hasLightningAddress = !!(lud16 || lud06);
 
-  // Fetch recipient send routing while enforcing the shared QueryClient-scoped
-  // monotonic revision floor and REST withdrawal/denial state across dialog
-  // instances so a lagging relay fallback cannot roll back a newer signed
-  // kind-10019 revision or re-enable Cashu sends after an authoritative REST miss.
   const fetchSendRouting = useCallback(async (
     targetPubkey: string,
     fetchOptions: { signal?: AbortSignal; restTimeoutMs?: number },
-  ): Promise<VerifiedNutzapInfo | null> => {
-    const { sendInfo } = await fetchTrackedNutzapInfo(queryClient, {
-      apiUrl,
-      nostr: nostr as NutzapInfoRelayClient,
-      pubkey: targetPubkey,
-      signal: fetchOptions.signal,
-      restTimeoutMs: fetchOptions.restTimeoutMs,
-      allowInsecureLocal: import.meta.env.DEV,
-      requireComplete: true,
-    });
-    return sendInfo;
-  }, [apiUrl, nostr, queryClient]);
+  ): Promise<VerifiedNutzapInfo | null> => fetchVerifiedNutzapInfo({
+    apiUrl,
+    nostr: nostr as NutzapInfoRelayClient,
+    pubkey: targetPubkey,
+    signal: fetchOptions.signal,
+    restTimeoutMs: fetchOptions.restTimeoutMs,
+    allowInsecureLocal: import.meta.env.DEV,
+    requireComplete: true,
+  }), [apiUrl, nostr]);
 
   // Payment routing is fetched fresh from REST (`GET /api/users/{pubkey}/events/10019`,
   // `no-store`) in its own non-retained cache entry, and re-fetched right before
@@ -206,7 +202,7 @@ export function useZaps(
     // Say why a zap is refused: a restriction, or a check that could not be made. Not the same thing.
     const refuse = (standing: 'restricted' | 'unknown') => {
       const restricted = standing === 'restricted';
-      setInvoice(null);
+      setIssuedInvoice(null);
       toast({
         title: t(restricted ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle'),
         description: t(restricted ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),

@@ -690,387 +690,118 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
     },
   };
 }
-
 interface VerifiedSatKeyset {
   id: string;
   keys: Record<string, string>;
 }
 
 const OBSERVER_KEYSET_CACHE_LIMIT = 128;
-export class ObserverMintTransportError extends Error {
-  readonly cause?: unknown;
-  constructor(message: string, options?: { cause?: unknown }) {
-    super(message);
-    this.name = 'ObserverMintTransportError';
-    this.cause = options?.cause;
-  }
-}
-
-export class ObserverKeysetTransportError extends ObserverMintTransportError {
-  readonly keysetId: string;
-  constructor(keysetId: string, message: string, options?: { cause?: unknown }) {
-    super(message, options);
-    this.name = 'ObserverKeysetTransportError';
-    this.keysetId = keysetId;
-  }
-}
-
 const OBSERVER_DLEQ_TIMEOUT_MS = 8_000;
 const OBSERVER_INVENTORY_TTL_MS = 60_000;
-const OBSERVER_INVENTORY_MISS_REFRESH_COOLDOWN_MS = 5_000;
-const OBSERVER_FAILURE_TTL_MS = 30_000;
-// Longer than useVideoZaps's 30s retry interval so a single stalled /v1/keys/{id}
-// keyset is skipped on the immediate next pass, letting healthy keysets on the
-// same mint verify before retrying the stalled keyset on a later pass.
-const OBSERVER_KEYSET_FAILURE_TTL_MS = 60_000;
+
 const observerSatKeysetCache = new Map<string, VerifiedSatKeyset>();
-const observerMintInventoryCache = new Map<string, {
-  expiresAt: number;
-  lastMissRefreshAt: number;
-  unitsByKeysetId: Map<string, string>;
-}>();
-const observerInFlightInventoryFetches = new Map<string, {
-  promise: Promise<Map<string, string>>;
-  controller: AbortController;
-  activeWaiters: number;
-}>();
-const observerFailedMintCache = new Map<string, number>();
-const observerFailedKeysetCache = new Map<string, number>();
-const observerFailedKeysetTransportCache = new Map<string, number>();
-// Tracks mints that already fetched a fresh /v1/keysets snapshot for a given
-// pass AbortSignal so multiple absent keysets in one pass settle without deferring.
-const observerPassRefreshedMints = new WeakMap<AbortSignal, Set<string>>();
+const observerMintInventoryCache = new Map<string, { expiresAt: number; unitsByKeysetId: Map<string, string> }>();
 
-function markPassInventoryRefreshed(signal: AbortSignal | undefined, mintUrl: string): void {
-  if (!signal) return;
-  let mints = observerPassRefreshedMints.get(signal);
-  if (!mints) {
-    mints = new Set<string>();
-    observerPassRefreshedMints.set(signal, mints);
-  }
-  mints.add(mintUrl);
-}
-
-function rememberObserverKeyset(cacheKey: string, keyset: VerifiedSatKeyset): void {
-  if (observerSatKeysetCache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
-    const oldest = observerSatKeysetCache.keys().next().value;
-    if (oldest !== undefined) observerSatKeysetCache.delete(oldest);
-  }
-  observerSatKeysetCache.set(cacheKey, keyset);
-}
-
-function rememberObserverInventory(
-  mintUrl: string,
-  unitsByKeysetId: Map<string, string>,
-  lastMissRefreshAt: number = 0,
-): void {
-  if (observerMintInventoryCache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
-    const oldest = observerMintInventoryCache.keys().next().value;
-    if (oldest !== undefined) observerMintInventoryCache.delete(oldest);
-  }
-  observerMintInventoryCache.set(mintUrl, {
-    expiresAt: Date.now() + OBSERVER_INVENTORY_TTL_MS,
-    lastMissRefreshAt,
-    unitsByKeysetId,
-  });
-}
-
-function rememberObserverFailure(
-  cache: Map<string, number>,
-  key: string,
-  ttlMs: number = OBSERVER_FAILURE_TTL_MS,
-): void {
+function rememberBounded<V>(cache: Map<string, V>, key: string, value: V): void {
   if (cache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
     const oldest = cache.keys().next().value;
     if (oldest !== undefined) cache.delete(oldest);
   }
-  cache.set(key, Date.now() + ttlMs);
-}
-
-function hasRecentObserverFailure(cache: Map<string, number>, key: string): boolean {
-  const expiresAt = cache.get(key);
-  if (expiresAt === undefined) return false;
-  if (Date.now() < expiresAt) return true;
-  cache.delete(key);
-  return false;
+  cache.set(key, value);
 }
 
 export function resetObserverKeysetCache(): void {
   observerSatKeysetCache.clear();
   observerMintInventoryCache.clear();
-  for (const entry of observerInFlightInventoryFetches.values()) {
-    entry.activeWaiters = 0;
-    entry.controller.abort();
-  }
-  observerInFlightInventoryFetches.clear();
-  observerFailedMintCache.clear();
-  observerFailedKeysetCache.clear();
-  observerFailedKeysetTransportCache.clear();
 }
 
 async function fetchJsonNoRedirect(url: string, signal?: AbortSignal): Promise<unknown> {
-  const timeoutSignal = AbortSignal.timeout(OBSERVER_DLEQ_TIMEOUT_MS);
-  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  const timeout = AbortSignal.timeout(OBSERVER_DLEQ_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = await fetch(url, {
     redirect: 'error',
     signal: combinedSignal,
     headers: { Accept: 'application/json' },
   });
   if (!response.ok) {
-    throw new ObserverMintTransportError(`Mint observer request failed: HTTP ${response.status}`);
+    throw new MintUnreachableError(`Mint observer fetch failed (${response.status})`);
   }
   return response.json();
-}
-
-/** True only when the caller explicitly cancelled the signal (not when a timeout deadline elapsed). */
-function isCallerCancellation(signal?: AbortSignal): boolean {
-  if (!signal?.aborted) return false;
-  const reason = signal.reason;
-  return !(reason instanceof DOMException && reason.name === 'TimeoutError');
-}
-
-function awaitWithCallerSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) {
-    return Promise.reject(
-      signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'),
-    );
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      reject(signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError'));
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort);
-        resolve(value);
-      },
-      (err) => {
-        signal.removeEventListener('abort', onAbort);
-        reject(err);
-      },
-    );
-  });
 }
 
 async function loadObserverMintInventory(
   mintUrl: string,
   signal?: AbortSignal,
-  options: { forceRefresh?: boolean } = {},
-): Promise<{
-  unitsByKeysetId: Map<string, string>;
-  fromCache: boolean;
-  canRefreshOnMiss: boolean;
-}> {
-  const now = Date.now();
+  forceRefresh = false,
+): Promise<{ unitsByKeysetId: Map<string, string>; fromCache: boolean }> {
   const cached = observerMintInventoryCache.get(mintUrl);
-  if (!options.forceRefresh && cached && now < cached.expiresAt) {
-    return {
-      unitsByKeysetId: cached.unitsByKeysetId,
-      fromCache: true,
-      canRefreshOnMiss: now - cached.lastMissRefreshAt >= OBSERVER_INVENTORY_MISS_REFRESH_COOLDOWN_MS,
-    };
+  if (!forceRefresh && cached && Date.now() < cached.expiresAt) {
+    return { unitsByKeysetId: cached.unitsByKeysetId, fromCache: true };
   }
-  const previousIds = cached ? new Set(cached.unitsByKeysetId.keys()) : null;
-  if (cached && now >= cached.expiresAt) {
-    observerMintInventoryCache.delete(mintUrl);
-  }
-
-  if (signal?.aborted) {
-    if (isCallerCancellation(signal)) {
-      throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
-    }
-    throw new ObserverMintTransportError('Mint observer inventory deadline elapsed', { cause: signal.reason });
-  }
-
-  // Coalesce overlapping /v1/keysets requests per mint while keeping each
-  // caller's own deadline and cancellation independent.
-  let inFlight = observerInFlightInventoryFetches.get(mintUrl);
-  if (!inFlight) {
-    const controller = new AbortController();
-    const entry = {
-      controller,
-      activeWaiters: 0,
-      promise: Promise.resolve(new Map<string, string>()),
-    };
-    const fetchPromise = (async () => {
-      let keysetsPayload: { keysets?: Array<{ id?: unknown; unit?: unknown }> };
-      try {
-        keysetsPayload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, controller.signal) as {
-          keysets?: Array<{ id?: unknown; unit?: unknown }>;
-        };
-      } catch (err) {
-        if (entry.activeWaiters > 0) {
-          rememberObserverFailure(observerFailedMintCache, mintUrl);
-        }
-        throw err instanceof ObserverMintTransportError
-          ? err
-          : new ObserverMintTransportError('Mint observer inventory fetch failed', { cause: err });
+  const payload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, signal) as {
+    keysets?: Array<{ id?: unknown; unit?: unknown }>;
+  };
+  const unitsByKeysetId = new Map<string, string>();
+  if (Array.isArray(payload?.keysets)) {
+    for (const item of payload.keysets) {
+      if (typeof item?.id === 'string' && typeof item?.unit === 'string') {
+        unitsByKeysetId.set(item.id, item.unit);
       }
-
-      const unitsByKeysetId = new Map<string, string>();
-      if (Array.isArray(keysetsPayload?.keysets)) {
-        for (const entryItem of keysetsPayload.keysets) {
-          if (typeof entryItem?.id === 'string' && typeof entryItem?.unit === 'string') {
-            unitsByKeysetId.set(entryItem.id, entryItem.unit);
-          }
-        }
-      }
-      const discoveredNewKeyset = previousIds !== null
-        && Array.from(unitsByKeysetId.keys()).some((id) => !previousIds.has(id));
-      const lastMissRefreshAt = options.forceRefresh && !discoveredNewKeyset ? Date.now() : 0;
-      rememberObserverInventory(mintUrl, unitsByKeysetId, lastMissRefreshAt);
-      return unitsByKeysetId;
-    })();
-    entry.promise = fetchPromise;
-    observerInFlightInventoryFetches.set(mintUrl, entry);
-    // Clean up and suppress unhandled rejection on the derived finally() promise
-    // (individual callers still observe rejections via awaitWithCallerSignal).
-    fetchPromise.finally(() => {
-      if (observerInFlightInventoryFetches.get(mintUrl) === entry) {
-        observerInFlightInventoryFetches.delete(mintUrl);
-      }
-    }).catch(() => {});
-    inFlight = entry;
-  }
-
-  inFlight.activeWaiters += 1;
-  try {
-    const unitsByKeysetId = await awaitWithCallerSignal(inFlight.promise, signal);
-    return {
-      unitsByKeysetId,
-      fromCache: false,
-      canRefreshOnMiss: false,
-    };
-  } catch (err) {
-    if (isCallerCancellation(signal)) {
-      throw err;
-    }
-    if (signal?.aborted) {
-      // Keep a caller's own deadline local instead of writing to the shared
-      // mint failure cache, which is reserved for failures of the underlying
-      // /v1/keysets request itself.
-      throw err instanceof ObserverMintTransportError
-        ? err
-        : new ObserverMintTransportError('Mint observer inventory deadline elapsed', { cause: err });
-    }
-    throw err;
-  } finally {
-    inFlight.activeWaiters = Math.max(0, inFlight.activeWaiters - 1);
-    if (inFlight.activeWaiters === 0 && observerInFlightInventoryFetches.get(mintUrl) === inFlight) {
-      observerInFlightInventoryFetches.delete(mintUrl);
-      inFlight.controller.abort();
     }
   }
+  rememberBounded(observerMintInventoryCache, mintUrl, {
+    expiresAt: Date.now() + OBSERVER_INVENTORY_TTL_MS,
+    unitsByKeysetId,
+  });
+  return { unitsByKeysetId, fromCache: false };
 }
 
 async function loadVerifiedObserverSatKeyset(
   mintUrl: string,
   keysetId: string,
   signal?: AbortSignal,
-  callState: { refreshed: boolean } = { refreshed: false },
 ): Promise<VerifiedSatKeyset | null> {
   if (!isSupportedKeysetId(keysetId)) return null;
 
   const cacheKey = `${mintUrl}\0${keysetId}`;
   const cached = observerSatKeysetCache.get(cacheKey);
   if (cached) return cached;
-  if (hasRecentObserverFailure(observerFailedMintCache, mintUrl)) {
-    throw new ObserverMintTransportError('Mint recently failed observer verification');
+
+  let inventory = await loadObserverMintInventory(mintUrl, signal);
+  if (!inventory.unitsByKeysetId.has(keysetId) && inventory.fromCache) {
+    // Refresh once on a warm cache miss in case the mint rotated keysets.
+    inventory = await loadObserverMintInventory(mintUrl, signal, true);
   }
-  if (hasRecentObserverFailure(observerFailedKeysetTransportCache, cacheKey)) {
-    throw new ObserverKeysetTransportError(keysetId, 'Keyset recently failed observer verification');
-  }
-  if (hasRecentObserverFailure(observerFailedKeysetCache, cacheKey)) {
+  if (inventory.unitsByKeysetId.get(keysetId) !== WALLET_UNIT) {
     return null;
   }
 
-  let inventoryResult = await loadObserverMintInventory(mintUrl, signal);
-  if (!inventoryResult.fromCache) {
-    callState.refreshed = true;
-    markPassInventoryRefreshed(signal, mintUrl);
-  }
-  const refreshedThisPass = callState.refreshed
-    || Boolean(signal && observerPassRefreshedMints.get(signal)?.has(mintUrl));
-  if (!inventoryResult.unitsByKeysetId.has(keysetId) && inventoryResult.fromCache && !refreshedThisPass) {
-    if (!inventoryResult.canRefreshOnMiss) {
-      // Refresh is temporarily throttled after a recent miss refresh; mark this
-      // unseen keyset lookup as incomplete so callers retry after cooldown
-      // instead of silently dropping a newly rotated keyset.
-      throw new ObserverKeysetTransportError(keysetId, 'Mint observer inventory refresh deferred');
-    }
-    // A warm cached inventory may predate a mint keyset rotation; refresh once
-    // within the existing mint deadline before rejecting an unseen keyset ID.
-    inventoryResult = await loadObserverMintInventory(mintUrl, signal, { forceRefresh: true });
-    callState.refreshed = true;
-    markPassInventoryRefreshed(signal, mintUrl);
-  }
-  if (inventoryResult.unitsByKeysetId.get(keysetId) !== WALLET_UNIT) {
-    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
-    return null;
-  }
-
-  let keysPayload: { keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }> };
-  try {
-    keysPayload = await fetchJsonNoRedirect(
-      `${mintUrl}/v1/keys/${encodeURIComponent(keysetId)}`,
-      signal,
-    ) as {
-      keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }>;
-    };
-  } catch (err) {
-    if (isCallerCancellation(signal)) throw err;
-    // `/v1/keysets` already succeeded for this mint, so scope a `/v1/keys/{id}`
-    // error or pass-deadline timeout to this keyset (with a TTL longer than the
-    // 30s retry interval) so the next retry pass skips the stalled keyset and
-    // verifies healthy keysets on the same mint.
-    rememberObserverFailure(
-      observerFailedKeysetTransportCache,
-      cacheKey,
-      OBSERVER_KEYSET_FAILURE_TTL_MS,
-    );
-    throw new ObserverKeysetTransportError(
-      keysetId,
-      signal?.aborted
-        ? 'Mint observer keyset deadline elapsed'
-        : (err instanceof Error ? err.message : 'Mint observer keyset fetch failed'),
-      { cause: err },
-    );
-  }
+  const keysPayload = await fetchJsonNoRedirect(
+    `${mintUrl}/v1/keys/${encodeURIComponent(keysetId)}`,
+    signal,
+  ) as { keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }> };
 
   const matched = Array.isArray(keysPayload?.keysets)
     ? keysPayload.keysets.find((entry) => entry?.id === keysetId && entry?.unit === WALLET_UNIT)
     : undefined;
   if (!matched || !matched.keys || typeof matched.keys !== 'object' || Array.isArray(matched.keys)) {
-    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
     return null;
   }
 
   const keys: Record<string, string> = {};
   for (const [amount, pubkey] of Object.entries(matched.keys as Record<string, unknown>)) {
-    if (typeof pubkey === 'string') {
-      keys[amount] = pubkey;
-    }
+    if (typeof pubkey === 'string') keys[amount] = pubkey;
   }
-  if (Object.keys(keys).length === 0) {
-    rememberObserverFailure(observerFailedKeysetCache, cacheKey);
-    return null;
-  }
+  if (Object.keys(keys).length === 0) return null;
 
   const verified: VerifiedSatKeyset = { id: keysetId, keys };
-  rememberObserverKeyset(cacheKey, verified);
+  rememberBounded(observerSatKeysetCache, cacheKey, verified);
   return verified;
 }
 
 /**
  * Observer-side NUT-12 DLEQ verification for displaying third-party kind 9321 nutzaps.
- *
- * Enforces two guarantees beyond `verifyDleq`:
- * 1. Rejects HTTP redirects (`redirect: 'error'`) so allowlisted mint URLs cannot
- *    redirect observer requests to third-party hosts.
- * 2. Confirms every proof's keyset ID is supported (`00`/`01`) and denominated in
- *    `sat` before verifying its DLEQ signature offline against those exact keys.
+ * Enforces redirect blocking (`redirect: 'error'`) and sat-unit keyset verification.
  */
 export async function verifyObserverDleq(
   mintUrl: string,
@@ -1078,27 +809,16 @@ export async function verifyObserverDleq(
   signal?: AbortSignal,
 ): Promise<boolean> {
   if (proofs.length === 0) return false;
-  if (signal?.aborted) {
-    if (!isCallerCancellation(signal)) {
-      throw new ObserverMintTransportError('Mint observer deadline elapsed', { cause: signal.reason });
-    }
-    throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
-  }
+  signal?.throwIfAborted();
 
   const lib = await loadCashuLib();
   const keysetsById = new Map<string, VerifiedSatKeyset>();
-  const callState = { refreshed: false };
 
   for (const proof of proofs) {
-    if (signal?.aborted) {
-      if (!isCallerCancellation(signal)) {
-        throw new ObserverMintTransportError('Mint observer deadline elapsed', { cause: signal.reason });
-      }
-      throw signal.reason instanceof Error ? signal.reason : new DOMException('Aborted', 'AbortError');
-    }
+    signal?.throwIfAborted();
     if (!isSupportedKeysetId(proof.id) || typeof proof.dleq?.r !== 'string') return false;
     if (!keysetsById.has(proof.id)) {
-      const keyset = await loadVerifiedObserverSatKeyset(mintUrl, proof.id, signal, callState);
+      const keyset = await loadVerifiedObserverSatKeyset(mintUrl, proof.id, signal);
       if (!keyset) return false;
       keysetsById.set(proof.id, keyset);
     }
@@ -1116,6 +836,5 @@ export async function verifyObserverDleq(
       return false;
     }
   }
-
   return true;
 }

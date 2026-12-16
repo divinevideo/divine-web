@@ -61,38 +61,6 @@ const DEPOSIT_RECORD_SECONDS = 24 * 60 * 60;
 const DEPOSIT_EXPIRY_GRACE_SECONDS = 60 * 60;
 const MAX_REMEMBERED_IDS = 2000;
 const MAX_SETTLED_LOCK_OPS = 200;
-const MAX_ABORTED_UNSENT_LOCKS = 64;
-const abortedUnsentLocksByStore = new WeakMap<WalletStore, Set<string>>();
-
-function abortedUnsentLocksStorageKey(pubkey: string): string {
-  return `divine:cashu:aborted-unsent-locks:${pubkey}`;
-}
-
-function readAbortedUnsentLocksFromStorage(pubkey: string): string[] {
-  try {
-    if (typeof localStorage === 'undefined') return [];
-    const raw = localStorage.getItem(abortedUnsentLocksStorageKey(pubkey));
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeAbortedUnsentLocksToStorage(pubkey: string, ids: string[]): void {
-  try {
-    if (typeof localStorage === 'undefined') return;
-    const key = abortedUnsentLocksStorageKey(pubkey);
-    if (ids.length === 0) {
-      localStorage.removeItem(key);
-    } else {
-      localStorage.setItem(key, JSON.stringify(ids.slice(-MAX_ABORTED_UNSENT_LOCKS)));
-    }
-  } catch {
-    // Best-effort cross-tab hint; ignore unavailable or full WebStorage.
-  }
-}
 /** Most quotes the Lightning address server accepts in one report. */
 const LIGHTNING_REPORT_BATCH = 200;
 /**
@@ -220,33 +188,14 @@ export interface WalletNostrClient {
 }
 
 export type SendNutzapInfo = NutzapInfo & {
-  eventId?: string;
-  createdAt?: number;
   expiresAt?: number;
 };
-
-function isRegressedNutzapInfo(
-  candidate: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
-  baseline: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
-): boolean {
-  if (baseline.createdAt === undefined || baseline.eventId === undefined) {
-    return false;
-  }
-  if (candidate.createdAt === undefined || candidate.eventId === undefined) {
-    return true;
-  }
-  if (candidate.createdAt !== baseline.createdAt) {
-    return candidate.createdAt < baseline.createdAt;
-  }
-  return candidate.eventId > baseline.eventId;
-}
 
 export interface SendNutzapOptions {
   /**
    * Re-fetch and verify recipient kind-10019 routing after acquiring the
-   * wallet lock and resolving earlier pending sends, right before committing
-   * `sendLocked`. Returning null, throwing, or regressing to an older
-   * kind-10019 revision aborts cleanly without locking.
+   * wallet lock and resolving earlier pending sends, before committing
+   * `sendLocked`. Returning null or throwing aborts cleanly without locking.
    */
   refreshRouting?: () => Promise<SendNutzapInfo | null>;
 }
@@ -380,38 +329,6 @@ function remember(ids: string[], added: string[]): string[] {
 }
 
 export class CashuWallet {
-  private markAbortedUnsentLockOp(id: string): void {
-    let set = abortedUnsentLocksByStore.get(this.deps.store);
-    if (!set) {
-      set = new Set<string>();
-      abortedUnsentLocksByStore.set(this.deps.store, set);
-    }
-    set.add(id);
-    if (set.size > MAX_ABORTED_UNSENT_LOCKS) {
-      const oldest = set.values().next().value;
-      if (oldest !== undefined) set.delete(oldest);
-    }
-    const stored = readAbortedUnsentLocksFromStorage(this.deps.pubkey);
-    if (!stored.includes(id)) {
-      writeAbortedUnsentLocksToStorage(this.deps.pubkey, [...stored, id]);
-    }
-  }
-
-  private unmarkAbortedUnsentLockOp(id: string): void {
-    abortedUnsentLocksByStore.get(this.deps.store)?.delete(id);
-    const stored = readAbortedUnsentLocksFromStorage(this.deps.pubkey);
-    if (stored.includes(id)) {
-      writeAbortedUnsentLocksToStorage(
-        this.deps.pubkey,
-        stored.filter((entry) => entry !== id),
-      );
-    }
-  }
-
-  private isAbortedUnsentLockOp(id: string): boolean {
-    if (abortedUnsentLocksByStore.get(this.deps.store)?.has(id)) return true;
-    return readAbortedUnsentLocksFromStorage(this.deps.pubkey).includes(id);
-  }
   private status: WalletStatus = 'idle';
   private privkey: string | null = null;
   /** Keys of wallets of ours that were replaced; nutzaps and quotes locked to them can still be collected. */
@@ -1001,14 +918,6 @@ export class CashuWallet {
   private async resolveOperation(id: string, refused = false): Promise<Resolution> {
     const operation = (await this.readState()).pendingOps.find((pending) => pending.id === id);
     if (!operation) return { status: 'absent' };
-    if (operation.kind === 'lock' && this.isAbortedUnsentLockOp(id)) {
-      await this.update((state) => {
-        forgetOperation(state, id);
-        recordSettledLockOp(state, { id, status: 'unsigned' });
-      });
-      this.unmarkAbortedUnsentLockOp(id);
-      return { status: 'unsigned' };
-    }
     const { mint } = operation;
 
     const restored = await this.deps.mint.restoreOutputs(mint, operation.outputs);
@@ -1684,9 +1593,7 @@ export class CashuWallet {
           const outcomes = lockOps.map((pending) => state.settledLockOps.find((entry) => entry.id === pending.id));
           const delivered = outcomes.find((outcome): outcome is { id: string; status: 'delivered'; delivered: number } => outcome?.status === 'delivered');
           if (delivered) return { status: 'paid', delivered: delivered.delivered };
-          if (outcomes.every((outcome, idx) => outcome?.status === 'unsigned' || this.isAbortedUnsentLockOp(lockOps[idx].id))) {
-            return null;
-          }
+          if (outcomes.every((outcome) => outcome?.status === 'unsigned')) return null;
         }
         return { status: 'unknown', reason: 'payment-pending' };
       } catch (error) {
@@ -1727,19 +1634,6 @@ export class CashuWallet {
     // The locking request itself was never heard back from.
     let open = false;
     for (const operation of state.pendingOps.filter((pending) => pending.kind === 'lock' && sameTarget(pending.nutzap?.target, target))) {
-      if (this.isAbortedUnsentLockOp(operation.id)) {
-        try {
-          await this.update((pendingState) => {
-            forgetOperation(pendingState, operation.id);
-            recordSettledLockOp(pendingState, { id: operation.id, status: 'unsigned' });
-          });
-          this.unmarkAbortedUnsentLockOp(operation.id);
-        } catch {
-          // Storage is still unavailable; this op was aborted before swap dispatch,
-          // so never treat it as a potentially-sent pending payment.
-        }
-        continue;
-      }
       let resolution: Resolution;
       try {
         resolution = await this.resolveOperation(operation.id);
@@ -1779,11 +1673,9 @@ export class CashuWallet {
       if (earlier) return earlier;
 
       // Revalidate recipient kind-10019 routing inside the wallet lock and after
-      // any pending-send recovery so routing that expired, rotated, was
-      // withdrawn, or regressed to an older revision on a lagging relay while
-      // waiting on the lock is never used for `sendLocked`.
+      // any pending-send recovery so expired, rotated, or withdrawn routing is
+      // never used for `sendLocked`.
       let activeInfo: SendNutzapInfo = info;
-      let highestSeen: SendNutzapInfo = info;
       if (options?.refreshRouting) {
         let refreshed: SendNutzapInfo | null = null;
         try {
@@ -1791,20 +1683,16 @@ export class CashuWallet {
         } catch {
           return { status: 'failed', reason: 'routing-unavailable' };
         }
-        if (!refreshed || isRegressedNutzapInfo(refreshed, highestSeen)) {
+        if (!refreshed) {
           return { status: 'failed', reason: 'routing-unavailable' };
         }
         activeInfo = refreshed;
-        highestSeen = refreshed;
       }
       if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
         return { status: 'failed', reason: 'routing-expired' };
       }
 
       const currentState = await this.readState();
-      if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
-        return { status: 'failed', reason: 'routing-expired' };
-      }
       const shared = findSharedMint(activeInfo, currentState.mints);
       if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
       const mint = shared.normalized;
@@ -1823,33 +1711,14 @@ export class CashuWallet {
         relays: Array.from(new Set([...activeInfo.relays, this.deps.relayUrl])),
       };
       const recordLock = this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap });
-      class RoutingAbortBeforeCommit extends Error {
+      class PreCommitAbort extends Error {
         constructor(
-          readonly reason: 'routing-expired' | 'routing-unavailable' | 'storage-error',
+          readonly reason: 'routing-expired' | 'storage-error',
           readonly detail?: string,
         ) {
           super(detail ?? reason);
         }
       }
-      const CLEAR_UNSENT_LOCK_ATTEMPTS = 3;
-      const clearUnsentLockOp = async () => {
-        let lastError: unknown;
-        for (let attempt = 0; attempt < CLEAR_UNSENT_LOCK_ATTEMPTS; attempt += 1) {
-          try {
-            await this.update((pendingState) => {
-              forgetOperation(pendingState, operationId);
-              recordSettledLockOp(pendingState, { id: operationId, status: 'unsigned' });
-            });
-            return;
-          } catch (error) {
-            lastError = error;
-          }
-        }
-        this.markAbortedUnsentLockOp(operationId);
-        console.warn('[cashu] Failed to clear unsent lock journal entry after retries', lastError);
-        const detail = lastError instanceof Error ? lastError.message : undefined;
-        throw new RoutingAbortBeforeCommit('storage-error', detail);
-      };
       let split;
       try {
         split = await this.deps.mint.sendLocked(
@@ -1858,58 +1727,19 @@ export class CashuWallet {
           amount,
           activeInfo.lockPubkey,
           async (outputs, spends) => {
-            // Re-check expiry before writing the durable journal, then re-verify
-            // live recipient routing (withdrawal, key rotation, exact mint URL,
-            // relay changes, and expiry) immediately after the journal commit
-            // and right before swap dispatch so stale routing never locks ecash.
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
-              throw new RoutingAbortBeforeCommit('routing-expired');
+              throw new PreCommitAbort('routing-expired');
             }
             try {
               await recordLock(outputs, spends);
             } catch (error) {
               const detail = error instanceof Error ? error.message : undefined;
-              throw new RoutingAbortBeforeCommit('storage-error', detail);
-            }
-            if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
-              await clearUnsentLockOp();
-              throw new RoutingAbortBeforeCommit('routing-expired');
-            }
-            if (options?.refreshRouting) {
-              let latest: SendNutzapInfo | null = null;
-              try {
-                latest = await options.refreshRouting();
-              } catch {
-                await clearUnsentLockOp();
-                throw new RoutingAbortBeforeCommit('routing-unavailable');
-              }
-              if (!latest || isRegressedNutzapInfo(latest, highestSeen)) {
-                await clearUnsentLockOp();
-                throw new RoutingAbortBeforeCommit('routing-unavailable');
-              }
-              if (latest.expiresAt !== undefined && this.now() >= latest.expiresAt) {
-                await clearUnsentLockOp();
-                throw new RoutingAbortBeforeCommit('routing-expired');
-              }
-              const latestShared = findSharedMint(latest, [mint]);
-              const expectedRelays = new Set(nutzap.relays);
-              const latestRelays = new Set([...latest.relays, this.deps.relayUrl]);
-              const relaysChanged = expectedRelays.size !== latestRelays.size
-                || Array.from(latestRelays).some((relay) => !expectedRelays.has(relay));
-              if (
-                latest.lockPubkey !== activeInfo.lockPubkey
-                || !latestShared
-                || latestShared.url !== shared.url
-                || relaysChanged
-              ) {
-                await clearUnsentLockOp();
-                throw new RoutingAbortBeforeCommit('routing-unavailable');
-              }
+              throw new PreCommitAbort('storage-error', detail);
             }
           },
         );
       } catch (error) {
-        if (error instanceof RoutingAbortBeforeCommit) {
+        if (error instanceof PreCommitAbort) {
           return {
             status: 'failed',
             reason: error.reason,

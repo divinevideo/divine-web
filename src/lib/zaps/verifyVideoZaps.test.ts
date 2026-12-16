@@ -17,7 +17,7 @@ import {
   V9_VIDEO_ID,
   WALLET_XONLY_ODD,
 } from '@/lib/cashu/testVectors';
-import { plainSingleKeyP2pkXOnly, resetObserverKeysetFailureOrder, verifyVideoZaps } from './verifyVideoZaps';
+import { plainSingleKeyP2pkXOnly, verifyVideoZaps } from './verifyVideoZaps';
 
 const MOCK_BOLT11_BY_TOKEN = vi.hoisted(() => new Map<string, Array<{ name: string; value?: unknown }>>());
 
@@ -639,77 +639,5 @@ describe('verifyVideoZaps', () => {
     expect(result.entries).toEqual([]);
     expect(result.cashuTotalSats).toBe(0);
     expect(verifyDleq).not.toHaveBeenCalled();
-  });
-
-  it('isolates single-keyset transport failures so newer receipts on healthy keysets at the same mint still verify', async () => {
-    resetObserverKeysetFailureOrder();
-    const sk = generateSecretKey();
-    const brokenKeysetId = '00deadbeef999999';
-    const healthyKeysetId = '0011223344556677';
-
-    const olderBrokenReceipt = finalizeEvent({
-      kind: 9321,
-      created_at: V9_NUTZAP.created_at - 200,
-      content: 'Older receipt on unavailable historical keyset',
-      tags: [
-        ['proof', makeProofTag({ id: brokenKeysetId, amount: 16, secret: JSON.stringify(['P2PK', { nonce: 'broken-1', data: `02${WALLET_XONLY_ODD}` }]) })],
-        ['unit', 'sat'],
-        ['u', MINT_1],
-        ['e', V9_VIDEO_ID],
-        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
-        ['p', NOSTR_PUBKEY],
-      ],
-    }, sk);
-
-    const secondBrokenReceipt = finalizeEvent({
-      kind: 9321,
-      created_at: V9_NUTZAP.created_at - 100,
-      content: 'Second receipt on the same failing keyset',
-      tags: [
-        ['proof', makeProofTag({ id: brokenKeysetId, amount: 4, secret: JSON.stringify(['P2PK', { nonce: 'broken-2', data: `02${WALLET_XONLY_ODD}` }]) })],
-        ['unit', 'sat'],
-        ['u', MINT_1],
-        ['e', V9_VIDEO_ID],
-        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
-        ['p', NOSTR_PUBKEY],
-      ],
-    }, sk);
-
-    const newerHealthyReceipt = finalizeEvent({
-      kind: 9321,
-      created_at: V9_NUTZAP.created_at,
-      content: 'Newer receipt on healthy active keyset',
-      tags: [
-        ['proof', makeProofTag({ id: healthyKeysetId, amount: 21, secret: JSON.stringify(['P2PK', { nonce: 'healthy-1', data: `02${WALLET_XONLY_ODD}` }]) })],
-        ['unit', 'sat'],
-        ['u', MINT_1],
-        ['e', V9_VIDEO_ID],
-        ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
-        ['p', NOSTR_PUBKEY],
-      ],
-    }, sk);
-
-    const verifyDleq = vi.fn(async (_mint: string, proofs: Array<{ id: string }>) => {
-      if (proofs.some((p) => p.id === brokenKeysetId)) {
-        throw Object.assign(new Error('HTTP 503'), { keysetId: brokenKeysetId });
-      }
-      return true;
-    });
-
-    const result = await verifyVideoZaps({
-      events: [newerHealthyReceipt, olderBrokenReceipt, secondBrokenReceipt],
-      target: TARGET,
-      recipientNutzapInfo: RECIPIENT_INFO,
-      recipientLightningPubkey: null,
-      allowedMints: ALLOWED_MINTS,
-      verifyDleq,
-    });
-
-    expect(result.entries).toHaveLength(1);
-    expect(result.entries[0].id).toBe(newerHealthyReceipt.id);
-    expect(result.cashuTotalSats).toBe(21);
-    expect(result.hasMintTransportFailure).toBe(true);
-    // Called once for the failing keyset (skipped on second broken receipt) and once for the healthy keyset.
-    expect(verifyDleq).toHaveBeenCalledTimes(2);
   });
 });

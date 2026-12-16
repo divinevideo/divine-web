@@ -1740,27 +1740,20 @@ function isRawNostrEvent(value: unknown): value is NostrEvent {
   );
 }
 
-export interface FetchUserNutzapInfoOptions {
-  /**
-   * Whether transport failures and successes should update the shared
-   * Funnelcake host circuit breaker. Defaults to `true`. Callers with shorter
-   * early-fallback budgets (e.g. `fetchVerifiedNutzapInfo`) pass `false` so
-   * slow or degraded kind-10019 lookups cannot disable unrelated core feeds.
-   */
-  recordHealth?: boolean;
-}
-
+/**
+ * Fetches a user's uncached kind-10019 nutzap info from Funnelcake REST.
+ * Runs independently of the shared feed circuit breaker without writing to it
+ * so slow or degraded kind-10019 lookups never disable unrelated core feeds.
+ */
 export async function fetchUserNutzapInfo(
   apiUrl: string = API_CONFIG.funnelcake.baseUrl,
   pubkey: string,
   signal?: AbortSignal,
-  options: FetchUserNutzapInfoOptions = {},
 ): Promise<FunnelcakeNutzapInfoResult> {
   if (!pubkey || pubkey === '.' || pubkey === '..') {
     return { status: 'unavailable' };
   }
 
-  const recordHealth = options.recordHealth ?? true;
   const endpoint = API_CONFIG.funnelcake.endpoints.userNutzapInfo.replace(
     '{pubkey}',
     encodeURIComponent(pubkey),
@@ -1795,14 +1788,7 @@ export async function fetchUserNutzapInfo(
       return { status: 'unavailable' };
     }
 
-    if (response.status === 400) {
-      return { status: 'unavailable' };
-    }
-
-    if (!response.ok) {
-      if (recordHealth) {
-        recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
-      }
+    if (response.status === 400 || !response.ok) {
       return { status: 'unavailable' };
     }
 
@@ -1811,17 +1797,9 @@ export async function fetchUserNutzapInfo(
       return { status: 'unavailable' };
     }
 
-    if (recordHealth) {
-      recordFunnelcakeSuccess(apiUrl);
-    }
     return { status: 'found', event: data };
   } catch (err) {
     const signalTimedOut = isTimeoutRequestError(combinedSignal.reason);
-    const callerTimedOut = Boolean(
-      signal?.aborted
-      && !timeoutSignal.aborted
-      && isTimeoutRequestError(signal.reason),
-    );
     const abortedByCaller = signal?.aborted
       && combinedSignal.reason === signal.reason
       && !signalTimedOut;
@@ -1831,10 +1809,6 @@ export async function fetchUserNutzapInfo(
       throw err;
     }
 
-    if (recordHealth && !callerTimedOut) {
-      const message = err instanceof Error ? err.message : 'Unknown error';
-      recordFunnelcakeFailure(apiUrl, message);
-    }
     return { status: 'unavailable' };
   }
 }

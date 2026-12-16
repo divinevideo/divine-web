@@ -2,7 +2,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MINT_1, NOSTR_PUBKEY, V9_NUTZAP_INFO, WALLET_XONLY_ODD } from '@/lib/cashu/testVectors';
-import { fetchVerifiedNutzapInfo, isRegressedNutzapInfo, verifyNutzapInfoEvent } from './nutzapInfo';
+import { fetchVerifiedNutzapInfo, verifyNutzapInfoEvent } from './nutzapInfo';
 
 const mocks = vi.hoisted(() => ({
   fetchUserNutzapInfo: vi.fn(),
@@ -39,8 +39,6 @@ describe('verifyNutzapInfoEvent', () => {
     if (result.valid) {
       expect(result.info?.mints[0].normalized).toBe(MINT_1);
       expect(result.info?.lockPubkey).toBe(`02${WALLET_XONLY_ODD}`);
-      expect(result.info?.eventId).toBe(V9_NUTZAP_INFO.id);
-      expect(result.info?.createdAt).toBe(V9_NUTZAP_INFO.created_at);
     }
   });
 
@@ -57,8 +55,6 @@ describe('verifyNutzapInfoEvent', () => {
       expiresAt: 1700000000,
       info: null,
       historicalInfo: expect.objectContaining({
-        eventId: expired.id,
-        createdAt: expired.created_at,
         expiresAt: 1700000000,
       }),
     });
@@ -70,116 +66,48 @@ describe('verifyNutzapInfoEvent', () => {
   });
 });
 
-describe('isRegressedNutzapInfo', () => {
-  it('enforces NIP-01 replaceable-event ordering and fails closed when revision metadata is dropped', () => {
-    const revA = { createdAt: 100, eventId: 'aa'.repeat(32) };
-    const revB = { createdAt: 200, eventId: 'bb'.repeat(32) };
-    expect(isRegressedNutzapInfo(revA, revB)).toBe(true);
-    expect(isRegressedNutzapInfo(revB, revA)).toBe(false);
-    expect(isRegressedNutzapInfo(revB, revB)).toBe(false);
-
-    // Equal created_at tie-breaker: lexicographically lower eventId wins per NIP-01.
-    const tieWinner = { createdAt: 200, eventId: '11'.repeat(32) };
-    const tieLoser = { createdAt: 200, eventId: '99'.repeat(32) };
-    expect(isRegressedNutzapInfo(tieLoser, tieWinner)).toBe(true);
-    expect(isRegressedNutzapInfo(tieWinner, tieLoser)).toBe(false);
-
-    // Versioned baseline rejects unversioned candidate; unversioned baseline permits fixtures.
-    expect(isRegressedNutzapInfo({}, revB)).toBe(true);
-    expect(isRegressedNutzapInfo({ createdAt: 200 }, revB)).toBe(true);
-    expect(isRegressedNutzapInfo(revA, {})).toBe(false);
-  });
-});
-
 describe('fetchVerifiedNutzapInfo', () => {
   it('returns verified REST kind 10019 without querying WebSocket', async () => {
     mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'found', event: V9_NUTZAP_INFO });
     const nostr = { query: vi.fn(async () => []) };
 
-    const onOutcome = vi.fn();
-    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY, onOutcome });
+    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY });
 
     expect(info?.mints[0].normalized).toBe(MINT_1);
-    expect(info?.eventId).toBe(V9_NUTZAP_INFO.id);
-    expect(info?.createdAt).toBe(V9_NUTZAP_INFO.created_at);
-    expect(onOutcome).toHaveBeenCalledWith({
-      source: 'rest',
-      kind: 'event',
-      revision: { createdAt: V9_NUTZAP_INFO.created_at, eventId: V9_NUTZAP_INFO.id },
-      active: true,
-    });
     expect(nostr.query).not.toHaveBeenCalled();
 
-    // onVerifiedRevision and onOutcome fire even for signed withdrawn/empty winners so callers
-    // can reject lagging relay rollbacks to older active events.
+    // Signed withdrawn/empty winners return null without falling back to WebSocket.
     const sk = generateSecretKey();
     const pk = getPublicKey(sk);
     const withdrawn = finalizeEvent({ kind: 10019, created_at: 1765500500, content: '', tags: [] }, sk);
     mocks.fetchUserNutzapInfo.mockResolvedValueOnce({ status: 'found', event: withdrawn });
-    const onVerifiedRevision = vi.fn();
-    const onWithdrawnOutcome = vi.fn();
     const withdrawnInfo = await fetchVerifiedNutzapInfo({
       apiUrl: API_URL,
       nostr,
       pubkey: pk,
-      onVerifiedRevision,
-      onOutcome: onWithdrawnOutcome,
     });
     expect(withdrawnInfo).toBeNull();
-    expect(onVerifiedRevision).toHaveBeenCalledWith({
-      createdAt: withdrawn.created_at,
-      eventId: withdrawn.id,
-    });
-    expect(onWithdrawnOutcome).toHaveBeenCalledWith({
-      source: 'rest',
-      kind: 'event',
-      revision: { createdAt: withdrawn.created_at, eventId: withdrawn.id },
-      active: false,
-    });
+    expect(nostr.query).not.toHaveBeenCalled();
   });
 
-  it('returns null on REST not_found without falling back to WebSocket and reports rest source', async () => {
+  it('returns null on REST not_found without falling back to WebSocket', async () => {
     mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'not_found' });
     const nostr = { query: vi.fn(async () => [V9_NUTZAP_INFO]) };
-    const onSource = vi.fn();
-    const onOutcome = vi.fn();
 
-    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY, onSource, onOutcome });
+    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY });
 
     expect(info).toBeNull();
     expect(nostr.query).not.toHaveBeenCalled();
-    expect(onSource).toHaveBeenCalledWith('rest');
-    expect(onOutcome).toHaveBeenCalledWith({ source: 'rest', kind: 'not_found' });
   });
 
-  it('falls back to WebSocket when REST is unavailable and reports ws source even on an empty EOSE', async () => {
+  it('falls back to WebSocket when REST is unavailable', async () => {
     mocks.fetchUserNutzapInfo.mockResolvedValue({ status: 'unavailable' });
     const nostr = { query: vi.fn(async () => [V9_NUTZAP_INFO]) };
-    const onSource = vi.fn();
 
-    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY, onSource });
+    const info = await fetchVerifiedNutzapInfo({ apiUrl: API_URL, nostr, pubkey: NOSTR_PUBKEY });
 
     expect(info?.mints[0].normalized).toBe(MINT_1);
     expect(nostr.query).toHaveBeenCalledTimes(1);
-    expect(onSource).toHaveBeenCalledWith('ws');
-
-    const emptyRelay = {
-      query: vi.fn(async () => []),
-      relay: () => ({
-        async *req() {
-          yield ['EOSE', 'sub-empty'] as ['EOSE', string];
-        },
-      }),
-    };
-    const onEmptySource = vi.fn();
-    const emptyInfo = await fetchVerifiedNutzapInfo({
-      apiUrl: API_URL,
-      nostr: emptyRelay,
-      pubkey: NOSTR_PUBKEY,
-      onSource: onEmptySource,
-    });
-    expect(emptyInfo).toBeNull();
-    expect(onEmptySource).toHaveBeenCalledWith('ws');
   });
 
   it('falls back to WebSocket when REST returns a forged signature', async () => {
@@ -369,7 +297,6 @@ describe('fetchVerifiedNutzapInfo', () => {
       API_URL,
       NOSTR_PUBKEY,
       expect.any(AbortSignal),
-      { recordHealth: false },
     );
   });
 
