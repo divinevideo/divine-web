@@ -5,20 +5,26 @@ import { useNutzapRetraction } from './useNutzapRetraction';
 
 const mocks = vi.hoisted(() => ({
   pubkey: 'aa'.repeat(32) as string | null,
+  method: 'nsec' as string,
   signer: { signEvent: async () => ({}) } as object | null,
   retract: vi.fn(async (_deps: { pubkey: string; relayUrl: string }) => 'retracted'),
+  NotSigned: class NotSigned extends Error {},
 }));
 
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: {} }) }));
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: mocks.pubkey ? { pubkey: mocks.pubkey } : undefined, signer: mocks.signer }),
+  useCurrentUser: () => ({ user: mocks.pubkey ? { pubkey: mocks.pubkey, method: mocks.method } : undefined, signer: mocks.signer }),
 }));
-vi.mock('@/lib/cashu/nutzapRetraction', () => ({ retractNutzapInfo: (deps: { pubkey: string; relayUrl: string }) => mocks.retract(deps) }));
+vi.mock('@/lib/cashu/nutzapRetraction', () => ({
+  retractNutzapInfo: (deps: { pubkey: string; relayUrl: string }) => mocks.retract(deps),
+  RetractionNotSignedError: mocks.NotSigned,
+}));
 vi.mock('@/lib/cashu/walletStore', () => ({ createIndexedDbWalletStore: (pubkey: string) => ({ forPubkey: pubkey }) }));
 vi.mock('@/lib/cashu/relayRead', () => ({ readUntilEose: vi.fn() }));
 
 beforeEach(() => {
   mocks.pubkey = 'aa'.repeat(32);
+  mocks.method = 'nsec';
   mocks.signer = { signEvent: async () => ({}) };
   mocks.retract.mockReset();
   mocks.retract.mockResolvedValue('retracted');
@@ -78,5 +84,37 @@ describe('useNutzapRetraction', () => {
     rerender({ restricted: false });
     await vi.advanceTimersByTimeAsync(600_000);
     expect(mocks.retract).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useNutzapRetraction with a signer that asks the person for approval', () => {
+  it.each(['extension', 'bunker'])('asks a %s signer once, and does not ask again every two minutes after a refusal', async (method) => {
+    vi.useFakeTimers();
+    mocks.method = method;
+    mocks.retract.mockRejectedValue(new mocks.NotSigned('User rejected'));
+    renderHook(() => useNutzapRetraction(true));
+    await vi.waitFor(() => expect(mocks.retract).toHaveBeenCalledTimes(1));
+
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(mocks.retract).toHaveBeenCalledTimes(1);
+  });
+
+  it('still retries for such a signer when the failure was the relay, not a refusal', async () => {
+    vi.useFakeTimers();
+    mocks.method = 'extension';
+    mocks.retract.mockRejectedValueOnce(new Error('blocked'));
+    renderHook(() => useNutzapRetraction(true));
+    await vi.waitFor(() => expect(mocks.retract).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(mocks.retract).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps retrying a signer that does not prompt when signing fails, since that is an outage and not a refusal', async () => {
+    vi.useFakeTimers();
+    mocks.retract.mockRejectedValueOnce(new mocks.NotSigned('signing service unavailable'));
+    renderHook(() => useNutzapRetraction(true));
+    await vi.waitFor(() => expect(mocks.retract).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(121_000);
+    expect(mocks.retract).toHaveBeenCalledTimes(2);
   });
 });

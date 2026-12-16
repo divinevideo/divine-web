@@ -1,7 +1,7 @@
 // ABOUTME: Sends a zap to a creator, choosing how to pay: nutzap, Divine wallet, NWC, WebLN, or a QR invoice
 // ABOUTME: Never tries a second way of paying once a payment's outcome is unknown
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
@@ -41,9 +41,11 @@ export function useZaps(
   const { config } = useAppContext();
   const author = useAuthor(target?.pubkey);
   const { sendPayment, getActiveConnection } = useNWC();
-  // The dialog is open, so the account's standing is checked even for signers that prompt.
-  const { wallet, snapshot: walletSnapshot, confirmStanding } = useCashuWallet({ active: true });
+  const { snapshot: walletSnapshot, confirmStanding, openWallet } = useCashuWallet();
   const [isZapping, setIsZapping] = useState(false);
+  // Set before the first wait, so a second tap cannot start a second payment
+  // while the first is still checking the account. State alone is too slow for that.
+  const zapping = useRef(false);
   const [invoice, setInvoice] = useState<string | null>(null);
 
   const recipient = target?.pubkey;
@@ -85,18 +87,7 @@ export function useZaps(
       return;
     }
     if (!target) return;
-
-    // Before any way of paying: an account that may not send zaps must not
-    // reach an outside wallet either, and "could not check" is not permission.
-    const standing = await confirmStanding();
-    if (standing !== 'allowed') {
-      toast({
-        title: t('zapDialog.pausedTitle'),
-        description: t(standing === 'restricted' ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),
-        variant: 'destructive',
-      });
-      return;
-    }
+    if (zapping.current) return;
 
     const succeed = (description: string) => {
       setInvoice(null);
@@ -109,9 +100,26 @@ export function useZaps(
       onZapSuccess?.();
     };
 
+    zapping.current = true;
     setIsZapping(true);
     setInvoice(null);
     try {
+      // Before any way of paying: an account that may not send zaps must not
+      // reach an outside wallet either, and "could not check" is not permission.
+      const standing = await confirmStanding();
+      if (standing !== 'allowed') {
+        const restricted = standing === 'restricted';
+        toast({
+          title: t(restricted ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle'),
+          description: t(restricted ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),
+          variant: 'destructive',
+        });
+        return;
+      }
+      // The wallet as it is now. The one this was rendered with may predate
+      // the check above, when the account had no wallet yet.
+      const wallet = await openWallet();
+
       // An earlier nutzap to this target that was never heard back from comes
       // first, whatever the balance is now: it may already have gone through.
       const earlier = wallet ? await wallet.settleEarlierNutzap(target) : null;
@@ -149,7 +157,8 @@ export function useZaps(
       const newInvoice = await fetchZapInvoice(endpoint, amountMsat, zapRequest, AbortSignal.timeout(INVOICE_TIMEOUT_MS));
 
       // 3. Pay it. Move to the next way of paying only after a definite failure.
-      if (wallet && walletSnapshot.status === 'ready' && walletSnapshot.total > amount) {
+      const balance = wallet?.getSnapshot();
+      if (wallet && balance?.status === 'ready' && balance.total > amount) {
         const paid = await wallet.payInvoice(newInvoice, { maxAmount: amount });
         if (paid.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
         if (paid.status === 'unknown') return stopAsPending();
@@ -197,6 +206,7 @@ export function useZaps(
         variant: 'destructive',
       });
     } finally {
+      zapping.current = false;
       setIsZapping(false);
     }
   };

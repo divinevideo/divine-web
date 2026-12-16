@@ -54,6 +54,12 @@ describe('fetchAccountEnforcement', () => {
     await expect(fetchAccountEnforcement(API, pubkey, signer, undefined, answering(status, body))).rejects.toThrow();
   });
 
+  it.each([403, 404, 429, 500, 503])('throws on HTTP %i even when the body looks like a clearance', async (status) => {
+    // An error answer is not the server vouching for the account, whatever it carries.
+    const fetchImpl = answering(status, { pubkey, status: 'active' });
+    await expect(fetchAccountEnforcement(API, pubkey, signer, undefined, fetchImpl)).rejects.toThrow(String(status));
+  });
+
   it('throws when the request cannot be signed, without sending anything', async () => {
     const fetchImpl = answering(200, { pubkey, status: 'active' });
     const refusing = { getPublicKey: async () => pubkey, signEvent: async () => { throw new Error('User rejected'); } };

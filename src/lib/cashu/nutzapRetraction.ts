@@ -23,6 +23,14 @@ export interface NutzapRetractionDeps {
   now?: () => number;
 }
 
+/** The signer did not sign the deletion: it refused, or could not be reached. */
+export class RetractionNotSignedError extends Error {
+  constructor(readonly reason: unknown) {
+    super('The deletion of the nutzap receive record was not signed');
+    this.name = 'RetractionNotSignedError';
+  }
+}
+
 /** The deletion covers an event when it names it, and was signed no earlier than it. */
 function covers(deletion: NostrEvent, event: NostrEvent): boolean {
   return deletion.created_at >= event.created_at &&
@@ -42,8 +50,15 @@ const relaysNamedBy = (event: NostrEvent): string[] => event.tags
  *
  * Resolves `nothing-published` when the relay confirmed there is no record
  * and this browser holds none, without asking the signer for anything.
- * Resolves `retracted` once the account's relay has accepted the deletion.
- * Throws when that could not be done; the caller tries again later.
+ * Resolves `retracted` once the account's relay has accepted a deletion that
+ * names every copy the relay was seen to serve. Throws when that could not be
+ * done; the caller tries again later.
+ *
+ * Success needs a completed read of the relay. Without one the deletion can
+ * only name the record's address and whatever copy this browser holds, and
+ * the Divine relay does not delete a kind 10019 by address: it would accept
+ * the deletion and go on serving the record. Such a deletion is still sent,
+ * for relays that do act on it, and then this throws so it is tried again.
  *
  * A deletion already signed is sent again unchanged while it still covers
  * what the relay serves, so repeating this costs no signature.
@@ -86,6 +101,8 @@ export async function retractNutzapInfo(deps: NutzapRetractionDeps): Promise<'no
       ],
       // Not before anything it deletes, or a relay would keep the newer record.
       created_at: Math.max(now(), ...known.map((event) => event.created_at)),
+    }).catch((error: unknown) => {
+      throw new RetractionNotSignedError(error);
     });
     // A relay can act on the deletion though its answer never arrives. Keep
     // the deletion before sending it, so the old record is never sent again.
@@ -101,6 +118,8 @@ export async function retractNutzapInfo(deps: NutzapRetractionDeps): Promise<'no
   const send = (relay: string) => deps.nostr.event(deletion, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [relay] });
   const [home] = await Promise.allSettled([send(deps.relayUrl), ...others.map(send)]);
   if (home.status === 'rejected') throw home.reason;
+  // Sent, but without having seen what the relay serves it may have named nothing the relay will act on.
+  if (remote === null) throw new Error('The relay could not be read, so the nutzap receive record is not known to be withdrawn');
 
   await deps.store.update((next) => {
     if (next.nutzapInfoEvent && covers(deletion, next.nutzapInfoEvent)) delete next.nutzapInfoEvent;

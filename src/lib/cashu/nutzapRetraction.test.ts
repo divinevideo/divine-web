@@ -3,7 +3,7 @@ import { NSecSigner, type NostrEvent, type NostrFilter } from '@nostrify/nostrif
 import { generateSecretKey, getPublicKey, verifyEvent } from 'nostr-tools';
 
 import { KIND_NUTZAP_INFO } from './nip60';
-import { retractNutzapInfo } from './nutzapRetraction';
+import { RetractionNotSignedError, retractNutzapInfo } from './nutzapRetraction';
 import { createMemoryWalletStore, type WalletStore } from './walletStore';
 
 const RELAY = 'wss://relay.divine.video';
@@ -12,15 +12,22 @@ const secret = generateSecretKey();
 const pubkey = getPublicKey(secret);
 const base = new NSecSigner(secret);
 
-/** A relay that applies deletions the way NIP-09 says, by ID and by address. */
+/**
+ * Relays that apply deletions by event ID. Only those listed in `deletesByAddress`
+ * also act on a deletion's address. The Divine relay does not, for a kind 10019,
+ * so the account's relay here does not either.
+ */
 function fakeRelays() {
   const held = new Map<string, NostrEvent[]>([[RELAY, []], [OTHER, []]]);
   const relays = {
     held,
     down: new Set<string>(),
+    /** Relays whose reads fail while they still take writes. */
+    unreadable: new Set<string>(),
     refuses: new Set<string>(),
+    deletesByAddress: new Set<string>([OTHER]),
     readComplete: vi.fn(async (filters: NostrFilter[], relayUrl: string) => {
-      if (relays.down.has(relayUrl)) throw new Error('Relay ended the read before sending all stored events');
+      if (relays.down.has(relayUrl) || relays.unreadable.has(relayUrl)) throw new Error('Relay ended the read before sending all stored events');
       return (held.get(relayUrl) ?? []).filter((event) => filters.some((filter) => filter.kinds?.includes(event.kind)));
     }),
     event: vi.fn(async (event: NostrEvent, options?: { relays?: string[] }) => {
@@ -35,7 +42,7 @@ function fakeRelays() {
         held.set(relayUrl, held.get(relayUrl)!.filter((stored) => !(
           stored.pubkey === event.pubkey && (
             ids.has(stored.id) ||
-            (address === `${stored.kind}:${stored.pubkey}:` && stored.created_at <= event.created_at)
+            (relays.deletesByAddress.has(relayUrl) && address === `${stored.kind}:${stored.pubkey}:` && stored.created_at <= event.created_at)
           )
         )));
       }
@@ -104,6 +111,49 @@ describe('retractNutzapInfo', () => {
     await expect(retractNutzapInfo(s.deps)).rejects.toThrow();
     expect(s.signEvent).toHaveBeenCalledTimes(1);
     expect(s.signEvent.mock.calls[0][0].tags).toEqual([['a', `10019:${pubkey}:`], ['k', '10019']]);
+  });
+
+  it('is not done when the relay took the deletion but could not be read: by address alone the relay keeps serving the record', async () => {
+    const s = setup();
+    const info = await signedInfo(s.nowSeconds() - 100);
+    s.relays.held.get(RELAY)!.push(info);
+    s.relays.unreadable.add(RELAY);
+
+    // The deletion goes out, naming only the address, and the relay accepts it without acting on it.
+    await expect(retractNutzapInfo(s.deps)).rejects.toThrow('could not be read');
+    expect(deletionsSentTo(s, RELAY)).toHaveLength(1);
+    expect(s.relays.held.get(RELAY)).toEqual([info]);
+
+    // The next attempt reads the relay, names the record, and that is what removes it.
+    s.relays.unreadable.clear();
+    s.tick(120_000);
+    expect(await retractNutzapInfo(s.deps)).toBe('retracted');
+    expect(deletionsSentTo(s, RELAY).at(-1)!.tags).toContainEqual(['e', info.id]);
+    expect(s.relays.held.get(RELAY)).toEqual([]);
+  });
+
+  it('is not done on the strength of an older copy this browser holds when the relay could not be read', async () => {
+    const s = setup();
+    const old = await signedInfo(s.nowSeconds() - 500);
+    const current = await signedInfo(s.nowSeconds() - 100);
+    await s.store.update((state) => {
+      state.nutzapInfoEvent = old;
+    });
+    s.relays.held.get(RELAY)!.push(current);
+    s.relays.unreadable.add(RELAY);
+
+    await expect(retractNutzapInfo(s.deps)).rejects.toThrow('could not be read');
+    expect(s.relays.held.get(RELAY)).toEqual([current]);
+  });
+
+  it('says so, in a way a caller can tell apart, when the signer does not sign the deletion', async () => {
+    const s = setup();
+    s.relays.held.get(RELAY)!.push(await signedInfo(s.nowSeconds() - 100));
+    s.signEvent.mockRejectedValueOnce(new Error('User rejected'));
+
+    await expect(retractNutzapInfo(s.deps)).rejects.toBeInstanceOf(RetractionNotSignedError);
+    expect(s.relays.event).not.toHaveBeenCalled();
+    expect((await s.store.read()).nutzapRetraction).toBeUndefined();
   });
 
   it('withdraws by address when wallet storage cannot be read', async () => {

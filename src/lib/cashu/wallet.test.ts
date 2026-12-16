@@ -4519,12 +4519,37 @@ describe('an account that may not send or receive', () => {
     expect(await recipient.wallet.claimNutzaps()).toBe(21);
   });
 
-  it('publishes no receive record when it loads paused', async () => {
-    const s = setup({ paused: () => true });
+  it('publishes no receive record when it loads paused, and does not ask the signer for one', async () => {
+    const base = signerFor(v.NOSTR_PRIVKEY);
+    const signed: number[] = [];
+    const signer: NostrSigner = {
+      getPublicKey: () => base.getPublicKey(),
+      nip44: base.nip44,
+      signEvent: (event) => {
+        signed.push(event.kind);
+        return base.signEvent(event);
+      },
+    };
+    const s = setup({ signer, paused: () => true });
     await s.wallet.load();
     expect(s.wallet.getSnapshot().status).toBe('ready');
     expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
     expect((await s.store.read()).nutzapInfoEvent).toBeUndefined();
+    expect(signed).not.toContain(KIND_NUTZAP_INFO);
+  });
+
+  it('does not register or collect a Lightning address while paused', async () => {
+    let paused = true;
+    const server = new FakeLightningServer();
+    const s = setup({ lightningAddress: server, paused: () => paused });
+    await s.wallet.load();
+
+    expect(await s.wallet.syncLightningAddress()).toBe(0);
+    expect(server.calls).toEqual([]);
+
+    paused = false;
+    await s.wallet.syncLightningAddress();
+    expect(server.calls.length).toBeGreaterThan(0);
   });
 
   it('does not put a withdrawn receive record back while paused, however often the wallet is loaded', async () => {
@@ -4560,6 +4585,58 @@ describe('an account that may not send or receive', () => {
     expect(parseNutzapInfo(second)!.lockPubkey).toBe(parseNutzapInfo(first)!.lockPubkey);
     // The withdrawal has done its work and no longer holds anything back.
     expect((await s.store.read()).nutzapRetraction).toBeUndefined();
+  });
+
+  it('puts the receive record back on a wallet that stayed loaded through the pause, when told the pause is over', async () => {
+    let paused = false;
+    const s = setup({ paused: () => paused });
+    await s.wallet.load();
+    const [first] = s.relay.ofKind(KIND_NUTZAP_INFO);
+
+    paused = true;
+    await retract(s);
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
+    // Loading again does nothing on a wallet that is already loaded.
+    await s.wallet.load();
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
+
+    paused = false;
+    await s.wallet.resume();
+    const [second] = s.relay.ofKind(KIND_NUTZAP_INFO);
+    expect(second.id).not.toBe(first.id);
+    expect(parseNutzapInfo(second)!.lockPubkey).toBe(parseNutzapInfo(first)!.lockPubkey);
+  });
+
+  it('does nothing on resume while still paused, or before the wallet is loaded', async () => {
+    const s = setup({ paused: () => true });
+    await s.wallet.resume();
+    await s.wallet.load();
+    await s.wallet.resume();
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
+  });
+
+  it('signs a fresh record when its own was withdrawn somewhere it has no note of, instead of re-sending the old one for ever', async () => {
+    let clock = Date.parse('2026-12-16T00:00:00Z');
+    const s = setup({ now: () => clock });
+    await s.wallet.load();
+    const [old] = s.relay.ofKind(KIND_NUTZAP_INFO);
+    // Another device withdrew the record: the relay serves none, and this browser has no deletion stored.
+    s.relay.events = s.relay.events.filter((event) => event.id !== old.id);
+
+    // Within the time the relay can take to serve a new event, the same record is sent again.
+    clock += 2 * 60_000;
+    const soon = setup({ relay: s.relay, mint: s.mint, store: s.store, now: () => clock });
+    await soon.wallet.load();
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO).map((event) => event.id)).toEqual([old.id]);
+
+    // Long after that, an unserved record was withdrawn, and re-sending it would be ignored.
+    s.relay.events = s.relay.events.filter((event) => event.id !== old.id);
+    clock += 30 * 60_000;
+    const later = setup({ relay: s.relay, mint: s.mint, store: s.store, now: () => clock });
+    await later.wallet.load();
+    const [fresh] = s.relay.ofKind(KIND_NUTZAP_INFO);
+    expect(fresh.id).not.toBe(old.id);
+    expect(fresh.created_at).toBeGreaterThan(old.created_at);
   });
 
   it('never re-sends the old record after a withdrawal, even if this browser still holds it or a relay still serves it', async () => {

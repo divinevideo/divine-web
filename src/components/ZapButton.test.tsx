@@ -66,26 +66,24 @@ describe('ZapButton', () => {
       expect(renderEnabled().container).toBeEmptyDOMElement();
     });
 
-    it('is hidden for a suspended, banned or closed account, and until the account\'s standing is known', () => {
-      mocks.user = { pubkey: VIEWER, method: 'nsec' };
+    it.each(['nsec', 'extension', 'bunker'])('is hidden for a %s account known to be suspended, banned or closed', (method) => {
+      mocks.user = { pubkey: VIEWER, method };
       mocks.enforcement = 'enforced';
-      expect(renderEnabled().container).toBeEmptyDOMElement();
-      mocks.enforcement = 'unknown';
       expect(renderEnabled().container).toBeEmptyDOMElement();
     });
 
-    it.each(['extension', 'bunker'])('stays visible for a %s account whose standing has not been checked, and asks for no signature to check it', (method) => {
-      mocks.user = { pubkey: VIEWER, method };
+    it('stays while the account\'s standing is not known, so one failed check cannot close an open dialog', () => {
+      mocks.user = { pubkey: VIEWER, method: 'nsec' };
       mocks.enforcement = 'unknown';
       renderEnabled();
       expect(screen.getByRole('button', { name: 'zapDialog.zapButtonLabel' })).toBeInTheDocument();
-      expect(mocks.enforcementEnabled.every((enabled) => enabled === false)).toBe(true);
     });
 
-    it.each(['extension', 'bunker'])('is hidden for a %s account once it is known to be restricted', (method) => {
+    it.each(['nsec', 'extension', 'bunker'])('never asks for the standing of a %s account itself: there is a button on every card', (method) => {
       mocks.user = { pubkey: VIEWER, method };
-      mocks.enforcement = 'enforced';
-      expect(renderEnabled().container).toBeEmptyDOMElement();
+      renderEnabled();
+      expect(mocks.enforcementEnabled.length).toBeGreaterThan(0);
+      expect(mocks.enforcementEnabled.every((enabled) => enabled === false)).toBe(true);
     });
   });
 });

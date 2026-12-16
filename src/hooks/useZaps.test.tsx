@@ -53,16 +53,18 @@ vi.mock('@/hooks/useNWCContext', () => ({
   useNWC: () => ({ sendPayment: mocks.nwcSendPayment, getActiveConnection: () => mocks.nwcConnection }),
 }));
 vi.mock('@/hooks/useCashuWallet', () => ({
-  useCashuWallet: (options?: { active?: boolean }) => ({
-    confirmStanding: (...args: unknown[]) => {
-      mocks.walletHookOptions.push(options);
-      return mocks.confirmStanding(...args);
-    },
-    wallet: mocks.hasWallet ? mocks.wallet : null,
-    snapshot: mocks.walletSnapshot,
-    available: mocks.hasWallet,
-    load: vi.fn(),
-  }),
+  useCashuWallet: (options?: { active?: boolean }) => {
+    mocks.walletHookOptions.push(options);
+    return {
+      confirmStanding: (...args: unknown[]) => mocks.confirmStanding(...args),
+      // The wallet as it is when asked, which is what the zap must use.
+      openWallet: async () => (mocks.hasWallet ? { ...mocks.wallet, getSnapshot: () => mocks.walletSnapshot } : null),
+      wallet: null,
+      snapshot: mocks.walletSnapshot,
+      available: mocks.hasWallet,
+      load: vi.fn(),
+    };
+  },
 }));
 vi.mock('@/lib/zaps/zapRequest', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/zaps/zapRequest')>()),
@@ -341,9 +343,9 @@ describe('useZaps', () => {
     };
 
     it.each([
-      ['restricted', 'zapDialog.pausedDescription'],
-      ['unknown', 'zapDialog.checkFailedDescription'],
-    ] as const)('pays nothing, by any way of paying, while its standing is %s', async (standing, description) => {
+      ['restricted', 'zapDialog.pausedTitle', 'zapDialog.pausedDescription'],
+      ['unknown', 'zapDialog.checkFailedTitle', 'zapDialog.checkFailedDescription'],
+    ] as const)('pays nothing, by any way of paying, while its standing is %s', async (standing, title, description) => {
       mocks.confirmStanding.mockResolvedValue(standing);
       const webln = everyWayOfPaying();
       const { result, onSuccess } = setup(webln);
@@ -360,10 +362,13 @@ describe('useZaps', () => {
       expect(webln.sendPayment).not.toHaveBeenCalled();
       expect(result.current.invoice).toBeNull();
       expect(onSuccess).not.toHaveBeenCalled();
-      expect(mocks.toast).toHaveBeenCalledWith({ title: 'zapDialog.pausedTitle', description, variant: 'destructive' });
+      // A failed check is not called a pause: that would read as a restriction.
+      expect(mocks.toast).toHaveBeenCalledWith({ title, description, variant: 'destructive' });
+      // The button is free again for another try.
+      expect(result.current.isZapping).toBe(false);
     });
 
-    it('checks the account\'s standing afresh for each zap, with the dialog counted as the person asking', async () => {
+    it('checks the account\'s standing afresh for each zap', async () => {
       const { result } = setup(everyWayOfPaying());
       await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
       await act(() => result.current.zap(21, ''));
@@ -373,7 +378,56 @@ describe('useZaps', () => {
       await act(() => result.current.zap(21, ''));
       expect(mocks.confirmStanding).toHaveBeenCalledTimes(2);
       expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
-      expect(mocks.walletHookOptions.every((options) => options?.active === true)).toBe(true);
+    });
+
+    it('does not itself keep the standing check switched on, so a closed dialog asks a prompting signer for nothing', () => {
+      setup();
+      expect(mocks.walletHookOptions.every((options) => !options?.active)).toBe(true);
+    });
+
+    it('pays once when the button is tapped again while the account is still being checked', async () => {
+      let release!: (standing: 'allowed') => void;
+      mocks.confirmStanding.mockReturnValue(new Promise((resolve) => {
+        release = resolve;
+      }));
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+      const { result } = setup();
+
+      let first!: Promise<void>;
+      let second!: Promise<void>;
+      act(() => {
+        first = result.current.zap(21, '');
+        second = result.current.zap(21, '');
+      });
+      // Shown as busy from the first tap, before the check has answered.
+      await waitFor(() => expect(result.current.isZapping).toBe(true));
+      await act(async () => {
+        release('allowed');
+        await Promise.all([first, second]);
+      });
+
+      expect(mocks.confirmStanding).toHaveBeenCalledTimes(1);
+      expect(mocks.fetchZapInvoice).toHaveBeenCalledTimes(1);
+      expect(mocks.wallet.payInvoice).toHaveBeenCalledTimes(1);
+      expect(result.current.isZapping).toBe(false);
+    });
+
+    it('uses the wallet as it is after the check, not the one it was rendered with', async () => {
+      // Rendered before the account's standing was known, so there was no wallet then.
+      mocks.hasWallet = false;
+      mocks.wallet.payInvoice.mockResolvedValue({ status: 'paid', spent: 22 });
+      mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
+      const { result } = setup();
+      // The check confirms the account, and with that the wallet opens.
+      mocks.confirmStanding.mockImplementation(async () => {
+        mocks.hasWallet = true;
+        return 'allowed';
+      });
+
+      await act(() => result.current.zap(21, ''));
+
+      expect(mocks.wallet.payInvoice).toHaveBeenCalledTimes(1);
+      expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
     });
   });
 });
