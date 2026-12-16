@@ -1,7 +1,7 @@
 // ABOUTME: Withdraws the account's nutzap receive record while the account may not receive
 // ABOUTME: Runs at the app root without a wallet, and keeps trying until the relay has taken it
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNostr } from '@nostrify/react';
 
 import { PRIMARY_RELAY } from '@/config/relays';
@@ -20,12 +20,18 @@ const RETRY_MS = 2 * 60_000;
  * mounted, with one exception: a signer that asks the person for approval is
  * asked once per page view. If they decline, they are not asked again every
  * two minutes; the next page view asks again.
+ *
+ * `onFinishedLate` is called when a withdrawal completes after it stopped
+ * being wanted, which can only happen in the moment between its last check
+ * and the relay accepting it.
  */
-export function useNutzapRetraction(restricted: boolean): void {
+export function useNutzapRetraction(restricted: boolean, onFinishedLate?: () => void): void {
   const { user, signer } = useCurrentUser();
   const { nostr } = useNostr();
   const pubkey = user?.pubkey;
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
+  const finishedLate = useRef(onFinishedLate);
+  finishedLate.current = onFinishedLate;
 
   useEffect(() => {
     if (!restricted || !pubkey || !signer) return;
@@ -45,7 +51,8 @@ export function useNutzapRetraction(restricted: boolean): void {
         const source = nostr as unknown as RelaySource & {
           event: (event: Parameters<typeof nostr.event>[0], options?: { signal?: AbortSignal; relays?: string[] }) => Promise<unknown>;
         };
-        await retractNutzapInfo({
+        const outcome = await retractNutzapInfo({
+          stillWanted: () => !cancelled,
           pubkey,
           signer,
           nostr: {
@@ -55,6 +62,10 @@ export function useNutzapRetraction(restricted: boolean): void {
           store: createIndexedDbWalletStore(pubkey),
           relayUrl: PRIMARY_RELAY.url,
         });
+        // The restriction was lifted while the last step was on its way to the
+        // relay, so the deletion went out after the wallet was told to resume.
+        // Tell the wallet again: it now finds the deletion and signs a fresh record.
+        if (cancelled && outcome === 'retracted') finishedLate.current?.();
       } catch (error) {
         console.warn('[cashu] Nutzap receive record not withdrawn yet', error);
         if (promptsOnUse && notSigned(error)) return;

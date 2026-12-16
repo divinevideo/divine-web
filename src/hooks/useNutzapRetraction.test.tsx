@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   pubkey: 'aa'.repeat(32) as string | null,
   method: 'nsec' as string,
   signer: { signEvent: async () => ({}) } as object | null,
-  retract: vi.fn(async (_deps: { pubkey: string; relayUrl: string }) => 'retracted'),
+  retract: vi.fn(async (_deps: { pubkey: string; relayUrl: string; stillWanted?: () => boolean }): Promise<string> => 'retracted'),
   NotSigned: class NotSigned extends Error {},
 }));
 
@@ -16,7 +16,7 @@ vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({ user: mocks.pubkey ? { pubkey: mocks.pubkey, method: mocks.method } : undefined, signer: mocks.signer }),
 }));
 vi.mock('@/lib/cashu/nutzapRetraction', () => ({
-  retractNutzapInfo: (deps: { pubkey: string; relayUrl: string }) => mocks.retract(deps),
+  retractNutzapInfo: (deps: { pubkey: string; relayUrl: string; stillWanted?: () => boolean }) => mocks.retract(deps),
   RetractionNotSignedError: mocks.NotSigned,
 }));
 vi.mock('@/lib/cashu/walletStore', () => ({ createIndexedDbWalletStore: (pubkey: string) => ({ forPubkey: pubkey }) }));
@@ -116,5 +116,56 @@ describe('useNutzapRetraction with a signer that asks the person for approval', 
     await vi.waitFor(() => expect(mocks.retract).toHaveBeenCalledTimes(1));
     await vi.advanceTimersByTimeAsync(121_000);
     expect(mocks.retract).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('useNutzapRetraction when the restriction is lifted while a withdrawal is under way', () => {
+  it('tells the withdrawal it is no longer wanted', async () => {
+    let finish!: (outcome: string) => void;
+    mocks.retract.mockReturnValue(new Promise((resolve) => {
+      finish = resolve;
+    }));
+    const { rerender } = renderHook(({ restricted }) => useNutzapRetraction(restricted), { initialProps: { restricted: true } });
+    await waitFor(() => expect(mocks.retract).toHaveBeenCalledTimes(1));
+    const { stillWanted } = mocks.retract.mock.calls[0][0];
+    expect(stillWanted!()).toBe(true);
+
+    rerender({ restricted: false });
+    expect(stillWanted!()).toBe(false);
+    finish('no-longer-wanted');
+  });
+
+  it('says so when a withdrawal went out anyway, so the wallet can put the record back', async () => {
+    let finish!: (outcome: string) => void;
+    mocks.retract.mockReturnValue(new Promise((resolve) => {
+      finish = resolve;
+    }));
+    const finishedLate = vi.fn();
+    const { rerender } = renderHook(({ restricted }) => useNutzapRetraction(restricted, finishedLate), { initialProps: { restricted: true } });
+    await waitFor(() => expect(mocks.retract).toHaveBeenCalledTimes(1));
+
+    rerender({ restricted: false });
+    finish('retracted'); // it had passed its last check and the relay took it
+    await waitFor(() => expect(finishedLate).toHaveBeenCalledTimes(1));
+  });
+
+  it('says nothing of the kind for a withdrawal that finished while still wanted, or that stopped in time', async () => {
+    const finishedLate = vi.fn();
+    const wanted = renderHook(() => useNutzapRetraction(true, finishedLate));
+    await waitFor(() => expect(mocks.retract).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(finishedLate).not.toHaveBeenCalled();
+    wanted.unmount();
+
+    let finish!: (outcome: string) => void;
+    mocks.retract.mockReturnValue(new Promise((resolve) => {
+      finish = resolve;
+    }));
+    const { rerender } = renderHook(({ restricted }) => useNutzapRetraction(restricted, finishedLate), { initialProps: { restricted: true } });
+    await waitFor(() => expect(mocks.retract).toHaveBeenCalledTimes(2));
+    rerender({ restricted: false });
+    finish('no-longer-wanted');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(finishedLate).not.toHaveBeenCalled();
   });
 });

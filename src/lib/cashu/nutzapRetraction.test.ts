@@ -146,6 +146,54 @@ describe('retractNutzapInfo', () => {
     expect(s.relays.held.get(RELAY)).toEqual([current]);
   });
 
+  describe('when the withdrawal stops being wanted part-way', () => {
+    it('signs nothing if that happens while the relay is being read', async () => {
+      const s = setup();
+      s.relays.held.get(RELAY)!.push(await signedInfo(s.nowSeconds() - 100));
+      let wanted = true;
+      const read = s.relays.readComplete.getMockImplementation()!;
+      s.relays.readComplete.mockImplementation(async (...args) => {
+        wanted = false; // the restriction is lifted while the read is out
+        return read(...args);
+      });
+
+      expect(await retractNutzapInfo({ ...s.deps, stillWanted: () => wanted })).toBe('no-longer-wanted');
+      expect(s.signEvent).not.toHaveBeenCalled();
+      expect(s.relays.held.get(RELAY)).toHaveLength(1);
+    });
+
+    it('drops the deletion unsent and unstored if that happens while the signer is deciding', async () => {
+      const s = setup();
+      const info = await signedInfo(s.nowSeconds() - 100);
+      s.relays.held.get(RELAY)!.push(info);
+      let wanted = true;
+      s.signEvent.mockImplementation(async (event) => {
+        wanted = false; // lifted while the signer has the request
+        return base.signEvent(event);
+      });
+
+      expect(await retractNutzapInfo({ ...s.deps, stillWanted: () => wanted })).toBe('no-longer-wanted');
+      expect(s.relays.event).not.toHaveBeenCalled();
+      expect((await s.store.read()).nutzapRetraction).toBeUndefined();
+      // The record the account may now have is still there.
+      expect(s.relays.held.get(RELAY)).toEqual([info]);
+    });
+
+    it('does not re-send a deletion kept from before once it is no longer wanted', async () => {
+      const s = setup();
+      const info = await signedInfo(s.nowSeconds() - 100);
+      s.relays.held.get(RELAY)!.push(info);
+      s.relays.refuses.add(RELAY);
+      await expect(retractNutzapInfo(s.deps)).rejects.toThrow();
+      s.relays.refuses.clear();
+      s.relays.event.mockClear();
+
+      expect(await retractNutzapInfo({ ...s.deps, stillWanted: () => false })).toBe('no-longer-wanted');
+      expect(s.relays.event).not.toHaveBeenCalled();
+      expect(s.relays.held.get(RELAY)).toEqual([info]);
+    });
+  });
+
   it('says so, in a way a caller can tell apart, when the signer does not sign the deletion', async () => {
     const s = setup();
     s.relays.held.get(RELAY)!.push(await signedInfo(s.nowSeconds() - 100));

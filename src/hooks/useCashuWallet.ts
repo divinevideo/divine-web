@@ -210,6 +210,14 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     };
   }, [available, pubkey, signer, nostr, isHostedAccount]);
 
+  // When the person opens something that uses the wallet, bring the answer up
+  // to date: a restriction placed, or lifted, while the tab sat open is then
+  // seen. `confirm` asks only if the answer is over a minute old.
+  const { active } = options;
+  useEffect(() => {
+    if (active && enabled) void confirm().catch(() => undefined);
+  }, [active, enabled, confirm]);
+
   const openWallet = useCallback(async (): Promise<CashuWallet | null> => {
     if (!pubkey || !signer) return null;
     // Asked here too, so a wallet is never opened for an account that may not have one.
@@ -241,6 +249,10 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
 
   const load = useCallback(async () => {
     if (!wallet) return;
+    // Loading collects incoming nutzaps, so the account's standing is settled
+    // first. The answer on hand may be old: nothing asks while a tab simply
+    // stays open, and this is often the first thing to happen after a long while.
+    if ((await confirmStanding()) !== 'allowed') return;
     await wallet.load();
     // Settle anything a previous attempt left in flight.
     void wallet.refresh();
@@ -251,7 +263,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if (!promptsOnUse) {
       void wallet.syncLightningAddress().catch((error) => console.warn('[cashu] Lightning address sync failed', error));
     }
-  }, [wallet, promptsOnUse]);
+  }, [wallet, promptsOnUse, confirmStanding]);
 
   useEffect(() => {
     if (options.autoLoad && wallet && !promptsOnUse) {
