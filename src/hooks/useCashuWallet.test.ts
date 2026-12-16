@@ -54,8 +54,13 @@ vi.mock('@/lib/cashu/wallet', () => ({
     constructorCheck = (() => {
       if (mocks.failWalletCode) throw new Error('Wallet code failed to load');
     })();
+    // useSyncExternalStore requires a stable reference until the value changes.
+    private cachedSnapshot = { status: mocks.walletStatus };
     private get snapshot() {
-      return { status: mocks.walletStatus };
+      if (this.cachedSnapshot.status !== mocks.walletStatus) {
+        this.cachedSnapshot = { status: mocks.walletStatus };
+      }
+      return this.cachedSnapshot;
     }
     subscribe = () => () => {};
     getSnapshot = () => this.snapshot;
@@ -381,6 +386,9 @@ describe('an answer about the account that may be out of date', () => {
   });
 
   it('brings the answer up to date when the person opens something that uses the wallet, and not otherwise', async () => {
+    // While enforced (wallet is null) or using a prompting signer (autoLoad does
+    // not run), idle and root mounts stay quiet; opening an active surface asks.
+    mocks.enforcement = 'enforced';
     const idle = renderHook(() => useCashuWallet());
     const root = renderHook(() => useCashuWallet({ autoLoad: true }));
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -388,9 +396,22 @@ describe('an answer about the account that may be out of date', () => {
     idle.unmount();
     root.unmount();
 
-    const { rerender } = renderHook(({ active }) => useCashuWallet({ active }), { initialProps: { active: false } });
+    const { rerender, unmount } = renderHook(({ active }) => useCashuWallet({ active }), {
+      initialProps: { active: false },
+    });
     expect(mocks.confirm).not.toHaveBeenCalled();
     rerender({ active: true });
     await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
+    unmount();
+
+    // When clear with a non-prompting signer, an idle observer still stays quiet
+    // until a surface becomes active.
+    mocks.enforcement = 'clear';
+    mocks.confirm.mockClear();
+    const idleClear = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(idleClear.result.current.wallet).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    idleClear.unmount();
   });
 });
