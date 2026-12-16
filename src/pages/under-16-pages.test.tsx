@@ -153,7 +153,7 @@ describe('16+ account policy pages', () => {
         "For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older goes to Divine's team. Unless we believe the account belongs to someone under 13, it is not closed without a person reviewing it.",
       );
       expect(text).toContain(
-        "If you're 16 or older and think your account was flagged as under 13, email as soon as you can so support can review it before the deadline.",
+        "If you're 16 or older and think your account was flagged as under 13, email as soon as you can so support can review it before the deadline. An email alone doesn't pause the deadline.",
       );
       expect(text).not.toContain('and the account is not closed without a person reviewing it');
       expect(text).not.toContain('stops the clock');
