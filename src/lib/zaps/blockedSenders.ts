@@ -51,14 +51,6 @@ export async function loadBlockedSenders(deps: BlockedSendersDeps): Promise<Read
     AbortSignal.timeout(TIMEOUT_MS),
   )).filter((event) => event.pubkey === deps.pubkey);
 
-  // A relay that does not filter on `d` answers with whatever lists of this kind
-  // it has, up to the limit, and the block list may not be among them. That
-  // answer cannot be told from "no block list", so it is not taken as one.
-  const lists = events.filter((event) => event.kind === LEGACY_BLOCK_LIST_KIND);
-  if (lists.some((event) => event.tags.find((tag) => tag[0] === 'd')?.[1] !== LEGACY_BLOCK_LIST_D_TAG)) {
-    throw new Error('The relay did not filter the block list read, so the block list may be missing from its answer');
-  }
-
   const served = events
     .filter((event) => event.kind === MUTE_LIST_KIND)
     .sort((a, b) => b.created_at - a.created_at || a.id.localeCompare(b.id))[0];

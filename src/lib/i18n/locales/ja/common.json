@@ -414,7 +414,7 @@
     "mintHelp": "Mintはウォレットのsatsを預かります。信頼できるものだけを追加してください。",
     "mintAddFailedTitle": "そのMintは使えませんでした。",
     "pendingAmount": "{{amount}} satsを処理中",
-    "blockedNutzapsNote": "ブロックした相手からのZapが{{amount}} sats届いています。受け取るまでそのまま残ります。",
+    "blockedNutzapsNote": "ブロックまたはミュートした相手からのZapが{{amount}} sats届いています。受け取るまでそのまま残ります。",
     "collectBlockedNutzaps": "それでも受け取る",
     "depositAmountLabel": "金額(sats)",
     "deposit": "satsを追加",

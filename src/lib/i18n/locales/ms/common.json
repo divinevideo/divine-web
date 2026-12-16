@@ -414,7 +414,7 @@
     "mintHelp": "Mint menyimpan sats di sebalik dompet anda. Tambah hanya yang anda percayai.",
     "mintAddFailedTitle": "Mint itu tidak berfungsi.",
     "pendingAmount": "{{amount}} sats masih diproses",
-    "blockedNutzapsNote": "Ada {{amount}} sats zap daripada orang yang anda sekat. Ia kekal di situ sehingga anda mengambilnya.",
+    "blockedNutzapsNote": "Ada {{amount}} sats zap daripada orang yang anda sekat atau senyapkan. Ia kekal di situ sehingga anda mengambilnya.",
     "collectBlockedNutzaps": "Ambil juga",
     "depositAmountLabel": "Jumlah dalam sats",
     "deposit": "Tambah sats",

@@ -41,15 +41,6 @@ describe('loadBlockedSenders', () => {
     ]));
   });
 
-  it('throws when the relay answers the block list read with other lists, since the block list may be missing from that answer', async () => {
-    const readComplete = reading([
-      event(10000, [['p', A]], 100),
-      event(30000, [['d', 'friends'], ['p', B]], 300),
-      event(30000, [['d', 'family'], ['p', C]], 200),
-    ]);
-    await expect(loadBlockedSenders({ pubkey: ME, relayUrl: RELAY, readComplete })).rejects.toThrow('did not filter');
-  });
-
   describe('with a copy of the mute list remembered by this browser', () => {
     it('uses the remembered copy when it is newer, so a block made a moment ago counts before the relay serves it', async () => {
       const blocked = await loadBlockedSenders({

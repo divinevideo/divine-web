@@ -414,7 +414,7 @@
     "mintHelp": "Un mint guarda los sats de tu cartera. Añade solo uno en el que confíes.",
     "mintAddFailedTitle": "Ese mint no funcionó.",
     "pendingAmount": "{{amount}} sats aún liquidándose",
-    "blockedNutzapsNote": "Hay {{amount}} sats en zaps de personas que has bloqueado. Se quedan ahí a menos que los recojas.",
+    "blockedNutzapsNote": "Hay {{amount}} sats en zaps de personas que has bloqueado o silenciado. Se quedan ahí a menos que los recojas.",
     "collectBlockedNutzaps": "Recoger igualmente",
     "depositAmountLabel": "Cantidad en sats",
     "deposit": "Añadir sats",

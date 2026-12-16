@@ -331,7 +331,17 @@ class FakeRelay implements WalletNostrClient {
   readComplete = vi.fn(async (filters: NostrFilter[], relayUrl: string, _signal: AbortSignal) => {
     const unanswered = relayUrl === RELAY ? this.failReads : this.down.has(relayUrl);
     if (unanswered) throw new Error('Relay ended the read before sending all stored events');
-    if (relayUrl === RELAY) return this.match(filters);
+    if (relayUrl === RELAY) {
+      const seen = new Map<string, NostrEvent>();
+      for (const filter of filters) {
+        const matched = this.match([filter])
+          .filter((event) => this.ignoresUntil || filter.until === undefined || event.created_at <= filter.until)
+          .sort((a, b) => b.created_at - a.created_at)
+          .slice(0, filter.limit ?? Infinity);
+        for (const event of matched) seen.set(event.id, event);
+      }
+      return [...seen.values()];
+    }
     const kinds = new Set(filters.flatMap((filter) => filter.kinds ?? []));
     return (this.elsewhere[relayUrl] ?? []).filter((event) => kinds.has(event.kind));
   });
@@ -4891,6 +4901,34 @@ describe('nutzaps from accounts this one has blocked', () => {
     readable = false;
     await recipient.wallet.claimNutzaps();
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('keeps the last count of what is held when the kind 9321 relay read does not complete', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    sender.relay.failReads = true;
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('stops counting a blocked sender nutzap after a manual collect finds its DLEQ proof invalid', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    vi.spyOn(sender.mint, 'verifyDleq').mockResolvedValue(false);
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+
+    // A later automatic pass does not resurface the unredeemable nutzap as waiting.
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
   });
 });
 

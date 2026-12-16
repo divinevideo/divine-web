@@ -414,7 +414,7 @@
     "mintHelp": "En mint håller de sats som din plånbok bygger på. Lägg bara till en du litar på.",
     "mintAddFailedTitle": "Den minten fungerade inte.",
     "pendingAmount": "{{amount}} sats håller fortfarande på att bokföras",
-    "blockedNutzapsNote": "{{amount}} sats i zaps från personer du har blockerat väntar. De ligger kvar tills du hämtar dem.",
+    "blockedNutzapsNote": "{{amount}} sats i zaps från personer du har blockerat eller tystat väntar. De ligger kvar tills du hämtar dem.",
     "collectBlockedNutzaps": "Hämta ändå",
     "depositAmountLabel": "Belopp i sats",
     "deposit": "Fyll på sats",

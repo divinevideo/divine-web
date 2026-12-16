@@ -414,7 +414,7 @@
     "mintHelp": "Mint 保管着你钱包里的 sats。只添加你信任的 Mint。",
     "mintAddFailedTitle": "那个 Mint 无法使用。",
     "pendingAmount": "{{amount}} sats 仍在结算中",
-    "blockedNutzapsNote": "你屏蔽的人发来的 Zap 共 {{amount}} sats 正在等待。除非你领取，否则它们会一直留在那里。",
+    "blockedNutzapsNote": "你屏蔽或静音的人发来的 Zap 共 {{amount}} sats 正在等待。除非你领取，否则它们会一直留在那里。",
     "collectBlockedNutzaps": "仍然领取",
     "depositAmountLabel": "金额(sats)",
     "deposit": "充值 sats",

@@ -1779,15 +1779,24 @@ export class CashuWallet {
   }
 
   /** Every nutzap addressed to us that the relay will give, newest first, a page at a time. */
-  private async readNutzaps(): Promise<NostrEvent[]> {
+  private async readNutzaps(): Promise<{ events: NostrEvent[]; complete: boolean }> {
     const byId = new Map<string, NostrEvent>();
     let until: number | undefined;
     let pagesWithNothingNew = 0;
+    let complete = true;
     for (let page = 0; page < NUTZAP_MAX_PAGES; page++) {
-      const events = await this.deps.nostr.query(
-        [{ kinds: [KIND_NUTZAP], '#p': [this.deps.pubkey], limit: NUTZAP_PAGE_SIZE, ...(until ? { until } : {}) }],
-        { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] },
-      );
+      let events: NostrEvent[];
+      try {
+        events = await this.deps.nostr.readComplete(
+          [{ kinds: [KIND_NUTZAP], '#p': [this.deps.pubkey], limit: NUTZAP_PAGE_SIZE, ...(until ? { until } : {}) }],
+          this.deps.relayUrl,
+          AbortSignal.timeout(RELAY_TIMEOUT_MS),
+        );
+      } catch (error) {
+        console.warn('[cashu] Nutzap read did not complete', error);
+        complete = false;
+        break;
+      }
       const added = events.filter((event) => !byId.has(event.id));
       added.forEach((event) => byId.set(event.id, event));
       if (events.length < NUTZAP_PAGE_SIZE) break;
@@ -1800,7 +1809,7 @@ export class CashuWallet {
       if (pagesWithNothingNew > 1) break;
       until = added.length === 0 ? oldest - 1 : oldest;
     }
-    return [...byId.values()];
+    return { events: [...byId.values()], complete };
   }
 
   /**
@@ -1829,7 +1838,7 @@ export class CashuWallet {
           return null;
         });
       }
-      const events = await this.readNutzaps();
+      const { events, complete: readCompleted } = await this.readNutzaps();
       const held = { count: 0, total: 0 };
 
       let collected = 0;
@@ -1893,8 +1902,13 @@ export class CashuWallet {
 
         const operationId = crypto.randomUUID();
         try {
-          // One that fails this check can never be collected, so it is not counted as waiting.
-          if (!(await this.deps.mint.verifyDleq(nutzap.mint, nutzap.proofs))) continue;
+          // One that fails this check can never be collected; remember it so it is never counted as waiting again.
+          if (!(await this.deps.mint.verifyDleq(nutzap.mint, nutzap.proofs))) {
+            await this.update((next) => {
+              next.redeemedNutzaps = remember(next.redeemedNutzaps, [event.id]);
+            });
+            continue;
+          }
           const proofs = await this.deps.mint.receive(
             nutzap.mint,
             nutzap.proofs,
@@ -1921,8 +1935,8 @@ export class CashuWallet {
           }
         }
       }
-      // An unasked pass that could not read the block list says nothing about what is held.
-      const counted = blocked !== null || collectAll;
+      // An unasked pass that could not read the block list, or an incomplete nutzap read, says nothing about what is held.
+      const counted = readCompleted && (blocked !== null || collectAll);
       if (counted && (held.count !== this.heldNutzaps.count || held.total !== this.heldNutzaps.total)) {
         this.heldNutzaps = held;
         this.emit();
