@@ -7,8 +7,13 @@ describe('performance route grouping', () => {
   it.each([
     ['/u/sample-user?ref=private#secret', '/u/:userId'],
     [`/profile/${'a'.repeat(64)}/lists`, '/profile/:npub/lists'],
+    [`/series/${'a'.repeat(64)}`, '/series/:pubkey'],
     [`https://divine.video/video/${'b'.repeat(64)}?q=private`, '/video/:id'],
     ['/discovery/classics', '/discovery/:tab'],
+    ['/tag/caf%C3%A9?sort=recent#videos', '/tag/:tag'],
+    ['/%74ag/caf%C3%A9?sort=recent#videos', '/tag/:tag'],
+    ['/%74ag/caf%C3%A9%2Fmusic', '/tag/:tag'],
+    ['/%74ag/invalid%', '/:unmatched'],
     ['/search?q=private', '/search'],
     ['/messages/private-thread', '/messages/:conversationId'],
     ['/unrecognized/private/value', '/:unmatched'],

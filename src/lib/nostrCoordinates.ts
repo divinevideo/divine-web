@@ -45,6 +45,16 @@ export function parseCoordinateWithOptionalDTag(value: string): AddressableCoord
   return { kind: Number(match[1]), pubkey: match[2], dTag: value.slice(match[0].length) };
 }
 
+export function decodeRouteIdentifier(pathname: string, routeIdentifier: string | undefined): string | undefined {
+  if (!routeIdentifier) return routeIdentifier;
+  const path = pathname.replace(/\/+$/, '');
+  try {
+    return decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
+  } catch {
+    return routeIdentifier;
+  }
+}
+
 export function isHex64(value: string): boolean {
   return HEX64.test(value);
 }

@@ -51,7 +51,7 @@ export function useInfiniteVideos({
   const { user } = useCurrentUser();
   const { data: followList, isLoading: isLoadingFollows } = useFollowList();
   const { config } = useAppContext();
-  const supportsVideoSorts = useVideoSortSupport();
+  const supportsVideoSorts = useVideoSortSupport(undefined, { enabled });
 
   // Auto-determine sort mode ONLY for trending/discovery feeds
   // Home feed should always be chronological unless explicitly sorted

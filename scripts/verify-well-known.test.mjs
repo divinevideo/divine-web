@@ -1,9 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
   componentPatternMatchesPath,
+  componentsClaimPath,
   declaredComponentsClaimExit,
+  missingRequiredAasaPaths,
 } from './verify-well-known.mjs';
+
+const servedAasa = JSON.parse(
+  readFileSync(resolve('public/.well-known/apple-app-site-association'), 'utf8'),
+);
 
 describe('verify-well-known universal link guard', () => {
   it('matches Apple AASA wildcard paths', () => {
@@ -27,5 +35,32 @@ describe('verify-well-known universal link guard', () => {
       { '/': '/*' },
       { '/': '/exit*', exclude: true },
     ])).toBe(true);
+  });
+
+  it('claims every path the app opens from a link', () => {
+    expect(missingRequiredAasaPaths(servedAasa)).toEqual([]);
+  });
+
+  it('claims short links but leaves Series links on the web', () => {
+    const claimsPath = (path) => servedAasa.applinks.details.some(({ components }) =>
+      componentsClaimPath(components, path),
+    );
+
+    expect(claimsPath('/l/Abc12345')).toBe(true);
+    expect(claimsPath(`/series/${'0'.repeat(64)}`)).toBe(false);
+  });
+
+  it('reports a required path the association leaves out or excludes', () => {
+    expect(missingRequiredAasaPaths({
+      applinks: {
+        details: [{
+          components: [
+            { '/': '/video/*' },
+            { '/': '/list/*' },
+            { '/': '/people-lists/*', exclude: true },
+          ],
+        }],
+      },
+    })).toEqual(['/l/*', '/profile/*', '/invite/*', '/people-lists/*']);
   });
 });

@@ -21,9 +21,10 @@ export function SafetyPage() {
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.overview')}</h2>
             <p className="mb-3">
               These Safety Standards describe the rules and enforcement practices that apply to use of the
-              Divine&trade; app (the &ldquo;Service&rdquo;). The Service is provided by Verse Communications PBC
-              dba Divine (&ldquo;Divine&rdquo;). These standards are incorporated into and form part of the Terms
-              of Service.
+              Divine app, published on Google Play as Divine (co.openvine.app) (the &ldquo;Service&rdquo;). The
+              Service is provided by Verse Communications PBC dba Divine (&ldquo;Divine&rdquo;), listed as the
+              developer on Google Play as Verse Communication PBC. These standards are incorporated into and form
+              part of the Terms of Service.
             </p>
             <p>
               Divine enforces these standards within Divine-controlled infrastructure. Because the Service
@@ -97,14 +98,27 @@ export function SafetyPage() {
           <section>
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.childSafety')}</h2>
             <p className="mb-3">
-              Divine maintains a zero-tolerance policy for child sexual abuse material and related exploitation.
-              Divine may remove such content from Divine-controlled infrastructure, restrict access, preserve
-              evidence, and report to appropriate authorities where required or appropriate.
+              Divine prohibits child sexual abuse and exploitation (CSAE) and child sexual abuse material (CSAM)
+              on the Service, and maintains a zero-tolerance policy for both. CSAE includes content or behavior
+              that sexually exploits, abuses, or endangers children, such as grooming a child for sexual
+              exploitation, sextorting a child, or trafficking a child for sex.
+            </p>
+            <p className="mb-3">
+              Divine may remove such content from Divine-controlled infrastructure, suspend or terminate the
+              accounts involved, restrict access, and preserve evidence. Divine complies with applicable child
+              safety laws, including by reporting apparent CSAM to the National Center for Missing &amp; Exploited
+              Children (NCMEC) and other relevant authorities.
+            </p>
+            <p className="mb-3">
+              To report CSAE or CSAM in the app, use the report option on the video, comment, or profile and choose
+              the child safety or child sexual abuse reason.
             </p>
             <p>
               To report child safety concerns or reach our child safety point of contact regarding child sexual
               abuse and exploitation (CSAE) prevention and compliance, email{' '}
-              <a href="mailto:support@divine.video" className="text-foreground underline underline-offset-2 font-medium">support@divine.video</a>.
+              <a href="mailto:support@divine.video" className="text-foreground underline underline-offset-2 font-medium">support@divine.video</a>{' '}
+              or{' '}
+              <a href="mailto:support@rabblelabs.com" className="text-foreground underline underline-offset-2 font-medium">support@rabblelabs.com</a>.
               Do not attach or forward suspected child sexual abuse material (CSAM). Include a username and
               where you saw the content instead.
             </p>
@@ -133,11 +147,12 @@ export function SafetyPage() {
           <section>
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.enforcement')}</h2>
             <p className="mb-3">
-              Divine may take action in response to violations of these Safety Standards, including removing or
-              limiting content within Divine-controlled infrastructure, restricting or suspending access, disabling
-              features, or taking other actions reasonably necessary to protect users and the Service. Actions may
-              include limiting visibility or access to content within Divine-controlled interfaces without removing
-              the underlying content from decentralized networks.
+              Divine has no tolerance for objectionable content or abusive users. Divine may take action in
+              response to violations of these Safety Standards, including removing or limiting content within
+              Divine-controlled infrastructure, restricting, suspending, or ejecting offending accounts,
+              disabling features, or taking other actions reasonably necessary to protect users and the Service.
+              Actions may include limiting visibility or access to content within Divine-controlled interfaces
+              without removing the underlying content from decentralized networks.
             </p>
             <p className="mb-3">
               In cases involving imminent harm, credible threats, or illegal activity, Divine may take immediate
@@ -163,9 +178,10 @@ export function SafetyPage() {
           <section>
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.reporting')}</h2>
             <p>
-              Users may report content or accounts through tools made available in the Service. Divine aims to
-              review reports of objectionable content promptly and generally within 24 hours, although response
-              times may vary based on volume, severity, and available information.
+              Users may report content or accounts through tools made available in the Service. Divine reviews
+              reports of objectionable content within 24 hours; content found to violate these Safety Standards
+              or our Terms of Service is removed from Divine-controlled infrastructure, and the responsible
+              account is suspended or ejected.
             </p>
           </section>
 
@@ -228,7 +244,9 @@ export function SafetyPage() {
             <h2 className="text-2xl font-extrabold text-foreground mb-3">{t('sections.contact')}</h2>
             <p>
               For safety questions, reports, or child safety compliance inquiries, email{' '}
-              <a href="mailto:support@divine.video" className="text-foreground underline underline-offset-2 font-medium">support@divine.video</a>.
+              <a href="mailto:support@divine.video" className="text-foreground underline underline-offset-2 font-medium">support@divine.video</a>{' '}
+              or{' '}
+              <a href="mailto:support@rabblelabs.com" className="text-foreground underline underline-offset-2 font-medium">support@rabblelabs.com</a>.
               Do not attach or forward suspected child sexual abuse material (CSAM). Include a username and
               where you saw the content instead.
             </p>

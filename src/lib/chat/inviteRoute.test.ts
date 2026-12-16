@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../../test-fixtures/concord/community-interop.json';
-import { classifyInvitePath, parseInviteUrl } from './invite';
+import { parseInviteUrl } from './invite';
+import { classifyInvitePath } from './invitePath';
 
 const invite = new URL(fixture.inviteUrl);
 const code = invite.pathname.split('/').at(-1)!;

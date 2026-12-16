@@ -54,8 +54,10 @@
     <!-- Inter Variable is loaded locally via @fontsource-variable/inter (see src/main.tsx).
          Bricolage Grotesque stays on Google Fonts for now — there is no @fontsource-variable
          build we trust yet. Variable axes (opsz 12..96, wght 400..800) are both requested
-         so font-optical-sizing: auto and heavier weights work across the display range. -->
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet">
+         so font-optical-sizing: auto and heavier weights work across the display range.
+         Loaded non-blocking so slow font CSS never delays first paint or JS startup. -->
+    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700;12..96,800&display=swap" rel="stylesheet"></noscript>
 
     <!-- Performance: preconnect to Divine API, media CDN, and primary relay (critical path) -->
     <link rel="dns-prefetch" href="//api.divine.video" />

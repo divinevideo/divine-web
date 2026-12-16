@@ -7,6 +7,7 @@ import type { VideoStickerKind } from '@/types/video';
 import {
   getVideoStickerAction,
   isClickableVideoSticker,
+  isInteractiveVideoSticker,
   isTrustedLinkHost,
   linkDomain,
   mapSearchUrl,
@@ -90,6 +91,20 @@ describe('getVideoStickerAction', () => {
       expect(getVideoStickerAction(sticker, NO_ROOT)).toBeNull();
     },
   );
+});
+
+describe('isInteractiveVideoSticker', () => {
+  it('takes a light poll, quiz or slider sticker along with the clickable kinds', () => {
+    expect(isInteractiveVideoSticker({ kind: 'hashtag', target: 'summer' })).toBe(true);
+    expect(isInteractiveVideoSticker({ kind: 'poll', target: EVENT_ID, style: 'light', label: 'Q?\nA\nB' })).toBe(true);
+    expect(isInteractiveVideoSticker({ kind: 'slider', target: EVENT_ID, style: 'light', label: 'Q?\n🔥' })).toBe(true);
+  });
+
+  it('leaves a poll without the light look or its poll, and a countdown, to the frames', () => {
+    expect(isInteractiveVideoSticker({ kind: 'poll', target: EVENT_ID, label: 'Q?\nA\nB' })).toBe(false);
+    expect(isInteractiveVideoSticker({ kind: 'quiz', target: '', style: 'light', label: 'Q?\nA\nB' })).toBe(false);
+    expect(isInteractiveVideoSticker({ kind: 'countdown', target: '1782064800' })).toBe(false);
+  });
 });
 
 describe('mapSearchUrl', () => {

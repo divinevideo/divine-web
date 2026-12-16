@@ -9,11 +9,12 @@ import { PagePerformanceProvider } from '@/components/PagePerformanceProvider';
 import { ScrollToTop } from "./components/ScrollToTop";
 import { SignInLoading } from "./components/auth/SignInLoading";
 import { PageSeoForRoute } from "@/components/PageSeoForRoute";
+import { isPopularRestorationsEnabled } from "@/config/feed";
 import { AnalyticsPageTracker } from "./components/AnalyticsPageTracker";
 import { AnalyticsUserTracker } from "./components/AnalyticsUserTracker";
 import { getSubdomainUser } from "./hooks/useSubdomainUser";
 import { useCurrentUser } from "./hooks/useCurrentUser";
-import { classifyInvitePath } from "@/lib/chat/invite";
+import { classifyInvitePath } from "@/lib/chat/invitePath";
 import { ChatInviteProvider } from "@/contexts/ChatInviteProvider";
 
 import Index from "./pages/Index";
@@ -27,6 +28,7 @@ const NIP19Page = lazy(() => import("./pages/NIP19Page").then((m) => ({ default:
 const NotFound = lazy(() => import("./pages/NotFound"));
 const HomePage = lazy(() => import("./pages/HomePage"));
 const TrendingPage = lazy(() => import("./pages/TrendingPage"));
+const RecentRestorationsPage = lazy(() => import("./pages/RecentRestorationsPage"));
 const PopularPage = lazy(() => import("./pages/PopularPage"));
 const HashtagPage = lazy(() => import("./pages/HashtagPage"));
 const CategoryPage = lazy(() => import("./pages/CategoryPage"));
@@ -41,6 +43,7 @@ const ListsPage = lazy(() => import("./pages/ListsPage"));
 const ListDetailPage = lazy(() => import("./pages/ListDetailPage"));
 const PeopleListDetailPage = lazy(() => import("./pages/PeopleListDetailPage"));
 const ProfileListsPage = lazy(() => import("./pages/ProfileListsPage"));
+const CreatorSeriesPage = lazy(() => import("./pages/CreatorSeriesPage"));
 const ModerationSettingsPage = lazy(() => import("./pages/ModerationSettingsPage"));
 const LinkedAccountsSettingsPage = lazy(() => import("./pages/LinkedAccountsSettingsPage"));
 const SupportersPage = lazy(() => import("./pages/SupportersPage"));
@@ -117,6 +120,17 @@ function InviteLinkRoute({
   );
 }
 
+function LegacyHashtagRedirect() {
+  const { pathname, search, hash } = useLocation();
+  const hashtagPath = pathname.replace(/^\/[^/]+/, '/hashtag');
+  return <Navigate to={{ pathname: hashtagPath, search, hash }} replace />;
+}
+
+function RedirectKeepingQuery({ to }: { to: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: to, search, hash }} replace />;
+}
+
 export function AppRouter() {
   const { user, isAuthPending, isRenewingSession } = useCurrentUser();
 
@@ -141,29 +155,46 @@ export function AppRouter() {
       {/* Public browsing routes - accessible without login */}
       <Route path="/discovery/new" element={<Navigate to="/discovery/hot" replace />} />
       <Route path="/discovery" element={<DiscoveryPage />} />
+      <Route path="/discovery/play" element={<DiscoveryPage />} />
       <Route path="/discovery/:tab" element={<DiscoveryPage />} />
+      <Route path="/discovery/:tab/play" element={<DiscoveryPage />} />
+      <Route path="/discovery/classics/restored" element={isPopularRestorationsEnabled()
+        ? <RecentRestorationsPage />
+        : <Navigate to="/discovery/classics" replace />} />
       <Route path="/trending" element={<TrendingPage />} />
+      <Route path="/trending/play" element={<TrendingPage />} />
       <Route path="/popular" element={<PopularPage />} />
+      <Route path="/popular/play" element={<PopularPage />} />
       <Route path="/hashtags" element={<HashtagDiscoveryPage />} />
       <Route path="/hashtag/:tag" element={<HashtagPage />} />
+      <Route path="/hashtag/:tag/play" element={<HashtagPage />} />
+      <Route path="/tag/:tag" element={<LegacyHashtagRedirect />} />
       <Route path="/category" element={<CategoriesIndexPage />} />
       <Route path="/category/:name" element={<CategoryPage />} />
+      <Route path="/category/:name/play" element={<CategoryPage />} />
       <Route path="/t/:tag" element={<TagPage />} />
       <Route path="/profile/:npub" element={<ProfilePage />} />
+      <Route path="/profile/:npub/play" element={<ProfilePage />} />
       <Route path="/profile/:npub/lists" element={<ProfileListsPage />} />
       <Route path="/video/:id" element={<VideoPage />} />
       <Route path="/v/:legacyVineId" element={<LegacyVineVideoPage />} />
       <Route path="/search" element={<SearchPage />} />
+      <Route path="/search/play" element={<SearchPage />} />
       <Route path="/leaderboard" element={<LeaderboardPage />} />
       <Route path="/merch" element={<MerchPage />} />
       <Route path="/supporters" element={<SupportersPage />} />
       <Route path="/services" element={<ServicesPage />} />
       <Route path="/u/:userId" element={<UniversalUserPage />} />
+      <Route path="/u/:userId/play" element={<UniversalUserPage />} />
       <Route path="/list/:pubkey/:listId" element={<ListDetailPage />} />
+      <Route path="/list/:pubkey/:listId/play" element={<ListDetailPage />} />
       <Route path="/people-lists/:pubkey/:listId" element={<PeopleListDetailPage />} />
+      <Route path="/series/:pubkey" element={<CreatorSeriesPage />} />
       <Route path="/event/:eventId" element={<EventPage />} />
       <Route path="/event/a/:kind/:pubkey/:identifier" element={<EventPage />} />
       <Route path="/:nip19" element={<NIP19Page />} />
+
+      <Route path="/home/play" element={isAuthPending && !showsProtectedPage ? <SignInLoading /> : <HomePage />} />
 
       {/* Protected routes - require login */}
       {isLoggedIn && (
@@ -214,6 +245,7 @@ export function AppRouter() {
         {/* /about redirects to about.divine.video via _redirects (301) */}
         <Route path="/authenticity" element={<AuthenticityPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/privacy-policy" element={<RedirectKeepingQuery to="/privacy" />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/open-source" element={<OpenSourcePage />} />
         <Route path="/proofmode" element={<ProofModePage />} />
@@ -262,6 +294,10 @@ export function AppRouter() {
         <Route element={<AppLayout />}>
           {/* Home/landing route - render profile directly on subdomain */}
           <Route path="/" element={subdomainUser ? <ProfilePage /> : <Index />} />
+          <Route
+            path="/play"
+            element={subdomainUser ? <ProfilePage /> : isAuthPending && !showsProtectedPage ? <SignInLoading /> : <Index />}
+          />
           {appShellRoutes}
         </Route>
       </SentryRoutes>

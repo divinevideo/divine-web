@@ -85,9 +85,17 @@ async function queryListSources(
     requests.push(queryWithCallerDeadline(client, [...primaryFilters], { ...opts, signal, relays: [PRIMARY_RELAY.url] }));
   }
   try {
-    const snapshots = opts?.requireComplete
-      ? await Promise.all(requests)
-      : (await Promise.allSettled(requests)).flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    let snapshots: NostrEvent[][];
+    if (opts?.requireComplete) {
+      snapshots = await Promise.all(requests);
+    } else {
+      const settled = await Promise.allSettled(requests);
+      snapshots = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+      if (settled.length > 0 && snapshots.length === 0) {
+        const firstRejected = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (firstRejected) throw firstRejected.reason;
+      }
+    }
     const merged = new NSet();
     for (const event of snapshots.flat()) merged.add(event);
     return Array.from(merged.values());

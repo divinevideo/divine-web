@@ -1,9 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import type { HTMLAttributes, ReactNode } from 'react';
+import { useState } from 'react';
+import type { ContextType, HTMLAttributes, ReactNode } from 'react';
+import { nip19 } from 'nostr-tools';
 import VideoPage from './VideoPage';
+import { VideoPlaybackContext } from '@/contexts/VideoPlaybackContext';
 import { initializeI18n } from '@/lib/i18n';
+import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
 
 const { VIDEO_1_AUTHOR_PK, VIDEO_2_AUTHOR_PK, VIDEO_3_AUTHOR_PK, VIEWER_PK } = vi.hoisted(() => ({
   VIDEO_1_AUTHOR_PK: 'a'.repeat(64),
@@ -23,6 +27,8 @@ const { openLoginDialogMock } = vi.hoisted(() => ({
   openLoginDialogMock: vi.fn(),
 }));
 
+const autoPlayPagination = vi.hoisted(() => ({ fetching: false }));
+
 const { lastFunnelcakeOptions } = vi.hoisted(() => ({
   lastFunnelcakeOptions: {
     value: null as null | {
@@ -30,6 +36,15 @@ const { lastFunnelcakeOptions } = vi.hoisted(() => ({
       isVideoVisible?: (video: { id: string; pubkey: string; vineId: string | null }) => boolean;
     },
   },
+}));
+
+// Counts VideoCard renders, to tell whether a playback change re-rendered the feed.
+const { videoCardRenders } = vi.hoisted(() => ({ videoCardRenders: { count: 0 } }));
+
+// Feed for auto-play paging tests. Like the real hook, it returns a new
+// fetchNextPage function on every render.
+const { autoPlayPagingFeed } = vi.hoisted(() => ({
+  autoPlayPagingFeed: { count: 3 },
 }));
 
 const { publishAsyncMock, currentUser } = vi.hoisted(() => ({
@@ -49,6 +64,7 @@ vi.mock('@/hooks/useSubdomainNavigate', () => ({
 vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
   useVideoByIdFunnelcake: (options: {
     videoId: string;
+    pubkey?: string;
     query?: string;
     featuredTabId?: string;
     isVideoVisible?: (video: { id: string; pubkey: string; vineId: string | null }) => boolean;
@@ -90,9 +106,30 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
       },
     ];
 
-    const video = videos.find((v) => v.id === options.videoId) ?? videos[1];
+    const recapFixture = [
+      { id: 'normal-recap', kind: 34235, hashtags: [], hasYearInReviewTag: true },
+      { id: 'short-recap', kind: 34236, hashtags: [], hasYearInReviewTag: true },
+      { id: 'normal-post', kind: 34235, hashtags: ['yearinreview'] },
+    ].find((candidate) => candidate.id === options.videoId);
+    const video = recapFixture
+      ? { ...videos[0], ...recapFixture, vineId: recapFixture.id }
+      : (videos.find((v) => v.id === options.videoId) ?? videos[1]);
 
-    if (options.query === 'twerking') {
+    if (options.query === 'auto-play-error') {
+      return {
+        video,
+        videos,
+        windowOffset: 0,
+        fetchedCount: videos.length,
+        hasNextPage: true,
+        isFetchingNextPage: autoPlayPagination.fetching,
+        fetchNextPage: mockFetchNextFunnelcakePage,
+        isLoading: false,
+        error: null,
+      };
+    }
+
+    if (options.query === 'twerking' || options.pubkey === 'e'.repeat(64)) {
       return {
         video,
         videos,
@@ -131,6 +168,34 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
         hasNextPage: false,
         isFetchingNextPage: false,
         fetchNextPage: mockFetchNextFunnelcakePage,
+        isLoading: false,
+        error: null,
+      };
+    }
+
+    if (options.query === 'autoplay-paging') {
+      const pagingVideos = Array.from({ length: autoPlayPagingFeed.count }, (_, index) => ({
+        id: `ap-${index + 1}`,
+        pubkey: VIDEO_2_AUTHOR_PK,
+        kind: 34236,
+        createdAt: index + 1,
+        content: `auto-play ${index + 1}`,
+        videoUrl: `https://example.com/ap-${index + 1}.mp4`,
+        vineId: `ap-vine-${index + 1}`,
+        hashtags: [],
+        reposts: [],
+      }));
+
+      return {
+        video: pagingVideos[0],
+        videos: pagingVideos,
+        featuredNavigationState: 'not-featured',
+        featuredTab: null,
+        windowOffset: 0,
+        fetchedCount: pagingVideos.length,
+        hasNextPage: true,
+        isFetchingNextPage: false,
+        fetchNextPage: () => mockFetchNextFunnelcakePage(),
         isLoading: false,
         error: null,
       };
@@ -351,7 +416,7 @@ vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
     }
 
     return {
-      video,
+      video: options.videoId === 'relay-recap' ? null : video,
       videos: null,
       featuredNavigationState: 'not-featured',
       featuredTab: null,
@@ -437,14 +502,42 @@ vi.mock('@/contexts/LoginDialogContext', () => ({
 }));
 
 vi.mock('@/components/VideoCard', () => ({
-  VideoCard: ({ video, onLike, onRepost, onPlaybackStarted }: { video: { id: string }; onLike?: () => void; onRepost?: () => void; onPlaybackStarted?: () => void }) => (
-    <div data-testid="video-card">
+  VideoCard: ({
+    video,
+    onLike,
+    onRepost,
+    onPlaybackStarted,
+    onEnded,
+    loopPlayback,
+    prepareMedia,
+    maxPlaybackDuration,
+  }: {
+    video: { id: string };
+    onLike?: () => void;
+    onRepost?: () => void;
+    onPlaybackStarted?: () => void;
+    onEnded?: () => void;
+    loopPlayback?: boolean;
+    prepareMedia?: boolean;
+    maxPlaybackDuration?: number;
+  }) => {
+    videoCardRenders.count += 1;
+    return (
+    <div
+      data-testid="video-card"
+      data-video-id={video.id}
+      data-loop-playback={String(loopPlayback ?? true)}
+      data-prepare-media={String(Boolean(prepareMedia))}
+      data-max-playback={String(maxPlaybackDuration ?? 'default')}
+    >
       {video.id}
       <button aria-label="Like video" onClick={onLike} />
       <button aria-label="Repost video" onClick={onRepost} />
       <button aria-label="Start video" onClick={onPlaybackStarted} />
+      <button aria-label={`End ${video.id}`} onClick={onEnded} />
     </div>
-  ),
+    );
+  },
 }));
 
 vi.mock('@/components/MobileAppLink', () => ({ MobileAppLink: () => <a href="/download">Get Divine</a> }));
@@ -496,12 +589,63 @@ function renderPage(path: string) {
   );
 }
 
+type PlaybackContextValue = NonNullable<ContextType<typeof VideoPlaybackContext>>;
+
+function makePlayback(overrides: Partial<PlaybackContextValue> = {}): PlaybackContextValue {
+  const activeVideoId = overrides.activeVideoId ?? 'video-1';
+  return {
+    activeVideoId,
+    userPausedVideoId: null,
+    getActiveVideoId: () => activeVideoId,
+    setActiveVideo: vi.fn(),
+    handOffPlayback: vi.fn().mockReturnValue(true),
+    setUserPaused: vi.fn(),
+    registerVideo: vi.fn(),
+    unregisterVideo: vi.fn(),
+    updateVideoVisibility: vi.fn(),
+    setVisibilitySuspended: vi.fn(),
+    globalMuted: false,
+    setGlobalMuted: vi.fn(),
+    ...overrides,
+  };
+}
+
+function pageWithPlayback(path: string, playback: PlaybackContextValue) {
+  return (
+    <VideoPlaybackContext.Provider value={playback}>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/video/:id" element={<VideoPage />} />
+        </Routes>
+      </MemoryRouter>
+    </VideoPlaybackContext.Provider>
+  );
+}
+
+/** Lets a test publish a new playback value without re-rendering the router tree. */
+function PlaybackHarness({ initial, publish, children }: {
+  initial: PlaybackContextValue;
+  publish: { current: (value: PlaybackContextValue) => void };
+  children: ReactNode;
+}) {
+  const [value, setValue] = useState(initial);
+  publish.current = setValue;
+  return <VideoPlaybackContext.Provider value={value}>{children}</VideoPlaybackContext.Provider>;
+}
+
 describe('VideoPage', () => {
+  afterEach(() => {
+    resetVideoPreloader();
+    vi.restoreAllMocks();
+  });
+
   beforeEach(async () => {
     vi.clearAllMocks();
     Element.prototype.scrollIntoView = vi.fn();
     mockFetchNextFunnelcakePage.mockReset();
+    autoPlayPagination.fetching = false;
     mockToast.mockReset();
+    autoPlayPagingFeed.count = 3;
     mockUseVideoNavigation.mockReturnValue({
       context: null,
       currentVideo: null,
@@ -525,6 +669,74 @@ describe('VideoPage', () => {
       } satisfies Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'clear'>,
     });
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it.each([
+    { kind: 34235, id: 'normal-recap', expected: '89' },
+    { kind: 34236, id: 'short-recap', expected: 'default' },
+    { kind: 34235, id: 'normal-post', expected: 'default' },
+  ])('raises the playback limit to the recap maximum only for qualifying direct video $id', ({ kind, id, expected }) => {
+    const reference = nip19.naddrEncode({ kind, identifier: id, pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent(id);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', expected);
+  });
+
+  it('keeps the feed limit for a recap opened from a feed', () => {
+    const reference = nip19.naddrEncode({ kind: 34235, identifier: 'normal-recap', pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}?source=profile&pubkey=${VIDEO_1_AUTHOR_PK}&index=0`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent('normal-recap');
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', 'default');
+  });
+
+  it('keeps the feed limit for a recap opened from restorations while that feed is off', ({ onTestFinished }) => {
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'false');
+    const reference = nip19.naddrEncode({ kind: 34235, identifier: 'normal-recap', pubkey: VIDEO_1_AUTHOR_PK });
+    renderPage(`/video/${reference}?source=restorations`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent('normal-recap');
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', 'default');
+  });
+
+  it('raises the playback limit for a tagged relay recap when the detail API misses', () => {
+    const identifier = 'relay-recap';
+    const event = {
+      id: 'd'.repeat(64),
+      kind: 34235,
+      pubkey: VIDEO_1_AUTHOR_PK,
+      content: '',
+      tags: [['d', identifier], ['t', 'yearinreview']],
+    };
+    mockUseVideoNavigation.mockReturnValue({
+      currentVideo: {
+        ...event,
+        vineId: identifier,
+        createdAt: 1,
+        videoUrl: 'https://example.com/recap.mp4',
+        hashtags: [],
+        reposts: [],
+        originalEvent: event,
+      },
+      videos: null,
+      isLoading: false,
+    });
+    const reference = nip19.naddrEncode({ kind: event.kind, identifier, pubkey: event.pubkey });
+    renderPage(`/video/${reference}`);
+
+    expect(screen.getByTestId('video-card')).toHaveTextContent(event.id);
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-max-playback', '89');
+  });
+
+  it.each(['literal%2Fid', 'folder/clip'])('looks up the exact coordinate d tag %s', (identifier) => {
+    renderPage(`/video/34236:${VIDEO_2_AUTHOR_PK}:${encodeURIComponent(identifier)}`);
+
+    expect(lastFunnelcakeOptions.value).toMatchObject({
+      videoId: identifier,
+      routeTarget: { address: { dTag: identifier } },
+    });
   });
 
   it('offers the app below a direct video only after playback', () => {
@@ -599,6 +811,28 @@ describe('VideoPage', () => {
     renderPage('/video/video-2');
 
     expect(screen.getByTestId('video-card')).toHaveTextContent('video-2');
+  });
+
+  it('warms neighbors when the active clip can no longer play', async () => {
+    const { VideoPlaybackContext } = await import('@/contexts/VideoPlaybackContext');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    notifyActiveVideoBuffering('video-1', true);
+    const playback = { activeVideoId: 'video-1' } as ContextType<typeof VideoPlaybackContext>;
+    render(
+      <VideoPlaybackContext.Provider value={playback}>
+        <MemoryRouter initialEntries={['/video/video-1?source=search&q=twerking&sort=top&index=0']}>
+          <Routes>
+            <Route path="/video/:id" element={<VideoPage />} />
+          </Routes>
+        </MemoryRouter>
+      </VideoPlaybackContext.Provider>
+    );
+    await waitFor(() => expect(screen.getByText('video-3')).toBeInTheDocument());
+    expect(fetchSpy).not.toHaveBeenCalledWith('https://example.com/2.mp4', expect.anything());
+
+    notifyActiveVideoBuffering('video-1', false);
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledWith('https://example.com/2.mp4', expect.anything()));
   });
 
   it('omits hidden neighbors from the context scrolling feed', async () => {
@@ -983,5 +1217,265 @@ describe('VideoPage', () => {
       `/list/${'a'.repeat(64)}/favorites`,
       { ownerPubkey: 'a'.repeat(64) },
     );
+  });
+
+  it('launches fullscreen compilation from the current clip with a clip ID on the source /play route and keeps profile subdomain ownership', () => {
+    const profilePubkey = 'e'.repeat(64);
+    const expectedNpub = nip19.npubEncode(profilePubkey);
+    renderPage(`/video/video-1?source=profile&pubkey=${profilePubkey}&index=45`);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
+
+    expect(mockNavigate).toHaveBeenCalledWith(
+      `/profile/${expectedNpub}/play#video-1`,
+      { ownerPubkey: profilePubkey },
+    );
+  });
+
+  it('toggles inline auto-play, pre-buffers the next card, and hands off playback on clip end', async () => {
+    const profilePubkey = 'e'.repeat(64);
+    const handOffPlayback = vi.fn().mockReturnValue(true);
+    const setVisibilitySuspended = vi.fn();
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+
+    const playback = {
+      userPausedVideoId: null,
+      getActiveVideoId: () => 'video-1',
+      setActiveVideo: vi.fn(),
+      handOffPlayback,
+      setUserPaused: vi.fn(),
+      registerVideo: vi.fn(),
+      unregisterVideo: vi.fn(),
+      updateVideoVisibility: vi.fn(),
+      setVisibilitySuspended,
+      globalMuted: false,
+      setGlobalMuted: vi.fn(),
+    };
+    const tree = (activeVideoId: string) => (
+      <VideoPlaybackContext.Provider value={{ ...playback, activeVideoId }}>
+        <MemoryRouter initialEntries={[`/video/video-1?source=profile&pubkey=${profilePubkey}`]}>
+          <Routes>
+            <Route path="/video/:id" element={<VideoPage />} />
+          </Routes>
+        </MemoryRouter>
+      </VideoPlaybackContext.Provider>
+    );
+    const { rerender } = render(tree('video-1'));
+
+    const autoPlayButton = screen.getByRole('button', { name: 'Auto-play' });
+    expect(autoPlayButton).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(autoPlayButton);
+    expect(autoPlayButton).toHaveAttribute('aria-pressed', 'true');
+
+    // Trigger primary loaded so sibling cards render
+    fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+
+    await waitFor(() => {
+      const cards = screen.getAllByTestId('video-card');
+      expect(cards.length).toBeGreaterThanOrEqual(2);
+      expect(cards[0]).toHaveAttribute('data-loop-playback', 'false');
+      expect(cards[1]).toHaveAttribute('data-prepare-media', 'true');
+    });
+
+    scrollIntoView.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'End video-1' }));
+
+    expect(setVisibilitySuspended).toHaveBeenCalledWith(true, 'inline-auto-play');
+    expect(handOffPlayback).toHaveBeenCalledWith('video-2');
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+
+    rerender(tree('video-2'));
+    expect(setVisibilitySuspended.mock.calls.some(([suspended]) => suspended === false)).toBe(false);
+    fireEvent(document, new Event('scrollend'));
+    expect(setVisibilitySuspended).toHaveBeenCalledWith(false, 'inline-auto-play');
+  });
+
+  it('does not repeatedly auto-fetch a failed page with no pagination progress', async () => {
+    mockFetchNextFunnelcakePage.mockRejectedValue(new Error('Page unavailable'));
+    const tree = () => (
+      <MemoryRouter initialEntries={['/video/video-1?source=search&q=auto-play-error']}>
+        <Routes>
+          <Route path="/video/:id" element={<VideoPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const { rerender } = render(tree());
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
+
+    autoPlayPagination.fetching = true;
+    rerender(tree());
+    autoPlayPagination.fetching = false;
+    rerender(tree());
+
+    expect(mockFetchNextFunnelcakePage).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not re-request a failed next page on every re-render while auto-play is on', async () => {
+    const path = '/video/ap-1?source=search&q=autoplay-paging&index=0';
+    const playback = makePlayback({ activeVideoId: 'ap-1' });
+    mockFetchNextFunnelcakePage.mockRejectedValue(new Error('unavailable'));
+    const { rerender } = render(pageWithPlayback(path, playback));
+
+    // Two clips from the end of the loaded feed, so auto-play asks for the next page.
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+    await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
+
+    // The failed fetch and its toast re-render the page. A re-render that
+    // changes nothing must not start another fetch.
+    rerender(pageWithPlayback(path, playback));
+    rerender(pageWithPlayback(path, playback));
+    await act(async () => {});
+
+    expect(mockFetchNextFunnelcakePage).toHaveBeenCalledTimes(1);
+    expect(mockToast).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders a newly loaded page past the render window while auto-play is near the end', async () => {
+    autoPlayPagingFeed.count = 10;
+    const path = '/video/ap-1?source=search&q=autoplay-paging&index=0';
+    const playback = makePlayback({ activeVideoId: 'ap-9' });
+    mockFetchNextFunnelcakePage.mockResolvedValue(null);
+    const { rerender } = render(pageWithPlayback(path, playback));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+    await waitFor(() => expect(mockFetchNextFunnelcakePage).toHaveBeenCalledTimes(1));
+
+    autoPlayPagingFeed.count = 20;
+    rerender(pageWithPlayback(path, playback));
+
+    await waitFor(() => expect(document.querySelector('[data-video-id="ap-11"]')).not.toBeNull());
+  });
+
+  describe('auto-play waiting on the next page', () => {
+    const path = '/video/ap-1?source=search&q=autoplay-paging&index=0';
+
+    async function endLastClipWhilePageLoads(live: { activeId: string }) {
+      const handOffPlayback = vi.fn().mockReturnValue(true);
+      const playback = makePlayback({
+        activeVideoId: 'ap-3',
+        getActiveVideoId: () => live.activeId,
+        handOffPlayback,
+      });
+      let resolvePage: (value: null) => void = () => {};
+      mockFetchNextFunnelcakePage.mockImplementation(() => new Promise<null>((resolve) => { resolvePage = resolve; }));
+      const { rerender } = render(pageWithPlayback(path, playback));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'End ap-3' }));
+      vi.mocked(Element.prototype.scrollIntoView).mockClear();
+
+      const deliverNextPage = async () => {
+        autoPlayPagingFeed.count = 4;
+        await act(async () => { resolvePage(null); });
+        rerender(pageWithPlayback(path, playback));
+        await act(async () => {});
+      };
+      return { handOffPlayback, deliverNextPage };
+    }
+
+    it('advances to the first new clip when the ended clip is still active', async () => {
+      const live = { activeId: 'ap-3' };
+      const { handOffPlayback, deliverNextPage } = await endLastClipWhilePageLoads(live);
+
+      await deliverNextPage();
+
+      expect(handOffPlayback).toHaveBeenCalledWith('ap-4');
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    });
+
+    it('drops the advance when the viewer moved to another clip while the page loaded', async () => {
+      const live = { activeId: 'ap-3' };
+      const { handOffPlayback, deliverNextPage } = await endLastClipWhilePageLoads(live);
+
+      live.activeId = 'ap-1';
+      await deliverNextPage();
+
+      expect(handOffPlayback).not.toHaveBeenCalled();
+      expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not pre-buffer the next card under Save-Data', async () => {
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } });
+    try {
+      render(pageWithPlayback(`/video/video-1?source=profile&pubkey=${'e'.repeat(64)}`, makePlayback()));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+
+      const nextCard = await waitFor(() => {
+        const card = document.querySelector('[data-video-id="video-2"]');
+        expect(card).not.toBeNull();
+        return card;
+      });
+      expect(nextCard).toHaveAttribute('data-prepare-media', 'false');
+    } finally {
+      delete (navigator as Navigator & { connection?: unknown }).connection;
+    }
+  });
+
+  describe('playback changes published by the provider', () => {
+    const path = `/video/video-1?source=profile&pubkey=${'e'.repeat(64)}`;
+
+    function renderWithPublisher() {
+      const publish = { current: (_value: PlaybackContextValue) => {} };
+      render(
+        <PlaybackHarness initial={makePlayback()} publish={publish}>
+          <MemoryRouter initialEntries={[path]}>
+            <Routes>
+              <Route path="/video/:id" element={<VideoPage />} />
+            </Routes>
+          </MemoryRouter>
+        </PlaybackHarness>,
+      );
+      return publish;
+    }
+
+    it('does not re-render the feed on an active clip, pause or mute change with Auto-play off', async () => {
+      const publish = renderWithPublisher();
+      fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+      await waitFor(() => expect(screen.getAllByTestId('video-card').length).toBeGreaterThanOrEqual(2));
+
+      const rendersBefore = videoCardRenders.count;
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2' })));
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2', userPausedVideoId: 'video-2' })));
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2', globalMuted: true })));
+
+      expect(videoCardRenders.count).toBe(rendersBefore);
+    });
+
+    it('moves the pre-buffered card along with the active clip with Auto-play on', async () => {
+      const publish = renderWithPublisher();
+      fireEvent.click(screen.getByRole('button', { name: 'Auto-play' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start video' }));
+      await waitFor(() => {
+        expect(document.querySelector('[data-video-id="video-2"]')).toHaveAttribute('data-prepare-media', 'true');
+      });
+
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2' })));
+
+      await waitFor(() => {
+        expect(document.querySelector('[data-video-id="video-3"]')).toHaveAttribute('data-prepare-media', 'true');
+      });
+      expect(document.querySelector('[data-video-id="video-2"]')).toHaveAttribute('data-prepare-media', 'false');
+    });
+
+    it('starts Play all from the clip playing now, not the one the page opened on', () => {
+      const publish = renderWithPublisher();
+      const expectedNpub = nip19.npubEncode('e'.repeat(64));
+      act(() => publish.current(makePlayback({ activeVideoId: 'video-2' })));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
+
+      expect(mockNavigate).toHaveBeenCalledWith(
+        `/profile/${expectedNpub}/play#video-2`,
+        { ownerPubkey: 'e'.repeat(64) },
+      );
+    });
   });
 });

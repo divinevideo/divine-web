@@ -2,7 +2,8 @@
   "common": {
     "language": "Sprak",
     "moreOptions": "Fler alternativ",
-    "playAll": "Spela alla"
+    "playAll": "Spela alla",
+    "autoPlay": "Spela automatiskt"
   },
   "nav": {
     "home": "Hem",
@@ -76,7 +77,12 @@
     "tags": "Taggar",
     "verifiedOnly": "Skapad av manniskor",
     "verifiedOnlyHint": "Visar endast videor med ProofMode-verifiering",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "Bara osedda",
+    "unwatchedClassicsHint": "De populäraste efter ursprungliga Vine-loopar. Visningshistoriken stannar i den här webbläsaren.",
+    "noUnwatchedClassics": "Inga osedda klassiker i den här omgången",
+    "findingUnwatchedClassics": "Letar efter fler klassiker du inte har sett än…",
+    "unwatchedClassicsEnd": "Du är ikapp. Stäng av Bara osedda för att se klassikerna igen."
   },
   "categories": {
     "beauty": "Skonhet",
@@ -342,7 +348,22 @@
     "defaultComment": "Zappad med MKStack!",
     "invoiceCopiedTitle": "Faktura kopierad.",
     "invoiceCopiedDescription": "Klistra in den i din plånbok.",
-    "close": "Stäng"
+    "close": "Stäng",
+    "zapButtonLabel": "Zappa den här kreatören",
+    "walletBalance": "Divine-plånbok: {{amount}} sats",
+    "loginTitle": "Logga in först.",
+    "loginDescription": "Du måste vara inloggad för att skicka en zap.",
+    "zappedTitle": "Zappat.",
+    "zappedDescription": "{{amount}} sats är på väg.",
+    "zappedFromWalletDescription": "{{amount}} sats, direkt från din Divine-plånbok.",
+    "pendingTitle": "Zappen är fortfarande på väg.",
+    "pendingDescription": "Vi vet inte än om den kom fram. Betala inte igen. Kolla ditt saldo om en minut.",
+    "cannotReceiveTitle": "Inga zaps här än.",
+    "cannotReceiveDescription": "Den här kreatören har inte ställt in något sätt att ta emot zaps.",
+    "nwcFailedTitle": "NWC-betalningen misslyckades",
+    "weblnFailedTitle": "WebLN-betalningen misslyckades",
+    "railFailedDescription": "{{error}}. Vi provar ett annat sätt att betala.",
+    "failedTitle": "Zappen misslyckades"
   },
   "walletModal": {
     "walletSettings": "Plånboksinställningar",
@@ -375,7 +396,28 @@
     "connectionUriRequiredTitle": "Anslutnings-URI krävs",
     "connectionUriRequiredDescription": "Ange en giltig NWC-anslutnings-URI.",
     "activeWalletChangedTitle": "Aktiv plånbok ändrad",
-    "activeWalletChangedDescription": "Den valda plånboken är nu aktiv för zaps."
+    "activeWalletChangedDescription": "Den valda plånboken är nu aktiv för zaps.",
+    "divineWallet": "Divine-plånbok",
+    "divineWalletDescription": "Ecash för zaps, inbyggt. Fyll på med Lightning.",
+    "walletLoading": "Öppnar din plånbok...",
+    "walletUnavailable": "Den här inloggningsmetoden kan inte öppna en plånbok.",
+    "walletError": "Vi kunde inte läsa din plånbok, så vi lät den vara. Försök igen om en stund.",
+    "retry": "Försök igen",
+    "mintUrlLabel": "Mint-URL",
+    "addMint": "Lägg till mint",
+    "mintHelp": "En mint håller de sats som din plånbok bygger på. Lägg bara till en du litar på.",
+    "mintAddFailedTitle": "Den minten fungerade inte.",
+    "pendingAmount": "{{amount}} sats håller fortfarande på att bokföras",
+    "depositAmountLabel": "Belopp i sats",
+    "deposit": "Fyll på sats",
+    "depositInvoiceHelp": "Betala den här Lightning-fakturan för att fylla på {{amount}} sats. De dyker upp här när den är betald.",
+    "depositQrAlt": "QR-kod för insättningsfakturan",
+    "copyInvoice": "Kopiera faktura",
+    "cancelDeposit": "Avbryt",
+    "depositLandedTitle": "Sats har landat.",
+    "depositLandedDescription": "{{amount}} sats har lagts till i din plånbok.",
+    "depositFailedTitle": "Det gick inte att skapa fakturan.",
+    "localOnlyNote": "Än så länge ligger ditt saldo i den här webbläsaren. Rensar du webbplatsdata försvinner det."
   },
   "profileHeader": {
     "copyNpubTitle": "Kopiera npub",
@@ -539,6 +581,34 @@
     "signInBody": "Det här innehållet är åldersbegränsat. Logga in så vi kan bekräfta din ålder och ladda videon.",
     "signInButton": "Logga in"
   },
+  "contentWarningOverlay": {
+    "heading": "Innehållsvarning",
+    "flashingLightsNotice": "Innehåller blinkande ljus (varning för ljuskänslighet)",
+    "viewAnyway": "Visa ändå",
+    "labels": {
+      "nudity": "Nakenhet",
+      "sexual": "Sexuellt innehåll",
+      "porn": "Pornografi",
+      "graphicMedia": "Grafiskt material",
+      "violence": "Våld",
+      "selfHarm": "Självskada",
+      "drugs": "Drogbruk",
+      "alcohol": "Alkohol",
+      "tobacco": "Tobak",
+      "gambling": "Spel om pengar",
+      "profanity": "Grovt språk",
+      "hate": "Hatretorik",
+      "harassment": "Trakasserier",
+      "flashingLights": "Blinkande ljus",
+      "aiGenerated": "AI-genererat",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Bedrägeri",
+      "spoiler": "Spoiler",
+      "misleading": "Vilseledande",
+      "sensitive": "Känsligt innehåll"
+    }
+  },
   "badgeDetailModal": {
     "description": "Hela historien om det här märket — vem som delade ut det och när.",
     "title": "Märkesinformation",
@@ -652,7 +722,21 @@
     "noBlockedUsers": "Inga blockerade användare.",
     "toastUnblockedTitle": "Avblockerad",
     "toastUnblockedDescription": "Borttagen från blockerade användare. Deras videor kan dyka upp igen.",
-    "toastUnblockFailed": "Kunde inte avblockera. Försök igen."
+    "toastUnblockFailed": "Kunde inte avblockera. Försök igen.",
+    "nsfwCardTitle": "Vuxeninnehåll (NSFW)",
+    "nsfwCardDescription": "Hantera åtkomst till NSFW-innehåll (18+) för dina inloggade Divine-mobilappar (inklusive iOS) och synkronisera din 18+-bekräftelse.",
+    "nsfwConfirmAdultLabel": "Jag bekräftar att jag är 18 år eller äldre",
+    "nsfwConfirmAdultHint": "Krävs för att låsa upp NSFW-innehållsinställningar för ditt konto.",
+    "nsfwFilterShow": "Visa",
+    "nsfwFilterWarn": "Varna",
+    "nsfwFilterHide": "Filtrera bort",
+    "nsfwLockedForMinor": "Inställningar för vuxeninnehåll är låsta för ditt konto.",
+    "nsfwSignerUnsupported": "Logga in med en NIP-44-kompatibel signerare för att synkronisera NSFW-inställningar mellan enheter.",
+    "nsfwSavedToast": "NSFW-inställningar uppdaterade",
+    "nsfwSaveFailedToast": "Kunde inte spara NSFW-inställningar. Försök igen.",
+    "nsfwStatusUnknown": "Kunde inte bekräfta din kontostatus. Försök igen.",
+    "nsfwLoadFailed": "Kunde inte läsa in dina synkroniserade inställningar. Försök igen innan du ändrar inställningar.",
+    "nsfwRetryButton": "Försök igen"
   },
   "linkedAccountsSettings": {
     "copy": "Kopiera",
@@ -839,10 +923,8 @@
   "videoMetadataForm": {
     "titleLabel": "Titel *",
     "titlePlaceholder": "Namnge din loop",
-    "titleCharCount": "{{count}}/{{max}} tecken",
     "descriptionLabel": "Beskrivning",
     "descriptionPlaceholder": "Säg något om den...",
-    "descriptionCharCount": "{{count}}/{{max}} tecken",
     "hashtagsLabel": "Hashtaggar",
     "hashtagsPlaceholder": "Tagga upp den (tryck Enter)",
     "addHashtagButton": "Lägg till",
@@ -857,7 +939,8 @@
     "publishSuccessTitle": "Din loop är live.",
     "publishSuccessDescription": "Nu kör vi.",
     "publishErrorTitle": "Den kom inte ut.",
-    "publishErrorDescription": "Publiceringen krånglade. Försök igen?"
+    "publishErrorDescription": "Publiceringen krånglade. Försök igen?",
+    "metadataLimitWarning": "Gränsen på 64KB är nådd. Ta bort innehåll för att fortsätta."
   },
   "uploadPage": {
     "loginRequiredTitle": "Inloggning krävs",
@@ -867,6 +950,14 @@
     "createSubtitle": "Spela in en 6-sekunders loopande video och dela med världen",
     "recordWithCameraButton": "Spela in med kamera",
     "cancelButton": "Avbryt"
+  },
+  "recentRestorations": {
+    "title": "Populära återställda Vines",
+    "description": "Sorterat efter ursprungliga Vine-loopar · {{range}}",
+    "empty": "Inga nyligen återställda Vine-videor.",
+    "more": "Läs in fler",
+    "expired": "Det här urvalet har gått ut.",
+    "latest": "Läs in det senaste urvalet"
   },
   "videoPage": {
     "seoTitle": "Video på Divine",
@@ -1034,7 +1125,17 @@
     "reply": "Svarsklistermärke, öppnar det som videon svarar på",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Öppna extern länk?",
-    "linkDialogBody": "Länken öppnas utanför Divine. Kolla adressen innan du fortsätter."
+    "linkDialogBody": "Länken öppnas utanför Divine. Kolla adressen innan du fortsätter.",
+    "pollSignInToVote": "Logga in för att rösta.",
+    "pollVoteFailed": "Din röst gick inte fram. Försök igen.",
+    "pollPublicNoteTitle": "Röster är offentliga",
+    "pollPublicNoteBody": "Alla kan se vad du väljer.",
+    "pollPublicNoteVote": "Rösta",
+    "pollPublicNoteCancel": "Avbryt",
+    "quizRightAnswer": "Rätt svar",
+    "quizWrongAnswer": "Fel svar",
+    "pollVoteCount_one": "{{count}} röst",
+    "pollVoteCount_other": "{{count}} röster"
   },
   "thumbnailPlayer": {
     "videoPreview": "Förhandsvisning av video",
@@ -1493,6 +1594,11 @@
   },
   "uiSheet": {
     "close": "Stäng"
+  },
+  "lazyOverlay": {
+    "loading": "Laddar…",
+    "loadFailed": "Det gick inte att ladda.",
+    "reloadPage": "Ladda om sidan"
   },
   "uiDialog": {
     "close": "Stäng"

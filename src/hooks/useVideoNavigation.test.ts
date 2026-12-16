@@ -67,6 +67,24 @@ describe('useVideoNavigation', () => {
     });
   });
 
+  it('preserves the pinned restoration batch and grid visit in video links', () => {
+    const url = buildVideoNavigationUrl('video-1', {
+      source: 'restorations', restorationBatch: 1_700_002_800, restorationVisitKey: 'original-visit',
+    }, 24);
+    expect(parseVideoNavigationContext(new URL(url, 'https://divine.video').searchParams)).toMatchObject({
+      source: 'restorations', restorationBatch: 1_700_002_800, restorationVisitKey: 'original-visit', currentIndex: 24,
+    });
+    expect(parseVideoNavigationContext(new URLSearchParams('source=restorations&batch=invalid'))?.restorationBatch).toBeUndefined();
+  });
+
+  it('never substitutes relay neighbors for a pinned restorations list', () => {
+    renderHook(() => useVideoNavigation('video-1'), {
+      wrapper: createWrapper('/video/video-1?source=restorations&batch=1700002800'),
+    });
+    expect(mockUseVideoEvents).toHaveBeenCalled();
+    expect(mockUseVideoEvents.mock.calls.every(([options]) => options.enabled === false)).toBe(true);
+  });
+
   it('uses an explicit trending context when featured neighbors are unavailable', () => {
     renderHook(
       () => useVideoNavigation('video-1', { context: { source: 'trending' } }),

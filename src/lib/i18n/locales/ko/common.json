@@ -2,7 +2,8 @@
   "common": {
     "language": "언어",
     "moreOptions": "추가 옵션",
-    "playAll": "모두 재생"
+    "playAll": "모두 재생",
+    "autoPlay": "자동 재생"
   },
   "nav": {
     "home": "홈",
@@ -76,7 +77,12 @@
     "tags": "태그",
     "verifiedOnly": "사람이 만든 콘텐츠",
     "verifiedOnlyHint": "ProofMode 검증이 있는 동영상만 표시합니다",
-    "classicViners": "Classic Viners"
+    "classicViners": "Classic Viners",
+    "unwatchedOnly": "시청하지 않은 영상만",
+    "unwatchedClassicsHint": "Vine 원본 반복 재생 수가 많은 순입니다. 시청 기록은 이 브라우저에 저장됩니다.",
+    "noUnwatchedClassics": "이 목록에 시청하지 않은 클래식이 없어요",
+    "findingUnwatchedClassics": "아직 보지 않은 클래식을 더 찾고 있어요…",
+    "unwatchedClassicsEnd": "모두 확인했어요. 클래식을 다시 보려면 시청하지 않은 영상만을 끄세요."
   },
   "categories": {
     "beauty": "뷰티",
@@ -342,7 +348,22 @@
     "defaultComment": "MKStack로 Zap!",
     "invoiceCopiedTitle": "인보이스 복사됨.",
     "invoiceCopiedDescription": "지갑에 붙여넣으세요.",
-    "close": "닫기"
+    "close": "닫기",
+    "zapButtonLabel": "이 크리에이터에게 Zap 보내기",
+    "walletBalance": "Divine 지갑: {{amount}} sats",
+    "loginTitle": "먼저 로그인하세요.",
+    "loginDescription": "Zap을 보내려면 로그인해야 합니다.",
+    "zappedTitle": "Zap 완료.",
+    "zappedDescription": "{{amount}} sats 전송 중입니다.",
+    "zappedFromWalletDescription": "{{amount}} sats를 Divine 지갑에서 바로 보냈습니다.",
+    "pendingTitle": "Zap이 아직 전송 중입니다.",
+    "pendingDescription": "도착했는지 아직 알 수 없습니다. 다시 결제하지 마세요. 1분 뒤에 잔액을 확인하세요.",
+    "cannotReceiveTitle": "아직 Zap을 받을 수 없습니다.",
+    "cannotReceiveDescription": "이 크리에이터는 아직 Zap을 받을 방법을 설정하지 않았습니다.",
+    "nwcFailedTitle": "NWC 결제 실패",
+    "weblnFailedTitle": "WebLN 결제 실패",
+    "railFailedDescription": "{{error}}. 다른 결제 방법을 시도합니다.",
+    "failedTitle": "Zap 실패"
   },
   "walletModal": {
     "walletSettings": "지갑 설정",
@@ -375,7 +396,28 @@
     "connectionUriRequiredTitle": "연결 URI 필요",
     "connectionUriRequiredDescription": "유효한 NWC 연결 URI를 입력하세요.",
     "activeWalletChangedTitle": "활성 지갑 변경됨",
-    "activeWalletChangedDescription": "선택한 지갑이 zap에 활성화됐어요."
+    "activeWalletChangedDescription": "선택한 지갑이 zap에 활성화됐어요.",
+    "divineWallet": "Divine 지갑",
+    "divineWalletDescription": "Zap을 위한 ecash가 기본으로 들어 있습니다. Lightning으로 충전하세요.",
+    "walletLoading": "지갑을 여는 중...",
+    "walletUnavailable": "이 로그인 방식으로는 지갑을 열 수 없습니다.",
+    "walletError": "지갑을 읽지 못해 아무것도 건드리지 않았습니다. 잠시 후 다시 시도하세요.",
+    "retry": "다시 시도",
+    "mintUrlLabel": "Mint URL 주소",
+    "addMint": "Mint 추가",
+    "mintHelp": "Mint는 지갑에 담긴 sats를 보관합니다. 신뢰하는 곳만 추가하세요.",
+    "mintAddFailedTitle": "그 Mint는 작동하지 않았습니다.",
+    "pendingAmount": "{{amount}} sats 처리 중",
+    "depositAmountLabel": "금액(sats)",
+    "deposit": "sats 추가",
+    "depositInvoiceHelp": "이 Lightning 인보이스를 결제하면 {{amount}} sats가 추가됩니다. 입금되면 여기에 표시됩니다.",
+    "depositQrAlt": "입금 인보이스 QR 코드",
+    "copyInvoice": "인보이스 복사",
+    "cancelDeposit": "취소",
+    "depositLandedTitle": "sats가 도착했습니다.",
+    "depositLandedDescription": "{{amount}} sats가 지갑에 추가되었습니다.",
+    "depositFailedTitle": "인보이스를 만들지 못했습니다.",
+    "localOnlyNote": "지금은 잔액이 이 브라우저에 저장됩니다. 사이트 데이터를 지우면 사라집니다."
   },
   "profileHeader": {
     "copyNpubTitle": "npub 복사",
@@ -539,6 +581,34 @@
     "signInBody": "이 콘텐츠는 연령 제한이 있어요. 로그인하면 나이를 확인하고 비디오를 불러올 수 있어요.",
     "signInButton": "로그인"
   },
+  "contentWarningOverlay": {
+    "heading": "콘텐츠 경고",
+    "flashingLightsNotice": "번쩍이는 불빛을 포함해요 (광과민 주의)",
+    "viewAnyway": "그래도 보기",
+    "labels": {
+      "nudity": "노출",
+      "sexual": "성적 콘텐츠",
+      "porn": "음란물",
+      "graphicMedia": "자극적 매체",
+      "violence": "폭력",
+      "selfHarm": "자해",
+      "drugs": "약물 사용",
+      "alcohol": "알코올",
+      "tobacco": "담배",
+      "gambling": "도박",
+      "profanity": "욕설",
+      "hate": "혐오 발언",
+      "harassment": "괴롭힘",
+      "flashingLights": "번쩍이는 불빛",
+      "aiGenerated": "AI 생성",
+      "deepfake": "딥페이크",
+      "spam": "스팸",
+      "scam": "사기",
+      "spoiler": "스포일러",
+      "misleading": "오해의 소지",
+      "sensitive": "민감한 콘텐츠"
+    }
+  },
   "badgeDetailModal": {
     "description": "이 배지의 전체 이야기 — 누가 언제 발급했는지.",
     "title": "배지 정보",
@@ -652,7 +722,21 @@
     "noBlockedUsers": "차단한 사용자가 없어요.",
     "toastUnblockedTitle": "차단 해제됨",
     "toastUnblockedDescription": "차단된 사용자에서 제거했어요. 영상이 다시 보일 수 있어요.",
-    "toastUnblockFailed": "차단 해제 실패. 다시 시도해 주세요."
+    "toastUnblockFailed": "차단 해제 실패. 다시 시도해 주세요.",
+    "nsfwCardTitle": "성인 콘텐츠 (NSFW)",
+    "nsfwCardDescription": "로그인된 Divine 모바일 앱(iOS 포함)의 만 18세 이상 NSFW 콘텐츠 접근을 관리하고 만 18세 이상 확인 상태를 동기화합니다.",
+    "nsfwConfirmAdultLabel": "만 18세 이상임을 확인합니다",
+    "nsfwConfirmAdultHint": "계정의 NSFW 콘텐츠 설정을 잠금 해제하려면 필요합니다.",
+    "nsfwFilterShow": "표시",
+    "nsfwFilterWarn": "경고",
+    "nsfwFilterHide": "필터링",
+    "nsfwLockedForMinor": "계정에서 성인 콘텐츠 설정이 잠겨 있습니다.",
+    "nsfwSignerUnsupported": "기기 간 NSFW 설정을 동기화하려면 NIP-44 호환 서명자로 로그인하세요.",
+    "nsfwSavedToast": "NSFW 설정이 업데이트되었습니다",
+    "nsfwSaveFailedToast": "NSFW 설정을 저장할 수 없습니다. 다시 시도해 주세요.",
+    "nsfwStatusUnknown": "계정 상태를 확인할 수 없습니다. 다시 시도해 주세요.",
+    "nsfwLoadFailed": "동기화된 설정을 불러올 수 없습니다. 설정을 변경하기 전에 다시 시도해 주세요.",
+    "nsfwRetryButton": "다시 시도"
   },
   "linkedAccountsSettings": {
     "copy": "복사",
@@ -839,10 +923,8 @@
   "videoMetadataForm": {
     "titleLabel": "제목 *",
     "titlePlaceholder": "루프 이름 짓기",
-    "titleCharCount": "{{count}}/{{max}}자",
     "descriptionLabel": "설명",
     "descriptionPlaceholder": "한마디 남겨 보세요...",
-    "descriptionCharCount": "{{count}}/{{max}}자",
     "hashtagsLabel": "해시태그",
     "hashtagsPlaceholder": "태그 추가 (Enter)",
     "addHashtagButton": "추가",
@@ -857,7 +939,8 @@
     "publishSuccessTitle": "루프가 라이브됐어요.",
     "publishSuccessDescription": "갑시다.",
     "publishErrorTitle": "발행 실패.",
-    "publishErrorDescription": "발행이 막혔어요. 다시 시도할까요?"
+    "publishErrorDescription": "발행이 막혔어요. 다시 시도할까요?",
+    "metadataLimitWarning": "64KB 제한에 도달했습니다. 계속하려면 일부 콘텐츠를 삭제하세요."
   },
   "uploadPage": {
     "loginRequiredTitle": "로그인 필요",
@@ -867,6 +950,14 @@
     "createSubtitle": "6초 루프 비디오를 녹화해서 세상과 공유하세요",
     "recordWithCameraButton": "카메라로 녹화",
     "cancelButton": "취소"
+  },
+  "recentRestorations": {
+    "title": "인기 복원 영상",
+    "description": "Vine의 원래 반복 재생 횟수순 · {{range}}",
+    "empty": "최근에 복원된 Vine이 없습니다.",
+    "more": "더 불러오기",
+    "expired": "이 목록은 만료되었습니다.",
+    "latest": "최신 목록 불러오기"
   },
   "videoPage": {
     "seoTitle": "Divine의 비디오",
@@ -1034,7 +1125,17 @@
     "reply": "답글 스티커, 이 동영상이 답하는 대상 열기",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "외부 링크를 열까요?",
-    "linkDialogBody": "이 링크는 Divine 밖에서 열려요. 이동하기 전에 주소를 확인하세요."
+    "linkDialogBody": "이 링크는 Divine 밖에서 열려요. 이동하기 전에 주소를 확인하세요.",
+    "pollSignInToVote": "로그인해야 투표할 수 있어요.",
+    "pollVoteFailed": "투표가 전송되지 않았어요. 다시 시도해 주세요.",
+    "pollPublicNoteTitle": "투표는 공개돼요",
+    "pollPublicNoteBody": "누구나 내가 고른 답을 볼 수 있어요.",
+    "pollPublicNoteVote": "투표하기",
+    "pollPublicNoteCancel": "취소",
+    "quizRightAnswer": "정답",
+    "quizWrongAnswer": "오답",
+    "pollVoteCount_one": "{{count}}표",
+    "pollVoteCount_other": "{{count}}표"
   },
   "thumbnailPlayer": {
     "videoPreview": "비디오 미리보기",
@@ -1493,6 +1594,11 @@
   },
   "uiSheet": {
     "close": "닫기"
+  },
+  "lazyOverlay": {
+    "loading": "불러오는 중…",
+    "loadFailed": "불러오지 못했어요.",
+    "reloadPage": "페이지 새로고침"
   },
   "uiDialog": {
     "close": "닫기"

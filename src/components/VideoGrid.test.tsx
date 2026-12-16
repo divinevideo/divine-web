@@ -265,6 +265,66 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  it('names a tile’s content warning instead of loading its media, and still links to the video', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights'] })]} />);
+
+    expect(screen.getByText('Flashing lights')).toBeInTheDocument();
+    expect(screen.queryByTestId('video-thumbnail-flashing')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('video-player-flashing')).not.toBeInTheDocument();
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/video/flashing');
+  });
+
+  it('blurs an image thumbnail behind a tile’s content warning and loads it lazily', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights'] })]} />);
+
+    const backdrop = screen.getByTestId('content-warning-overlay').querySelector('img');
+    expect(backdrop).toHaveAttribute('src', 'https://media.divine.video/video-1.jpg');
+    expect(backdrop).toHaveAttribute('loading', 'lazy');
+  });
+
+  it('requests nothing behind a tile’s content warning when its thumbnail is the video itself', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({
+      id: 'flashing',
+      contentWarnings: ['flashing-lights'],
+      thumbnailUrl: 'https://media.divine.video/video-1',
+    })]} />);
+
+    expect(screen.getByTestId('content-warning-overlay').querySelector('img')).toBeNull();
+  });
+
+  it('names a tile’s content warnings in its link, whose label replaces the overlay text', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights', 'spoiler'] })]} />);
+
+    expect(screen.getByRole('link')).toHaveAccessibleName('Test video, Content warning, Flashing lights, Spoiler');
+  });
+
+  it('keeps the loop count off a tile covered by a content warning', () => {
+    renderGrid(<VideoGrid videos={[
+      makeVideo({ id: 'flashing', contentWarnings: ['flashing-lights'], loopCount: 1200, isVineMigrated: true }),
+    ]} />);
+
+    expect(screen.getByText('Flashing lights')).toBeInTheDocument();
+    expect(screen.queryByText('1.2K loops')).not.toBeInTheDocument();
+  });
+
+  it('age-gates a tile its creator labeled alcohol', () => {
+    renderGrid(<VideoGrid videos={[makeVideo({ id: 'drinks', contentWarnings: ['alcohol'] })]} />);
+
+    expect(screen.getByText('Log in to view')).toBeInTheDocument();
+    expect(screen.queryByTestId('video-thumbnail-drinks')).not.toBeInTheDocument();
+  });
+
+  it('leaves out tiles their creator labeled 18+ once the viewer hides age-restricted videos', () => {
+    localStorage.setItem('hide-age-restricted-videos', 'true');
+    renderGrid(<VideoGrid videos={[
+      makeVideo({ id: 'drinks', contentWarnings: ['alcohol'] }),
+      makeVideo({ id: 'twist', contentWarnings: ['spoiler'] }),
+    ]} />);
+
+    expect(screen.queryByText('Age-restricted')).not.toBeInTheDocument();
+    expect(screen.getByText('Spoiler')).toBeInTheDocument();
+  });
+
   it('fetches protected thumbnails with auth for verified viewers', async () => {
     mockUseCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
     mockUseAdultVerification.mockReturnValue({

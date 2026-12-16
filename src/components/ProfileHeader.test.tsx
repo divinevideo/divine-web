@@ -24,10 +24,6 @@ vi.mock('./UserListDialog', () => ({
   UserListDialog: () => null,
 }));
 
-vi.mock('@/hooks/useRssFeedAvailable', () => ({
-  useRssFeedAvailable: () => false,
-}));
-
 // Mutable so protected-minor tests can flip the state (#176). Defaults preserve
 // the prior behavior (non-protected, DMs off).
 const pm = vi.hoisted(() => ({

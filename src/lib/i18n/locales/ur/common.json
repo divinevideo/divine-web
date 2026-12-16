@@ -2,7 +2,8 @@
   "common": {
     "language": "زبان",
     "moreOptions": "مزید آپشنز",
-    "playAll": "سب چلائیں"
+    "playAll": "سب چلائیں",
+    "autoPlay": "خودکار پلے"
   },
   "nav": {
     "home": "ہوم",
@@ -76,7 +77,12 @@
     "tags": "ٹیگز",
     "verifiedOnly": "انسان کا بنایا",
     "verifiedOnlyHint": "صرف ProofMode تصدیق شدہ ویڈیوز دکھائی جا رہی ہیں",
-    "classicViners": "کلاسک Viners"
+    "classicViners": "کلاسک Viners",
+    "unwatchedOnly": "صرف ان دیکھی",
+    "unwatchedClassicsHint": "Vine کے اصل لوپس کے لحاظ سے مقبول ترین۔ دیکھنے کی سرگزشت اسی براؤزر میں رہتی ہے۔",
+    "noUnwatchedClassics": "اس بیچ میں کوئی ان دیکھی کلاسک ویڈیو نہیں",
+    "findingUnwatchedClassics": "مزید کلاسک ویڈیوز تلاش کر رہے ہیں جو آپ نے ابھی نہیں دیکھیں…",
+    "unwatchedClassicsEnd": "آپ سب دیکھ چکے ہیں۔ کلاسک ویڈیوز دوبارہ دیکھنے کے لیے صرف ان دیکھی بند کریں۔"
   },
   "categories": {
     "music": "موسیقی",
@@ -342,7 +348,22 @@
     "defaultComment": "MKStack سے زاپ کیا گیا!",
     "invoiceCopiedTitle": "انوائس کاپی ہو گئی۔",
     "invoiceCopiedDescription": "اسے اپنے والٹ میں پیسٹ کریں۔",
-    "close": "بند کریں"
+    "close": "بند کریں",
+    "zapButtonLabel": "اس تخلیق کار کو Zap بھیجیں",
+    "walletBalance": "Divine والیٹ: {{amount}} sats",
+    "loginTitle": "پہلے لاگ اِن کریں۔",
+    "loginDescription": "Zap بھیجنے کے لیے آپ کا سائن اِن ہونا ضروری ہے۔",
+    "zappedTitle": "Zap بھیج دیا۔",
+    "zappedDescription": "{{amount}} sats راستے میں ہیں۔",
+    "zappedFromWalletDescription": "{{amount}} sats، سیدھے آپ کے Divine والیٹ سے۔",
+    "pendingTitle": "Zap ابھی راستے میں ہے۔",
+    "pendingDescription": "ابھی معلوم نہیں کہ یہ پہنچا یا نہیں۔ دوبارہ ادائیگی نہ کریں۔ ایک منٹ بعد اپنا بیلنس دیکھیں۔",
+    "cannotReceiveTitle": "یہاں ابھی zaps وصول نہیں ہو سکتے۔",
+    "cannotReceiveDescription": "اس تخلیق کار نے ابھی zaps وصول کرنے کا کوئی طریقہ ترتیب نہیں دیا۔",
+    "nwcFailedTitle": "NWC ادائیگی ناکام ہو گئی",
+    "weblnFailedTitle": "WebLN ادائیگی ناکام ہو گئی",
+    "railFailedDescription": "{{error}}۔ ادائیگی کا دوسرا طریقہ آزما رہے ہیں۔",
+    "failedTitle": "Zap ناکام ہو گیا"
   },
   "walletModal": {
     "walletSettings": "والٹ ترتیبات",
@@ -375,7 +396,28 @@
     "connectionUriRequiredTitle": "کنکشن URI درکار ہے",
     "connectionUriRequiredDescription": "براہِ کرم درست NWC کنکشن URI درج کریں۔",
     "activeWalletChangedTitle": "فعال والٹ بدل گیا",
-    "activeWalletChangedDescription": "منتخب والٹ اب زاپ کے لیے فعال ہے۔"
+    "activeWalletChangedDescription": "منتخب والٹ اب زاپ کے لیے فعال ہے۔",
+    "divineWallet": "Divine والیٹ",
+    "divineWalletDescription": "zaps کے لیے ecash، پہلے سے شامل۔ Lightning سے ٹاپ اَپ کریں۔",
+    "walletLoading": "آپ کا والیٹ کھولا جا رہا ہے...",
+    "walletUnavailable": "سائن اِن کا یہ طریقہ والیٹ نہیں کھول سکتا۔",
+    "walletError": "آپ کا والیٹ پڑھا نہیں جا سکا، اس لیے ہم نے اسے نہیں چھیڑا۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+    "retry": "دوبارہ کوشش کریں",
+    "mintUrlLabel": "mint کا URL",
+    "addMint": "mint شامل کریں",
+    "mintHelp": "mint آپ کے والیٹ کے sats سنبھالتا ہے۔ صرف وہی شامل کریں جس پر آپ کو بھروسا ہو۔",
+    "mintAddFailedTitle": "وہ mint کام نہیں کر سکا۔",
+    "pendingAmount": "{{amount}} sats ابھی طے ہو رہے ہیں",
+    "depositAmountLabel": "رقم sats میں",
+    "deposit": "sats شامل کریں",
+    "depositInvoiceHelp": "{{amount}} sats شامل کرنے کے لیے یہ Lightning انوائس ادا کریں۔ ادائیگی پہنچتے ہی وہ یہاں نظر آئیں گے۔",
+    "depositQrAlt": "ڈپازٹ انوائس کا QR کوڈ",
+    "copyInvoice": "انوائس کاپی کریں",
+    "cancelDeposit": "منسوخ کریں",
+    "depositLandedTitle": "sats پہنچ گئے۔",
+    "depositLandedDescription": "آپ کے والیٹ میں {{amount}} sats شامل ہو گئے۔",
+    "depositFailedTitle": "وہ انوائس نہیں بن سکی۔",
+    "localOnlyNote": "فی الحال آپ کا بیلنس اسی براؤزر میں محفوظ ہے۔ سائٹ کا ڈیٹا صاف کرنے سے یہ ختم ہو جائے گا۔"
   },
   "profileHeader": {
     "copyNpubTitle": "npub کاپی کریں",
@@ -539,6 +581,34 @@
     "signInBody": "اس مواد پر عمر کی پابندی ہے۔ سائن اِن کریں تاکہ ہم آپ کی عمر کی تصدیق کر کے ویڈیو لوڈ کر سکیں۔",
     "signInButton": "سائن اِن"
   },
+  "contentWarningOverlay": {
+    "heading": "مواد انتباہ",
+    "flashingLightsNotice": "چمکتی روشنیوں پر مشتمل (روشنی سے حساسیت کا انتباہ)",
+    "viewAnyway": "پھر بھی دیکھیں",
+    "labels": {
+      "nudity": "عریانیت",
+      "sexual": "جنسی مواد",
+      "porn": "فحش مواد",
+      "graphicMedia": "گرافک میڈیا",
+      "violence": "تشدد",
+      "selfHarm": "خود کو نقصان",
+      "drugs": "منشیات کا استعمال",
+      "alcohol": "شراب",
+      "tobacco": "تمباکو",
+      "gambling": "جوا",
+      "profanity": "گالم گلوچ",
+      "hate": "نفرت انگیز تقریر",
+      "harassment": "ہراسانی",
+      "flashingLights": "چمکتی روشنیاں",
+      "aiGenerated": "AI تیار کردہ",
+      "deepfake": "ڈیپ فیک",
+      "spam": "اسپیم",
+      "scam": "فراڈ/دھوکہ",
+      "spoiler": "اسپوائلر",
+      "misleading": "گمراہ کن",
+      "sensitive": "حساس مواد"
+    }
+  },
   "badgeDetailModal": {
     "description": "اس بیج کی پوری کہانی — کس نے اور کب جاری کیا۔",
     "title": "بیج کی تفصیلات",
@@ -652,7 +722,21 @@
     "noBlockedUsers": "کوئی بلاک صارف نہیں۔",
     "toastUnblockedTitle": "اَن بلاک کر دیا گیا",
     "toastUnblockedDescription": "بلاک صارفین سے ہٹا دیا گیا۔ ان کی ویڈیوز دوبارہ دکھائی دے سکتی ہیں۔",
-    "toastUnblockFailed": "اَن بلاک ناکام۔ دوبارہ کوشش کریں۔"
+    "toastUnblockFailed": "اَن بلاک ناکام۔ دوبارہ کوشش کریں۔",
+    "nsfwCardTitle": "بالغوں کا مواد (NSFW)",
+    "nsfwCardDescription": "اپنی سائن ان کردہ Divine موبائل ایپس (بشمول iOS) کے لیے 18+ NSFW مواد تک رسائی کا نظم کریں اور اپنی 18+ تصدیق ہم آہنگ کریں۔",
+    "nsfwConfirmAdultLabel": "میں تصدیق کرتا/کرتی ہوں کہ میری عمر 18 سال یا اس سے زیادہ ہے",
+    "nsfwConfirmAdultHint": "اپنے اکاؤنٹ کے لیے NSFW مواد کی ترتیبات کھولنے کے لیے ضروری ہے۔",
+    "nsfwFilterShow": "دکھائیں",
+    "nsfwFilterWarn": "تنبیہ",
+    "nsfwFilterHide": "فلٹر کریں",
+    "nsfwLockedForMinor": "آپ کے اکاؤنٹ کے لیے بالغوں کے مواد کی ترتیبات مقفل ہیں۔",
+    "nsfwSignerUnsupported": "تمام آلات پر NSFW ترتیبات ہم آہنگ کرنے کے لیے NIP-44 مطابقت رکھنے والے سائنر سے لاگ ان کریں۔",
+    "nsfwSavedToast": "NSFW ترجیحات اپ ڈیٹ ہو گئیں",
+    "nsfwSaveFailedToast": "NSFW ترجیحات محفوظ نہیں ہو سکیں۔ براہ کرم دوبارہ کوشش کریں۔",
+    "nsfwStatusUnknown": "آپ کے اکاؤنٹ کی حیثیت کی تصدیق نہیں ہو سکی۔ براہ کرم دوبارہ کوشش کریں۔",
+    "nsfwLoadFailed": "آپ کی ہم آہنگ ترجیحات لوڈ نہیں ہو سکیں۔ ترتیبات تبدیل کرنے سے پہلے دوبارہ کوشش کریں۔",
+    "nsfwRetryButton": "دوبارہ کوشش کریں"
   },
   "linkedAccountsSettings": {
     "copy": "کاپی",
@@ -839,10 +923,8 @@
   "videoMetadataForm": {
     "titleLabel": "عنوان *",
     "titlePlaceholder": "اپنے لوپ کا نام رکھیں",
-    "titleCharCount": "{{count}}/{{max}} حروف",
     "descriptionLabel": "تفصیل",
     "descriptionPlaceholder": "اس کے بارے میں کچھ لکھیں...",
-    "descriptionCharCount": "{{count}}/{{max}} حروف",
     "hashtagsLabel": "ہیش ٹیگز",
     "hashtagsPlaceholder": "ٹیگ لگائیں (Enter دبائیں)",
     "addHashtagButton": "شامل کریں",
@@ -857,7 +939,8 @@
     "publishSuccessTitle": "آپ کا لوپ لائیو ہے۔",
     "publishSuccessDescription": "چلیں جی۔",
     "publishErrorTitle": "باہر نہیں جا سکا۔",
-    "publishErrorDescription": "شائع کرتے وقت اٹک گیا۔ دوبارہ کوشش کریں؟"
+    "publishErrorDescription": "شائع کرتے وقت اٹک گیا۔ دوبارہ کوشش کریں؟",
+    "metadataLimitWarning": "64KB کی حد پوری ہو گئی۔ جاری رکھنے کے لیے کچھ مواد ہٹائیں۔"
   },
   "uploadPage": {
     "loginRequiredTitle": "لاگ اِن درکار ہے",
@@ -867,6 +950,14 @@
     "createSubtitle": "دنیا کے ساتھ بانٹنے کے لیے 6 سیکنڈ کی لوپنگ ویڈیو ریکارڈ کریں",
     "recordWithCameraButton": "کیمرے سے ریکارڈ کریں",
     "cancelButton": "منسوخ"
+  },
+  "recentRestorations": {
+    "title": "مقبول بحال شدہ وائنز",
+    "description": "وائن کے اصل لوپس کے حساب سے ترتیب · {{range}}",
+    "empty": "ابھی حال ہی میں کوئی وائن بحال نہیں ہوئی۔",
+    "more": "مزید لوڈ کریں",
+    "expired": "اس فہرست کی مدت ختم ہو گئی۔",
+    "latest": "تازہ ترین فہرست لوڈ کریں"
   },
   "videoPage": {
     "seoTitle": "Divine پر ویڈیو",
@@ -1034,7 +1125,17 @@
     "reply": "جواب اسٹیکر، وہ کھولتا ہے جس کا یہ ویڈیو جواب ہے",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "بیرونی لنک کھولیں؟",
-    "linkDialogBody": "یہ لنک Divine سے باہر کھلتا ہے۔ آگے جانے سے پہلے ایڈریس دیکھ لیں۔"
+    "linkDialogBody": "یہ لنک Divine سے باہر کھلتا ہے۔ آگے جانے سے پہلے ایڈریس دیکھ لیں۔",
+    "pollSignInToVote": "ووٹ دینے کے لیے سائن ان کریں۔",
+    "pollVoteFailed": "آپ کا ووٹ نہیں پہنچا۔ دوبارہ کوشش کریں۔",
+    "pollPublicNoteTitle": "ووٹ عوامی ہوتے ہیں",
+    "pollPublicNoteBody": "کوئی بھی دیکھ سکتا ہے کہ آپ کیا چنتے ہیں۔",
+    "pollPublicNoteVote": "ووٹ دیں",
+    "pollPublicNoteCancel": "منسوخ",
+    "quizRightAnswer": "درست جواب",
+    "quizWrongAnswer": "غلط جواب",
+    "pollVoteCount_one": "{{count}} ووٹ",
+    "pollVoteCount_other": "{{count}} ووٹ"
   },
   "thumbnailPlayer": {
     "videoPreview": "ویڈیو پریویو",
@@ -1493,6 +1594,11 @@
   },
   "uiSheet": {
     "close": "بند کریں"
+  },
+  "lazyOverlay": {
+    "loading": "لوڈ ہو رہا ہے…",
+    "loadFailed": "یہ لوڈ نہیں ہو سکا۔",
+    "reloadPage": "صفحہ دوبارہ لوڈ کریں"
   },
   "uiDialog": {
     "close": "بند کریں"

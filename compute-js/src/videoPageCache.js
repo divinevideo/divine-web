@@ -1,6 +1,8 @@
 // ABOUTME: KV stale-while-revalidate handler for edge-rendered video pages
 // ABOUTME: Purges cached entries on definite 404/410 takedowns while serving stale only on transient errors
 
+import { getStaticAssetCacheKey } from './staticContent.js';
+
 const VIDEO_PAGE_CACHE_TTL_SECONDS = 300;
 const VIDEO_PAGE_STALE_MAX_AGE_SECONDS = 3600;
 const VIDEO_PAGE_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=300';
@@ -14,15 +16,18 @@ const VIDEO_PAGE_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=30
  */
 export async function resolveCachedVideoPage({
   videoId,
+  isLegacyAlias = false,
   staticAssets,
   contentStore,
   fetchVideoMetadataWithStatus,
   renderVideoPage,
   createHeaders,
+  createResponse = (html, headers) => new Response(html, { status: 200, headers }),
   waitUntil,
   nowSeconds = () => Math.floor(Date.now() / 1000),
 }) {
-  const CACHE_KEY = `page:video:${videoId}`;
+  const CACHE_KEY = `page:${isLegacyAlias ? 'v' : 'video'}:${videoId}`;
+  const assetKey = getStaticAssetCacheKey(staticAssets);
 
   let staleEntry = null;
 
@@ -32,15 +37,12 @@ export async function resolveCachedVideoPage({
     if (cached) {
       const parsed = JSON.parse(await cached.text());
       const age = nowSeconds() - parsed.timestamp;
-      if (parsed.assetMainJs === staticAssets.mainJs) {
+      if (parsed.assetKey === assetKey) {
         if (age < VIDEO_PAGE_CACHE_TTL_SECONDS) {
-          return new Response(parsed.html, {
-            status: 200,
-            headers: createHeaders({
-              cacheControl: VIDEO_PAGE_CACHE_CONTROL,
-              noindex: Boolean(parsed.ageRestricted),
-            }),
-          });
+          return createResponse(parsed.html, createHeaders({
+            cacheControl: VIDEO_PAGE_CACHE_CONTROL,
+            noindex: Boolean(parsed.ageRestricted),
+          }));
         }
         if (age < VIDEO_PAGE_STALE_MAX_AGE_SECONDS && parsed.html) {
           staleEntry = {
@@ -84,12 +86,12 @@ export async function resolveCachedVideoPage({
     }
 
     const ageRestricted = Boolean(lookup.meta.age_restricted);
-    const html = renderVideoPage({ video: lookup.meta, videoId, staticAssets });
+    const html = renderVideoPage({ video: lookup.meta, videoId, isLegacyAlias, staticAssets });
 
     const putPromise = contentStore.put(CACHE_KEY, JSON.stringify({
       html,
       timestamp: nowSeconds(),
-      assetMainJs: staticAssets.mainJs,
+      assetKey,
       ageRestricted,
     })).catch((e) => {
       console.error('Video page cache write error:', e.message);
@@ -108,34 +110,25 @@ export async function resolveCachedVideoPage({
     waitUntil(refreshVideoPage(true).catch((e) => {
       console.error(`Background video page refresh failed for ${videoId}:`, e.message);
     }));
-    return new Response(staleEntry.html, {
-      status: 200,
-      headers: createHeaders({
-        cacheControl: VIDEO_PAGE_CACHE_CONTROL,
-        noindex: staleEntry.ageRestricted,
-      }),
-    });
+    return createResponse(staleEntry.html, createHeaders({
+      cacheControl: VIDEO_PAGE_CACHE_CONTROL,
+      noindex: staleEntry.ageRestricted,
+    }));
   }
 
   const refreshed = await refreshVideoPage(false);
   if (refreshed.status === 'ok') {
-    return new Response(refreshed.html, {
-      status: 200,
-      headers: createHeaders({
-        cacheControl: VIDEO_PAGE_CACHE_CONTROL,
-        noindex: refreshed.ageRestricted,
-      }),
-    });
+    return createResponse(refreshed.html, createHeaders({
+      cacheControl: VIDEO_PAGE_CACHE_CONTROL,
+      noindex: refreshed.ageRestricted,
+    }));
   }
 
   if (refreshed.status === 'error' && staleEntry) {
-    return new Response(staleEntry.html, {
-      status: 200,
-      headers: createHeaders({
-        cacheControl: VIDEO_PAGE_CACHE_CONTROL,
-        noindex: staleEntry.ageRestricted,
-      }),
-    });
+    return createResponse(staleEntry.html, createHeaders({
+      cacheControl: VIDEO_PAGE_CACHE_CONTROL,
+      noindex: staleEntry.ageRestricted,
+    }));
   }
 
   return null;

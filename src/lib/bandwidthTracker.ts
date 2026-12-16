@@ -1,6 +1,7 @@
 // ABOUTME: Tracks video load performance to estimate user bandwidth
 // ABOUTME: Uses historical load times to select optimal video quality (480p/720p/original)
 
+import { readMediaUrl } from './archiveMedia';
 import { debugLog } from './debug';
 
 export type BandwidthTier = 'low' | 'medium' | 'high';
@@ -189,24 +190,12 @@ export function getOptimalVideoUrl(
   videoUrl: string,
   forceQuality?: '480p' | '720p' | 'adaptive' | 'original'
 ): string {
-  // Only apply to media.divine.video URLs
-  if (!videoUrl.includes('media.divine.video/')) {
+  // Derive a fallback only from the parent blob of the selected playback URL.
+  const source = readMediaUrl(videoUrl);
+  if (!source?.hash || source.parsed.hostname !== 'media.divine.video' || source.parsed.pathname.includes('/hls/')) {
     return videoUrl;
   }
-
-  // Don't modify if already an HLS URL
-  if (videoUrl.includes('/hls/')) {
-    return videoUrl;
-  }
-
-  // Extract hash from URL
-  const match = videoUrl.match(/media\.divine\.video\/([a-f0-9]+)/i);
-  if (!match) {
-    return videoUrl;
-  }
-
-  const hash = match[1];
-  const baseUrl = `https://media.divine.video/${hash}`;
+  const baseUrl = `https://media.divine.video/${source.hash}`;
 
   // If forcing a specific quality
   if (forceQuality) {

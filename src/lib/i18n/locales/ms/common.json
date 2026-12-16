@@ -2,7 +2,8 @@
   "common": {
     "language": "Bahasa",
     "moreOptions": "Pilihan lanjut",
-    "playAll": "Mainkan semua"
+    "playAll": "Mainkan semua",
+    "autoPlay": "Main automatik"
   },
   "nav": {
     "home": "Utama",
@@ -76,7 +77,12 @@
     "tags": "Tag",
     "verifiedOnly": "Buatan Manusia",
     "verifiedOnlyHint": "Menunjukkan hanya video dengan pengesahan ProofMode",
-    "classicViners": "Viner Klasik"
+    "classicViners": "Viner Klasik",
+    "unwatchedOnly": "Yang belum ditonton sahaja",
+    "unwatchedClassicsHint": "Paling popular mengikut gelung asal Vine. Sejarah tontonan kekal dalam pelayar ini.",
+    "noUnwatchedClassics": "Tiada video klasik yang belum ditonton dalam kumpulan ini",
+    "findingUnwatchedClassics": "Mencari lebih banyak video klasik yang belum anda tonton…",
+    "unwatchedClassicsEnd": "Anda sudah melihat semuanya. Matikan Yang belum ditonton sahaja untuk menonton semula video klasik."
   },
   "categories": {
     "music": "Muzik",
@@ -342,7 +348,22 @@
     "defaultComment": "Di-zap dengan MKStack!",
     "invoiceCopiedTitle": "Invois disalin.",
     "invoiceCopiedDescription": "Tampalkannya ke dompet anda.",
-    "close": "Tutup"
+    "close": "Tutup",
+    "zapButtonLabel": "Zap pencipta ini",
+    "walletBalance": "Dompet Divine: {{amount}} sats",
+    "loginTitle": "Log masuk dahulu.",
+    "loginDescription": "Anda perlu log masuk untuk menghantar zap.",
+    "zappedTitle": "Zap dihantar.",
+    "zappedDescription": "{{amount}} sats, dalam perjalanan.",
+    "zappedFromWalletDescription": "{{amount}} sats, terus dari dompet Divine anda.",
+    "pendingTitle": "Zap masih dalam perjalanan.",
+    "pendingDescription": "Kami belum pasti sama ada ia sudah sampai. Jangan bayar lagi. Semak baki anda sebentar lagi.",
+    "cannotReceiveTitle": "Belum ada zap di sini.",
+    "cannotReceiveDescription": "Pencipta ini belum menetapkan cara untuk menerima zap.",
+    "nwcFailedTitle": "Pembayaran NWC gagal",
+    "weblnFailedTitle": "Pembayaran WebLN gagal",
+    "railFailedDescription": "{{error}}. Mencuba cara bayaran lain.",
+    "failedTitle": "Zap gagal"
   },
   "walletModal": {
     "walletSettings": "Tetapan Dompet",
@@ -375,7 +396,28 @@
     "connectionUriRequiredTitle": "URI sambungan diperlukan",
     "connectionUriRequiredDescription": "Sila masukkan URI sambungan NWC yang sah.",
     "activeWalletChangedTitle": "Dompet aktif ditukar",
-    "activeWalletChangedDescription": "Dompet yang dipilih kini aktif untuk zap."
+    "activeWalletChangedDescription": "Dompet yang dipilih kini aktif untuk zap.",
+    "divineWallet": "Dompet Divine",
+    "divineWalletDescription": "Ecash untuk zap, sedia terbina. Tambah nilai melalui Lightning.",
+    "walletLoading": "Membuka dompet anda...",
+    "walletUnavailable": "Kaedah log masuk ini tidak boleh membuka dompet.",
+    "walletError": "Dompet anda tidak dapat dibaca, jadi kami tidak mengusiknya. Cuba lagi sebentar lagi.",
+    "retry": "Cuba lagi",
+    "mintUrlLabel": "URL mint",
+    "addMint": "Tambah mint",
+    "mintHelp": "Mint menyimpan sats di sebalik dompet anda. Tambah hanya yang anda percayai.",
+    "mintAddFailedTitle": "Mint itu tidak berfungsi.",
+    "pendingAmount": "{{amount}} sats masih diproses",
+    "depositAmountLabel": "Jumlah dalam sats",
+    "deposit": "Tambah sats",
+    "depositInvoiceHelp": "Bayar invois Lightning ini untuk menambah {{amount}} sats. Ia akan muncul di sini sebaik bayaran masuk.",
+    "depositQrAlt": "Kod QR invois deposit",
+    "copyInvoice": "Salin invois",
+    "cancelDeposit": "Batal",
+    "depositLandedTitle": "Sats sudah masuk.",
+    "depositLandedDescription": "{{amount}} sats ditambah ke dompet anda.",
+    "depositFailedTitle": "Invois itu tidak dapat dibuat.",
+    "localOnlyNote": "Buat masa ini baki anda disimpan dalam pelayar ini. Mengosongkan data laman akan membuangnya."
   },
   "profileHeader": {
     "copyNpubTitle": "Salin npub",
@@ -539,6 +581,34 @@
     "signInBody": "Kandungan ini dihadkan mengikut umur. Log masuk supaya kami dapat mengesahkan umur anda dan memuatkan video.",
     "signInButton": "Log masuk"
   },
+  "contentWarningOverlay": {
+    "heading": "Amaran Kandungan",
+    "flashingLightsNotice": "Mengandungi cahaya berkelip (amaran fotosensitiviti)",
+    "viewAnyway": "Lihat Juga",
+    "labels": {
+      "nudity": "Kebogelan",
+      "sexual": "Kandungan Seksual",
+      "porn": "Pornografi",
+      "graphicMedia": "Media Grafik",
+      "violence": "Keganasan",
+      "selfHarm": "Mencederakan Diri",
+      "drugs": "Penggunaan Dadah",
+      "alcohol": "Alkohol",
+      "tobacco": "Tembakau",
+      "gambling": "Perjudian",
+      "profanity": "Bahasa Kasar",
+      "hate": "Ucapan Kebencian",
+      "harassment": "Gangguan",
+      "flashingLights": "Cahaya Berkelip",
+      "aiGenerated": "Dijana AI",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Penipuan/Scam",
+      "spoiler": "Spoiler",
+      "misleading": "Mengelirukan",
+      "sensitive": "Kandungan Sensitif"
+    }
+  },
   "badgeDetailModal": {
     "description": "Kisah penuh lencana ini — siapa yang mengeluarkannya dan bila.",
     "title": "Butiran Lencana",
@@ -652,7 +722,21 @@
     "noBlockedUsers": "Tiada pengguna disekat.",
     "toastUnblockedTitle": "Sekatan dibuka",
     "toastUnblockedDescription": "Dibuang daripada pengguna disekat. Video mereka boleh muncul semula.",
-    "toastUnblockFailed": "Gagal membuka sekatan. Sila cuba lagi."
+    "toastUnblockFailed": "Gagal membuka sekatan. Sila cuba lagi.",
+    "nsfwCardTitle": "Kandungan dewasa (NSFW)",
+    "nsfwCardDescription": "Urus akses kandungan NSFW 18+ untuk aplikasi mudah alih Divine yang log masuk (termasuk iOS) dan segerakkan pengesahan 18+ anda.",
+    "nsfwConfirmAdultLabel": "Saya mengesahkan bahawa saya berumur 18 tahun ke atas",
+    "nsfwConfirmAdultHint": "Diperlukan untuk membuka tetapan kandungan NSFW bagi akaun anda.",
+    "nsfwFilterShow": "Tunjukkan",
+    "nsfwFilterWarn": "Amaran",
+    "nsfwFilterHide": "Tapis keluar",
+    "nsfwLockedForMinor": "Tetapan kandungan dewasa dikunci untuk akaun anda.",
+    "nsfwSignerUnsupported": "Log masuk dengan penandatangan serasi NIP-44 untuk menyegerakkan tetapan NSFW merentas peranti.",
+    "nsfwSavedToast": "Keutamaan NSFW dikemas kini",
+    "nsfwSaveFailedToast": "Tidak dapat menyimpan keutamaan NSFW. Sila cuba lagi.",
+    "nsfwStatusUnknown": "Tidak dapat mengesahkan status akaun anda. Sila cuba lagi.",
+    "nsfwLoadFailed": "Tidak dapat memuatkan keutamaan disegerakkan anda. Cuba lagi sebelum menukar tetapan.",
+    "nsfwRetryButton": "Cuba lagi"
   },
   "linkedAccountsSettings": {
     "copy": "Salin",
@@ -839,10 +923,8 @@
   "videoMetadataForm": {
     "titleLabel": "Tajuk *",
     "titlePlaceholder": "Namakan gelung anda",
-    "titleCharCount": "{{count}}/{{max}} aksara",
     "descriptionLabel": "Penerangan",
     "descriptionPlaceholder": "Cakap sesuatu tentangnya...",
-    "descriptionCharCount": "{{count}}/{{max}} aksara",
     "hashtagsLabel": "Hashtag",
     "hashtagsPlaceholder": "Tagkan ia (tekan Enter)",
     "addHashtagButton": "Tambah",
@@ -857,7 +939,8 @@
     "publishSuccessTitle": "Gelung anda dah siar.",
     "publishSuccessDescription": "Jom.",
     "publishErrorTitle": "Tak keluar pun.",
-    "publishErrorDescription": "Penerbitan tersangkut. Cuba lagi?"
+    "publishErrorDescription": "Penerbitan tersangkut. Cuba lagi?",
+    "metadataLimitWarning": "Had 64KB dicapai. Alih keluar sesetengah kandungan untuk meneruskan."
   },
   "uploadPage": {
     "loginRequiredTitle": "Log Masuk Diperlukan",
@@ -867,6 +950,14 @@
     "createSubtitle": "Rakam video gelung 6 saat untuk dikongsi dengan dunia",
     "recordWithCameraButton": "Rakam dengan Kamera",
     "cancelButton": "Batal"
+  },
+  "recentRestorations": {
+    "title": "Vine popular yang dipulihkan",
+    "description": "Disusun mengikut bilangan gelung asal di Vine · {{range}}",
+    "empty": "Tiada Vine yang baru dipulihkan.",
+    "more": "Muatkan lagi",
+    "expired": "Kumpulan ini telah tamat tempoh.",
+    "latest": "Muatkan kumpulan terkini"
   },
   "videoPage": {
     "seoTitle": "Video di Divine",
@@ -1034,7 +1125,17 @@
     "reply": "Pelekat balasan, membuka apa yang dibalas oleh video ini",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Buka pautan luaran?",
-    "linkDialogBody": "Pautan ini dibuka di luar Divine. Semak alamatnya sebelum anda teruskan."
+    "linkDialogBody": "Pautan ini dibuka di luar Divine. Semak alamatnya sebelum anda teruskan.",
+    "pollSignInToVote": "Log masuk untuk mengundi.",
+    "pollVoteFailed": "Undian anda tidak dihantar. Cuba lagi.",
+    "pollPublicNoteTitle": "Undian adalah awam",
+    "pollPublicNoteBody": "Sesiapa pun boleh melihat pilihan anda.",
+    "pollPublicNoteVote": "Undi",
+    "pollPublicNoteCancel": "Batal",
+    "quizRightAnswer": "Jawapan betul",
+    "quizWrongAnswer": "Jawapan salah",
+    "pollVoteCount_one": "{{count}} undian",
+    "pollVoteCount_other": "{{count}} undian"
   },
   "thumbnailPlayer": {
     "videoPreview": "Pratonton Video",
@@ -1493,6 +1594,11 @@
   },
   "uiSheet": {
     "close": "Tutup"
+  },
+  "lazyOverlay": {
+    "loading": "Sedang dimuatkan…",
+    "loadFailed": "Ini tidak dapat dimuatkan.",
+    "reloadPage": "Muat semula halaman"
   },
   "uiDialog": {
     "close": "Tutup"

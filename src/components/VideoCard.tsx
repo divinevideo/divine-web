@@ -1,7 +1,7 @@
 // ABOUTME: Video card component for displaying individual videos in feeds
 // ABOUTME: Shows video player, metadata, author info, and social interactions
 
-import { useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
+import { lazy, useState, useCallback, useRef, useMemo, useEffect, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Heart, Repeat as Repeat2, ChatCircle as MessageCircle, Share, Eye, DotsThreeVertical as MoreVertical, Flag, UserMinus as UserX, Trash as Trash2, SpeakerHigh as Volume2, SpeakerX as VolumeX, Code, Users, ListPlus, DownloadSimple as Download, ArrowsOutSimple as Maximize2, ClosedCaptioning as Captions, PushPin as Pin, PushPinSlash as PinOff, ArrowClockwise } from '@phosphor-icons/react';
 import { Card, CardContent, type CardAccent } from '@/components/ui/card';
@@ -9,16 +9,10 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { VideoPlayer } from '@/components/VideoPlayer';
-import { VideoCommentsModal } from '@/components/VideoCommentsModal';
-import { VideoReactionsModal } from '@/components/VideoReactionsModal';
 import { useVideoReactions } from '@/hooks/useVideoReactions';
 import { ThumbnailPlayer } from '@/components/ThumbnailPlayer';
 import { NoteContent } from '@/components/NoteContent';
 import { InlineNostrText } from '@/components/InlineNostrText';
-import { AddToListDialog } from '@/components/AddToListDialog';
-import { ReportContentDialog } from '@/components/ReportContentDialog';
-import { DeleteVideoDialog } from '@/components/DeleteVideoDialog';
-import { ViewSourceDialog } from '@/components/ViewSourceDialog';
 import { VideoVerificationBadgeRow } from '@/components/VideoVerificationBadgeRow';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -35,9 +29,12 @@ import { useVideosInLists } from '@/hooks/useVideoLists';
 import { enhanceAuthorData } from '@/lib/generateProfile';
 import { genUserName } from '@/lib/genUserName';
 import { resolveDisplayName } from '@/lib/resolveDisplayName';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from '@/lib/dateFormat';
 import type { ParsedVideoData } from '@/types/video';
 import { SHORT_VIDEO_KIND, supportsDivineVideoInteractions } from '@/types/video';
+import { ZapButton } from '@/components/ZapButton';
+import { isNutzapSendEnabled } from '@/config/wallet';
+import { zapTargetFromVideo } from '@/lib/zaps/zapTarget';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { cn } from '@/lib/utils';
 import { formatClassicVineViewBreakdown, formatLoopCount, formatCount } from '@/lib/formatUtils';
@@ -47,7 +44,8 @@ import { buildVideoNavigationUrl, type VideoNavigationContext } from '@/hooks/us
 import { useToast } from '@/hooks/useToast';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
-import { getPrimaryHlsUrl } from '@/lib/videoParser';
+import { getInitialHlsUrl, isClassicVineVideo } from '@/lib/divineMediaUrls';
+import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
 import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
@@ -56,7 +54,48 @@ import { useSubtitles } from '@/hooks/useSubtitles';
 import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
+import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
+import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
+import { LazyOverlay } from '@/components/LazyOverlay';
+import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
+
+const loadVideoCommentsModal = () => import('@/components/VideoCommentsModal');
+const loadVideoReactionsModal = () => import('@/components/VideoReactionsModal');
+const loadAddToListDialog = () => import('@/components/AddToListDialog');
+const loadReportContentDialog = () => import('@/components/ReportContentDialog');
+const loadDeleteVideoDialog = () => import('@/components/DeleteVideoDialog');
+const loadViewSourceDialog = () => import('@/components/ViewSourceDialog');
+
+// Kept out of the entry chunk, then fetched once the page is idle (see the effect in
+// VideoCard) so a first tap opens them at once.
+const DIALOG_LOADERS = [
+  loadVideoCommentsModal,
+  loadVideoReactionsModal,
+  loadAddToListDialog,
+  loadReportContentDialog,
+  loadDeleteVideoDialog,
+  loadViewSourceDialog,
+];
+
+const VideoCommentsModal = lazy(() =>
+  loadVideoCommentsModal().then((m) => ({ default: m.VideoCommentsModal }))
+);
+const VideoReactionsModal = lazy(() =>
+  loadVideoReactionsModal().then((m) => ({ default: m.VideoReactionsModal }))
+);
+const AddToListDialog = lazy(() =>
+  loadAddToListDialog().then((m) => ({ default: m.AddToListDialog }))
+);
+const ReportContentDialog = lazy(() =>
+  loadReportContentDialog().then((m) => ({ default: m.ReportContentDialog }))
+);
+const DeleteVideoDialog = lazy(() =>
+  loadDeleteVideoDialog().then((m) => ({ default: m.DeleteVideoDialog }))
+);
+const ViewSourceDialog = lazy(() =>
+  loadViewSourceDialog().then((m) => ({ default: m.ViewSourceDialog }))
+);
 
 // Shared by the controls laid over a playing video. The ghost button's base
 // classes already round and center them and size their icons. Only colors and the
@@ -79,6 +118,10 @@ interface VideoCardProps {
   onLoadedData?: () => void;
   onEnterFullscreen?: () => void;
   onPlaybackStarted?: () => void;
+  onEnded?: () => void;
+  loopPlayback?: boolean;
+  prepareMedia?: boolean;
+  maxPlaybackDuration?: number;
   isLiked?: boolean;
   isReposted?: boolean;
   likeCount?: number;
@@ -114,6 +157,10 @@ export function VideoCard({
   onLoadedData,
   onEnterFullscreen,
   onPlaybackStarted,
+  onEnded,
+  loopPlayback = true,
+  prepareMedia = false,
+  maxPlaybackDuration,
   isLiked = false,
   isReposted = false,
   likeCount = 0,
@@ -136,27 +183,14 @@ export function VideoCard({
   // The tier itself is used internally by getOptimalVideoUrl
   const _bandwidthTier = useBandwidthTier();
 
-  // Compute optimal HLS URL based on current bandwidth tier
-  // This dynamically selects 480p/720p/adaptive based on observed load performance
-  const optimalHlsUrl = getOptimalVideoUrl(video.videoUrl);
-  // Classic Vine detection — used for HLS skip and forced square aspect ratio
-  // Vine shut down Jan 17, 2017 (unix 1484611200) — videos with originalVineTimestamp
-  // before that date are almost certainly classic Vines even without origin/platform tags
-  const isClassicVine = video.isVineMigrated ||
-    (video.originalVineTimestamp !== undefined && video.originalVineTimestamp < 1484611200);
-  // Skip optional HLS for short-form videos — HLS adds 2 extra round-trips (manifest + segment)
-  // that are unnecessary for small ~6-second videos (~2-4MB). Direct MP4 loads in a single request.
-  // Classic Vines also skip HLS because the transcoder distorts square 480x480 aspect ratio.
-  // Only use HLS for longer content (>60s) if divine ever supports it.
-  const isShortForm = !video.duration || video.duration <= 60;
+  const isClassicVine = isClassicVineVideo(video);
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
   const [mp4Failed, setMp4Failed] = useState(false);
   // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
   const hlsFallbackUrl = mp4Failed && video.videoUrl?.includes('media.divine.video')
-    ? video.hlsUrl || optimalHlsUrl
+    ? video.hlsUrl || getOptimalVideoUrl(video.videoUrl)
     : undefined;
-  const effectiveHlsUrl = getPrimaryHlsUrl(video) || hlsFallbackUrl
-    || ((isClassicVine || isShortForm) ? undefined : (video.hlsUrl || (optimalHlsUrl !== video.videoUrl ? optimalHlsUrl : undefined)));
+  const effectiveHlsUrl = getInitialHlsUrl(video) || hlsFallbackUrl;
   const { user: currentUser } = useCurrentUser();
   // Determine layout: use prop if provided, otherwise always vertical (text below video)
   const effectiveLayout = layout ?? 'vertical';
@@ -189,6 +223,26 @@ export function VideoCard({
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showViewSourceDialog, setShowViewSourceDialog] = useState(false);
   const [showReactionsModal, setShowReactionsModal] = useState<'likes' | 'reposts' | null>(null);
+  const [lastReactionsModalType, setLastReactionsModalType] = useState<'likes' | 'reposts' | null>(null);
+  const [hasOpenedComments, setHasOpenedComments] = useState(showComments);
+
+  useEffect(() => {
+    if (showComments) {
+      setHasOpenedComments(true);
+    }
+  }, [showComments]);
+
+  useEffect(() => {
+    if (showReactionsModal !== null) {
+      setLastReactionsModalType(showReactionsModal);
+    }
+  }, [showReactionsModal]);
+
+  useEffect(() => {
+    prefetchWhenIdle(DIALOG_LOADERS);
+  }, []);
+  // Keyed by video so a card reused for another video covers it again.
+  const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
   // Calculate initial aspect ratio from video dimensions, or use sensible defaults
   // Classic Vine videos were ALWAYS 1:1 square — ignore any dim tag or transcoder dimensions
   const hasDeclaredDimensions = !!video.dimensions;
@@ -333,7 +387,16 @@ export function VideoCard({
   const timestamp = video.originalVineTimestamp || video.createdAt;
 
   const date = new Date(timestamp * 1000);
-  const isAgeGated = video.ageRestricted === true && (!currentUser || !isAdultVerified);
+  const isAgeGated = requiresAgeVerification(video) && (!currentUser || !isAdultVerified);
+  // Nothing behind a content warning loads or plays until the viewer reveals it.
+  const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
+  const isMediaCovered = isAgeGated || showContentWarning;
+
+  useEffect(() => {
+    if (activeVideoId === video.id && (isMediaCovered || videoError)) {
+      notifyActiveVideoBuffering(video.id, false);
+    }
+  }, [activeVideoId, isMediaCovered, videoError, video.id]);
 
   // The Unmute label shows only while it fits on one row beside captions. A
   // wrapped row climbs over the subtitles, and a squeezed pill spills its label,
@@ -356,7 +419,7 @@ export function VideoCard({
     const observer = new ResizeObserver(fitLabel);
     observer.observe(group.parentElement ?? group);
     return () => observer.disconnect();
-  }, [globalMuted, hasSubtitles, unmuteLabel, isPlaying, videoError, isAgeGated]);
+  }, [globalMuted, hasSubtitles, unmuteLabel, isPlaying, videoError, isMediaCovered]);
 
   // Calculate timeAgo only for pre-2025 videos
   const isFrom2025 = date.getFullYear() >= 2025;
@@ -390,9 +453,17 @@ export function VideoCard({
     openLoginDialog();
   };
 
+  const closeComments = () => onCloseComments?.();
+  const closeAddToListDialog = () => setShowAddToListDialog(false);
+  const closeReportDialog = () => setShowReportDialog(false);
+  const closeReportUserDialog = () => setShowReportUserDialog(false);
+  const closeDeleteDialog = () => setShowDeleteDialog(false);
+  const closeViewSourceDialog = () => setShowViewSourceDialog(false);
+  const closeReactions = () => setShowReactionsModal(null);
+
   const handleCloseCommentsModal = (open: boolean) => {
     if (!open) {
-      onCloseComments?.();
+      closeComments();
     }
   };
 
@@ -427,6 +498,7 @@ export function VideoCard({
       setIsPlaying(false);
       setShowThumbnailDuringStartup(false);
     }
+    onEnded?.();
   };
 
   useEffect(() => {
@@ -570,21 +642,27 @@ export function VideoCard({
   return (
     <>
       {/* Comments Modal */}
-      {supportsDivineInteractions && <VideoCommentsModal
-        video={video}
-        open={showComments}
-        onOpenChange={handleCloseCommentsModal}
-      />}
+      {supportsDivineInteractions && (showComments || hasOpenedComments) && (
+        <LazyOverlay open={showComments} onClose={closeComments}>
+          <VideoCommentsModal
+            video={video}
+            open={showComments}
+            onOpenChange={handleCloseCommentsModal}
+          />
+        </LazyOverlay>
+      )}
 
       {/* Add to List Dialog */}
       {supportsDivineInteractions && video.vineId && showAddToListDialog && (
-        <AddToListDialog
-          videoId={video.vineId}
-          videoEventId={video.id}
-          videoPubkey={video.pubkey}
-          open={showAddToListDialog}
-          onClose={() => setShowAddToListDialog(false)}
-        />
+        <LazyOverlay onClose={closeAddToListDialog}>
+          <AddToListDialog
+            videoId={video.vineId}
+            videoEventId={video.id}
+            videoPubkey={video.pubkey}
+            open={showAddToListDialog}
+            onClose={closeAddToListDialog}
+          />
+        </LazyOverlay>
       )}
 
     <Card variant="brand" accent={accent} className={cn('overflow-hidden', className)}>
@@ -659,6 +737,12 @@ export function VideoCard({
                   hideLabel={hideAgeRestricted ? t('moderationSettings.showAgeRestrictedVideos') : undefined}
                   title={video.title || video.content}
                 />
+              ) : showContentWarning ? (
+                <ContentWarningOverlay
+                  labels={video.contentWarnings ?? []}
+                  thumbnailUrl={getContentWarningBackdropUrl(video)}
+                  onReveal={() => setRevealedWarningsFor(video.id)}
+                />
               ) : !isPlaying ? (
                 <ThumbnailPlayer
                   videoData={video}
@@ -686,10 +770,13 @@ export function VideoCard({
                     poster={video.thumbnailUrl}
                     blurhash={video.blurhash}
                     isPriority={isPriority}
+                    prepareMedia={prepareMedia}
+                    loopPlayback={loopPlayback}
                     className="w-full h-full"
                     onLoadStart={() => setVideoError(false)}
                     onError={handleVideoError}
                     onEnded={handleVideoEnd}
+                    maxPlaybackDuration={maxPlaybackDuration}
                     onLoadedData={onLoadedData}
                     onPlaybackStarted={handlePlaybackStarted}
                     onVideoDimensions={handleVideoDimensions}
@@ -733,7 +820,7 @@ export function VideoCard({
                 </div>
               )}
 
-              {isPlaying && !videoError && !isAgeGated && (
+              {isPlaying && !videoError && !isMediaCovered && (
                 <div
                   ref={soundControlsRef}
                   className={cn(
@@ -795,7 +882,7 @@ export function VideoCard({
               )}
 
               {/* Fullscreen button overlay - bottom left corner */}
-              {isPlaying && !videoError && onEnterFullscreen && (
+              {isPlaying && !videoError && !isMediaCovered && onEnterFullscreen && (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -1004,6 +1091,12 @@ export function VideoCard({
             <MessageCircle className="h-4 w-4" />
             {commentCount > 0 && <span className="text-xs">{formatCount(commentCount)}</span>}
           </Button>
+
+          {/* Shown when the creator can be paid: a Lightning address in the profile the
+              feed already loaded, or (with nutzaps on) a wallet checked when the dialog opens. */}
+          {(rawMetadata?.lud16 || rawMetadata?.lud06 || isNutzapSendEnabled()) && (
+            <ZapButton target={zapTargetFromVideo(video)} className={cn(!isHorizontal && 'px-2')} />
+          )}
           </>}
 
           <Button
@@ -1120,50 +1213,62 @@ export function VideoCard({
 
     {/* Dialogs */}
     {showReportDialog && (
-      <ReportContentDialog
-        open={showReportDialog}
-        onClose={() => setShowReportDialog(false)}
-        eventId={video.id}
-        pubkey={video.pubkey}
-        contentType="video"
-      />
+      <LazyOverlay onClose={closeReportDialog}>
+        <ReportContentDialog
+          open={showReportDialog}
+          onClose={closeReportDialog}
+          eventId={video.id}
+          pubkey={video.pubkey}
+          contentType="video"
+        />
+      </LazyOverlay>
     )}
 
     {showReportUserDialog && (
-      <ReportContentDialog
-        open={showReportUserDialog}
-        onClose={() => setShowReportUserDialog(false)}
-        pubkey={video.pubkey}
-        contentType="user"
-      />
+      <LazyOverlay onClose={closeReportUserDialog}>
+        <ReportContentDialog
+          open={showReportUserDialog}
+          onClose={closeReportUserDialog}
+          pubkey={video.pubkey}
+          contentType="user"
+        />
+      </LazyOverlay>
     )}
 
     {supportsDivineInteractions && showDeleteDialog && (
-      <DeleteVideoDialog
-        open={showDeleteDialog}
-        onClose={() => setShowDeleteDialog(false)}
-        onConfirm={handleDeleteVideo}
-        video={video}
-        isDeleting={isDeleting}
-      />
+      <LazyOverlay onClose={closeDeleteDialog}>
+        <DeleteVideoDialog
+          open={showDeleteDialog}
+          onClose={closeDeleteDialog}
+          onConfirm={handleDeleteVideo}
+          video={video}
+          isDeleting={isDeleting}
+        />
+      </LazyOverlay>
     )}
 
     {showViewSourceDialog && (
-      <ViewSourceDialog
-        open={showViewSourceDialog}
-        onClose={() => setShowViewSourceDialog(false)}
-        video={video}
-        title={t('videoCard.viewSourceDialogTitle')}
-      />
+      <LazyOverlay onClose={closeViewSourceDialog}>
+        <ViewSourceDialog
+          open={showViewSourceDialog}
+          onClose={closeViewSourceDialog}
+          video={video}
+          title={t('videoCard.viewSourceDialogTitle')}
+        />
+      </LazyOverlay>
     )}
 
     {/* Reactions Modal - shows who liked/reposted */}
-    <VideoReactionsModal
-      open={showReactionsModal !== null}
-      onOpenChange={(open) => !open && setShowReactionsModal(null)}
-      reactions={reactions}
-      type={showReactionsModal || 'likes'}
-    />
+    {(showReactionsModal !== null || lastReactionsModalType !== null) && (
+      <LazyOverlay open={showReactionsModal !== null} onClose={closeReactions}>
+        <VideoReactionsModal
+          open={showReactionsModal !== null}
+          onOpenChange={(open) => !open && closeReactions()}
+          reactions={reactions}
+          type={showReactionsModal ?? lastReactionsModalType ?? 'likes'}
+        />
+      </LazyOverlay>
+    )}
     </>
   );
 }

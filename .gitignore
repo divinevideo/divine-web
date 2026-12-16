@@ -28,6 +28,7 @@ dist-ssr
 .env
 .env.*
 !.env.example
+!.env.production
 .mcp.json
 
 # Wrangler
@@ -38,6 +39,10 @@ dist-ssr
 
 # Obsolete local agent acknowledgement files
 .ai-ack
+
+# Build-time pre-burned iconic classics snapshots
+src/data/iconicClassics.generated.json
+public/iconic-classics.json
 
 # Git worktrees
 .worktrees/

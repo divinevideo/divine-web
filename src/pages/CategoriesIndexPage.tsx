@@ -5,7 +5,7 @@ import { SmartLink } from '@/components/SmartLink';
 import { useSeoMeta } from '@unhead/react';
 import { useCategories } from '@/hooks/useCategories';
 import { Skeleton } from '@/components/ui/skeleton';
-import { getTranslatedCategoryLabel } from '@/lib/constants/categories';
+import { getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
 import { useTranslation } from 'react-i18next';
 
 export function CategoriesIndexPage() {

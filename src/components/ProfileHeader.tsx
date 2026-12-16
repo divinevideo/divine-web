@@ -31,7 +31,6 @@ import {
 import { UserPlus, UserCheck, CheckCircle, PencilSimple as Pencil, Copy, DotsThreeVertical as MoreVertical, Flag, Play, Repeat, CircleNotch as Loader2, XCircle, LinkSimple as Link2, Code, Rss, Prohibit } from '@phosphor-icons/react';
 import { useNavigate } from 'react-router-dom';
 import { feedUrls } from '@/lib/feedUrls';
-import { useRssFeedAvailable } from '@/hooks/useRssFeedAvailable';
 import { useDmComposeGuard } from '@/hooks/useDmComposeGuard';
 import { ReportContentDialog } from '@/components/ReportContentDialog';
 import { UserListDialog } from '@/components/UserListDialog';
@@ -115,7 +114,6 @@ export function ProfileHeader({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const subdomainNavigate = useSubdomainNavigate();
-  const rssFeedAvailable = useRssFeedAvailable();
   const [showReportDialog, setShowReportDialog] = useState(false);
   const [showBlockDialog, setShowBlockDialog] = useState(false);
   const [showUnblockDialog, setShowUnblockDialog] = useState(false);
@@ -456,17 +454,15 @@ export function ProfileHeader({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            {rssFeedAvailable && (
-              <a
-                href={feedUrls.userVideos(nip19.npubEncode(pubkey))}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={t('profileHeader.subscribeRss')}
-                className="inline-flex items-center justify-center rounded-md p-2 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
-              >
-                <Rss className="h-4 w-4" />
-              </a>
-            )}
+            <a
+              href={feedUrls.userVideos(nip19.npubEncode(pubkey))}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={t('profileHeader.subscribeRss')}
+              className="inline-flex items-center justify-center rounded-md p-2 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+            >
+              <Rss className="h-4 w-4" />
+            </a>
           </div>
         )}
       </div>

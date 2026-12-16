@@ -20,7 +20,7 @@ import { resolveDisplayName } from '@/lib/resolveDisplayName';
 import { buildListPath } from '@/lib/eventRouting';
 import { CreateListDialog } from '@/components/CreateListDialog';
 import { CreatePeopleListDialog } from '@/components/CreatePeopleListDialog';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from '@/lib/dateFormat';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import type { VideoList as VideoListModel } from '@/lib/parseVideoListFromEvent';
 

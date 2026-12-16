@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { VideoPlayer } from '@/components/VideoPlayer';
+import { AgeVerificationOverlay } from '@/components/AgeVerificationOverlay';
+import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
 import { VideoStickerOverlay } from '@/components/VideoStickerOverlay';
 import { VideoCommentsModal } from '@/components/VideoCommentsModal';
 import { VideoReactionsModal } from '@/components/VideoReactionsModal';
@@ -23,18 +25,20 @@ import { useVideosInLists } from '@/hooks/useVideoLists';
 import { useMuteItem } from '@/hooks/useModeration';
 import { useDeleteVideo } from '@/hooks/useDeleteVideo';
 import { useIsOwnVideo } from '@/hooks/useIsOwnVideo';
+import { useAdultVerification } from '@/hooks/useAdultVerification';
+import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useToast } from '@/hooks/useToast';
 import { enhanceAuthorData } from '@/lib/generateProfile';
 import { genUserName } from '@/lib/genUserName';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from '@/lib/dateFormat';
 import { formatClassicVineViewBreakdown, formatCount, formatLoopCount } from '@/lib/formatUtils';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import { useBadges } from '@/hooks/useBadges';
 import { InlineBadges } from '@/components/InlineBadges';
 import { cn } from '@/lib/utils';
 import { MuteType } from '@/types/moderation';
-import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
-import { getPrimaryHlsUrl } from '@/lib/videoParser';
+import { getInitialHlsUrl } from '@/lib/divineMediaUrls';
+import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { SmartLink } from '@/components/SmartLink';
 import type { ViewTrafficSource } from '@/hooks/useViewEventPublisher';
@@ -44,12 +48,15 @@ import { supportsDivineVideoInteractions, type ParsedVideoData } from '@/types/v
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
 
 interface FullscreenVideoItemProps {
+  retryMutedAutoplay?: boolean;
   video: ParsedVideoData;
   isActive: boolean;
+  prepareMedia?: boolean;
   playbackId?: string;
   trafficSource?: ViewTrafficSource;
   onBack: () => void;
   onEnded?: () => void;
+  onPlaybackReady?: () => void;
   loopPlayback?: boolean;
   onLike: () => void;
   onRepost: () => void;
@@ -64,12 +71,18 @@ interface FullscreenVideoItemProps {
   viewCount?: number;
 }
 
+// The age gate unmounts once the viewer is verified, which brings the player in.
+const noop = () => {};
+
 export function FullscreenVideoItem({
+  retryMutedAutoplay,
   video,
   isActive,
+  prepareMedia = false,
   playbackId,
   onBack,
   onEnded,
+  onPlaybackReady,
   loopPlayback = true,
   onLike,
   onRepost,
@@ -85,22 +98,17 @@ export function FullscreenVideoItem({
   trafficSource,
 }: FullscreenVideoItemProps) {
   const { t } = useTranslation();
+  const { isVerified: isAdultVerified } = useAdultVerification();
+  // Keyed by video so an item reused for another video covers it again.
+  const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
+  const isAgeGated = requiresAgeVerification(video) && !isAdultVerified;
+  // Nothing behind a content warning loads or plays until the viewer reveals it.
+  const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
+  const isMediaCovered = isAgeGated || showContentWarning;
   // Subscribe to bandwidth tier changes for adaptive HLS quality
   const _bandwidthTier = useBandwidthTier();
 
-  // Compute optimal HLS URL based on current bandwidth tier
-  const optimalHlsUrl = getOptimalVideoUrl(video.videoUrl);
-  // Classic Vine detection — used for HLS skip and forced square aspect ratio
-  // Vine shut down Jan 17, 2017 (unix 1484611200) — videos with originalVineTimestamp
-  // before that date are almost certainly classic Vines even without origin/platform tags
-  const isClassicVine = video.isVineMigrated ||
-    (video.originalVineTimestamp !== undefined && video.originalVineTimestamp < 1484611200);
-  // SKIP HLS for short-form videos — HLS adds 2 extra round-trips (manifest + segment)
-  // that are unnecessary for small ~6-second videos (~2-4MB). Direct MP4 loads in a single request.
-  // Classic Vines also skip HLS because the transcoder distorts square 480x480 aspect ratio.
-  const isShortForm = !video.duration || video.duration <= 60;
-  const effectiveHlsUrl = getPrimaryHlsUrl(video)
-    || ((isClassicVine || isShortForm) ? undefined : (video.hlsUrl || (optimalHlsUrl !== video.videoUrl ? optimalHlsUrl : undefined)));
+  const effectiveHlsUrl = getInitialHlsUrl(video);
 
   const [showComments, setShowComments] = useState(false);
   const [videoError, setVideoError] = useState(false);
@@ -119,7 +127,7 @@ export function FullscreenVideoItem({
     videoElementRef.current = node;
     setVideoElement(node);
   }, []);
-  const { globalMuted, setGlobalMuted, setActiveVideo, setUserPaused } = useVideoPlayback();
+  const { globalMuted, setGlobalMuted, setActiveVideo, getActiveVideoId, setUserPaused } = useVideoPlayback();
   const { cues: subtitleCues, hasSubtitles } = useSubtitles(video);
   // Subtitles default to ON when available, independent of mute state
   const [subtitlesVisible, setSubtitlesVisible] = useState(true);
@@ -130,10 +138,10 @@ export function FullscreenVideoItem({
   const { mutate: deleteVideo, isPending: isDeleting } = useDeleteVideo();
   const isOwnVideo = useIsOwnVideo(video);
   const supportsDivineInteractions = supportsDivineVideoInteractions(video);
-  const { data: reactions } = useVideoReactions(video.id, video.pubkey, video.vineId, { enabled: supportsDivineInteractions });
+  const { data: reactions } = useVideoReactions(video.id, video.pubkey, video.vineId, { enabled: isActive && supportsDivineInteractions });
   const { data: lists } = useVideosInLists(
-    supportsDivineInteractions ? video.vineId ?? undefined : undefined,
-    supportsDivineInteractions ? video.id : undefined,
+    isActive && supportsDivineInteractions ? video.vineId ?? undefined : undefined,
+    isActive && supportsDivineInteractions ? video.id : undefined,
   );
   const playbackCountLabel = video.isVineMigrated
     ? formatClassicVineViewBreakdown(viewCount, video.loopCount ?? 0)
@@ -145,7 +153,7 @@ export function FullscreenVideoItem({
     initialAvatar: video.authorAvatar,
   });
   const author = enhanceAuthorData(authorData.data, video.pubkey);
-  const badgesQuery = useBadges(video.pubkey);
+  const badgesQuery = useBadges(isActive ? video.pubkey : undefined);
   const metadata = author.metadata;
 
   // Use raw author data to detect real vs generated names
@@ -183,15 +191,22 @@ export function FullscreenVideoItem({
 
   // Set this video as active when it becomes visible
   useEffect(() => {
-    if (isActive) {
-      setActiveVideo(playbackId ?? video.id);
+    const targetPlaybackId = playbackId ?? video.id;
+    if (isActive && getActiveVideoId?.() !== targetPlaybackId) {
+      setActiveVideo(targetPlaybackId);
     }
-  }, [isActive, playbackId, video.id, setActiveVideo]);
+  }, [isActive, playbackId, video.id, setActiveVideo, getActiveVideoId]);
+
+  useEffect(() => {
+    if (isActive && (isMediaCovered || videoError)) {
+      notifyActiveVideoBuffering(playbackId ?? video.id, false);
+    }
+  }, [isActive, isMediaCovered, videoError, playbackId, video.id]);
 
   // Handle tap on video area to toggle play/pause
   const handleOverlayClick = useCallback(() => {
-    // Toggle this item's own video element. The fullscreen feed mounts every
-    // item, so multiple <video> elements are in the document at once;
+    // Toggle this item's own video element. The fullscreen feed keeps its
+    // immediate neighbors mounted, so multiple <video> elements can coexist;
     // document.querySelector('video') would grab the first one, not the one the
     // user tapped. Use the ref VideoPlayer forwards to its <video>.
     const videoEl = videoElementRef.current;
@@ -267,7 +282,7 @@ export function FullscreenVideoItem({
     >
       {/* Video player - full screen, behind overlay */}
       <div className="absolute inset-0 z-0 flex items-center justify-center">
-        {!videoError ? (
+        {isMediaCovered ? null : !videoError ? (
           <VideoPlayer
             ref={setVideoElementRef}
             videoId={video.id}
@@ -277,7 +292,13 @@ export function FullscreenVideoItem({
             fallbackUrls={video.fallbackVideoUrls}
             poster={video.thumbnailUrl}
             blurhash={video.blurhash}
+            isPriority={isActive}
+            prepareMedia={prepareMedia}
+            manageVisibility={false}
+            retryMutedAutoplay={retryMutedAutoplay}
             className="w-full h-full object-contain"
+            onLoadedData={onPlaybackReady}
+            onPlaybackStarted={onPlaybackReady}
             onError={() => setVideoError(true)}
             onEnded={onEnded}
             loopPlayback={loopPlayback}
@@ -316,8 +337,23 @@ export function FullscreenVideoItem({
           onClick={handleOverlayClick}
         />
 
+        {/* Above the tap area so its buttons take clicks; the controls below stay on top */}
+        {isMediaCovered && (
+          <div className="absolute inset-0 z-0 pointer-events-auto">
+            {isAgeGated ? (
+              <AgeVerificationOverlay onVerified={noop} thumbnailUrl={video.thumbnailUrl} />
+            ) : (
+              <ContentWarningOverlay
+                labels={video.contentWarnings ?? []}
+                thumbnailUrl={getContentWarningBackdropUrl(video)}
+                onReveal={() => setRevealedWarningsFor(video.id)}
+              />
+            )}
+          </div>
+        )}
+
         {/* Buttons over the stickers in the frames, above the tap area */}
-        {!videoError && (
+        {!videoError && !isMediaCovered && (
           <VideoStickerOverlay
             videoElement={videoElement}
             video={video}

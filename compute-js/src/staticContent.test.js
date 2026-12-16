@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { extractStaticAssetsFromHtml, hasViteEntryScript, readPublishedStaticFile } from './staticContent.js';
+import {
+  extractStaticAssetsFromHtml,
+  hasViteEntryScript,
+  readPublishedStaticFile,
+} from './staticContent.js';
 
 function createStore(entries) {
   return {
@@ -22,7 +26,7 @@ describe('hasViteEntryScript', () => {
 });
 
 describe('extractStaticAssetsFromHtml', () => {
-  it('selects the Vite app entry instead of the first module script', () => {
+  it('selects the Vite app entry instead of the first module script and preserves secondary module scripts', () => {
     const html = `
       <script type="module" src="/assets/stripSignInCode-AbCd.js"></script>
       <link rel="stylesheet" href="/assets/index-EfGh.css">
@@ -32,6 +36,27 @@ describe('extractStaticAssetsFromHtml', () => {
     expect(extractStaticAssetsFromHtml(html)).toEqual({
       mainJs: '/assets/index-IjKl.js',
       mainCss: '/assets/index-EfGh.css',
+      modulePreloads: [],
+      extraScripts: ['/assets/stripSignInCode-AbCd.js'],
+    });
+  });
+
+  it('extracts deduped modulepreload chunk hrefs regardless of attribute order and excludes mainJs', () => {
+    const html = `
+      <link rel="modulepreload" crossorigin href="/assets/vendor-react-1234.js">
+      <link href="/assets/vendor-query-5678.js" rel="modulepreload" crossorigin>
+      <link rel="modulepreload" href="/assets/vendor-react-1234.js" crossorigin>
+      <link rel="modulepreload" href="/assets/index-IjKl.js" crossorigin>
+      <link rel="stylesheet" crossorigin href="/assets/index-EfGh.css">
+      <script type="module" crossorigin src="/assets/stripSignInCode-AbCd.js"></script>
+      <script type="module" crossorigin src="/assets/index-IjKl.js"></script>
+    `;
+
+    expect(extractStaticAssetsFromHtml(html)).toEqual({
+      mainJs: '/assets/index-IjKl.js',
+      mainCss: '/assets/index-EfGh.css',
+      modulePreloads: ['/assets/vendor-react-1234.js', '/assets/vendor-query-5678.js'],
+      extraScripts: ['/assets/stripSignInCode-AbCd.js'],
     });
   });
 

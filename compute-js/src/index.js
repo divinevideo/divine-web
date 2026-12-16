@@ -2,6 +2,7 @@
 // ABOUTME: Handles www redirects, external redirects, NIP-05 from KV, subdomain profiles, dynamic OG tags, and SPA fallback
 
 /// <reference types="@fastly/js-compute" />
+import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../../src/lib/archiveMedia.ts';
 import { env } from 'fastly:env';
 import { KVStore } from 'fastly:kv-store';
 import { SecretStore } from 'fastly:secret-store';
@@ -14,7 +15,7 @@ import { buildCrawlerHtml, cleanText } from './ogTags.js';
 import { hexToNpub, decodeNpubToHex } from './bech32.js';
 import { buildAccountPortabilityRedirectResponse, buildWwwRedirectResponse } from './hostRedirect.js';
 import { applyStaticResponseHeaders } from './staticResponseHeaders.js';
-import { extractStaticAssetsFromHtml, readPublishedStaticFile } from './staticContent.js';
+import { extractStaticAssetsFromHtml, getStaticAssetCacheKey, readPublishedStaticFile, readPublishedStaticIndex } from './staticContent.js';
 import {
   handleAtUsernameOg,
   handleHashtagOgTags,
@@ -22,9 +23,10 @@ import {
   handleDiscoveryOgTags,
   handleApexOgTags,
 } from './crawlerHandlers.js';
-import { isAddressableVideoRouteId, transformVideoApiResponse } from './videoMetadata.js';
+import { decodeRouteId, isAddressableVideoRouteId, transformVideoApiResponse, videoPageCanonicalUrl } from './videoMetadata.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 import { compactVideoForHydration, normalizeFeedResponse } from './feedHydration.js';
+import { loadPreburnedIconicClassics, PREBURNED_ICONIC_CLASSICS_PATH } from './iconicClassics.js';
 import { renderEmbedPage } from './embedPage.js';
 import {
   EMBED_WIDGET_ASSET,
@@ -32,9 +34,20 @@ import {
   applyEmbedWidgetHeaders,
   isEmbedWidgetPath,
 } from './embedWidget.js';
-import { createEdgeTemplateHeaders } from './templateCachePolicy.js';
+import {
+  compressHtmlResponse,
+  createEdgeTemplateHeaders,
+  getClientClass,
+  CRAWLER_VARY_HEADERS,
+} from './templateCachePolicy.js';
+import {
+  profileNotFoundResponse,
+  uncacheableHostResponse,
+  withHostVary,
+  withNoStoreOnError,
+} from './hostCachePolicy.js';
 import { feedPagePath, renderFeedPage, renderVideoPage, renderProfilePage, renderSearchPage } from './templates/pages.js';
-import { isSearchCrawler, searchFeedFallbackTab, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
+import { isSearchCrawler, isSearchFeedPath, searchFeedFallbackTab, shouldServeFeedToSearchCrawler } from './searchCrawler.js';
 
 const publisherServer = PublisherServer.fromStaticPublishRc(rc);
 const DEFAULT_OG_IMAGE = 'https://divine.video/og.png';
@@ -42,17 +55,22 @@ const DEFAULT_SITE_DESCRIPTION = 'Watch and share 6-second looping videos on the
 
 // Cached static asset paths (extracted from built index.html)
 let _staticAssets = null;
+let _staticShellKey = null;
 
 /**
  * Extract JS/CSS asset paths from the built index.html in KV store.
- * Caches the result for the lifetime of the worker instance.
+ * Reuses the parsed shell when the caller specifies the same published version.
  */
-async function getStaticAssets() {
-  if (_staticAssets) return _staticAssets;
+async function getStaticAssets(options) {
+  const shellKey = options?.index?.['/index.html']?.key;
+  if (_staticAssets && (!options || (shellKey && shellKey === _staticShellKey))) {
+    return _staticAssets;
+  }
 
   try {
-    const { body, sha256 } = await readPublishedStaticFile('/index.html');
+    const { body, sha256 } = await readPublishedStaticFile('/index.html', options);
     _staticAssets = extractStaticAssetsFromHtml(body);
+    _staticShellKey = `sha256:${sha256}`;
     if (!_staticAssets) {
       console.error('Published index.html is missing the Vite app entry script, sha256:', sha256.slice(0, 16) + '...');
       return null;
@@ -84,7 +102,23 @@ const EXTERNAL_REDIRECTS = {
 
 addEventListener("fetch", (event) => event.respondWith(handleRequest(event)));
 
+// The subdomain branch below answers every path, so every response depends on
+// the visitor's host. Vary on the host headers everywhere so a shared cache
+// keyed on the backend Host never serves one host's response to another.
 async function handleRequest(event) {
+  let response;
+  try {
+    response = await routeRequest(event);
+  } catch (err) {
+    // An escaped error would otherwise become a runtime 500 with no cache
+    // headers, which a shared cache could store under the backend key.
+    console.error('Unhandled request error:', err?.message, err?.stack);
+    response = uncacheableHostResponse('Internal Server Error', 500);
+  }
+  return withHostVary(response);
+}
+
+async function routeRequest(event) {
   const version = env('FASTLY_SERVICE_VERSION');
   console.log('FASTLY_SERVICE_VERSION', version);
 
@@ -97,7 +131,12 @@ async function handleRequest(event) {
   const hostnameToUse = originalHost || forwardedHost || url.hostname;
   const funnelcakeTarget = getFunnelcakeOriginForApiHost(hostnameToUse);
   const isApexDomain = APEX_DOMAINS.includes(hostnameToUse) || hostnameToUse.endsWith('.edgecompute.app');
-  const serveSearchFeed = isApexDomain && shouldServeFeedToSearchCrawler(url.pathname, request.headers.get('User-Agent') || '');
+  const isSearchEngine = isSearchRequest(request);
+  const serveSearchFeed = isApexDomain && (
+    getClientClass(request) !== null
+      ? isSearchEngine && isSearchFeedPath(url.pathname)
+      : shouldServeFeedToSearchCrawler(url.pathname, request.headers.get('User-Agent') || '')
+  );
 
   console.log('Request hostname:', url.hostname, 'original:', originalHost, 'path:', url.pathname);
 
@@ -117,30 +156,9 @@ async function handleRequest(event) {
   const subdomain = getSubdomain(hostnameToUse);
   
   if (subdomain) {
-    // Subdomain .well-known requests
-    if (url.pathname.startsWith('/.well-known/')) {
-      if (url.pathname === '/.well-known/nostr.json') {
-        console.log('Handling subdomain NIP-05 for:', subdomain);
-        try {
-          return await handleSubdomainNip05(subdomain);
-        } catch (err) {
-          console.error('Subdomain NIP-05 error:', err.message, err.stack);
-          return jsonResponse({ error: 'Handler error' }, 500);
-        }
-      }
-      // Other .well-known files (apple-app-site-association, assetlinks.json)
-      console.log('Handling subdomain .well-known file:', url.pathname);
-      return await serveStaticWellKnownFile(request, url.pathname);
-    }
-
-    // Subdomain profile - serve SPA with injected user data
-    console.log('Handling subdomain profile for:', subdomain);
-    try {
-      return await handleSubdomainProfile(subdomain, url, request, hostnameToUse, true);
-    } catch (err) {
-      console.error('Subdomain profile error:', err.message, err.stack);
-      return new Response('Profile not found', { status: 404 });
-    }
+    // A miss or error on one subdomain must never be stored under the shared
+    // backend cache key, where another host (including the apex) would get it.
+    return withNoStoreOnError(await handleSubdomainRequest(subdomain, url, request, hostnameToUse));
   }
 
   // 3. Handle external redirects
@@ -160,7 +178,6 @@ async function handleRequest(event) {
   const atUsernameMatch = url.pathname.match(/^\/@([a-zA-Z0-9_-]+)$/);
   if (atUsernameMatch) {
     const username = atUsernameMatch[1].toLowerCase();
-    const isSearchEngine = isSearchCrawler(request.headers.get('User-Agent') || '');
     console.log('Handling @username profile for:', username);
     // Social unfurlers get compact OG cards; search engines get the full
     // edge-rendered profile HTML with video links for crawling.
@@ -198,7 +215,7 @@ async function handleRequest(event) {
     // apple-app-site-association has no file extension, so the static publisher
     // cannot detect its content type - we handle it explicitly here.
     console.log('Handling .well-known file:', url.pathname);
-    return await serveStaticWellKnownFile(request, url.pathname, { varyByOriginalHost: true });
+    return await serveStaticWellKnownFile(request, url.pathname);
   }
 
   // 5. Handle /embed/:id — minimal autoplaying iframe for twitter:player / Slack
@@ -207,12 +224,14 @@ async function handleRequest(event) {
     if (videoId) {
       let videoMeta = null;
       try {
-        videoMeta = await fetchVideoMetadata(videoId);
+        videoMeta = await fetchVideoMetadata(videoId, undefined, {
+          verifyExactEvent: !/^[0-9a-f]{64}$/i.test(decodeRouteId(videoId)),
+        });
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
       }
-      if (!videoMeta?.videoUrl) {
-        return new Response('Video not found', { status: 404 });
+      if (!videoMeta?.videoUrl || videoMeta.age_restricted) {
+        return new Response('Video not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       }
       const html = renderEmbedPage({
         videoUrl: videoMeta.videoUrl,
@@ -232,50 +251,37 @@ async function handleRequest(event) {
     }
   }
 
-  // 5. Handle video pages — serve full edge-templated HTML (with VideoObject JSON-LD)
-  // for browsers and search engines; keep compact OG player cards for social unfurlers.
-  const isSearchEngineForVideo = isSearchCrawler(request.headers.get('User-Agent') || '');
-  let attemptedEdgeVideoPage = false;
-  if ((!isSocialMediaCrawler(request) || isSearchEngineForVideo) && url.pathname.startsWith('/video/')) {
-    const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
-    if (videoId) {
-      attemptedEdgeVideoPage = true;
-      console.log('Handling video page, id:', videoId);
-      try {
-        const videoPageResponse = await handleVideoPage(event, request, videoId, url, funnelcakeTarget);
-        if (videoPageResponse) {
-          return videoPageResponse;
-        }
-      } catch (err) {
-        console.error('Video page handler error:', err.message, err.stack);
+  // Serve full video pages to browsers and search crawlers, except browser
+  // contextual feed links (?source=...) where the SPA reconciles source-feed
+  // moderation and viewer filters before rendering media.
+  const isCrawler = isSocialMediaCrawler(request);
+  const isContextualFeedBrowserRequest = !isCrawler && Boolean(url.searchParams.get('source'));
+  const useVideoPageTemplate = (!isCrawler && !isContextualFeedBrowserRequest) || isSearchEngine;
+  const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
+  const isLegacyAlias = url.pathname.startsWith('/v/');
+  const videoPageAssets = videoId && useVideoPageTemplate ? await getStaticAssets() : null;
+  if (videoId && videoPageAssets) {
+    console.log('Handling video page, id:', videoId);
+    try {
+      const videoPageResponse = await handleVideoPage(event, request, {
+        videoId, isLegacyAlias, staticAssets: videoPageAssets, funnelcakeTarget,
+      });
+      if (videoPageResponse) {
+        return videoPageResponse;
       }
+    } catch (err) {
+      console.error('Video page handler error:', err.message, err.stack);
     }
     console.log('Video page fallthrough to SPA handler');
   }
 
   // 6. Handle dynamic OG meta tags for crawler requests
-  if (isSocialMediaCrawler(request) && !serveSearchFeed) {
-    if (url.pathname.startsWith('/video/') && !attemptedEdgeVideoPage) {
+  if (isCrawler && !serveSearchFeed) {
+    if (videoId && (!useVideoPageTemplate || isLegacyAlias)) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
-      const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
-      console.log('Video ID:', videoId);
-      if (videoId) {
-        const ogResponse = await handleVideoOgTags(request, videoId, url, funnelcakeTarget);
-        if (ogResponse) {
-          return ogResponse;
-        }
-      }
-      console.log('Falling through to SPA handler');
-    }
-
-    if (url.pathname.startsWith('/v/')) {
-      console.log('Handling legacy Vine vanity URL for crawler, path:', url.pathname);
-      const legacyId = url.pathname.split('/v/')[1]?.split('?')[0];
-      if (legacyId) {
-        const ogResponse = await handleVideoOgTags(request, legacyId, url, funnelcakeTarget);
-        if (ogResponse) {
-          return ogResponse;
-        }
+      const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
+      if (ogResponse) {
+        return ogResponse;
       }
       console.log('Falling through to SPA handler');
     }
@@ -305,7 +311,8 @@ async function handleRequest(event) {
       if (ogResponse) return ogResponse;
     }
 
-    if (url.pathname === '/discovery' || url.pathname.startsWith('/discovery/')) {
+    const hasRestorationPageMetadata = /^\/discovery\/classics\/restored\/?$/.test(url.pathname);
+    if (!hasRestorationPageMetadata && (url.pathname === '/discovery' || url.pathname.startsWith('/discovery/'))) {
       const type = url.pathname === '/discovery'
         ? 'trending'
         : url.pathname.slice('/discovery/'.length).split('?')[0];
@@ -318,9 +325,8 @@ async function handleRequest(event) {
   if (url.pathname === '/sw.js') {
     const response = await publisherServer.serveRequest(request);
     if (response != null) {
-      const headers = new Headers(response.headers);
+      const headers = applyStaticResponseHeaders(response.headers, { isHtml: false });
       headers.set('Cache-Control', 'no-cache');
-      headers.set('Vary', 'X-Original-Host');
       return new Response(response.body, {
         status: response.status,
         headers,
@@ -364,7 +370,7 @@ async function handleRequest(event) {
   // Edge-templated feed pages
   if (shouldRenderFeedPage) {
     try {
-      const feedType = discoveryFeedType || 'trending';
+      const feedType = discoveryFeedType || 'classics';
       const feedPageResponse = await handleFeedPage(event, feedType, funnelcakeTarget, url.pathname);
       if (feedPageResponse) {
         return feedPageResponse;
@@ -386,7 +392,7 @@ async function handleRequest(event) {
   // Edge-templated search page
   if (isSearchPage && url.searchParams.get('q')) {
     try {
-      const searchResponse = await handleSearchPage(url.searchParams.get('q'), funnelcakeTarget);
+      const searchResponse = await handleSearchPage(url.searchParams.get('q'), funnelcakeTarget, request);
       if (searchResponse) {
         return searchResponse;
       }
@@ -440,37 +446,75 @@ async function handleRequest(event) {
   }
 
   // Serve static content (JS, CSS, images, etc.) with SPA fallback
-  const response = await publisherServer.serveRequest(request);
+  const response = await servePublisherResponse(request);
   if (response != null) {
-    const isHtmlResponse = response.headers.get('Content-Type')?.includes('text/html') ?? false;
-    const headers = applyStaticResponseHeaders(response.headers, { isHtml: isHtmlResponse });
-
-    return new Response(response.body, {
-      status: response.status,
-      headers,
-    });
+    return response;
   }
 
   return new Response('Not Found', { status: 404 });
 }
 
-async function serveStaticWellKnownFile(request, pathname, { varyByOriginalHost = false } = {}) {
+async function servePublisherResponse(request) {
+  const response = await publisherServer.serveRequest(request);
+  if (response == null) return null;
+  const isHtmlResponse = response.headers.get('Content-Type')?.includes('text/html') ?? false;
+  const headers = applyStaticResponseHeaders(response.headers, { isHtml: isHtmlResponse });
+  return new Response(response.body, {
+    status: response.status,
+    headers,
+  });
+}
+
+/**
+ * Handle every request on a user subdomain (e.g. alice.dvine.video/...):
+ * NIP-05, other .well-known files, and the edge-rendered profile page.
+ */
+async function handleSubdomainRequest(subdomain, url, request, hostnameToUse) {
+  // Subdomain .well-known requests
+  if (url.pathname.startsWith('/.well-known/')) {
+    if (url.pathname === '/.well-known/nostr.json') {
+      console.log('Handling subdomain NIP-05 for:', subdomain);
+      try {
+        return await handleSubdomainNip05(subdomain);
+      } catch (err) {
+        console.error('Subdomain NIP-05 error:', err.message, err.stack);
+        return uncacheableHostResponse(JSON.stringify({ error: 'Handler error' }), 500, {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': '*',
+        });
+      }
+    }
+    // Other .well-known files (apple-app-site-association, assetlinks.json)
+    console.log('Handling subdomain .well-known file:', url.pathname);
+    return await serveStaticWellKnownFile(request, url.pathname);
+  }
+
+  // Subdomain profile - serve SPA with injected user data
+  console.log('Handling subdomain profile for:', subdomain);
+  try {
+    return await handleSubdomainProfile(subdomain, url, request, hostnameToUse, true);
+  } catch (err) {
+    console.error('Subdomain profile error:', err.message, err.stack);
+    return profileNotFoundResponse();
+  }
+}
+
+async function serveStaticWellKnownFile(request, pathname) {
   const wkResponse = await publisherServer.serveRequest(request);
   // Guard: if publisher returns text/html, it's the SPA fallback, not the real file.
   if (wkResponse != null && wkResponse.status === 200 && !wkResponse.headers.get('Content-Type')?.includes('text/html')) {
-    const headers = new Headers(wkResponse.headers);
+    const headers = applyStaticResponseHeaders(wkResponse.headers, { isHtml: false });
     const contentType = isJsonWellKnownPath(pathname)
       ? 'application/json'
       : headers.get('Content-Type') || 'application/octet-stream';
     headers.set('Content-Type', contentType);
     headers.set('Cache-Control', 'public, max-age=3600');
-    if (varyByOriginalHost) {
-      headers.append('Vary', 'X-Original-Host');
-    }
     return new Response(wkResponse.body, { status: 200, headers });
   }
 
-  return new Response('Not Found', { status: 404 });
+  // Also reached for www and subdomain hosts before their own handling, so a
+  // miss must not be stored under the shared backend key.
+  return uncacheableHostResponse('Not Found', 404);
 }
 
 /**
@@ -482,11 +526,9 @@ function getDiscoveryFeedType(pathname) {
   const tab = match[1];
   // 'new' is disabled (#513: unmoderated new-video discovery) — let the SPA
   // shell serve it so the client-side redirect to /discovery/hot runs.
-  if (tab === 'new') return null;
+  if (tab === 'new' || tab === 'top') return null;
   if (tab === 'hot') return 'trending';
-  // Classics starts from a randomized offset in the client, so the first query
-  // cannot consume an injected page without changing the feed ordering.
-  if (tab === 'classics' || tab === 'top') return null;
+  if (tab === 'classics') return 'classics';
   return null;
 }
 
@@ -499,7 +541,7 @@ function getFeedApiUrl(feedType) {
     // past the injected first page; v1 arrays cannot express one for this feed.
     case 'trending': return '/api/v2/videos?sort=watching&limit=10';
     case 'recent': return '/api/videos?sort=recent&limit=10';
-    case 'classics': return '/api/videos?sort=loops&limit=10';
+    case 'classics': return '/api/videos?sort=loops&limit=12&classic=true&platform=vine&offset=0';
     default: return '/api/videos?sort=trending&limit=10';
   }
 }
@@ -531,7 +573,9 @@ async function fetchFeedData(
   event = null,
   { forceRefresh = false } = {}
 ) {
-  const CACHE_KEY = `cache:feed:${feedType}`;
+  const CACHE_KEY = feedType === 'classics'
+    ? `cache:feed:${feedType}:${funnelcakeTarget.apiHost}`
+    : `cache:feed:${feedType}`;
   const CACHE_TTL_SECONDS = 60;
   const STALE_MAX_AGE_SECONDS = 3600;
 
@@ -880,13 +924,13 @@ async function handleSubdomainNip05(subdomain) {
   const entry = await store.get(`user:${subdomain}`);
   
   if (!entry) {
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   const userData = JSON.parse(await entry.text());
   
   if (userData.status !== 'active') {
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   // Build NIP-05 response with underscore name for subdomain format
@@ -920,12 +964,12 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
   const funnelcakeTarget = getFunnelcakeOriginForApiHost(hostnameToUse);
 
   if (isAsset) {
-    // Serve static assets normally via publisherServer
-    const response = await publisherServer.serveRequest(request);
+    // Serve static assets normally via publisherServer with Accept-Encoding Vary
+    const response = await servePublisherResponse(request);
     if (response != null) {
       return response;
     }
-    return new Response('Not Found', { status: 404 });
+    return uncacheableHostResponse('Not Found', 404);
   }
 
   // Look up user data from KV store
@@ -933,13 +977,13 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
   const entry = await namesStore.get(`user:${subdomain}`);
 
   if (!entry) {
-    return new Response('Profile not found', { status: 404 });
+    return profileNotFoundResponse();
   }
 
   const userData = JSON.parse(await entry.text());
 
   if (userData.status !== 'active' || !userData.pubkey) {
-    return new Response('Profile not found', { status: 404 });
+    return profileNotFoundResponse();
   }
 
   // Convert hex pubkey to npub for the profile URL
@@ -1022,27 +1066,40 @@ async function handleSubdomainProfile(subdomain, url, request, originalHostname,
     canonicalUrl,
   });
 
-  return new Response(profileHtml, {
-    status: 200,
-    headers: createEdgeTemplateHeaders({
+  return compressHtmlResponse(
+    profileHtml,
+    request,
+    createEdgeTemplateHeaders({
       cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
       subdomain,
       varyByUserAgent: !isVanitySubdomain,
     }),
-  });
+  );
+}
+
+function isSearchRequest(request) {
+  const clientClass = getClientClass(request);
+  if (clientClass !== null) return clientClass === 'search';
+  return isSearchCrawler(request.headers.get('User-Agent') || '');
 }
 
 /**
  * Detect if request is from a social media crawler (for OG tag injection)
  */
 function isSocialMediaCrawler(request) {
+  const clientClass = getClientClass(request);
+  if (clientClass !== null) {
+    return clientClass === 'social' || clientClass === 'search';
+  }
   const userAgent = (request.headers.get('User-Agent') || '').toLowerCase();
 
   // Search engine crawlers come from searchCrawler.js, which also decides which
   // of them get the feed page instead of OG metadata.
   if (isSearchCrawler(userAgent)) return true;
 
-  // Common social media and link preview crawlers
+  // Fallback social/preview crawler patterns for unstamped traffic.
+  // Production traffic is classified by divine-router (SOCIAL_CRAWLER_PATTERNS
+  // in divine-router/src/main.rs is the source of truth) via X-Divine-Client-Class.
   const crawlerPatterns = [
     'facebookexternalhit',
     'twitterbot',
@@ -1056,7 +1113,8 @@ function isSocialMediaCrawler(request) {
     'quora link preview',
     'showyoubot',
     'outbrain',
-    'pinterest',
+    'pinterestbot',
+    'pinterest/0.',
     'vkshare',
     'w3c_validator',
     'facebot',
@@ -1067,29 +1125,84 @@ function isSocialMediaCrawler(request) {
 }
 
 /**
+ * Fetch a single `/api/videos/{id}` payload without following archive alias verification.
+ */
+async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
+  const response = await fetchFromFunnelcake(funnelcakeTarget, `/api/videos/${videoId}`);
+  if (response.status === 404 || response.status === 410) {
+    console.log('Funnelcake API returned not found:', response.status);
+    return { status: 'not_found' };
+  }
+  if (!response.ok) {
+    console.log('Funnelcake API returned:', response.status);
+    return { status: 'error' };
+  }
+
+  const result = await response.json();
+  const meta = transformVideoApiResponse(result, { defaultOgImage: DEFAULT_OG_IMAGE });
+  if (!meta) {
+    return { status: 'error' };
+  }
+  console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
+  const dTag = result.event.tags?.find(tag => tag[0] === 'd')?.[1];
+  return { status: 'ok', meta, dTag, archive: isArchiveClip(result), hash: archiveMediaHash(result, meta.videoUrl) };
+}
+
+function fetchArchiveModeration(url) {
+  return fetch(url, { backend: 'archive-moderation' });
+}
+
+/**
  * Fetch video metadata from Funnelcake API with explicit status so callers can
  * distinguish definite 404/410 removals from transient upstream errors.
+ * When `verifyExactEvent` is set and an archive alias resolves to a different
+ * event ID, also checks `/api/videos/{eventId}` so edge HTML/previews match the
+ * resolved event's moderation and removal state.
  */
-async function fetchVideoMetadataWithStatus(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost()) {
+async function fetchVideoMetadataWithStatus(
+  videoId,
+  funnelcakeTarget = getFunnelcakeOriginForApiHost(),
+  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias, requireArchiveMedia = false } = {},
+) {
   if (isAddressableVideoRouteId(videoId)) return { status: 'not_found' };
   try {
-    const response = await fetchFromFunnelcake(funnelcakeTarget, `/api/videos/${videoId}`);
-    if (response.status === 404 || response.status === 410) {
-      console.log('Funnelcake API returned not found:', response.status);
-      return { status: 'not_found' };
-    }
-    if (!response.ok) {
-      console.log('Funnelcake API returned:', response.status);
-      return { status: 'error' };
+    const primary = await fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget);
+    if (primary.status !== 'ok') {
+      return primary;
     }
 
-    const result = await response.json();
-    const meta = transformVideoApiResponse(result, { defaultOgImage: DEFAULT_OG_IMAGE });
-    if (!meta) {
-      return { status: 'error' };
+    // A matching d tag identifies an ordinary direct embed, not an origin alias.
+    const ordinaryEmbed = !isLegacyAlias && primary.dTag === decodeRouteId(videoId);
+    if (!primary.archive && (!verifyExactEvent || ordinaryEmbed)) return primary;
+    const meta = primary.meta;
+    if (!meta.id) return { status: 'error' };
+    let exactHash;
+    if (meta.id.toLowerCase() !== decodeRouteId(videoId).toLowerCase()) {
+      const exact = await fetchSingleVideoMetadataWithStatus(encodeURIComponent(meta.id), funnelcakeTarget);
+      if (exact.status !== 'ok') return exact;
+      if (exact.meta.id !== meta.id) return { status: 'error' };
+      meta.age_restricted ||= exact.meta.age_restricted;
+      meta.has_content_warning ||= exact.meta.has_content_warning;
+      exactHash = exact.hash;
+      if ((isLegacyAlias || primary.archive) && !meta.age_restricted && exact.hash !== primary.hash) {
+        return { status: 'error' };
+      }
     }
-    console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
-    return { status: 'ok', meta };
+    if ((isLegacyAlias || primary.archive) && meta.age_restricted) {
+      // The age label already omits media, but a blocked blob removes the page, as on the app's /v/ route.
+      if (await isArchiveMediaBlocked([primary.hash, exactHash], fetchArchiveModeration)) {
+        return { status: 'not_found' };
+      }
+    } else if (isLegacyAlias || primary.archive) {
+      if (meta.videoUrl || meta.thumbnail !== DEFAULT_OG_IMAGE) {
+        const decision = await checkArchiveMedia(primary.hash, fetchArchiveModeration);
+        if (decision === 'blocked') return { status: 'not_found' };
+        meta.age_restricted = decision === 'age';
+      } else if (requireArchiveMedia) {
+        return { status: 'error' };
+      }
+    }
+    return primary;
   } catch (err) {
     console.error('Failed to fetch video metadata:', err.message);
     return { status: 'error' };
@@ -1099,8 +1212,8 @@ async function fetchVideoMetadataWithStatus(videoId, funnelcakeTarget = getFunne
 /**
  * Fetch video metadata from Funnelcake API using Fastly backend
  */
-async function fetchVideoMetadata(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost()) {
-  const result = await fetchVideoMetadataWithStatus(videoId, funnelcakeTarget);
+async function fetchVideoMetadata(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost(), options) {
+  const result = await fetchVideoMetadataWithStatus(videoId, funnelcakeTarget, options);
   return result.status === 'ok' ? result.meta : null;
 }
 
@@ -1140,24 +1253,30 @@ async function fetchCategoriesMetadata(funnelcakeTarget = getFunnelcakeOriginFor
  * Handle video page requests for social media crawlers
  * Injects dynamic OG meta tags with video-specific content
  */
-async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
+async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget) {
   try {
     // Fetch video metadata from Funnelcake
     let videoMeta = null;
     try {
-      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget);
+      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { isLegacyAlias });
     } catch (e) {
       console.error('Failed to fetch video metadata:', e.message);
     }
 
-    // Default meta values if video not found
+    // Default meta values if video not found; suppress clip media on age-restricted videos
+    const isAgeRestricted = videoMeta?.age_restricted === true;
     const title = videoMeta?.title || 'Video on Divine';
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
-    const thumbnail = videoMeta?.thumbnail || DEFAULT_OG_IMAGE;
+    const thumbnail = isAgeRestricted ? DEFAULT_OG_IMAGE : (videoMeta?.thumbnail || DEFAULT_OG_IMAGE);
     const authorName = videoMeta?.authorName || '';
-    const pageUrl = `https://divine.video/video/${videoId}`;
+    const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
+    // The archive page itself needs no alternate, however its ID is spelled.
+    const isOwnArchivePage = isLegacyAlias && decodeRouteId(videoId) === videoMeta?.originExternalId;
+    const archiveUrl = videoMeta?.originExternalId && !isOwnArchivePage
+      ? videoPageCanonicalUrl(encodeURIComponent(videoMeta.originExternalId), true)
+      : null;
 
-    const hasPlayableVideo = Boolean(videoMeta?.videoUrl);
+    const hasPlayableVideo = !isAgeRestricted && Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
       url: videoMeta.videoUrl,
       type: videoMeta.videoMime || 'video/mp4',
@@ -1175,13 +1294,13 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
       ogType: 'video.other',
       twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
       twitterCreator: authorName,
-      imageWidth: videoMeta?.imageWidth || 1200,
-      imageHeight: videoMeta?.imageHeight || 630,
+      imageWidth: isAgeRestricted ? 1200 : (videoMeta?.imageWidth || 1200),
+      imageHeight: isAgeRestricted ? 630 : (videoMeta?.imageHeight || 630),
       video: videoBlock,
-      alternate: videoMeta?.originExternalId ? [{
+      alternate: archiveUrl ? [{
         rel: 'alternate',
         type: 'text/html',
-        href: `https://divine.video/v/${videoMeta.originExternalId}`,
+        href: archiveUrl,
         title: 'Legacy Vine URL',
       }] : undefined,
     });
@@ -1193,12 +1312,12 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
     console.error('handleVideoOgTags error:', err.message, err.stack);
-    return await publisherServer.serveRequest(request);
+    return await servePublisherResponse(request);
   }
 }
 
@@ -1206,17 +1325,19 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
  * Handle video page requests — serve full edge-templated HTML for all visitors.
  * Falls back to SPA shell on error.
  */
-async function handleVideoPage(event, request, videoId, url, funnelcakeTarget) {
-  const staticAssets = await getStaticAssets();
-  if (!staticAssets) return null;
-
+function handleVideoPage(event, request, { videoId, isLegacyAlias, staticAssets, funnelcakeTarget }) {
   return resolveCachedVideoPage({
     videoId,
+    isLegacyAlias,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
-    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget),
+    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, {
+      isLegacyAlias,
+      requireArchiveMedia: true,
+    }),
     renderVideoPage,
     createHeaders: createEdgeTemplateHeaders,
+    createResponse: (html, headers) => compressHtmlResponse(html, request, headers),
     waitUntil: typeof event?.waitUntil === 'function' ? (p) => event.waitUntil(p) : undefined,
   });
 }
@@ -1225,13 +1346,24 @@ async function handleVideoPage(event, request, videoId, url, funnelcakeTarget) {
  * Handle feed/discovery pages — render edge-templated HTML with video feed.
  */
 async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
+  const feedApiBaseUrl = feedType === 'classics' ? `https://${funnelcakeTarget.apiHost}` : undefined;
   const CACHE_KEY = `page:feed:${feedPagePath(pathname)}`;
   const CACHE_TTL = 60;
   const STALE_MAX_AGE = 3600;
   const contentStore = new KVStore('divine-web-content');
-  const staticAssets = await getStaticAssets();
+  // Fastly publishes the worker before its static assets. Read both Classics
+  // assets from one index so a warm worker can follow the live release.
+  const classicsIndex = feedType === 'classics'
+    ? await readPublishedStaticIndex({ store: contentStore }).catch(() => null)
+    : null;
+  const classicsOptions = classicsIndex ? { store: contentStore, index: classicsIndex } : undefined;
+  const classicsSnapshotKey = feedType === 'classics'
+    ? classicsIndex?.[PREBURNED_ICONIC_CLASSICS_PATH]?.key ?? null
+    : undefined;
+  const staticAssets = await getStaticAssets(classicsOptions);
   if (!staticAssets) return null;
 
+  const assetKey = getStaticAssetCacheKey(staticAssets);
   let staleHtml = null;
 
   // 1. Check KV page cache
@@ -1240,15 +1372,20 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     if (cached) {
       const parsed = JSON.parse(await cached.text());
       const age = Math.floor(Date.now() / 1000) - parsed.timestamp;
-      if (parsed.assetMainJs === staticAssets.mainJs) {
+      if (
+        parsed.assetKey === assetKey
+        && parsed.classicsSnapshotKey === classicsSnapshotKey
+        && parsed.feedApiBaseUrl === feedApiBaseUrl
+      ) {
         if (age < CACHE_TTL) {
           console.log(`Feed page cache hit, type: ${feedType}, age: ${age}s`);
-          return new Response(parsed.html, {
-            status: 200,
-            headers: createEdgeTemplateHeaders({
+          return compressHtmlResponse(
+            parsed.html,
+            event?.request,
+            createEdgeTemplateHeaders({
               cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
             }),
-          });
+          );
         }
         if (age < STALE_MAX_AGE && parsed.html) {
           staleHtml = parsed.html;
@@ -1260,9 +1397,13 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
   }
 
   const refreshFeedPage = async (isBackground = false) => {
+    const preburned = classicsSnapshotKey && await loadPreburnedIconicClassics({
+      readStaticFile: (path) => readPublishedStaticFile(path, classicsOptions),
+      apiBaseUrl: feedApiBaseUrl,
+    });
     // Always fetch fresh feed data when rebuilding the HTML cache entry so a
     // cold page:feed:* miss cannot stamp up-to-1h-stale cache:feed:* data as fresh.
-    const feedData = await fetchFeedData(feedType, funnelcakeTarget, event, {
+    const feedData = preburned || await fetchFeedData(feedType, funnelcakeTarget, event, {
       forceRefresh: true,
     });
     if (!feedData) return null;
@@ -1270,13 +1411,15 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     const videos = feedData.videos || feedData;
     const compactVideos = (Array.isArray(videos) ? videos : []).map(compactVideoForHydration);
     const feedJson = JSON.stringify(feedData.videos ? { ...feedData, videos: compactVideos } : compactVideos);
-    const html = renderFeedPage({ videos, feedType, pathname, feedJson, staticAssets });
+    const html = renderFeedPage({ videos, feedType, pathname, feedJson, staticAssets, feedApiBaseUrl });
     console.log('Rendered feed page, type:', feedType, 'videos:', videos.length, 'length:', html.length);
 
     const putPromise = contentStore.put(CACHE_KEY, JSON.stringify({
       html,
       timestamp: Math.floor(Date.now() / 1000),
-      assetMainJs: staticAssets.mainJs,
+      assetKey,
+      feedApiBaseUrl,
+      classicsSnapshotKey,
     })).catch((e) => {
       console.error('Feed page cache write error:', e.message);
     });
@@ -1295,12 +1438,13 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     event.waitUntil(refreshFeedPage(true).catch((e) => {
       console.error(`Background feed page refresh failed for ${pathname}:`, e.message);
     }));
-    return new Response(staleHtml, {
-      status: 200,
-      headers: createEdgeTemplateHeaders({
+    return compressHtmlResponse(
+      staleHtml,
+      event?.request,
+      createEdgeTemplateHeaders({
         cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
       }),
-    });
+    );
   }
 
   const html = (await refreshFeedPage(false)) ?? staleHtml;
@@ -1308,18 +1452,19 @@ async function handleFeedPage(event, feedType, funnelcakeTarget, pathname) {
     return null;
   }
 
-  return new Response(html, {
-    status: 200,
-    headers: createEdgeTemplateHeaders({
+  return compressHtmlResponse(
+    html,
+    event?.request,
+    createEdgeTemplateHeaders({
       cacheControl: 'public, s-maxage=60, stale-while-revalidate=300',
     }),
-  });
+  );
 }
 
 /**
  * Handle search page with query — render edge-templated HTML with results.
  */
-async function handleSearchPage(query, funnelcakeTarget) {
+async function handleSearchPage(query, funnelcakeTarget, request) {
   if (!query || !query.trim()) return null;
 
   try {
@@ -1339,12 +1484,13 @@ async function handleSearchPage(query, funnelcakeTarget) {
     const html = renderSearchPage({ query, results, staticAssets });
     console.log('Rendered search page, query:', query, 'results:', results.length);
 
-    return new Response(html, {
-      status: 200,
-      headers: createEdgeTemplateHeaders({
+    return compressHtmlResponse(
+      html,
+      request,
+      createEdgeTemplateHeaders({
         cacheControl: 'public, s-maxage=30, stale-while-revalidate=60',
       }),
-    });
+    );
   } catch (e) {
     console.error('Search page error:', e.message);
     return null;
@@ -1385,12 +1531,12 @@ async function handleProfileOgTags(request, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
     console.error('handleProfileOgTags error:', err.message, err.stack);
-    return await publisherServer.serveRequest(request);
+    return await servePublisherResponse(request);
   }
 }
 
@@ -1431,12 +1577,12 @@ async function handleCategoryOgTags(request, url, funnelcakeTarget) {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
-        'Vary': 'User-Agent',
+        'Vary': CRAWLER_VARY_HEADERS,
       },
     });
   } catch (err) {
     console.error('handleCategoryOgTags error:', err.message, err.stack);
-    return await publisherServer.serveRequest(request);
+    return await servePublisherResponse(request);
   }
 }
 

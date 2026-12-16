@@ -52,6 +52,36 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
     ).filter((url) => !disabled.has(url));
   }, [config.customRelayUrls, config.disabledPresetUrls, config.relayUrl, config.relayUrls]);
 
+  const enabledRoutingUrlsRef = useRef<string[]>(enabledRoutingUrls);
+  enabledRoutingUrlsRef.current = enabledRoutingUrls;
+
+  // Defer pre-warming WebSocket connections until browser idle so initial load
+  // gives Video #1 uncontested bandwidth. NPool still opens any relay on demand
+  // if a query runs before idle.
+  useEffect(() => {
+    const prewarm = () => {
+      if (!pool.current) return;
+      const urls = enabledRoutingUrlsRef.current;
+      debugLog('[NostrProvider] Pre-warming connections to:', urls);
+      for (const url of urls) {
+        pool.current.relay(url);
+      }
+      debugLog('[NostrProvider] Connections initiated');
+    };
+
+    if (typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function') {
+      const idleId = window.requestIdleCallback(prewarm, { timeout: 1500 });
+      return () => {
+        if (typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleId);
+        }
+      };
+    }
+
+    const timerId = setTimeout(prewarm, 1500);
+    return () => clearTimeout(timerId);
+  }, []);
+
   // Update refs when config changes and close old relay connections
   useEffect(() => {
     const oldEnabledRoutingUrls = Array.from(
@@ -206,14 +236,6 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
     // Wrap with caching layer for profile/contact queries
     cachedPool.current = createCachedNostr(pool.current, { getReadRoutes: reqRouter });
     debugLog('[NostrProvider] Wrapped NPool with caching layer');
-
-    // Pre-establish WebSocket connections synchronously
-    // This ensures the connections start BEFORE any child components query
-    debugLog('[NostrProvider] Pre-warming connections to:', enabledRoutingUrls);
-    for (const url of enabledRoutingUrls) {
-      pool.current.relay(url);
-    }
-    debugLog('[NostrProvider] Connections initiated');
 
     // Dev-only stats surface. Enabled when running in dev mode or when the
     // user has explicitly opted in via localStorage. Production users see

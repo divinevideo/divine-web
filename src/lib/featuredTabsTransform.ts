@@ -14,7 +14,7 @@ const DISCOVERY_TAB_NAMES = new Set<DiscoveryTabName>(['foryou', 'classics', 'ho
 // The route comparison lowercases `params.tab`, so anything outside this shape
 // either breaks the URL or renders a tab that cannot be resolved on reload.
 const FEATURED_TAB_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const RESERVED_TAB_SLUGS = new Set<string>([...DISCOVERY_TAB_NAMES, 'top']);
+const RESERVED_TAB_SLUGS = new Set<string>([...DISCOVERY_TAB_NAMES, 'top', 'play']);
 
 /**
  * Bidi overrides and other invisible formatting characters would let a

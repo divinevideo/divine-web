@@ -25,6 +25,18 @@ original address after the history update.
 [`src/main.tsx`](./src/main.tsx) sets up root services (Sentry, i18n, etc),
 hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
+If the browser cannot load a lazy module needed to render the page, the
+boundary tries one automatic reload per tab and build and reports the error.
+Lazily loaded video card dialogs show a loading dialog while their chunks
+arrive. Their error boundaries run the same recovery and offer a dismissible
+reload prompt if the dialog cannot open. The fullscreen feed's error boundary
+closes its request. While the fullscreen chunk downloads, a closable black
+modal placeholder covers the page, makes it inert, and takes focus; Escape
+or its back button closes it. Leaving the history entry the
+request was opened on before the feed first shows, or leaving the layout,
+cancels that request, so it cannot open late or close a new fullscreen request
+from the destination. A page rewriting its own URL in place (a replace on the
+same path) keeps the request.
 [`src/App.tsx`](./src/App.tsx) assembles multiple provider layers and UI
 primitives (toast, tooltip). Add new providers there. [`src/AppRouter.tsx`](./src/AppRouter.tsx) defines all routes using
 react-router-dom `BrowserRouter`. Primary feed routes (`Index`, `DiscoveryPage`,
@@ -62,6 +74,9 @@ contexts (`AppContext`, `VideoPlaybackContext`, `FullscreenFeedContext`,
 `@tanstack/react-query` via `@nostrify/react`, which handles queries, mutations,
 and subscriptions against Nostr relays. Auth uses `@divinevideo/login` with
 `NostrLoginProvider`, hydrated from cross-subdomain cookies.
+
+`FullscreenFeedContext` gives each feed a release callback for its own queue.
+Disabling a grid leaves the list’s newly registered pagination callback intact.
 
 `useCurrentUser()` only returns a user that can sign. While a saved sign-in is
 still loading (a hosted session resolving, or a saved browser-extension login
@@ -130,13 +145,58 @@ routing resolves user profiles (e.g., `alice.divine.video/`) by reading the
 subdomain and loading the corresponding Nostr profile. Static hosts use
 `404.html` (copied from [`index.html`](./index.html) during build) as a
 catch-all fallback.
+Supported compilation routes append `/play` to the source path and use a
+one-based clip index or clip ID in the fragment. The root `/play` route uses
+the same feed as `/`, including the creator profile on a subdomain. Older
+`?play=compilation` links still open fullscreen on their source page.
 The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
+The Classics tab, sidebar Popular restorations link, and sidebar recovered-Vines
+count link to `/discovery/classics/restored`. The archive publisher
+ranks the last completed import hour by original Vine loops and keeps up to
+1,000 clips. The page scrolls through 24-entry pages from Funnelcake's
+`/api/videos/recent-restorations` endpoint. Following pages pin the same batch
+across an hourly refresh, and Funnelcake applies current public visibility.
+Opening a clip carries the batch and originating history-entry key into the
+video page, which reuses the filtered list and loads following pages in rank
+order. Copied playback links reload the pinned batch. Restorations keyboard
+navigation replaces the video history entry so Back returns to the cached grid.
+The open grid checks for a newer hour every minute and when the tab regains
+focus or visibility. A newer batch replaces its pages from rank one, while
+playback remains pinned to the batch selected when the clip was opened.
+A failed freshness check keeps loaded clips visible with retry feedback.
+Production builds expose the grid, playback context, navigation links and
+sitemap entry by default through `.env.production`, including Cloudflare Git
+previews. A `VITE_POPULAR_RESTORATIONS_ENABLED` build variable set to anything
+other than `true` disables them, an empty value included: Vite lets an
+environment variable override `.env.production` even when it is blank. The
+deploy and OG-audit workflows pass the repository variable through, so keep it
+set to `true`; deleting or clearing it turns the feed off in production. While
+disabled, grid links return to Classics and playback links open the individual
+video. The hourly exporter and public API are enabled in production. The dev
+server (`npm run dev`) runs in development mode and never reads
+`.env.production`, so it keeps the feed off unless `.env.local` sets the
+variable to `true`.
+
 The retired `/discovery/new` chronological feed redirects to
 `/discovery/hot`; Discovery does not expose or mount an all-new-video feed.
+Hashtag RSS channel links at `/tag/:tag` redirect to `/hashtag/:tag`,
+preserving the encoded tag, query string, and fragment.
+Incoming `/privacy-policy` links redirect to `/privacy`. The legacy
+`/v/:legacyVineId` route looks up Vine archive IDs and renders `VideoPage` at
+the original path with its query string and fragment intact. Explicit Nostr
+video references (`naddr1`, `nevent1`, `note1`, and video coordinates) go
+straight to `VideoPage`. Both video routes decode the raw path segment once,
+preserving literal percent escapes in a `d` tag. An archive lookup pins the
+exact event ID for playback. Sharing a plain archive link still uses the video
+address so it follows later versions. Sharing from an author or feed context
+uses the resolved event ID.
 Retired `/invite/:code` links discard the obsolete code and redirect signed-out
 visitors to ordinary registration; signed-in visitors return to `/home`.
+Legacy auth hashes and retired invite links queue the registration dialog in
+session storage, with a one-time in-memory fallback when the browser denies
+storage access.
 Community chat `/chat/*` and `/invite/<naddr>` capability routes always support
 verified real invites. Without a held or configured invite they show an
 invite-required state; only dev and `VITE_CHAT_POC_ENABLED=true` builds permit
@@ -170,8 +230,12 @@ Public profiles expose a compact mixed NIP-51 list shelf and a filterable
 people sets use separate owner-aware detail routes: `/list/:pubkey/:listId`
 for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
-apps, which claim `/list/*` for video-list deep links. Kind `30000` is not
-uniformly a people set: reserved system lists such as mute, block, DM-contact,
+apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
+creator's series, the kind `30005` lists they tagged `["series", "true"]`. The
+iOS association file does not claim `/series/*` yet: installed apps without a
+series route would open those links on an error screen, so the claim waits for
+an app release that handles them. Kind `30000`
+is not uniformly a people set: reserved system lists such as mute, block, DM-contact,
 hidden, and deny lists also use kind `30000` events. Their normalized d-tags
 are rejected by
 [`parsePeopleListFromEvent`](./src/lib/parsePeopleListFromEvent.ts), so the
@@ -192,13 +256,16 @@ start like a NIP-19 reference but do not decode. Divine's `d` tag is
 the sha256 of the uploaded file, so accounts that upload the same file share
 one, and any account can publish under any `d` tag.
 [`parseVideoRouteId`](./src/lib/videoRoute.ts) turns that route into a lookup
-held to the author, even with an empty `d` tag. Standard `naddr` references
-also require the original event kind. An `nevent` requires the exact event ID.
-Both can carry optional relay hints for fallback lookups. Historical raw-coordinate
-aliases retain their existing compatibility behavior. Videos of other event kinds
-can be played and shared. Inline and fullscreen cards hide interactions and
-skip social metrics that assume kind 34236. `VideoPage` rejects a REST
-answer by another account, checks the author's own newest videos, then falls
+held to the author, even with an empty `d` tag. Standard `naddr` references and
+raw kind 34235 coordinates also require the original event kind. An `nevent`
+requires the exact event ID. Both NIP-19 forms can carry optional relay hints for
+fallback lookups. Historical kind 34236 raw coordinates retain their existing
+compatibility behavior. Videos of other event kinds can be played and shared.
+Inline and fullscreen cards hide interactions and skip social metrics that
+assume kind 34236. Direct permalinks to addressable normal videos (kind 34235)
+tagged `yearinreview` play for up to 89 seconds, the longest recap the app
+renders, instead of looping at 6.3 seconds. `VideoPage` rejects a REST answer
+by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
 resolves by event id or `d` tag. The mobile app accepts the same coordinate as
@@ -207,6 +274,38 @@ function) skip their per-video metadata lookup for coordinate and NIP-19 routes,
 `/api/videos/{id}` would read the whole coordinate as one `d` tag, and the
 Cloudflare function also omits its oEmbed link. They fall back to generic
 metadata: the shell's, or for crawlers on Fastly its "Video on Divine" card.
+
+Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
+`/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves
+the SPA shell for dotted video coordinate paths on both routes. For original
+Vine URLs, both edges and the app use the original path as the canonical link.
+The app resolves the exact Nostr event even when the Vine archive ID differs
+from the event ID and the `d` tag. Until the exact event is verified, the app
+withholds playback and preview media. Temporary failures retry in the
+background, then offer a manual retry. Missing or conflicting hashes,
+bad requests, rejected moderation answers and unmatched revisions without
+a verified clip stay covered without a retry button. A failed
+background refresh keeps the previously verified clip and its restrictions.
+
+Public archive pages use the same thumbnail and player previews as `/video/`.
+Funnelcake detail reads identify the event but do not supply a per-blob age
+decision. The app checks the resolved event and both edges check archive
+previews and archive embeds against `https://moderation-api.divine.video/check-result/{sha256}`.
+Fastly uses the static `archive-moderation` TLS backend. New services must
+provision that named backend before deployment using the settings in
+`compute-js/fastly.toml`. Local Compute uses the matching local server entry.
+
+The archive alias and the exact event must agree on the selected media hash.
+The service must return that hash and a consistent decision. An explicit `status: unknown` with `moderated: false` and no
+restrictions means the blob has not been scanned. It plays on direct links
+and keeps its preview, matching mobile. Failed lookups and malformed responses
+keep media covered. HLS fallbacks must belong to the same blob.
+Blocked, quarantined or deleted media is unavailable,
+and an age restriction still requires verification in the player. Edge
+previews of age-restricted clips already omit media, so a confirmed block
+still removes them while a failed check keeps the media-free card. Both edges
+also check clips tagged as Vine archives on `/video/` and `/embed/`. Ordinary
+non-archive embeds do not depend on the archive moderation lookup.
 
 ## Styling
 
@@ -221,7 +320,7 @@ for variant management. No CSS modules or styled-components.
 vite build
 cp dist/index.html dist/404.html
 node scripts/copy-well-known.mjs
-node scripts/prerender-legal.mjs      # legal pages, /faq, /services: full body + table head
+node scripts/prerender-legal.mjs      # legal pages, /delete-account, /faq, /services: full body + table head
 node scripts/prerender-marketing.mjs  # /family/*: React SSG body + table head
 node scripts/prerender-pages.mjs      # every other fixed page: shell + table head; sitemap.xml; self-check
 node scripts/verify-well-known.mjs
@@ -254,26 +353,56 @@ On Fastly, some routes are not served from
 [`compute-js/`](./compute-js) renders its own HTML document from
 [`compute-js/src/templates/shell.js`](./compute-js/src/templates/shell.js) —
 identifiable by the `x-divine-edge: template` response header — and that shell
-boots the same SPA bundle. `/`, `/discovery/hot`, `/video/:id`, `/@username`,
-and vanity subdomains go through it today;
+boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`,
+`/video/:id`, `/v/:id`, `/@username`, and vanity subdomains go through it today;
 [`compute-js/src/index.js`](./compute-js/src/index.js) can route more.
-Feed HTML is cached by path so the homepage and hot discovery page keep
-their own titles and canonical URLs even though both use the trending feed;
-`/index.html` shares the `/` entry. Stale KV entries are served immediately
+Feed HTML is cached by path so the homepage and discovery pages keep
+their own titles and canonical URLs (`/` and `/discovery/classics` inject the
+classics feed matching the anonymous default without redirecting `/`, while
+`/discovery/hot` injects the trending feed);
+`/index.html` shares the `/` entry. During `npm run build`,
+[`scripts/preburn-iconic-classics.mjs`](./scripts/preburn-iconic-classics.mjs)
+fetches Divine HQ's curated iconic Classics list (`kind: 30005`), sorts it by
+archived loop count descending (preserving curated list order on ties), and
+writes it into gitignored
+`src/data/iconicClassics.generated.json` (bundled into the SPA via
+[`src/data/iconicClassics.ts`](./src/data/iconicClassics.ts)) and
+`public/iconic-classics.json` (read by [`compute-js/src/iconicClassics.js`](./compute-js/src/iconicClassics.js)
+from Fastly's static store). The edge reads the shell and snapshot from the
+same published index. Both readers use the snapshot only when its API matches
+the feed's API. The build and the SPA validate archived loop tags and text with
+the same parser so malformed values cannot appear as loop counts after hydration.
+Both edge HTML and SPA open with iconic classic Vines
+without a runtime list fetch and continue into the Funnelcake archive query
+once scrolled past (or if pre-burn data is absent). Stale KV entries are served immediately
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
-Search crawlers receive full edge-rendered HTML at `/`, `/discovery/hot`,
-`/video/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
+Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
+`/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
 preview bots continue to receive compact OG responses, with the hot route's own
 canonical URL. When the hot route's feed page can't render, search crawlers get
 its OG response too, rather than the SPA shell's homepage metadata.
+When edge video page rendering returns no page at an original Vine URL (for
+example, if the asset index or upstream lookup fails), search crawlers fall back
+to its compact preview card with the `/v/` canonical URL.
 On Fastly and Cloudflare Pages, `/embed/:id` tries the 720p MP4 of a Divine
 blob before the original. Direct social video metadata still names the original:
 unfurlers have no fallback source, and the video's age does not establish that
 its rendition is ready.
-The feed player and its prefetch use the original for migrated archive clips:
-copy-only media may not have a 720p rendition to request.
+The feed player and its prefetch try the faststart 480p MP4 first for migrated
+Vine archive clips (720p for modern Divine uploads), falling back to the
+original blob and remembering unavailable renditions for ten minutes.
+The feed warms upcoming progressive videos one request at a time once its active
+player has started, paused, or reached a playback error or age gate. The warmer
+tracks the active playback ID so inline and fullscreen players cannot release each
+other’s requests. Clips that start with HLS only receive an image hint. Video
+warming stops during buffering and respects Save-Data.
+Fullscreen mounts only the active clip and its immediate neighbors and
+defers media setup for neighbors until they first become active. With Auto-play
+on, the next clip buffers early so the advance is instant: in fullscreen once
+the active clip has loaded or started, and in the video page's scrolling feed
+as soon as Auto-play is on. Neither buffers early under Save-Data.
 The SPA updates discovery titles and canonical URLs on client navigation through
 `DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
 from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.
@@ -289,10 +418,23 @@ shared-cache freshness and one hour of stale-while-revalidate. Hashtag cards
 use the brand image without a Funnelcake lookup. Dynamic OG cards retain the
 five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
-Templates with a distinct crawler response vary by both the original host and
-user agent so one response cannot replace the other in the edge cache. Bare
-vanity-subdomain profiles vary only by original host because crawlers and
-browsers receive the same HTML there.
+divine-router sends the apex and every vanity subdomain to this worker under
+one backend `Host`, passing the visitor's host in `X-Original-Host` and
+`X-Forwarded-Host`. The subdomain branch answers every path, so `index.js`
+adds both headers to `Vary` on every response
+([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
+keeping any tokens already there. Every subdomain response with a 4xx or 5xx
+status, such as `Profile not found`, is `private, no-store` so a shared cache
+never serves it at `/` on the apex. `.well-known` misses on any host and
+errors that escape a handler get the same `no-store` 404 or 500.
+`compute-js/src/index.test.js` sends
+requests through the worker entry point to pin both rules.
+Templates with distinct crawler responses vary by host, user agent and the
+router's `X-Divine-Client-Class`. User-agent variance keeps crawler and browser
+responses separate in downstream caches, where incoming requests lack the
+router's internal header. Bare vanity-subdomain profiles serve the same HTML
+to crawlers and browsers. Templates that offer gzip vary by `Accept-Encoding`
+for both compressed and uncompressed responses.
 
 The CSP therefore exists as **two copies**: the meta tag in `index.html` and
 `SHELL_CSP` in `shell.js`. They must stay byte-identical. A directive present
@@ -446,7 +588,8 @@ ESLint 9 with TypeScript, React Hooks, HTML, and three custom rules in
 ## Testing
 
 Unit tests use Vitest with `@testing-library/react` on jsdom. Setup lives in
-[`src/test/setup.ts`](./src/test/setup.ts). Tests colocate with source as
+[`src/test/setup.ts`](./src/test/setup.ts), and [`vite.config.ts`](./vite.config.ts)
+declares the root Vitest project. Tests colocate with source as
 `*.test.ts` or `*.test.tsx`. Visual regression uses Playwright with snapshot
 assertions via `npm run test:visual`. The CI gate runs `npm run test`, which
 executes type-check, lint, unit tests, then build.
@@ -465,6 +608,191 @@ consent; the public app does not load a cookie banner or tracking script at
 startup. HubSpot email forms load after a visitor requests one. Sentry handles
 error tracking. Media assets come from cdn.divine.video. Content moderation
 uses moderation-api.divine.video.
+
+### Built-in wallet and zaps
+
+A first-pass Cashu ecash wallet and zap button, switched off unless the build
+sets `VITE_CASHU_WALLET_ENABLED=true`. With the variable unset, the wallet
+engine, the Cashu library and the zap button are not in the production build,
+and no wallet code loads at startup: the wallet panel and the zap dialog are
+emitted as their own chunks, which nothing requests. Keep it that way. The
+account menu loads the panel with `lazy()`, and video cards take their zap
+target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts), which
+holds no Lightning or network code.
+
+| Build variable | Effect |
+|---|---|
+| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu and the zap button on video cards. |
+| `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. When set, a hosted account gets a wallet with these mints at sign-in, but only once every relay that might hold a wallet for it has answered that it holds none (see below); otherwise, and for any other account, the first mint is prefilled in the add-mint form. |
+| `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint, publishes the account's kind 10019 so others can send them, and collects incoming ones. Keep off until the Divine relay accepts kind 9321: until then a nutzap cannot be delivered there, and advertising a wallet would invite ecash that never arrives. |
+| `VITE_CASHU_LIGHTNING_ADDRESS_API` | Origin of the name server's Lightning address API, over https (or loopback http in Vite dev). Unset by default, and then the wallet never contacts that server. When set, a loaded wallet registers its key there and collects what was paid to the account's Lightning address. Keep unset for real funds until `divine-name-server` enables Lightning addresses and adds conditional registration writes (`PUT`/`DELETE` preconditions). |
+
+- [`src/lib/cashu/`](./src/lib/cashu) is the engine. `wallet.ts` holds the
+  rules that keep ecash from being lost; `mint.ts` is the only file that
+  imports `@cashu/cashu-ts` (pinned to an exact version, loaded on demand);
+  `walletStore.ts` is the per-account record in IndexedDB;
+  `nip60.ts` and `nip61.ts` encode the wallet, token and nutzap events;
+  `relayRead.ts` is a relay read that succeeds only on the relay's own EOSE.
+  `testVectors.ts` holds the interop vectors shared with the mobile client.
+- [`src/hooks/useCashuWallet.ts`](./src/hooks/useCashuWallet.ts) gives React
+  one wallet per signed-in account. It is unavailable to protected minors and
+  while that status is unknown. Hosted and local-key accounts load their wallet
+  at sign-in; extension and bunker accounts load it when the wallet panel or a
+  zap dialog opens, so signing in raises no approval prompts.
+- [`src/hooks/useZaps.ts`](./src/hooks/useZaps.ts) pays a zap by the first of:
+  nutzap, Divine wallet, Nostr Wallet Connect, WebLN, then a QR invoice. It
+  moves to the next only after a definite failure: for the Divine wallet, one
+  the mint confirms; for Nostr Wallet Connect, a failure before the request
+  was sent or a NIP-47 error code with which a wallet declines to attempt the
+  payment ([`src/lib/zaps/nwcOutcome.ts`](./src/lib/zaps/nwcOutcome.ts); the
+  wording of an error is never used). Anything else stops there, so the same
+  invoice is not paid twice. The invoice a creator's Lightning service returns
+  is decoded and refused unless it is for exactly the amount asked
+  ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
+  wallet is given that amount as a ceiling.
+- [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
+  is the client for the name server's Lightning address API (4 endpoints:
+  `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,
+  `POST /api/lightning/quotes/collected`), and
+  `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
+  invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
+  and lists the quote to the account; it never holds the money. The wallet
+  registers only durable mints persisted in kind 17375 (never ephemeral
+  local-only balance mints) that it can collect from, refreshing mint
+  capabilities (NUT-09 and an active supported sat keyset) before registering or
+  minting. If the registered mint no longer qualifies, the wallet fails over to
+  another eligible durable mint; when no replacement qualifies, it avoids
+  sending an unconditional `DELETE`. Before first registration or overwriting a
+  different registered key, it reconciles kind 17375 from the relay, requires
+  relay confirmation (unless the server names a known retired key of ours), and
+  re-checks the server registration and kind 17375 after mint capability checks
+  so a slow check cannot clobber a newer device's registration. Strict atomic
+  compare-and-swap across simultaneous `PUT`s and conditional `DELETE` on mint
+  retirement remain server-side follow-ups in `divine-name-server` before real
+  funds. It treats the list as data: it acts on a quote only on a mint the
+  active wallet or a replaced wallet event for that key uses, for a key it
+  holds, and only after the mint itself reports the quote locked to that key.
+  The amount is the mint's (using remaining `amount_paid - amount_issued` when
+  both counters are present). A quote is reported back, which takes it off the
+  list, only after its ecash is saved and a fresh mint read confirms `ISSUED`
+  with all recorded requests settled, when the mint already gives an internally
+  consistent `ISSUED` answer with all recorded requests settled, or when the
+  mint returns an explicit, consistent unpaid answer an hour after its invoice
+  expired. Minting a paid quote is recorded before the request is sent, like any other request that
+  creates ecash, so a lost answer is recovered the same way. Such a record has
+  no deposit of the wallet's own behind it, and the server stops listing a quote
+  once any holder of the key reports it, so the record itself is what brings
+  the question back: on load, on refresh and before each sync, the wallet asks
+  the mint about every quote it holds only a record for, settles the records
+  once the quote is issued, and still attempts NUT-09 restore if the quote
+  endpoint fails or purged the quote (tracking quote-endpoint and
+  restore-endpoint failures independently and keeping the record if restore is
+  inconclusive). Each run handles at most five pages of the list (1,000 quotes)
+  and caps unreachable quote checks at two per mint per pass; a longer list is
+  continued by the next run, until the page is reloaded. The sync runs when an
+  already-ready wallet loads (at sign-in, and when the wallet panel or a zap
+  dialog opens); adding a first mint makes the wallet ready and registers on
+  the next load. A payment that arrives in between shows up at the next sync.
+  Extension and bunker accounts are left out for now: every run signs at least
+  two requests, and those signers would ask the user to approve each one.
+  Nothing shows the address in the app yet.
+
+Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
+encrypted to self, and kind 10019 when nutzaps are on), plus a per-account
+record in IndexedDB that is written before anything is published. IndexedDB
+rather than `localStorage` because each change is one read-modify-write
+transaction that every tab sees at once; wallet operations are also taken one
+at a time across tabs with a Web Lock, and in a browser without Web Locks the
+wallet is unavailable. A tab does not see another tab's change until it next
+does something itself. That local record is not encrypted and is not cleared
+on sign-out.
+
+A wallet key is created only when the relay has positively answered that the
+account has no kind 17375 event and this browser has not already created one;
+an unanswered read or an undecryptable event leaves the wallet untouched. A
+wallet is created without being asked only for a hosted account, and only
+after the account's relay list (kind 10002) has been read and every relay it
+names, along with the app's profile relays, has answered that it holds no
+wallet: a hosted key can be an imported key with a wallet already. A wallet
+found on one of those relays is adopted and copied to the Divine relay as is.
+If any of them does not answer, or the account names more relays than are
+checked, no wallet is created until the user adds a mint. Adding a mint
+checks again for an existing wallet, then stores the signed wallet event and
+mint list together before publishing the event.
+
+A token event (kind 7375) is replaced or deleted only when every proof in it
+was read and is either in the wallet or confirmed spent. An event written by
+another app that holds anything this client could not read is used for what it
+can read and otherwise left alone. On import from `localStorage`, token events
+previously marked for deletion are checked again under this rule.
+
+A deposit, a swap and a nutzap collection each ask a mint to sign new ecash.
+The outputs of such a request are stored before it is sent, and the record is
+removed in the same write that stores the result. If the answer never arrives,
+the wallet asks the mint which of those outputs it signed (NUT-09 restore) and
+rebuilds the ecash, at once or on a later load.
+
+- "The mint could not be asked" is never read as "nothing was issued". The
+  record stays, for as long as it takes, and so does an answer that covers
+  only part of a request. The mint is asked about a whole request at once.
+- A request the mint has signed nothing for may still arrive. For three
+  minutes after the mint first says so, that deposit or nutzap is not asked
+  for again. After that a swap's record is forgotten. A deposit's is kept
+  until the deposit is in, because a quote is issued only once and the old
+  request may still be the one the mint carries out. When collecting a
+  deposit the quote's state is asked first and the recorded requests second,
+  so a request that lands in between is seen.
+- While an earlier nutzap to a target is unsettled (its locking request not
+  heard back from, or locked and waiting for a signature, or signed and not
+  yet taken by a relay) the zap is reported as pending, never as failed, and
+  nothing else is paid to that target: `useZaps` asks the wallet about an
+  earlier nutzap before it picks any way of paying. A video is the same
+  target after an edit; it is told by its address. If the earlier nutzap went
+  through it is delivered, and reported for the amount it was. Finding that
+  nothing is in the way is one read of the stored record and does not wait
+  for the wallet's turn. A mint that cannot be asked holds a target up for an
+  hour at most; after that the user may pay another way, the record is kept,
+  and the nutzap is still delivered if the mint answers later, so both can
+  then go through.
+- A refusal by the mint does not prove the request failed: the library
+  re-sends a request after a network error (on mints that advertise NUT-19),
+  and the copy can be refused when the first went through. The wallet asks
+  what was signed even then.
+- Ecash is not brought into a mint that does not offer NUT-09, nor locked
+  there for a nutzap: such a mint cannot be added, deposited to, sent
+  nutzaps from, or collect them, and is taken out of the account's kind
+  10019. When updating an event for the same wallet key, the app preserves
+  other devices’ relay hints and mint units. Ecash already held at a mint
+  without NUT-09 can still pay a Lightning invoice, without this protection.
+- A request to a mint is given a minute; a Lightning payment, which a mint
+  answers only once it has settled, is given five. On a mint that advertises
+  NUT-19 the library repeats a timed-out request, so a payment can keep the
+  wallet busy for several times that.
+- Connection failures, timeouts, server errors, and rate limits count toward
+  the two-failure limit per mint when processing waiting records and nutzaps.
+  Other client errors leave the remaining records eligible.
+
+Deposit and Lightning payment quotes are tracked per mint because different
+mints can issue the same quote ID. Recovery cannot return the unused fee
+reserve if a Lightning payment response is lost or its change cannot be saved.
+
+Use only fake-sats test mints with this build flag until this recovery work
+has been through its own review and someone has decided to hold real funds
+with it. It has been run against one mint implementation, on a test mint.
+
+The Divine relay acknowledges an event about two and a half minutes before it
+serves it back (measured December 2026), so a just-created wallet cannot be
+confirmed by reading it. The wallet therefore keeps its own signed kind 17375
+and 10019 events in the local record, treats them as existing, and re-sends
+them unchanged until the relay serves them. Two devices that both sign in for
+the first time inside that window each create a wallet; the newer one wins on
+the relay, and the other device keeps its replaced key so nutzaps already
+locked to it can still be collected.
+
+The wallet calls hosts outside `*.divine.video`: the HTTPS API of each mint the
+user adds, and the creator's LNURL-pay service when zapping over Lightning.
+Kinds 17375, 7375, 10019 and 9321 are read from the relay over WebSocket
+because the REST API does not serve them.
 
 ### Browser performance monitoring
 
@@ -557,6 +885,11 @@ answer takes priority over the earlier 1.5-second display cap.
 The optional local deletion lookup is also capped at 1.5 seconds and reacts
 to caller cancellation, so blocked
 IndexedDB cannot hold a completed relay read open. Displays can use partial results.
+A display read rejects only when every routed request rejects. The relay
+pool's `NPool.query` does not reject when a relay fails or times out; it
+resolves with whatever arrived, often nothing. So when every relay fails, a
+display read through the pool still resolves empty, and its caller cannot
+tell that from relays that hold no matching lists.
 Membership mutations request complete reads and reject aborted owner or
 participant lookups before publishing, rather than falling back to stale owner
 membership. People-list metadata/member edits and duplicate-coordinate checks
@@ -652,6 +985,10 @@ not grant media access.
 Search results and confirmed-collaboration listings also apply the preference.
 `VideoPage` omits hidden neighboring videos from its context feed and skips
 them during next/previous navigation, preserving original source indices.
+Inline auto-play holds visibility-based playback selection until scroll end (or a
+timeout where scroll end is unavailable). Releasing it cannot release a fullscreen
+session's separate hold. Auto-play does not retry a failed page automatically
+while the active clip and pagination position are unchanged.
 The explicitly selected video remains visible even when hidden from browsing,
 so direct links still reach the age gate rather than becoming unavailable.
 Scroll progress counts the unfiltered rendered window to re-arm scroll pagination.
@@ -723,6 +1060,14 @@ a cached mapping or the full URL. It never awaits preparation; a first share may
 therefore use the full URL. Clipboard fallback and cancellation behavior remain
 owned by useShare. Public redirects remain available when sending is disabled.
 
+The Apple association maps `/l/*` to the Divine app ID. The short-link receiver
+first shipped in iOS 1.0.27 (divinevideo/divine-mobile#10506; the live App Store
+build is 1.0.36). Because Apple applies the association across all signed builds
+with the same app ID and associated domains, iOS installs older than 1.0.27 are
+out of support for `/l/*` handoff and must update to open short links in-app
+(the same cutoff policy used for `/people-lists/*` in #730). Browser visitors
+without the app installed continue to follow the `/l/*` web redirect unchanged.
+
 The Actions PR preview build explicitly disables short-link sending because its
 pages.dev origin is not allowed by the production gateway. Those previews share
 canonical URLs without requesting a signature. Other preview build integrations
@@ -743,8 +1088,22 @@ drop rules number for number. It is the security boundary for link stickers:
 only an http(s) address with a host survives. It also reads the video's
 NIP-22 root into `replyRootRouteId`, which a reply sticker opens.
 
-`VideoStickerOverlay` lays transparent buttons over the frames; the stickers
-are not drawn again. `videoStickerLayout` maps an area onto the rect the
+`VideoStickerOverlay` lays transparent buttons over the frames; those stickers
+are not drawn again. Poll, quiz and slider stickers in the app's light look
+are: `PollStickerCard` covers the card burned into the frames with a live copy
+at the sticker's exact area and angle, laid out in the app's
+`poll_sticker_card.dart` measures and scaled to fit. Its answers or slider
+take the vote, and the shares show once the viewer voted, or at once for the
+video's author. `src/lib/polls.ts` reads the NIP-88 `kind:1068` poll and
+counts `kind:1018` votes the way the app's `poll_repository` does: each
+pubkey's latest vote counts, for a quiz its first. `usePollSticker` takes the
+count from Funnelcake's `/api/polls/{id}/results`, the viewer's own vote from
+the relays, and falls back to counting the relays' votes. It publishes a vote
+optimistically and remembers it for ten minutes, because a relay can take that
+long to return it. A vote is public and stays on the relays, so before a
+viewer's first vote in a browser the card says so and sends it only once they
+confirm; `src/lib/pollVoteNote.ts` remembers the confirmation.
+`videoStickerLayout` maps an area onto the rect the
 browser draws the video in for `object-fit` contain or cover, and the overlay
 follows the time window with `requestVideoFrameCallback`, falling back to
 `timeupdate`. `videoStickerActions` decides what a click opens and which kinds
@@ -769,3 +1128,29 @@ Optional linked-account proof checks wait for the critical name/NIP-05 reads; ca
 verified badges remain visible. Both HTML entry surfaces preconnect to the canonical
 REST API and media origins. HLS playback runtime code is imported only when a
 player needs an HLS source; MP4 playback and profile thumbnails do not load it.
+
+## Unwatched Classics
+
+Discovery's Classics tab offers an optional “Unwatched videos only” switch in
+the page header alongside Human Made. Filter hints sit below the controls, so
+enabling Human Made keeps both switches in place. The unwatched filter applies
+to the existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
+most recently watched logical video identities per account (or signed-out
+browser) in localStorage. Watch detection is approximate: playback qualifies
+once whole seconds actually played reach 75% of the video's duration, so a play
+that stops just past 75%, or a clip shorter than one second, can go unrecorded.
+It is independent of analytics consent or successful view-event publication. Storage
+failures never interrupt playback. `useWatchHistoryScope` picks the account: it
+holds the account through a hosted token renewal, and nothing is recorded while
+a sign-in is still resolving. This history is local to the browser origin
+(creator subdomains keep their own) and does not import earlier views or sync
+with mobile.
+
+The feed snapshots history when opened or when the switch/account changes, so
+a playing video stays mounted. Batches emptied by watch history (nothing visible,
+and history hid a video every other filter allowed) continue through API
+pagination even after earlier visible results. Batches emptied only by other
+filters, and partially filtered batches, keep the explicit next-page control.
+With the switch on, a failed next page keeps the cards already shown and offers
+the next-page control as a retry.
+Fullscreen and compilation playback use the filtered list.

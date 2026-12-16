@@ -5,38 +5,14 @@ import { parseByteArrayId } from './funnelcakeClient';
 import type { ParsedVideoData, ProofModeData, ProofModeLevel } from '@/types/video';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import { debugLog } from './debug';
-import { getProofModeData, getVineId } from './videoParser';
+import { getProofModeData, getVineId, hasYearInReviewVideoTag } from './videoParser';
 import { extractSha256FromVideoUrl, normalizeSha256 } from './videoVerification';
+import { extractHashtagsFromTags } from '@/lib/hashtag';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
+import { getContentWarningFields } from '@/lib/contentWarnings';
+import { parseArchivedLoopCount } from '@/lib/archivedLoopCounts.mjs';
 import type { NostrEvent } from '@nostrify/nostrify';
-
-/**
- * Parse loop count from video content text
- * Vine videos often have "Original stats: X loops" embedded in the content
- */
-function parseLoopsFromContent(content?: string): number | null {
-  if (!content) return null;
-
-  // Match patterns like "2,965,624 loops" or "2965624 loops"
-  const match = content.match(/([0-9,]+)\s*loops/i);
-  if (match) {
-    // Remove commas and parse as integer
-    const loops = parseInt(match[1].replace(/,/g, ''), 10);
-    if (!isNaN(loops) && loops > 0) {
-      return loops;
-    }
-  }
-  return null;
-}
-
-function parseLoopsFromTags(tags?: string[][]): number | null {
-  const tagValue = tags?.find((tag) => tag[0] === 'loops')?.[1];
-  if (!tagValue) return null;
-
-  const loops = parseInt(tagValue.replace(/,/g, ''), 10);
-  return Number.isFinite(loops) && loops > 0 ? loops : null;
-}
 
 function getVineExternalId(raw: FunnelcakeVideoRaw): string {
   const originTag = raw.tags?.find((tag) => tag[0] === 'origin');
@@ -161,24 +137,15 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
   const id = Array.isArray(raw.id) ? parseByteArrayId(raw.id) : String(raw.id);
   const pubkey = Array.isArray(raw.pubkey) ? parseByteArrayId(raw.pubkey) : String(raw.pubkey);
 
-  // Extract hashtags from title/content (if not already parsed by Funnelcake)
-  // Funnelcake might not return hashtags separately, extract from title if needed
-  const hashtags: string[] = [];
-  if (raw.title) {
-    const matches = raw.title.match(/#(\w+)/g);
-    if (matches) {
-      hashtags.push(...matches.map(tag => tag.slice(1).toLowerCase()));
-    }
-  }
+  const titleHashtags = raw.title?.match(/#\w+/g) ?? [];
+  const eventHashtags = raw.tags?.flatMap(([name, value]) => name === 't' && value ? [value] : []) ?? [];
+  const hashtags = [...new Set(extractHashtagsFromTags([...titleHashtags, ...eventHashtags]))];
 
   const taggedPlatform = raw.tags?.find((tag) => tag[0] === 'platform')?.[1]?.toLowerCase();
   const originPlatform = raw.tags?.find((tag) => tag[0] === 'origin')?.[1]?.toLowerCase();
 
   // Single-video lookups can omit top-level platform/classic fields, so fall back to tags.
   const isVineMigrated = raw.platform === 'vine' || raw.classic === true || taggedPlatform === 'vine' || originPlatform === 'vine';
-  const archivedLoopCount = parseLoopsFromTags(raw.tags)
-    ?? parseLoopsFromContent(raw.content)
-    ?? parseLoopsFromContent(raw.title);
 
   const fullEvent = parseFullEvent(raw, id, pubkey);
   const fullEventProofMode = fullEvent ? getProofModeData(fullEvent) : undefined;
@@ -226,13 +193,14 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     sha256: normalizeSha256(raw.sha256) ?? extractSha256FromVideoUrl(raw.video_url),
     ageRestricted: raw.age_restricted === true || raw.moderation_status === 'age_restricted',
     hashtags,
+    hasYearInReviewTag: hasYearInReviewVideoTag(fullEvent?.tags),
 
     // Vine-specific fields
     vineId, // The `d` tag: the addressable event's unique identifier
     // For Vine imports, `loopCount` is the original archive count. For native
     // Divine videos, it is the current playback loop count from Funnelcake.
     loopCount: isVineMigrated
-      ? (archivedLoopCount ?? normalizeLoopCount(raw.loops))
+      ? (parseArchivedLoopCount(raw) ?? normalizeLoopCount(raw.loops))
       : normalizeLoopCount(raw.loops),
     divineViewCount: raw.views ?? 0,
 
@@ -262,6 +230,7 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
 
     // Clickable stickers and the video a reply answers, from the event's tags
     ...getVideoStickerFields(fullEvent?.tags),
+    ...getContentWarningFields(fullEvent?.tags),
 
     // ProofMode data - merge parsed event tags with compact proof summary fallbacks
     proofMode: mergedProofMode,
@@ -274,6 +243,27 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
   };
 
   return video;
+}
+
+/**
+ * Merge moderation restrictions from a duplicate row onto the surviving video
+ * without changing object identity when nothing stricter is added.
+ */
+export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
+  base: T,
+  incoming: ParsedVideoData,
+): T {
+  const mergedAgeRestricted = Boolean(base.ageRestricted || incoming.ageRestricted);
+  const mergedWarnings = incoming.contentWarnings?.length
+    ? Array.from(new Set([...(base.contentWarnings ?? []), ...incoming.contentWarnings]))
+    : base.contentWarnings;
+  const warningsChanged = (mergedWarnings?.length ?? 0) !== (base.contentWarnings?.length ?? 0);
+  if (Boolean(base.ageRestricted) === mergedAgeRestricted && !warningsChanged) return base;
+  return {
+    ...base,
+    ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
+    ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
+  };
 }
 
 /**
@@ -299,14 +289,20 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
     .filter((v): v is ParsedVideoData => v !== null);
 
   // Deduplicate by pubkey:kind:d-tag (addressable event key per NIP-33)
-  // The API may return duplicate rows for the same video
-  const seen = new Set<string>();
-  const videos = transformed.filter(v => {
+  // The API may return duplicate rows for the same video; preserve stricter
+  // moderation flags before dropping duplicates.
+  const indexByKey = new Map<string, number>();
+  const videos: ParsedVideoData[] = [];
+  for (const v of transformed) {
     const key = videoAddress(v);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex !== undefined) {
+      videos[existingIndex] = mergeDuplicateRestrictions(videos[existingIndex], v);
+      continue;
+    }
+    indexByKey.set(key, videos.length);
+    videos.push(v);
+  }
 
   if (videos.length < transformed.length) {
     debugLog(`[FunnelcakeTransform] Deduplicated ${transformed.length} → ${videos.length} videos`);

@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 // Plain JS config in the Fastly package; typed as any (noImplicitAny is off), so no directive is needed.
 import publishConfig from '../../compute-js/publish-content.config.js';
@@ -38,10 +38,10 @@ function pngSize(file: string): { width: number; height: number } {
 }
 
 describe('PAGE_SEO', () => {
-  it('lists 29 unique paths', () => {
+  it('lists 30 unique paths', () => {
     const paths = PAGE_SEO.map((row) => row.path);
-    expect(paths).toHaveLength(29);
-    expect(new Set(paths).size).toBe(29);
+    expect(paths).toHaveLength(30);
+    expect(new Set(paths).size).toBe(30);
   });
 
   it('keeps descriptions between 1 and 200 characters', () => {
@@ -103,6 +103,17 @@ describe('normalizePath / findPageSeo', () => {
     expect(findPageSeo('/family/media-plan/')?.path).toBe('/family/media-plan');
   });
 
+  it('omits disabled restorations from the page head and prerender output', async () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', '');
+    try {
+      expect(findPageSeo('/discovery/classics/restored/')).toBeUndefined();
+      const heads = await resolveAllPageSeoForBuild();
+      expect(heads.map((head) => head.path)).not.toContain('/discovery/classics/restored');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns undefined for pages outside the table', () => {
     expect(findPageSeo('/')).toBeUndefined();
     expect(findPageSeo('/discovery')).toBeUndefined();
@@ -143,8 +154,14 @@ describe('resolvePageSeo', () => {
   });
 
   it('resolves every row in English for the build', async () => {
-    const heads = await resolveAllPageSeoForBuild();
-    expect(heads).toHaveLength(29);
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
+    let heads: Awaited<ReturnType<typeof resolveAllPageSeoForBuild>>;
+    try {
+      heads = await resolveAllPageSeoForBuild();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(heads).toHaveLength(30);
     PAGE_SEO.forEach((row, index) => {
       const head = heads[index];
       if (typeof row.title !== 'string') {

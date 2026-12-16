@@ -8,12 +8,12 @@ import { SmartLink } from '@/components/SmartLink';
 import { ArrowLeft, GridFour as Grid3X3, List, Rss } from '@phosphor-icons/react';
 import { useHead, useSeoMeta } from '@unhead/react';
 import { feedUrls } from '@/lib/feedUrls';
-import { useRssFeedAvailable } from '@/hooks/useRssFeedAvailable';
 import { VideoFeed } from '@/components/VideoFeed';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { useFeedSort } from '@/hooks/useFeedSort';
 import type { SortMode } from '@/types/nostr';
 import { EXTENDED_SORT_MODES as SORT_MODES } from '@/lib/constants/sortModes';
 
@@ -24,12 +24,11 @@ export function HashtagPage() {
   const { tag } = useParams<{ tag: string }>();
   const normalizedTag = (tag || '').toLowerCase();
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
-  const [sortMode, setSortMode] = useState<SortMode>('hot');
+  const [sortMode, setSortMode] = useFeedSort(SORT_MODES, 'hot');
 
-  // RSS auto-discovery link for feed readers (only if feed endpoints exist)
-  const rssFeedAvailable = useRssFeedAvailable();
+  // RSS auto-discovery link for feed readers
   useHead({
-    link: rssFeedAvailable && normalizedTag ? [
+    link: normalizedTag ? [
       {
         rel: 'alternate',
         type: 'application/rss+xml',
@@ -93,16 +92,14 @@ export function HashtagPage() {
               <h1 className="text-3xl font-bold">#{tag}</h1>
               <p className="text-muted-foreground">{t('hashtagPage.headerSubtitle', { tag })}</p>
             </div>
-            {rssFeedAvailable && (
-              <a
-                href={feedUrls.hashtag(normalizedTag)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
-              >
-                <Rss className="h-3.5 w-3.5" /> {t('hashtagPage.rssLabel')}
-              </a>
-            )}
+            <a
+              href={feedUrls.hashtag(normalizedTag)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <Rss className="h-3.5 w-3.5" /> {t('hashtagPage.rssLabel')}
+            </a>
           </div>
 
           {/* View Toggle and Sort Selector */}
@@ -139,13 +136,13 @@ export function HashtagPage() {
             {/* Sort mode selector */}
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">{t('hashtagPage.sortLabel')}</span>
-              <Select value={sortMode} onValueChange={(value) => setSortMode(value as SortMode)}>
+              <Select value={sortMode ?? 'recent'} onValueChange={(value) => setSortMode(value === 'recent' ? undefined : value as SortMode)}>
                 <SelectTrigger className="w-[140px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {SORT_MODES.map(mode => (
-                    <SelectItem key={mode.value} value={mode.value as string}>
+                    <SelectItem key={mode.value ?? 'recent'} value={mode.value ?? 'recent'}>
                       <div className="flex items-center gap-2">
                         <mode.icon className="h-4 w-4" />
                         {mode.label}

@@ -20,8 +20,10 @@ import { trackProductEvent } from '@/lib/analyticsClient';
 import { debugLog } from '@/lib/debug';
 import { clampProductAnalyticsInteger } from '@/lib/productAnalyticsBounds';
 import { createUuid } from '@/lib/uuid';
+import { markVideoWatched } from '@/lib/watchHistory';
 import type { ParsedVideoData } from '@/types/video';
 import { useViewEventPublisher, type ViewTrafficSource } from './useViewEventPublisher';
+import { useWatchHistoryScope } from './useWatchHistoryScope';
 
 interface UseVideoMetricsTrackerOptions {
   video: ParsedVideoData | null;
@@ -89,6 +91,7 @@ export function useVideoMetricsTracker({
   position = 0,
 }: UseVideoMetricsTrackerOptions) {
   const { publishViewEvent, isAuthenticated } = useViewEventPublisher();
+  const { scope: watchHistoryScope, isPending: isWatchHistoryPending } = useWatchHistoryScope();
   const publishViewEventRef = useRef(publishViewEvent);
   const sourceRef = useRef(source);
   const isAuthenticatedRef = useRef(isAuthenticated);
@@ -104,6 +107,8 @@ export function useVideoMetricsTracker({
   isPlayingRef.current = isPlaying;
   durationRef.current = duration;
   positionRef.current = position;
+
+  const localWatchRef = useRef({ videoId: video?.id, scope: watchHistoryScope, seconds: 0, recorded: false, position: currentTime });
 
   const metricsRef = useRef<VideoMetricsState>({
     lastPosition: 0,
@@ -188,6 +193,28 @@ export function useVideoMetricsTracker({
       durationRef.current,
     );
   }, []);
+
+  useEffect(() => {
+    const history = localWatchRef.current;
+    if (history.videoId !== video?.id || history.scope !== watchHistoryScope) {
+      localWatchRef.current = { videoId: video?.id, scope: watchHistoryScope, seconds: 0, recorded: false, position: currentTime };
+      return;
+    }
+    const previousPosition = history.position;
+    history.position = currentTime;
+    // While a sign-in resolves, the account isn't known yet: count nothing
+    // rather than record the play as signed-out viewing.
+    if (!video || !enabled || !isPlaying || duration <= 0 || history.recorded || isWatchHistoryPending || document.visibilityState !== 'visible') return;
+    const progress = currentTime >= previousPosition
+      ? currentTime - previousPosition
+      : previousPosition >= duration - 1 ? duration - previousPosition + currentTime : 0;
+    if (progress <= 0 || progress > 2) return;
+    history.seconds += progress;
+    if (history.seconds >= duration * 0.75) {
+      markVideoWatched(video, history.scope);
+      history.recorded = true;
+    }
+  }, [currentTime, duration, enabled, isPlaying, isWatchHistoryPending, video, watchHistoryScope]);
 
   useEffect(() => {
     const videoId = video?.id ?? null;

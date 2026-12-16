@@ -1,9 +1,10 @@
-import { NPool, NRelay1, type NostrEvent, type NostrFilter, type NostrSigner } from '@nostrify/nostrify';
+import { NPool, type NostrEvent, type NostrFilter, type NostrSigner } from '@nostrify/nostrify';
 import { bytesToHex } from '@noble/hashes/utils';
 import { sha256 } from '@noble/hashes/sha256';
-import { finalizeEvent, generateSecretKey, nip42, nip44, verifyEvent } from 'nostr-tools';
+import { finalizeEvent, generateSecretKey, nip44, verifyEvent } from 'nostr-tools';
 
 import { PRESET_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
+import { AuthOnRefusalRelay } from '@/lib/authOnRefusalRelay';
 import { DIVINE_MODERATION_PUBKEY } from '@/lib/officialAccounts';
 import {
   REMOTE_RELAY_HINT_CAP,
@@ -196,41 +197,22 @@ function getDirectMessageRelayUrls(): string[] {
 }
 
 /**
- * Build the `auth` callback an {@link NRelay1} uses to answer a relay's
- * NIP-42 AUTH challenge with a signed kind-22242 event.
+ * Open a pool for DM reads and writes. When given the reader's signer, each
+ * connection signs a relay's NIP-42 challenge only after the relay refuses a
+ * read with `auth-required` (see {@link AuthOnRefusalRelay}). A relay that
+ * challenges every connection but serves the read anyway, as the Divine relay
+ * does while kind 1059 is unprotected, then costs no signature. The inbox
+ * check runs every minute in each visible signed-in tab, and again on focus,
+ * so signing each challenge would mean a remote-signer round trip or an
+ * extension prompt each time.
  *
- * The Divine relay gates kind-1059 (NIP-17 gift wrap) reads to the
- * authenticated recipient: until the connection answers the challenge, the
- * relay returns nothing for the inbox query. With a single default relay and
- * no EOSE, that read then hangs to its abort timeout and surfaces as a
- * permanently empty inbox — so signing the challenge is what lets a recipient
- * read their own gift wraps at all.
- *
- * When no signer is available (logged-out) the callback rejects: there is no
- * identity to authenticate with, so the connection stays unauthenticated
- * rather than sending a bogus AUTH. NRelay1 runs this as
- * `auth(challenge).then(...).catch(() => {})`, so the rejection is swallowed
- * and a missing signer degrades to "unauthenticated", never an uncaught error.
+ * The publish pool gets no signer: NIP-59 wraps are signed with throwaway
+ * keys so the relay cannot tell who sent them, and signing in on that
+ * connection would hand the relay the sender's pubkey.
  */
-export function makeDmAuthCallback(
-  relayUrl: string,
-  signer: NostrSigner | undefined,
-): (challenge: string) => Promise<NostrEvent> {
-  return async (challenge: string) => {
-    if (!signer) {
-      throw new Error('[DM] Cannot answer a NIP-42 AUTH challenge without a signer');
-    }
-    return signer.signEvent(nip42.makeAuthEvent(relayUrl, challenge));
-  };
-}
-
-function createRelayPool(relayUrls: string[], signer?: NostrSigner): NPool<NRelay1> {
+function createRelayPool(relayUrls: string[], signer?: NostrSigner): NPool<AuthOnRefusalRelay> {
   return new NPool({
-    open: (url) =>
-      new NRelay1(url, {
-        idleTimeout: false,
-        auth: makeDmAuthCallback(url, signer),
-      }),
+    open: (url) => new AuthOnRefusalRelay(url, { idleTimeout: false, signer }),
     reqRouter: (filters) => new Map(relayUrls.map((url) => [url, filters])),
     eventRouter: () => relayUrls,
   });
@@ -303,7 +285,7 @@ function getRumorShare(rumor: DmRumorEvent): DmSharePayload | undefined {
 }
 
 async function publishEventToAllRelays(
-  pool: NPool<NRelay1>,
+  pool: NPool<AuthOnRefusalRelay>,
   relayUrls: string[],
   event: NostrEvent,
   signal?: AbortSignal,

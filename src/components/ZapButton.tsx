@@ -1,58 +1,61 @@
-import { ZapDialog } from '@/components/ZapDialog';
-import { useZaps } from '@/hooks/useZaps';
-import { useWallet } from '@/hooks/useWallet';
-import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useAuthor } from '@/hooks/useAuthor';
+// ABOUTME: Zap trigger for a video or profile; renders from props alone
+// ABOUTME: The dialog, wallet detection and relay reads load only after the first tap
+
+import { lazy, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Lightning as Zap } from '@phosphor-icons/react';
-import type { Event } from 'nostr-tools';
+
+import { LazyOverlay } from '@/components/LazyOverlay';
+import { Button } from '@/components/ui/button';
+import { isCashuWalletEnabled } from '@/config/wallet';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
+import type { ZapTarget } from '@/lib/zaps/zapTarget';
+import { cn } from '@/lib/utils';
+
+const ZapDialog = lazy(() => import('@/components/ZapDialog').then((module) => ({ default: module.ZapDialog })));
 
 interface ZapButtonProps {
-  target: Event;
+  target: ZapTarget;
   className?: string;
-  showCount?: boolean;
-  zapData?: { count: number; totalSats: number; isLoading?: boolean };
 }
 
-export function ZapButton({
-  target,
-  className = "text-xs ml-1",
-  showCount = true,
-  zapData: externalZapData
-}: ZapButtonProps) {
+/** Renders nothing, and runs no hooks, unless the wallet and zaps feature is switched on. */
+export function ZapButton(props: ZapButtonProps) {
+  return isCashuWalletEnabled() ? <EnabledZapButton {...props} /> : null;
+}
+
+function EnabledZapButton({ target, className }: ZapButtonProps) {
+  const { t } = useTranslation();
   const { user } = useCurrentUser();
-  const { data: author } = useAuthor(target?.pubkey || '');
-  const { webln, activeNWC } = useWallet();
+  const minor = useProtectedMinorStatus();
+  const [open, setOpen] = useState(false);
+  const [everOpened, setEverOpened] = useState(false);
 
-  // Only fetch data if not provided externally
-  const { totalSats: fetchedTotalSats, isLoading } = useZaps(
-    externalZapData ? [] : target ?? [], // Empty array prevents fetching if external data provided
-    webln,
-    activeNWC
-  );
-
-  // Don't show zap button if user is not logged in, is the author, or author has no lightning address
-  if (!user || !target || user.pubkey === target.pubkey || (!author?.metadata?.lud16 && !author?.metadata?.lud06)) {
-    return null;
-  }
-
-  // Use external data if provided, otherwise use fetched data
-  const totalSats = externalZapData?.totalSats ?? fetchedTotalSats;
-  const showLoading = externalZapData?.isLoading || isLoading;
+  // Hidden for signed-out viewers, on your own content, and (failing closed) for protected minors.
+  if (!user || user.pubkey === target.pubkey) return null;
+  if (!minor.isKnown || minor.state === 'protected') return null;
 
   return (
-    <ZapDialog target={target}>
-      <div className={`flex items-center gap-1 ${className}`}>
+    <>
+      <Button
+        variant="ghost"
+        size="sm"
+        className={cn('gap-2', className)}
+        onClick={() => {
+          setEverOpened(true);
+          setOpen(true);
+        }}
+        aria-label={t('zapDialog.zapButtonLabel')}
+        data-testid="zap-button"
+      >
         <Zap className="h-4 w-4" />
-        <span className="text-xs">
-          {showLoading ? (
-            '...'
-          ) : showCount && totalSats > 0 ? (
-            `${totalSats.toLocaleString()}`
-          ) : (
-            'Zap'
-          )}
-        </span>
-      </div>
-    </ZapDialog>
+      </Button>
+      {everOpened && (
+        <LazyOverlay open={open} onClose={() => setOpen(false)}>
+          <ZapDialog target={target} open={open} onOpenChange={setOpen} />
+        </LazyOverlay>
+      )}
+    </>
   );
 }

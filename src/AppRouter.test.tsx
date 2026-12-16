@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getProductAnalyticsUtm } from '@/lib/analyticsClient';
 import { initializeI18n } from '@/lib/i18n';
+import { consumeRegistrationDialogRequest } from '@/lib/registrationDialogRequest';
 import AppRouter from './AppRouter';
 import communityFixture from '../test-fixtures/concord/community-interop.json';
 
@@ -54,9 +55,40 @@ vi.mock('./pages/NIP19Page', () => ({
   NIP19Page: () => <div data-testid="nip19-page" />,
 }));
 
+vi.mock('./pages/PrivacyPage', () => ({
+  default: () => <div>Privacy destination</div>,
+}));
+
+vi.mock('./pages/VideoPage', () => {
+  return {
+    default: function VideoPage() {
+      return <h1>Classic video</h1>;
+    },
+    VideoPage: () => <h1>Classic video</h1>,
+  };
+});
+
+vi.mock('@/hooks/useVideoByIdFunnelcake', () => ({
+  useVideoByIdFunnelcake: () => ({ video: { id: 'b'.repeat(64) }, isLookupPending: false }),
+}));
+
 vi.mock('./pages/DiscoveryPage', () => ({
   default: () => <div data-testid="discovery-page" />,
 }));
+
+vi.mock('./pages/RecentRestorationsPage', () => ({
+  default: () => <h1>Popular restorations</h1>,
+}));
+
+vi.mock('./pages/HashtagPage', async () => {
+  const { useParams } = await import('react-router-dom');
+  return {
+    default: function HashtagPage() {
+      const { tag } = useParams();
+      return <h1>#{tag}</h1>;
+    },
+  };
+});
 
 vi.mock('./pages/ExitStartPage', () => ({
   ExitStartPage: () => <div data-testid="exit-start-page" />,
@@ -109,6 +141,67 @@ describe('AppRouter', () => {
     sessionStorage.clear();
     window.history.pushState({}, '', '/');
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it('keeps a shared home compilation URL available while signing in', async () => {
+    mockUseCurrentUser.mockReturnValue({ user: undefined, isAuthPending: false });
+    window.history.pushState({}, '', '/home/play?sort=top#3');
+
+    renderRouter();
+
+    expect(await screen.findByTestId('home-page')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/home/play');
+    expect(window.location.search).toBe('?sort=top');
+    expect(window.location.hash).toBe('#3');
+  });
+
+  it('opens the privacy page from the privacy-policy URL', async () => {
+    window.history.pushState({}, '', '/privacy-policy?utm_source=store#retention');
+
+    renderRouter();
+
+    expect(await screen.findByText('Privacy destination')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/privacy');
+    expect(window.location.search).toBe('?utm_source=store');
+    expect(window.location.hash).toBe('#retention');
+  });
+
+  it('serves a classic video at its original path without redirecting', async () => {
+    window.history.pushState({}, '', '/v/legacy12345?source=search&q=loops#comments');
+
+    renderRouter();
+
+    expect(await screen.findByRole('heading', { name: 'Classic video' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/v/legacy12345');
+    expect(window.location.search).toBe('?source=search&q=loops');
+    expect(window.location.hash).toBe('#comments');
+  });
+
+  it('returns a disabled restorations deep link to Classics', async () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', '');
+    try {
+      window.history.pushState({}, '', '/discovery/classics/restored');
+      renderRouter();
+
+      expect(await screen.findByTestId('discovery-page')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/discovery/classics');
+      expect(screen.queryByRole('heading', { name: 'Popular restorations' })).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('opens a restorations deep link when enabled', async () => {
+    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
+    try {
+      window.history.pushState({}, '', '/discovery/classics/restored');
+      renderRouter();
+
+      expect(await screen.findByRole('heading', { name: 'Popular restorations' })).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/discovery/classics/restored');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   // A reload of a logged-in page has a moment before the saved sign-in
@@ -230,6 +323,30 @@ describe('AppRouter', () => {
     expect(screen.getByTestId('discovery-page')).toBeInTheDocument();
   });
 
+  it('shows the 404 page without reporting an application error', async () => {
+    window.history.pushState({}, '', '/missing/page');
+    // Sentry captures both levels as issues (src/lib/sentry.ts).
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      renderRouter();
+
+      expect(await screen.findByRole('heading', { name: '404' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Get Me Outta Here!' })).toHaveAttribute('href', '/');
+      expect(consoleError).not.toHaveBeenCalled();
+      // BrowserRouter logs its one-time v7 future-flag notices in development
+      // only; which test triggers them depends on run order, so skip them.
+      const warnings = consoleWarn.mock.calls.filter(
+        ([message]) => !String(message).includes('React Router Future Flag Warning'),
+      );
+      expect(warnings).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+      consoleWarn.mockRestore();
+    }
+  });
+
   it('redirects retired invite URLs to ordinary signup with sanitized campaign attribution', async () => {
     mockUseCurrentUser.mockReturnValue({
       user: undefined,
@@ -269,6 +386,24 @@ describe('AppRouter', () => {
     });
     expect(sessionStorage.getItem('openSignup')).toBeNull();
     expect(screen.getByTestId('home-page')).toBeInTheDocument();
+  });
+
+  it('redirects a retired invite to signup when the browser blocks session storage', async () => {
+    mockUseCurrentUser.mockReturnValue({ user: undefined, isAuthPending: false });
+    window.history.pushState({}, '', '/invite/ABCD-1234');
+    const blockedStorage = vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+      throw new DOMException('Storage access is denied', 'SecurityError');
+    });
+
+    try {
+      renderRouter();
+
+      expect(await screen.findByTestId('index-page')).toBeInTheDocument();
+      expect(window.location.pathname).toBe('/');
+      expect(consumeRegistrationDialogRequest()).toBe(true);
+    } finally {
+      blockedStorage.mockRestore();
+    }
   });
 
   it('waits for session restoration before redirecting a stale session to signup', async () => {
@@ -331,6 +466,17 @@ describe('AppRouter', () => {
       await screen.findByRole('heading', { name: 'Move your Divine account' }),
     ).toBeInTheDocument();
     expect(screen.queryByTestId('nip19-page')).not.toBeInTheDocument();
+  });
+
+  it.each(['/tag', '/%74ag'])('opens the hashtag from an RSS channel link at %s', async (prefix) => {
+    window.history.pushState({}, '', `${prefix}/caf%C3%A9%3Fmusic%23live?sort=recent#videos`);
+
+    renderRouter();
+
+    expect(await screen.findByRole('heading', { name: '#café?music#live' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/hashtag/caf%C3%A9%3Fmusic%23live');
+    expect(window.location.search).toBe('?sort=recent');
+    expect(window.location.hash).toBe('#videos');
   });
 
   it('routes the public download page outside the app shell', async () => {

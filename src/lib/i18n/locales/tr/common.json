@@ -2,7 +2,8 @@
   "common": {
     "language": "Dil",
     "moreOptions": "Daha fazla secenek",
-    "playAll": "Hepsini oynat"
+    "playAll": "Hepsini oynat",
+    "autoPlay": "Otomatik oynat"
   },
   "nav": {
     "home": "Ana sayfa",
@@ -76,7 +77,12 @@
     "tags": "Etiketler",
     "verifiedOnly": "Insan yapimi",
     "verifiedOnlyHint": "Yalnizca ProofMode dogrulamali videolar gosteriliyor",
-    "classicViners": "Klasik Viner'lar"
+    "classicViners": "Klasik Viner'lar",
+    "unwatchedOnly": "Yalnızca izlenmemişler",
+    "unwatchedClassicsHint": "Orijinal Vine döngü sayısına göre en popülerler. İzleme geçmişi bu tarayıcıda kalır.",
+    "noUnwatchedClassics": "Bu grupta izlenmemiş klasik yok",
+    "findingUnwatchedClassics": "Henüz izlemediğin daha fazla klasik aranıyor…",
+    "unwatchedClassicsEnd": "Hepsini gördün. Klasikleri tekrar izlemek için Yalnızca izlenmemişler seçeneğini kapat."
   },
   "categories": {
     "beauty": "Guzellik",
@@ -342,7 +348,22 @@
     "defaultComment": "MKStack ile zap'lendi!",
     "invoiceCopiedTitle": "Fatura kopyalandı.",
     "invoiceCopiedDescription": "Cüzdanına yapıştır.",
-    "close": "Kapat"
+    "close": "Kapat",
+    "zapButtonLabel": "Bu üreticiye zap gönder",
+    "walletBalance": "Divine cüzdanı: {{amount}} sats",
+    "loginTitle": "Önce giriş yap.",
+    "loginDescription": "Zap göndermek için giriş yapmış olman gerekiyor.",
+    "zappedTitle": "Zap gönderildi.",
+    "zappedDescription": "{{amount}} sats yolda.",
+    "zappedFromWalletDescription": "{{amount}} sats, doğrudan Divine cüzdanından.",
+    "pendingTitle": "Zap hâlâ yolda.",
+    "pendingDescription": "Ulaşıp ulaşmadığını henüz bilmiyoruz. Tekrar ödeme yapma. Bir dakika sonra bakiyeni kontrol et.",
+    "cannotReceiveTitle": "Burada henüz zap yok.",
+    "cannotReceiveDescription": "Bu üretici henüz zap almanın bir yolunu ayarlamadı.",
+    "nwcFailedTitle": "NWC ödemesi başarısız oldu",
+    "weblnFailedTitle": "WebLN ödemesi başarısız oldu",
+    "railFailedDescription": "{{error}}. Başka bir ödeme yolu deniyoruz.",
+    "failedTitle": "Zap başarısız oldu"
   },
   "walletModal": {
     "walletSettings": "Cüzdan Ayarları",
@@ -375,7 +396,28 @@
     "connectionUriRequiredTitle": "Bağlantı URI'si gerekli",
     "connectionUriRequiredDescription": "Lütfen geçerli bir NWC bağlantı URI'si gir.",
     "activeWalletChangedTitle": "Aktif cüzdan değişti",
-    "activeWalletChangedDescription": "Seçilen cüzdan artık zap için aktif."
+    "activeWalletChangedDescription": "Seçilen cüzdan artık zap için aktif.",
+    "divineWallet": "Divine cüzdanı",
+    "divineWalletDescription": "Zap'ler için ecash, hazır geliyor. Lightning ile doldur.",
+    "walletLoading": "Cüzdanın açılıyor...",
+    "walletUnavailable": "Bu giriş yöntemi bir cüzdan açamıyor.",
+    "walletError": "Cüzdanını okuyamadık, bu yüzden ona dokunmadık. Birazdan tekrar dene.",
+    "retry": "Tekrar dene",
+    "mintUrlLabel": "Mint URL'si",
+    "addMint": "Mint ekle",
+    "mintHelp": "Mint, cüzdanının arkasındaki sats'leri tutar. Yalnızca güvendiğin birini ekle.",
+    "mintAddFailedTitle": "O mint çalışmadı.",
+    "pendingAmount": "{{amount}} sats hâlâ işleniyor",
+    "depositAmountLabel": "Sats cinsinden tutar",
+    "deposit": "Sats ekle",
+    "depositInvoiceHelp": "{{amount}} sats eklemek için bu Lightning faturasını öde. Ödeme ulaşınca burada görünürler.",
+    "depositQrAlt": "Yatırma faturası QR kodu",
+    "copyInvoice": "Faturayı kopyala",
+    "cancelDeposit": "İptal",
+    "depositLandedTitle": "Sats ulaştı.",
+    "depositLandedDescription": "Cüzdanına {{amount}} sats eklendi.",
+    "depositFailedTitle": "O fatura oluşturulamadı.",
+    "localOnlyNote": "Şimdilik bakiyen bu tarayıcıda duruyor. Site verilerini temizlersen silinir."
   },
   "profileHeader": {
     "copyNpubTitle": "npub'ı kopyala",
@@ -539,6 +581,34 @@
     "signInBody": "Bu içerik yaş kısıtlamalı. Yaşını doğrulayıp videoyu yükleyebilmemiz için giriş yap.",
     "signInButton": "Giriş yap"
   },
+  "contentWarningOverlay": {
+    "heading": "İçerik Uyarısı",
+    "flashingLightsNotice": "Yanıp sönen ışıklar içerir (fotosensitivite uyarısı)",
+    "viewAnyway": "Yine de Görüntüle",
+    "labels": {
+      "nudity": "Çıplaklık",
+      "sexual": "Cinsel İçerik",
+      "porn": "Pornografi",
+      "graphicMedia": "Açık Görüntüler",
+      "violence": "Şiddet",
+      "selfHarm": "Kendine Zarar Verme",
+      "drugs": "Uyuşturucu Kullanımı",
+      "alcohol": "Alkol",
+      "tobacco": "Tütün",
+      "gambling": "Kumar",
+      "profanity": "Küfür",
+      "hate": "Nefret Söylemi",
+      "harassment": "Taciz",
+      "flashingLights": "Yanıp Sönen Işıklar",
+      "aiGenerated": "Yapay Zeka Üretimi",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Dolandırıcılık",
+      "spoiler": "Spoiler",
+      "misleading": "Yanıltıcı",
+      "sensitive": "Hassas İçerik"
+    }
+  },
   "badgeDetailModal": {
     "description": "Bu rozetin tüm hikâyesi — kim, ne zaman verdi.",
     "title": "Rozet Detayları",
@@ -652,7 +722,21 @@
     "noBlockedUsers": "Engellenen kullanıcı yok.",
     "toastUnblockedTitle": "Engel kaldırıldı",
     "toastUnblockedDescription": "Engellenen kullanıcılardan çıkarıldı. Videoları yeniden görünebilir.",
-    "toastUnblockFailed": "Engel kaldırılamadı. Lütfen tekrar dene."
+    "toastUnblockFailed": "Engel kaldırılamadı. Lütfen tekrar dene.",
+    "nsfwCardTitle": "Yetişkin içeriği (NSFW)",
+    "nsfwCardDescription": "Giriş yaptığınız Divine mobil uygulamaları (iOS dahil) için 18+ NSFW içerik erişimini yönetin ve 18+ onayınızı eşitleyin.",
+    "nsfwConfirmAdultLabel": "18 yaşında veya daha büyük olduğumu onaylıyorum",
+    "nsfwConfirmAdultHint": "Hesabınız için NSFW içerik ayarlarının kilidini açmak için gereklidir.",
+    "nsfwFilterShow": "Göster",
+    "nsfwFilterWarn": "Uyar",
+    "nsfwFilterHide": "Filtrele",
+    "nsfwLockedForMinor": "Yetişkin içeriği ayarları hesabınız için kilitlidir.",
+    "nsfwSignerUnsupported": "NSFW ayarlarını cihazlar arasında eşitlemek için NIP-44 uyumlu bir imzalayıcı ile giriş yapın.",
+    "nsfwSavedToast": "NSFW tercihleri güncellendi",
+    "nsfwSaveFailedToast": "NSFW tercihleri kaydedilemedi. Lütfen tekrar deneyin.",
+    "nsfwStatusUnknown": "Hesap durumunuz doğrulanamadı. Lütfen tekrar deneyin.",
+    "nsfwLoadFailed": "Eşitlenen tercihleriniz yüklenemedi. Ayarları değiştirmeden önce tekrar deneyin.",
+    "nsfwRetryButton": "Tekrar dene"
   },
   "linkedAccountsSettings": {
     "copy": "Kopyala",
@@ -839,10 +923,8 @@
   "videoMetadataForm": {
     "titleLabel": "Başlık *",
     "titlePlaceholder": "Loop'una bir isim ver",
-    "titleCharCount": "{{count}}/{{max}} karakter",
     "descriptionLabel": "Açıklama",
     "descriptionPlaceholder": "Bunun hakkında bir şeyler söyle...",
-    "descriptionCharCount": "{{count}}/{{max}} karakter",
     "hashtagsLabel": "Hashtag'ler",
     "hashtagsPlaceholder": "Etiketle (Enter'a bas)",
     "addHashtagButton": "Ekle",
@@ -857,7 +939,8 @@
     "publishSuccessTitle": "Loop'un yayında.",
     "publishSuccessDescription": "Hadi bakalım.",
     "publishErrorTitle": "Çıkamadı.",
-    "publishErrorDescription": "Yayınlama takıldı. Tekrar dene?"
+    "publishErrorDescription": "Yayınlama takıldı. Tekrar dene?",
+    "metadataLimitWarning": "64KB sınırına ulaşıldı. Devam etmek için bazı içerikleri kaldırın."
   },
   "uploadPage": {
     "loginRequiredTitle": "Giriş Gerekli",
@@ -867,6 +950,14 @@
     "createSubtitle": "Dünyayla paylaşmak için 6 saniyelik bir loop video kaydet",
     "recordWithCameraButton": "Kamerayla Kaydet",
     "cancelButton": "İptal"
+  },
+  "recentRestorations": {
+    "title": "Popüler geri yüklemeler",
+    "description": "Orijinal Vine döngü sayısına göre sıralı · {{range}}",
+    "empty": "Yakın zamanda geri yüklenen Vine yok.",
+    "more": "Daha fazla yükle",
+    "expired": "Bu listenin süresi doldu.",
+    "latest": "En yeni listeyi yükle"
   },
   "videoPage": {
     "seoTitle": "Divine'da Video",
@@ -1034,7 +1125,17 @@
     "reply": "Yanıt çıkartması, bu videonun yanıt verdiği şeyi açar",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Harici bağlantı açılsın mı?",
-    "linkDialogBody": "Bu bağlantı Divine dışında açılır. Devam etmeden önce adresi kontrol et."
+    "linkDialogBody": "Bu bağlantı Divine dışında açılır. Devam etmeden önce adresi kontrol et.",
+    "pollSignInToVote": "Oy vermek için giriş yap.",
+    "pollVoteFailed": "Verdiğin oy gönderilemedi. Tekrar dene.",
+    "pollPublicNoteTitle": "Oylar herkese açık",
+    "pollPublicNoteBody": "Herkes neyi seçtiğini görebilir.",
+    "pollPublicNoteVote": "Oy ver",
+    "pollPublicNoteCancel": "İptal",
+    "quizRightAnswer": "Doğru cevap",
+    "quizWrongAnswer": "Yanlış cevap",
+    "pollVoteCount_one": "{{count}} oy",
+    "pollVoteCount_other": "{{count}} oy"
   },
   "thumbnailPlayer": {
     "videoPreview": "Video Önizlemesi",
@@ -1493,6 +1594,11 @@
   },
   "uiSheet": {
     "close": "Kapat"
+  },
+  "lazyOverlay": {
+    "loading": "Yükleniyor…",
+    "loadFailed": "Bu içerik yüklenemedi.",
+    "reloadPage": "Sayfayı yeniden yükle"
   },
   "uiDialog": {
     "close": "Kapat"

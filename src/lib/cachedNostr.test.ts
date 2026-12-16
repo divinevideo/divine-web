@@ -476,6 +476,20 @@ describe('createCachedNostr', () => {
     await expect(nostr.query([{ kinds: [30005] }], { signal: controller.signal })).resolves.toEqual([]);
   });
 
+  it('rejects a routed list read when every routed relay rejects', async () => {
+    const base = {
+      query: vi.fn().mockRejectedValue(new Error('relay down')),
+      event: vi.fn(),
+    };
+    const nostr = createCachedNostr(base, {
+      getReadRoutes: (filters) => new Map([[routingContext.relayUrl, filters]]),
+    });
+
+    await expect(
+      nostr.query([{ kinds: [30005], authors: [listEvent.pubkey] }]),
+    ).rejects.toThrow('relay down');
+  });
+
   it('leaves req uncached for authoritative relay reads', async () => {
     const base = {
       query: vi.fn(),

@@ -7,8 +7,9 @@ import {
   renderShell,
   serializeJsonForScript,
 } from './shell.js';
-import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer } from './components.js';
+import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer, canPreviewFeedVideo } from './components.js';
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
+import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
 
 /**
  * The path a feed page is rendered and cached under. `/index.html` is the
@@ -29,9 +30,10 @@ export function feedPagePath(pathname) {
  * @param {string} options.feedType - Feed type (trending, recent, classics)
  * @param {string} options.pathname - Request path; it alone decides whether this is the homepage
  * @param {string} options.feedJson - Stringified feed data for window.__DIVINE_FEED__
+ * @param {string} [options.feedApiBaseUrl] - API used to render a Classics feed
  * @param {Object} [options.staticAssets] - Build manifest asset paths
  */
-export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJson = '', staticAssets = null }) {
+export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJson = '', staticAssets = null, feedApiBaseUrl }) {
   // No default: a discovery feed rendered without its path would silently get
   // the homepage's title, description and canonical.
   if (typeof pathname !== 'string') {
@@ -62,26 +64,23 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
           <p class="divine-page-subtitle">Explore videos from the network</p>
         </header>
         ${discoveryTabs({ activeTab })}
-        ${videoFeed(videos || [], { accent })}
+        ${videoFeed(videos || [], { accent, feedType })}
       </div>
     </main>
     ${footer()}
   </div>
 </div>`;
 
-  // Preload only the LCP poster image (skip age-restricted entries); avoid
-  // preloading the full MP4 before React selects the active feed/video.
   let preloadLinks = '';
-  const firstPublicVideo = (videos || []).find(
-    (v) => v?.thumbnail && v.age_restricted !== true && v.moderation_status !== 'age_restricted',
-  );
+  const firstPublicVideo = (videos || []).find((video) => canPreviewFeedVideo(video) && video.thumbnail);
   if (firstPublicVideo?.thumbnail) {
     preloadLinks = `<link rel="preload" href="${escapeHtml(firstPublicVideo.thumbnail)}" as="image" fetchpriority="high">`;
   }
 
   // Inject a compact version of feed data for React (strip bulky Nostr event tags)
+  const apiInjection = feedApiBaseUrl ? `window.__DIVINE_FEED_API__=${serializeJsonForScript(feedApiBaseUrl)};` : '';
   const jsonInjection = feedJson
-    ? `<script>window.__DIVINE_FEED__=${escapeJsonForScript(feedJson)};window.__DIVINE_FEED_TYPE__=${serializeJsonForScript(feedType)};</script>`
+    ? `<script>window.__DIVINE_FEED__=${escapeJsonForScript(feedJson)};window.__DIVINE_FEED_TYPE__=${serializeJsonForScript(feedType)};${apiInjection}</script>`
     : '';
 
   return renderShell({
@@ -101,37 +100,55 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
  * @param {Object} options
  * @param {Object} options.video - Video data (merged event + stats)
  * @param {string} options.videoId - Video identifier
+ * @param {boolean} [options.isLegacyAlias] - Request uses the original Vine path
  * @param {Object} [options.staticAssets] - Build manifest asset paths
  */
-export function renderVideoPage({ video, videoId, staticAssets = null }) {
+export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticAssets = null }) {
   const title = video.title || 'Video on Divine';
   const description = video.description || video.content || 'Watch this short video on Divine';
-  const isAgeRestricted = video.age_restricted === true || video.moderation_status === 'age_restricted';
-  const thumbnail = isAgeRestricted ? 'https://divine.video/og.png' : (video.thumbnail || 'https://divine.video/og.png');
+  const isAgeRestricted =
+    video.age_restricted === true
+    || video.moderation_status === 'age_restricted'
+    || video.stats?.age_restricted === true
+    || video.stats?.moderation_status === 'age_restricted'
+    || hasAgeRestrictedContentWarning(video.tags || video.event?.tags);
+  const hasContentWarning =
+    isAgeRestricted
+    || video.has_content_warning === true
+    || hasAnyContentWarning(video.tags || video.event?.tags);
+  const publicVideo = isAgeRestricted
+    ? { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
+    : video;
+  // Warn-only content warnings keep public crawler metadata, while omitting
+  // inline video and unblurred poster media from the browser body until the
+  // app renders the viewer reveal step.
+  const detailVideo = hasContentWarning
+    ? { ...publicVideo, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
+    : publicVideo;
+  const thumbnail = publicVideo.thumbnail || 'https://divine.video/og.png';
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
-  const ogUrl = `https://divine.video/video/${videoId}`;
-  const videoUrl = isAgeRestricted ? '' : (video.video_url || video.videoUrl || '');
+  const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
 
   const body = `<div class="divine-shell">
   ${navbar({ currentPath: '/video' })}
   <div class="divine-content">
     <main class="divine-main">
-      ${videoDetail(video)}
+      ${videoDetail(detailVideo)}
     </main>
     ${footer()}
   </div>
 </div>`;
 
-  // Preload poster image (skip for age-restricted videos)
+  // Preload the poster only when it is rendered in the browser body.
   let preloadLinks = '';
-  if (!isAgeRestricted && video.thumbnail) {
-    preloadLinks = `<link rel="preload" href="${escapeHtml(video.thumbnail)}" as="image" fetchpriority="high">`;
+  if (detailVideo.thumbnail) {
+    preloadLinks = `<link rel="preload" href="${escapeHtml(detailVideo.thumbnail)}" as="image" fetchpriority="high">`;
   }
 
-  // VideoObject structured data for search engine video rich results (omit for
-  // age-restricted videos so search engines do not index restricted metadata).
+  // Rich results include an embeddable player, so they follow the media policy.
   let headExtra = '';
   if (!isAgeRestricted) {
+    const videoUrl = video.video_url || video.videoUrl || '';
     const videoLd = {
       '@context': 'https://schema.org',
       '@type': 'VideoObject',
@@ -151,11 +168,8 @@ export function renderVideoPage({ video, videoId, staticAssets = null }) {
   // Inject feed data for hydration (single video). The feed type must be set:
   // useInfiniteVideosFunnelcake treats an undefined __DIVINE_FEED_TYPE__ as a
   // trending match and would consume this single-video payload as a feed page.
-  const hydrationVideo = isAgeRestricted
-    ? { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
-    : video;
   const feedJson = serializeJsonForScript({
-    videos: [hydrationVideo],
+    videos: [publicVideo],
     type: 'single',
   });
   const jsonInjection = `<script>window.__DIVINE_FEED__=${feedJson};window.__DIVINE_FEED_TYPE__="single";</script>`;

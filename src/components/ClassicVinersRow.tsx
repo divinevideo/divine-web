@@ -1,7 +1,7 @@
 // ABOUTME: Horizontal scrollable row of classic Vine creators
 // ABOUTME: Uses static preloaded data for instant rendering, no API calls needed
 
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SmartLink } from '@/components/SmartLink';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -10,15 +10,19 @@ import { CLASSIC_VINERS, type StaticViner } from '@/data/classicViners';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import { buildProfileLinkPath } from '@/lib/profileLinks';
 
-const EAGER_AVATAR_COUNT = 8;
+// Chromium's horizontal lazy-load margin eagerly fetches dozens of off-screen
+// avatars inside a 57-item scroller, competing with the first video on
+// media.divine.video. Mount enough items to fill the visible strip + scroll
+// overflow initially, then reveal the rest on interaction or idle.
+const INITIAL_RENDER_COUNT = 10;
 
 /**
  * Single viner avatar item.
  * Uses a native <img> instead of Radix AvatarImage so browser-native
- * loading="lazy" actually defers off-screen avatars in the horizontal scroller
+ * loading="lazy" and fetchPriority="low" yield bandwidth to Video #1
  * (Radix AvatarImage eagerly creates new window.Image() in useLayoutEffect).
  */
-function VinerItem({ viner, eager }: { viner: StaticViner; eager: boolean }) {
+function VinerItem({ viner }: { viner: StaticViner }) {
   const [imgFailed, setImgFailed] = useState(false);
   const displayName = viner.name;
   const picture = getSafeProfileImage(viner.picture) || '/user-avatar.png';
@@ -36,7 +40,8 @@ function VinerItem({ viner, eager }: { viner: StaticViner; eager: boolean }) {
           <img
             src={picture}
             alt={displayName}
-            loading={eager ? 'eager' : 'lazy'}
+            loading="lazy"
+            fetchPriority="low"
             decoding="async"
             className="aspect-square h-full w-full object-cover"
             onError={() => setImgFailed(true)}
@@ -62,6 +67,33 @@ function VinerItem({ viner, eager }: { viner: StaticViner; eager: boolean }) {
  */
 export function ClassicVinersRow() {
   const { t } = useTranslation();
+  const [showAll, setShowAll] = useState(false);
+
+  const revealAll = useCallback(() => {
+    setShowAll(true);
+  }, []);
+
+  useEffect(() => {
+    if (showAll || typeof window === 'undefined') return;
+    let idleId: number | undefined;
+    const timer = window.setTimeout(() => {
+      if (typeof window.requestIdleCallback === 'function') {
+        idleId = window.requestIdleCallback(() => setShowAll(true), { timeout: 2000 });
+      } else {
+        setShowAll(true);
+      }
+    }, 2500);
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId !== undefined && typeof window.cancelIdleCallback === 'function') {
+        window.cancelIdleCallback(idleId);
+      }
+    };
+  }, [showAll]);
+
+  const visibleViners = showAll
+    ? CLASSIC_VINERS
+    : CLASSIC_VINERS.slice(0, INITIAL_RENDER_COUNT);
 
   return (
     <div className="mb-6">
@@ -74,9 +106,14 @@ export function ClassicVinersRow() {
       {/* Scrollable row */}
       <div className="relative group">
         {/* Scrollable container */}
-        <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide -mx-1 px-1">
-          {CLASSIC_VINERS.map((viner, index) => (
-            <VinerItem key={viner.pubkey} viner={viner} eager={index < EAGER_AVATAR_COUNT} />
+        <div
+          className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide -mx-1 px-1"
+          onScroll={revealAll}
+          onPointerEnter={revealAll}
+          onTouchStart={revealAll}
+        >
+          {visibleViners.map((viner) => (
+            <VinerItem key={viner.pubkey} viner={viner} />
           ))}
         </div>
       </div>

@@ -31,7 +31,6 @@ describe('public robots.txt', () => {
     'ClaudeBot',
     'anthropic-ai',
     'Google-Extended',
-    'GoogleOther',
     'GoogleOther-Image',
     'GoogleOther-Video',
     'FacebookBot',
@@ -53,10 +52,56 @@ describe('public robots.txt', () => {
     expect(rulesFor(agent)).toEqual(['Disallow: /']);
   });
 
-  it.each(['Claude-Web', 'Claude-User', 'Claude-SearchBot', 'OAI-SearchBot', 'PerplexityBot'])(
-    'asks %s to crawl only the assistant guide',
+  const publicInfoPages = [
+    '/safety',
+    '/terms',
+    '/privacy',
+    '/dmca',
+    '/delete-account',
+    '/about',
+    '/press',
+    '/news',
+    '/media-resources',
+    '/news/vine-revisited',
+    '/faq',
+    '/services',
+    '/support',
+    '/authenticity',
+    '/human-created',
+    '/proofmode',
+    '/open-source',
+    '/kids',
+    '/age-review',
+    '/download',
+    '/exit',
+    '/account-portability',
+    '/get-embed',
+    '/merch',
+    '/supporters',
+    '/family',
+    '/family/talking-to-your-teen',
+    '/family/media-plan',
+    '/family/when-something-goes-wrong',
+    '/family/safety-tools',
+  ];
+  const publicInfoRules = publicInfoPages.flatMap(page => [`Allow: ${page}$`, `Allow: ${page}/$`]);
+
+  it('allows GoogleOther to crawl only the exact legal, about, and informational URLs with or without a trailing slash', () => {
+    expect(rulesFor('GoogleOther').sort()).toEqual([...publicInfoRules, 'Disallow: /'].sort());
+  });
+
+  it.each([
+    'ChatGPT-User',
+    'OAI-SearchBot',
+    'Claude-Web',
+    'Claude-User',
+    'Claude-SearchBot',
+    'Meta-ExternalFetcher',
+    'PerplexityBot',
+  ])(
+    'allows %s to read the assistant guide and static public informational pages only',
     agent => {
-      expect(rulesFor(agent)).toEqual(['Allow: /llms.txt$', 'Disallow: /']);
+      expect(rulesFor(agent).sort()).toEqual(['Allow: /llms.txt$', ...publicInfoRules, 'Disallow: /'].sort());
     },
   );
 

@@ -1,0 +1,992 @@
+// ABOUTME: Dispatches requests through the real Fastly entry point with stubbed runtime modules.
+// ABOUTME: Pins the host-dependent cache headers divine-router relies on (issue #811).
+import { gunzipSync } from 'node:zlib';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { extractStaticAssetsFromHtml, getStaticAssetCacheKey } from './staticContent.js';
+
+const kv = vi.hoisted(() => new Map());
+const publisher = vi.hoisted(() => ({ serveRequest: async () => null }));
+
+vi.mock('fastly:env', () => ({ env: () => 'test' }));
+vi.mock('fastly:secret-store', () => ({ SecretStore: class {} }));
+vi.mock('fastly:kv-store', () => ({
+  KVStore: class {
+    async get(key) {
+      const value = kv.get(key);
+      return value == null ? null : { text: async () => value };
+    }
+    async put(key, value) {
+      kv.set(key, value);
+    }
+    async delete(key) {
+      kv.delete(key);
+    }
+  },
+}));
+vi.mock('@fastly/compute-js-static-publish', () => ({
+  PublisherServer: { fromStaticPublishRc: () => ({ serveRequest: (req) => publisher.serveRequest(req) }) },
+}));
+
+const INDEX_HTML = '<html><head><link rel="stylesheet" href="/assets/index-abc.css"></head>'
+  + '<body><script type="module" src="/assets/index-abc.js"></script></body></html>';
+const ALICE_PUBKEY = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+let fetchHandler;
+
+function seedKv() {
+  kv.clear();
+  kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+  kv.set('default_files_sha256_abc', INDEX_HTML);
+  kv.set('page:feed:/', JSON.stringify({
+    html: '<html>feed</html>',
+    timestamp: Math.floor(Date.now() / 1000),
+    assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+    classicsSnapshotKey: null,
+    feedApiBaseUrl: 'https://api.divine.video',
+  }));
+  kv.set('user:alice', JSON.stringify({ status: 'active', pubkey: ALICE_PUBKEY }));
+  kv.set('user:gone', JSON.stringify({ status: 'reserved', pubkey: ALICE_PUBKEY }));
+}
+
+async function dispatch(path, host, headers = {}, waitUntilTasks = null) {
+  const request = new Request(`https://divine-web.edgecompute.app${path}`, {
+    headers: { 'X-Original-Host': host, 'X-Forwarded-Host': host, ...headers },
+  });
+  let responsePromise;
+  fetchHandler({
+    request,
+    respondWith: (p) => { responsePromise = p; },
+    waitUntil: (p) => { waitUntilTasks?.push(p); },
+  });
+  return responsePromise;
+}
+
+function varyTokens(response) {
+  return (response.headers.get('Vary') || '').split(',').map((token) => token.trim());
+}
+
+function expectHostVary(response) {
+  expect(varyTokens(response)).toEqual(expect.arrayContaining(['X-Original-Host', 'X-Forwarded-Host']));
+}
+
+function expectNotStorable(response) {
+  expect(response.headers.get('Cache-Control')).toContain('no-store');
+  expect(response.headers.get('Surrogate-Control')).toBeNull();
+}
+
+beforeAll(async () => {
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.stubGlobal('addEventListener', (type, handler) => {
+    if (type === 'fetch') fetchHandler = handler;
+  });
+  // Funnelcake is unreachable; the worker must still render from KV.
+  vi.stubGlobal('fetch', async () => new Response('down', { status: 503 }));
+  await import('./index.js');
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+beforeEach(() => {
+  seedKv();
+  publisher.serveRequest = async () => null;
+});
+
+describe('fixed restoration page metadata', () => {
+  it.each(['/discovery/classics/restored', '/discovery/classics/restored/'])(
+    'serves the static link preview for %s',
+    async (path) => {
+      const body = '<html><head><title>Popular restorations - Divine</title></head></html>';
+      publisher.serveRequest = async () => new Response(body, {
+        headers: { 'Content-Type': 'text/html' },
+      });
+
+      const response = await dispatch(path, 'divine.video', { 'User-Agent': 'Slackbot-LinkExpanding 1.0' });
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(body);
+    },
+  );
+});
+
+describe('original classic video paths', () => {
+  const eventId = 'a'.repeat(64);
+  const publicHash = 'b'.repeat(64);
+
+  function publicResponse(url, payload) {
+    if (url === `https://moderation-api.divine.video/check-result/${publicHash}`) {
+      return Response.json({ sha256: publicHash, moderated: true, action: 'SAFE', status: 'safe', needs_review: false, quarantined: false, blocked: false, age_restricted: false });
+    }
+    return Response.json({ ...payload, stats: { ...payload.stats, sha256: publicHash, moderation_labels: [] } });
+  }
+
+  it('keeps the clip preview for search crawlers when the static asset index is missing', async () => {
+    vi.resetModules();
+    kv.delete('default_index_live');
+    await import('./index.js');
+    publisher.serveRequest = async () => new Response('<html><title>Divine</title></html>', {
+      headers: { 'Content-Type': 'text/html' },
+    });
+    const fetchVideo = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => publicResponse(url, {
+      event: {
+        id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
+        content: '',
+        tags: [
+          ['title', 'Classic clip'],
+          ['imeta', 'url https://media.example/classic.mp4', 'image https://media.example/classic.jpg'],
+        ],
+      },
+      stats: {},
+    }));
+    try {
+      const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': 'Googlebot/2.1' });
+      const html = await response.text();
+
+      expect(response.status).toBe(200);
+      expect(html).toContain('<title>Classic clip</title>');
+      expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
+      expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
+      expect(fetchVideo).toHaveBeenCalledTimes(3);
+      expect(fetchVideo).toHaveBeenCalledWith(
+        `https://moderation-api.divine.video/check-result/${publicHash}`,
+        { backend: 'archive-moderation' },
+      );
+    } finally {
+      fetchVideo.mockRestore();
+    }
+  });
+
+  it.each([
+    ['Mozilla/5.0', 'legacy12345', ''],
+    ['Googlebot/2.1', 'legacy12345', ''],
+    ['Twitterbot/1.0', 'legacy12345', ''],
+    ['Mozilla/5.0', '%6Cegacy12345', '/?utm_source=archive'],
+    ['Twitterbot/1.0', '%6Cegacy12345', '/'],
+  ])(
+    'looks up the original clip ID and serves video metadata for %s at %s%s',
+    async (userAgent, encodedId, suffix) => {
+      const fetchVideo = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => publicResponse(url, {
+        event: {
+          id: eventId, pubkey: ALICE_PUBKEY, kind: 34236, created_at: 1_700_000_000,
+          content: '',
+          tags: [
+            ['d', 'nostr-address'], ['title', 'Classic clip'], ['origin', 'vine', 'legacy12345'],
+            ['imeta', 'url https://media.example/classic.mp4', 'm video/mp4', 'image https://media.example/classic.jpg', 'dim 1080x1920'],
+          ],
+        },
+        stats: {},
+      }));
+      try {
+        const response = await dispatch(`/v/${encodedId}${suffix}`, 'divine.video', { 'User-Agent': userAgent });
+        const html = await response.text();
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Location')).toBeNull();
+        expect(html).toContain('Classic clip');
+        expect(html).toContain(`rel="canonical" href="https://divine.video/v/${encodedId}"`);
+        expect(html).toContain(`property="og:url" content="https://divine.video/v/${encodedId}"`);
+        expect(html).toContain('property="og:image" content="https://media.example/classic.jpg"');
+        expect(html).toContain('https://media.example/classic.mp4');
+        expect(html).toContain(`https://divine.video/embed/${encodedId}`);
+        if (userAgent.startsWith('Twitterbot')) {
+          expect(html).not.toContain('rel="alternate"');
+          expect(html).toContain('name="twitter:card" content="player"');
+          expect(html).toContain('property="og:image:width" content="1080"');
+          expect(html).toContain('property="og:image:height" content="1920"');
+        } else {
+          expect(html).toContain('VideoObject');
+        }
+        expect(fetchVideo).toHaveBeenCalledWith(
+          expect.stringContaining(`/api/videos/${encodedId}`), expect.anything(),
+        );
+      } finally {
+        fetchVideo.mockRestore();
+      }
+    },
+  );
+
+  it.each(['Mozilla/5.0', 'Googlebot/2.1'])(
+    'serves the cached video HTML without redirecting for %s',
+    async (userAgent) => {
+      const html = '<html><body><h1>Classic clip</h1></body></html>';
+      kv.set('page:v:legacy12345', JSON.stringify({
+        html,
+        timestamp: Math.floor(Date.now() / 1000),
+        assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+      }));
+      kv.set('page:video:legacy12345', JSON.stringify({
+        html: '<html>Regular video route</html>',
+        timestamp: Math.floor(Date.now() / 1000),
+        assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+      }));
+
+      const response = await dispatch('/v/legacy12345', 'divine.video', { 'User-Agent': userAgent });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Location')).toBeNull();
+      expect(await response.text()).toBe(html);
+      expectHostVary(response);
+    },
+  );
+
+  it('trusts the router client class and compresses the archive page', async () => {
+    const html = '<html><body><h1>Classic clip</h1></body></html>';
+    kv.set('page:v:legacy12345', JSON.stringify({
+      html,
+      timestamp: Math.floor(Date.now() / 1000),
+      assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+    }));
+
+    const response = await dispatch('/v/legacy12345', 'divine.video', {
+      'User-Agent': 'Twitterbot/1.0',
+      'X-Divine-Client-Class': 'search',
+      'Accept-Encoding': 'gzip',
+    });
+
+    expect(response.headers.get('Content-Encoding')).toBe('gzip');
+    expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(html);
+  });
+
+  it('falls back to the compact archive card for search crawlers when template rendering fails after loading assets', async () => {
+    globalThis.fetch = vi.fn(async () => new Response('upstream unavailable', { status: 503 }));
+
+    const response = await dispatch('/v/legacy12345', 'divine.video', {
+      'User-Agent': 'Googlebot/2.1',
+    });
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain('<link rel="canonical" href="https://divine.video/v/legacy12345" />');
+    expect(html).toContain('<meta property="og:url" content="https://divine.video/v/legacy12345" />');
+  });
+
+  it('percent-encodes special characters in generated /v/ alternate links', async () => {
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({
+      event: {
+        id: 'd'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: 'Encoded origin test',
+        tags: [
+          ['d', 'some-d-tag'],
+          ['title', 'Encoded origin clip'],
+          ['origin', 'vine', 'literal%2Fid'],
+        ],
+      },
+      stats: { loops: 10 },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+    const response = await dispatch('/video/some-d-tag', 'divine.video', {
+      'User-Agent': 'Twitterbot/1.0',
+    });
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain('href="https://divine.video/v/literal%252Fid"');
+  });
+
+  it.each([
+    ['top-level age_restricted', { age_restricted: true, tags: [], stats: { loops: 10 } }],
+    ['stats.age_restricted', { tags: [], stats: { loops: 10, age_restricted: true } }],
+    ['NIP-32 nudity label', { tags: [['l', 'nudity', 'content-warning']], stats: { loops: 10 } }],
+    ['NIP-36 content-warning tag', { tags: [['content-warning']], stats: { loops: 10 } }],
+  ])('suppresses clip media on /v/ full template, crawler OG, and /embed/ for %s', async (_label, variant) => {
+    const restrictedId = `restricted-${_label.replace(/[^a-z0-9]/gi, '-')}`;
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    const payload = {
+      ...(variant.age_restricted ? { age_restricted: true } : {}),
+      event: {
+        id: 'd'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: 'Restricted classic',
+        tags: [
+          ['d', restrictedId],
+          ['title', 'Restricted classic'],
+          ['imeta', 'url https://media.example/secret.mp4', 'm video/mp4', 'image https://media.example/secret.jpg'],
+          ...variant.tags,
+        ],
+      },
+      stats: variant.stats,
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(payload), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    try {
+      const fullResp = await dispatch(`/v/${restrictedId}`, 'divine.video');
+      const fullHtml = await fullResp.text();
+      expect(fullResp.status).toBe(200);
+      expect(fullHtml).not.toContain('https://media.example/secret.jpg');
+      expect(fullHtml).not.toContain('https://media.example/secret.mp4');
+      expect(fullHtml).not.toContain('"@type":"VideoObject"');
+
+      const crawlerResp = await dispatch(`/v/${restrictedId}`, 'divine.video', {
+        'User-Agent': 'Twitterbot/1.0',
+      });
+      const crawlerHtml = await crawlerResp.text();
+      expect(crawlerResp.status).toBe(200);
+      expect(crawlerHtml).toContain('property="og:image" content="https://divine.video/og.png"');
+      expect(crawlerHtml).not.toContain('https://media.example/secret.jpg');
+      expect(crawlerHtml).not.toContain('https://media.example/secret.mp4');
+      expect(crawlerHtml).not.toContain('twitter:player');
+
+      const embedResp = await dispatch(`/embed/${restrictedId}`, 'divine.video');
+      expect(embedResp.status).toBe(404);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('keeps public /v/ crawler metadata for warn-only content warnings while omitting inline <video> from the browser shell', async () => {
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    const payload = {
+      event: {
+        id: 'd'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: 'Strobe clip',
+        tags: [
+          ['d', 'warn-only-clip'],
+          ['title', 'Strobe clip'],
+          ['l', 'flashing-lights', 'content-warning'],
+          ['imeta', 'url https://media.example/strobe.mp4', 'm video/mp4', 'image https://media.example/strobe.jpg'],
+        ],
+      },
+      stats: { loops: 10 },
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => publicResponse(url, payload));
+    try {
+      const crawlerResp = await dispatch('/v/warn-only-clip', 'divine.video', {
+        'User-Agent': 'Twitterbot/1.0',
+      });
+      const crawlerHtml = await crawlerResp.text();
+      expect(crawlerResp.status).toBe(200);
+      expect(crawlerHtml).toContain('https://media.example/strobe.jpg');
+      expect(crawlerHtml).toContain('https://media.example/strobe.mp4');
+
+      const browserResp = await dispatch('/v/warn-only-clip', 'divine.video');
+      const browserHtml = await browserResp.text();
+      expect(browserResp.status).toBe(200);
+      expect(browserHtml).not.toContain('<video');
+      expect(browserHtml).not.toContain('rel="preload" href="https://media.example/strobe.jpg"');
+      const bodyHtml = browserHtml.split('<body')[1] ?? '';
+      expect(bodyHtml).not.toContain('https://media.example/strobe.jpg');
+      expect(browserHtml).toContain('property="og:image" content="https://media.example/strobe.jpg"');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    '/v/restored-clip-1?source=restorations&batch=batch-1',
+    '/v/restored-clip-1?source=search&q=classic',
+    '/v/restored-clip-1?source=profile&pubkey=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  ])('skips the edge video shell for browser contextual feed route %s while keeping crawler metadata', async (path) => {
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    publisher.serveRequest = async () => new Response(INDEX_HTML, {
+      status: 200,
+      headers: { 'Content-Type': 'text/html' },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => publicResponse(url, {
+      event: {
+        id: 'e'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        created_at: 1700000000,
+        content: 'Restored clip',
+        tags: [
+          ['d', 'restored-clip-1'],
+          ['title', 'Restored clip'],
+          ['imeta', 'url https://media.example/restored.mp4', 'm video/mp4', 'image https://media.example/restored.jpg'],
+        ],
+      },
+      stats: { loops: 10 },
+    }));
+    try {
+      const browserResp = await dispatch(path, 'divine.video');
+      const browserHtml = await browserResp.text();
+      expect(browserResp.status).toBe(200);
+      expect(browserHtml).toBe(INDEX_HTML);
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      const crawlerResp = await dispatch(path, 'divine.video', {
+        'User-Agent': 'Twitterbot/1.0',
+      });
+      const crawlerHtml = await crawlerResp.text();
+      expect(crawlerResp.status).toBe(200);
+      expect(crawlerHtml).toContain('Restored clip');
+      expect(crawlerHtml).toContain('https://media.example/restored.jpg');
+
+      const searchCrawlerResp = await dispatch(path, 'divine.video', {
+        'User-Agent': 'Googlebot/2.1',
+      });
+      const searchCrawlerHtml = await searchCrawlerResp.text();
+      expect(searchCrawlerResp.status).toBe(200);
+      expect(searchCrawlerHtml).toContain('VideoObject');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it.each(['ordinary-d', eventId])('keeps ordinary player cards and embeds working without archive checks (%s)', async (identifier) => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+      event: { id: eventId, tags: [['d', 'ordinary-d'], ['imeta', 'url https://media.example/ordinary.mp4']] },
+      stats: {},
+    }));
+    try {
+      const card = await dispatch(`/video/${eventId}`, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
+      expect(await card.text()).toContain('name="twitter:card" content="player"');
+      const embed = await dispatch(`/embed/${identifier}`, 'divine.video');
+      expect(embed.status).toBe(200);
+      expect(await embed.text()).toContain('https://media.example/ordinary.mp4');
+      expect(spy).toHaveBeenCalledTimes(2);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each(['PERMANENT_BAN', 'SAFE'])('applies a %s blob answer to an age-labelled archive clip', async (action) => {
+    const sha256 = 'f'.repeat(64);
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === `https://moderation-api.divine.video/check-result/${sha256}`) {
+        return Response.json({
+          sha256, moderated: true, action, status: action.toLowerCase(),
+          blocked: action === 'PERMANENT_BAN', quarantined: false, age_restricted: false,
+          needs_review: action === 'PERMANENT_BAN',
+        });
+      }
+      return Response.json({
+        event: {
+          id: eventId,
+          content: 'Labelled classic',
+          tags: [
+            ['platform', 'vine'],
+            ['title', 'Labelled classic'],
+            ['l', 'nudity', 'content-warning'],
+            ['imeta', 'url https://media.example/labelled.mp4', 'image https://media.example/labelled.jpg'],
+          ],
+        },
+        stats: { sha256, moderation_labels: [] },
+      });
+    });
+    try {
+      for (const [path, agent] of [['/v/labelled', 'Mozilla/5.0'], ['/v/labelled', 'Twitterbot/1.0'], [`/video/${eventId}`, 'Twitterbot/1.0']]) {
+        const html = await (await dispatch(path, 'divine.video', { 'User-Agent': agent })).text();
+        expect(html.includes('Labelled classic')).toBe(action === 'SAFE');
+        expect(html).not.toContain('media.example/labelled');
+      }
+      expect(kv.has('page:v:labelled')).toBe(action === 'SAFE');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('keeps player cards and embeds for an unscanned archive clip', async () => {
+    const media = 'https://media.example/unscanned.mp4';
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith(`/check-result/${publicHash}`)) {
+        return Response.json({ sha256: publicHash, status: 'unknown', moderated: false, blocked: false, age_restricted: false });
+      }
+      return publicResponse(url, {
+        event: { id: eventId, tags: [['platform', 'vine'], ['imeta', `url ${media}`, 'image https://media.example/clip.jpg']] },
+      });
+    });
+    try {
+      for (const path of ['/v/classic', `/video/${eventId}`]) {
+        const card = await dispatch(path, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
+        const html = await card.text();
+        expect(html).toContain('name="twitter:card" content="player"');
+        expect(html).toContain('https://media.example/clip.jpg');
+      }
+      const embed = await dispatch(`/embed/${eventId}`, 'divine.video');
+      expect(embed.status).toBe(200);
+      expect(await embed.text()).toContain(media);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each(['age', 'unavailable', 'conflict', 'blocked'])('withholds archive media and embeds for the %s blob result', async (result) => {
+    const sha256 = 'e'.repeat(64);
+    const withheld = result === 'conflict' ? sha256 : 'media.example/clip';
+    const media = result === 'conflict'
+      ? ['imeta', `url https://media.divine.video/${sha256}.mp4 `, `x ${'a'.repeat(64)}`]
+      : ['imeta', 'url https://media.example/clip.mp4', 'image https://media.example/clip.jpg'];
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === `https://moderation-api.divine.video/check-result/${sha256}`) {
+        if (result === 'unavailable') return new Response(null, { status: 503 });
+        const action = result === 'age' ? 'AGE_RESTRICTED' : 'PERMANENT_BAN';
+        return Response.json({
+          sha256, moderated: true, action, status: action.toLowerCase(),
+          age_restricted: result === 'age', blocked: result === 'blocked',
+          quarantined: false, needs_review: result !== 'age',
+        });
+      }
+      return Response.json({
+        event: { id: eventId, tags: [['platform', 'vine'], media] },
+        stats: { sha256, moderation_labels: [] },
+      });
+    });
+    try {
+      for (const agent of ['Mozilla/5.0', 'Twitterbot/1.0']) {
+        const page = await dispatch('/v/classic', 'divine.video', { 'User-Agent': agent });
+        expect(await page.text()).not.toContain(withheld);
+      }
+      const card = await dispatch(`/video/${eventId}`, 'divine.video', { 'User-Agent': 'Twitterbot/1.0' });
+      expect(await card.text()).not.toContain(withheld);
+      const embed = await dispatch(`/embed/${eventId}`, 'divine.video');
+      expect(embed.status).toBe(404);
+      expect(embed.headers.get('cache-control')).toBe('no-store');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each(['age', 'wrong event', 'conflicting hash', 'missing hash'])('withholds /v/ and /embed/ media when exact verification fails (%s)', async reason => {
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    const exactId = '9'.repeat(64);
+    const baseEvent = {
+      id: exactId,
+      pubkey: ALICE_PUBKEY,
+      kind: 34236,
+      created_at: 1_700_000_000,
+      content: 'Disputed archive clip',
+      tags: [
+        ['d', 'disputed-d'],
+        ['platform', 'vine'],
+        ['title', 'Disputed archive clip'],
+        ['imeta', 'url https://media.example/secret.mp4', 'm video/mp4', 'image https://media.example/secret.jpg'],
+      ],
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.endsWith(`/check-result/${publicHash}`)) return publicResponse(url, {});
+      if (url.includes(`/api/videos/${exactId}`)) {
+        return new Response(JSON.stringify({
+          event: reason === 'wrong event' ? { ...baseEvent, id: 'c'.repeat(64) } : baseEvent,
+          stats: { loops: 10, sha256: reason === 'conflicting hash' ? 'c'.repeat(64)
+            : reason === 'missing hash' ? undefined : publicHash },
+          age_restricted: reason === 'age',
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        event: baseEvent,
+        stats: { loops: 10, sha256: publicHash },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    try {
+      const browserResp = await dispatch('/v/legacy-disputed', 'divine.video');
+      const browserHtml = await browserResp.text();
+      expect(browserResp.status).toBe(reason === 'age' ? 200 : 404);
+      expect(browserHtml).not.toContain('https://media.example/secret.jpg');
+      expect(browserHtml).not.toContain('https://media.example/secret.mp4');
+      expect(browserHtml).not.toContain('VideoObject');
+
+      const crawlerResp = await dispatch('/v/legacy-disputed', 'divine.video', {
+        'User-Agent': 'Twitterbot/1.0',
+      });
+      const crawlerHtml = await crawlerResp.text();
+      expect(crawlerResp.status).toBe(200);
+      expect(crawlerHtml).not.toContain('https://media.example/secret.jpg');
+      expect(crawlerHtml).not.toContain('https://media.example/secret.mp4');
+
+      const embedResp = await dispatch('/embed/legacy-disputed', 'divine.video');
+      expect(embedResp.status).toBe(404);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it.each(['wrong event', 'conflicting hash', 'media-free', 'blocked'])('preserves a previously verified cached /v/ page on %s unless confirmed blocked', async reason => {
+    kv.set('default_index_live', JSON.stringify({ '/index.html': { key: 'sha256:abc' } }));
+    kv.set('default_files_sha256_abc', INDEX_HTML);
+    const cachedHtml = '<html><body><h1>Previously verified classic</h1></body></html>';
+    kv.set('page:v:legacy-disputed', JSON.stringify({
+      html: cachedHtml,
+      timestamp: Math.floor(Date.now() / 1000) - 600,
+      assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+      ageRestricted: false,
+    }));
+    const exactId = '9'.repeat(64);
+    const baseEvent = {
+      id: exactId,
+      pubkey: ALICE_PUBKEY,
+      kind: 34236,
+      created_at: 1_700_000_000,
+      content: 'Disputed archive clip',
+      tags: [
+        ['d', 'disputed-d'],
+        ['platform', 'vine'],
+        ['title', 'Disputed archive clip'],
+        ...(reason === 'media-free'
+          ? []
+          : [['imeta', 'url https://media.example/verified.mp4', 'm video/mp4', 'image https://media.example/verified.jpg']]),
+      ],
+    };
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url.endsWith(`/check-result/${publicHash}`)) {
+        if (reason === 'blocked') {
+          return Response.json({
+            sha256: publicHash,
+            moderated: true,
+            action: 'PERMANENT_BAN',
+            status: 'permanent_ban',
+            needs_review: false,
+            quarantined: false,
+            blocked: true,
+            age_restricted: false,
+          });
+        }
+        return publicResponse(url, {});
+      }
+      if (url.includes(`/api/videos/${exactId}`)) {
+        return new Response(JSON.stringify({
+          event: reason === 'wrong event' ? { ...baseEvent, id: 'c'.repeat(64) } : baseEvent,
+          stats: { loops: 10, sha256: reason === 'conflicting hash' ? 'c'.repeat(64) : (reason === 'media-free' ? undefined : publicHash) },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({
+        event: baseEvent,
+        stats: { loops: 10, sha256: reason === 'media-free' ? undefined : publicHash },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    try {
+      const bgTasks = [];
+      const resp = await dispatch('/v/legacy-disputed', 'divine.video', {}, bgTasks);
+      expect(resp.status).toBe(200);
+      expect(await resp.text()).toBe(cachedHtml);
+      expect(bgTasks).toHaveLength(1);
+      await Promise.all(bgTasks);
+      expect(kv.has('page:v:legacy-disputed')).toBe(reason !== 'blocked');
+      if (reason !== 'blocked') {
+        expect(JSON.parse(kv.get('page:v:legacy-disputed')).html).toBe(cachedHtml);
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
+describe('subdomain misses never reach a shared cache', () => {
+  it('serves an unknown subdomain root as an uncacheable 404', async () => {
+    const response = await dispatch('/', 'nobody.divine.video');
+
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe('Profile not found');
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+
+  it('serves an inactive subdomain as an uncacheable 404', async () => {
+    const response = await dispatch('/', 'gone.divine.video');
+
+    expect(response.status).toBe(404);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+
+  it('serves a missing subdomain .well-known file as uncacheable', async () => {
+    const response = await dispatch('/.well-known/assetlinks.json', 'alice.divine.video');
+
+    expect(response.status).toBe(404);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+
+  it('serves a missing subdomain nostr.json as uncacheable', async () => {
+    const response = await dispatch('/.well-known/nostr.json?name=_', 'nobody.divine.video');
+
+    expect(response.status).toBe(404);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+
+  it('overrides cache headers on publisher errors for subdomain assets', async () => {
+    publisher.serveRequest = async () => new Response('Settings not found', {
+      status: 500,
+      headers: { 'Cache-Control': 'public, max-age=3600', 'Surrogate-Control': 'max-age=3600' },
+    });
+
+    const response = await dispatch('/assets/index-abc.js', 'alice.divine.video');
+
+    expect(response.status).toBe(500);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+});
+
+describe('errors outside the subdomain branch are uncacheable too', () => {
+  it('serves a missing www app-link file as uncacheable', async () => {
+    const response = await dispatch('/.well-known/assetlinks.json', 'www.divine.video');
+
+    expect(response.status).toBe(404);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+
+  it('turns a publisher rejection on a subdomain into an uncacheable 500', async () => {
+    publisher.serveRequest = async () => { throw new Error('content blob missing'); };
+
+    const response = await dispatch('/.well-known/assetlinks.json', 'alice.divine.video');
+
+    expect(response.status).toBe(500);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+
+  it('turns a publisher rejection on the apex into an uncacheable 500', async () => {
+    publisher.serveRequest = async () => { throw new Error('content blob missing'); };
+
+    const response = await dispatch('/assets/index-abc.js', 'divine.video');
+
+    expect(response.status).toBe(500);
+    expectNotStorable(response);
+    expectHostVary(response);
+  });
+});
+
+describe('cacheable responses vary by host', () => {
+  it('keeps the unclassified apex feed cacheable and varies by host, client and encoding', async () => {
+    const response = await dispatch('/', 'divine.video');
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('<html>feed</html>');
+    expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=60, stale-while-revalidate=300');
+    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'X-Divine-Client-Class', 'User-Agent', 'Accept-Encoding']);
+  });
+
+  it('gzip-compresses a router-classified request and keeps User-Agent in Vary for downstream caches', async () => {
+    const response = await dispatch('/', 'divine.video', {
+      'X-Divine-Client-Class': 'browser',
+      'Accept-Encoding': 'br, gzip',
+    });
+    const bytes = Buffer.from(await response.arrayBuffer());
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Encoding')).toBe('gzip');
+    expect(gunzipSync(bytes).toString('utf8')).toBe('<html>feed</html>');
+    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'X-Divine-Client-Class', 'User-Agent', 'Accept-Encoding']);
+  });
+
+  it('keeps an active subdomain profile cacheable and varied by host', async () => {
+    const response = await dispatch('/', 'alice.divine.video');
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('public, s-maxage=60, stale-while-revalidate=300');
+    expect(response.headers.get('X-Divine-Subdomain')).toBe('alice');
+    expect(varyTokens(response)).toEqual(['X-Original-Host', 'X-Forwarded-Host', 'Accept-Encoding']);
+  });
+
+  it('keeps existing Vary tokens on static content', async () => {
+    publisher.serveRequest = async () => new Response('console.log(1)', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/javascript',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Vary': 'Accept-Encoding',
+      },
+    });
+
+    const response = await dispatch('/assets/index-abc.js', 'divine.video');
+
+    expect(response.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+    expect(varyTokens(response)).toEqual(['Accept-Encoding', 'X-Original-Host', 'X-Forwarded-Host']);
+  });
+
+  it('adds Accept-Encoding to Vary on static assets served by static-publish', async () => {
+    publisher.serveRequest = async () => new Response('console.log(1)', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/javascript',
+        'Cache-Control': 'max-age=31536000',
+        'Content-Encoding': 'br',
+        'Vary': 'X-Publisher-Server-Collection',
+      },
+    });
+
+    const response = await dispatch('/assets/index-abc.js', 'divine.video', {
+      'Accept-Encoding': 'br, gzip',
+    });
+
+    expect(response.headers.get('Cache-Control')).toBe('max-age=31536000');
+    expect(varyTokens(response)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+  });
+
+  it('adds Accept-Encoding to Vary on subdomain assets, sw.js, and .well-known files', async () => {
+    publisher.serveRequest = async () => new Response('ok', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/javascript',
+        'Content-Encoding': 'br',
+        'Vary': 'X-Publisher-Server-Collection',
+      },
+    });
+
+    const subdomainAsset = await dispatch('/assets/index-abc.js', 'alice.divine.video');
+    expect(varyTokens(subdomainAsset)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+
+    const sw = await dispatch('/sw.js', 'divine.video');
+    expect(sw.headers.get('Cache-Control')).toBe('no-cache');
+    expect(varyTokens(sw)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+
+    const wellKnown = await dispatch('/.well-known/assetlinks.json', 'divine.video');
+    expect(wellKnown.headers.get('Content-Type')).toBe('application/json');
+    expect(varyTokens(wellKnown)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+  });
+
+  it('adds the host headers to redirects', async () => {
+    const response = await dispatch('/about', 'divine.video');
+
+    expect(response.status).toBe(301);
+    expect(response.headers.get('Location')).toBe('https://about.divine.video/');
+    expectHostVary(response);
+  });
+});
+
+describe('fallback social crawler matching aligns with divine-router', () => {
+  it.each([
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Mobile Safari/537.36 [Pinterest/Android]',
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 [Pinterest/iOS]',
+  ])('serves the feed page to Pinterest in-app browsers when X-Divine-Client-Class is absent (%s)', async (userAgent) => {
+    const response = await dispatch('/', 'divine.video', { 'User-Agent': userAgent });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('<html>feed</html>');
+  });
+
+  it.each([
+    'Pinterestbot/1.0 (+https://www.pinterest.com/bot.html)',
+    'Pinterest/0.2 (+https://www.pinterest.com/bot.html)',
+  ])('serves social OG HTML to Pinterest preview fetchers when X-Divine-Client-Class is absent (%s)', async (userAgent) => {
+    const response = await dispatch('/', 'divine.video', { 'User-Agent': userAgent });
+
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('og:title');
+    expect(html).not.toBe('<html>feed</html>');
+  });
+});
+
+describe('pre-burned iconic classics on edge feed routes', () => {
+  function publishClassics(version, title, apiBaseUrl = 'https://api.divine.video') {
+    kv.set('default_index_live', JSON.stringify({
+      '/index.html': { key: `sha256:${version}` },
+      '/iconic-classics.json': { key: `sha256:iconic-${version}` },
+    }));
+    kv.set(`default_files_sha256_${version}`, INDEX_HTML.replaceAll('abc', version));
+    kv.set(`default_files_sha256_iconic-${version}`, JSON.stringify({
+      apiBaseUrl,
+      videos: [{
+        id: '11'.repeat(32),
+        pubkey: ALICE_PUBKEY,
+        kind: 34236,
+        d_tag: 'iconic-edge-1',
+        created_at: 1371871069,
+        title,
+        thumbnail: 'https://media.divine.video/iconic-edge-1.jpg',
+        video_url: 'https://media.divine.video/iconic-edge-1.mp4',
+        platform: 'vine',
+        loops: 99000000,
+        author_name: 'Classic Creator',
+      }],
+    }));
+  }
+
+  it.each(['/', '/discovery/classics'])(
+    'renders %s from published /iconic-classics.json without calling Funnelcake',
+    async (path) => {
+      publishClassics('release-a', 'Iconic Edge Classic');
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      try {
+        const response = await dispatch(path, 'divine.video');
+        expect(response.status).toBe(200);
+        const html = await response.text();
+        expect(html).toContain('Iconic Edge Classic');
+        expect(html).toContain('window.__DIVINE_FEED_TYPE__="classics"');
+        expect(html).toContain('window.__DIVINE_FEED_API__="https://api.divine.video"');
+        expect(fetchSpy).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    },
+  );
+
+  it('uses the newly published HTML and snapshot together on a warm worker', async () => {
+    publishClassics('release-a', 'First release classic');
+    const first = await (await dispatch('/', 'divine.video')).text();
+    expect(first).toContain('/assets/index-release-a.js');
+    expect(first).toContain('First release classic');
+
+    publishClassics('release-b', 'Second release classic');
+    const second = await (await dispatch('/', 'divine.video')).text();
+    expect(second).toContain('/assets/index-release-b.js');
+    expect(second).toContain('Second release classic');
+    expect(second).not.toContain('First release classic');
+  });
+
+  it('falls back to the archive when the current release has no snapshot', async () => {
+    kv.delete('page:feed:/');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([{
+      id: '22'.repeat(32),
+      title: 'Archive fallback classic',
+    }]));
+    try {
+      const response = await dispatch('/', 'divine.video');
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('Archive fallback classic');
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/api/videos?sort=loops'), expect.anything());
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('caches archive HTML when the published snapshot belongs to another API', async () => {
+    publishClassics('release-staging', 'Staging curated classic', 'https://api.staging.divine.video');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json([{
+      id: '22'.repeat(32),
+      title: 'Production archive classic',
+    }]));
+    try {
+      const first = await (await dispatch('/', 'divine.video')).text();
+      const second = await (await dispatch('/', 'divine.video')).text();
+      expect(first).toContain('Production archive classic');
+      expect(first).not.toContain('Staging curated classic');
+      expect(second).toBe(first);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

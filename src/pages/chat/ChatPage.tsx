@@ -11,7 +11,8 @@ import { canPostToChat, foldChatRumors, foldControlEditions, heldStream, type Ru
 import { channelRumors, ConcordRelayClient, pocStreamKey } from '@/lib/chat/relay';
 import { CONCORD_RELAY_URL } from '@/lib/chat/store';
 import { CommunityChatPage } from './CommunityChatPage';
-import { classifyInvitePath, consumeInvite, peekInvite, parseExplicitInvite, parseInviteUrl, resumeInviteUrl } from '@/lib/chat/invite';
+import { consumeInvite, peekInvite, parseExplicitInvite, parseInviteUrl, resumeInviteUrl } from '@/lib/chat/invite';
+import { classifyInvitePath } from '@/lib/chat/invitePath';
 
 export default function ChatPage() {
   const { communityId, channelId, threadId } = useParams();

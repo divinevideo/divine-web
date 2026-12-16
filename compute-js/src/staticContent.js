@@ -12,35 +12,71 @@ export function hasViteEntryScript(html) {
   return /\/assets\/index-[^"']+\.js/.test(html);
 }
 
+function extractHtmlAttribute(tag, attributeName) {
+  const match = tag.match(new RegExp(`\\b${attributeName}=(["'])([^"']+)\\1`, 'i'));
+  return match ? match[2] : null;
+}
+
 export function extractStaticAssetsFromHtml(html) {
-  const scriptSources = [...String(html).matchAll(/<script\b[^>]*\bsrc=(["'])([^"']+\.js)\1[^>]*>/gi)]
-    .map(match => match[2]);
-  const mainJs = scriptSources.find(src => /\/assets\/index-[^/"']+\.js$/.test(src)) || null;
+  const source = String(html);
+  const scriptTags = [...source.matchAll(/<script\b[^>]*>/gi)].map(match => match[0]);
+  const scriptEntries = scriptTags
+    .map(tag => ({
+      src: extractHtmlAttribute(tag, 'src'),
+      isModule: /\btype=(["'])module\1/i.test(tag),
+    }))
+    .filter(({ src }) => src && /\.js$/i.test(src));
+
+  const mainJs = scriptEntries.find(({ src }) => /\/assets\/index-[^/"']+\.js$/.test(src))?.src || null;
   if (!mainJs) return null;
 
-  const cssSources = [...String(html).matchAll(/<link\b[^>]*\bhref=(["'])([^"']+\.css)\1[^>]*>/gi)]
-    .map(match => match[2]);
+  const extraScripts = [...new Set(
+    scriptEntries
+      .filter(({ isModule, src }) => isModule && src !== mainJs)
+      .map(({ src }) => src),
+  )];
+
+  const linkTags = [...source.matchAll(/<link\b[^>]*>/gi)].map(match => match[0]);
+  const cssSources = linkTags
+    .map(tag => extractHtmlAttribute(tag, 'href'))
+    .filter(href => href && /\.css$/i.test(href));
+
+  const modulePreloads = [...new Set(
+    linkTags
+      .filter(tag => /\brel=(["'])modulepreload\1/i.test(tag))
+      .map(tag => extractHtmlAttribute(tag, 'href'))
+      .filter(href => href && /\.js$/i.test(href) && href !== mainJs),
+  )];
 
   return {
     mainJs,
     mainCss: cssSources[0] || '',
+    modulePreloads,
+    extraScripts,
   };
 }
 
-export async function readPublishedStaticFile(pathname, options = {}) {
+export function getStaticAssetCacheKey({ mainJs, mainCss = '', modulePreloads = [], extraScripts = [] }) {
+  return JSON.stringify([mainJs, mainCss, modulePreloads, extraScripts]);
+}
+
+export async function readPublishedStaticIndex(options = {}) {
   const {
     store = new KVStore(DEFAULT_CONTENT_STORE),
     publishId = DEFAULT_PUBLISH_ID,
     collection = DEFAULT_COLLECTION,
   } = options;
-
-  const normalizedPathname = normalizeStaticPath(pathname);
   const indexEntry = await store.get(`${publishId}_index_${collection}`);
   if (!indexEntry) {
     throw new Error(`Content index not found: ${publishId}_index_${collection}`);
   }
+  return JSON.parse(await indexEntry.text());
+}
 
-  const kvIndex = JSON.parse(await indexEntry.text());
+export async function readPublishedStaticFile(pathname, options = {}) {
+  const { store = new KVStore(DEFAULT_CONTENT_STORE), publishId = DEFAULT_PUBLISH_ID, index } = options;
+  const normalizedPathname = normalizeStaticPath(pathname);
+  const kvIndex = index ?? await readPublishedStaticIndex({ ...options, store });
   const asset = kvIndex[normalizedPathname];
   if (!asset?.key) {
     throw new Error(`${normalizedPathname} not in content index`);

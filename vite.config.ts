@@ -55,11 +55,31 @@ export default defineConfig(() => ({
           const localeMatch = normalizedId.match(/\/src\/lib\/i18n\/locales\/([^/]+)\//);
           const locale = localeMatch?.[1];
 
-          if (!locale || locale === "en") {
-            return undefined;
+          if (locale && locale !== "en") {
+            return `locale-${locale}`;
           }
 
-          return `locale-${locale}`;
+          if (normalizedId.includes("/node_modules/")) {
+            if (
+              normalizedId.includes("/node_modules/react/") ||
+              normalizedId.includes("/node_modules/react-dom/") ||
+              normalizedId.includes("/node_modules/scheduler/") ||
+              normalizedId.includes("/node_modules/react-router/") ||
+              normalizedId.includes("/node_modules/react-router-dom/") ||
+              normalizedId.includes("/node_modules/@remix-run/")
+            ) {
+              return "vendor-react";
+            }
+
+            if (
+              normalizedId.includes("/node_modules/@tanstack/react-query/") ||
+              normalizedId.includes("/node_modules/@tanstack/query-core/")
+            ) {
+              return "vendor-query";
+            }
+          }
+
+          return undefined;
         },
       },
     },
@@ -70,8 +90,19 @@ export default defineConfig(() => ({
   },
   plugins: [
     react(),
+    {
+      name: 'dev-csp-loopback-connect',
+      apply: 'serve',
+      transformIndexHtml(html) {
+        return html.replace(
+          /connect-src 'self'/,
+          "connect-src 'self' http://localhost:* http://127.0.0.1:*",
+        );
+      },
+    },
   ],
   test: {
+    projects: [path.resolve(__dirname, "vite.config.ts")],
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
@@ -89,6 +120,8 @@ export default defineConfig(() => ({
       // Fastly virtual modules — not available outside the Fastly runtime;
       // tests that import them must vi.mock() the module in the test file.
       "fastly:kv-store": path.resolve(__dirname, "./compute-js/src/__mocks__/fastly-kv-store.js"),
+      "fastly:env": path.resolve(__dirname, "./compute-js/src/__mocks__/fastly-env.js"),
+      "fastly:secret-store": path.resolve(__dirname, "./compute-js/src/__mocks__/fastly-secret-store.js"),
     },
   },
 }));

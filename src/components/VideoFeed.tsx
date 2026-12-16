@@ -10,7 +10,6 @@ import { VideoCamera as Video, CircleNotch as Loader2, Play } from '@phosphor-ic
 import { VideoCardWithMetrics } from '@/components/VideoCardWithMetrics';
 import { MobileAppLink } from '@/components/MobileAppLink';
 import { VideoGrid } from '@/components/VideoGrid';
-import { AddToListDialog } from '@/components/AddToListDialog';
 import { useVideoProvider } from '@/hooks/useVideoProvider';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
@@ -33,6 +32,8 @@ import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
 import type { PopularPeriod, PopularSource } from '@/hooks/useInfiniteVideosFunnelcake';
 import { trackEvent } from '@/lib/analytics';
+import { readWatchedVideos } from '@/lib/watchHistory';
+import { videoAddress } from '@/lib/videoAddress';
 
 type ViewMode = 'feed' | 'grid';
 
@@ -46,6 +47,8 @@ interface VideoFeedProps {
   sortMode?: SortMode; // NIP-50 sort mode (hot, top, rising, controversial)
   popularSource?: PopularSource;
   popularPeriod?: PopularPeriod;
+  unwatchedOnly?: boolean;
+  watchHistoryScope?: string;
   viewMode?: ViewMode; // Display mode: feed (full cards) or grid (thumbnails)
   className?: string;
   verifiedOnly?: boolean; // Filter to show only ProofMode verified videos
@@ -71,6 +74,8 @@ export function VideoFeed({
   sortMode,
   popularSource,
   popularPeriod,
+  unwatchedOnly = false,
+  watchHistoryScope,
   viewMode = 'feed',
   className,
   verifiedOnly = false,
@@ -83,8 +88,6 @@ export function VideoFeed({
   const { t } = useTranslation();
   const location = useLocation();
   const [showCommentsForVideo, setShowCommentsForVideo] = useState<string | null>(null);
-  const [showListDialog, setShowListDialog] = useState<{ videoId: string; videoPubkey: string } | null>(null);
-  const [hasFirstPlayback, setHasFirstPlayback] = useState(false);
   const [firstPlayedVideoId, setFirstPlayedVideoId] = useState<string | null>(null);
   const mountTimeRef = useRef<number | null>(null);
   // The impression effect re-runs on every appended page; this keeps the
@@ -177,7 +180,32 @@ export function VideoFeed({
       return true;
     });
   }, [allVideos, checkContent, verifiedOnly]);
-  const filteredVideos = useMemo(() => moderationVideos.filter(video => !shouldHideVideo(video)), [moderationVideos, shouldHideVideo]);
+  const watchedVideos = useMemo(() => unwatchedOnly ? readWatchedVideos(watchHistoryScope) : new Set<string>(), [unwatchedOnly, watchHistoryScope]);
+  const shownVideos = useMemo(() => moderationVideos.filter(video => !shouldHideVideo(video)), [moderationVideos, shouldHideVideo]);
+  const filteredVideos = useMemo(() => shownVideos.filter(video => !watchedVideos.has(videoAddress(video))), [shownVideos, watchedVideos]);
+
+  // A page counts as skippable only when watch history emptied it: nothing on it
+  // is visible, and history hid at least one video every other filter allowed.
+  // Pages emptied by other filters (e.g. Human Made) wait for the explicit
+  // next-page control instead of chaining through the catalog.
+  // Only videos the page added count: offset paging can repeat an earlier
+  // page's video, which neither keeps this page visible nor was hidden here.
+  const lastPageEmptiedByHistory = useMemo(() => {
+    const pages = data?.pages ?? [];
+    const lastPage = pages[pages.length - 1];
+    if (!unwatchedOnly || !lastPage) return false;
+    const earlier = new Set(pages.slice(0, -1).flatMap(page => page.videos.map(videoAddress)));
+    const added = lastPage.videos.map(videoAddress).filter(address => !earlier.has(address));
+    const visible = new Set(filteredVideos.map(videoAddress));
+    const shown = new Set(shownVideos.map(videoAddress));
+    return !added.some(address => visible.has(address)) &&
+      added.some(address => shown.has(address) && watchedVideos.has(address));
+  }, [unwatchedOnly, data, shownVideos, filteredVideos, watchedVideos]);
+
+  useEffect(() => {
+    if (!lastPageEmptiedByHistory || isLoading || isFetchingNextPage || error || !hasNextPage) return;
+    void fetchNextPage();
+  }, [lastPageEmptiedByHistory, isLoading, isFetchingNextPage, error, hasNextPage, fetchNextPage]);
 
   useEffect(() => {
     if (!isLoading && filteredVideos.length > 0) {
@@ -223,6 +251,9 @@ export function VideoFeed({
     if (moderationVideos.length === 0) return [];
     const pubkeys = new Set<string>();
     moderationVideos.forEach(video => {
+      // Videos hidden by watch history never render, including every page
+      // skipped automatically, so their authors aren't needed.
+      if (watchedVideos.has(videoAddress(video))) return;
       pubkeys.add(video.pubkey);
       // Add all reposters' pubkeys
       if (video.reposts) {
@@ -230,14 +261,15 @@ export function VideoFeed({
       }
     });
     return Array.from(pubkeys);
-  }, [moderationVideos]);
+  }, [moderationVideos, watchedVideos]);
 
   // Prefetch all authors in a single query
   useBatchedAuthors(authorPubkeys);
 
-  // Prefetch upcoming media after the first video is actually playing.
+  // FullscreenFeed runs its own prefetcher while open, so skip duplicate work here.
   const { activeVideoId } = useVideoPlayback();
-  useVideoPrefetch(activeVideoId, filteredVideos, { prefetchVideos: hasFirstPlayback });
+  const feedActiveVideoId = activeVideoId?.startsWith('fullscreen:') ? null : activeVideoId;
+  useVideoPrefetch(feedActiveVideoId, filteredVideos);
 
   // Auto-navigate to discovery if home feed is empty
   useEffect(() => {
@@ -276,9 +308,7 @@ export function VideoFeed({
   const compilationUrl = filteredVideos.length > 0
     ? buildCompilationPlaybackUrl(currentSurface, {
         start: 0,
-        extraParams: {
-          sort: sortMode,
-        },
+        extraParams: sortMode ? { sort: sortMode } : undefined,
       })
     : null;
   const compilationLauncher = compilationUrl ? (
@@ -287,7 +317,13 @@ export function VideoFeed({
         type="button"
         variant="ghost"
         size="sm"
-        onClick={() => navigate(compilationUrl)}
+        onClick={() => {
+          if (feedType === 'profile' && pubkey) {
+            navigate(compilationUrl, { ownerPubkey: pubkey });
+          } else {
+            navigate(compilationUrl);
+          }
+        }}
         className="gap-2"
       >
         <Play className="h-4 w-4" />
@@ -306,7 +342,7 @@ export function VideoFeed({
       {t('moderationSettings.showAgeRestrictedVideos')}
     </Button>
   ) : null;
-  const recoveryPagingControl = hasNextPage && filteredVideos.length > 0 && filteredVideos.length < moderationVideos.length ? (
+  const recoveryPagingControl = hasNextPage && filteredVideos.length > 0 && (filteredVideos.length < moderationVideos.length || (unwatchedOnly && !!error)) ? (
     <Button type="button" variant="outline" disabled={isFetchingNextPage} aria-busy={isFetchingNextPage} onClick={() => void fetchNextPage()} className="mt-4">
       {isFetchingNextPage ? t('profilePage.loadingMore') : t('uiPagination.goToNext')}
     </Button>
@@ -324,6 +360,8 @@ export function VideoFeed({
     videos: filteredVideos,
     fetchNextPage,
     hasNextPage: hasNextPage ?? false,
+    isFetchingNextPage,
+    pageProgress: data?.pages.length,
   });
 
   // Stable callbacks for comment handling - MUST be before any early returns
@@ -342,7 +380,6 @@ export function VideoFeed({
   }, [filteredVideos, enterFullscreen]);
 
   const handlePlaybackStarted = useCallback((video: ParsedVideoData) => {
-    setHasFirstPlayback(true);
     setFirstPlayedVideoId((current) =>
       current && filteredVideos.some((visibleVideo) => visibleVideo.id === current) ? current : video.id
     );
@@ -353,7 +390,11 @@ export function VideoFeed({
     });
   }, [allVideos.length, filteredVideos, trackFirstPlayback]);
 
-  usePageContentReady(isLoading || (!data && !error) ? null : error ? 'error' : filteredVideos.length ? 'ready' : 'empty');
+  // With the unwatched filter on, a failed next page (automatic skip or scroll) must not
+  // tear down cards already on screen; the next-page control lets the viewer retry.
+  const blockingError = unwatchedOnly && filteredVideos.length > 0 ? null : error;
+
+  usePageContentReady(isLoading || (!data && !error) ? null : blockingError ? 'error' : filteredVideos.length ? 'ready' : 'empty');
 
   // Loading state (initial load only)
   if (isLoading && !data) {
@@ -393,7 +434,7 @@ export function VideoFeed({
   }
 
   // Error state
-  if (error) {
+  if (blockingError) {
     return (
       <div
         ref={feedRootRef}
@@ -421,6 +462,9 @@ export function VideoFeed({
   if (!filteredVideos || filteredVideos.length === 0) {
     // Check if we have videos but they're all filtered
     const allFiltered = allVideos && allVideos.length > 0 && filteredVideos.length === 0;
+    // The unwatched copy applies only when history emptied the page: with
+    // nothing loaded, history hid nothing and the usual empty state stands.
+    const showUnwatchedEmptyCopy = lastPageEmptiedByHistory;
 
     return (
       <div
@@ -440,7 +484,7 @@ export function VideoFeed({
           <CardContent className="py-16 px-8 text-center">
             <div className="max-w-md mx-auto space-y-6">
               {/* Show reclining Divine image for discovery/trending/classics feeds when no videos */}
-              {(feedType === 'discovery' || feedType === 'trending' || feedType === 'classics') && !allFiltered ? (
+              {(feedType === 'discovery' || feedType === 'trending' || feedType === 'classics') && !allFiltered && !showUnwatchedEmptyCopy ? (
                 <>
                   <div className="mx-auto -mx-8 -mt-16">
                     <img
@@ -468,7 +512,9 @@ export function VideoFeed({
                   </div>
                   <div className="space-y-2">
                     <p className="text-lg font-medium text-foreground">
-                      {allFiltered
+                      {showUnwatchedEmptyCopy
+                        ? t('discovery.noUnwatchedClassics')
+                        : allFiltered
                         ? "All videos filtered"
                         : feedType === 'home'
                         ? "Your feed is empty"
@@ -481,7 +527,9 @@ export function VideoFeed({
                         : "No videos found"}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      {allFiltered
+                      {showUnwatchedEmptyCopy
+                        ? t(hasNextPage ? 'discovery.findingUnwatchedClassics' : 'discovery.unwatchedClassicsEnd')
+                        : allFiltered
                         ? "All videos from this feed match your filters. Adjust your viewing preferences in moderation settings to see them."
                         : feedType === 'home'
                         ? "Follow some creators to see their videos here!"
@@ -501,8 +549,15 @@ export function VideoFeed({
     );
   }
 
+  // Reaching the cards with an error means a next page failed under Unwatched
+  // only. InfiniteScroll keeps its loader up until dataLength changes, so drop
+  // it while the next-page control offers the retry.
+  const showScrollLoader = !error;
+
   // Only create VideoCard components for videos in the visible range
   // Use infinite scroll component for smooth pagination
+  const navigationContext = { source: feedType, hashtag, pubkey, featuredTabId, sortMode };
+
   // Grid mode uses VideoGrid component for thumbnail display
   if (viewMode === 'grid') {
     return (
@@ -519,14 +574,14 @@ export function VideoFeed({
           dataLength={fetchedCount}
           next={fetchNextPage}
           hasMore={hasNextPage ?? false}
-          loader={
+          loader={showScrollLoader ? (
             <div className="h-16 flex items-center justify-center col-span-full">
               <div className="flex items-center gap-3">
                 <Loader2 className="h-8 w-8 animate-spin text-primary" />
                 <span className="text-sm text-muted-foreground">Loading more videos...</span>
               </div>
             </div>
-          }
+          ) : null}
           endMessage={
             filteredVideos.length > 10 ? (
               <div className="py-8 text-center text-sm text-muted-foreground col-span-full">
@@ -539,25 +594,10 @@ export function VideoFeed({
             videos={filteredVideos}
             navigationIndices={navigationIndices}
             loading={false}
-            navigationContext={{
-              source: feedType,
-              hashtag,
-              pubkey,
-              featuredTabId,
-            }}
+            navigationContext={navigationContext}
           />
         </InfiniteScroll>
         {recoveryPagingControl}
-
-        {/* Add to List Dialog */}
-        {showListDialog && (
-          <AddToListDialog
-            videoId={showListDialog.videoId}
-            videoPubkey={showListDialog.videoPubkey}
-            open={true}
-            onClose={() => setShowListDialog(null)}
-          />
-        )}
       </div>
     );
   }
@@ -577,14 +617,14 @@ export function VideoFeed({
         dataLength={fetchedCount}
         next={fetchNextPage}
         hasMore={hasNextPage ?? false}
-        loader={
+        loader={showScrollLoader ? (
           <div className="h-16 flex items-center justify-center">
             <div className="flex items-center gap-3">
               <Loader2 className="h-8 w-8 animate-spin text-primary" />
               <span className="text-sm text-muted-foreground">Loading more videos...</span>
             </div>
           </div>
-        }
+        ) : null}
         endMessage={
           filteredVideos.length > 10 ? (
             <div className="py-8 text-center text-sm text-muted-foreground">
@@ -609,12 +649,7 @@ export function VideoFeed({
                 onEnterFullscreen={() => handleEnterFullscreen(index)}
                 onPlaybackStarted={() => handlePlaybackStarted(video)}
                 accent={accent}
-                navigationContext={{
-                  source: feedType,
-                  hashtag,
-                  pubkey,
-                  featuredTabId,
-                }}
+                navigationContext={navigationContext}
               />
               {firstPlayedVideoId === video.id && <MobileAppLink />}
             </div>
@@ -622,16 +657,6 @@ export function VideoFeed({
         </div>
       </InfiniteScroll>
       {recoveryPagingControl}
-
-      {/* Add to List Dialog */}
-      {showListDialog && (
-        <AddToListDialog
-          videoId={showListDialog.videoId}
-          videoPubkey={showListDialog.videoPubkey}
-          open={true}
-          onClose={() => setShowListDialog(null)}
-        />
-      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-// ABOUTME: Build-time pre-render script for legal pages (terms, privacy, safety, dmca, faq)
+// ABOUTME: Build-time pre-render script for legal pages (terms, privacy, safety, dmca, delete-account, faq)
 // ABOUTME: Generates static HTML in dist/ so non-JS clients see real content instead of a loading spinner
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync, realpathSync } from 'node:fs';
@@ -232,6 +232,7 @@ export const PAGES = [
   { path: '/privacy', sourceFile: '../src/pages/PrivacyPage.tsx' },
   { path: '/safety', sourceFile: '../src/pages/SafetyPage.tsx' },
   { path: '/dmca', sourceFile: '../src/pages/DMCAPage.tsx' },
+  { path: '/delete-account', contentFile: 'delete-account-content.html' },
   { path: '/faq', contentFile: 'faq-content.html' },
   { path: '/services', contentFile: 'services-content.html' },
 ];

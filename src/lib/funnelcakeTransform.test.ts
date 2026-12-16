@@ -29,6 +29,15 @@ function transformOk(raw: FunnelcakeVideoRaw): ParsedVideoData {
 }
 
 describe('transformFunnelcakeVideo', () => {
+  it('keeps title hashtags and adds normalized event hashtags without duplicates', () => {
+    const video = transformOk(makeRawVideo({
+      title: 'A #Classic #Clip',
+      tags: [['t', 'CLASSIC'], ['t', ' #Restored '], ['t'], ['d', 'ignored']],
+    }));
+
+    expect(video.hashtags).toEqual(['classic', 'clip', 'restored']);
+  });
+
   it('treats direct lookup videos with a platform tag as archived Vine imports', () => {
     const video = transformOk(makeRawVideo({
       tags: [
@@ -73,6 +82,27 @@ describe('transformFunnelcakeVideo', () => {
     }));
 
     expect(video.loopCount).toBe(296752);
+  });
+
+  it.each([
+    { tags: [['loops', '1,00']], content: 'A restored Vine' },
+    { content: 'Original stats: -9,000 loops' },
+    { content: 'Original stats: 1.5 loops' },
+  ])('does not display malformed archived counts from %o', (raw) => {
+    const video = transformOk(makeRawVideo({ platform: 'vine', loops: 0, ...raw }));
+
+    expect(video.loopCount).toBe(0);
+  });
+
+  it('reads a valid archived count from the caption when the loop tag is malformed', () => {
+    const video = transformOk(makeRawVideo({
+      platform: 'vine',
+      loops: 28,
+      content: 'Original stats: 9,000 loops',
+      tags: [['loops', '1,00']],
+    }));
+
+    expect(video.loopCount).toBe(9000);
   });
 
   it('preserves native Divine loop counts separately from view starts', () => {
@@ -436,6 +466,23 @@ describe('transformFunnelcakeVideo stickers', () => {
   });
 });
 
+describe('transformFunnelcakeVideo content warnings', () => {
+  it('reads the creator labels of the row without marking it server age-restricted', () => {
+    const video = transformOk(makeRawVideo({
+      tags: [
+        ['d', 'vine-id'],
+        ['content-warning', 'gambling'],
+        ['L', 'content-warning'],
+        ['l', 'gambling', 'content-warning'],
+        ['l', 'flashing-lights', 'content-warning'],
+      ],
+    }));
+
+    expect(video.contentWarnings).toEqual(['gambling', 'flashing-lights']);
+    expect(video.ageRestricted).toBe(false);
+  });
+});
+
 describe('transformFunnelcakeVideo addressable coordinate guard', () => {
   it('drops a row with no d tag, matching the relay parse path', () => {
     // videoParser skips kind-34236 events with no d tag; every row here becomes
@@ -718,5 +765,29 @@ describe('regular video detail references', () => {
     expect(video?.id).toBe(raw.id);
     expect(video?.kind).toBe(22);
     expect(video?.vineId).toBeNull();
+  });
+});
+
+describe('transformFunnelcakeResponse same-page moderation deduplication', () => {
+  it('preserves stricter ageRestricted and contentWarnings when an unflagged duplicate precedes a flagged row', () => {
+    const videos = transformFunnelcakeResponse([
+      makeRawVideo({
+        id: '1'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        d_tag: 'shared-vine',
+      }),
+      makeRawVideo({
+        id: '2'.repeat(64),
+        pubkey: 'a'.repeat(64),
+        d_tag: 'shared-vine',
+        age_restricted: true,
+        tags: [['d', 'shared-vine'], ['l', 'nudity', 'content-warning']],
+      }),
+    ]);
+
+    expect(videos).toHaveLength(1);
+    expect(videos[0].id).toBe('1'.repeat(64));
+    expect(videos[0].ageRestricted).toBe(true);
+    expect(videos[0].contentWarnings).toEqual(['nudity']);
   });
 });

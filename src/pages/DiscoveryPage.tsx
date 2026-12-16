@@ -2,27 +2,37 @@
 // ABOUTME: Each video tab uses a moderated or curated feed source
 // ABOUTME: For You tab shows personalized recommendations when user is logged in
 
-import { type ComponentProps, type ComponentType, useContext, useEffect, useMemo, useState } from 'react';
+import { type ComponentProps, type ComponentType, lazy, Suspense, useContext, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { useLocation, useParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { isPopularRestorationsEnabled } from '@/config/feed';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { VideoFeed } from '@/components/VideoFeed';
 import { DiscoverySeo } from '@/components/DiscoverySeo';
 import { VerifiedOnlyToggle } from '@/components/VerifiedOnlyToggle';
-import { HashtagExplorer } from '@/components/HashtagExplorer';
 import { ClassicVinersRow } from '@/components/ClassicVinersRow';
+import { SmartLink } from '@/components/SmartLink';
+import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
+import { buttonVariants } from '@/components/ui/button-variants';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Star, Hash, Flame, Sparkle as Sparkles } from '@phosphor-icons/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useCategories } from '@/hooks/useCategories';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
-import { getTranslatedCategoryLabel } from '@/lib/constants/categories';
+import { useWatchHistoryScope } from '@/hooks/useWatchHistoryScope';
+import { getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
 import { cn } from '@/lib/utils';
 import { trackEvent } from '@/lib/analytics';
 import { DEFAULT_FEATURED_TAB_EMOJI } from '@/lib/featuredTabsTransform';
+import { isCompilationPlayPath, stripCompilationPlayPath } from '@/lib/compilationPlayback';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
+
+const HashtagExplorer = lazy(() =>
+  import('@/components/HashtagExplorer').then((m) => ({ default: m.HashtagExplorer }))
+);
 
 interface DiscoveryTabItem {
   value: string;
@@ -82,16 +92,17 @@ function insertFeaturedTab(
   ];
 }
 
-// Marks the redirect a signed-out visit to `/` takes into the default tab.
-interface HomeRedirectState {
-  fromHome?: boolean;
-}
-
-function DiscoveryTabContent(props: ComponentProps<typeof TabsContent>) {
+function DiscoveryTabContent({
+  activeTab,
+  ...props
+}: ComponentProps<typeof TabsContent> & { activeTab: string }) {
   const { tab } = useParams<{ tab: string }>();
+  const { pathname } = useLocation();
   const reportReady = useContext(PagePerformanceContext);
+  const effectiveTab = tab?.toLowerCase() || activeTab;
+  if (isCompilationPlayPath(pathname) && effectiveTab !== props.value) return null;
   return (
-    <PagePerformanceContext.Provider value={tab?.toLowerCase() === props.value ? reportReady : null}>
+    <PagePerformanceContext.Provider value={effectiveTab === props.value ? reportReady : null}>
       <TabsContent {...props} />
     </PagePerformanceContext.Provider>
   );
@@ -101,7 +112,6 @@ export function DiscoveryPage() {
   const navigate = useSubdomainNavigate();
   const location = useLocation();
   const { pathname } = location;
-  const isRedirectFromHome = (location.state as HomeRedirectState | null)?.fromHome === true;
   const { t } = useTranslation();
   const params = useParams<{ tab?: string }>();
   const { user, isAuthPending } = useCurrentUser();
@@ -158,8 +168,22 @@ export function DiscoveryPage() {
   // Default to 'foryou' for logged-in users, 'classics' for anonymous
   const defaultTab = isLoggedIn ? 'foryou' : 'classics';
   const initialTab = allowedTabs.includes(normalizedTab) ? normalizedTab : defaultTab;
-  const [activeTab, setActiveTab] = useState(initialTab);
-  const [verifiedOnly, setVerifiedOnly] = useState(false);
+  const [selectedTab, setActiveTab] = useState(initialTab);
+  const implicitCompilationTab = isCompilationPlayPath(pathname) && !routeTab;
+  const activeTab = implicitCompilationTab ? defaultTab : selectedTab;
+  const [searchParams, setSearchParams] = useSearchParams();
+  const verifiedOnly = searchParams.get('verified') === '1';
+  const unwatchedOnly = searchParams.get('unwatched') === '1';
+  const setFilter = (name: 'verified' | 'unwatched', enabled: boolean) => {
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      if (enabled) next.set(name, '1');
+      else next.delete(name);
+      return next;
+    }, { replace: true });
+  };
+  // Held through a token renewal so the feed doesn't re-filter under the viewer.
+  const { scope: watchHistoryScope } = useWatchHistoryScope();
 
   // Note: We no longer force relay changes here as it causes navigation delays
   // The default relay (relay.divine.video) is already configured in App.tsx
@@ -169,13 +193,14 @@ export function DiscoveryPage() {
   useEffect(() => {
     // Handle legacy 'top' route by redirecting to 'classics'
     if (routeTab === 'top') {
-      navigate('/discovery/classics', { replace: true });
+      const playSuffix = isCompilationPlayPath(pathname) ? '/play' : '';
+      navigate(`/discovery/classics${playSuffix}${location.search}${location.hash}`, { replace: true });
       return;
     }
     if (allowedTabs.includes(normalizedTab)) {
       setActiveTab(normalizedTab);
     }
-  }, [routeTab, normalizedTab, allowedTabs, navigate]);
+  }, [routeTab, normalizedTab, allowedTabs, navigate, pathname, location.search, location.hash]);
 
   useEffect(() => {
     if (!isFeaturedConfigResolved || isAuthPending) return;
@@ -219,17 +244,11 @@ export function DiscoveryPage() {
     navigate,
   ]);
 
-  // Redirect bare /discovery to default tab (foryou for logged in, classics for anonymous).
-  // Index renders this page for signed-out visitors at `/`, so the redirect fires
-  // there too; the state lets the tab skip the discovery metadata below.
   useEffect(() => {
-    if (!params.tab) {
-      navigate(
-        `/discovery/${defaultTab}`,
-        pathname === '/' ? { replace: true, state: { fromHome: true } satisfies HomeRedirectState } : { replace: true },
-      );
+    if (!params.tab && stripCompilationPlayPath(pathname) === pathname && pathname !== '/') {
+      navigate(`/discovery/${defaultTab}${location.search}${location.hash}`, { replace: true });
     }
-  }, [params.tab, navigate, defaultTab, pathname]);
+  }, [params.tab, navigate, defaultTab, pathname, location.search, location.hash]);
 
   // Keyed on the identifiers rather than the resolved object: the config poll
   // hands back a fresh object every refresh, which would otherwise re-count an
@@ -248,21 +267,42 @@ export function DiscoveryPage() {
 
   return (
     <div className="container mx-auto px-4 py-6">
-      {/* A crawler at `/` runs this redirect too; a discovery canonical here would
-          contradict the homepage's own. */}
-      {pathname !== '/' && !isRedirectFromHome && <DiscoverySeo pathname={pathname} />}
+      {pathname !== '/' && <DiscoverySeo pathname={pathname} />}
       <div className={activeTab === 'hashtags' ? 'max-w-6xl mx-auto' : 'max-w-2xl mx-auto'}>
         <header className="mb-6 space-y-4">
-          <div className="flex items-start justify-between mb-4">
+          <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h1 className="text-2xl font-bold">{t('discovery.title')}</h1>
               <p className="text-muted-foreground">{t('discovery.subtitle')}</p>
             </div>
             {activeTab !== 'hashtags' && (
-              <VerifiedOnlyToggle
-                enabled={verifiedOnly}
-                onToggle={setVerifiedOnly}
-              />
+              <div className="space-y-2 sm:w-60 sm:shrink-0">
+                <div className="flex flex-wrap items-start gap-x-4 gap-y-3 sm:flex-col">
+                  <VerifiedOnlyToggle
+                    enabled={verifiedOnly}
+                    onToggle={enabled => setFilter('verified', enabled)}
+                    descriptionId={verifiedOnly ? 'verified-only-hint' : undefined}
+                  />
+                  {activeTab === 'classics' && (
+                    <div className="flex items-center gap-2">
+                      <Switch id="unwatched-classics" checked={unwatchedOnly} onCheckedChange={enabled => setFilter('unwatched', enabled)} aria-describedby="unwatched-classics-hint" />
+                      <Label htmlFor="unwatched-classics" className="cursor-pointer text-sm text-foreground">
+                        {t('discovery.unwatchedOnly')}
+                      </Label>
+                    </div>
+                  )}
+                </div>
+                {verifiedOnly && (
+                  <p id="verified-only-hint" className="text-xs text-muted-foreground">
+                    {t('discovery.verifiedOnlyHint')}
+                  </p>
+                )}
+                {activeTab === 'classics' && (
+                  <p id="unwatched-classics-hint" className="text-xs text-muted-foreground">
+                    {t('discovery.unwatchedClassicsHint')}
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </header>
@@ -286,11 +326,11 @@ export function DiscoveryPage() {
         )}
 
         <Tabs
-          value={activeTab}
+          value={implicitCompilationTab && isAuthPending ? '' : activeTab}
           onValueChange={(val) => {
             if (allowedTabs.includes(val)) {
               setActiveTab(val);
-              navigate(`/discovery/${val}`);
+              navigate(`/discovery/${val}${location.search}`);
             }
           }}
           className="space-y-6"
@@ -354,7 +394,7 @@ export function DiscoveryPage() {
           </TabsList>
 
           {isLoggedIn && (
-            <DiscoveryTabContent value="foryou" className="mt-0 space-y-6">
+            <DiscoveryTabContent value="foryou" activeTab={activeTab} className="mt-0 space-y-6">
               <VideoFeed
                 feedType="foryou"
                 verifiedOnly={verifiedOnly}
@@ -365,22 +405,29 @@ export function DiscoveryPage() {
             </DiscoveryTabContent>
           )}
 
-          <DiscoveryTabContent value="classics" className="mt-0 space-y-6">
+          <DiscoveryTabContent value="classics" activeTab={activeTab} className="mt-0 space-y-6">
             {/* Classic Viners horizontal row */}
             <ClassicVinersRow />
+            {isPopularRestorationsEnabled() && (
+              <SmartLink to="/discovery/classics/restored" className={buttonVariants({ variant: 'outline' })}>
+                {t('recentRestorations.title')}
+              </SmartLink>
+            )}
 
-            {/* Classic Vines feed - uses Funnelcake API */}
             <VideoFeed
               feedType="classics"
               verifiedOnly={verifiedOnly}
               accent="violet"
               data-testid="video-feed-classics"
               className="space-y-6"
-              key="classics"
+              unwatchedOnly={unwatchedOnly}
+              watchHistoryScope={watchHistoryScope}
+              // Not keyed by account: sign-in resolving must not remount a playing feed.
+              key={`classics-${unwatchedOnly}`}
             />
           </DiscoveryTabContent>
 
-          <DiscoveryTabContent value="hot" className="mt-0 space-y-6">
+          <DiscoveryTabContent value="hot" activeTab={activeTab} className="mt-0 space-y-6">
             <VideoFeed
               feedType="trending"
               sortMode="hot"
@@ -392,12 +439,16 @@ export function DiscoveryPage() {
             />
           </DiscoveryTabContent>
 
-          <DiscoveryTabContent value="hashtags" className="mt-0 space-y-6">
-            <HashtagExplorer />
+          <DiscoveryTabContent value="hashtags" activeTab={activeTab} className="mt-0 space-y-6">
+            {activeTab === 'hashtags' && (
+              <Suspense fallback={null}>
+                <HashtagExplorer />
+              </Suspense>
+            )}
           </DiscoveryTabContent>
 
           {activeTabItem?.featuredTab && (
-            <DiscoveryTabContent value={activeTabItem.featuredTab.slug} className="mt-0 space-y-6">
+            <DiscoveryTabContent value={activeTabItem.featuredTab.slug} activeTab={activeTab} className="mt-0 space-y-6">
               {activeTabItem.featuredTab.sponsorName && (
                 <div className="flex justify-center">
                   {/*

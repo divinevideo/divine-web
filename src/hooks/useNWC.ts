@@ -1,7 +1,32 @@
 import { useState, useCallback } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { useToast } from '@/hooks/useToast';
-import { LN } from '@getalby/sdk';
+import type { LN } from '@getalby/sdk';
+import { NwcPaymentError, classifyNwcError } from '@/lib/zaps/nwcOutcome';
+type AlbySdk = typeof import('@getalby/sdk');
+
+const SDK_LOAD_TIMEOUT_MS = 10000;
+const PAYMENT_TIMEOUT_MS = 15000;
+/** Shown when the lazily loaded wallet SDK can't be fetched: a network or deploy problem, not the wallet's. */
+const SDK_LOAD_FAILED = 'Couldn\'t load the wallet tools';
+
+let albySdkPromise: Promise<AlbySdk> | null = null;
+function loadAlbySdk(): Promise<AlbySdk> {
+  if (!albySdkPromise) {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('Wallet SDK load timeout')), SDK_LOAD_TIMEOUT_MS);
+    });
+    albySdkPromise = Promise.race([import('@getalby/sdk'), timeout])
+      .catch((error) => {
+        albySdkPromise = null;
+        console.error('Failed to load the NWC SDK:', error);
+        throw new Error(SDK_LOAD_FAILED);
+      })
+      .finally(() => clearTimeout(timeoutId));
+  }
+  return albySdkPromise;
+}
 
 export interface NWCConnection {
   connectionString: string;
@@ -50,11 +75,23 @@ export function useNWCInternal() {
       return false;
     }
 
-    const existingConnection = connections.find(c => c.connectionString === parsed.connectionString);
-    if (existingConnection) {
+    const showAlreadyConnected = () => toast({
+      title: 'Already plugged in.',
+      description: 'This wallet is already connected.',
+      variant: 'destructive',
+    });
+    if (connections.some(c => c.connectionString === parsed.connectionString)) {
+      showAlreadyConnected();
+      return false;
+    }
+
+    let LN: AlbySdk['LN'];
+    try {
+      ({ LN } = await loadAlbySdk());
+    } catch {
       toast({
-        title: 'Already plugged in.',
-        description: 'This wallet is already connected.',
+        title: 'Wallet tools didn\'t load.',
+        description: 'Check your connection and try again.',
         variant: 'destructive',
       });
       return false;
@@ -88,19 +125,29 @@ export function useNWCInternal() {
         isConnected: true,
       };
 
+      let added = false;
+      let isFirstConnection = false;
+      setConnections(current => {
+        if (current.some(c => c.connectionString === connection.connectionString)) return current;
+
+        added = true;
+        isFirstConnection = current.length === 0;
+        return [...current, connection];
+      });
+      if (!added) {
+        showAlreadyConnected();
+        return false;
+      }
+
       setConnectionInfo(prev => ({
         ...prev,
-        [parsed.connectionString]: {
+        [connection.connectionString]: {
           alias: connection.alias,
           methods: ['pay_invoice'],
         },
       }));
 
-      const newConnections = [...connections, connection];
-      setConnections(newConnections);
-
-      if (connections.length === 0 || !activeConnection)
-        setActiveConnection(parsed.connectionString);
+      setActiveConnection(current => isFirstConnection || !current ? connection.connectionString : current);
 
       toast({
         title: 'Wallet connected.',
@@ -156,55 +203,77 @@ export function useNWCInternal() {
     return found || null;
   }, [activeConnection, connections, setActiveConnection]);
 
-  // Send payment using the SDK
+  /**
+   * Pay an invoice through a connected wallet.
+   *
+   * Rejects with `NwcPaymentError`. Its `outcome` says whether the invoice is
+   * known not to have been paid; a caller must not pay it another way unless
+   * the outcome is `failed`.
+   */
   const sendPayment = useCallback(async (
     connection: NWCConnection,
     invoice: string
   ): Promise<{ preimage: string }> => {
+    // Everything up to the payment request fails before anything is sent.
     if (!connection.connectionString) {
-      throw new Error('Invalid connection: missing connection string');
+      throw new NwcPaymentError('Invalid connection: missing connection string', 'failed');
+    }
+    // A failed SDK load already carries a message fit for the payment toast; it is
+    // not the wallet's fault, so it skips the "Failed to create NWC client" wrapping.
+    let sdk: AlbySdk;
+    try {
+      sdk = await loadAlbySdk();
+    } catch (error) {
+      throw new NwcPaymentError(error instanceof Error ? error.message : SDK_LOAD_FAILED, 'failed');
+    }
+
+    // Without a relay or a secret the SDK gives up before sending anything, with an
+    // error it does not type. Check with the SDK's own parser, where it is known
+    // that nothing was sent.
+    const parse = sdk.nwc?.NWCClient?.parseWalletConnectUrl;
+    if (parse) {
+      let secret: string | undefined;
+      try {
+        secret = parse(connection.connectionString).secret;
+      } catch {
+        throw new NwcPaymentError('Invalid connection: missing relay', 'failed');
+      }
+      if (!secret) throw new NwcPaymentError('Invalid connection: missing secret', 'failed');
     }
 
     let client: LN;
     try {
-      client = new LN(connection.connectionString);
+      client = new sdk.LN(connection.connectionString);
     } catch (error) {
       console.error('Failed to create NWC client:', error);
-      throw new Error(`Failed to create NWC client: ${error instanceof Error ? error.message : 'Unknown error'}`);
+      throw new NwcPaymentError(
+        `Failed to create NWC client: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        'failed',
+      );
     }
 
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = Symbol('timed out');
+    const timeout = new Promise<typeof timedOut>((resolve) => {
+      timeoutId = setTimeout(() => resolve(timedOut), PAYMENT_TIMEOUT_MS);
+    });
     try {
-      let timeoutId: NodeJS.Timeout | undefined;
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        timeoutId = setTimeout(() => reject(new Error('Payment timeout after 15 seconds')), 15000);
-      });
-
-      const paymentPromise = client.pay(invoice);
-
-      try {
-        const response = await Promise.race([paymentPromise, timeoutPromise]) as { preimage: string };
-        if (timeoutId) clearTimeout(timeoutId);
-        return response;
-      } catch (error) {
-        if (timeoutId) clearTimeout(timeoutId);
-        throw error;
-      }
+      const response = await Promise.race([client.pay(invoice), timeout]);
+      // Giving up on the wait does not recall the request: the wallet may still pay.
+      if (response === timedOut) throw new NwcPaymentError('Payment timed out. Please try again.', 'unknown');
+      return response as { preimage: string };
     } catch (error) {
+      if (error instanceof NwcPaymentError) throw error;
       console.error('NWC payment failed:', error);
-
-      if (error instanceof Error) {
-        if (error.message.includes('timeout')) {
-          throw new Error('Payment timed out. Please try again.');
-        } else if (error.message.includes('insufficient')) {
-          throw new Error('Insufficient balance in connected wallet.');
-        } else if (error.message.includes('invalid')) {
-          throw new Error('Invalid invoice or connection. Please check your wallet.');
-        } else {
-          throw new Error(`Payment failed: ${error.message}`);
-        }
-      }
-
-      throw new Error('Payment failed with unknown error');
+      const { outcome, code } = classifyNwcError(error, sdk.nwc);
+      const message = code === 'INSUFFICIENT_BALANCE' && outcome === 'failed'
+        ? 'Insufficient balance in connected wallet.'
+        : sdk.nwc?.Nip47TimeoutError && error instanceof sdk.nwc.Nip47TimeoutError
+          ? 'Payment timed out. Please try again.'
+          : `Payment failed: ${error instanceof Error ? error.message : 'unknown error'}`;
+      throw new NwcPaymentError(message, outcome, code);
+    } finally {
+      clearTimeout(timeoutId);
     }
   }, []);
 

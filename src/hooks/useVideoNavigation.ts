@@ -18,7 +18,9 @@ import type { SortMode } from '@/types/nostr';
 type WebSocketFeedType = 'discovery' | 'home' | 'trending' | 'hashtag' | 'profile' | 'recent' | 'classics' | 'category';
 
 export interface VideoNavigationContext {
-  source: 'hashtag' | 'profile' | 'discovery' | 'home' | 'trending' | 'popular' | 'recent' | 'classics' | 'foryou' | 'category' | 'search' | 'people-list' | 'video-list' | 'featured';
+  source: 'hashtag' | 'profile' | 'discovery' | 'home' | 'trending' | 'popular' | 'recent' | 'classics' | 'foryou' | 'category' | 'search' | 'people-list' | 'video-list' | 'featured' | 'restorations';
+  restorationBatch?: number;
+  restorationVisitKey?: string;
   hashtag?: string;
   pubkey?: string;
   listId?: string;
@@ -73,6 +75,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
 
   const isPeopleListContext = context?.source === 'people-list';
   const isVideoListContext = context?.source === 'video-list';
+  const isRestorationsContext = context?.source === 'restorations';
   const peopleListQuery = usePeopleList(
     isPeopleListContext ? context.pubkey : undefined,
     isPeopleListContext ? context.listId : undefined,
@@ -108,7 +111,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
     return 'discovery';
   })();
   const blockedPubkeys = useFeedBlocklist();
-  const hasFeedContext = Boolean(context && !isPeopleListContext && !isVideoListContext);
+  const hasFeedContext = Boolean(context && !isPeopleListContext && !isVideoListContext && !isRestorationsContext);
   const { data: feedVideos, isLoading: feedVideosLoading } = useVideoEvents({
     feedType: feedTypeForWebSocket,
     hashtag: context?.hashtag,
@@ -132,7 +135,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   const navigationVideo = filteredNavigationVideos?.find(isTarget);
   const hasNavigationContext = hasFeedContext || isPeopleListContext;
   const hasExplicitTarget = Boolean(targetAddress || routeTarget?.eventId || legacyAuthor);
-  const lookupDirect = enabled && (!hasNavigationContext || (hasExplicitTarget && !navigationVideo));
+  const lookupDirect = enabled && !isRestorationsContext && (!hasNavigationContext || (hasExplicitTarget && !navigationVideo));
   const { data: directVideos, isLoading: directLoading } = useVideoEvents({
     ...(routeTarget && { acceptedKinds: VIDEO_REFERENCE_KINDS }),
     ...(relayUrls && { relayUrls }),
@@ -210,6 +213,8 @@ export function parseVideoNavigationContext(searchParams: URLSearchParams): Vide
 
   return {
     source,
+    restorationBatch: parseRestorationBatch(searchParams.get('batch')),
+    restorationVisitKey: searchParams.get('visit') || undefined,
     hashtag: searchParams.get('hashtag') || undefined,
     pubkey: searchParams.get('pubkey') || undefined,
     listId: searchParams.get('listId') || undefined,
@@ -219,6 +224,12 @@ export function parseVideoNavigationContext(searchParams: URLSearchParams): Vide
     sortMode: sortMode || undefined,
     currentIndex: Number.isFinite(currentIndex) ? currentIndex : undefined,
   };
+}
+
+function parseRestorationBatch(value: string | null): number | undefined {
+  const batch = Number(value);
+  return Number.isSafeInteger(batch) && batch > 0 && batch % 3600 === 0 && Number.isFinite(new Date(batch * 1000).getTime())
+    ? batch : undefined;
 }
 
 // Helper function to build navigation URL from context
@@ -231,6 +242,8 @@ export function buildVideoNavigationUrl(
     source: context.source,
   });
 
+  if (context.restorationBatch) params.set('batch', String(context.restorationBatch));
+  if (context.restorationVisitKey) params.set('visit', context.restorationVisitKey);
   if (context.hashtag) params.set('hashtag', context.hashtag);
   if (context.pubkey) params.set('pubkey', context.pubkey);
   if (context.listId) params.set('listId', context.listId);

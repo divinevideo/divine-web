@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Lightning as Zap, Copy, Check, ArrowSquareOut as ExternalLink, Sparkle, Sparkle as Sparkles, Star, Rocket, ArrowLeft, X } from '@phosphor-icons/react';
+import { Lightning as Zap, Copy, Check, ArrowSquareOut as ExternalLink, Sparkle, Heart, Star, Rocket, ArrowLeft, X } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import {
@@ -9,7 +9,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog';
 import {
   Drawer,
@@ -17,7 +16,6 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
-  DrawerTrigger,
   DrawerClose,
 } from '@/components/ui/drawer';
 import { Input } from '@/components/ui/input';
@@ -26,28 +24,24 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useAuthor } from '@/hooks/useAuthor';
+import { ZAP_PRESET_AMOUNTS } from '@/config/wallet';
+import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { useToast } from '@/hooks/useToast';
 import { useZaps } from '@/hooks/useZaps';
 import { useWallet } from '@/hooks/useWallet';
 import { useIsMobile } from '@/hooks/useIsMobile';
-import type { Event } from 'nostr-tools';
+import type { ZapTarget } from '@/lib/zaps/zapTarget';
 import QRCode from 'qrcode';
 
 interface ZapDialogProps {
-  target: Event;
-  children?: React.ReactNode;
-  className?: string;
+  target: ZapTarget;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }
 
-const presetAmounts = [
-  { amount: 1, icon: Sparkle },
-  { amount: 50, icon: Sparkles },
-  { amount: 100, icon: Zap },
-  { amount: 250, icon: Star },
-  { amount: 1000, icon: Rocket },
-];
+const PRESET_ICONS = [Sparkle, Heart, Zap, Star, Rocket];
+const presetAmounts = ZAP_PRESET_AMOUNTS.map((amount, index) => ({ amount, icon: PRESET_ICONS[index] ?? Zap }));
+const DEFAULT_AMOUNT = 100;
 
 interface ZapContentProps {
   invoice: string | null;
@@ -57,6 +51,9 @@ interface ZapContentProps {
   qrCodeUrl: string;
   copied: boolean;
   hasWebLN: boolean;
+  walletBalance: number | null;
+  canReceive: boolean;
+  isResolvingRecipient: boolean;
   handleZap: () => void;
   handleCopy: () => void;
   openInWallet: () => void;
@@ -75,6 +72,9 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   qrCodeUrl,
   copied,
   hasWebLN,
+  walletBalance,
+  canReceive,
+  isResolvingRecipient,
   handleZap,
   handleCopy,
   openInWallet,
@@ -86,7 +86,12 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   const { t } = useTranslation();
   return (
   <div ref={ref}>
-    {invoice ? (
+    {!isResolvingRecipient && !canReceive ? (
+      <div className="px-4 py-8 text-center space-y-2" data-testid="zap-cannot-receive">
+        <p className="font-medium">{t('zapDialog.cannotReceiveTitle')}</p>
+        <p className="text-sm text-muted-foreground">{t('zapDialog.cannotReceiveDescription')}</p>
+      </div>
+    ) : invoice ? (
       <div className="flex flex-col h-full min-h-0">
         {/* Payment amount display */}
         <div className="text-center pt-4">
@@ -219,8 +224,13 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             rows={2}
           />
         </div>
-        <div className="px-4 pb-4">
-          <Button onClick={handleZap} className="w-full" disabled={isZapping} size="default">
+        <div className="px-4 pb-4 space-y-2">
+          {walletBalance !== null && (
+            <p className="text-xs text-muted-foreground text-center" data-testid="zap-wallet-balance">
+              {t('zapDialog.walletBalance', { amount: walletBalance.toLocaleString() })}
+            </p>
+          )}
+          <Button onClick={handleZap} className="w-full" disabled={isZapping || isResolvingRecipient} size="default">
             {isZapping ? (
               t('zapDialog.creatingInvoice')
             ) : (
@@ -239,26 +249,27 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
 ZapContent.displayName = 'ZapContent';
 
 
-export function ZapDialog({ target, children, className }: ZapDialogProps) {
+export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const { user } = useCurrentUser();
-  const { data: author } = useAuthor(target.pubkey);
+  const setOpen = onOpenChange;
   const { toast } = useToast();
-  const { webln, activeNWC, hasWebLN, detectWebLN } = useWallet();
-  const { zap, isZapping, invoice, setInvoice } = useZaps(target, webln, activeNWC, () => setOpen(false));
-  const [amount, setAmount] = useState<number | string>(100);
+  const { webln, hasWebLN, detectWebLN } = useWallet();
+  const { load: loadWallet, available: walletAvailable } = useCashuWallet();
+  const { zap, isZapping, invoice, setInvoice, canReceive, isResolvingRecipient, walletBalance } =
+    useZaps(target, webln, () => setOpen(false));
+  const [amount, setAmount] = useState<number | string>(DEFAULT_AMOUNT);
   const [comment, setComment] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState<string>('');
   const inputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobile();
 
+  // Signers that prompt only unlock the wallet when the user opens something that needs it.
   useEffect(() => {
-    if (target) {
-      setComment(t('zapDialog.defaultComment'));
+    if (open && walletAvailable) {
+      void loadWallet();
     }
-  }, [target, t]);
+  }, [open, walletAvailable, loadWallet]);
 
   // Detect WebLN when dialog opens
   useEffect(() => {
@@ -324,18 +335,10 @@ export function ZapDialog({ target, children, className }: ZapDialogProps) {
   };
 
   useEffect(() => {
-    if (open) {
-      setAmount(100);
-      setInvoice(null);
-      setCopied(false);
-      setQrCodeUrl('');
-    } else {
-      // Clean up state when dialog closes
-      setAmount(100);
-      setInvoice(null);
-      setCopied(false);
-      setQrCodeUrl('');
-    }
+    setAmount(DEFAULT_AMOUNT);
+    setInvoice(null);
+    setCopied(false);
+    setQrCodeUrl('');
   }, [open, setInvoice]);
 
   const handleZap = () => {
@@ -351,6 +354,9 @@ export function ZapDialog({ target, children, className }: ZapDialogProps) {
     qrCodeUrl,
     copied,
     hasWebLN,
+    walletBalance,
+    canReceive,
+    isResolvingRecipient,
     handleZap,
     handleCopy,
     openInWallet,
@@ -359,10 +365,6 @@ export function ZapDialog({ target, children, className }: ZapDialogProps) {
     inputRef,
     zap,
   };
-
-  if (!user || user.pubkey === target.pubkey || !author?.metadata?.lud06 && !author?.metadata?.lud16) {
-    return null;
-  }
 
   if (isMobile) {
     // Use drawer for entire mobile flow, make it full-screen when showing invoice
@@ -384,11 +386,6 @@ export function ZapDialog({ target, children, className }: ZapDialogProps) {
         shouldScaleBackground={false}
         fadeFromIndex={0}
       >
-        <DrawerTrigger asChild>
-          <div className={`cursor-pointer ${className || ''}`}>
-            {children}
-          </div>
-        </DrawerTrigger>
         <DrawerContent
           key={invoice ? 'payment' : 'form'}
           className={cn(
@@ -446,11 +443,6 @@ export function ZapDialog({ target, children, className }: ZapDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <div className={`cursor-pointer ${className || ''}`}>
-          {children}
-        </div>
-      </DialogTrigger>
       <DialogContent className="sm:max-w-[425px] max-h-[95vh] overflow-hidden" data-testid="zap-modal">
         <DialogHeader>
           <DialogTitle className="text-lg break-words">

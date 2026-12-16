@@ -1,0 +1,75 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
+
+function createBrowser() {
+  return {
+    sessionStorage,
+    location: { reload: vi.fn() },
+    navigator: { onLine: true },
+  };
+}
+
+describe('module load recovery', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+  });
+
+  it.each([
+    'Importing a module script failed.',
+    'Failed to fetch dynamically imported module: https://example.test/assets/page.js',
+    'error loading dynamically imported module: https://example.test/assets/page.js',
+  ])('reloads for a browser module-loading failure: %s', message => {
+    const browser = createBrowser();
+
+    reloadAfterModuleLoadFailure(new TypeError(message), browser);
+
+    expect(browser.location.reload).toHaveBeenCalledOnce();
+  });
+
+  it('limits automatic recovery across reloads of the same build', () => {
+    const first = createBrowser();
+    const error = new TypeError('Importing a module script failed.');
+
+    reloadAfterModuleLoadFailure(error, first);
+    expect(first.location.reload).toHaveBeenCalledOnce();
+
+    const reloaded = createBrowser();
+    reloadAfterModuleLoadFailure(error, reloaded);
+
+    expect(reloaded.location.reload).not.toHaveBeenCalled();
+  });
+
+  it('passes through errors thrown by module code', () => {
+    const browser = createBrowser();
+
+    reloadAfterModuleLoadFailure(new TypeError('Cannot read properties of undefined'), browser);
+
+    expect(browser.location.reload).not.toHaveBeenCalled();
+  });
+
+  it('keeps the app open when the browser is offline', () => {
+    const browser = createBrowser();
+    browser.navigator.onLine = false;
+
+    reloadAfterModuleLoadFailure(new TypeError('Importing a module script failed.'), browser);
+
+    expect(browser.location.reload).not.toHaveBeenCalled();
+  });
+
+  it('avoids a reload loop when the browser will not store the guard', () => {
+    const browser = {
+      ...createBrowser(),
+      sessionStorage: {
+        getItem: () => null,
+        setItem: () => {
+          throw new DOMException('Storage access denied', 'SecurityError');
+        },
+      },
+    };
+
+    reloadAfterModuleLoadFailure(new TypeError('Importing a module script failed.'), browser);
+
+    expect(browser.location.reload).not.toHaveBeenCalled();
+  });
+});

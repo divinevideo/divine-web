@@ -175,6 +175,14 @@ https://divine.video/people-lists/{pubkey}/{listId}
 https://divine.video/people-lists/abc123.../friends
 ```
 
+### A Creator's Series
+Every series a creator made: their kind `30005` video lists tagged
+`["series", "true"]` that hold their own videos, newest first. Each links to
+its list page. `{pubkey}` may be hex, an `npub` or an `nprofile`.
+```
+https://divine.video/series/{pubkey}
+```
+
 ## Nostr Integration
 
 ### General NIP-19 Support
@@ -262,6 +270,7 @@ All video and profile URLs include Open Graph and Twitter Card metadata for rich
 - Video pages: `/video/{id}`
 - Search: `/search`
 - List detail: `/list/{pubkey}/{listId}`, `/people-lists/{pubkey}/{listId}`
+- A creator's series: `/series/{pubkey}`
 - All informational pages: `/about`, `/faq`, `/privacy`, etc.
 
 ### Login-Required Routes

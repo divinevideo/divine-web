@@ -1,11 +1,12 @@
 // ABOUTME: Context for managing fullscreen feed state across components
 // ABOUTME: Allows VideoFeed and BottomNav to coordinate fullscreen mode
 
-import { createContext, useContext, useState, ReactNode, useCallback, useRef } from 'react';
+import { createContext, useContext, useState, ReactNode, useCallback, useMemo, useRef } from 'react';
 import type { ParsedVideoData } from '@/types/video';
 
 interface FullscreenFeedState {
   isOpen: boolean;
+  requestId: number;
   videos: ParsedVideoData[];
   startIndex: number;
 }
@@ -13,10 +14,10 @@ interface FullscreenFeedState {
 interface FullscreenFeedContextType {
   state: FullscreenFeedState;
   enterFullscreen: (videos: ParsedVideoData[], startIndex: number) => void;
-  exitFullscreen: () => void;
+  exitFullscreen: (requestId: number) => void;
   // For BottomNav to trigger fullscreen on current feed
   requestFullscreen: () => void;
-  setVideosForFullscreen: (videos: ParsedVideoData[], onLoadMore?: () => void, hasMore?: boolean) => void;
+  setVideosForFullscreen: (videos: ParsedVideoData[], onLoadMore?: () => void, hasMore?: boolean) => () => boolean;
   // For load more functionality
   onLoadMore?: () => void;
   hasMore?: boolean;
@@ -26,72 +27,120 @@ interface FullscreenFeedContextType {
 
 const FullscreenFeedContext = createContext<FullscreenFeedContextType | undefined>(undefined);
 
+const NOOP_FULLSCREEN_FEED: FullscreenFeedContextType = {
+  state: {
+    isOpen: false,
+    requestId: 0,
+    videos: [],
+    startIndex: 0,
+  },
+  enterFullscreen: () => {},
+  exitFullscreen: () => {},
+  requestFullscreen: () => {},
+  setVideosForFullscreen: () => () => false,
+  onLoadMore: undefined,
+  hasMore: false,
+  updateVideos: () => {},
+};
+
 export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<FullscreenFeedState>({
     isOpen: false,
+    requestId: 0,
     videos: [],
     startIndex: 0,
   });
 
-  // Store current feed videos for when BottomNav requests fullscreen
-  const [feedVideos, setFeedVideos] = useState<ParsedVideoData[]>([]);
+  // Store current feed videos in a ref so registering feeds does not re-render consumers
+  const feedVideosRef = useRef<ParsedVideoData[]>([]);
+  const registrationRef = useRef<symbol>();
   const onLoadMoreRef = useRef<(() => void) | undefined>();
   const [hasMore, setHasMore] = useState<boolean>(false);
 
   const enterFullscreen = useCallback((videos: ParsedVideoData[], startIndex: number) => {
-    setState({
+    setState(previous => ({
       isOpen: true,
+      requestId: previous.requestId + 1,
       videos,
       startIndex,
-    });
+    }));
   }, []);
 
-  const exitFullscreen = useCallback(() => {
-    setState(prev => ({
-      ...prev,
-      isOpen: false,
-    }));
+  const exitFullscreen = useCallback((requestId: number) => {
+    setState(previous => previous.requestId === requestId && previous.isOpen
+      ? { ...previous, isOpen: false }
+      : previous);
   }, []);
 
   // Called by BottomNav to request fullscreen mode
   const requestFullscreen = useCallback(() => {
-    if (feedVideos.length > 0) {
-      enterFullscreen(feedVideos, 0);
+    if (feedVideosRef.current.length > 0) {
+      enterFullscreen(feedVideosRef.current, 0);
     }
-  }, [feedVideos, enterFullscreen]);
+  }, [enterFullscreen]);
 
-  // Called by VideoFeed to register its videos
+  // Called by VideoFeed/pages to register their videos
   const setVideosForFullscreen = useCallback((videos: ParsedVideoData[], onLoadMore?: () => void, hasMoreVideos?: boolean) => {
-    setFeedVideos(videos);
+    const registration = Symbol();
+    registrationRef.current = registration;
+    feedVideosRef.current = videos;
     onLoadMoreRef.current = onLoadMore;
-    setHasMore(hasMoreVideos ?? false);
+    const nextHasMore = hasMoreVideos ?? false;
+    setHasMore(prev => (prev === nextHasMore ? prev : nextHasMore));
+
+    // A child feed can register before the outgoing parent grid is disabled.
+    return () => {
+      if (registrationRef.current !== registration) return false;
+      registrationRef.current = undefined;
+      feedVideosRef.current = [];
+      onLoadMoreRef.current = undefined;
+      setHasMore(false);
+      return true;
+    };
   }, []);
 
-  // Update videos when more are loaded (called by VideoFeed after fetchNextPage)
+  // Update videos when more are loaded (called by VideoFeed/pages after fetchNextPage)
   const updateVideos = useCallback((videos: ParsedVideoData[]) => {
-    setFeedVideos(videos);
-    // Also update state if fullscreen is open
+    feedVideosRef.current = videos;
+    // Also update state if fullscreen is open and the queue actually changed
     setState(prev => {
-      if (prev.isOpen) {
-        return { ...prev, videos };
+      if (!prev.isOpen) return prev;
+      if (
+        prev.videos.length === videos.length
+        && prev.videos.every((item, index) => item === videos[index])
+      ) {
+        return prev;
       }
-      return prev;
+      return { ...prev, videos };
     });
   }, []);
 
+  const triggerLoadMore = useCallback(() => {
+    onLoadMoreRef.current?.();
+  }, []);
+
+  const value = useMemo(() => ({
+    state,
+    enterFullscreen,
+    exitFullscreen,
+    requestFullscreen,
+    setVideosForFullscreen,
+    onLoadMore: triggerLoadMore,
+    hasMore,
+    updateVideos,
+  }), [
+    enterFullscreen,
+    exitFullscreen,
+    hasMore,
+    requestFullscreen,
+    setVideosForFullscreen,
+    state,
+    triggerLoadMore,
+    updateVideos,
+  ]);
+
   return (
-    <FullscreenFeedContext.Provider
-      value={{
-        state,
-        enterFullscreen,
-        exitFullscreen,
-        requestFullscreen,
-        setVideosForFullscreen,
-        onLoadMore: onLoadMoreRef.current,
-        hasMore,
-        updateVideos,
-      }}
-    >
+    <FullscreenFeedContext.Provider value={value}>
       {children}
     </FullscreenFeedContext.Provider>
   );
@@ -99,8 +148,5 @@ export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
 
 export function useFullscreenFeed() {
   const context = useContext(FullscreenFeedContext);
-  if (context === undefined) {
-    throw new Error('useFullscreenFeed must be used within a FullscreenFeedProvider');
-  }
-  return context;
+  return context ?? NOOP_FULLSCREEN_FEED;
 }

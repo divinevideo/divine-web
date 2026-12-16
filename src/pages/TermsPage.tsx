@@ -13,7 +13,7 @@ export function TermsPage() {
       <div className="container mx-auto px-4 py-8 max-w-4xl">
         <ZendeskWidget />
         <h1 className="text-4xl font-extrabold mb-4">{t('termsPage.title')}</h1>
-        <p className="text-muted-foreground mb-8">{t('termsPage.lastUpdated', { date: 'September 25, 2026' })}</p>
+        <p className="text-muted-foreground mb-8">{t('termsPage.lastUpdated', { date: 'December 15, 2026' })}</p>
 
         <div className="space-y-8 text-muted-foreground leading-relaxed">
           {/* 1. Acceptance of Terms */}
@@ -110,12 +110,15 @@ export function TermsPage() {
               4. Eligibility, Accounts, and Authentication
             </h2>
             <p className="mb-3">
-              You must be at least 16 years old to create an account or use the Service without verifiable
-              parental consent. If you are under 16, you may use the Service only with the involvement and consent
-              of a parent or legal guardian, where permitted by applicable law. If we become aware that a user
-              under 16 is using the Service without such consent where required by law, we may restrict or
-              terminate access and delete associated data as required or permitted by applicable law.
+              Divine does not offer accounts to people under 16. You must be at least 16 years old to use the
+              Service, except as described below for families and previously approved accounts. A parent or
+              legal guardian may hold their own account and use it with their family. Accounts approved through
+              Divine&rsquo;s earlier parental-consent process on or before December 15, 2026 remain open on the
+              terms under which they were approved, including any account protections that apply to them. If we
+              become aware that any other account is held by someone under 16, we may restrict or terminate
+              access and delete associated data as required or permitted by applicable law.
             </p>
+            <p className="mb-3">The changes to this Section 4 are effective December 15, 2026.</p>
             <p className="mb-3">
               Some mature content may be hidden by default or restricted to adults using age-screening or
               age-restriction tools based on declared or inferred age, as described in our Safety Standards. You
@@ -205,6 +208,11 @@ export function TermsPage() {
               access controls, or safety systems; (F) overload, degrade, or disrupt the Service, Divine-controlled
               infrastructure, or connected systems; or (G) use the Service in violation of applicable law.
             </p>
+            <p className="mb-3">
+              Divine has no tolerance for objectionable content or abusive users. We may remove or block
+              objectionable content from Divine-controlled infrastructure and suspend or permanently eject
+              abusive users who violate these Terms or our Safety Standards.
+            </p>
             <p>
               Divine has a zero-tolerance policy for CSAM and other illegal child sexual exploitation. We may
               remove or block content from Divine-controlled infrastructure, suspend or terminate access, preserve
@@ -231,9 +239,10 @@ export function TermsPage() {
               them.
             </p>
             <p className="mb-3">
-              We aim to review reports of objectionable content promptly and generally within 24 hours, although
-              response times may vary based on volume, severity, and available information. For suspected CSAM or
-              other urgent illegal content, we may act immediately when appropriate.
+              We review reports of objectionable content within 24 hours. Content found to violate these Terms
+              or our Safety Standards is removed from Divine-controlled infrastructure, and the responsible
+              account is suspended or ejected. For suspected CSAM or other urgent illegal content, we may act
+              immediately when appropriate.
             </p>
             <p>
               Divine also provides user controls such as blocking, muting, hidden-content settings, age-gating,

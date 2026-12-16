@@ -1,17 +1,19 @@
-// ABOUTME: Invisible buttons over the stickers burned into a playing video's frames
+// ABOUTME: Invisible buttons over the stickers burned into a playing video's frames, and polls to vote on
 // ABOUTME: Each sits on its sticker while it shows; a click opens it, a double tap still reaches the player
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { PollStickerCard } from '@/components/PollStickerCard';
 import { VideoLinkStickerDialog } from '@/components/VideoLinkStickerDialog';
 import { cn } from '@/lib/utils';
 import { getSubdomainAwareUrl } from '@/lib/subdomainLinks';
 import { isVideoStickerShownAt } from '@/lib/videoStickers';
+import { pollStickerContent } from '@/lib/polls';
 import {
   getVideoStickerAction,
-  isClickableVideoSticker,
+  isInteractiveVideoSticker,
   type VideoStickerAction,
 } from '@/lib/videoStickerActions';
 import {
@@ -25,7 +27,7 @@ import type { ParsedVideoData, VideoSticker } from '@/types/video';
 /** Two clicks this close are a double tap, as the player's own touch handling counts one. */
 export const STICKER_DOUBLE_TAP_MS = 300;
 
-type StickerVideo = Pick<ParsedVideoData, 'stickers' | 'replyRootRouteId'>;
+type StickerVideo = Pick<ParsedVideoData, 'stickers' | 'replyRootRouteId' | 'pubkey'>;
 
 interface VideoStickerOverlayProps {
   /** The `<video>` the stickers are burned into. */
@@ -48,13 +50,15 @@ interface VideoStickerOverlayProps {
  * Real, transparent `<button>`s laid over the stickers the Divine app burned
  * into a video, positioned where each stands in the frame the browser draws
  * and turned with it, while it shows. The sticker itself is not drawn again:
- * the frames already show it. Clicks anywhere else go through to the player.
+ * the frames already show it. A poll, quiz or slider is the exception: it is
+ * drawn again over itself, as the app's player does, with its answers to vote
+ * on and the votes. Clicks anywhere else go through to the player.
  *
- * Renders nothing for a video without a sticker the web can open.
+ * Renders nothing for a video without a sticker the web can act on.
  */
 export function VideoStickerOverlay(props: VideoStickerOverlayProps) {
   const stickers = useMemo(
-    () => (props.video.stickers ?? []).filter(isClickableVideoSticker),
+    () => (props.video.stickers ?? []).filter(isInteractiveVideoSticker),
     [props.video.stickers],
   );
   if (stickers.length === 0) return null;
@@ -322,6 +326,20 @@ function StickerButtons({
         >
           {shown.map((index) => {
             const sticker = stickers[index];
+            const poll = pollStickerContent(sticker);
+            if (poll) {
+              // At its exact size: its answers have to lie on the ones in the frames.
+              const area = stickerButtonRect(sticker, layout.frame, 0);
+              return (
+                <PollStickerCard
+                  key={index}
+                  sticker={sticker}
+                  content={poll}
+                  videoPubkey={video.pubkey}
+                  box={{ ...area, left: layout.frame.left + area.left, top: layout.frame.top + area.top }}
+                />
+              );
+            }
             const box = stickerButtonRect(sticker, layout.frame);
             const label = labelOf(sticker);
             return (

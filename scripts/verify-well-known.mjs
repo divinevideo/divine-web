@@ -16,7 +16,7 @@ export function componentClaimsExit(pattern) {
   return componentPatternMatchesPath(pattern, '/exit') || componentPatternMatchesPath(pattern, '/exit/start');
 }
 
-function componentsClaimPath(components, candidatePath) {
+export function componentsClaimPath(components, candidatePath) {
   for (const component of components) {
     const pattern = typeof component === 'string' ? component : component?.['/'];
     if (typeof pattern !== 'string' || !componentPatternMatchesPath(pattern, candidatePath)) {
@@ -27,6 +27,27 @@ function componentsClaimPath(components, candidatePath) {
   }
 
   return false;
+}
+
+export const REQUIRED_AASA_PATHS = Object.freeze([
+  '/video/*',
+  '/l/*',
+  '/profile/*',
+  '/invite/*',
+  '/list/*',
+  '/people-lists/*',
+]);
+
+export function missingRequiredAasaPaths(aasa) {
+  const declaredPaths = new Set(
+    (aasa?.applinks?.details ?? [])
+      .flatMap((detail) => detail.components ?? [])
+      .filter((component) => component?.exclude !== true)
+      .map((component) => component?.['/'])
+      .filter(Boolean),
+  );
+
+  return REQUIRED_AASA_PATHS.filter((requiredPath) => !declaredPaths.has(requiredPath));
 }
 
 export function declaredComponentsClaimExit(components) {
@@ -52,19 +73,12 @@ async function verifyWellKnown() {
     throw new Error('apple-app-site-association is missing applinks.details[].appIDs');
   }
 
-  const requiredPaths = new Set(['/video/*', '/profile/*', '/invite/*', '/list/*', '/people-lists/*']);
-  const declaredComponentGroups = aasa?.applinks?.details?.map((detail) => detail.components ?? []) ?? [];
-  const declaredComponents = declaredComponentGroups.flat();
-  const declaredPaths = new Set(
-    declaredComponents.map((component) => component?.['/']).filter(Boolean),
-  );
-
-  for (const requiredPath of requiredPaths) {
-    if (!declaredPaths.has(requiredPath)) {
-      throw new Error(`apple-app-site-association is missing required path ${requiredPath}`);
-    }
+  const [missingPath] = missingRequiredAasaPaths(aasa);
+  if (missingPath) {
+    throw new Error(`apple-app-site-association is missing required path ${missingPath}`);
   }
 
+  const declaredComponentGroups = aasa?.applinks?.details?.map((detail) => detail.components ?? []) ?? [];
   if (declaredComponentGroups.some((components) => declaredComponentsClaimExit(components))) {
     throw new Error('apple-app-site-association must not claim /exit for mobile universal links');
   }

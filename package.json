@@ -3,11 +3,14 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "workspaces": ["compute-js"],
+  "workspaces": [
+    "compute-js"
+  ],
   "license": "MPL-2.0",
   "scripts": {
     "dev": "npm i --workspaces=false && vite",
-    "build": "npm i --workspaces=false && vite build && cp dist/index.html dist/404.html && node scripts/copy-well-known.mjs && node scripts/prerender-legal.mjs && node scripts/prerender-marketing.mjs && node scripts/prerender-pages.mjs && node scripts/verify-well-known.mjs",
+    "build": "npm i --workspaces=false && node scripts/preburn-iconic-classics.mjs && vite build && cp dist/index.html dist/404.html && node scripts/copy-well-known.mjs && node scripts/prerender-legal.mjs && node scripts/prerender-marketing.mjs && node scripts/prerender-pages.mjs && node scripts/verify-well-known.mjs",
+    "preburn:classics": "node scripts/preburn-iconic-classics.mjs",
     "preview": "vite preview",
     "test": "npm i --workspaces=false && tsc -p tsconfig.app.json --noEmit && eslint && vitest run && vite build",
     "deploy": "npm run build && npx -y nostr-deploy-cli deploy --skip-setup",
@@ -29,6 +32,7 @@
     "merch:scrape": "node scripts/scrape-bonfire-products.mjs"
   },
   "dependencies": {
+    "@cashu/cashu-ts": "4.14.1",
     "@divinevideo/login": "^1.0.0",
     "@fontsource-variable/inter": "^5.2.6",
     "@getalby/sdk": "^5.1.1",
@@ -75,7 +79,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.0.0",
-    "date-fns": "^3.6.0",
     "embla-carousel-autoplay": "^8.6.0",
     "embla-carousel-react": "^8.3.0",
     "firebase": "^12.16.0",

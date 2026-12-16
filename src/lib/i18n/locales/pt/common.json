@@ -2,7 +2,8 @@
   "common": {
     "language": "Idioma",
     "moreOptions": "Mais opcoes",
-    "playAll": "Reproduzir tudo"
+    "playAll": "Reproduzir tudo",
+    "autoPlay": "Reprodução automática"
   },
   "nav": {
     "home": "Inicio",
@@ -76,7 +77,12 @@
     "tags": "Tags",
     "verifiedOnly": "Feito por humanos",
     "verifiedOnlyHint": "Mostrando apenas videos com verificacao ProofMode",
-    "classicViners": "Viners clássicos"
+    "classicViners": "Viners clássicos",
+    "unwatchedOnly": "Apenas não vistos",
+    "unwatchedClassicsHint": "Os mais populares pelas reproduções originais do Vine. O histórico fica neste navegador.",
+    "noUnwatchedClassics": "Nenhum clássico não visto neste lote",
+    "findingUnwatchedClassics": "Buscando mais clássicos que você ainda não viu…",
+    "unwatchedClassicsEnd": "Você está em dia. Desative Apenas não vistos para rever os clássicos."
   },
   "categories": {
     "beauty": "Beleza",
@@ -342,7 +348,22 @@
     "defaultComment": "Zap mandado pelo MKStack!",
     "invoiceCopiedTitle": "Fatura copiada.",
     "invoiceCopiedDescription": "Cola na sua carteira.",
-    "close": "Fechar"
+    "close": "Fechar",
+    "zapButtonLabel": "Enviar um zap para este criador",
+    "walletBalance": "Carteira Divine: {{amount}} sats",
+    "loginTitle": "Entre primeiro.",
+    "loginDescription": "Você precisa estar conectado para enviar um zap.",
+    "zappedTitle": "Zap enviado.",
+    "zappedDescription": "{{amount}} sats, a caminho.",
+    "zappedFromWalletDescription": "{{amount}} sats, direto da sua carteira Divine.",
+    "pendingTitle": "Zap ainda a caminho.",
+    "pendingDescription": "Ainda não sabemos se chegou. Não pague de novo. Confira seu saldo em um minuto.",
+    "cannotReceiveTitle": "Ainda não há zaps aqui.",
+    "cannotReceiveDescription": "Este criador ainda não configurou uma forma de receber zaps.",
+    "nwcFailedTitle": "Pagamento NWC falhou",
+    "weblnFailedTitle": "Pagamento WebLN falhou",
+    "railFailedDescription": "{{error}}. Tentando outra forma de pagar.",
+    "failedTitle": "O zap falhou"
   },
   "walletModal": {
     "walletSettings": "Configurações da carteira",
@@ -375,7 +396,28 @@
     "connectionUriRequiredTitle": "URI de conexão obrigatória",
     "connectionUriRequiredDescription": "Cola uma URI de conexão NWC válida.",
     "activeWalletChangedTitle": "Carteira ativa alterada",
-    "activeWalletChangedDescription": "A carteira selecionada agora está ativa pros zaps."
+    "activeWalletChangedDescription": "A carteira selecionada agora está ativa pros zaps.",
+    "divineWallet": "Carteira Divine",
+    "divineWalletDescription": "Ecash para zaps, já embutido. Recarregue com Lightning.",
+    "walletLoading": "Abrindo sua carteira...",
+    "walletUnavailable": "Este método de login não consegue abrir uma carteira.",
+    "walletError": "Não conseguimos ler sua carteira, então não mexemos nela. Tente de novo em instantes.",
+    "retry": "Tentar de novo",
+    "mintUrlLabel": "URL do mint",
+    "addMint": "Adicionar mint",
+    "mintHelp": "Um mint guarda os sats da sua carteira. Adicione apenas um em que você confia.",
+    "mintAddFailedTitle": "Esse mint não funcionou.",
+    "pendingAmount": "{{amount}} sats ainda sendo liquidados",
+    "depositAmountLabel": "Valor em sats",
+    "deposit": "Adicionar sats",
+    "depositInvoiceHelp": "Pague esta fatura Lightning para adicionar {{amount}} sats. Eles aparecem aqui assim que ela for paga.",
+    "depositQrAlt": "Código QR da fatura de depósito",
+    "copyInvoice": "Copiar fatura",
+    "cancelDeposit": "Cancelar",
+    "depositLandedTitle": "Os sats chegaram.",
+    "depositLandedDescription": "{{amount}} sats adicionados à sua carteira.",
+    "depositFailedTitle": "Não foi possível criar essa fatura.",
+    "localOnlyNote": "Por enquanto seu saldo vive neste navegador. Limpar os dados do site apaga ele."
   },
   "profileHeader": {
     "copyNpubTitle": "Copiar npub",
@@ -539,6 +581,34 @@
     "signInBody": "Este conteúdo tem restrição de idade. Faça login pra confirmarmos sua idade e carregar o vídeo.",
     "signInButton": "Entrar"
   },
+  "contentWarningOverlay": {
+    "heading": "Aviso de conteúdo",
+    "flashingLightsNotice": "Contém luzes piscantes (aviso de fotossensibilidade)",
+    "viewAnyway": "Ver mesmo assim",
+    "labels": {
+      "nudity": "Nudez",
+      "sexual": "Conteúdo sexual",
+      "porn": "Pornografia",
+      "graphicMedia": "Mídia gráfica",
+      "violence": "Violência",
+      "selfHarm": "Automutilação",
+      "drugs": "Uso de drogas",
+      "alcohol": "Álcool",
+      "tobacco": "Tabaco",
+      "gambling": "Jogos de azar",
+      "profanity": "Palavrões",
+      "hate": "Discurso de ódio",
+      "harassment": "Assédio",
+      "flashingLights": "Luzes piscantes",
+      "aiGenerated": "Gerado por IA",
+      "deepfake": "Deepfake",
+      "spam": "Spam",
+      "scam": "Golpe/Fraude",
+      "spoiler": "Spoiler",
+      "misleading": "Enganoso",
+      "sensitive": "Conteúdo sensível"
+    }
+  },
   "badgeDetailModal": {
     "description": "A história completa deste selo — quem o emitiu e quando.",
     "title": "Detalhes do badge",
@@ -659,7 +729,21 @@
     "mutedHereTitle_many": "Silenciados aqui ({{count}})",
     "mutedElsewhereTitle_many": "Silenciados ou bloqueados em outro lugar ({{count}})",
     "reportHistoryDescription_many": "Conteúdo que você reportou ({{count}})",
-    "blockedUsersTitle_many": "Usuários bloqueados ({{count}})"
+    "blockedUsersTitle_many": "Usuários bloqueados ({{count}})",
+    "nsfwCardTitle": "Conteúdo adulto (NSFW)",
+    "nsfwCardDescription": "Gerencie o acesso a conteúdo NSFW 18+ nos seus apps móveis Divine conectados (incluindo iOS) e sincronize sua confirmação de 18+.",
+    "nsfwConfirmAdultLabel": "Confirmo que tenho 18 anos ou mais",
+    "nsfwConfirmAdultHint": "Necessário para desbloquear as configurações de conteúdo NSFW da sua conta.",
+    "nsfwFilterShow": "Mostrar",
+    "nsfwFilterWarn": "Avisar",
+    "nsfwFilterHide": "Ocultar",
+    "nsfwLockedForMinor": "As configurações de conteúdo adulto estão bloqueadas para sua conta.",
+    "nsfwSignerUnsupported": "Entre com um assinador compatível com NIP-44 para sincronizar as configurações NSFW entre dispositivos.",
+    "nsfwSavedToast": "Preferências de NSFW atualizadas",
+    "nsfwSaveFailedToast": "Não foi possível salvar as preferências de NSFW. Tente novamente.",
+    "nsfwStatusUnknown": "Não foi possível confirmar o status da sua conta. Tente novamente.",
+    "nsfwLoadFailed": "Não foi possível carregar suas preferências sincronizadas. Tente novamente antes de alterar as configurações.",
+    "nsfwRetryButton": "Tentar novamente"
   },
   "linkedAccountsSettings": {
     "copy": "Copiar",
@@ -846,10 +930,8 @@
   "videoMetadataForm": {
     "titleLabel": "Título *",
     "titlePlaceholder": "Dá um nome pro seu loop",
-    "titleCharCount": "{{count}}/{{max}} caracteres",
     "descriptionLabel": "Descrição",
     "descriptionPlaceholder": "Conta algo sobre ele...",
-    "descriptionCharCount": "{{count}}/{{max}} caracteres",
     "hashtagsLabel": "Hashtags",
     "hashtagsPlaceholder": "Marca aí (aperta Enter)",
     "addHashtagButton": "Adicionar",
@@ -864,7 +946,8 @@
     "publishSuccessTitle": "Seu loop tá no ar.",
     "publishSuccessDescription": "Bora.",
     "publishErrorTitle": "Não foi.",
-    "publishErrorDescription": "A publicação travou. Tenta de novo?"
+    "publishErrorDescription": "A publicação travou. Tenta de novo?",
+    "metadataLimitWarning": "Limite de 64 KB atingido. Remova parte do conteúdo para continuar."
   },
   "uploadPage": {
     "loginRequiredTitle": "Login obrigatório",
@@ -874,6 +957,14 @@
     "createSubtitle": "Grave um vídeo em loop de 6 segundos pra compartilhar com o mundo",
     "recordWithCameraButton": "Gravar com a câmera",
     "cancelButton": "Cancelar"
+  },
+  "recentRestorations": {
+    "title": "Restaurações populares",
+    "description": "Em ordem de loops originais no Vine · {{range}}",
+    "empty": "Não há Vines restaurados recentemente.",
+    "more": "Carregar mais",
+    "expired": "Esta seleção expirou.",
+    "latest": "Carregar a seleção mais recente"
   },
   "videoPage": {
     "seoTitle": "Vídeo na Divine",
@@ -1041,7 +1132,18 @@
     "reply": "Sticker de resposta, abre o que este vídeo responde",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "Abrir link externo?",
-    "linkDialogBody": "Este link abre fora do Divine. Confira o endereço antes de continuar."
+    "linkDialogBody": "Este link abre fora do Divine. Confira o endereço antes de continuar.",
+    "pollSignInToVote": "Entre para votar.",
+    "pollVoteFailed": "Seu voto não foi enviado. Tente de novo.",
+    "pollPublicNoteTitle": "Os votos são públicos",
+    "pollPublicNoteBody": "Qualquer pessoa pode ver o que você escolher.",
+    "pollPublicNoteVote": "Votar",
+    "pollPublicNoteCancel": "Cancelar",
+    "quizRightAnswer": "Resposta certa",
+    "quizWrongAnswer": "Resposta errada",
+    "pollVoteCount_one": "{{count}} voto",
+    "pollVoteCount_many": "{{count}} de votos",
+    "pollVoteCount_other": "{{count}} votos"
   },
   "thumbnailPlayer": {
     "videoPreview": "Pré-visualização do vídeo",
@@ -1501,6 +1603,11 @@
   },
   "uiSheet": {
     "close": "Fechar"
+  },
+  "lazyOverlay": {
+    "loading": "Carregando…",
+    "loadFailed": "Não foi possível carregar.",
+    "reloadPage": "Recarregar a página"
   },
   "uiDialog": {
     "close": "Fechar"

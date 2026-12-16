@@ -127,6 +127,12 @@ describe('matchesVideoTarget', () => {
     expect(matchesVideoTarget({ ...video({}), kind: 34236 }, target)).toBe(false);
     expect(matchesVideoTarget({ ...video({}), kind: 34235 }, target)).toBe(true);
   });
+  it('holds a normal-video coordinate to its kind, author, and d tag', () => {
+    const target = parseVideoRouteId(`34235:${AUTHOR}:${SHARED_D_TAG}`, OTHER_AUTHOR);
+    expect(matchesVideoTarget({ ...video({}), kind: 34235 }, target)).toBe(true);
+    expect(matchesVideoTarget({ ...video({}), kind: 34236 }, target)).toBe(false);
+    expect(matchesVideoTarget({ ...video({ pubkey: OTHER_AUTHOR }), kind: 34235 }, target)).toBe(false);
+  });
   it('requires the exact event ID of an nevent, never a matching d tag', () => {
     const target = parseVideoRouteId(neventEncode({ id: EVENT_ID }));
     expect(matchesVideoTarget(video({ id: 'd'.repeat(64), vineId: EVENT_ID }), target)).toBe(false);

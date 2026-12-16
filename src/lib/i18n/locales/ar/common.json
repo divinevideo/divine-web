@@ -2,7 +2,8 @@
   "common": {
     "language": "اللغة",
     "moreOptions": "خيارات إضافية",
-    "playAll": "تشغيل الكل"
+    "playAll": "تشغيل الكل",
+    "autoPlay": "تشغيل تلقائي"
   },
   "nav": {
     "home": "الرئيسية",
@@ -76,7 +77,12 @@
     "tags": "الوسوم",
     "verifiedOnly": "من صنع البشر",
     "verifiedOnlyHint": "يتم عرض الفيديوهات التي تحتوي على تحقق ProofMode فقط",
-    "classicViners": "Viners كلاسيكيون"
+    "classicViners": "Viners كلاسيكيون",
+    "unwatchedOnly": "غير المشاهدة فقط",
+    "unwatchedClassicsHint": "الأكثر شعبية حسب مرات التكرار الأصلية على Vine. يبقى سجل المشاهدة في هذا المتصفح.",
+    "noUnwatchedClassics": "لا توجد مقاطع كلاسيكية غير مشاهدة في هذه الدفعة",
+    "findingUnwatchedClassics": "نبحث عن المزيد من المقاطع الكلاسيكية التي لم تشاهدها بعد…",
+    "unwatchedClassicsEnd": "أنت مطّلع على كل جديد. أوقف خيار غير المشاهدة فقط لإعادة مشاهدة الكلاسيكيات."
   },
   "categories": {
     "beauty": "الجمال",
@@ -358,7 +364,22 @@
     "defaultComment": "Zapped with MKStack!",
     "invoiceCopiedTitle": "تم نسخ الفاتورة.",
     "invoiceCopiedDescription": "الصقها في محفظتك.",
-    "close": "إغلاق"
+    "close": "إغلاق",
+    "zapButtonLabel": "أرسل Zap لهذا المبدع",
+    "walletBalance": "محفظة Divine: {{amount}} sats",
+    "loginTitle": "سجّل الدخول أولاً.",
+    "loginDescription": "يجب أن تسجّل الدخول لإرسال Zap.",
+    "zappedTitle": "تم الإرسال.",
+    "zappedDescription": "{{amount}} sats في الطريق.",
+    "zappedFromWalletDescription": "{{amount}} sats مباشرة من محفظة Divine الخاصة بك.",
+    "pendingTitle": "الـZap ما زال في الطريق.",
+    "pendingDescription": "لا نعرف بعد إن كان قد وصل. لا تدفع مرة أخرى. تحقق من رصيدك بعد دقيقة.",
+    "cannotReceiveTitle": "لا يمكن استقبال الـzaps هنا بعد.",
+    "cannotReceiveDescription": "هذا المبدع لم يُعدّ بعد طريقة لاستقبال الـzaps.",
+    "nwcFailedTitle": "فشل الدفع عبر NWC",
+    "weblnFailedTitle": "فشل الدفع عبر WebLN",
+    "railFailedDescription": "{{error}}. نجرّب طريقة دفع أخرى.",
+    "failedTitle": "فشل الـZap"
   },
   "walletModal": {
     "walletSettings": "إعدادات المحفظة",
@@ -395,7 +416,28 @@
     "connectionUriRequiredTitle": "رابط الاتصال مطلوب",
     "connectionUriRequiredDescription": "يرجى إدخال رابط اتصال NWC صالح.",
     "activeWalletChangedTitle": "تم تغيير المحفظة النشطة",
-    "activeWalletChangedDescription": "المحفظة المختارة أصبحت نشطة الآن للـzaps."
+    "activeWalletChangedDescription": "المحفظة المختارة أصبحت نشطة الآن للـzaps.",
+    "divineWallet": "محفظة Divine",
+    "divineWalletDescription": "ecash للـzaps، مدمجة. اشحنها عبر Lightning.",
+    "walletLoading": "جارٍ فتح محفظتك...",
+    "walletUnavailable": "طريقة تسجيل الدخول هذه لا تستطيع فتح محفظة.",
+    "walletError": "تعذّرت قراءة محفظتك، لذلك لم نغيّر فيها شيئاً. حاول مرة أخرى بعد قليل.",
+    "retry": "حاول مرة أخرى",
+    "mintUrlLabel": "رابط الـmint",
+    "addMint": "إضافة mint",
+    "mintHelp": "الـmint يحفظ الـsats التي تقوم عليها محفظتك. أضف فقط ما تثق به.",
+    "mintAddFailedTitle": "هذا الـmint لم يعمل.",
+    "pendingAmount": "{{amount}} sats ما زالت قيد التسوية",
+    "depositAmountLabel": "المبلغ بوحدة sats",
+    "deposit": "إضافة sats",
+    "depositInvoiceHelp": "ادفع فاتورة Lightning هذه لإضافة {{amount}} sats. ستظهر هنا فور وصولها.",
+    "depositQrAlt": "رمز QR لفاتورة الإيداع",
+    "copyInvoice": "نسخ الفاتورة",
+    "cancelDeposit": "إلغاء",
+    "depositLandedTitle": "وصلت الـsats.",
+    "depositLandedDescription": "تمت إضافة {{amount}} sats إلى محفظتك.",
+    "depositFailedTitle": "تعذّر إنشاء هذه الفاتورة.",
+    "localOnlyNote": "حالياً رصيدك محفوظ في هذا المتصفح. مسح بيانات الموقع يحذفه."
   },
   "profileHeader": {
     "copyNpubTitle": "نسخ npub",
@@ -559,6 +601,34 @@
     "signInBody": "هذا المحتوى مقيد بالعمر. سجّل الدخول حتى نتحقق من عمرك ونحمّل الفيديو.",
     "signInButton": "تسجيل الدخول"
   },
+  "contentWarningOverlay": {
+    "heading": "تحذير محتوى",
+    "flashingLightsNotice": "يحتوي على أضواء وامضة (تحذير للحساسية الضوئية)",
+    "viewAnyway": "العرض على أي حال",
+    "labels": {
+      "nudity": "عري",
+      "sexual": "محتوى جنسي",
+      "porn": "إباحية",
+      "graphicMedia": "محتوى مصور صادم",
+      "violence": "عنف",
+      "selfHarm": "إيذاء النفس",
+      "drugs": "تعاطي المخدرات",
+      "alcohol": "كحول",
+      "tobacco": "تبغ",
+      "gambling": "قمار",
+      "profanity": "ألفاظ نابية",
+      "hate": "خطاب كراهية",
+      "harassment": "تحرّش",
+      "flashingLights": "أضواء وامضة",
+      "aiGenerated": "مُنشأ بالذكاء الاصطناعي",
+      "deepfake": "Deepfake",
+      "spam": "بريد مزعج",
+      "scam": "احتيال",
+      "spoiler": "حرق أحداث",
+      "misleading": "مُضلِّل",
+      "sensitive": "محتوى حساس"
+    }
+  },
   "badgeDetailModal": {
     "description": "القصة الكاملة لهذه الشارة — من أصدرها ومتى.",
     "title": "تفاصيل الشارة",
@@ -700,7 +770,21 @@
     "blockedUsersTitle_zero": "لا مستخدمين محظورين ({{count}})",
     "blockedUsersTitle_two": "مستخدمان محظوران ({{count}})",
     "blockedUsersTitle_few": "مستخدمون محظورون ({{count}})",
-    "blockedUsersTitle_many": "مستخدمون محظورون ({{count}})"
+    "blockedUsersTitle_many": "مستخدمون محظورون ({{count}})",
+    "nsfwCardTitle": "محتوى للبالغين (NSFW)",
+    "nsfwCardDescription": "إدارة الوصول إلى محتوى NSFW (+18) لتطبيقات Divine على الجوال (بما في ذلك iOS) ومزامنة تأكيد عمر 18+.",
+    "nsfwConfirmAdultLabel": "أؤكد أن عمري 18 عاماً أو أكثر",
+    "nsfwConfirmAdultHint": "مطلوب لفتح إعدادات محتوى NSFW لحسابك.",
+    "nsfwFilterShow": "إظهار",
+    "nsfwFilterWarn": "تحذير",
+    "nsfwFilterHide": "تصفية",
+    "nsfwLockedForMinor": "إعدادات محتوى البالغين مقفلة لحسابك.",
+    "nsfwSignerUnsupported": "سجّل الدخول بموقّع يدعم NIP-44 لمزامنة إعدادات NSFW عبر الأجهزة.",
+    "nsfwSavedToast": "تم تحديث تفضيلات NSFW",
+    "nsfwSaveFailedToast": "تعذّر حفظ تفضيلات NSFW. يرجى المحاولة مرة أخرى.",
+    "nsfwStatusUnknown": "تعذّر تأكيد حالة حسابك. يرجى المحاولة مرة أخرى.",
+    "nsfwLoadFailed": "تعذّر تحميل تفضيلاتك المتزامنة. حاول مرة أخرى قبل تغيير الإعدادات.",
+    "nsfwRetryButton": "حاول مرة أخرى"
   },
   "linkedAccountsSettings": {
     "copy": "نسخ",
@@ -895,10 +979,8 @@
   "videoMetadataForm": {
     "titleLabel": "العنوان *",
     "titlePlaceholder": "سمِّ حلقتك",
-    "titleCharCount": "{{count}}/{{max}} حرف",
     "descriptionLabel": "الوصف",
     "descriptionPlaceholder": "قل شيئاً عنه...",
-    "descriptionCharCount": "{{count}}/{{max}} حرف",
     "hashtagsLabel": "الوسوم",
     "hashtagsPlaceholder": "ضع الوسوم (اضغط Enter)",
     "addHashtagButton": "إضافة",
@@ -913,7 +995,8 @@
     "publishSuccessTitle": "حلقتك منشورة.",
     "publishSuccessDescription": "هيا بنا.",
     "publishErrorTitle": "لم تُنشر.",
-    "publishErrorDescription": "تعثّر النشر. هل تجرب من جديد؟"
+    "publishErrorDescription": "تعثّر النشر. هل تجرب من جديد؟",
+    "metadataLimitWarning": "تم الوصول إلى حد 64 كيلوبايت. أزل بعض المحتوى للمتابعة."
   },
   "uploadPage": {
     "loginRequiredTitle": "تسجيل الدخول مطلوب",
@@ -923,6 +1006,14 @@
     "createSubtitle": "سجّل فيديو متكرراً مدته 6 ثوانٍ لمشاركته مع العالم",
     "recordWithCameraButton": "سجّل بالكاميرا",
     "cancelButton": "إلغاء"
+  },
+  "recentRestorations": {
+    "title": "أشهر المقاطع المستعادة",
+    "description": "مقاطع مُرتّبة حسب عدد مرات التشغيل الأصلي على فاين · {{range}}",
+    "empty": "لا توجد مقاطع فاين مستعادة مؤخرًا.",
+    "more": "تحميل المزيد",
+    "expired": "انتهت صلاحية هذه الدفعة.",
+    "latest": "تحميل أحدث دفعة"
   },
   "videoPage": {
     "seoTitle": "فيديو على Divine",
@@ -1106,7 +1197,21 @@
     "reply": "ملصق رد، يفتح ما يرد عليه هذا الفيديو",
     "labeled": "{{label}}: {{action}}",
     "linkDialogTitle": "فتح رابط خارجي؟",
-    "linkDialogBody": "يُفتح هذا الرابط خارج Divine. تحقّق من العنوان قبل أن تنتقل."
+    "linkDialogBody": "يُفتح هذا الرابط خارج Divine. تحقّق من العنوان قبل أن تنتقل.",
+    "pollSignInToVote": "يلزم تسجيل الدخول للتصويت.",
+    "pollVoteFailed": "تعذّر إرسال التصويت. يُرجى المحاولة مرة أخرى.",
+    "pollPublicNoteTitle": "الأصوات علنية",
+    "pollPublicNoteBody": "يمكن لأي شخص رؤية اختيارك.",
+    "pollPublicNoteVote": "تصويت",
+    "pollPublicNoteCancel": "إلغاء",
+    "quizRightAnswer": "إجابة صحيحة",
+    "quizWrongAnswer": "إجابة خاطئة",
+    "pollVoteCount_zero": "لا أصوات",
+    "pollVoteCount_one": "صوت واحد",
+    "pollVoteCount_two": "صوتان",
+    "pollVoteCount_few": "{{count}} أصوات",
+    "pollVoteCount_many": "{{count}} صوتًا",
+    "pollVoteCount_other": "{{count}} صوت"
   },
   "thumbnailPlayer": {
     "videoPreview": "معاينة الفيديو",
@@ -1589,6 +1694,11 @@
   },
   "uiSheet": {
     "close": "إغلاق"
+  },
+  "lazyOverlay": {
+    "loading": "جارٍ التحميل…",
+    "loadFailed": "تعذّر تحميل هذا المحتوى.",
+    "reloadPage": "إعادة تحميل الصفحة"
   },
   "uiDialog": {
     "close": "إغلاق"

@@ -4,6 +4,7 @@
 import { nip19 } from 'nostr-tools';
 import { buildAddressableVideoPath, buildProfilePath, buildVideoPath } from '@/lib/eventRouting';
 import { parseAddressableCoordinate } from '@/lib/nostrCoordinates';
+import { pollStickerContent } from '@/lib/polls';
 import type { ParsedVideoData, VideoSticker, VideoStickerKind } from '@/types/video';
 
 export type VideoStickerAction =
@@ -38,9 +39,11 @@ export function linkDomain(url: string): string {
 }
 
 /**
- * The kinds that get a button on the web for now. The rest stay visible in
- * the frames only: a countdown for good (the web has no reminders), the sound
- * page, votes, questions, Add yours and replies until the web can act on them.
+ * The kinds that get a button on the web for now. A poll, quiz or slider is
+ * drawn again over the frames to take votes instead; see
+ * `isInteractiveVideoSticker`. The rest stay visible in the frames only: a
+ * countdown for good (the web has no reminders), the sound page, questions,
+ * Add yours and replies until the web can act on them.
  */
 const CLICKABLE_KINDS: ReadonlySet<VideoStickerKind> = new Set<VideoStickerKind>([
   'link',
@@ -53,6 +56,16 @@ const CLICKABLE_KINDS: ReadonlySet<VideoStickerKind> = new Set<VideoStickerKind>
 /** Whether a click on `sticker` has somewhere to go on the web. */
 export function isClickableVideoSticker(sticker: Pick<VideoSticker, 'kind' | 'target'>): boolean {
   return CLICKABLE_KINDS.has(sticker.kind) && sticker.target.length > 0;
+}
+
+/**
+ * Whether the web acts on `sticker`: a button that opens it, or a poll, quiz
+ * or slider drawn again over the frames to take votes.
+ */
+export function isInteractiveVideoSticker(
+  sticker: Pick<VideoSticker, 'kind' | 'target' | 'style' | 'label'>,
+): boolean {
+  return isClickableVideoSticker(sticker) || pollStickerContent(sticker) !== null;
 }
 
 /**

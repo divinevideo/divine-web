@@ -2,8 +2,58 @@
 // ABOUTME: Mirrors AppSidebar, AppHeader, DiscoveryPage tabs, and brand VideoCard
 
 import { escapeHtml, formatCount } from './shell.js';
+import { getPreferredEdgeVideoUrl } from '../mediaUrls.js';
 
 const PLAY_ICON_SVG = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`;
+
+// Synchronous bootstrap right after #divine-ssr-video: starts fetching and
+// playing the faststart MP4 while HTML is still parsing, skips playback for
+// logged-in visitors (who will see their Home feed), and falls back to the
+// original blob if the transcoded rendition is not ready yet. Keeps edge HTML
+// 100% cacheable without Vary: Cookie.
+const SSR_VIDEO_BOOTSTRAP_SCRIPT = `<script>(() => {
+  const video = document.getElementById('divine-ssr-video');
+  if (!video) return;
+
+  try {
+    if (/(?:^|;\\s*)(nostr_login|divine_jwt)=/.test(document.cookie)) return;
+    const logins = localStorage.getItem('nostr:login');
+    const jwt = localStorage.getItem('keycast_jwt_token');
+    if ((logins && logins !== '[]') || (jwt && jwt !== 'null')) return;
+  } catch {
+    return;
+  }
+
+  const source = video.getAttribute('data-src');
+  const fallback = video.getAttribute('data-fallback-src');
+  if (!source) return;
+
+  function play() {
+    video.play()?.catch(() => {});
+  }
+
+  video.addEventListener('error', () => {
+    if (fallback && video.src !== fallback) {
+      video.src = fallback;
+      play();
+    }
+  }, { once: true });
+  video.src = source;
+  play();
+})();</script>`;
+
+export function canPreviewFeedVideo(video) {
+  if (!video || video.age_restricted === true || video.moderation_status === 'age_restricted') {
+    return false;
+  }
+  if (!Array.isArray(video.tags)) return true;
+  return !video.tags.some((tag) => {
+    if (!Array.isArray(tag)) return false;
+    const [name, value, namespace] = tag;
+    return name === 'content-warning'
+      || (name === 'l' && namespace === 'content-warning' && typeof value === 'string' && !!value.trim());
+  });
+}
 
 /**
  * Navigation shell matching AppSidebar (desktop) + AppHeader (mobile).
@@ -58,11 +108,13 @@ export function discoveryTabs({ activeTab = 'hot' } = {}) {
  * @param {Object} [options]
  * @param {string} [options.accent] - Brand shadow accent ('green' | 'pink' | 'violet')
  * @param {boolean} [options.isPriority] - First visible card (eager high-priority poster)
+ * @param {boolean} [options.enableInstantVideo] - Render instant autoplaying faststart <video> for Card #1
+ * @param {string} [options.feedType] - Feed type ('classics' | 'trending' | ...) for rendition choice
  */
-export function videoCard(video, { accent = 'green', isPriority = false } = {}) {
-  const isAgeRestricted = video.age_restricted === true || video.moderation_status === 'age_restricted';
+export function videoCard(video, { accent = 'green', isPriority = false, enableInstantVideo = false, feedType = '' } = {}) {
+  const canPreview = canPreviewFeedVideo(video);
   const title = escapeHtml(video.title || 'Untitled');
-  const thumbnail = isAgeRestricted ? '' : escapeHtml(video.thumbnail || '');
+  const thumbnail = canPreview ? escapeHtml(video.thumbnail || '') : '';
   const authorName = escapeHtml(video.author_name || video.authorName || '');
   const authorAvatar = escapeHtml(video.author_avatar || video.authorAvatar || '');
   // SPA convention is /video/{event.id}; d_tag resolution on that route is
@@ -88,6 +140,15 @@ export function videoCard(video, { accent = 'green', isPriority = false } = {}) 
     ? `<img src="${thumbnail}" alt="${title}" ${imgAttrs} />`
     : `<div style="width:100%;height:100%;background:#07241B;"></div>`;
 
+  const { preferredUrl, fallbackUrl } = (canPreview && enableInstantVideo)
+    ? getPreferredEdgeVideoUrl(video, { feedType })
+    : { preferredUrl: '', fallbackUrl: '' };
+
+  const thumbContent = preferredUrl
+    ? `<video id="divine-ssr-video" class="divine-ssr-video" data-src="${escapeHtml(preferredUrl)}" data-fallback-src="${escapeHtml(fallbackUrl)}"${thumbnail ? ` poster="${thumbnail}"` : ''} autoplay muted playsinline loop preload="auto" crossorigin="anonymous"></video>${thumbnail ? `<noscript>${thumbImg}</noscript>` : ''}${SSR_VIDEO_BOOTSTRAP_SCRIPT}`
+    : `${thumbImg}
+      <div class="divine-card-play">${PLAY_ICON_SVG}</div>`;
+
   const accentClass = accent === 'pink'
     ? ' divine-card--pink'
     : accent === 'violet'
@@ -101,8 +162,7 @@ export function videoCard(video, { accent = 'green', isPriority = false } = {}) 
       <span class="divine-card-author-name">${authorName}</span>
     </div>` : ''}
     <div class="divine-card-thumb">
-      ${thumbImg}
-      <div class="divine-card-play">${PLAY_ICON_SVG}</div>
+      ${thumbContent}
     </div>
     <div class="divine-card-body">
       <div class="divine-card-title">${title}</div>
@@ -115,11 +175,17 @@ export function videoCard(video, { accent = 'green', isPriority = false } = {}) 
 /**
  * Single-column vertical video feed (matches DiscoveryPage / VideoFeed).
  */
-export function videoFeed(videos, { accent = 'green' } = {}) {
+export function videoFeed(videos, { accent = 'green', feedType = '' } = {}) {
   if (!videos || !videos.length) {
     return `<div class="divine-feed"><p style="text-align:center;color:var(--dv-fg-muted);padding:48px 0;">No videos found</p></div>`;
   }
-  return `<div class="divine-feed">\n${videos.map((v, i) => videoCard(v, { accent, isPriority: i === 0 })).join('\n')}\n</div>`;
+  const firstPublicIndex = videos.findIndex(canPreviewFeedVideo);
+  return `<div class="divine-feed">\n${videos.map((v, i) => videoCard(v, {
+    accent,
+    isPriority: i === firstPublicIndex,
+    enableInstantVideo: i === firstPublicIndex,
+    feedType,
+  })).join('\n')}\n</div>`;
 }
 
 /**

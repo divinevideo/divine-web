@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
 import { useAgeRestrictedHideChoice } from '@/hooks/useAgeRestrictedHideChoice';
+import { contentWarningsRequireAge, type ContentWarningLabel } from '@/lib/contentWarnings';
 
 const DISCOVERED_IDS_KEY = 'discovered-age-restricted-video-ids';
 const MAX_DISCOVERED_IDS = 500;
@@ -10,6 +11,7 @@ const NEVER_HIDE = () => false;
 export interface AgeRestrictedVideo {
   id: string;
   ageRestricted?: boolean;
+  contentWarnings?: readonly ContentWarningLabel[];
   pubkey?: string;
   kind?: number;
   vineId?: string | null;
@@ -76,7 +78,7 @@ export function useAgeRestrictedPreference() {
     } catch { return new Set<string>(); }
   }, [snapshot]);
   const shouldHideVideo = useMemo(() => hideAgeRestricted
-    ? (video: AgeRestrictedVideo) => video.ageRestricted === true || discoveredIds.has(discoveryKey(video)) || discoveredIds.has(video.id)
+    ? (video: AgeRestrictedVideo) => video.ageRestricted === true || contentWarningsRequireAge(video.contentWarnings) || discoveredIds.has(discoveryKey(video)) || discoveredIds.has(video.id)
     : NEVER_HIDE, [hideAgeRestricted, discoveredIds]);
 
   return { hideAgeRestricted, setHideAgeRestricted, markAgeRestricted, shouldHideVideo };
