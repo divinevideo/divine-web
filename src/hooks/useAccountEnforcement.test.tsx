@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -31,6 +31,7 @@ function newClient() {
 afterEach(() => {
   vi.useRealTimers();
   focusManager.setFocused(undefined);
+  onlineManager.setOnline(true);
 });
 
 beforeEach(() => {
@@ -304,5 +305,115 @@ describe('how often the signer is asked', () => {
     mocks.fetch.mockRejectedValue(new Error('Failed to fetch'));
     const { result } = setup();
     await waitFor(() => expect(result.current).toMatchObject({ state: 'unknown', failed: true }));
+  });
+});
+
+describe('checks that cannot get through', () => {
+  const later = (ms: number) => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + ms);
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('answers "unknown" from a re-check that fails, though the answer before it was clear', async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.state).toBe('clear'));
+
+    mocks.fetch.mockRejectedValue(new Error('Account status is unavailable (503)'));
+    later(61_000);
+    let confirmed: string | undefined;
+    await act(async () => {
+      confirmed = await result.current.confirm();
+    });
+    // An account cleared a while ago may have been restricted since.
+    expect(confirmed).toBe('unknown');
+  });
+
+  it('fails at once when the browser is offline, so that nothing waits and then acts when the network returns', async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.state).toBe('clear'));
+
+    onlineManager.setOnline(false);
+    mocks.fetch.mockRejectedValue(new TypeError('Failed to fetch'));
+    later(61_000);
+    const outcome = await Promise.race([
+      result.current.confirm(),
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 500)),
+    ]);
+    expect(outcome).toBe('unknown');
+  });
+
+  it('joins a re-check already under way when there is an earlier answer too', async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.state).toBe('clear'));
+
+    let answer!: (value: 'clear') => void;
+    mocks.fetch.mockReturnValue(new Promise((resolve) => {
+      answer = resolve;
+    }));
+    later(61_000);
+    // The tab comes back into focus and starts a re-check; a zap is tapped before it answers.
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2));
+    const confirming = result.current.confirm();
+    await act(async () => {
+      answer('clear');
+      expect(await confirming).toBe('clear');
+    });
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['extension', 'bunker'])('does not ask a %s signer again each time the tab comes back into focus', async (method) => {
+    mocks.method = method;
+    const { result } = setup();
+    await waitFor(() => expect(result.current.state).toBe('clear'));
+
+    later(61_000);
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again by itself a minute after a failed check, so an outage ends for the person when it ends', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.fetch.mockRejectedValue(new Error('Account status is unavailable (503)'));
+    const { result } = setup();
+    await vi.waitFor(() => expect(result.current.failed).toBe(true));
+    const attempts = mocks.fetch.mock.calls.length;
+
+    mocks.fetch.mockResolvedValue('clear');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(61_000);
+    });
+    await vi.waitFor(() => expect(result.current.state).toBe('clear'));
+    expect(mocks.fetch.mock.calls.length).toBeGreaterThan(attempts);
+
+    // Once it has an answer it stops asking on a timer.
+    const settled = mocks.fetch.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 61_000);
+    });
+    expect(mocks.fetch.mock.calls.length).toBe(settled);
+  });
+
+  it.each(['extension', 'bunker'])('never asks a %s signer again on a timer after a failed check', async (method) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.method = method;
+    mocks.fetch.mockRejectedValue(new Error('Account status request could not be signed'));
+    const { result } = setup();
+    await vi.waitFor(() => expect(result.current.failed).toBe(true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 61_000);
+    });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
   });
 });

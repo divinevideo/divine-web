@@ -109,6 +109,12 @@ export interface WalletState {
    * than a new one signed.
    */
   nutzapRetraction?: NostrEvent;
+  /**
+   * ID of a nutzap info event signed because the one before it had gone
+   * unserved. If this one goes unserved too, the relay is not serving this
+   * account's record at all, and no further ones are signed.
+   */
+  nutzapInfoReissued?: string;
   mints: string[];
   /** Spendable proofs by normalized mint URL. */
   proofs: Record<string, WireProof[]>;

@@ -67,6 +67,21 @@ describe('fetchAccountEnforcement', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it('gives up on a signer that never answers, without sending anything', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = answering(200, { pubkey, status: 'active' });
+      const silent = { getPublicKey: async () => pubkey, signEvent: () => new Promise<never>(() => {}) };
+      const check = fetchAccountEnforcement(API, pubkey, silent, undefined, fetchImpl);
+      const outcome = expect(check).rejects.toThrow('could not be signed');
+      await vi.advanceTimersByTimeAsync(31_000);
+      await outcome;
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('throws when the network fails', async () => {
     const failing = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
     await expect(fetchAccountEnforcement(API, pubkey, signer, undefined, failing)).rejects.toThrow('Failed to fetch');

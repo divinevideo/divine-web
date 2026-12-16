@@ -782,15 +782,21 @@ export class CashuWallet {
     // The relay serves no record and ours is not new: it was withdrawn somewhere
     // this browser has no note of (another device, or the mobile app). Sending
     // the same event again would be ignored, so a fresh one is signed below.
-    const withdrawnElsewhere = !remote && !!local && this.now() - local.created_at > NUTZAP_INFO_UNSERVED_SECONDS;
+    // Done once: if the fresh one goes unserved as well, the relay is not serving
+    // this account's record at all, and signing more of them would help nobody.
+    const withdrawnElsewhere = !remote && !!local &&
+      this.now() - local.created_at > NUTZAP_INFO_UNSERVED_SECONDS &&
+      state.nutzapInfoReissued !== local.id;
 
     if (!changed && newest && !withdrawnElsewhere) {
       if (newest.id !== remote?.id) {
         // Ours is right but the relay does not serve it yet: send the same event again, unsigned work.
         await this.deps.nostr.event(newest, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
-      } else if (local?.id !== newest.id) {
+      } else if (local?.id !== newest.id || state.nutzapInfoReissued) {
+        // The relay serves the current record, so whatever was reissued has been taken.
         await this.update((next) => {
           next.nutzapInfoEvent = newest;
+          delete next.nutzapInfoReissued;
         });
       }
       return;
@@ -806,6 +812,8 @@ export class CashuWallet {
     if (this.paused) return;
     await this.update((next) => {
       next.nutzapInfoEvent = event;
+      if (withdrawnElsewhere) next.nutzapInfoReissued = event.id;
+      else delete next.nutzapInfoReissued;
     });
     await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
     // The relay holds the new record, so the withdrawal has done its work.

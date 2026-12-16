@@ -99,11 +99,22 @@ export function useZaps(
       toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
       onZapSuccess?.();
     };
-    // The account was restricted after the check above, while this zap was under
-    // way. The built-in wallet refusing is the news of it, and no other wallet may pay instead.
-    const stopAsPaused = () => {
+    // Say why a zap is refused: a restriction, or a check that could not be made. Not the same thing.
+    const refuse = (standing: 'restricted' | 'unknown') => {
+      const restricted = standing === 'restricted';
       setInvoice(null);
-      toast({ title: t('zapDialog.pausedTitle'), description: t('zapDialog.pausedDescription'), variant: 'destructive' });
+      toast({
+        title: t(restricted ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle'),
+        description: t(restricted ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),
+        variant: 'destructive',
+      });
+    };
+    // The built-in wallet stopped because the account may no longer pay: it was
+    // restricted, or its standing could no longer be confirmed, after the check
+    // above. No other wallet may pay instead.
+    const stopAsPaused = async () => {
+      const standing = await confirmStanding();
+      refuse(standing === 'restricted' ? 'restricted' : 'unknown');
     };
 
     zapping.current = true;
@@ -113,15 +124,7 @@ export function useZaps(
       // Before any way of paying: an account that may not send zaps must not
       // reach an outside wallet either, and "could not check" is not permission.
       const standing = await confirmStanding();
-      if (standing !== 'allowed') {
-        const restricted = standing === 'restricted';
-        toast({
-          title: t(restricted ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle'),
-          description: t(restricted ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),
-          variant: 'destructive',
-        });
-        return;
-      }
+      if (standing !== 'allowed') return refuse(standing);
       // The wallet as it is now. The one this was rendered with may predate
       // the check above, when the account had no wallet yet.
       const wallet = await openWallet();
@@ -171,6 +174,12 @@ export function useZaps(
         if (paid.status === 'unknown') return stopAsPending();
         if (paid.reason === 'paused') return stopAsPaused();
       }
+
+      // The built-in wallet asks whether the account may still pay each time it
+      // is used. An outside wallet does not, so it is asked once more here. The
+      // answer comes from the last check unless that is over a minute old.
+      const stillAllowed = await confirmStanding();
+      if (stillAllowed !== 'allowed') return refuse(stillAllowed);
 
       const nwcConnection = getActiveConnection();
       if (nwcConnection?.connectionString && nwcConnection.isConnected) {

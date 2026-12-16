@@ -15,6 +15,11 @@ import { createNip98AuthHeader } from '@/lib/nip98Auth';
 export type AccountEnforcement = 'clear' | 'enforced' | 'unknown';
 
 const TIMEOUT_MS = 8000;
+/**
+ * How long the signer is given to sign the request. An extension that never
+ * answers would otherwise leave the check, and every zap waiting on it, hanging.
+ */
+const SIGNING_TIMEOUT_MS = 30_000;
 
 /**
  * The account's enforcement status, from `GET /api/users/{pubkey}/status`.
@@ -32,7 +37,13 @@ export async function fetchAccountEnforcement(
   fetchImpl: typeof fetch = fetch,
 ): Promise<'clear' | 'enforced'> {
   const url = new URL(`/api/users/${pubkey}/status`, apiUrl).toString();
-  const authorization = await createNip98AuthHeader(signer, url, 'GET');
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const authorization = await Promise.race([
+    createNip98AuthHeader(signer, url, 'GET'),
+    new Promise<null>((resolve) => {
+      deadline = setTimeout(() => resolve(null), SIGNING_TIMEOUT_MS);
+    }),
+  ]).finally(() => clearTimeout(deadline));
   if (!authorization) throw new Error('Account status request could not be signed');
 
   const timeout = AbortSignal.timeout(TIMEOUT_MS);

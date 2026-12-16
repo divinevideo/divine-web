@@ -797,23 +797,31 @@ that is suspended, banned or closed, can neither send nor receive zaps.
 - **Who asks, and how often.** The check is a signed request, so it is not
   made by every component that needs the answer. One instance at the app root
   asks for accounts whose signer does not prompt: once when the account is
-  known, and again when the tab regains focus with an answer over a minute
-  old. Whatever the person has open (the zap dialog while it is open, the
-  wallet panel) asks too. Everything else only reads the shared answer; the
+  known, again when the tab regains focus with an answer over a minute old,
+  and once a minute after a failed check until one succeeds. Whatever the
+  person has open (the zap dialog while it is open, the wallet panel) asks
+  too. Being offline is a failed check at once, so nothing waits for the
+  network and then acts. Everything else only reads the shared answer; the
   zap button on each card never asks. Before each zap, `confirm()` asks again
   if the answer is over a minute old. That per-zap check is what bounds how
   long an account restricted mid-session can go on sending: about a minute,
   plus the time the server's own answer may lag.
 - **Sending.** `useZaps` checks the account's standing before it tries any way
   of paying, so a restricted account cannot zap through Nostr Wallet Connect,
-  WebLN or a QR invoice either. The zap is marked as in progress before that
-  check, so a second tap during it cannot start a second payment. The zap
+  WebLN or a QR invoice either. It asks once more before an outside wallet
+  pays, since only the built-in wallet asks for itself, and a built-in wallet
+  that answers "paused" ends the zap. The zap is marked as in progress before
+  the first check, so a second tap on that button cannot start a second
+  payment. The zap then opens the wallet as it is now; it waits only for a
+  wallet's first load, for four seconds at most, and never looks again for a
+  wallet already found absent. The zap
   button is hidden only for an account known to be restricted. While the
   standing is unknown the button stays and the zap is refused with a message
   that says the account could not be checked.
 - **Signers that prompt.** For an extension or bunker signer nothing is asked
   at sign-in. The check is made when the person opens the zap dialog or the
-  wallet panel, and is not retried after a refusal. A restricted account of
+  wallet panel, when they zap, and never on a timer or on return to the tab;
+  it is not retried after a refusal. A restricted account of
   this kind that only browses is therefore not known to be restricted, and its
   receive record is not withdrawn here until it opens one of those. The relay
   already hides a suspended or banned author's events from readers, which is
@@ -846,7 +854,9 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   through `resume()` for a wallet that stayed loaded through the pause. A
   browser that holds an old copy of the record and no note of the withdrawal
   (another device did it) signs a fresh one once its copy has gone unserved
-  for ten minutes, which is longer than the relay ever takes to serve an event.
+  for ten minutes, which is longer than the relay ever takes to serve an
+  event. It does that once: if the fresh one goes unserved too, the relay is
+  not serving this account's record at all, and no more are signed.
 - **When the check fails.** The wallet panel says the account could not be
   checked and offers to try again; it does not call that a pause. The wallet
   is closed until a check succeeds.
@@ -885,8 +895,10 @@ Limits, on web:
   is further off than that always fails the check.
 - Nothing here knows whether the person being zapped is a minor. That is for
   the servers that publish a creator's Lightning address and receive record.
-- A second tab that has not yet learned of the restriction can publish a fresh
-  receive record until it does.
+- A second tab, or a browser just loaded, that has not yet learned of the
+  restriction can publish a fresh receive record until it does.
+- The guard against a second payment is per zap button. The same video has a
+  button in the feed, on its own page and in search.
 
 Use only fake-sats test mints with this build flag until this recovery work
 has been through its own review and someone has decided to hold real funds
