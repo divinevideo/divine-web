@@ -684,7 +684,19 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
 
     async verifyDleq(mintUrl, proofs) {
       if (proofs.length === 0) return false;
-      const { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
+      let { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
+      // A caller may give up on ecash for good when this says false, so false
+      // must mean a bad signature. The library counts keys it could not get as
+      // a failed check, so they are loaded here first: a keyset the mint added
+      // since this wallet connected is looked for again, and a fetch that fails
+      // throws. A keyset the mint does not list is left to fail the check.
+      const keysets = [...new Set(proofs.map((proof) => proof.id))];
+      if (!keysets.every((id) => wallet.keyChain.hasKeyset(id))) {
+        ({ lib, wallet } = await connect(mintUrl, { anyKeyset: true, refresh: true }));
+      }
+      for (const id of keysets) {
+        if (wallet.keyChain.hasKeyset(id)) await wallet.keyChain.ensureKeysetKeys(id);
+      }
       const result = await wallet.verifyMintSignatures(toLib(lib, proofs), { require: true });
       return result.invalid.length === 0 && result.valid.length === proofs.length;
     },

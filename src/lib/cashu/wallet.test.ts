@@ -4930,5 +4930,18 @@ describe('nutzaps from accounts this one has blocked', () => {
     await recipient.wallet.claimNutzaps();
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
   });
+
+  it('keeps a blocked sender nutzap waiting, and does not give up on it, when its DLEQ cannot be checked', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    const check = vi.spyOn(sender.mint, 'verifyDleq').mockRejectedValue(new MintUnreachableError('Failed to fetch'));
+
+    await recipient.wallet.claimNutzaps();
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+    expect((await recipient.store.read()).redeemedNutzaps).toEqual([]);
+
+    check.mockRestore();
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
+  });
 });
 

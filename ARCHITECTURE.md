@@ -874,7 +874,9 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   collected or confirmed unredeemable: a mint failure, an unconfirmed answer,
   or an incomplete kind 9321 relay read does not clear it, while an invalid
   DLEQ check during manual collection records the event so it is not counted
-  again. The list is the account's own
+  again. Only a signature that fails counts as invalid: `verifyDleq` throws
+  when it cannot get the mint's keys for the proof's keyset, so a nutzap is
+  never given up on because a key fetch failed. The list is the account's own
   ([`src/lib/zaps/blockedSenders.ts`](./src/lib/zaps/blockedSenders.ts)): the
   people on its mute list (kind 10000, where web stores blocks and mutes) and
   on its older kind 30000 `d=block` list (queried by `#d` on the account's
