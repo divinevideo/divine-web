@@ -355,7 +355,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   const setOpen = onOpenChange;
   const { toast } = useToast();
   const { webln, hasWebLN, detectWebLN } = useWallet();
-  const { load: loadWallet, available: walletAvailable } = useCashuWallet();
+  const { load: loadWallet, available: walletAvailable } = useCashuWallet({ active: open });
   const {
     zap,
     payInvoiceWithWebLN,

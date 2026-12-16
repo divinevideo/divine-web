@@ -17,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   language: 'en',
   useVideoZaps: vi.fn(),
   useBatchedAuthors: vi.fn(),
+  walletOptions: [] as Array<{ active?: boolean } | undefined>,
+  load: vi.fn(async () => {}),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -35,7 +37,10 @@ vi.mock('@/hooks/useWallet', () => ({
   useWallet: () => ({ webln: null, hasWebLN: mocks.hasWebLN, detectWebLN: vi.fn() }),
 }));
 vi.mock('@/hooks/useCashuWallet', () => ({
-  useCashuWallet: () => ({ load: vi.fn(), available: true }),
+  useCashuWallet: (options?: { active?: boolean }) => {
+    mocks.walletOptions.push(options);
+    return { load: mocks.load, available: true };
+  },
 }));
 vi.mock('@/hooks/useIsMobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/hooks/useAuthor', () => ({
@@ -73,6 +78,8 @@ const TARGET = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.walletOptions.length = 0;
+  mocks.load.mockClear();
   mocks.canReceive = true;
   mocks.canRetryEligibility = true;
   mocks.hasWebLN = false;
@@ -308,5 +315,22 @@ describe('ZapDialog', () => {
     expect(screen.getByText('zapDialog.satsAmount:{"amount":"1,234"}')).toBeInTheDocument();
     expect(screen.getByText('zapDialog.cashuProofsSummary:{"total":"1.500"}')).toBeInTheDocument();
     expect(screen.getByText('zapDialog.satsAmount:{"amount":"1.500"}')).toBeInTheDocument();
+  });
+});
+
+describe('ZapDialog and the account check', () => {
+  it('asks for the account\'s standing only while it is open: a closed dialog stays mounted and must ask a prompting signer for nothing', () => {
+    const { rerender } = render(<ZapDialog target={TARGET} open={false} onOpenChange={() => {}} />);
+    expect(mocks.walletOptions.length).toBeGreaterThan(0);
+    expect(mocks.walletOptions.every((options) => options?.active === false)).toBe(true);
+    expect(mocks.load).not.toHaveBeenCalled();
+
+    mocks.walletOptions.length = 0;
+    rerender(<ZapDialog target={TARGET} open onOpenChange={() => {}} />);
+    expect(mocks.walletOptions.at(-1)).toEqual({ active: true });
+
+    mocks.walletOptions.length = 0;
+    rerender(<ZapDialog target={TARGET} open={false} onOpenChange={() => {}} />);
+    expect(mocks.walletOptions.at(-1)).toEqual({ active: false });
   });
 });

@@ -635,10 +635,12 @@ holds no Lightning or network code.
   `relayRead.ts` is a relay read that succeeds only on the relay's own EOSE.
   `testVectors.ts` holds the interop vectors shared with the mobile client.
 - [`src/hooks/useCashuWallet.ts`](./src/hooks/useCashuWallet.ts) gives React
-  one wallet per signed-in account. It is unavailable to protected minors and
-  while that status is unknown. Hosted and local-key accounts load their wallet
-  at sign-in; extension and bunker accounts load it when the wallet panel or a
-  zap dialog opens, so signing in raises no approval prompts.
+  one wallet per signed-in account. An account gets a wallet only once two
+  things are confirmed: it is not a protected minor, and it is not suspended,
+  banned or closed (see "Accounts that may not send or receive" below). While
+  either is unknown there is no wallet. Hosted and local-key accounts load
+  their wallet at sign-in; extension and bunker accounts load it when the
+  wallet panel or a zap dialog opens, so signing in raises no approval prompts.
 - [`src/hooks/useZaps.ts`](./src/hooks/useZaps.ts) pays a zap by the first of:
   nutzap, Divine wallet, Nostr Wallet Connect, WebLN, then a QR invoice. It
   reads the recipient's kind-10019 nutzap info from Funnelcake REST
@@ -870,6 +872,114 @@ rebuilds the ecash, at once or on a later load.
 Deposit and Lightning payment quotes are tracked per mint because different
 mints can issue the same quote ID. Recovery cannot return the unused fee
 reserve if a Lightning payment response is lost or its change cannot be saved.
+
+#### Accounts that may not send or receive
+
+The decision, shared with the mobile app: a protected minor, and an account
+that is suspended, banned or closed, can neither send nor receive zaps.
+
+- **Standing.** [`src/hooks/useAccountEnforcement.ts`](./src/hooks/useAccountEnforcement.ts)
+  reads `GET /api/users/{pubkey}/status` from Funnelcake
+  ([`src/lib/accountStatus.ts`](./src/lib/accountStatus.ts)). The route
+  answers only to a request signed by the account (NIP-98). Only `active` is
+  clearance. `suspended` and `banned` are a restriction, and so is a
+  deactivated account, which the route reports as `suspended`. Anything else
+  (a failed request, a status this client does not know, an answer for another
+  account) is unknown, and unknown is not clearance. A failed check drops an
+  earlier clearance. A restriction confirmed during a page session stays in
+  force until the server confirms it is lifted, so a later failed check cannot
+  undo it.
+- **Who asks, and how often.** The check is a signed request, so it is not
+  made by every component that needs the answer. One instance at the app root
+  asks for accounts whose signer does not prompt: once when the account is
+  known, again when the tab regains focus with an answer over a minute old,
+  and once a minute after a failed check until one succeeds. Whatever the
+  person has open (the zap dialog while it is open, the wallet panel) asks
+  too, and brings a stale answer up to date as it opens. Loading the wallet,
+  which collects incoming nutzaps, settles the standing first for the same
+  reason: a tab that simply stays open asks nothing. Being offline is a failed check at once, so nothing waits for the
+  network and then acts. Everything else only reads the shared answer; the
+  zap button on each card never asks. Before each zap, `confirm()` asks again
+  if the answer is over a minute old. That per-zap check is what bounds how
+  long an account restricted mid-session can go on sending: about a minute,
+  plus the time the server's own answer may lag.
+- **Sending.** `useZaps` checks the account's standing before it tries any way
+  of paying, so a restricted account cannot zap through Nostr Wallet Connect,
+  WebLN or a QR invoice either. It asks once more before an outside wallet
+  pays, since only the built-in wallet asks for itself, and a built-in wallet
+  that answers "paused" ends the zap. The zap is marked as in progress before
+  the first check, so a second tap on that button cannot start a second
+  payment. The zap then opens the wallet as it is now; it waits only for a
+  wallet's first load, for four seconds at most, and never looks again for a
+  wallet already found absent. The zap
+  button is hidden only for an account known to be restricted. While the
+  standing is unknown the button stays and the zap is refused with a message
+  that says the account could not be checked.
+- **Signers that prompt.** For an extension or bunker signer nothing is asked
+  at sign-in. The check is made when the person opens the zap dialog or the
+  wallet panel, when they zap, and never on a timer or on return to the tab;
+  it is not retried after a refusal. A restricted account of
+  this kind that only browses is therefore not known to be restricted, and its
+  receive record is not withdrawn here until it opens one of those. The relay
+  already hides a suspended or banned author's events from readers, which is
+  what keeps that from mattering much; a protected minor is known without a
+  signed request.
+- **Receiving.** A restricted account's nutzap receive record (kind 10019) is
+  withdrawn by [`src/lib/cashu/nutzapRetraction.ts`](./src/lib/cashu/nutzapRetraction.ts):
+  a NIP-09 deletion naming each known copy (`e`), the record's address
+  (`a`, `10019:<pubkey>:`) and its kind (`k`), the same tags and content the
+  mobile app publishes. It needs no wallet key, so
+  [`useNutzapRetraction`](./src/hooks/useNutzapRetraction.ts) runs it from the
+  app root for accounts that have no wallet open, and repeats it every two
+  minutes until it is done. Done means the account's relay accepted a deletion
+  made after a completed read of what that relay serves: the Divine relay
+  deletes a kind 10019 by event ID only, so a deletion that names just the
+  address is sent but does not count. When the relay confirms there is no
+  record and this browser holds none, nothing is signed. The signed deletion
+  is kept in the wallet record: it is re-sent unchanged while it still covers
+  what the relay serves, and while it is there no receive record dated at or
+  before it counts as published, so the wallet never puts the old record back.
+  Only a confirmed restriction withdraws the record; an unknown standing does
+  not. A signer that prompts is asked for the deletion once per page view; if
+  the person declines, it is not asked again until the next one. If the
+  restriction is lifted while a withdrawal is under way, the withdrawal stops
+  before anything more is stored or published; one that had already reached
+  the relay makes the wallet resume once more, so the record comes back.
+- **An open wallet.** `CashuWalletDeps.paused` is asked at the start of every
+  send, collection, deposit, mint addition, Lightning address sync and
+  receive-record publish, so a wallet already loaded stops as soon as this tab
+  learns of the restriction. What it holds is left where it is.
+- **Lifting.** When the server confirms the restriction is gone, the wallet
+  publishes a fresh receive record dated after the withdrawal: on load, or
+  through `resume()` for a wallet that stayed loaded through the pause. A
+  browser that holds an old copy of the record and no note of the withdrawal
+  (another device did it) signs a fresh one once its copy has gone unserved
+  for ten minutes, which is longer than the relay ever takes to serve an
+  event. It does that once: if the fresh one goes unserved too, the relay is
+  not serving this account's record at all, and no more are signed.
+- **When the check fails.** The wallet panel says the account could not be
+  checked and offers to try again; it does not call that a pause. The wallet
+  is closed until a check succeeds.
+
+Limits, on web:
+
+- There is no withdraw or export screen, so a restricted account, or one whose
+  standing cannot be checked, cannot move its balance out here. The mobile app
+  keeps withdraw for these accounts.
+- A Lightning address registration is not removed, because no address server
+  is configured for web builds.
+- The status route is a hard dependency of zapping and of the wallet. While it
+  cannot be reached, nobody can zap or open a wallet on web, including people
+  it had already cleared, from the first failed check on.
+- The route accepts a signed request dated from 60 seconds in the past to 10
+  seconds in the future, as every signed API route does. A device whose clock
+  is further off than that always fails the check.
+- Nothing here knows whether the person being zapped is a minor. That is for
+  the servers that publish a creator's Lightning address and receive record.
+- A second tab, or a browser just loaded, that has not yet learned of the
+  restriction can publish a fresh receive record until it does.
+- The guard against a second payment is per zap button. The same video has a
+  button in the feed, on its own page and in search.
 
 Use only fake-sats test mints with this build flag until this recovery work
 has been through its own review and someone has decided to hold real funds

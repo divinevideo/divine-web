@@ -7,18 +7,28 @@ const VIEWER = 'bb'.repeat(32);
 const CREATOR = 'aa'.repeat(32);
 
 const mocks = vi.hoisted(() => ({
-  user: null as null | { pubkey: string },
+  user: null as null | { pubkey: string; method?: string },
   minor: { isKnown: true, state: 'not_protected' },
+  enforcement: 'clear' as 'clear' | 'enforced' | 'unknown',
+  enforcementEnabled: [] as boolean[],
 }));
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => ({ user: mocks.user }) }));
 vi.mock('@/hooks/useProtectedMinorStatus', () => ({ useProtectedMinorStatus: () => mocks.minor }));
+vi.mock('@/hooks/useAccountEnforcement', () => ({
+  useAccountEnforcement: (options: { enabled?: boolean } = {}) => {
+    mocks.enforcementEnabled.push(options.enabled ?? true);
+    return { state: mocks.enforcement, confirm: async () => mocks.enforcement };
+  },
+}));
 
 afterEach(() => {
   vi.unstubAllEnvs();
   mocks.user = null;
   mocks.minor = { isKnown: true, state: 'not_protected' };
+  mocks.enforcement = 'clear';
+  mocks.enforcementEnabled.length = 0;
 });
 
 describe('ZapButton', () => {
@@ -54,6 +64,26 @@ describe('ZapButton', () => {
       expect(renderEnabled().container).toBeEmptyDOMElement();
       mocks.minor = { isKnown: false, state: 'unknown' };
       expect(renderEnabled().container).toBeEmptyDOMElement();
+    });
+
+    it.each(['nsec', 'extension', 'bunker'])('is hidden for a %s account known to be suspended, banned or closed', (method) => {
+      mocks.user = { pubkey: VIEWER, method };
+      mocks.enforcement = 'enforced';
+      expect(renderEnabled().container).toBeEmptyDOMElement();
+    });
+
+    it('stays while the account\'s standing is not known, so one failed check cannot close an open dialog', () => {
+      mocks.user = { pubkey: VIEWER, method: 'nsec' };
+      mocks.enforcement = 'unknown';
+      renderEnabled();
+      expect(screen.getByRole('button', { name: 'zapDialog.zapButtonLabel' })).toBeInTheDocument();
+    });
+
+    it.each(['nsec', 'extension', 'bunker'])('never asks for the standing of a %s account itself: there is a button on every card', (method) => {
+      mocks.user = { pubkey: VIEWER, method };
+      renderEnabled();
+      expect(mocks.enforcementEnabled.length).toBeGreaterThan(0);
+      expect(mocks.enforcementEnabled.every((enabled) => enabled === false)).toBe(true);
     });
   });
 });
