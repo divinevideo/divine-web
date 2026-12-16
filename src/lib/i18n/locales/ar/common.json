@@ -432,6 +432,8 @@
     "mintHelp": "الـmint يحفظ الـsats التي تقوم عليها محفظتك. أضف فقط ما تثق به.",
     "mintAddFailedTitle": "هذا الـmint لم يعمل.",
     "pendingAmount": "{{amount}} sats ما زالت قيد التسوية",
+    "blockedNutzapsNote": "هناك {{amount}} ساتس في زابات من أشخاص حظرتهم بانتظارك. تبقى في مكانها ما لم تستلمها.",
+    "collectBlockedNutzaps": "استلمها على أي حال",
     "depositAmountLabel": "المبلغ بوحدة sats",
     "deposit": "إضافة sats",
     "depositInvoiceHelp": "ادفع فاتورة Lightning هذه لإضافة {{amount}} sats. ستظهر هنا فور وصولها.",

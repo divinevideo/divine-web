@@ -412,6 +412,8 @@
     "mintHelp": "Un mint custodisce i sats del tuo portafoglio. Aggiungine solo uno di cui ti fidi.",
     "mintAddFailedTitle": "Quel mint non ha funzionato.",
     "pendingAmount": "{{amount}} sats ancora in regolamento",
+    "blockedNutzapsNote": "Ci sono {{amount}} sat in zap da persone che hai bloccato. Restano lì finché non li ritiri.",
+    "collectBlockedNutzaps": "Ritira comunque",
     "depositAmountLabel": "Importo in sats",
     "deposit": "Aggiungi sats",
     "depositInvoiceHelp": "Paga questa fattura Lightning per aggiungere {{amount}} sats. Compariranno qui appena arriva.",

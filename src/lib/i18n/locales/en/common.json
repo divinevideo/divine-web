@@ -412,6 +412,8 @@
     "mintHelp": "A mint holds the sats behind your wallet. Only add one you trust.",
     "mintAddFailedTitle": "That mint didn't work.",
     "pendingAmount": "{{amount}} sats still settling",
+    "blockedNutzapsNote": "{{amount}} sats in zaps from people you've blocked are waiting. They stay put unless you collect them.",
+    "collectBlockedNutzaps": "Collect anyway",
     "depositAmountLabel": "Amount in sats",
     "deposit": "Add sats",
     "depositInvoiceHelp": "Pay this Lightning invoice to add {{amount}} sats. They show up here once it lands.",

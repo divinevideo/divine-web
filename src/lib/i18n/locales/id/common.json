@@ -412,6 +412,8 @@
     "mintHelp": "Mint menyimpan sats di balik dompet kamu. Tambahkan hanya yang kamu percaya.",
     "mintAddFailedTitle": "Mint itu tidak berfungsi.",
     "pendingAmount": "{{amount}} sats masih diproses",
+    "blockedNutzapsNote": "Ada {{amount}} sats zap dari orang yang kamu blokir. Zap itu tetap di sana sampai kamu mengambilnya.",
+    "collectBlockedNutzaps": "Tetap ambil",
     "depositAmountLabel": "Jumlah dalam sats",
     "deposit": "Tambah sats",
     "depositInvoiceHelp": "Bayar invoice Lightning ini untuk menambah {{amount}} sats. Sats akan muncul di sini begitu pembayaran masuk.",

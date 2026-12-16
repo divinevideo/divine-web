@@ -412,6 +412,8 @@
     "mintHelp": "Ein Mint verwahrt die sats hinter deiner Wallet. Füge nur einen hinzu, dem du vertraust.",
     "mintAddFailedTitle": "Dieser Mint hat nicht funktioniert.",
     "pendingAmount": "{{amount}} sats werden noch verbucht",
+    "blockedNutzapsNote": "{{amount}} Sats in Zaps von Leuten, die du blockiert hast, warten. Sie bleiben liegen, bis du sie abholst.",
+    "collectBlockedNutzaps": "Trotzdem abholen",
     "depositAmountLabel": "Betrag in sats",
     "deposit": "Sats aufladen",
     "depositInvoiceHelp": "Bezahle diese Lightning-Rechnung, um {{amount}} sats aufzuladen. Sie erscheinen hier, sobald sie da ist.",

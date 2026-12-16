@@ -822,6 +822,19 @@ that is suspended, banned or closed, can neither send nor receive zaps.
 - **Lifting.** When the server confirms the restriction is gone, the wallet
   loads again and publishes a fresh receive record dated after the withdrawal.
 
+- **Blocked senders.** Nutzaps from accounts this one has blocked are not
+  collected unasked. `claimNutzaps` leaves them exactly as they were (nothing
+  is asked of the mint and nothing is recorded), so they stay claimable, and
+  the wallet panel shows how much is waiting with a control to collect it.
+  The block list is the account's own: the people on its mute list (kind
+  10000, where web stores a block) and on its older kind 30000 `d=block`
+  list, read from the account's relay with a read that must complete, joined
+  with what this browser remembers of its own lists
+  ([`src/lib/zaps/blockedSenders.ts`](./src/lib/zaps/blockedSenders.ts)).
+  People who blocked this account are not on it. If the list cannot be read,
+  that pass collects nothing unasked: a list that failed to load is not an
+  empty one. Entries encrypted in a list's content are not read.
+
 Not covered on web: there is no withdraw or export screen, so a restricted
 account cannot move its balance out here (the mobile app keeps withdraw for
 these accounts); and a Lightning address registration is not removed, because

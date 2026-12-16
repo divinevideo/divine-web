@@ -412,6 +412,8 @@
     "mintHelp": "Mint, cüzdanının arkasındaki sats'leri tutar. Yalnızca güvendiğin birini ekle.",
     "mintAddFailedTitle": "O mint çalışmadı.",
     "pendingAmount": "{{amount}} sats hâlâ işleniyor",
+    "blockedNutzapsNote": "Engellediğin kişilerden gelen zap'lerde {{amount}} sats bekliyor. Sen toplamadıkça orada kalır.",
+    "collectBlockedNutzaps": "Yine de topla",
     "depositAmountLabel": "Sats cinsinden tutar",
     "deposit": "Sats ekle",
     "depositInvoiceHelp": "{{amount}} sats eklemek için bu Lightning faturasını öde. Ödeme ulaşınca burada görünürler.",

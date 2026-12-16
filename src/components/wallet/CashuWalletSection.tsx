@@ -35,6 +35,7 @@ export function CashuWalletSection() {
   const [isCreatingDeposit, setIsCreatingDeposit] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const [isCollectingHeld, setIsCollectingHeld] = useState(false);
 
   const deposit = snapshot.deposits[snapshot.deposits.length - 1];
   const depositQuote = deposit?.quote;
@@ -136,6 +137,19 @@ export function CashuWalletSection() {
     }
   };
 
+  // Nutzaps from blocked accounts are never collected unasked. This is the asking.
+  const handleCollectHeld = async () => {
+    if (!wallet) return;
+    setIsCollectingHeld(true);
+    try {
+      await wallet.claimNutzaps({ includeBlocked: true });
+    } catch {
+      toast({ description: t('walletModal.walletError'), variant: 'destructive' });
+    } finally {
+      setIsCollectingHeld(false);
+    }
+  };
+
   const handleCancelDeposit = async () => {
     if (!wallet || !deposit) return;
     try {
@@ -218,6 +232,17 @@ export function CashuWalletSection() {
               ))}
             </ul>
           </div>
+
+          {snapshot.heldNutzaps.count > 0 && (
+            <div className="space-y-2 rounded-lg border p-3" data-testid="cashu-wallet-held-nutzaps">
+              <p className="text-xs text-muted-foreground">
+                {t('walletModal.blockedNutzapsNote', { amount: snapshot.heldNutzaps.total.toLocaleString() })}
+              </p>
+              <Button variant="outline" size="sm" onClick={handleCollectHeld} disabled={isCollectingHeld}>
+                {t('walletModal.collectBlockedNutzaps')}
+              </Button>
+            </div>
+          )}
 
           {deposit ? (
             <div className="space-y-3">

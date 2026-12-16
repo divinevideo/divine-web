@@ -215,6 +215,13 @@ export interface CashuWalletDeps {
    */
   paused?: () => boolean;
   /**
+   * The accounts this one has blocked. Nutzaps from them are not collected
+   * unasked; they stay claimable, and the person can collect them by hand.
+   * Must throw when the list cannot be established: a list that failed to load
+   * is not an empty one, and that pass then collects nothing unasked.
+   */
+  blockedSenders?: () => Promise<ReadonlySet<string>>;
+  /**
    * The browser's Web Locks, which take wallet operations one at a time across
    * tabs. `null` says the browser has none: the wallet is then unavailable,
    * because two tabs could overwrite each other's ecash. Leave unset only
@@ -253,6 +260,11 @@ export interface WalletSnapshot {
   deposits: PendingDeposit[];
   /** Nutzaps whose ecash is locked to the recipient but not yet delivered to a relay. */
   undeliveredNutzaps: number;
+  /**
+   * Nutzaps from accounts this one has blocked that the last collection left
+   * alone, as a count and their sats. Collected only when the person asks.
+   */
+  heldNutzaps: { count: number; total: number };
 }
 
 export type PayStatus = 'paid' | 'failed' | 'unknown';
@@ -325,6 +337,8 @@ export class CashuWallet {
   /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
   private confirmedNoWalletElsewhere = false;
   private syncBlocked = false;
+  /** What the last collection left alone because its sender is blocked. Not stored: the next pass works it out again. */
+  private heldNutzaps = { count: 0, total: 0 };
   private queue: Promise<unknown> = Promise.resolve();
   private loading: Promise<void> | null = null;
   private lightningSync: Promise<number> | null = null;
@@ -378,6 +392,7 @@ export class CashuWallet {
       // Counts nutzaps whose locking request has not been settled yet, too.
       undeliveredNutzaps: state.outbox.length + state.pendingNutzaps.length +
         state.pendingOps.filter((pending) => pending.kind === 'lock').length,
+      heldNutzaps: this.heldNutzaps,
     };
   }
 
@@ -1757,13 +1772,31 @@ export class CashuWallet {
     return [...byId.values()];
   }
 
-  /** Swap nutzaps addressed to us into the wallet. Resolves with the sats collected. */
-  claimNutzaps(): Promise<number> {
+  /**
+   * Swap nutzaps addressed to us into the wallet. Resolves with the sats collected.
+   *
+   * Nutzaps from accounts this one has blocked are left alone: not collected,
+   * not marked, so they stay claimable. `includeBlocked` collects them too,
+   * and is for when the person asks to.
+   */
+  claimNutzaps(options: { includeBlocked?: boolean } = {}): Promise<number> {
     return this.exclusive(async () => {
       if (this.paused || !this.deps.nutzapsEnabled || this.status !== 'ready' || !this.privkey) return 0;
       // The current key, then any key of ours a newer wallet replaced.
       const keys = [this.privkey, ...this.retiredPrivkeys];
+
+      // Whose nutzaps to leave alone. If that cannot be found out, nothing new
+      // is collected unasked this pass: collecting would pay in a nutzap the
+      // person may have blocked the sender of.
+      let blocked: ReadonlySet<string> | null = new Set();
+      if (!options.includeBlocked && this.deps.blockedSenders) {
+        blocked = await this.deps.blockedSenders().catch((error) => {
+          console.warn('[cashu] Block list not read; no nutzaps are collected unasked this time', error);
+          return null;
+        });
+      }
       const events = await this.readNutzaps();
+      const held = { count: 0, total: 0 };
 
       let collected = 0;
       // A collection whose answer was lost comes first: asking again would
@@ -1796,7 +1829,14 @@ export class CashuWallet {
           mints: Array.from(new Set([...state.mints, ...(this.retiredMintsByKey.get(key) ?? [])])),
           walletPubkeyXOnly: walletPubkeyXOnly(key),
         }));
-        if (!nutzap || !privkey || down(nutzap.mint)) continue;
+        if (!nutzap || !privkey) continue;
+        if (blocked === null) continue;
+        if (blocked.has(event.pubkey.toLowerCase())) {
+          held.count += 1;
+          held.total += sumProofs(nutzap.proofs);
+          continue;
+        }
+        if (down(nutzap.mint)) continue;
 
         const operationId = crypto.randomUUID();
         try {
@@ -1824,6 +1864,11 @@ export class CashuWallet {
             });
           }
         }
+      }
+      // A pass that could not read the block list says nothing about what is held.
+      if (blocked !== null && (held.count !== this.heldNutzaps.count || held.total !== this.heldNutzaps.total)) {
+        this.heldNutzaps = held;
+        this.emit();
       }
       if (collected > 0) this.syncInBackground();
       return collected;

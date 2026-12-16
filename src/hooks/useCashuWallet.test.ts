@@ -15,7 +15,8 @@ const mocks = vi.hoisted(() => ({
   minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
   enforcement: 'clear' as 'clear' | 'enforced' | 'unknown',
   enforcementEnabled: [] as boolean[],
-  walletDeps2: [] as Array<{ paused?: () => boolean }>,
+  walletDeps2: [] as Array<{ paused?: () => boolean; blockedSenders?: () => Promise<ReadonlySet<string>> }>,
+  loadBlockedSenders: vi.fn(async (_deps: { pubkey: string; relayUrl: string }) => new Set<string>(['11'.repeat(32)])),
 }));
 
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: mocks.nostr }) }));
@@ -54,6 +55,10 @@ vi.mock('@/lib/cashu/wallet', () => ({
 }));
 vi.mock('@/lib/cashu/lightningAddress', () => ({ createLightningAddressApi: mocks.createLightningAddressApi }));
 vi.mock('@/lib/cashu/mint', () => ({ createMintOps: vi.fn() }));
+vi.mock('@/lib/zaps/blockedSenders', () => ({
+  loadBlockedSenders: (deps: { pubkey: string; relayUrl: string }) => mocks.loadBlockedSenders(deps),
+  localBlockLists: (pubkey: string) => ({ forPubkey: pubkey }),
+}));
 vi.mock('@/lib/cashu/walletStore', () => ({ createIndexedDbWalletStore: vi.fn() }));
 
 beforeEach(() => {
@@ -220,4 +225,17 @@ describe('an account that may not send or receive', () => {
     renderHook(() => useCashuWallet({ autoLoad: true }));
     expect(mocks.enforcementEnabled.every((enabled) => enabled === true)).toBe(true);
   });
+});
+
+it('gives the wallet the account\'s own block list, read from the account\'s relay', async () => {
+  const { result } = renderHook(() => useCashuWallet());
+  await waitFor(() => expect(result.current.wallet).not.toBeNull());
+
+  const blocked = await mocks.walletDeps2[0].blockedSenders!();
+  expect([...blocked]).toEqual(['11'.repeat(32)]);
+  expect(mocks.loadBlockedSenders).toHaveBeenCalledWith(expect.objectContaining({
+    pubkey: mocks.pubkey,
+    relayUrl: 'wss://relay.divine.video',
+    local: { forPubkey: mocks.pubkey },
+  }));
 });

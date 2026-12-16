@@ -412,6 +412,8 @@
     "mintHelp": "Un mint détient les sats de ton portefeuille. N'ajoute qu'un mint de confiance.",
     "mintAddFailedTitle": "Ce mint n'a pas fonctionné.",
     "pendingAmount": "{{amount}} sats en cours de règlement",
+    "blockedNutzapsNote": "{{amount}} sats de zaps envoyés par des personnes que tu as bloquées sont en attente. Ils restent là tant que tu ne les récupères pas.",
+    "collectBlockedNutzaps": "Récupérer quand même",
     "depositAmountLabel": "Montant en sats",
     "deposit": "Ajouter des sats",
     "depositInvoiceHelp": "Paie cette facture Lightning pour ajouter {{amount}} sats. Ils apparaîtront ici dès qu'elle sera réglée.",

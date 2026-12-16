@@ -412,6 +412,8 @@
     "mintHelp": "En mint håller de sats som din plånbok bygger på. Lägg bara till en du litar på.",
     "mintAddFailedTitle": "Den minten fungerade inte.",
     "pendingAmount": "{{amount}} sats håller fortfarande på att bokföras",
+    "blockedNutzapsNote": "{{amount}} sats i zaps från personer du har blockerat väntar. De ligger kvar tills du hämtar dem.",
+    "collectBlockedNutzaps": "Hämta ändå",
     "depositAmountLabel": "Belopp i sats",
     "deposit": "Fyll på sats",
     "depositInvoiceHelp": "Betala den här Lightning-fakturan för att fylla på {{amount}} sats. De dyker upp här när den är betald.",
