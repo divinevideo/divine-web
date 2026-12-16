@@ -5014,5 +5014,21 @@ describe('nutzaps from accounts this one has blocked', () => {
     await recipient.wallet.claimNutzaps();
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
   });
+
+  it('surfaces newly observed held nutzaps and decrements redeemed ones during partial scans', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    // Add older filler events that stall paging after page 1, while the held nutzap is newest (on page 1).
+    const earlier = Math.min(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) - 200;
+    addFillerNutzaps(sender.relay, 120, (index) => earlier + index);
+    sender.relay.ignoresUntil = true;
+
+    // Fresh session partial scan still surfaces the page-1 blocked nutzap so "Collect anyway" appears.
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Manual collection during the same partial scan redeems it and clears the held notice.
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
 });
 

@@ -151,11 +151,12 @@ export function CashuWalletSection() {
     }
   };
 
-  // Nutzaps from blocked accounts are never collected unasked. This is the asking.
+  // Nutzaps from blocked or muted accounts are never collected unasked. This is the asking.
   const handleCollectHeld = async () => {
     if (!wallet) return;
     setIsCollectingHeld(true);
     try {
+      if ((await confirmStanding()) !== 'allowed') return;
       await wallet.claimNutzaps({ includeBlocked: true });
     } catch {
       toast({ description: t('walletModal.walletError'), variant: 'destructive' });

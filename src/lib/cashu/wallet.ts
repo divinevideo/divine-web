@@ -343,7 +343,8 @@ export class CashuWallet {
   /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
   private confirmedNoWalletElsewhere = false;
   private syncBlocked = false;
-  /** What the last collection left alone because its sender is blocked. Not stored: the next pass works it out again. */
+  /** What the last collection left alone because its sender is blocked or muted. Not stored: re-evaluated per pass. */
+  private heldNutzapsById = new Map<string, number>();
   private heldNutzaps = { count: 0, total: 0 };
   private queue: Promise<unknown> = Promise.resolve();
   private loading: Promise<void> | null = null;
@@ -1847,7 +1848,8 @@ export class CashuWallet {
         });
       }
       const { events, complete: readCompleted } = await this.readNutzaps();
-      const held = { count: 0, total: 0 };
+      const observedHeld = new Map<string, number>();
+      const seenEventIds = new Set<string>();
 
       let collected = 0;
       // A collection whose answer was lost comes first: asking again would
@@ -1870,6 +1872,7 @@ export class CashuWallet {
       }
 
       for (const event of events) {
+        seenEventIds.add(event.id);
         const state = (await this.readState());
         if (state.redeemedNutzaps.includes(event.id)) continue;
         const nutzap = parseNutzap(event, this.deps.mintUrlOptions);
@@ -1880,15 +1883,14 @@ export class CashuWallet {
         }));
         if (!nutzap || !privkey) continue;
 
-        // A nutzap is "held" while it is from a blocked sender and has not been
+        // A nutzap is "held" while it is from a blocked or muted sender and has not been
         // collected: left alone on purpose, or asked for by hand and not through
         // yet. With the list unread, a nutzap asked for by hand that did not come
         // through counts too, so the panel never says nothing is waiting when something is.
         const fromBlocked = blocked === null ? collectAll : blocked.has(event.pubkey.toLowerCase());
         const hold = () => {
           if (!fromBlocked) return;
-          held.count += 1;
-          held.total += sumProofs(nutzap.proofs);
+          observedHeld.set(event.id, sumProofs(nutzap.proofs));
         };
 
         // Still waiting to hear what an earlier attempt came to.
@@ -1943,11 +1945,30 @@ export class CashuWallet {
           }
         }
       }
-      // An unasked pass that could not read the block list, or an incomplete nutzap read, says nothing about what is held.
-      const counted = readCompleted && (blocked !== null || collectAll);
-      if (counted && (held.count !== this.heldNutzaps.count || held.total !== this.heldNutzaps.total)) {
-        this.heldNutzaps = held;
-        this.emit();
+      // An unasked pass that could not read the block/mute list says nothing about what is held.
+      // Complete scans replace the held map; partial scans preserve unseen entries while
+      // incorporating newly observed holds and clearing events that were redeemed, invalid, or unblocked.
+      if (blocked !== null || collectAll) {
+        if (readCompleted) {
+          this.heldNutzapsById = observedHeld;
+        } else {
+          const redeemed = new Set((await this.readState()).redeemedNutzaps);
+          for (const id of Array.from(this.heldNutzapsById.keys())) {
+            if (seenEventIds.has(id) || redeemed.has(id)) {
+              this.heldNutzapsById.delete(id);
+            }
+          }
+          for (const [id, amount] of observedHeld) {
+            this.heldNutzapsById.set(id, amount);
+          }
+        }
+        let total = 0;
+        for (const amount of this.heldNutzapsById.values()) total += amount;
+        const nextHeld = { count: this.heldNutzapsById.size, total };
+        if (nextHeld.count !== this.heldNutzaps.count || nextHeld.total !== this.heldNutzaps.total) {
+          this.heldNutzaps = nextHeld;
+          this.emit();
+        }
       }
       if (collected > 0) this.syncInBackground();
       return collected;
