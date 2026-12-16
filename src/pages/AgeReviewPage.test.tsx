@@ -14,7 +14,7 @@ describe("AgeReviewPage", () => {
     );
 
     expect(
-      screen.getByText(/we close your account and delete what we hold about you/i)
+      screen.getByText(/Divine's team reviews your account. If the team finds it belongs to someone under 16, we close it and delete what we hold about you/i)
     ).toBeInTheDocument();
   });
   it("keeps the exact retention carve-out on the page, inside a disclosure", () => {

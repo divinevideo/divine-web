@@ -141,7 +141,7 @@ describe('16+ account policy pages', () => {
       expect(container.querySelector('[id="path-13-15"]')).toBeNull();
     });
 
-    it('keeps the 16+ mistake-flag email and only that email stops the clock', () => {
+    it('keeps the 16+ mistake-flag email and promises a person reviews before closure', () => {
       const { text, hrefs } = renderPage(<AgeReviewPage />);
 
       expect(
@@ -150,8 +150,20 @@ describe('16+ account policy pages', () => {
         ),
       ).toBe(true);
       expect(text).toContain(
-        'For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older stops the clock while Divine reviews the submission.',
+        "For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older goes to Divine's team, and the account is not closed without a person reviewing it.",
       );
+      expect(text).not.toContain('stops the clock');
+    });
+
+    it('says an unanswered notice leads to a review by the team, not an automatic closure', () => {
+      const { text } = renderPage(<AgeReviewPage />);
+
+      expect(text).toContain(
+        "If we don't hear from you within 15 days, Divine's team reviews your account and decides what happens to it.",
+      );
+      expect(text).toContain('If the team closes the account:');
+      expect(text).not.toContain('we close your account permanently');
+      expect(text).not.toContain('we close your account and delete what we hold about you. It doesn');
       expect(text).not.toMatch(/Greenlight \(13-15\) accounts, an email/);
       expect(text).not.toContain("A \"we're working on it\" reply counts.");
     });

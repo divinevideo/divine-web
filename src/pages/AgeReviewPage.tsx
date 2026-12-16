@@ -74,7 +74,8 @@ export function AgeReviewPage() {
           <p className="text-base md:text-lg text-brand-off-white/80 max-w-3xl leading-relaxed mt-4">
             While we are checking, you can read this page and email us, but
             you can't post or interact. If we don't hear from you within{" "}
-            {REVIEW_WINDOW_DAYS} days, we close your account permanently.
+            {REVIEW_WINDOW_DAYS} days, Divine's team reviews your account and
+            decides what happens to it.
           </p>
 
           <AnchorNav sections={SECTIONS} />
@@ -252,11 +253,12 @@ export function AgeReviewPage() {
             eyebrow="If we don't hear from you"
             icon={<Path weight="fill" className="h-7 w-7" />}
             title={`What happens after ${REVIEW_WINDOW_DAYS} days with no response`}
-            lead={`After ${REVIEW_WINDOW_DAYS} days with no reply, we close your account and delete what we hold about you. It doesn't come back.`}
+            lead={`After ${REVIEW_WINDOW_DAYS} days with no reply, Divine's team reviews your account. If the team finds it belongs to someone under 16, we close it and delete what we hold about you, and it doesn't come back.`}
           />
 
           <Card variant="brand" accent="orange">
             <CardContent className="pt-6 space-y-3 text-base leading-relaxed">
+              <p>If the team closes the account:</p>
               <ul className="space-y-2 list-disc pl-5 marker:text-brand-orange">
                 <li>
                   We delete your profile, your videos, your comments and your
@@ -286,7 +288,7 @@ export function AgeReviewPage() {
                 </li>
               </ul>
               <p className="text-sm text-muted-foreground pt-2">
-                For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older stops the clock while Divine reviews the submission. For accounts approved through Divine Greenlight on or before December 15, 2026, a parent or guardian should email {SUPPORT_EMAIL} and say the account was approved through Divine Greenlight; support will check the approval. An email does not pause closure of an account once Divine confirms or has actual knowledge that the account holder is under 13.
+                For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older goes to Divine's team, and the account is not closed without a person reviewing it. For accounts approved through Divine Greenlight on or before December 15, 2026, a parent or guardian should email {SUPPORT_EMAIL} and say the account was approved through Divine Greenlight; support will check the approval. An email does not pause closure of an account once Divine confirms or has actual knowledge that the account holder is under 13.
               </p>
             </CardContent>
           </Card>
