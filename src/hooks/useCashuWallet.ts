@@ -93,7 +93,12 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
   }
   entry.signer.current = signer;
   entry.nostr.current = nostr;
-  entry.paused.current = false;
+  if (entry.paused.current) {
+    entry.paused.current = false;
+    // The account may receive again. A wallet that stayed open through the
+    // restriction is already loaded, so it is told to put its receive record back.
+    void entry.wallet.then((open) => open.resume()).catch(() => undefined);
+  }
   return entry;
 }
 
@@ -115,11 +120,22 @@ export interface UseCashuWalletResult {
    */
   restricted: boolean;
   /**
+   * The account's standing could not be checked, so there is no wallet for
+   * now. Different from `restricted`, and from a check that has not run yet.
+   */
+  checkFailed: boolean;
+  /**
    * Check the account's standing now. `allowed`: it may send and receive.
    * `restricted`: it may not. `unknown`: that could not be checked, which is
    * not permission.
    */
   confirmStanding: () => Promise<AccountStanding>;
+  /**
+   * The account's wallet as it is now, loaded, or null when the account may
+   * not use one or it cannot be opened. For code that has waited on something
+   * since it last rendered, where `wallet` may be out of date.
+   */
+  openWallet: () => Promise<CashuWallet | null>;
   wallet: CashuWallet | null;
   snapshot: WalletSnapshot;
   /** Read the wallet from the relay, creating it if there is none. Safe to call repeatedly. */
@@ -134,9 +150,9 @@ export interface UseCashuWalletResult {
  * without asking. Extension and bunker signers load on demand, so signing in
  * never raises approval prompts nobody asked for.
  *
- * `active` says the person has opened something that uses the wallet. For
+ * `active` says the person has something open that uses the wallet. For
  * those signers that is when the account's standing is checked, since the
- * check is a signed request.
+ * check is a signed request. Pass it only while the thing is actually open.
  */
 export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean } = {}): UseCashuWalletResult {
   const { user, signer, isHostedAccount } = useCurrentUser();
@@ -146,12 +162,17 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   const pubkey = user?.pubkey;
   const enabled = isCashuWalletEnabled() && !!pubkey && !!signer;
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
-  const enforcement = useAccountEnforcement({ enabled: enabled && (!promptsOnUse || !!options.active) });
+  // Who asks for the account's standing unprompted: the app root, for signers
+  // that do not prompt, and whatever the person has open. Everything else reads.
+  const enforcement = useAccountEnforcement({
+    enabled: enabled && ((!!options.autoLoad && !promptsOnUse) || !!options.active),
+  });
 
   const isMinor = minor.isKnown && minor.state === 'protected';
   const restricted = enabled && (isMinor || enforcement.state === 'enforced');
   // Fail closed while either check is pending or unknown.
   const available = enabled && minor.isKnown && !isMinor && enforcement.state === 'clear';
+  const checkFailed = enabled && !restricted && !available && enforcement.failed;
   const { confirm } = enforcement;
   const confirmStanding = useCallback(async (): Promise<AccountStanding> => {
     if (isMinor) return 'restricted';
@@ -186,6 +207,20 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     };
   }, [available, pubkey, signer, nostr, isHostedAccount]);
 
+  const openWallet = useCallback(async (): Promise<CashuWallet | null> => {
+    if (!pubkey || !signer) return null;
+    // Asked here too, so a wallet is never opened for an account that may not have one.
+    if ((await confirmStanding()) !== 'allowed') return null;
+    try {
+      const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet;
+      await instance.load();
+      return instance;
+    } catch (error) {
+      console.warn('[cashu] Wallet could not be opened', error);
+      return null;
+    }
+  }, [pubkey, signer, nostr, isHostedAccount, confirmStanding]);
+
   const snapshot = useSyncExternalStore(
     wallet?.subscribe ?? noSubscription,
     wallet?.getSnapshot ?? (() => EMPTY_SNAPSHOT),
@@ -212,7 +247,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   }, [options.autoLoad, wallet, promptsOnUse, load]);
 
   return useMemo(
-    () => ({ available, restricted, confirmStanding, wallet, snapshot, load }),
-    [available, restricted, confirmStanding, wallet, snapshot, load],
+    () => ({ available, restricted, checkFailed, confirmStanding, openWallet, wallet, snapshot, load }),
+    [available, restricted, checkFailed, confirmStanding, openWallet, wallet, snapshot, load],
   );
 }

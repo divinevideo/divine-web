@@ -86,6 +86,12 @@ const OPERATION_GRACE_SECONDS = 3 * 60;
  * record is still kept, and the nutzap delivered if the mint ever answers.
  */
 const NUTZAP_HOLD_SECONDS = 60 * 60;
+/**
+ * How long a receive record this browser published may go unserved by the
+ * relay before that is read as "withdrawn" and not as "not served yet". The
+ * relay serves an accepted event a few minutes late, never this late.
+ */
+const NUTZAP_INFO_UNSERVED_SECONDS = 10 * 60;
 /** Failed attempts at one mint after which the rest of what is waiting on it is left for the next pass. */
 const FAILURES_PER_MINT = 2;
 
@@ -758,7 +764,12 @@ export class CashuWallet {
     }
     if (mints.size === 0 && !sameKey) return;
 
-    if (!changed && newest) {
+    // The relay serves no record and ours is not new: it was withdrawn somewhere
+    // this browser has no note of (another device, or the mobile app). Sending
+    // the same event again would be ignored, so a fresh one is signed below.
+    const withdrawnElsewhere = !remote && !!local && this.now() - local.created_at > NUTZAP_INFO_UNSERVED_SECONDS;
+
+    if (!changed && newest && !withdrawnElsewhere) {
       if (newest.id !== remote?.id) {
         // Ours is right but the relay does not serve it yet: send the same event again, unsigned work.
         await this.deps.nostr.event(newest, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
@@ -785,6 +796,18 @@ export class CashuWallet {
     // The relay holds the new record, so the withdrawal has done its work.
     await this.update((next) => {
       if (next.nutzapRetraction && next.nutzapRetraction.created_at < event.created_at) delete next.nutzapRetraction;
+    });
+  }
+
+  /**
+   * Called when the account may send and receive again after a pause, for a
+   * wallet that stayed loaded through it: puts the receive record back.
+   * Nothing else needs doing; the other paths ask `paused` each time they run.
+   */
+  resume(): Promise<void> {
+    return this.exclusive(async () => {
+      if (this.status !== 'ready') return;
+      await this.settle(() => this.ensureNutzapInfo());
     });
   }
 
