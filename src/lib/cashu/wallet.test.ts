@@ -4948,10 +4948,16 @@ describe('nutzaps from accounts this one has blocked', () => {
     expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
   });
 
-  function addFillerNutzaps(relay: FakeRelay, count: number, timestamp: (index: number) => number) {
+  function addFillerNutzaps(
+    relay: FakeRelay,
+    count: number,
+    timestamp: (index: number) => number,
+    position: 'append' | 'prepend' = 'append',
+  ) {
+    const batch: NostrEvent[] = [];
     for (let index = 0; index < count; index++) {
       const createdAt = timestamp(index);
-      relay.events.push({
+      batch.push({
         ...v.V9_NUTZAP,
         id: (BigInt(createdAt) * 1_000_000n + BigInt(index)).toString(16).padStart(64, '0'),
         content: '',
@@ -4959,6 +4965,8 @@ describe('nutzaps from accounts this one has blocked', () => {
         created_at: createdAt,
       });
     }
+    if (position === 'prepend') relay.events.unshift(...batch);
+    else relay.events.push(...batch);
   }
 
   it('keeps the last held count when paging stalls on a relay that ignores until', async () => {
@@ -4980,11 +4988,16 @@ describe('nutzaps from accounts this one has blocked', () => {
     await recipient.wallet.claimNutzaps();
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
 
-    // 1,005 newer events saturate all 10 pages (NUTZAP_MAX_PAGES * NUTZAP_PAGE_SIZE), leaving the older held nutzap unread.
+    // 2,005 newer events saturate all 20 pages (NUTZAP_MAX_PAGES = 20, NUTZAP_PAGE_SIZE = 100), leaving the older held nutzap unread.
     const later = Math.max(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) + 10;
-    addFillerNutzaps(sender.relay, 1005, (index) => later + index);
+    addFillerNutzaps(sender.relay, 2005, (index) => later + index);
+    sender.relay.readComplete.mockClear();
 
     await recipient.wallet.claimNutzaps();
+    const nutzapReads = sender.relay.readComplete.mock.calls.filter(
+      ([filters]) => filters.some((filter) => filter.kinds?.includes(KIND_NUTZAP)),
+    );
+    expect(nutzapReads).toHaveLength(20);
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
   });
 
@@ -4993,9 +5006,10 @@ describe('nutzaps from accounts this one has blocked', () => {
     await recipient.wallet.claimNutzaps();
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
 
-    // More than one page of events in the same timestamp as the held nutzap forces stepping past that second.
+    // Prepend 120 events at the exact same timestamp so the held nutzap sits past index 99
+    // and is genuinely missed when paging steps past that saturated second.
     const sameSecond = sender.relay.ofKind(KIND_NUTZAP)[0].created_at;
-    addFillerNutzaps(sender.relay, 120, () => sameSecond);
+    addFillerNutzaps(sender.relay, 120, () => sameSecond, 'prepend');
 
     await recipient.wallet.claimNutzaps();
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
