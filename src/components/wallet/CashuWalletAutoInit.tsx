@@ -10,7 +10,11 @@ import { useNutzapRetraction } from '@/hooks/useNutzapRetraction';
  * withdraws the account's nutzap receive record.
  */
 export function CashuWalletAutoInit() {
-  const { restricted } = useCashuWallet({ autoLoad: true });
-  useNutzapRetraction(restricted);
+  const { restricted, openWallet } = useCashuWallet({ autoLoad: true });
+  // `openWallet` answers only for an account that may have a wallet, so this
+  // puts a record back only where one belongs.
+  useNutzapRetraction(restricted, () => {
+    void openWallet().then((wallet) => wallet?.resume()).catch(() => undefined);
+  });
   return null;
 }

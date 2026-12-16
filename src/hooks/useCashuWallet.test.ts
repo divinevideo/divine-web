@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
   enforcement: 'clear' as 'clear' | 'enforced' | 'unknown',
   enforcementFailed: false,
+  confirm: vi.fn(async (): Promise<'clear' | 'enforced' | 'unknown'> => 'clear'),
+  claims: 0,
   walletLoads: 0,
   walletResumes: 0,
   walletStatus: 'ready' as string,
@@ -41,7 +43,7 @@ vi.mock('@/hooks/useProtectedMinorStatus', () => ({
 vi.mock('@/hooks/useAccountEnforcement', () => ({
   useAccountEnforcement: (options: { enabled?: boolean } = {}) => {
     mocks.enforcementEnabled.push(options.enabled ?? true);
-    return { state: mocks.enforcement, failed: mocks.enforcementFailed, confirm: async () => mocks.enforcement };
+    return { state: mocks.enforcement, failed: mocks.enforcementFailed, confirm: mocks.confirm };
   },
 }));
 vi.mock('@/lib/cashu/wallet', () => ({
@@ -53,8 +55,13 @@ vi.mock('@/lib/cashu/wallet', () => ({
     constructorCheck = (() => {
       if (mocks.failWalletCode) throw new Error('Wallet code failed to load');
     })();
+    // useSyncExternalStore requires a stable reference until the value changes.
+    private cachedSnapshot = { status: mocks.walletStatus };
     private get snapshot() {
-      return { status: mocks.walletStatus };
+      if (this.cachedSnapshot.status !== mocks.walletStatus) {
+        this.cachedSnapshot = { status: mocks.walletStatus };
+      }
+      return this.cachedSnapshot;
     }
     subscribe = () => () => {};
     getSnapshot = () => this.snapshot;
@@ -66,7 +73,10 @@ vi.mock('@/lib/cashu/wallet', () => ({
       mocks.walletResumes += 1;
     };
     refresh = async () => {};
-    claimNutzaps = async () => 0;
+    claimNutzaps = async () => {
+      mocks.claims += 1;
+      return 0;
+    };
     syncLightningAddress = mocks.syncLightningAddress;
   },
 }));
@@ -89,6 +99,9 @@ beforeEach(() => {
   mocks.minor = { isKnown: true, state: 'not_protected' };
   mocks.enforcement = 'clear';
   mocks.enforcementFailed = false;
+  mocks.confirm.mockReset();
+  mocks.confirm.mockImplementation(async () => mocks.enforcement);
+  mocks.claims = 0;
   mocks.walletLoads = 0;
   mocks.walletResumes = 0;
   mocks.walletStatus = 'ready';
@@ -362,4 +375,61 @@ it('gives the wallet the account\'s own block list, read from the account\'s rel
     relayUrl: 'wss://relay.divine.video',
     rememberedMuteList: { forPubkey: mocks.pubkey },
   }));
+});
+
+describe('an answer about the account that may be out of date', () => {
+  it.each(['enforced', 'unknown'] as const)(
+    'settles the account\'s standing before loading, and collects nothing when it is %s by now',
+    async (now) => {
+      // Clear when last asked, which may be a long while ago in a tab that stayed open.
+      const { result } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      mocks.walletLoads = 0;
+      mocks.confirm.mockResolvedValue(now);
+
+      await result.current.load();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(mocks.walletLoads).toBe(0);
+      expect(mocks.claims).toBe(0);
+      expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
+    },
+  );
+
+  it('loads and collects as before when the account is still clear', async () => {
+    const { result } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    await result.current.load();
+    await waitFor(() => expect(mocks.claims).toBe(1));
+  });
+
+  it('brings the answer up to date when the person opens something that uses the wallet, and not otherwise', async () => {
+    // While enforced (wallet is null) or using a prompting signer (autoLoad does
+    // not run), idle and root mounts stay quiet; opening an active surface asks.
+    mocks.enforcement = 'enforced';
+    const idle = renderHook(() => useCashuWallet());
+    const root = renderHook(() => useCashuWallet({ autoLoad: true }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    idle.unmount();
+    root.unmount();
+
+    const { rerender, unmount } = renderHook(({ active }) => useCashuWallet({ active }), {
+      initialProps: { active: false },
+    });
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    rerender({ active: true });
+    await waitFor(() => expect(mocks.confirm).toHaveBeenCalledTimes(1));
+    unmount();
+
+    // When clear with a non-prompting signer, an idle observer still stays quiet
+    // until a surface becomes active.
+    mocks.enforcement = 'clear';
+    mocks.confirm.mockClear();
+    const idleClear = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(idleClear.result.current.wallet).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    idleClear.unmount();
+  });
 });

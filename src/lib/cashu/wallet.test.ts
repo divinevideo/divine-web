@@ -4607,6 +4607,26 @@ describe('an account that may not send or receive', () => {
     expect(parseNutzapInfo(second)!.lockPubkey).toBe(parseNutzapInfo(first)!.lockPubkey);
   });
 
+  it('puts the record back when a withdrawal went out just after the wallet had resumed', async () => {
+    const s = setup();
+    await s.wallet.load();
+    const [first] = s.relay.ofKind(KIND_NUTZAP_INFO);
+
+    // The restriction is lifted and the wallet resumes: its record is still served, so there is nothing to do.
+    await s.wallet.resume();
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO).map((event) => event.id)).toEqual([first.id]);
+
+    // A withdrawal that had passed its last check lands now, and takes the record down.
+    await retract(s);
+    expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
+
+    // Told again, the wallet finds the withdrawal and signs a fresh record.
+    await s.wallet.resume();
+    const [second] = s.relay.ofKind(KIND_NUTZAP_INFO);
+    expect(second.id).not.toBe(first.id);
+    expect(second.created_at).toBeGreaterThan((await s.store.read()).nutzapInfoEvent!.created_at - 1);
+  });
+
   it('does nothing on resume while still paused, or before the wallet is loaded', async () => {
     const s = setup({ paused: () => true });
     await s.wallet.resume();

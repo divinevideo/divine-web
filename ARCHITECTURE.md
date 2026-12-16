@@ -800,7 +800,9 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   known, again when the tab regains focus with an answer over a minute old,
   and once a minute after a failed check until one succeeds. Whatever the
   person has open (the zap dialog while it is open, the wallet panel) asks
-  too. Being offline is a failed check at once, so nothing waits for the
+  too, and brings a stale answer up to date as it opens. Loading the wallet,
+  which collects incoming nutzaps, settles the standing first for the same
+  reason: a tab that simply stays open asks nothing. Being offline is a failed check at once, so nothing waits for the
   network and then acts. Everything else only reads the shared answer; the
   zap button on each card never asks. Before each zap, `confirm()` asks again
   if the answer is over a minute old. That per-zap check is what bounds how
@@ -844,7 +846,10 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   before it counts as published, so the wallet never puts the old record back.
   Only a confirmed restriction withdraws the record; an unknown standing does
   not. A signer that prompts is asked for the deletion once per page view; if
-  the person declines, it is not asked again until the next one.
+  the person declines, it is not asked again until the next one. If the
+  restriction is lifted while a withdrawal is under way, the withdrawal stops
+  before anything more is stored or published; one that had already reached
+  the relay makes the wallet resume once more, so the record comes back.
 - **An open wallet.** `CashuWalletDeps.paused` is asked at the start of every
   send, collection, deposit, mint addition, Lightning address sync and
   receive-record publish, so a wallet already loaded stops as soon as this tab

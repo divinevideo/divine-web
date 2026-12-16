@@ -20,6 +20,13 @@ export interface NutzapRetractionDeps {
   store: WalletStore;
   /** The relay that holds the account's wallet events. */
   relayUrl: string;
+  /**
+   * Whether the withdrawal is still wanted. Asked again after each wait, just
+   * before anything is stored or published: the signer or the relay can take
+   * long enough for the restriction to be lifted meanwhile, and a deletion
+   * published after that would take down a record the account may now have.
+   */
+  stillWanted?: () => boolean;
   now?: () => number;
 }
 
@@ -50,6 +57,8 @@ const relaysNamedBy = (event: NostrEvent): string[] => event.tags
  *
  * Resolves `nothing-published` when the relay confirmed there is no record
  * and this browser holds none, without asking the signer for anything.
+ * Resolves `no-longer-wanted` when `stillWanted` said so part-way: nothing
+ * further was stored or published.
  * Resolves `retracted` once the account's relay has accepted a deletion that
  * names every copy the relay was seen to serve. Throws when that could not be
  * done; the caller tries again later.
@@ -63,8 +72,11 @@ const relaysNamedBy = (event: NostrEvent): string[] => event.tags
  * A deletion already signed is sent again unchanged while it still covers
  * what the relay serves, so repeating this costs no signature.
  */
-export async function retractNutzapInfo(deps: NutzapRetractionDeps): Promise<'nothing-published' | 'retracted'> {
+export async function retractNutzapInfo(
+  deps: NutzapRetractionDeps,
+): Promise<'nothing-published' | 'retracted' | 'no-longer-wanted'> {
   const now = () => Math.floor((deps.now?.() ?? Date.now()) / 1000);
+  const wanted = () => deps.stillWanted?.() ?? true;
 
   // Wallet storage that cannot be read may still hold a published record's
   // ID. The record is withdrawn by its address all the same.
@@ -82,6 +94,7 @@ export async function retractNutzapInfo(deps: NutzapRetractionDeps): Promise<'no
     remote = null;
   }
 
+  if (!wanted()) return 'no-longer-wanted';
   const known = [...(remote ?? []), ...(state?.nutzapInfoEvent ? [state.nutzapInfoEvent] : [])];
   const earlier = state?.nutzapRetraction;
   if (remote !== null && state !== null && known.length === 0) {
@@ -104,6 +117,8 @@ export async function retractNutzapInfo(deps: NutzapRetractionDeps): Promise<'no
     }).catch((error: unknown) => {
       throw new RetractionNotSignedError(error);
     });
+    // The signer may have taken a while. A deletion nobody wants any more is dropped unsent and unstored.
+    if (!wanted()) return 'no-longer-wanted';
     // A relay can act on the deletion though its answer never arrives. Keep
     // the deletion before sending it, so the old record is never sent again.
     const signed = deletion;
@@ -114,6 +129,7 @@ export async function retractNutzapInfo(deps: NutzapRetractionDeps): Promise<'no
 
   // The account's relay must take it. Relays the record itself named are sent
   // it too, one at a time, since a shared publish reports success when any one accepts.
+  if (!wanted()) return 'no-longer-wanted';
   const others = Array.from(new Set(known.flatMap(relaysNamedBy))).filter((relay) => relay !== deps.relayUrl);
   const send = (relay: string) => deps.nostr.event(deletion, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [relay] });
   const [home] = await Promise.allSettled([send(deps.relayUrl), ...others.map(send)]);
