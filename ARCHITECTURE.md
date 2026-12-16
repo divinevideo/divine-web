@@ -855,14 +855,20 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   collected unasked. `claimNutzaps` leaves them exactly as they were (nothing
   is asked of the mint and nothing is recorded), so they stay claimable, and
   the wallet panel shows how much is waiting with a control to collect it.
-  The block list is the account's own: the people on its mute list (kind
-  10000, where web stores a block) and on its older kind 30000 `d=block`
-  list, read from the account's relay with a read that must complete, joined
-  with what this browser remembers of its own lists
-  ([`src/lib/zaps/blockedSenders.ts`](./src/lib/zaps/blockedSenders.ts)).
-  People who blocked this account are not on it. If the list cannot be read,
-  that pass collects nothing unasked: a list that failed to load is not an
-  empty one. Entries encrypted in a list's content are not read.
+  What is shown as waiting stays until it is actually collected: an attempt
+  that fails, or whose answer from the mint is lost, does not clear it.
+  The block list is the account's own
+  ([`src/lib/zaps/blockedSenders.ts`](./src/lib/zaps/blockedSenders.ts)): the
+  people on its mute list (kind 10000, where web stores a block) and on its
+  older kind 30000 `d=block` list, read from the account's relay with a read
+  that must complete. For the mute list, the newer of the relay's copy and the
+  copy this browser remembers is used whole; the two are never joined, so an
+  unblock made here or on another device is not undone by an older copy. The
+  older list is asked for by its `d` tag, and an answer that contains other
+  lists of that kind is treated as a failed read. People who blocked this
+  account are not on the list. If the list cannot be read, that pass collects
+  nothing unasked: a list that failed to load is not an empty one. Entries
+  encrypted in a list's content are not read.
 
 Limits, on web:
 

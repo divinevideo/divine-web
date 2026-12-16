@@ -65,7 +65,7 @@ vi.mock('@/lib/cashu/lightningAddress', () => ({ createLightningAddressApi: mock
 vi.mock('@/lib/cashu/mint', () => ({ createMintOps: vi.fn() }));
 vi.mock('@/lib/zaps/blockedSenders', () => ({
   loadBlockedSenders: (deps: { pubkey: string; relayUrl: string }) => mocks.loadBlockedSenders(deps),
-  localBlockLists: (pubkey: string) => ({ forPubkey: pubkey }),
+  rememberedMuteListOf: (pubkey: string) => ({ forPubkey: pubkey }),
 }));
 vi.mock('@/lib/cashu/walletStore', () => ({ createIndexedDbWalletStore: vi.fn() }));
 
@@ -308,6 +308,6 @@ it('gives the wallet the account\'s own block list, read from the account\'s rel
   expect(mocks.loadBlockedSenders).toHaveBeenCalledWith(expect.objectContaining({
     pubkey: mocks.pubkey,
     relayUrl: 'wss://relay.divine.video',
-    local: { forPubkey: mocks.pubkey },
+    rememberedMuteList: { forPubkey: mocks.pubkey },
   }));
 });

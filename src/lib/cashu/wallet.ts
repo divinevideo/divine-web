@@ -1810,11 +1810,14 @@ export class CashuWallet {
 
       // Whose nutzaps to leave alone. If that cannot be found out, nothing new
       // is collected unasked this pass: collecting would pay in a nutzap the
-      // person may have blocked the sender of.
+      // person may have blocked the sender of. The list is read even when the
+      // person has asked to collect everything, to know what is still waiting
+      // from blocked senders afterwards.
+      const collectAll = !!options.includeBlocked;
       let blocked: ReadonlySet<string> | null = new Set();
-      if (!options.includeBlocked && this.deps.blockedSenders) {
+      if (this.deps.blockedSenders) {
         blocked = await this.deps.blockedSenders().catch((error) => {
-          console.warn('[cashu] Block list not read; no nutzaps are collected unasked this time', error);
+          console.warn('[cashu] Block list not read', error);
           return null;
         });
       }
@@ -1844,8 +1847,6 @@ export class CashuWallet {
       for (const event of events) {
         const state = (await this.readState());
         if (state.redeemedNutzaps.includes(event.id)) continue;
-        // Still waiting to hear what an earlier attempt came to.
-        if (state.pendingOps.some((pending) => pending.nutzapId === event.id)) continue;
         const nutzap = parseNutzap(event, this.deps.mintUrlOptions);
         const privkey = nutzap && keys.find((key) => isRedeemableNutzap(nutzap, {
           pubkey: this.deps.pubkey,
@@ -1853,16 +1854,38 @@ export class CashuWallet {
           walletPubkeyXOnly: walletPubkeyXOnly(key),
         }));
         if (!nutzap || !privkey) continue;
-        if (blocked === null) continue;
-        if (blocked.has(event.pubkey.toLowerCase())) {
+
+        // A nutzap is "held" while it is from a blocked sender and has not been
+        // collected: left alone on purpose, or asked for by hand and not through
+        // yet. With the list unread, a nutzap asked for by hand that did not come
+        // through counts too, so the panel never says nothing is waiting when something is.
+        const fromBlocked = blocked === null ? collectAll : blocked.has(event.pubkey.toLowerCase());
+        const hold = () => {
+          if (!fromBlocked) return;
           held.count += 1;
           held.total += sumProofs(nutzap.proofs);
+        };
+
+        // Still waiting to hear what an earlier attempt came to.
+        if (state.pendingOps.some((pending) => pending.nutzapId === event.id)) {
+          hold();
           continue;
         }
-        if (down(nutzap.mint)) continue;
+        if (!collectAll) {
+          if (blocked === null) continue;
+          if (fromBlocked) {
+            hold();
+            continue;
+          }
+        }
+        if (down(nutzap.mint)) {
+          hold();
+          continue;
+        }
 
         const operationId = crypto.randomUUID();
         try {
+          // One that fails this check can never be collected, so it is not counted as waiting.
           if (!(await this.deps.mint.verifyDleq(nutzap.mint, nutzap.proofs))) continue;
           const proofs = await this.deps.mint.receive(
             nutzap.mint,
@@ -1885,11 +1908,14 @@ export class CashuWallet {
             await this.update((next) => {
               next.redeemedNutzaps = remember(next.redeemedNutzaps, [event.id]);
             });
+          } else {
+            hold();
           }
         }
       }
-      // A pass that could not read the block list says nothing about what is held.
-      if (blocked !== null && (held.count !== this.heldNutzaps.count || held.total !== this.heldNutzaps.total)) {
+      // An unasked pass that could not read the block list says nothing about what is held.
+      const counted = blocked !== null || collectAll;
+      if (counted && (held.count !== this.heldNutzaps.count || held.total !== this.heldNutzaps.total)) {
         this.heldNutzaps = held;
         this.emit();
       }

@@ -72,7 +72,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       { createMintOps },
       { createIndexedDbWalletStore },
       { createLightningAddressApi },
-      { loadBlockedSenders, localBlockLists },
+      { loadBlockedSenders, rememberedMuteListOf },
     ]) => new CashuWallet({
       pubkey,
       signer: liveSigner,
@@ -92,7 +92,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
         pubkey,
         readComplete: liveNostr.readComplete,
         relayUrl: PRIMARY_RELAY.url,
-        local: localBlockLists(pubkey),
+        rememberedMuteList: rememberedMuteListOf(pubkey),
       }),
       // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
       locks: navigator.locks ?? null,
