@@ -99,6 +99,12 @@ export function useZaps(
       toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
       onZapSuccess?.();
     };
+    // The account was restricted after the check above, while this zap was under
+    // way. The built-in wallet refusing is the news of it, and no other wallet may pay instead.
+    const stopAsPaused = () => {
+      setInvoice(null);
+      toast({ title: t('zapDialog.pausedTitle'), description: t('zapDialog.pausedDescription'), variant: 'destructive' });
+    };
 
     zapping.current = true;
     setIsZapping(true);
@@ -135,6 +141,7 @@ export function useZaps(
           return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
         }
         if (sent.status === 'unknown') return stopAsPending();
+        if (sent.reason === 'paused') return stopAsPaused();
       }
 
       // 2. Lightning zap: get an invoice for a signed zap request.
@@ -162,6 +169,7 @@ export function useZaps(
         const paid = await wallet.payInvoice(newInvoice, { maxAmount: amount });
         if (paid.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
         if (paid.status === 'unknown') return stopAsPending();
+        if (paid.reason === 'paused') return stopAsPaused();
       }
 
       const nwcConnection = getActiveConnection();
