@@ -75,7 +75,8 @@ export function AgeReviewPage() {
             While we are checking, you can read this page and email us, but
             you can't post or interact. If we don't hear from you within{" "}
             {REVIEW_WINDOW_DAYS} days, Divine's team reviews your account and
-            decides what happens to it.
+            decides what happens to it. Accounts that belong to someone under
+            13 are handled differently, as described below.
           </p>
 
           <AnchorNav sections={SECTIONS} />
