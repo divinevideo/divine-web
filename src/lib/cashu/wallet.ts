@@ -1783,7 +1783,8 @@ export class CashuWallet {
     const byId = new Map<string, NostrEvent>();
     let until: number | undefined;
     let pagesWithNothingNew = 0;
-    let complete = true;
+    let skippedSaturatedSecond = false;
+    let complete = false;
     for (let page = 0; page < NUTZAP_MAX_PAGES; page++) {
       let events: NostrEvent[];
       try {
@@ -1794,12 +1795,14 @@ export class CashuWallet {
         );
       } catch (error) {
         console.warn('[cashu] Nutzap read did not complete', error);
-        complete = false;
         break;
       }
       const added = events.filter((event) => !byId.has(event.id));
       added.forEach((event) => byId.set(event.id, event));
-      if (events.length < NUTZAP_PAGE_SIZE) break;
+      if (events.length < NUTZAP_PAGE_SIZE) {
+        complete = !skippedSaturatedSecond;
+        break;
+      }
       // `until` is inclusive, so events sharing the oldest second are asked for again, not skipped.
       const oldest = Math.min(...events.map((event) => event.created_at));
       // A page with nothing new means that second alone fills a page. Step past
@@ -1807,7 +1810,12 @@ export class CashuWallet {
       // can. Nothing new twice running means the relay is not paging at all.
       pagesWithNothingNew = added.length === 0 ? pagesWithNothingNew + 1 : 0;
       if (pagesWithNothingNew > 1) break;
-      until = added.length === 0 ? oldest - 1 : oldest;
+      if (added.length === 0) {
+        skippedSaturatedSecond = true;
+        until = oldest - 1;
+      } else {
+        until = oldest;
+      }
     }
     return { events: [...byId.values()], complete };
   }

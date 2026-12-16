@@ -1640,10 +1640,14 @@ describe('nutzaps', () => {
     await recipient.wallet.load();
     addUnredeemableNutzaps(s.relay, 120, (index) => 1765000000 + index);
     s.relay.ignoresUntil = true;
-    s.relay.query.mockClear();
+    s.relay.readComplete.mockClear();
 
     expect(await recipient.wallet.claimNutzaps()).toBe(0);
-    expect(s.relay.query.mock.calls.length).toBeLessThanOrEqual(3);
+    const nutzapReads = s.relay.readComplete.mock.calls.filter(
+      ([filters]) => filters.some((filter) => filter.kinds?.includes(KIND_NUTZAP)),
+    );
+    expect(nutzapReads.length).toBeGreaterThanOrEqual(2);
+    expect(nutzapReads.length).toBeLessThanOrEqual(3);
   });
 
   it('ignores a nutzap locked to someone else or sent on a mint we did not list', async () => {
@@ -4942,6 +4946,59 @@ describe('nutzaps from accounts this one has blocked', () => {
 
     check.mockRestore();
     expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
+  });
+
+  function addFillerNutzaps(relay: FakeRelay, count: number, timestamp: (index: number) => number) {
+    for (let index = 0; index < count; index++) {
+      const createdAt = timestamp(index);
+      relay.events.push({
+        ...v.V9_NUTZAP,
+        id: (BigInt(createdAt) * 1_000_000n + BigInt(index)).toString(16).padStart(64, '0'),
+        content: '',
+        tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
+        created_at: createdAt,
+      });
+    }
+  }
+
+  it('keeps the last held count when paging stalls on a relay that ignores until', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Newer filler nutzaps push the older held nutzap past page 1; relay ignores `until`.
+    const later = Math.max(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) + 10;
+    addFillerNutzaps(sender.relay, 120, (index) => later + index);
+    sender.relay.ignoresUntil = true;
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('keeps the last held count when paging hits the page cap before reaching older events', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // 1,005 newer events saturate all 10 pages (NUTZAP_MAX_PAGES * NUTZAP_PAGE_SIZE), leaving the older held nutzap unread.
+    const later = Math.max(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) + 10;
+    addFillerNutzaps(sender.relay, 1005, (index) => later + index);
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('keeps the last held count when paging had to step past a saturated second', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // More than one page of events in the same timestamp as the held nutzap forces stepping past that second.
+    const sameSecond = sender.relay.ofKind(KIND_NUTZAP)[0].created_at;
+    addFillerNutzaps(sender.relay, 120, () => sameSecond);
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
   });
 });
 
