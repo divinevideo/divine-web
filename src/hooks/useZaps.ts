@@ -1,7 +1,7 @@
 // ABOUTME: Sends a zap to a creator, choosing how to pay: nutzap, Divine wallet, NWC, WebLN, or a QR invoice
 // ABOUTME: Never tries a second way of paying once a payment's outcome is unknown
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
@@ -41,8 +41,11 @@ export function useZaps(
   const { config } = useAppContext();
   const author = useAuthor(target?.pubkey);
   const { sendPayment, getActiveConnection } = useNWC();
-  const { wallet, snapshot: walletSnapshot } = useCashuWallet();
+  const { snapshot: walletSnapshot, confirmStanding, openWallet } = useCashuWallet();
   const [isZapping, setIsZapping] = useState(false);
+  // Set before the first wait, so a second tap cannot start a second payment
+  // while the first is still checking the account. State alone is too slow for that.
+  const zapping = useRef(false);
   const [invoice, setInvoice] = useState<string | null>(null);
 
   const recipient = target?.pubkey;
@@ -84,6 +87,7 @@ export function useZaps(
       return;
     }
     if (!target) return;
+    if (zapping.current) return;
 
     const succeed = (description: string) => {
       setInvoice(null);
@@ -95,10 +99,36 @@ export function useZaps(
       toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
       onZapSuccess?.();
     };
+    // Say why a zap is refused: a restriction, or a check that could not be made. Not the same thing.
+    const refuse = (standing: 'restricted' | 'unknown') => {
+      const restricted = standing === 'restricted';
+      setInvoice(null);
+      toast({
+        title: t(restricted ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle'),
+        description: t(restricted ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),
+        variant: 'destructive',
+      });
+    };
+    // The built-in wallet stopped because the account may no longer pay: it was
+    // restricted, or its standing could no longer be confirmed, after the check
+    // above. No other wallet may pay instead.
+    const stopAsPaused = async () => {
+      const standing = await confirmStanding();
+      refuse(standing === 'restricted' ? 'restricted' : 'unknown');
+    };
 
+    zapping.current = true;
     setIsZapping(true);
     setInvoice(null);
     try {
+      // Before any way of paying: an account that may not send zaps must not
+      // reach an outside wallet either, and "could not check" is not permission.
+      const standing = await confirmStanding();
+      if (standing !== 'allowed') return refuse(standing);
+      // The wallet as it is now. The one this was rendered with may predate
+      // the check above, when the account had no wallet yet.
+      const wallet = await openWallet();
+
       // An earlier nutzap to this target that was never heard back from comes
       // first, whatever the balance is now: it may already have gone through.
       const earlier = wallet ? await wallet.settleEarlierNutzap(target) : null;
@@ -114,6 +144,7 @@ export function useZaps(
           return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
         }
         if (sent.status === 'unknown') return stopAsPending();
+        if (sent.reason === 'paused') return stopAsPaused();
       }
 
       // 2. Lightning zap: get an invoice for a signed zap request.
@@ -136,11 +167,19 @@ export function useZaps(
       const newInvoice = await fetchZapInvoice(endpoint, amountMsat, zapRequest, AbortSignal.timeout(INVOICE_TIMEOUT_MS));
 
       // 3. Pay it. Move to the next way of paying only after a definite failure.
-      if (wallet && walletSnapshot.status === 'ready' && walletSnapshot.total > amount) {
+      const balance = wallet?.getSnapshot();
+      if (wallet && balance?.status === 'ready' && balance.total > amount) {
         const paid = await wallet.payInvoice(newInvoice, { maxAmount: amount });
         if (paid.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
         if (paid.status === 'unknown') return stopAsPending();
+        if (paid.reason === 'paused') return stopAsPaused();
       }
+
+      // The built-in wallet asks whether the account may still pay each time it
+      // is used. An outside wallet does not, so it is asked once more here. The
+      // answer comes from the last check unless that is over a minute old.
+      const stillAllowed = await confirmStanding();
+      if (stillAllowed !== 'allowed') return refuse(stillAllowed);
 
       const nwcConnection = getActiveConnection();
       if (nwcConnection?.connectionString && nwcConnection.isConnected) {
@@ -184,6 +223,7 @@ export function useZaps(
         variant: 'destructive',
       });
     } finally {
+      zapping.current = false;
       setIsZapping(false);
     }
   };
