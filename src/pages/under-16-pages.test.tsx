@@ -150,8 +150,12 @@ describe('16+ account policy pages', () => {
         ),
       ).toBe(true);
       expect(text).toContain(
-        "For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older goes to Divine's team, and the account is not closed without a person reviewing it.",
+        "For accounts flagged in error as belonging to someone under 16, an email from the account holder stating that they are 16 or older goes to Divine's team. Unless we believe the account belongs to someone under 13, it is not closed without a person reviewing it.",
       );
+      expect(text).toContain(
+        "If you're 16 or older and think your account was flagged as under 13, email as soon as you can so support can review it before the deadline.",
+      );
+      expect(text).not.toContain('and the account is not closed without a person reviewing it');
       expect(text).not.toContain('stops the clock');
     });
 
@@ -162,6 +166,13 @@ describe('16+ account policy pages', () => {
         "If we don't hear from you within 15 days, Divine's team reviews your account and decides what happens to it. Accounts that belong to someone under 13 are handled differently, as described below.",
       );
       expect(text).toContain('If the team closes the account:');
+      expect(text).toContain(
+        "After 15 days with no reply, Divine's team reviews your account, unless we believe it belongs to someone under 13 (see the note above).",
+      );
+      expect(text).toContain(
+        "If the team finds it belongs to someone under 16 and it wasn't approved through Divine Greenlight on or before December 15, 2026, we close it and delete what we hold about you, and it doesn't come back.",
+      );
+      expect(text).not.toMatch(/Divine's team reviews your account\. If the team finds it belongs to someone under 16, we close it/);
       expect(text).not.toContain('we close your account permanently');
       expect(text).not.toContain('we close your account and delete what we hold about you. It doesn');
       expect(text).not.toMatch(/Greenlight \(13-15\) accounts, an email/);
