@@ -4519,12 +4519,37 @@ describe('an account that may not send or receive', () => {
     expect(await recipient.wallet.claimNutzaps()).toBe(21);
   });
 
-  it('publishes no receive record when it loads paused', async () => {
-    const s = setup({ paused: () => true });
+  it('publishes no receive record when it loads paused, and does not ask the signer for one', async () => {
+    const base = signerFor(v.NOSTR_PRIVKEY);
+    const signed: number[] = [];
+    const signer: NostrSigner = {
+      getPublicKey: () => base.getPublicKey(),
+      nip44: base.nip44,
+      signEvent: (event) => {
+        signed.push(event.kind);
+        return base.signEvent(event);
+      },
+    };
+    const s = setup({ signer, paused: () => true });
     await s.wallet.load();
     expect(s.wallet.getSnapshot().status).toBe('ready');
     expect(s.relay.ofKind(KIND_NUTZAP_INFO)).toEqual([]);
     expect((await s.store.read()).nutzapInfoEvent).toBeUndefined();
+    expect(signed).not.toContain(KIND_NUTZAP_INFO);
+  });
+
+  it('does not register or collect a Lightning address while paused', async () => {
+    let paused = true;
+    const server = new FakeLightningServer();
+    const s = setup({ lightningAddress: server, paused: () => paused });
+    await s.wallet.load();
+
+    expect(await s.wallet.syncLightningAddress()).toBe(0);
+    expect(server.calls).toEqual([]);
+
+    paused = false;
+    await s.wallet.syncLightningAddress();
+    expect(server.calls.length).toBeGreaterThan(0);
   });
 
   it('does not put a withdrawn receive record back while paused, however often the wallet is loaded', async () => {

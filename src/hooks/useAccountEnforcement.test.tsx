@@ -103,6 +103,26 @@ describe('useAccountEnforcement', () => {
     await waitFor(() => expect(second.result.current.state).toBe('clear'));
   });
 
+  it('forgets a restriction once the server has confirmed it is lifted, so a later failed check reads as unknown', async () => {
+    mocks.fetch.mockResolvedValue('enforced');
+    const first = setup();
+    await waitFor(() => expect(first.result.current.state).toBe('enforced'));
+    first.unmount();
+
+    mocks.fetch.mockResolvedValue('clear');
+    const second = setup();
+    await waitFor(() => expect(second.result.current.state).toBe('clear'));
+    second.unmount();
+
+    mocks.fetch.mockRejectedValue(new Error('Failed to fetch'));
+    const third = setup();
+    await waitFor(() => expect(mocks.fetch.mock.calls.length).toBeGreaterThanOrEqual(4));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+    expect(third.result.current.state).toBe('unknown');
+  });
+
   it('does not carry one account\'s restriction over to another', async () => {
     mocks.fetch.mockResolvedValue('enforced');
     const first = setup();
