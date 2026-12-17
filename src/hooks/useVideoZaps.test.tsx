@@ -400,4 +400,41 @@ describe('useVideoZaps', () => {
     await waitFor(() => expect(result.current.count).toBe(0));
     expect(result.current.entries).toEqual([]);
   });
+
+  it('does not show video A\'s rows on video B while B\'s own zaps are still being verified', async () => {
+    const videoB = { id: 'ee'.repeat(32), kind: 34236, dTag: 'loop-b' };
+    const zapForA = makeSignedNutzap('video-a-nonce', 21, V9_NUTZAP.created_at);
+    const zapForBTemplate = makeSignedNutzap('video-b-nonce', 5, V9_NUTZAP.created_at, videoB.id);
+    const zapForB = finalizeEvent({
+      kind: 9321,
+      created_at: zapForBTemplate.created_at,
+      content: '',
+      tags: zapForBTemplate.tags.map((tag) => (
+        tag[0] === 'a' ? ['a', `34236:${NOSTR_PUBKEY}:${videoB.dTag}`] : tag
+      )),
+    }, generateSecretKey());
+    mocks.fetchVideoZaps.mockImplementation(async (_url: string, videoId: string) => ({
+      status: 'ok',
+      data: videoId === videoB.id ? [zapForB] : [zapForA],
+      pagination: { next_cursor: null, has_more: false },
+    }));
+    // Video A verifies at once; video B's mint check never finishes.
+    const verifyDleq = vi.fn()
+      .mockResolvedValueOnce(true)
+      .mockImplementation(() => new Promise<boolean>(() => {}));
+
+    const { result, rerender } = renderHook(
+      ({ target }) => useVideoZaps(target, { verifyDleq }),
+      { wrapper: createWrapper(), initialProps: { target: TARGET } },
+    );
+    await waitFor(() => expect(result.current.count).toBe(1));
+    expect(result.current.entries[0].id).toBe(zapForA.id);
+
+    rerender({ target: { pubkey: NOSTR_PUBKEY, event: videoB } });
+    await waitFor(() => expect(verifyDleq).toHaveBeenCalledTimes(2));
+
+    expect(result.current.entries.map((entry) => entry.id)).not.toContain(zapForA.id);
+    expect(result.current.count).toBe(0);
+    expect(result.current.cashuTotalSats).toBe(0);
+  });
 });
