@@ -16,7 +16,6 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { CircleNotch as Loader2, FloppyDisk as Save, X } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
 
@@ -35,7 +34,6 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [playOrder, setPlayOrder] = useState<PlayOrder>('chronological');
-  const [isCollaborative, setIsCollaborative] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [currentTag, setCurrentTag] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -47,7 +45,6 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
       setDescription(list.description || '');
       setImageUrl(list.image || '');
       setPlayOrder(list.playOrder || 'chronological');
-      setIsCollaborative(list.isCollaborative || false);
       setTags(list.tags || []);
       setCurrentTag('');
     }
@@ -86,7 +83,8 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
         sourceTags: list.sourceTags,
         tags: tags.length > 0 ? tags : undefined,
         playOrder,
-        isCollaborative,
+        // Keep what the list already has: the dialog no longer offers collaborators.
+        isCollaborative: list.isCollaborative,
         allowedCollaborators: list.allowedCollaborators,
         thumbnailEventId: list.thumbnailEventId,
       });
@@ -234,21 +232,6 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
                 ))}
               </div>
             )}
-          </div>
-
-          <div className="flex items-center justify-between space-x-2 pt-2">
-            <div className="space-y-0.5">
-              <Label htmlFor="edit-collaborative">{t('editListDialog.collaborativeLabel')}</Label>
-              <p className="text-xs text-muted-foreground">
-                {t('editListDialog.collaborativeHelp')}
-              </p>
-            </div>
-            <Switch
-              id="edit-collaborative"
-              checked={isCollaborative}
-              onCheckedChange={setIsCollaborative}
-              disabled={isSaving}
-            />
           </div>
 
           <div className="flex gap-2 pt-4 sticky bottom-0 bg-background">

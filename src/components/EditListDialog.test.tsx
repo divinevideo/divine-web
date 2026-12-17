@@ -1,0 +1,100 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { VideoList } from '@/hooks/useVideoLists';
+import { EditListDialog } from './EditListDialog';
+
+const mockUpdateList = vi.fn();
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => open ? <div>{children}</div> : null,
+  DialogContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DialogDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+  DialogHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+}));
+
+vi.mock('@/hooks/useVideoLists', () => ({
+  useCreateVideoList: () => ({ mutateAsync: mockUpdateList, isPending: false }),
+}));
+
+vi.mock('@/hooks/useToast', () => ({
+  useToast: () => ({ toast: vi.fn() }),
+}));
+
+const OWNER = 'a'.repeat(64);
+const COLLABORATOR = 'b'.repeat(64);
+
+function buildList(overrides: Partial<VideoList> = {}): VideoList {
+  return {
+    id: 'summer-loops',
+    name: 'Summer loops',
+    description: 'The best of the season',
+    pubkey: OWNER,
+    createdAt: 1,
+    members: [],
+    memberCount: 0,
+    videoCoordinates: [],
+    public: true,
+    sourceTags: [],
+    ...overrides,
+  };
+}
+
+describe('EditListDialog', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockUpdateList.mockResolvedValue(undefined);
+  });
+
+  it('does not offer collaborators, even on a list that already has them', () => {
+    render(
+      <EditListDialog
+        open
+        onClose={vi.fn()}
+        list={buildList({ isCollaborative: true, allowedCollaborators: [COLLABORATOR] })}
+      />,
+    );
+
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    expect(screen.queryByText(/collaborative/i)).not.toBeInTheDocument();
+  });
+
+  it('keeps the collaborators of a list it renames', async () => {
+    render(
+      <EditListDialog
+        open
+        onClose={vi.fn()}
+        list={buildList({ isCollaborative: true, allowedCollaborators: [COLLABORATOR] })}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('editListDialog.nameLabel'), {
+      target: { value: 'Summer loops Two' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /editListDialog\.saveButton/ }));
+
+    await waitFor(() => expect(mockUpdateList).toHaveBeenCalledTimes(1));
+    expect(mockUpdateList).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Summer loops Two',
+      isCollaborative: true,
+      allowedCollaborators: [COLLABORATOR],
+    }));
+  });
+
+  it('adds no collaborators to a list that has none', async () => {
+    render(<EditListDialog open onClose={vi.fn()} list={buildList()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /editListDialog\.saveButton/ }));
+
+    await waitFor(() => expect(mockUpdateList).toHaveBeenCalledTimes(1));
+    const [saved] = mockUpdateList.mock.calls[0];
+    expect(saved.isCollaborative).toBeFalsy();
+    expect(saved.allowedCollaborators).toBeUndefined();
+  });
+});
