@@ -696,7 +696,8 @@ holds no Lightning or network code.
   match, recipient kind-10019 mint and unconditional single-key P2PK lock match
   (with no duplicate NUT-11 tags), per-proof secret deduplication, and observer
   NUT-12 DLEQ verification (`verifyObserverDleq`, caching verified `sat`
-  keysets and refreshing `/v1/keysets` once on a warm miss) enforcing
+  keysets and refreshing `/v1/keysets` once on a warm miss, at most every
+  5 seconds per mint) enforcing
   `redirect: 'error'` and an 8-second per-mint budget strictly on default mints
   and the viewer's own wallet mints. Because NUT-12 DLEQ establishes mint
   issuance to the creator's wallet rather than exclusive sender or video
@@ -704,8 +705,9 @@ holds no Lightning or network code.
   attribution, display a neutral Cashu nutzap label, and keep wallet-verified
   Cashu totals (`cashuTotalSats`) labeled separately from video-attributed
   Lightning zap totals (`lightningTotalSats`). The dynamic `@/lib/cashu/mint`
-  import stays build-time gated on `isCashuWalletEnabled()` so flag-off
-  production builds emit no Cashu chunk.
+  import stays build-time gated on `isCashuWalletEnabled()`, so a flag-off
+  build drops it from the zap dialog's chunk. The build still emits the `mint`
+  and `cashu-ts` chunks for the wallet's own lazy import.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
   is the client for the name server's Lightning address API (4 endpoints:
   `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,

@@ -57,8 +57,9 @@ async function verifyDleqLazy(
   proofs: WireProof[],
   signal?: AbortSignal,
 ): Promise<boolean> {
-  // Build-time gate: Rollup eliminates `@/lib/cashu/mint` and `@cashu/cashu-ts`
-  // completely when `VITE_CASHU_WALLET_ENABLED` is unset.
+  // Build-time gate: with `VITE_CASHU_WALLET_ENABLED` unset, Rollup drops this
+  // import, so zap history never loads `@/lib/cashu/mint` or `@cashu/cashu-ts`.
+  // The build still emits both as lazy chunks for the wallet's own import.
   if (!isCashuWalletEnabled()) return false;
   const { verifyObserverDleq } = await import('@/lib/cashu/mint');
   return verifyObserverDleq(mintUrl, proofs, signal);
