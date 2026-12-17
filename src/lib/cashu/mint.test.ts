@@ -951,4 +951,39 @@ describe('a quote locked to a wallet key', () => {
     expect(await verifyObserverDleq('https://cancelled-mint.example.com', [proof])).toBe(true);
   });
 
+  it('verifyObserverDleq picks up a keyset the mint rotated in once the refresh cooldown has passed', async () => {
+    resetObserverKeysetCache();
+    const proof = JSON.parse(V6_PROOF_TAG);
+    let rotated = false;
+    const fetchMint = vi.fn(async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith('/v1/keysets')) {
+        const keysets = [{ id: '00aaaaaaaaaaaaaa', unit: 'sat', active: !rotated }];
+        if (rotated) keysets.push({ id: V7_ID_V1, unit: 'sat', active: true });
+        return new Response(JSON.stringify({ keysets }));
+      }
+      if (url.endsWith(`/v1/keys/${V7_ID_V1}`)) {
+        return new Response(JSON.stringify({ keysets: [{ id: V7_ID_V1, unit: 'sat', keys: V7_KEYS }] }));
+      }
+      return new Response('not found', { status: 404 });
+    });
+    vi.stubGlobal('fetch', fetchMint);
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      // Before the rotation the mint does not list this keyset yet.
+      expect(await verifyObserverDleq('https://rotating-mint.example.com', [proof])).toBe(false);
+
+      // The mint rotates in the new keyset. Past the cooldown, a receipt on it
+      // refreshes the cached inventory once and verifies.
+      rotated = true;
+      now.mockReturnValue(start + 5_001);
+      expect(await verifyObserverDleq('https://rotating-mint.example.com', [proof])).toBe(true);
+      const inventoryFetches = fetchMint.mock.calls.filter(([u]) => String(u).endsWith('/v1/keysets'));
+      expect(inventoryFetches).toHaveLength(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
 });
