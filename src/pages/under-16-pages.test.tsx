@@ -163,7 +163,10 @@ describe('16+ account policy pages', () => {
       const { text } = renderPage(<AgeReviewPage />);
 
       expect(text).toContain(
-        "If we don't hear from you within 15 days, Divine's team reviews your account and decides what happens to it. Accounts that belong to someone under 13 are handled differently, as described below.",
+        "If we don't hear from you within 15 days, Divine's team reviews your account and decides what happens to it. If we believe the account belongs to someone under 13, it can close at the deadline instead, as described below.",
+      );
+      expect(text).not.toContain(
+        'Accounts that belong to someone under 13 are handled differently',
       );
       expect(text).toContain('If the team closes the account:');
       expect(text).toContain(
