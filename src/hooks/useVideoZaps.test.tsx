@@ -302,6 +302,63 @@ describe('useVideoZaps', () => {
     expect(result.current.cashuTotalSats).toBe(15);
   });
 
+  it('confirms a historical revision through REST when the relay lookup runs out of time', async () => {
+    const priorVideo = finalizeEvent({
+      kind: 34236,
+      created_at: V9_NUTZAP.created_at - 100,
+      content: 'Earlier edit',
+      tags: [['d', V9_VIDEO_D_TAG]],
+    }, hexToBytes(NOSTR_PRIVKEY));
+    const historicalZap = makeSignedNutzap('stalled-relay-nonce', 15, V9_NUTZAP.created_at - 50, priorVideo.id);
+    const eOnlyZap = finalizeEvent({
+      kind: 9321,
+      created_at: historicalZap.created_at,
+      content: '',
+      tags: historicalZap.tags.filter((t) => t[0] !== 'a'),
+    }, generateSecretKey());
+    mocks.fetchVideoZaps.mockResolvedValue({
+      status: 'ok',
+      data: [eOnlyZap],
+      pagination: { next_cursor: null, has_more: false },
+    });
+
+    // Revision lookups use a 5-second deadline. Hand those out as signals the
+    // test controls, so the relay's deadline can pass without waiting for it.
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const lookupDeadlines: AbortController[] = [];
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms: number) => {
+      if (ms !== 5000) return realTimeout(ms);
+      const deadline = new AbortController();
+      lookupDeadlines.push(deadline);
+      return deadline.signal;
+    });
+    try {
+      mocks.nostrQuery.mockImplementation(async (filters) => {
+        if (!filters?.[0]?.ids) return [];
+        // The relay never answers, and its deadline passes.
+        const timedOut = new DOMException('The operation timed out.', 'TimeoutError');
+        lookupDeadlines.at(-1)!.abort(timedOut);
+        throw timedOut;
+      });
+      // Like fetch, the REST lookup refuses to start with a signal that has already ended.
+      mocks.fetchEventById.mockImplementation(async (_url: string, _id: string, signal?: AbortSignal) => {
+        signal?.throwIfAborted();
+        return priorVideo;
+      });
+
+      const { result } = renderHook(
+        () => useVideoZaps(TARGET, { verifyDleq: vi.fn(async () => true) }),
+        { wrapper: createWrapper() },
+      );
+
+      await waitFor(() => expect(result.current.count).toBe(1));
+      expect(result.current.cashuTotalSats).toBe(15);
+      expect(mocks.fetchEventById).toHaveBeenCalledWith(expect.any(String), priorVideo.id, expect.anything());
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
   it('skips fetching recipient 10019 when video has no 9321 nutzaps', async () => {
     mocks.fetchVideoZaps.mockResolvedValue({
       status: 'ok',

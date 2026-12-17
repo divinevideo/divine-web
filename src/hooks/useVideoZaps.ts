@@ -265,14 +265,14 @@ export function useVideoZaps(
       gcTime: 10 * 60_000,
       retry: false,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(REVISION_LOOKUP_TIMEOUT_MS)]);
         const filters: NostrFilter[] = [{ ids: [revisionId], limit: 1 }];
         let events: NostrEvent[] = [];
         let relayFailed = false;
         try {
+          const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(REVISION_LOOKUP_TIMEOUT_MS)]);
           events = typeof (nostr as Partial<RelaySource>).relay === 'function'
-            ? await readUntilEose(nostr as RelaySource, PRIMARY_RELAY.url, filters, lookupSignal)
-            : await nostr.query(filters, { signal: lookupSignal, relays: [PRIMARY_RELAY.url] });
+            ? await readUntilEose(nostr as RelaySource, PRIMARY_RELAY.url, filters, relaySignal)
+            : await nostr.query(filters, { signal: relaySignal, relays: [PRIMARY_RELAY.url] });
         } catch (err) {
           if (signal.aborted) throw err;
           relayFailed = true;
@@ -280,19 +280,17 @@ export function useVideoZaps(
         if (events.some((event) => event.id === revisionId && isVerifiedHistoricalVideoRevision(event, target!))) {
           return true;
         }
-        try {
-          const restEvent = await fetchEventById(apiUrl, revisionId, lookupSignal);
-          if (restEvent && restEvent.id === revisionId && isVerifiedHistoricalVideoRevision(restEvent, target!)) {
-            return true;
-          }
-          if (relayFailed) {
-            throw new Error('Historical revision confirmation failed on relay');
-          }
-          return false;
-        } catch (err) {
-          if (signal.aborted) throw err;
-          throw err;
+        // REST gets its own deadline: a relay that ran out of time must not leave
+        // the fallback with a signal that has already ended.
+        const restSignal = AbortSignal.any([signal, AbortSignal.timeout(REVISION_LOOKUP_TIMEOUT_MS)]);
+        const restEvent = await fetchEventById(apiUrl, revisionId, restSignal);
+        if (restEvent && restEvent.id === revisionId && isVerifiedHistoricalVideoRevision(restEvent, target!)) {
+          return true;
         }
+        if (relayFailed) {
+          throw new Error('Historical revision confirmation failed on relay');
+        }
+        return false;
       },
     })),
   });
