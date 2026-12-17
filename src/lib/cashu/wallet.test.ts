@@ -5079,5 +5079,23 @@ describe('nutzaps from accounts this one has blocked', () => {
     expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
   });
+
+  it('stops showing a nutzap as held during a partial scan once its sender is unblocked, even if collecting it fails', async () => {
+    let blocked = new Set([v.SENDER_PUBKEY]);
+    const { sender, recipient } = await waiting(async () => blocked);
+    const earlier = Math.min(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) - 200;
+    addFillerNutzaps(sender.relay, 120, (index) => earlier + index);
+    sender.relay.ignoresUntil = true;
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Unblocked, so this pass tries to collect it, and the mint cannot be reached.
+    // The scan saw the nutzap, so it is no longer waiting from a blocked sender.
+    blocked = new Set();
+    sender.mint.fault = 'dropped';
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
 });
 
