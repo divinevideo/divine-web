@@ -917,9 +917,12 @@ describe('a quote locked to a wallet key', () => {
     });
     resetObserverKeysetCache();
     vi.stubGlobal('fetch', keysetsCalls);
-    // Warm cache refreshes once on an unseen keyset ID (rotation), and rejects unlisted keysets.
+    // Warm cache reuses /v1/keysets for known non-sat keysets and skips refetch storms
+    // for unknown keyset IDs within the refresh cooldown.
     expect(await verifyObserverDleq('https://observer-mint.example.com', [proof])).toBe(true);
     expect(await verifyObserverDleq('https://observer-mint.example.com', [{ ...proof, id: '00deadbeef123456' }])).toBe(false);
+    expect(await verifyObserverDleq('https://observer-mint.example.com', [{ ...proof, id: '0000000000000001' }])).toBe(false);
+    expect(await verifyObserverDleq('https://observer-mint.example.com', [{ ...proof, id: '0000000000000002' }])).toBe(false);
     const inventoryFetches = keysetsCalls.mock.calls.filter(([u]) => String(u).endsWith('/v1/keysets'));
     expect(inventoryFetches).toHaveLength(1);
 

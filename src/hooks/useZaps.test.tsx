@@ -898,5 +898,92 @@ describe('useZaps', () => {
       expect(mocks.wallet.payInvoice).toHaveBeenCalledTimes(1);
       expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
     });
+
+    it.each(['restricted', 'unknown'] as const)(
+      'payInvoiceWithWebLN refuses to pay an already-issued invoice when standing becomes %s',
+      async (laterStanding) => {
+        mocks.hasWallet = false;
+        const sendPayment = vi.fn()
+          .mockRejectedValueOnce(new Error('user declined'))
+          .mockResolvedValue({ preimage: 'pre' });
+        const webln = { enable: vi.fn(), sendPayment } as unknown as WebLNProvider;
+        const { result } = setup(webln);
+        await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+        await act(() => result.current.zap(21, ''));
+        expect(result.current.invoice).toBe('lnbc1invoice');
+
+        sendPayment.mockClear();
+        mocks.toast.mockClear();
+        mocks.confirmStanding.mockResolvedValueOnce(laterStanding);
+
+        await act(() => result.current.payInvoiceWithWebLN());
+        expect(sendPayment).not.toHaveBeenCalled();
+        expect(result.current.invoice).toBeNull();
+        expect(toastTitles()).toContain(
+          laterStanding === 'restricted' ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle',
+        );
+      },
+    );
+
+    it('payInvoiceWithWebLN ignores concurrent double-taps synchronously', async () => {
+      mocks.hasWallet = false;
+      let resolveStanding!: (value: 'allowed') => void;
+      const sendPayment = vi.fn()
+        .mockRejectedValueOnce(new Error('user declined'))
+        .mockResolvedValue({ preimage: 'pre' });
+      const webln = { enable: vi.fn(), sendPayment } as unknown as WebLNProvider;
+      const { result } = setup(webln);
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+      await act(() => result.current.zap(21, ''));
+      expect(result.current.invoice).toBe('lnbc1invoice');
+
+      sendPayment.mockClear();
+      mocks.confirmStanding.mockClear();
+      mocks.confirmStanding.mockReturnValueOnce(new Promise((resolve) => { resolveStanding = resolve; }));
+
+      await act(async () => {
+        const first = result.current.payInvoiceWithWebLN();
+        const second = result.current.payInvoiceWithWebLN();
+        resolveStanding('allowed');
+        await Promise.all([first, second]);
+      });
+
+      expect(mocks.confirmStanding).toHaveBeenCalledTimes(1);
+      expect(sendPayment).toHaveBeenCalledTimes(1);
+    });
+
+    it('invalidates video-zaps-raw cache after successful zap and payInvoiceWithWebLN', async () => {
+      mocks.hasWallet = false;
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+      const customWrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      );
+      const sendPayment = vi.fn()
+        .mockResolvedValueOnce({ preimage: 'pre1' })
+        .mockRejectedValueOnce(new Error('user declined'))
+        .mockResolvedValueOnce({ preimage: 'pre2' });
+      const webln = { enable: vi.fn(), sendPayment } as unknown as WebLNProvider;
+      const { result } = renderHook(
+        () => useZaps(TARGET, webln, vi.fn()),
+        { wrapper: customWrapper },
+      );
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+      await act(() => result.current.zap(21, ''));
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ['video-zaps-raw', TARGET.event.id],
+      });
+
+      invalidateSpy.mockClear();
+      await act(() => result.current.zap(21, ''));
+      expect(result.current.invoice).toBe('lnbc1invoice');
+      await act(() => result.current.payInvoiceWithWebLN());
+      expect(invalidateSpy).toHaveBeenCalledWith({
+        queryKey: ['video-zaps-raw', TARGET.event.id],
+      });
+    });
   });
 });

@@ -698,9 +698,13 @@ interface VerifiedSatKeyset {
 const OBSERVER_KEYSET_CACHE_LIMIT = 128;
 const OBSERVER_DLEQ_TIMEOUT_MS = 8_000;
 const OBSERVER_INVENTORY_TTL_MS = 60_000;
+const OBSERVER_INVENTORY_REFRESH_COOLDOWN_MS = 5_000;
 
 const observerSatKeysetCache = new Map<string, VerifiedSatKeyset>();
-const observerMintInventoryCache = new Map<string, { expiresAt: number; unitsByKeysetId: Map<string, string> }>();
+const observerMintInventoryCache = new Map<
+  string,
+  { fetchedAt: number; expiresAt: number; unitsByKeysetId: Map<string, string> }
+>();
 
 function rememberBounded<V>(cache: Map<string, V>, key: string, value: V): void {
   if (cache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
@@ -733,10 +737,14 @@ async function loadObserverMintInventory(
   mintUrl: string,
   signal?: AbortSignal,
   forceRefresh = false,
-): Promise<{ unitsByKeysetId: Map<string, string>; fromCache: boolean }> {
+): Promise<{ unitsByKeysetId: Map<string, string>; canRefresh: boolean }> {
+  const now = Date.now();
   const cached = observerMintInventoryCache.get(mintUrl);
-  if (!forceRefresh && cached && Date.now() < cached.expiresAt) {
-    return { unitsByKeysetId: cached.unitsByKeysetId, fromCache: true };
+  if (!forceRefresh && cached && now < cached.expiresAt) {
+    return {
+      unitsByKeysetId: cached.unitsByKeysetId,
+      canRefresh: now - cached.fetchedAt >= OBSERVER_INVENTORY_REFRESH_COOLDOWN_MS,
+    };
   }
   const payload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, signal) as {
     keysets?: Array<{ id?: unknown; unit?: unknown }>;
@@ -749,11 +757,13 @@ async function loadObserverMintInventory(
       }
     }
   }
+  const fetchedAt = Date.now();
   rememberBounded(observerMintInventoryCache, mintUrl, {
-    expiresAt: Date.now() + OBSERVER_INVENTORY_TTL_MS,
+    fetchedAt,
+    expiresAt: fetchedAt + OBSERVER_INVENTORY_TTL_MS,
     unitsByKeysetId,
   });
-  return { unitsByKeysetId, fromCache: false };
+  return { unitsByKeysetId, canRefresh: false };
 }
 
 async function loadVerifiedObserverSatKeyset(
@@ -768,8 +778,8 @@ async function loadVerifiedObserverSatKeyset(
   if (cached) return cached;
 
   let inventory = await loadObserverMintInventory(mintUrl, signal);
-  if (!inventory.unitsByKeysetId.has(keysetId) && inventory.fromCache) {
-    // Refresh once on a warm cache miss in case the mint rotated keysets.
+  if (!inventory.unitsByKeysetId.has(keysetId) && inventory.canRefresh) {
+    // Refresh once on a warm cache miss after the cooldown in case the mint rotated keysets.
     inventory = await loadObserverMintInventory(mintUrl, signal, true);
   }
   if (inventory.unitsByKeysetId.get(keysetId) !== WALLET_UNIT) {

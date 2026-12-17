@@ -1242,7 +1242,7 @@ describe('funnelcakeClient', () => {
       expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
 
-    it('fetchUserNutzapInfo keeps caller-deadline timeouts and recordHealth:false out of the shared circuit breaker', async () => {
+    it('fetchUserNutzapInfo keeps caller-deadline timeouts out of the shared circuit breaker', async () => {
       const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
       vi.mocked(recordFunnelcakeFailure).mockClear();
       vi.mocked(recordFunnelcakeSuccess).mockClear();

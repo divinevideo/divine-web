@@ -176,6 +176,17 @@ export function useZaps(
     setIssuedInvoice(null);
   }, []);
 
+  // Say why a zap is refused: a restriction, or a check that could not be made. Not the same thing.
+  const refuse = (standing: 'restricted' | 'unknown') => {
+    const restricted = standing === 'restricted';
+    setIssuedInvoice(null);
+    toast({
+      title: t(restricted ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle'),
+      description: t(restricted ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),
+      variant: 'destructive',
+    });
+  };
+
   const zap = async (amount: number, comment: string) => {
     if (!Number.isSafeInteger(amount) || amount <= 0) return;
 
@@ -189,7 +200,7 @@ export function useZaps(
     const succeed = (description: string) => {
       setIssuedInvoice(null);
       if (target.event) {
-        void queryClient.invalidateQueries({ queryKey: ['video-zaps', target.event.id] });
+        void queryClient.invalidateQueries({ queryKey: ['video-zaps-raw', target.event.id] });
       }
       toast({ title: t('zapDialog.zappedTitle'), description });
       onZapSuccess?.();
@@ -198,16 +209,6 @@ export function useZaps(
       setIssuedInvoice(null);
       toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
       onZapSuccess?.();
-    };
-    // Say why a zap is refused: a restriction, or a check that could not be made. Not the same thing.
-    const refuse = (standing: 'restricted' | 'unknown') => {
-      const restricted = standing === 'restricted';
-      setIssuedInvoice(null);
-      toast({
-        title: t(restricted ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle'),
-        description: t(restricted ? 'zapDialog.pausedDescription' : 'zapDialog.checkFailedDescription'),
-        variant: 'destructive',
-      });
     };
     // The built-in wallet stopped because the account may no longer pay: it was
     // restricted, or its standing could no longer be confirmed, after the check
@@ -359,13 +360,19 @@ export function useZaps(
 
   /** Pay the already-issued Lightning invoice directly via WebLN without restarting the zap flow. */
   const payInvoiceWithWebLN = async () => {
-    if (!issuedInvoice || !webln || isZapping) return;
+    if (!issuedInvoice || !webln || zapping.current) return;
+    zapping.current = true;
     setIsZapping(true);
     try {
+      const standing = await confirmStanding();
+      if (standing !== 'allowed') {
+        refuse(standing);
+        return;
+      }
       await webln.sendPayment(issuedInvoice.bolt11);
       setIssuedInvoice(null);
       if (target?.event) {
-        void queryClient.invalidateQueries({ queryKey: ['video-zaps', target.event.id] });
+        void queryClient.invalidateQueries({ queryKey: ['video-zaps-raw', target.event.id] });
       }
       toast({
         title: t('zapDialog.zappedTitle'),
@@ -386,6 +393,7 @@ export function useZaps(
         variant: 'destructive',
       });
     } finally {
+      zapping.current = false;
       setIsZapping(false);
     }
   };

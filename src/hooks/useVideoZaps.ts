@@ -3,7 +3,6 @@
 
 import { useMemo } from 'react';
 import {
-  keepPreviousData,
   useInfiniteQuery,
   useQueries,
   useQuery,
@@ -326,7 +325,13 @@ export function useVideoZaps(
       confirmedRevisionIds ? Array.from(confirmedRevisionIds).sort().join(',') : '',
     ],
     enabled: enabled && !isAuthoritativelyDenied && hasRawPages && allRawEvents.length > 0,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) => {
+      const prevKey = previousQuery?.queryKey;
+      if (Array.isArray(prevKey) && prevKey[1] === videoId && prevKey[2] === (targetCoordinate ?? '')) {
+        return previousData;
+      }
+      return undefined;
+    },
     staleTime: 60_000,
     retry: false,
     queryFn: ({ signal }) => verifyVideoZaps({
