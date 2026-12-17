@@ -1579,6 +1579,48 @@ describe('nutzaps', () => {
     expect(initialWriteFail.wallet.getSnapshot().total).toBe(100);
   });
 
+  it('locks no ecash when the account is restricted while routing is being refreshed', async () => {
+    let paused = false;
+    const s = sender({ paused: () => paused });
+    await s.wallet.load();
+    await fund(s, 100);
+    const sendLockedSpy = vi.spyOn(s.mint, 'sendLocked');
+
+    const result = await s.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => {
+        paused = true;
+        return recipientInfo();
+      },
+    });
+
+    expect(result).toEqual({ status: 'failed', reason: 'paused' });
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+    expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(0);
+    expect((await s.store.read()).pendingOps).toHaveLength(0);
+    expect(s.wallet.getSnapshot().total).toBe(100);
+  });
+
+  it('locks no ecash when the account is restricted while the swap is being prepared', async () => {
+    let paused = false;
+    const s = sender({ paused: () => paused });
+    await s.wallet.load();
+    await fund(s, 100);
+    const original = s.mint.sendLocked.bind(s.mint);
+    vi.spyOn(s.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      paused = true;
+      return original(m, p, a, l, beforeSend);
+    });
+
+    const result = await s.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => recipientInfo(),
+    });
+
+    expect(result).toEqual({ status: 'failed', reason: 'paused' });
+    expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(0);
+    expect((await s.store.read()).pendingOps).toHaveLength(0);
+    expect(s.wallet.getSnapshot().total).toBe(100);
+  });
+
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {
     const s = sender();
     await s.wallet.load();

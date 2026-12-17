@@ -1688,6 +1688,8 @@ export class CashuWallet {
         }
         activeInfo = refreshed;
       }
+      // The account may have been restricted while routing was being fetched.
+      if (this.paused) return { status: 'failed', reason: 'paused' };
       if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
         return { status: 'failed', reason: 'routing-expired' };
       }
@@ -1713,7 +1715,7 @@ export class CashuWallet {
       const recordLock = this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap });
       class PreCommitAbort extends Error {
         constructor(
-          readonly reason: 'routing-expired' | 'storage-error',
+          readonly reason: 'paused' | 'routing-expired' | 'storage-error',
           readonly detail?: string,
         ) {
           super(detail ?? reason);
@@ -1727,6 +1729,8 @@ export class CashuWallet {
           amount,
           activeInfo.lockPubkey,
           async (outputs, spends) => {
+            // Asked again at the last point before anything is committed.
+            if (this.paused) throw new PreCommitAbort('paused');
             if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
               throw new PreCommitAbort('routing-expired');
             }
