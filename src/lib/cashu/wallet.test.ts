@@ -4867,6 +4867,55 @@ describe('nutzaps from accounts this one has blocked', () => {
     expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
   });
 
+  it('drops a recovered nutzap from heldNutzaps when refresh or claimNutzaps settles it while the block list cannot be read', async () => {
+    let readable = true;
+    const { sender, recipient } = await waiting(async () => {
+      if (!readable) throw new Error('Relay ended the read before sending all stored events');
+      return new Set([v.SENDER_PUBKEY]);
+    });
+    const info = parseNutzapInfo(sender.relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Lose the mint answer for the first nutzap during manual collect; fail restore so it stays pending.
+    sender.mint.fault = 'answer-lost';
+    sender.mint.failRestore = true;
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Add a second blocked nutzap so we also verify unresolved holds stay intact when blocked === null.
+    sender.mint.fault = 'none';
+    expect(await sender.wallet.sendNutzap(info, 13, target, '')).toMatchObject({ status: 'paid' });
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 2, total: 34 });
+
+    // Now the block list cannot be read while refresh() recovers the first pending receive.
+    readable = false;
+    sender.mint.failRestore = false;
+    await recipient.wallet.refresh();
+    expect(recipient.wallet.getSnapshot().total).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 13 });
+
+    // An automatic claimNutzaps pass with unreadable block list keeps the remaining unresolved hold.
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().total).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 13 });
+
+    // Recovering directly via claimNutzaps() (without prior refresh()) also clears the settled hold.
+    readable = true;
+    sender.mint.fault = 'answer-lost';
+    sender.mint.failRestore = true;
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 13 });
+
+    readable = false;
+    sender.mint.fault = 'none';
+    sender.mint.failRestore = false;
+    expect(await recipient.wallet.claimNutzaps()).toBe(13);
+    expect(recipient.wallet.getSnapshot().total).toBe(34);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
   it('stops showing a nutzap that turned out to be spent already when the person asked for it', async () => {
     const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
     await recipient.wallet.claimNutzaps();

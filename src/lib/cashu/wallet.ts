@@ -403,9 +403,34 @@ export class CashuWallet {
     };
   }
 
+  private refreshHeldSummary(): boolean {
+    let total = 0;
+    for (const amount of this.heldNutzapsById.values()) total += amount;
+    const nextHeld = { count: this.heldNutzapsById.size, total };
+    if (nextHeld.count === this.heldNutzaps.count && nextHeld.total === this.heldNutzaps.total) {
+      return false;
+    }
+    this.heldNutzaps = nextHeld;
+    return true;
+  }
+
+  private pruneRedeemedHeld(redeemedNutzaps: readonly string[]): void {
+    if (this.heldNutzapsById.size === 0 || redeemedNutzaps.length === 0) return;
+    const redeemed = new Set(redeemedNutzaps);
+    let removed = false;
+    for (const id of Array.from(this.heldNutzapsById.keys())) {
+      if (redeemed.has(id)) {
+        this.heldNutzapsById.delete(id);
+        removed = true;
+      }
+    }
+    if (removed) this.refreshHeldSummary();
+  }
+
   /** Publish a snapshot, from the given state or the last one read. */
   private emit(state: WalletState = this.lastState): void {
     this.lastState = state;
+    this.pruneRedeemedHeld(state.redeemedNutzaps);
     this.snapshot = this.buildSnapshot(state);
     for (const listener of this.listeners) listener();
   }
@@ -1962,11 +1987,7 @@ export class CashuWallet {
             this.heldNutzapsById.set(id, amount);
           }
         }
-        let total = 0;
-        for (const amount of this.heldNutzapsById.values()) total += amount;
-        const nextHeld = { count: this.heldNutzapsById.size, total };
-        if (nextHeld.count !== this.heldNutzaps.count || nextHeld.total !== this.heldNutzaps.total) {
-          this.heldNutzaps = nextHeld;
+        if (this.refreshHeldSummary()) {
           this.emit();
         }
       }
