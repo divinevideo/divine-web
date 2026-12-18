@@ -1721,8 +1721,53 @@ describe('nutzaps', () => {
       refreshRouting: async () => expiringInfo,
     })).toEqual({ status: 'failed', reason: 'routing-expired' });
     expect(expiredSwapSubmitted).toBe(false);
-    expect((await expiredCase.store.read()).pendingOps).toHaveLength(0);
+    const expiredState = await expiredCase.store.read();
+    expect(expiredState.pendingOps).toHaveLength(0);
+    expect(expiredState.settledLockOps).toContainEqual(
+      expect.objectContaining({ status: 'unsigned' }),
+    );
     expect(expiredCase.wallet.getSnapshot().total).toBe(100);
+
+    // 3. A concurrent settleEarlierNutzap that saw the lock journal before
+    // cleanup reads the recorded 'unsigned' outcome instead of reporting pending.
+    let releaseCleanup!: () => void;
+    let notifyObserved!: () => void;
+    const observedJournal = new Promise<void>((resolve) => {
+      notifyObserved = resolve;
+    });
+    const cleanupGate = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    let concurrentClockMs = 1_765_500_000_000;
+    const concurrentCase = sender({ now: () => concurrentClockMs });
+    await concurrentCase.wallet.load();
+    await fund(concurrentCase, 100);
+    const origConcurrentUpdate = concurrentCase.store.update.bind(concurrentCase.store);
+    let sawLockWrite = false;
+    vi.spyOn(concurrentCase.store, 'update').mockImplementation(async (change) => {
+      if (!sawLockWrite) {
+        const next = await origConcurrentUpdate(change);
+        if (next.pendingOps.some((op) => op.kind === 'lock')) {
+          sawLockWrite = true;
+          concurrentClockMs = 1_765_500_010_000;
+          notifyObserved();
+          await cleanupGate;
+        }
+        return next;
+      }
+      return origConcurrentUpdate(change);
+    });
+    const concurrentSend = concurrentCase.wallet.sendNutzap(expiringInfo, 21, target, '', {
+      refreshRouting: async () => expiringInfo,
+    });
+    await observedJournal;
+    const concurrentSettle = concurrentCase.wallet.settleEarlierNutzap(target);
+    // Let settleEarlierNutzap read the store with pendingOps before releasing cleanup.
+    await Promise.resolve();
+    await Promise.resolve();
+    releaseCleanup();
+    expect(await concurrentSend).toEqual({ status: 'failed', reason: 'routing-expired' });
+    expect(await concurrentSettle).toBeNull();
   });
 
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {

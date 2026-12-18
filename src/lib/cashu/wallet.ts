@@ -1765,6 +1765,7 @@ export class CashuWallet {
               try {
                 await this.update((next) => {
                   forgetOperation(next, operationId);
+                  recordSettledLockOp(next, { id: operationId, status: 'unsigned' });
                 });
               } catch (error) {
                 if (afterRecord === 'paused') {
