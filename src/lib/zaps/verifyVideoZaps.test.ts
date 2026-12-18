@@ -641,7 +641,13 @@ describe('verifyVideoZaps', () => {
     expect(verifyDleq).not.toHaveBeenCalled();
   });
 
-  it('isolates per-mint deadlines so an interleaved slow mint does not drop a healthy mint receipt', async () => {
+  // Receipts are verified one mint at a time, starting with the mint whose
+  // receipt is oldest. When that is the slow mint, the healthy mint's receipts
+  // are verified only if the healthy mint has a deadline of its own.
+  it.each([
+    ['between two healthy-mint receipts', 2],
+    ['the oldest', 0],
+  ])('gives each mint its own deadline when the slow mint receipt is %s', async (_label, slowOffset) => {
     vi.useFakeTimers();
     try {
       const sk = generateSecretKey();
@@ -666,7 +672,7 @@ describe('verifyVideoZaps', () => {
       }, sk);
 
       const healthyFirst = makeNutzap(MINT_1, V9_NUTZAP.created_at + 1, '11');
-      const slowInterleaved = makeNutzap(slowMint, V9_NUTZAP.created_at + 2, '22');
+      const slowReceipt = makeNutzap(slowMint, V9_NUTZAP.created_at + slowOffset, '22');
       const healthySecond = makeNutzap(MINT_1, V9_NUTZAP.created_at + 3, '33');
 
       const verifyDleq = vi.fn((mint: string, _proofs: unknown, mintSignal?: AbortSignal) => {
@@ -685,7 +691,7 @@ describe('verifyVideoZaps', () => {
       });
 
       const pending = verifyVideoZaps({
-        events: [healthyFirst, slowInterleaved, healthySecond],
+        events: [healthyFirst, slowReceipt, healthySecond],
         target: TARGET,
         recipientNutzapInfo: {
           ...RECIPIENT_INFO,
