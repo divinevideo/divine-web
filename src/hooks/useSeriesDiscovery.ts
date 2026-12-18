@@ -151,6 +151,7 @@ export function buildDiscoveredSeriesItem(
   previewVideosById: ReadonlyMap<string, ParsedVideoData> = new Map(),
   relayDeletedAt?: number,
   eventDeleted = false,
+  hydratedEventId?: string,
 ): DiscoveredSeriesItem | null {
   const owner = card.pubkey.toLowerCase();
   const coordinate = buildSeriesCoordinate(owner, card.d_tag);
@@ -163,9 +164,13 @@ export function buildDiscoveredSeriesItem(
     return null;
   }
 
-  // If the specific REST card event_id was deleted by the owner and no surviving recreation
+  // If the displayed event ID was deleted by the owner and no surviving recreation
   // exists on relays, never fall back to constructing a stale REST-only card.
-  if (card.event_id && (eventDeleted || isSeriesEventDeleted(owner, card.event_id)) && !hydratedList) {
+  const displayedEventId = hydratedEventId || card.event_id || undefined;
+  if (displayedEventId && (eventDeleted || isSeriesEventDeleted(owner, displayedEventId)) && !hydratedList) {
+    return null;
+  }
+  if (hydratedEventId && isSeriesEventDeleted(owner, hydratedEventId)) {
     return null;
   }
 
@@ -236,12 +241,12 @@ export function buildDiscoveredSeriesItem(
 
   return {
     coordinate,
-    eventId: card.event_id || undefined,
+    eventId: displayedEventId,
     pubkey: owner,
     listId: card.d_tag,
-    title: hydratedList?.name || card.title?.trim() || card.d_tag,
-    description: hydratedList?.description || card.description?.trim() || undefined,
-    image: hydratedList?.image || card.image || undefined,
+    title: hydratedList ? (hydratedList.name || card.d_tag) : (card.title?.trim() || card.d_tag),
+    description: hydratedList ? (hydratedList.description || undefined) : (card.description?.trim() || undefined),
+    image: hydratedList ? (hydratedList.image || undefined) : (card.image || undefined),
     episodeCount: episodeEntries ? episodeEntries.length : Math.max(card.item_count, previews.length),
     updatedAt: hydratedList?.createdAt ?? parseUpdatedAt(card.updated_at),
     previews,
@@ -304,6 +309,7 @@ export function useSeriesDiscovery() {
       // Hydrate the page's series lists, deletion events, and preview video events from relays so
       // episode numbers, deletions, recreations, and ?play= targets match authoritative relay state.
       const hydratedByCoord = new Map<string, VideoList>();
+      const hydratedEventIdByCoord = new Map<string, string>();
       const previewVideosById = new Map<string, ParsedVideoData>();
       let deletedAtByCoord = new Map<string, number>();
       const deletedEventKeySet = new Set<string>();
@@ -391,8 +397,27 @@ export function useSeriesDiscovery() {
               && !isSeriesEventDeleted(event.pubkey, event.id)
             ),
           );
+          const winningEventByCoord = new Map<string, NostrEvent>();
+          for (const event of survivingListEvents) {
+            const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+            if (!dTag) continue;
+            const coord = buildSeriesCoordinate(event.pubkey, dTag);
+            const existing = winningEventByCoord.get(coord);
+            if (
+              !existing
+              || event.created_at > existing.created_at
+              || (event.created_at === existing.created_at && event.id < existing.id)
+            ) {
+              winningEventByCoord.set(coord, event);
+            }
+          }
           for (const list of deduplicateVideoLists(survivingListEvents)) {
-            hydratedByCoord.set(buildSeriesCoordinate(list.pubkey, list.id), list);
+            const coord = buildSeriesCoordinate(list.pubkey, list.id);
+            hydratedByCoord.set(coord, list);
+            const winningEvent = winningEventByCoord.get(coord);
+            if (winningEvent) {
+              hydratedEventIdByCoord.set(coord, winningEvent.id);
+            }
           }
         }
         if (videosResult.status === 'fulfilled') {
@@ -413,6 +438,7 @@ export function useSeriesDiscovery() {
           previewVideosById,
           deletedAtByCoord.get(coord),
           eventDeleted,
+          hydratedEventIdByCoord.get(coord),
         );
         if (item) {
           series.push(item);
@@ -438,7 +464,7 @@ export function useSeriesDiscovery() {
         if (seen.has(item.coordinate)) continue;
         const localDeletedAt = getLocalSeriesDeletedAt(item.coordinate);
         if (isDeletedWithoutNewerRevision(localDeletedAt, item.hydratedList)) continue;
-        if (item.eventId && !item.hydratedList && isSeriesEventDeleted(item.pubkey, item.eventId)) continue;
+        if (item.eventId && isSeriesEventDeleted(item.pubkey, item.eventId)) continue;
         if (feedBlocklist.has(item.pubkey.toLowerCase())) continue;
         if (checkContent({ pubkey: item.pubkey, text: `${item.title} ${item.description ?? ''}` }).shouldFilter) {
           continue;

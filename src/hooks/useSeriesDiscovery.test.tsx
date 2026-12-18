@@ -10,7 +10,9 @@ import {
   isFunnelcakeAvailable,
   recordFunnelcakeFailure,
   recordFunnelcakeSuccess,
+  releaseFunnelcakeHalfOpenProbe,
   resetAllFunnelcakeCircuits,
+  tryAcquireFunnelcakeHalfOpenProbe,
 } from '@/lib/funnelcakeHealth';
 import { markSeriesDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
 import { useSeriesDiscovery } from './useSeriesDiscovery';
@@ -638,7 +640,104 @@ describe('useSeriesDiscovery', () => {
     expect(third.result.current.series.map((s) => s.title)).toEqual(['Recreated Series']);
   });
 
-  it('allows a single half-open circuit breaker probe after the 30-second cooldown until it settles', () => {
+  it('tracks the hydrated event ID across pages for event-ID deletion and respects cleared optional fields when hydrated', async () => {
+    const restEventId = '1'.repeat(64);
+    const hydratedEventId = '2'.repeat(64);
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              event_id: restEventId,
+              kind: 30005,
+              pubkey: CREATOR,
+              d_tag: 'cleared-fields-series',
+              title: 'Old Title',
+              description: 'Stale REST description',
+              image: 'https://media.divine.video/stale.jpg',
+              item_count: 1,
+              member_count: 0,
+              is_series: true,
+              updated_at: '2026-12-10T10:00:00Z',
+              previews: [],
+            },
+          ],
+          pagination: { has_more: true, next_cursor: 'page-2' },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              event_id: hydratedEventId,
+              kind: 30005,
+              pubkey: CREATOR,
+              d_tag: 'page-2-copy',
+              title: 'Page 2 Copy',
+              description: '',
+              item_count: 1,
+              member_count: 0,
+              is_series: true,
+              updated_at: '2026-12-10T09:00:00Z',
+              previews: [],
+            },
+          ],
+          pagination: { has_more: false },
+        }),
+      });
+
+    mockQuery
+      // Page 1 lists: hydrated revision has cleared description & image and a distinct event ID.
+      .mockResolvedValueOnce([{
+        id: hydratedEventId,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 300,
+        content: '',
+        sig: '8'.repeat(128),
+        tags: [
+          ['d', 'cleared-fields-series'],
+          ['title', 'Fresh Title'],
+          ['series', 'true'],
+          ['a', `34236:${CREATOR}:ep-1`],
+        ],
+      }])
+      // Page 1 deletions: none yet.
+      .mockResolvedValueOnce([])
+      // Page 2 lists: none.
+      .mockResolvedValueOnce([])
+      // Page 2 deletions: owner deleted `hydratedEventId` by #e!
+      .mockResolvedValueOnce([{
+        id: '9'.repeat(64),
+        pubkey: CREATOR,
+        kind: 5,
+        created_at: 400,
+        content: '',
+        sig: 'a'.repeat(128),
+        tags: [['e', hydratedEventId]],
+      }]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.series).toHaveLength(1);
+    expect(result.current.series[0]).toMatchObject({
+      title: 'Fresh Title',
+      description: undefined,
+      image: undefined,
+      eventId: hydratedEventId,
+    });
+
+    await result.current.fetchNextPage();
+    await waitFor(() => expect(result.current.series).toEqual([]));
+  });
+
+  it('keeps availability checks pure, reserves a single half-open probe on dispatch, and releases it on abort', async () => {
     vi.useFakeTimers();
     try {
       const apiUrl = 'https://api.divine.video';
@@ -648,13 +747,24 @@ describe('useSeriesDiscovery', () => {
       expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
 
       vi.advanceTimersByTime(31_000);
-      // First caller gets the single half-open probe; concurrent caller waits.
+      // Multiple pure status checks (e.g. React Query `enabled` + `queryFn`) must NOT consume the probe.
       expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
-      expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+      expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
 
-      // Once the probe succeeds, the circuit closes for all callers.
+      // Dispatching a request acquires the single probe slot; concurrent callers wait.
+      expect(tryAcquireFunnelcakeHalfOpenProbe(apiUrl)).toBe('probe');
+      expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+      expect(tryAcquireFunnelcakeHalfOpenProbe(apiUrl)).toBe('blocked');
+
+      // Caller abort releases the probe slot without recording a backend failure.
+      releaseFunnelcakeHalfOpenProbe(apiUrl);
+      expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+
+      // Re-acquire and settle with success -> circuit closes.
+      expect(tryAcquireFunnelcakeHalfOpenProbe(apiUrl)).toBe('probe');
       recordFunnelcakeSuccess(apiUrl);
       expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+      expect(tryAcquireFunnelcakeHalfOpenProbe(apiUrl)).toBe('closed');
     } finally {
       vi.useRealTimers();
     }

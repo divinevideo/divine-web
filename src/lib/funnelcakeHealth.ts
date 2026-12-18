@@ -32,13 +32,13 @@ export function getFunnelcakeStatus(apiUrl: string): FunnelcakeHealthStatus {
 }
 
 /**
- * Check if Funnelcake API is available (circuit is closed)
- * Returns false if circuit is open (too many failures)
+ * Check if Funnelcake API is available (circuit is closed or ready for a half-open probe).
+ * Pure read-only check — never consumes the half-open probe slot.
  */
 export function isFunnelcakeAvailable(apiUrl: string): boolean {
   const status = getFunnelcakeStatus(apiUrl);
 
-  // Circuit is open - check if enough time has passed for retry
+  // Circuit is open - check if enough time has passed for a half-open probe
   if (status.errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
     const timeSinceLastCheck = Date.now() - status.lastChecked;
     if (timeSinceLastCheck < CIRCUIT_BREAKER_RESET_MS) {
@@ -49,13 +49,41 @@ export function isFunnelcakeAvailable(apiUrl: string): boolean {
       debugLog(`[FunnelcakeHealth] Circuit half-open probe already in flight for ${apiUrl}`);
       return false;
     }
-    // Enough time has passed, allow one single-flight probe retry
-    halfOpenProbeInFlight.add(apiUrl);
-    debugLog(`[FunnelcakeHealth] Circuit half-open for ${apiUrl}, allowing retry`);
+    debugLog(`[FunnelcakeHealth] Circuit half-open for ${apiUrl}, ready for probe`);
     return true;
   }
 
   return status.available;
+}
+
+/**
+ * Reserve the single half-open recovery probe at request dispatch time.
+ * Returns:
+ * - 'closed' when the circuit is closed (normal request)
+ * - 'probe' when the circuit is half-open and this caller acquired the single probe slot
+ * - 'blocked' when the circuit is open or another half-open probe is already in flight
+ */
+export function tryAcquireFunnelcakeHalfOpenProbe(apiUrl: string): 'closed' | 'probe' | 'blocked' {
+  const status = getFunnelcakeStatus(apiUrl);
+  if (status.errorCount < CIRCUIT_BREAKER_THRESHOLD) {
+    return status.available ? 'closed' : 'blocked';
+  }
+  const timeSinceLastCheck = Date.now() - status.lastChecked;
+  if (timeSinceLastCheck < CIRCUIT_BREAKER_RESET_MS || halfOpenProbeInFlight.has(apiUrl)) {
+    return 'blocked';
+  }
+  halfOpenProbeInFlight.add(apiUrl);
+  debugLog(`[FunnelcakeHealth] Acquired half-open probe for ${apiUrl}`);
+  return 'probe';
+}
+
+/**
+ * Release an in-flight half-open probe when the request is cancelled/aborted before settling.
+ */
+export function releaseFunnelcakeHalfOpenProbe(apiUrl: string): void {
+  if (halfOpenProbeInFlight.delete(apiUrl)) {
+    debugLog(`[FunnelcakeHealth] Released aborted half-open probe for ${apiUrl}`);
+  }
 }
 
 /**

@@ -590,9 +590,11 @@ describe('ListDetailPage permissions', () => {
     );
   });
 
-  it('resolves supplied seriesEpisodeCoordinate across removal, index shifts, and reordering without positional fallback', async () => {
+  it('resolves supplied seriesEpisodeCoordinate across removal, index shifts, reordering, and list conversion without positional fallback', async () => {
+    const epAId = '1'.repeat(64);
+    const epBId = '2'.repeat(64);
     const epA = {
-      id: 'epA-id',
+      id: epAId,
       pubkey: OWNER,
       kind: 34236,
       vineId: 'ep-a',
@@ -602,7 +604,7 @@ describe('ListDetailPage permissions', () => {
       listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
     };
     const epB = {
-      id: 'epB-id',
+      id: epBId,
       pubkey: OWNER,
       kind: 34236,
       vineId: 'ep-b',
@@ -637,7 +639,7 @@ describe('ListDetailPage permissions', () => {
       },
       listEvent: onlyBSeries,
     });
-    expect(await screen.findByText('Ep 1:epB-id')).toBeInTheDocument();
+    expect(await screen.findByText(`Ep 1:${epBId}`)).toBeInTheDocument();
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
     removedView.unmount();
 
@@ -653,7 +655,7 @@ describe('ListDetailPage permissions', () => {
     });
     await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
     expect(mockEnterFullscreen).toHaveBeenCalledWith(
-      [expect.objectContaining({ id: 'epB-id' })],
+      [expect.objectContaining({ id: epBId })],
       0,
       expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
     );
@@ -673,7 +675,7 @@ describe('ListDetailPage permissions', () => {
       ],
     };
     mockFetchListVideos.mockResolvedValue([epB, epA]);
-    renderPage(OUTSIDER, {
+    const reorderedView = renderPage(OUTSIDER, {
       initialPath: {
         pathname: `/list/${OWNER}/list-1`,
         search: '?play=0',
@@ -683,9 +685,34 @@ describe('ListDetailPage permissions', () => {
     });
     await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
     expect(mockEnterFullscreen).toHaveBeenCalledWith(
-      [expect.objectContaining({ id: 'epB-id' }), expect.objectContaining({ id: 'epA-id' })],
+      [expect.objectContaining({ id: epBId }), expect.objectContaining({ id: epAId })],
       1,
       expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
     );
+    reorderedView.unmount();
+    mockEnterFullscreen.mockClear();
+
+    // Case 4: owner converted the series into an ordinary list; stale seriesEpisodeCoordinate
+    // link must stay on the grid instead of falling back to positional index 0.
+    const convertedOrdinaryList: NostrEvent = {
+      ...onlyBSeries,
+      created_at: 500,
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Now Ordinary'],
+        ['a', `34236:${OWNER}:ep-b`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epB]);
+    renderPage(OUTSIDER, {
+      initialPath: {
+        pathname: `/list/${OWNER}/list-1`,
+        search: '?play=0',
+        state: { seriesEpisodeCoordinate: `34236:${OWNER}:ep-a` },
+      },
+      listEvent: convertedOrdinaryList,
+    });
+    expect(await screen.findByText(epBId)).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
 });

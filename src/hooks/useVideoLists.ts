@@ -20,7 +20,11 @@ import {
 } from '@/lib/parseVideoListFromEvent';
 import { resolveListPermissions } from '@/lib/listPermissions';
 import { buildSeriesCoordinate, isSeriesList } from '@/lib/series';
-import { markSeriesDeleted } from '@/lib/seriesDiscoveryCache';
+import {
+  getLocalSeriesDeletedAt,
+  isSeriesEventDeleted,
+  markSeriesDeleted,
+} from '@/lib/seriesDiscoveryCache';
 import { debugLog } from '@/lib/debug';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 
@@ -341,9 +345,19 @@ async function fetchAuthoritativeEditableSeries(
     }
   }
 
-  // Also check event-ID deletions targeting the newest returned list events.
+  const localCoordDeletion = getLocalSeriesDeletedAt(coordinate);
+  const effectiveCoordDeletion =
+    latestCoordDeletion !== undefined && localCoordDeletion !== undefined
+      ? Math.max(latestCoordDeletion, localCoordDeletion)
+      : (latestCoordDeletion ?? localCoordDeletion);
+
+  // Exclude events covered by either relay deletion evidence or session-cached Discovery deletions.
   const survivingEvents = listEvents.filter(
-    (event) => !deletedEventIds.has(event.id) && (latestCoordDeletion === undefined || event.created_at > latestCoordDeletion),
+    (event) => (
+      !deletedEventIds.has(event.id)
+      && !isSeriesEventDeleted(owner, event.id)
+      && (effectiveCoordDeletion === undefined || event.created_at > effectiveCoordDeletion)
+    ),
   );
   if (survivingEvents.length === 0) {
     return null;

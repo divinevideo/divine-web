@@ -591,6 +591,90 @@ describe('useVideoLists hooks', () => {
 
       expect(mockPublishAsync).not.toHaveBeenCalled();
     });
+
+    it('rejects stale series metadata edits when Discovery already observed a coordinate or event-ID deletion, but allows genuine newer recreations', async () => {
+      const {
+        markSeriesDeleted,
+        markSeriesEventDeleted,
+        resetDeletedSeriesForTests,
+      } = await import('@/lib/seriesDiscoveryCache');
+      resetDeletedSeriesForTests();
+      const { useCreateVideoList } = await import('./useVideoLists');
+      const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
+
+      // Case 1: coordinate deleted at t=200; lagging relay returns older revision at t=100 without kind-5.
+      markSeriesDeleted(`30005:${TEST_PUBKEY}:lagging-coord`, 200);
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: '1'.repeat(64),
+          created_at: 100,
+          tags: [
+            ['d', 'lagging-coord'],
+            ['title', 'Old'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'lagging-coord',
+          name: 'Renamed',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+          sourceTags: [['d', 'lagging-coord'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+
+      // Case 2: exact event ID deleted; lagging relay still serves that event ID.
+      const deletedEventId = '2'.repeat(64);
+      markSeriesEventDeleted(TEST_PUBKEY, deletedEventId);
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: deletedEventId,
+          created_at: 300,
+          tags: [
+            ['d', 'lagging-event'],
+            ['title', 'Old'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'lagging-event',
+          name: 'Renamed',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+          sourceTags: [['d', 'lagging-event'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 3: genuine newer recreation (t=400 > deletedAt=200, new event ID) succeeds!
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: '3'.repeat(64),
+          created_at: 400,
+          tags: [
+            ['d', 'lagging-coord'],
+            ['title', 'Recreated'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await result.current.mutateAsync({
+        id: 'lagging-coord',
+        name: 'Recreated Renamed',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+        sourceTags: [['d', 'lagging-coord'], ['series', 'true']],
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      resetDeletedSeriesForTests();
+    });
   });
 
   describe('useAddVideoToList', () => {
