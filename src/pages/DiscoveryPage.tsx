@@ -17,7 +17,7 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { buttonVariants } from '@/components/ui/button-variants';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Star, Hash, Flame, Sparkle as Sparkles } from '@phosphor-icons/react';
+import { Star, Hash, Flame, Sparkle as Sparkles, FilmStrip } from '@phosphor-icons/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useCategories } from '@/hooks/useCategories';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
@@ -32,6 +32,10 @@ import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 
 const HashtagExplorer = lazy(() =>
   import('@/components/HashtagExplorer').then((m) => ({ default: m.HashtagExplorer }))
+);
+
+const SeriesDiscoveryTab = lazy(() =>
+  import('@/components/series/SeriesDiscoveryTab').then((m) => ({ default: m.SeriesDiscoveryTab }))
 );
 
 interface DiscoveryTabItem {
@@ -133,6 +137,11 @@ export function DiscoveryPage() {
         value: 'hot',
         label: t('discovery.hot'),
         Icon: Flame,
+      },
+      {
+        value: 'series',
+        label: t('discovery.series', { defaultValue: 'Series' }),
+        Icon: FilmStrip,
       },
       {
         value: 'hashtags',
@@ -268,14 +277,14 @@ export function DiscoveryPage() {
   return (
     <div className="container mx-auto px-4 py-6">
       {pathname !== '/' && <DiscoverySeo pathname={pathname} />}
-      <div className={activeTab === 'hashtags' ? 'max-w-6xl mx-auto' : 'max-w-2xl mx-auto'}>
+      <div className={activeTab === 'hashtags' ? 'max-w-6xl mx-auto' : activeTab === 'series' ? 'max-w-4xl mx-auto' : 'max-w-2xl mx-auto'}>
         <header className="mb-6 space-y-4">
           <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h1 className="text-2xl font-bold">{t('discovery.title')}</h1>
               <p className="text-muted-foreground">{t('discovery.subtitle')}</p>
             </div>
-            {activeTab !== 'hashtags' && (
+            {activeTab !== 'hashtags' && activeTab !== 'series' && (
               <div className="space-y-2 sm:w-60 sm:shrink-0">
                 <div className="flex flex-wrap items-start gap-x-4 gap-y-3 sm:flex-col">
                   <VerifiedOnlyToggle
@@ -437,6 +446,14 @@ export function DiscoveryPage() {
               className="space-y-6"
               key="hot"
             />
+          </DiscoveryTabContent>
+
+          <DiscoveryTabContent value="series" activeTab={activeTab} className="mt-0 space-y-6">
+            {activeTab === 'series' && (
+              <Suspense fallback={null}>
+                <SeriesDiscoveryTab />
+              </Suspense>
+            )}
           </DiscoveryTabContent>
 
           <DiscoveryTabContent value="hashtags" activeTab={activeTab} className="mt-0 space-y-6">

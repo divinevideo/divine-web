@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Les plus populaires selon les boucles Vine originales. L’historique reste dans ce navigateur.",
     "noUnwatchedClassics": "Aucun classique non vu dans ce lot",
     "findingUnwatchedClassics": "Recherche d’autres classiques que tu n’as pas encore vus…",
-    "unwatchedClassicsEnd": "Tu es à jour. Désactive Non vus uniquement pour revoir les classiques."
+    "unwatchedClassicsEnd": "Tu es à jour. Désactive Non vus uniquement pour revoir les classiques.",
+    "series": "Séries"
   },
   "categories": {
     "beauty": "Beaute",
@@ -1763,6 +1764,17 @@
     "dismissNudgeAria": "Fermer",
     "notifySubscribeAria": "M’avertir quand l’épisode {{episode}} sort",
     "notifyErrorTitle": "Impossible de mettre à jour les notifications",
-    "notifyErrorDescription": "Souci de relais. Réessayer ?"
+    "notifyErrorDescription": "Souci de relais. Réessayer ?",
+    "discoveryLoadingAria": "Chargement des séries",
+    "discoveryErrorTitle": "Les séries n’ont pas chargé.",
+    "discoveryErrorDescription": "Souci de relais. Réessayer ?",
+    "discoveryEmptyTitle": "Pas encore de séries.",
+    "discoveryEmptyDescription": "Les histoires en épisodes apparaîtront ici.",
+    "tryAgain": "Réessayer",
+    "loadMore": "Charger plus de séries",
+    "loadingMore": "Chargement…",
+    "shelfHeading": "Séries",
+    "seeAll": "Tout voir",
+    "shelfProgress": "Ép {{watched}} sur {{total}}"
   }
 }

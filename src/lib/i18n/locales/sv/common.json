@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "De populäraste efter ursprungliga Vine-loopar. Visningshistoriken stannar i den här webbläsaren.",
     "noUnwatchedClassics": "Inga osedda klassiker i den här omgången",
     "findingUnwatchedClassics": "Letar efter fler klassiker du inte har sett än…",
-    "unwatchedClassicsEnd": "Du är ikapp. Stäng av Bara osedda för att se klassikerna igen."
+    "unwatchedClassicsEnd": "Du är ikapp. Stäng av Bara osedda för att se klassikerna igen.",
+    "series": "Serier"
   },
   "categories": {
     "beauty": "Skonhet",
@@ -1754,6 +1755,17 @@
     "dismissNudgeAria": "Stäng",
     "notifySubscribeAria": "Meddela mig när avsnitt {{episode}} släpps",
     "notifyErrorTitle": "Kunde inte uppdatera aviseringar",
-    "notifyErrorDescription": "Reläproblem kom i vägen. Försök igen?"
+    "notifyErrorDescription": "Reläproblem kom i vägen. Försök igen?",
+    "discoveryLoadingAria": "Laddar serier",
+    "discoveryErrorTitle": "Serier kunde inte laddas.",
+    "discoveryErrorDescription": "Reläproblem kom i vägen. Försök igen?",
+    "discoveryEmptyTitle": "Inga serier ännu.",
+    "discoveryEmptyDescription": "Berättelser i avsnitt dyker upp här.",
+    "tryAgain": "Försök igen",
+    "loadMore": "Ladda fler serier",
+    "loadingMore": "Laddar…",
+    "shelfHeading": "Serier",
+    "seeAll": "Visa alla",
+    "shelfProgress": "Avsn {{watched}} av {{total}}"
   }
 }

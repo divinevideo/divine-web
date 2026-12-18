@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "الأكثر شعبية حسب مرات التكرار الأصلية على Vine. يبقى سجل المشاهدة في هذا المتصفح.",
     "noUnwatchedClassics": "لا توجد مقاطع كلاسيكية غير مشاهدة في هذه الدفعة",
     "findingUnwatchedClassics": "نبحث عن المزيد من المقاطع الكلاسيكية التي لم تشاهدها بعد…",
-    "unwatchedClassicsEnd": "أنت مطّلع على كل جديد. أوقف خيار غير المشاهدة فقط لإعادة مشاهدة الكلاسيكيات."
+    "unwatchedClassicsEnd": "أنت مطّلع على كل جديد. أوقف خيار غير المشاهدة فقط لإعادة مشاهدة الكلاسيكيات.",
+    "series": "سلاسل"
   },
   "categories": {
     "beauty": "الجمال",
@@ -1858,6 +1859,17 @@
     "dismissNudgeAria": "إغلاق",
     "notifySubscribeAria": "أخبرني عند نزول الحلقة {{episode}}",
     "notifyErrorTitle": "تعذر تحديث الإشعارات",
-    "notifyErrorDescription": "حدثت مشكلة في الاتصال بالمرحل. حاول مجدداً؟"
+    "notifyErrorDescription": "حدثت مشكلة في الاتصال بالمرحل. حاول مجدداً؟",
+    "discoveryLoadingAria": "جارٍ تحميل السلاسل",
+    "discoveryErrorTitle": "تعذر تحميل السلاسل.",
+    "discoveryErrorDescription": "حدثت مشكلة في المرحل. حاول مجدداً؟",
+    "discoveryEmptyTitle": "لا توجد سلاسل بعد.",
+    "discoveryEmptyDescription": "ستظهر القصص المتسلسلة هنا.",
+    "tryAgain": "حاول مجدداً",
+    "loadMore": "تحميل المزيد من السلاسل",
+    "loadingMore": "جارٍ التحميل…",
+    "shelfHeading": "السلاسل",
+    "seeAll": "عرض الكل",
+    "shelfProgress": "حلقة {{watched}} من {{total}}"
   }
 }

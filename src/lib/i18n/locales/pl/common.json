@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Najpopularniejsze według oryginalnych odtworzeń Vine. Historia pozostaje w tej przeglądarce.",
     "noUnwatchedClassics": "Brak nieobejrzanych klasyków w tej partii",
     "findingUnwatchedClassics": "Szukamy kolejnych klasyków, których jeszcze nie obejrzano…",
-    "unwatchedClassicsEnd": "Jesteś na bieżąco. Wyłącz Tylko nieobejrzane, aby wrócić do klasyków."
+    "unwatchedClassicsEnd": "Jesteś na bieżąco. Wyłącz Tylko nieobejrzane, aby wrócić do klasyków.",
+    "series": "Serie"
   },
   "categories": {
     "beauty": "Uroda",
@@ -1774,6 +1775,17 @@
     "dismissNudgeAria": "Zamknij",
     "notifySubscribeAria": "Powiadom mnie, gdy pojawi się odcinek {{episode}}",
     "notifyErrorTitle": "Nie udało się zaktualizować powiadomień",
-    "notifyErrorDescription": "Problem z przekaźnikiem. Spróbować ponownie?"
+    "notifyErrorDescription": "Problem z przekaźnikiem. Spróbować ponownie?",
+    "discoveryLoadingAria": "Ładowanie serii",
+    "discoveryErrorTitle": "Nie udało się załadować serii.",
+    "discoveryErrorDescription": "Problem z przekaźnikiem. Spróbować ponownie?",
+    "discoveryEmptyTitle": "Brak serii.",
+    "discoveryEmptyDescription": "Historie w odcinkach pojawią się tutaj.",
+    "tryAgain": "Spróbuj ponownie",
+    "loadMore": "Załaduj więcej serii",
+    "loadingMore": "Ładowanie…",
+    "shelfHeading": "Serie",
+    "seeAll": "Zobacz wszystkie",
+    "shelfProgress": "Odc {{watched}} z {{total}}"
   }
 }

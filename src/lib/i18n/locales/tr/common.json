@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Orijinal Vine döngü sayısına göre en popülerler. İzleme geçmişi bu tarayıcıda kalır.",
     "noUnwatchedClassics": "Bu grupta izlenmemiş klasik yok",
     "findingUnwatchedClassics": "Henüz izlemediğin daha fazla klasik aranıyor…",
-    "unwatchedClassicsEnd": "Hepsini gördün. Klasikleri tekrar izlemek için Yalnızca izlenmemişler seçeneğini kapat."
+    "unwatchedClassicsEnd": "Hepsini gördün. Klasikleri tekrar izlemek için Yalnızca izlenmemişler seçeneğini kapat.",
+    "series": "Seriler"
   },
   "categories": {
     "beauty": "Guzellik",
@@ -1754,6 +1755,17 @@
     "dismissNudgeAria": "Kapat",
     "notifySubscribeAria": "Bölüm {{episode}} çıktığında bana bildir",
     "notifyErrorTitle": "Bildirimler güncellenemedi",
-    "notifyErrorDescription": "Aktarıcı sorunu oluştu. Tekrar dene?"
+    "notifyErrorDescription": "Aktarıcı sorunu oluştu. Tekrar dene?",
+    "discoveryLoadingAria": "Seriler yükleniyor",
+    "discoveryErrorTitle": "Seriler yüklenemedi.",
+    "discoveryErrorDescription": "Aktarıcı sorunu oluştu. Tekrar dene?",
+    "discoveryEmptyTitle": "Henüz seri yok.",
+    "discoveryEmptyDescription": "Bölümler halinde anlatılan hikayeler burada görünür.",
+    "tryAgain": "Tekrar dene",
+    "loadMore": "Daha fazla seri yükle",
+    "loadingMore": "Yükleniyor…",
+    "shelfHeading": "Seriler",
+    "seeAll": "Tümünü gör",
+    "shelfProgress": "Böl {{watched}} / {{total}}"
   }
 }

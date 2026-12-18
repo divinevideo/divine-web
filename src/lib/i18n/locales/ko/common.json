@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Vine 원본 반복 재생 수가 많은 순입니다. 시청 기록은 이 브라우저에 저장됩니다.",
     "noUnwatchedClassics": "이 목록에 시청하지 않은 클래식이 없어요",
     "findingUnwatchedClassics": "아직 보지 않은 클래식을 더 찾고 있어요…",
-    "unwatchedClassicsEnd": "모두 확인했어요. 클래식을 다시 보려면 시청하지 않은 영상만을 끄세요."
+    "unwatchedClassicsEnd": "모두 확인했어요. 클래식을 다시 보려면 시청하지 않은 영상만을 끄세요.",
+    "series": "시리즈"
   },
   "categories": {
     "beauty": "뷰티",
@@ -1754,6 +1755,17 @@
     "dismissNudgeAria": "닫기",
     "notifySubscribeAria": "{{episode}}화가 올라오면 알림 받기",
     "notifyErrorTitle": "알림을 업데이트하지 못했습니다",
-    "notifyErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?"
+    "notifyErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?",
+    "discoveryLoadingAria": "시리즈 불러오는 중",
+    "discoveryErrorTitle": "시리즈를 불러오지 못했습니다.",
+    "discoveryErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?",
+    "discoveryEmptyTitle": "아직 시리즈가 없습니다.",
+    "discoveryEmptyDescription": "에피소드로 이어지는 이야기가 여기에 표시됩니다.",
+    "tryAgain": "다시 시도",
+    "loadMore": "시리즈 더 보기",
+    "loadingMore": "불러오는 중…",
+    "shelfHeading": "시리즈",
+    "seeAll": "모두 보기",
+    "shelfProgress": "{{watched}}화 / {{total}}화"
   }
 }

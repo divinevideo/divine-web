@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Pinakasikat ayon sa orihinal na Vine loops. Nananatili sa browser na ito ang history ng panonood.",
     "noUnwatchedClassics": "Walang hindi pa napanood na classic sa batch na ito",
     "findingUnwatchedClassics": "Naghahanap pa ng mga classic na hindi mo pa napanood…",
-    "unwatchedClassicsEnd": "Napanood mo na ang lahat. I-off ang Mga hindi pa napanood lang para balikan ang mga classic."
+    "unwatchedClassicsEnd": "Napanood mo na ang lahat. I-off ang Mga hindi pa napanood lang para balikan ang mga classic.",
+    "series": "Mga Serye"
   },
   "categories": {
     "music": "Musika",
@@ -1754,6 +1755,17 @@
     "dismissNudgeAria": "Isara",
     "notifySubscribeAria": "Abisuhan ako kapag lumabas ang Episode {{episode}}",
     "notifyErrorTitle": "Hindi ma-update ang mga abiso",
-    "notifyErrorDescription": "Nagkaproblema sa relay. Subukan ulit?"
+    "notifyErrorDescription": "Nagkaproblema sa relay. Subukan ulit?",
+    "discoveryLoadingAria": "Nilo-load ang mga serye",
+    "discoveryErrorTitle": "Hindi na-load ang mga serye.",
+    "discoveryErrorDescription": "Nagkaproblema sa relay. Subukan ulit?",
+    "discoveryEmptyTitle": "Wala pang mga serye.",
+    "discoveryEmptyDescription": "Lalabas dito ang mga kwentong may episode.",
+    "tryAgain": "Subukan ulit",
+    "loadMore": "Mag-load pa ng serye",
+    "loadingMore": "Naglo-load…",
+    "shelfHeading": "Mga Serye",
+    "seeAll": "Tingnan lahat",
+    "shelfProgress": "Ep {{watched}} ng {{total}}"
   }
 }

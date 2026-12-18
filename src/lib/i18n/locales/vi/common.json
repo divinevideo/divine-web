@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Phổ biến nhất theo vòng lặp gốc trên Vine. Lịch sử xem được lưu trong trình duyệt này.",
     "noUnwatchedClassics": "Không có video kinh điển chưa xem trong nhóm này",
     "findingUnwatchedClassics": "Đang tìm thêm video kinh điển bạn chưa xem…",
-    "unwatchedClassicsEnd": "Bạn đã xem hết. Tắt Chỉ video chưa xem để xem lại các video kinh điển."
+    "unwatchedClassicsEnd": "Bạn đã xem hết. Tắt Chỉ video chưa xem để xem lại các video kinh điển.",
+    "series": "Loạt video"
   },
   "categories": {
     "music": "Âm nhạc",
@@ -1754,6 +1755,17 @@
     "dismissNudgeAria": "Đóng",
     "notifySubscribeAria": "Báo cho tôi khi có Tập {{episode}}",
     "notifyErrorTitle": "Không thể cập nhật thông báo",
-    "notifyErrorDescription": "Relay đang gặp trục trặc. Thử lại nhé?"
+    "notifyErrorDescription": "Relay đang gặp trục trặc. Thử lại nhé?",
+    "discoveryLoadingAria": "Đang tải loạt video",
+    "discoveryErrorTitle": "Không thể tải loạt video.",
+    "discoveryErrorDescription": "Relay đang gặp trục trặc. Thử lại nhé?",
+    "discoveryEmptyTitle": "Chưa có loạt video nào.",
+    "discoveryEmptyDescription": "Những câu chuyện kể qua từng vòng lặp sẽ xuất hiện ở đây.",
+    "tryAgain": "Thử lại",
+    "loadMore": "Tải thêm loạt video",
+    "loadingMore": "Đang tải…",
+    "shelfHeading": "Loạt video",
+    "seeAll": "Xem tất cả",
+    "shelfProgress": "Tập {{watched}} / {{total}}"
   }
 }

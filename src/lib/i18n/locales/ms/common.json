@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Paling popular mengikut gelung asal Vine. Sejarah tontonan kekal dalam pelayar ini.",
     "noUnwatchedClassics": "Tiada video klasik yang belum ditonton dalam kumpulan ini",
     "findingUnwatchedClassics": "Mencari lebih banyak video klasik yang belum anda tonton…",
-    "unwatchedClassicsEnd": "Anda sudah melihat semuanya. Matikan Yang belum ditonton sahaja untuk menonton semula video klasik."
+    "unwatchedClassicsEnd": "Anda sudah melihat semuanya. Matikan Yang belum ditonton sahaja untuk menonton semula video klasik.",
+    "series": "Siri"
   },
   "categories": {
     "music": "Muzik",
@@ -1754,6 +1755,17 @@
     "dismissNudgeAria": "Tutup",
     "notifySubscribeAria": "Maklumkan saya apabila Episod {{episode}} keluar",
     "notifyErrorTitle": "Tidak dapat mengemas kini pemberitahuan",
-    "notifyErrorDescription": "Masalah geganti berlaku. Cuba lagi?"
+    "notifyErrorDescription": "Masalah geganti berlaku. Cuba lagi?",
+    "discoveryLoadingAria": "Memuatkan siri",
+    "discoveryErrorTitle": "Siri tidak dapat dimuatkan.",
+    "discoveryErrorDescription": "Masalah geganti berlaku. Cuba lagi?",
+    "discoveryEmptyTitle": "Belum ada siri lagi.",
+    "discoveryEmptyDescription": "Cerita yang diceritakan satu gelung demi satu gelung akan muncul di sini.",
+    "tryAgain": "Cuba lagi",
+    "loadMore": "Muatkan lagi siri",
+    "loadingMore": "Memuatkan…",
+    "shelfHeading": "Siri",
+    "seeAll": "Lihat semua",
+    "shelfProgress": "Ep {{watched}} daripada {{total}}"
   }
 }

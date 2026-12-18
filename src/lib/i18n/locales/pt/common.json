@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Os mais populares pelas reproduções originais do Vine. O histórico fica neste navegador.",
     "noUnwatchedClassics": "Nenhum clássico não visto neste lote",
     "findingUnwatchedClassics": "Buscando mais clássicos que você ainda não viu…",
-    "unwatchedClassicsEnd": "Você está em dia. Desative Apenas não vistos para rever os clássicos."
+    "unwatchedClassicsEnd": "Você está em dia. Desative Apenas não vistos para rever os clássicos.",
+    "series": "Séries"
   },
   "categories": {
     "beauty": "Beleza",
@@ -1763,6 +1764,17 @@
     "dismissNudgeAria": "Dispensar",
     "notifySubscribeAria": "Avise-me quando sair o episódio {{episode}}",
     "notifyErrorTitle": "Não foi possível atualizar as notificações",
-    "notifyErrorDescription": "Problema no relay. Tentar de novo?"
+    "notifyErrorDescription": "Problema no relay. Tentar de novo?",
+    "discoveryLoadingAria": "Carregando séries",
+    "discoveryErrorTitle": "Não foi possível carregar as séries.",
+    "discoveryErrorDescription": "Problema no relay. Tentar de novo?",
+    "discoveryEmptyTitle": "Nenhuma série ainda.",
+    "discoveryEmptyDescription": "Histórias em episódios aparecerão aqui.",
+    "tryAgain": "Tentar de novo",
+    "loadMore": "Carregar mais séries",
+    "loadingMore": "Carregando…",
+    "shelfHeading": "Séries",
+    "seeAll": "Ver tudo",
+    "shelfProgress": "Ep {{watched}} de {{total}}"
   }
 }

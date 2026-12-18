@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Las más populares por reproducciones originales de Vine. El historial se guarda en este navegador.",
     "noUnwatchedClassics": "No hay clásicos sin ver en este lote",
     "findingUnwatchedClassics": "Buscando más clásicos que aún no has visto…",
-    "unwatchedClassicsEnd": "Estás al día. Desactiva Solo sin ver para volver a ver los clásicos."
+    "unwatchedClassicsEnd": "Estás al día. Desactiva Solo sin ver para volver a ver los clásicos.",
+    "series": "Series"
   },
   "categories": {
     "music": "Musica",
@@ -1763,6 +1764,17 @@
     "dismissNudgeAria": "Cerrar",
     "notifySubscribeAria": "Avisarme cuando salga el episodio {{episode}}",
     "notifyErrorTitle": "No se pudieron actualizar las notificaciones",
-    "notifyErrorDescription": "Hubo un problema con el relay. ¿Intentar de nuevo?"
+    "notifyErrorDescription": "Hubo un problema con el relay. ¿Intentar de nuevo?",
+    "discoveryLoadingAria": "Cargando series",
+    "discoveryErrorTitle": "No se cargaron las series.",
+    "discoveryErrorDescription": "Hubo un problema con el relay. ¿Intentar de nuevo?",
+    "discoveryEmptyTitle": "Todavía no hay series.",
+    "discoveryEmptyDescription": "Las historias por episodios aparecerán aquí.",
+    "tryAgain": "Intentar de nuevo",
+    "loadMore": "Cargar más series",
+    "loadingMore": "Cargando…",
+    "shelfHeading": "Series",
+    "seeAll": "Ver todas",
+    "shelfProgress": "Ep {{watched}} de {{total}}"
   }
 }

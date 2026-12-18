@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Vine کے اصل لوپس کے لحاظ سے مقبول ترین۔ دیکھنے کی سرگزشت اسی براؤزر میں رہتی ہے۔",
     "noUnwatchedClassics": "اس بیچ میں کوئی ان دیکھی کلاسک ویڈیو نہیں",
     "findingUnwatchedClassics": "مزید کلاسک ویڈیوز تلاش کر رہے ہیں جو آپ نے ابھی نہیں دیکھیں…",
-    "unwatchedClassicsEnd": "آپ سب دیکھ چکے ہیں۔ کلاسک ویڈیوز دوبارہ دیکھنے کے لیے صرف ان دیکھی بند کریں۔"
+    "unwatchedClassicsEnd": "آپ سب دیکھ چکے ہیں۔ کلاسک ویڈیوز دوبارہ دیکھنے کے لیے صرف ان دیکھی بند کریں۔",
+    "series": "سیریز"
   },
   "categories": {
     "music": "موسیقی",
@@ -1754,6 +1755,17 @@
     "dismissNudgeAria": "بند کریں",
     "notifySubscribeAria": "قسط {{episode}} آنے پر مطلع کریں",
     "notifyErrorTitle": "اطلاعات اپ ڈیٹ نہ ہو سکیں",
-    "notifyErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟"
+    "notifyErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟",
+    "discoveryLoadingAria": "سیریز لوڈ ہو رہی ہیں",
+    "discoveryErrorTitle": "سیریز لوڈ نہ ہو سکیں۔",
+    "discoveryErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟",
+    "discoveryEmptyTitle": "ابھی کوئی سیریز نہیں۔",
+    "discoveryEmptyDescription": "ایک ایک لوپ میں سنائی گئی کہانیاں یہاں نظر آئیں گی۔",
+    "tryAgain": "دوبارہ کوشش کریں",
+    "loadMore": "مزید سیریز لوڈ کریں",
+    "loadingMore": "لوڈ ہو رہا ہے…",
+    "shelfHeading": "سیریز",
+    "seeAll": "سب دیکھیں",
+    "shelfProgress": "قسط {{watched}} از {{total}}"
   }
 }

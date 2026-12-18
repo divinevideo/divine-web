@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Terpopuler berdasarkan putaran asli Vine. Riwayat tontonan tersimpan di browser ini.",
     "noUnwatchedClassics": "Tidak ada video klasik yang belum ditonton di kumpulan ini",
     "findingUnwatchedClassics": "Mencari lebih banyak video klasik yang belum kamu tonton…",
-    "unwatchedClassicsEnd": "Kamu sudah melihat semuanya. Nonaktifkan Hanya yang belum ditonton untuk menonton ulang video klasik."
+    "unwatchedClassicsEnd": "Kamu sudah melihat semuanya. Nonaktifkan Hanya yang belum ditonton untuk menonton ulang video klasik.",
+    "series": "Seri"
   },
   "categories": {
     "beauty": "Kecantikan",
@@ -1754,6 +1755,17 @@
     "dismissNudgeAria": "Tutup",
     "notifySubscribeAria": "Beri tahu saya saat Episode {{episode}} tayang",
     "notifyErrorTitle": "Tidak dapat memperbarui notifikasi",
-    "notifyErrorDescription": "Relay bermasalah. Coba lagi?"
+    "notifyErrorDescription": "Relay bermasalah. Coba lagi?",
+    "discoveryLoadingAria": "Memuat seri",
+    "discoveryErrorTitle": "Seri gagal dimuat.",
+    "discoveryErrorDescription": "Relay bermasalah. Coba lagi?",
+    "discoveryEmptyTitle": "Belum ada seri.",
+    "discoveryEmptyDescription": "Cerita berseri akan muncul di sini.",
+    "tryAgain": "Coba lagi",
+    "loadMore": "Muat seri lainnya",
+    "loadingMore": "Memuat…",
+    "shelfHeading": "Seri",
+    "seeAll": "Lihat semua",
+    "shelfProgress": "Ep {{watched}} dari {{total}}"
   }
 }
