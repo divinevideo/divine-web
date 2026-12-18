@@ -12,6 +12,7 @@ import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useRemoveVideoFromList, useDeleteVideoList } from '@/hooks/useVideoLists';
+import { getRecentPublishedSeries } from '@/hooks/useSeriesMutations';
 import { latestEvent } from '@/lib/nostrEvents';
 import { parseVideoListFromEvent, videoListMemberKey, type PlayOrder, type VideoList } from '@/lib/parseVideoListFromEvent';
 import {
@@ -176,9 +177,16 @@ export default function ListDetailPage() {
         relays: listLookupRelays,
       });
 
+      const recentCandidate = getRecentPublishedSeries(pubkey, listId);
+      const recentLocal = recentCandidate && (deletedAt === undefined || recentCandidate.createdAt > deletedAt)
+        ? recentCandidate
+        : undefined;
       if (ownerEvents.length === 0) {
-        if (matchingInitialList) {
-          return matchingInitialList;
+        const fallbackList = recentLocal && (!matchingInitialList || recentLocal.createdAt >= matchingInitialList.createdAt)
+          ? recentLocal
+          : matchingInitialList;
+        if (fallbackList) {
+          return fallbackList;
         }
         throw new Error(t('listDetailPage.notFoundError'));
       }
@@ -195,6 +203,9 @@ export default function ListDetailPage() {
         !ownerList.allowedCollaborators ||
         ownerList.allowedCollaborators.length === 0
       ) {
+        if (isSeriesList(ownerList) && recentLocal && recentLocal.createdAt > ownerList.createdAt) {
+          return recentLocal;
+        }
         return ownerList;
       }
 
@@ -218,6 +229,7 @@ export default function ListDetailPage() {
       return latestList || ownerList;
     },
     initialData: matchingInitialList,
+    initialDataUpdatedAt: 0,
     enabled: !!pubkey && !!listId
   });
 

@@ -821,4 +821,64 @@ describe('ListDetailPage permissions', () => {
     expect(mockQuery).toHaveBeenCalled();
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
+
+  it('refetches from relays even when router state supplies an empty initialList snapshot', async () => {
+    const ep1Id = '1'.repeat(64);
+    const freshSeriesEvent: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 300,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'fresh-series'],
+        ['title', 'Fresh Series'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-1`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([
+      {
+        id: ep1Id,
+        pubkey: OWNER,
+        kind: 34236,
+        vineId: 'ep-1',
+        hashtags: [],
+        content: '',
+        ageRestricted: false,
+        listMember: { type: 'a', value: `34236:${OWNER}:ep-1` },
+      },
+    ]);
+
+    const staleCreationSnapshot = {
+      id: 'fresh-series',
+      name: 'Fresh Series',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      sourceTags: [['d', 'fresh-series'], ['title', 'Fresh Series'], ['series', 'true']],
+    };
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000 },
+      },
+    });
+
+    renderPage(OWNER, {
+      initialPath: {
+        pathname: `/list/${OWNER}/fresh-series`,
+        state: { initialList: staleCreationSnapshot },
+      },
+      listEvent: freshSeriesEvent,
+      queryClient,
+    });
+
+    expect(await screen.findByText(`Ep 1:${ep1Id}`)).toBeInTheDocument();
+    expect(mockQuery).toHaveBeenCalled();
+  });
 });

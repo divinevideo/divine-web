@@ -268,7 +268,7 @@ describe('AddSeriesEpisodesDialog', () => {
     // Pending list update appears -> Cancel warns before discarding!
     expect(await screen.findByRole('button', { name: /Retry attaching/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
-    expect(screen.getByText(/Unsaved changes/i)).toBeInTheDocument();
+    expect(screen.getByText(/Save changes before closing/i)).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
 
     // Keep editing and retry attaching.

@@ -286,7 +286,7 @@ export function AddSeriesEpisodesDialog({
               <Warning className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
               <div className="space-y-1">
                 <p className="font-semibold text-foreground">
-                  {t('series.unsavedTitle', { defaultValue: 'Unsaved changes' })}
+                  {t('series.unsavedChangesTitle', { defaultValue: 'Save changes before closing?' })}
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {t('series.attachErrorDescription', {

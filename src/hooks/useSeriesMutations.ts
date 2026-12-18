@@ -46,6 +46,13 @@ export function resetSeriesMutationCacheForTests(): void {
   recentPublishedSeries.clear();
 }
 
+export function getRecentPublishedSeries(ownerPubkey: string, listId: string): VideoList | undefined {
+  if (!ownerPubkey || !listId) return undefined;
+  const event = recentPublishedSeries.get(buildSeriesCoordinate(ownerPubkey, listId));
+  if (!event) return undefined;
+  return parseVideoListFromEvent(event) ?? undefined;
+}
+
 export function recordPublishedSeries(event: NostrEvent): void {
   const list = parseVideoListFromEvent(event);
   if (!list || !isSeriesList(list)) return;
