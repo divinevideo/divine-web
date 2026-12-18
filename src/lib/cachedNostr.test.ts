@@ -548,6 +548,74 @@ describe('createCachedNostr', () => {
     expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['lagging-e-lookup'] }])).toEqual([]);
   });
 
+  it('rejects requireComplete reads when a relay closes before EOSE on either list or deletion phase while preserving partial display reads', async () => {
+    const primary = 'wss://relay.divine.video';
+    const backup = 'wss://relay.backup.example';
+    const backupSeries: NostrEvent = {
+      ...listEvent,
+      id: 'b'.repeat(64),
+      created_at: 200,
+      tags: [['d', 'closed-test'], ['title', 'Backup Series'], ['series', 'true']],
+    };
+
+    const makePoolWithClose = (closePhase: 'list' | 'deletion') => {
+      const pool = new NPool({
+        open(url: string) {
+          return {
+            query: async (filters: NostrFilter[]) => (
+              filters.some((f) => f.kinds?.includes(5)) ? [] : [backupSeries]
+            ),
+            event: async () => {},
+            async *req(filters: NostrFilter[]) {
+              const isDeletion = filters.some((f) => f.kinds?.includes(5));
+              if (url === primary) {
+                if ((closePhase === 'list' && !isDeletion) || (closePhase === 'deletion' && isDeletion)) {
+                  yield ['CLOSED', 'sub', 'error: overloaded'] as unknown as NostrRelayEOSE;
+                  return;
+                }
+                if (!isDeletion) {
+                  yield ['EVENT', 'sub', backupSeries] as NostrRelayEVENT;
+                }
+                yield ['EOSE', 'sub'] as NostrRelayEOSE;
+                return;
+              }
+              if (!isDeletion) {
+                yield ['EVENT', 'sub', backupSeries] as NostrRelayEVENT;
+              }
+              yield ['EOSE', 'sub'] as NostrRelayEOSE;
+            },
+            close: async () => {},
+          };
+        },
+        reqRouter: (filters) => new Map([[primary, filters], [backup, filters]]),
+        eventRouter: () => [primary],
+      });
+      return createCachedNostr(pool, {
+        getReadRoutes: (filters) => new Map([[primary, filters], [backup, filters]]),
+      });
+    };
+
+    const strictOpts = { relays: [primary, backup], requireComplete: true };
+
+    // Case 1: primary closes before EOSE during list phase -> requireComplete rejects, display read gets backup!
+    const nostrCloseList = makePoolWithClose('list');
+    await expect(
+      nostrCloseList.query([{ kinds: [30005], authors: [listEvent.pubkey], '#d': ['closed-test'] }], strictOpts),
+    ).rejects.toThrow('Relay ended the read before sending all stored events');
+
+    const partialDisplay = await nostrCloseList.query(
+      [{ kinds: [30005], authors: [listEvent.pubkey], '#d': ['closed-test'] }],
+      { relays: [primary, backup] },
+    );
+    expect(partialDisplay).toEqual([backupSeries]);
+
+    // Case 2: primary closes before EOSE during deletion phase -> requireComplete rejects!
+    const nostrCloseDeletion = makePoolWithClose('deletion');
+    await expect(
+      nostrCloseDeletion.query([{ kinds: [30005], authors: [listEvent.pubkey], '#d': ['closed-test'] }], strictOpts),
+    ).rejects.toThrow('Relay ended the read before sending all stored events');
+  });
+
   it('uses known local deletions when the remote deletion lookup returns partial results', async () => {
     const controller = new AbortController();
     const { nostr, base } = listClient([]);

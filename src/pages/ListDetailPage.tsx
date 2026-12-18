@@ -383,38 +383,74 @@ export default function ListDetailPage() {
     void refetchList();
   }, [isWarmListSessionDeleted, listFetchedAfterMount, listFetching, listId, pubkey, rawList?.createdAt, rawList?.eventId, refetchList]);
 
+  // Retain the latest verified owner snapshot for this route across fullscreen close
+  // (when clearing ?play=&episode= disables the verification query) so the grid never
+  // reverts to an older display snapshot or stale collaborator revision.
+  const routeKey = pubkey && listId ? `${pubkey}:${listId}` : null;
+  const [retainedOwnerSnapshot, setRetainedOwnerSnapshot] = useState<{ key: string; list: VideoList } | null>(null);
+  useEffect(() => {
+    if (!routeKey || !verifiedCoordinateList) return;
+    setRetainedOwnerSnapshot((prev) => {
+      if (prev && prev.key === routeKey && isNewerListSnapshot(prev.list, verifiedCoordinateList)) {
+        return prev;
+      }
+      return { key: routeKey, list: verifiedCoordinateList };
+    });
+  }, [routeKey, verifiedCoordinateList]);
+
+  const activeVerifiedOwnerList = useMemo(() => {
+    const retained = retainedOwnerSnapshot?.key === routeKey ? retainedOwnerSnapshot.list : undefined;
+    if (verifiedCoordinateList && retained) {
+      return isNewerListSnapshot(retained, verifiedCoordinateList) ? retained : verifiedCoordinateList;
+    }
+    return verifiedCoordinateList ?? retained;
+  }, [retainedOwnerSnapshot, routeKey, verifiedCoordinateList]);
+
   // Derive the authoritative displayed snapshot purely from both queries so concurrent
   // display and verification completions can never overwrite a verified owner series with
-  // an older display read or a participant revision, while retaining partial display data
-  // when verification fails or times out.
+  // an older display read or a participant revision, while comparing same-owner revisions
+  // by timestamp/eventId first (so a newer owner conversion supersedes an older series)
+  // and retaining partial display data when verification fails or times out.
   const list = useMemo(() => {
     const liveRaw = isWarmListSessionDeleted ? undefined : rawList;
-    if (!preferredEpisodeCoordinate || !verifiedCoordinateList) {
-      return liveRaw;
-    }
-    if (isSeriesList(verifiedCoordinateList)) {
-      if (
-        !liveRaw
-        || liveRaw.pubkey.toLowerCase() !== verifiedCoordinateList.pubkey.toLowerCase()
-        || !isSeriesList(liveRaw)
-        || !isNewerListSnapshot(liveRaw, verifiedCoordinateList)
-      ) {
-        return verifiedCoordinateList;
-      }
-      return liveRaw;
-    }
-    if (
-      !liveRaw
-      || isSeriesList(liveRaw)
-      || (
-        liveRaw.pubkey.toLowerCase() === verifiedCoordinateList.pubkey.toLowerCase()
-        && !isNewerListSnapshot(liveRaw, verifiedCoordinateList)
+    const liveVerified = activeVerifiedOwnerList
+      && typeof activeVerifiedOwnerList === 'object'
+      && !Array.isArray(activeVerifiedOwnerList)
+      && typeof activeVerifiedOwnerList.pubkey === 'string'
+      && pubkey
+      && listId
+      && !isObservedSeriesSnapshotDeleted(
+        buildSeriesCoordinate(pubkey, listId),
+        pubkey,
+        activeVerifiedOwnerList.createdAt,
+        activeVerifiedOwnerList.eventId,
       )
-    ) {
-      return verifiedCoordinateList;
+      ? activeVerifiedOwnerList
+      : undefined;
+    if (!liveVerified) {
+      return liveRaw;
+    }
+    if (!liveRaw) {
+      return liveVerified;
+    }
+    // Same owner: compare revision order before marker differences so a newer ordinary
+    // conversion supersedes an older verified series (and vice versa).
+    if (liveRaw.pubkey.toLowerCase() === liveVerified.pubkey.toLowerCase()) {
+      return isNewerListSnapshot(liveRaw, liveVerified) ? liveRaw : liveVerified;
+    }
+    // Different authors (liveRaw is a collaborator snapshot, liveVerified is the owner):
+    // an owner-marked series or non-collaborative owner list always supersedes collaborator content.
+    if (isSeriesList(liveVerified) || !liveVerified.isCollaborative) {
+      return liveVerified;
+    }
+    const allowedCollaborators = new Set(
+      (liveVerified.allowedCollaborators ?? []).map((pk) => pk.toLowerCase()),
+    );
+    if (!allowedCollaborators.has(liveRaw.pubkey.toLowerCase())) {
+      return liveVerified;
     }
     return liveRaw;
-  }, [isWarmListSessionDeleted, preferredEpisodeCoordinate, rawList, verifiedCoordinateList]);
+  }, [activeVerifiedOwnerList, isWarmListSessionDeleted, listId, pubkey, rawList]);
 
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,
@@ -514,7 +550,13 @@ export default function ListDetailPage() {
     // relay read before autoplaying, so a warm cache or partial backup read cannot open a
     // converted, removed, or timed-out series.
     if (preferredEpisodeCoordinate) {
-      if (coordinateVerifyError || coordinateVerifyPaused || !verifiedCoordinateList || !isSeriesList(verifiedCoordinateList)) {
+      if (
+        coordinateVerifyError
+        || coordinateVerifyPaused
+        || !verifiedCoordinateList
+        || !isSeriesList(verifiedCoordinateList)
+        || !isSeriesList(list)
+      ) {
         openedPlayParamRef.current = playRequestKey;
         return;
       }
@@ -601,7 +643,7 @@ export default function ListDetailPage() {
     share(getListShareData(pubkey, listId));
   };
 
-  if (listLoading) {
+  if (!list && listLoading) {
     return (
       <div className="container max-w-6xl mx-auto px-4 py-8">
         <div className="space-y-6">

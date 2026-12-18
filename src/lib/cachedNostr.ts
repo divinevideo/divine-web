@@ -12,6 +12,7 @@ import {
   buildListDeletionFilters,
   excludeDeletedListEvents,
 } from '@/lib/listEventDeletions';
+import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import {
   getKnownHydratedSeriesEventIds,
   getLocalSeriesDeletedAt,
@@ -36,11 +37,18 @@ interface NostrClient {
   event: (event: NostrEvent, opts?: { signal?: AbortSignal; relays?: string[] }) => Promise<void>;
 }
 
+function isRelaySource(client: NostrClient): client is NostrClient & RelaySource {
+  return typeof (client as Partial<RelaySource>).relay === 'function';
+}
+
 async function queryListPhase(client: NostrClient, filters: NostrFilter[], opts?: CachedNostrQueryOptions): Promise<NostrEvent[]> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 1500);
   const signal = opts?.signal ? AbortSignal.any([opts.signal, controller.signal]) : controller.signal;
   try {
+    if (opts?.requireComplete && opts.relays?.length === 1 && isRelaySource(client)) {
+      return await readUntilEose(client, opts.relays[0], filters, signal);
+    }
     const events = await client.query(filters, { ...opts, signal });
     if (opts?.requireComplete) signal.throwIfAborted();
     return events;
@@ -51,6 +59,9 @@ async function queryListPhase(client: NostrClient, filters: NostrFilter[], opts?
 
 async function queryWithCallerDeadline(client: NostrClient, filters: NostrFilter[], opts?: CachedNostrQueryOptions): Promise<NostrEvent[]> {
   const signal = opts?.signal ?? AbortSignal.timeout(5000);
+  if (opts?.requireComplete && opts.relays?.length === 1 && isRelaySource(client)) {
+    return readUntilEose(client, opts.relays[0], filters, signal);
+  }
   const events = await client.query(filters, { ...opts, signal });
   if (opts?.requireComplete) signal.throwIfAborted();
   return events;
@@ -164,6 +175,33 @@ function recordSeriesDeletionEvidence(
   }
 }
 
+async function queryStrictDeletions(
+  client: NostrClient,
+  filters: NostrFilter[],
+  opts: CachedNostrQueryOptions | undefined,
+  getReadRoutes: CachedNostrOptions['getReadRoutes'],
+): Promise<NostrEvent[]> {
+  if (!opts?.requireComplete || !isRelaySource(client)) {
+    return queryListPhase(client, filters, opts);
+  }
+  const routes = opts.relays
+    ? new Map(opts.relays.map((url) => [url, filters]))
+    : getReadRoutes?.(filters);
+  if (!routes || routes.size === 0) {
+    return queryListPhase(client, filters, opts);
+  }
+  const snapshots = await Promise.all(
+    Array.from(routes.entries()).map(([url, relayFilters]) => (
+      isPrimaryRelay(url)
+        ? queryWithCallerDeadline(client, relayFilters, { ...opts, relays: [url] })
+        : queryListPhase(client, relayFilters, { ...opts, relays: [url] })
+    )),
+  );
+  const merged = new NSet();
+  for (const event of snapshots.flat()) merged.add(event);
+  return Array.from(merged.values());
+}
+
 /**
  * Wrap a Nostr client with caching layer
  * Order: Local cache -> WebSocket
@@ -225,7 +263,7 @@ export function createCachedNostr<T extends NostrClient>(
       }
       const [localDeletions, deletions] = await Promise.all([
         readLocalListDeletions(deletionFilters, opts?.signal),
-        opts?.signal?.aborted ? [] : queryListPhase(baseNostr, deletionFilters, opts),
+        opts?.signal?.aborted ? [] : queryStrictDeletions(baseNostr, deletionFilters, opts, options.getReadRoutes),
       ]);
       const allDeletions = [...response, ...localDeletions, ...deletions];
       recordSeriesDeletionEvidence(results, allDeletions);

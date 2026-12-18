@@ -143,12 +143,18 @@ function toVideoListSnapshot(
   };
 }
 
+interface ResolvedOwnerListResult {
+  list: VideoList;
+  ownerCreatedAt: number;
+  ownerEventId?: string;
+}
+
 async function fetchListByOwner(
   nostr: { query: (filters: NostrFilter[], options: { signal: AbortSignal }) => Promise<NostrEvent[]> },
   ownerPubkey: string,
   listId: string,
   signal: AbortSignal,
-): Promise<VideoList> {
+): Promise<ResolvedOwnerListResult> {
   const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
   const ownerEvents = await nostr.query([{
     kinds: [30005],
@@ -194,7 +200,7 @@ async function fetchListByOwner(
   // Series are always owner-curated; never allow a newer collaborative participant revision
   // to shadow the owner's series marker.
   if (isSeriesList(ownerList)) {
-    return ownerList;
+    return { list: ownerList, ownerCreatedAt: ownerEvent.created_at, ownerEventId: ownerEvent.id };
   }
 
   // Reject a lagging ordinary revision when this session already observed a newer live series
@@ -209,7 +215,7 @@ async function fetchListByOwner(
   }
 
   if (!ownerList.isCollaborative || !ownerList.allowedCollaborators || ownerList.allowedCollaborators.length === 0) {
-    return ownerList;
+    return { list: ownerList, ownerCreatedAt: ownerEvent.created_at, ownerEventId: ownerEvent.id };
   }
 
   const participantPubkeys = Array.from(new Set([ownerPubkey, ...ownerList.allowedCollaborators]));
@@ -222,8 +228,8 @@ async function fetchListByOwner(
   signal.throwIfAborted();
 
   // Re-resolve the owner's authoritative revision across BOTH owner and participant reads
-  // before selecting participant content, so a newer marked series (or non-collaborative revision)
-  // returned in the second query cannot be shadowed by a participant revision.
+  // before selecting participant content, filtering out any owner event invalidated by
+  // deletion evidence learned during the second read.
   const combinedOwnerEvents = [
     ...matchingOwnerEvents,
     ...participantEvents.filter((event) => (
@@ -236,8 +242,15 @@ async function fetchListByOwner(
     const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
     recordObservedSeriesRevision(coord, ownerPubkey, event.id, event.created_at, markedSeries);
   }
-  let authoritativeOwnerEvent = ownerEvent;
-  for (const candidate of combinedOwnerEvents) {
+  const survivingOwnerEvents = combinedOwnerEvents.filter(
+    (event) => !isObservedSeriesSnapshotDeleted(coord, ownerPubkey, event.created_at, event.id),
+  );
+  if (survivingOwnerEvents.length === 0) {
+    throw new Error('List not found');
+  }
+  let authoritativeOwnerEvent = survivingOwnerEvents[0];
+  for (let i = 1; i < survivingOwnerEvents.length; i += 1) {
+    const candidate = survivingOwnerEvents[i];
     if (
       isNewerSeriesRevision(
         { eventId: candidate.id, createdAt: candidate.created_at },
@@ -249,7 +262,11 @@ async function fetchListByOwner(
   }
   const authoritativeOwnerList = parseVideoListFromEvent(authoritativeOwnerEvent) || ownerList;
   if (isSeriesList(authoritativeOwnerList)) {
-    return authoritativeOwnerList;
+    return {
+      list: authoritativeOwnerList,
+      ownerCreatedAt: authoritativeOwnerEvent.created_at,
+      ownerEventId: authoritativeOwnerEvent.id,
+    };
   }
   const latestObservedAfterParticipants = getLatestObservedSeriesRevision(coord);
   if (
@@ -267,7 +284,29 @@ async function fetchListByOwner(
     || !authoritativeOwnerList.allowedCollaborators
     || authoritativeOwnerList.allowedCollaborators.length === 0
   ) {
-    return authoritativeOwnerList;
+    return {
+      list: authoritativeOwnerList,
+      ownerCreatedAt: authoritativeOwnerEvent.created_at,
+      ownerEventId: authoritativeOwnerEvent.id,
+    };
+  }
+
+  // If the newer owner revision added collaborators absent from the first participant query,
+  // query those newly added collaborators so their edits are not dropped.
+  const queriedParticipantSet = new Set(participantPubkeys.map((pk) => pk.toLowerCase()));
+  const missingCollaborators = authoritativeOwnerList.allowedCollaborators.filter(
+    (pk) => !queriedParticipantSet.has(pk.toLowerCase()),
+  );
+  let allParticipantEvents = participantEvents;
+  if (missingCollaborators.length > 0) {
+    const extraEvents = await nostr.query([{
+      kinds: [30005],
+      authors: missingCollaborators,
+      '#d': [listId],
+      limit: 50,
+    }], options);
+    signal.throwIfAborted();
+    allParticipantEvents = [...participantEvents, ...extraEvents];
   }
 
   const allowedCollaborators = new Set(
@@ -276,7 +315,7 @@ async function fetchListByOwner(
   const ownerLower = ownerPubkey.toLowerCase();
   // Discard older owner copies from the lagging second read and compete allowed collaborator
   // revisions against the winning owner revision while preserving the owner's collaboration settings.
-  const collaboratorCandidates = participantEvents
+  const collaboratorCandidates = allParticipantEvents
     .map(parseVideoListFromEvent)
     .filter((list): list is VideoList => (
       list !== null
@@ -286,14 +325,18 @@ async function fetchListByOwner(
   const latestList = [authoritativeOwnerList, ...collaboratorCandidates]
     .sort((a, b) => b.createdAt - a.createdAt)[0];
 
-  if (latestList !== authoritativeOwnerList) {
-    return {
-      ...latestList,
-      isCollaborative: authoritativeOwnerList.isCollaborative,
-      allowedCollaborators: authoritativeOwnerList.allowedCollaborators,
-    };
-  }
-  return authoritativeOwnerList;
+  const resolvedList = latestList !== authoritativeOwnerList
+    ? {
+        ...latestList,
+        isCollaborative: authoritativeOwnerList.isCollaborative,
+        allowedCollaborators: authoritativeOwnerList.allowedCollaborators,
+      }
+    : authoritativeOwnerList;
+  return {
+    list: resolvedList,
+    ownerCreatedAt: authoritativeOwnerEvent.created_at,
+    ownerEventId: authoritativeOwnerEvent.id,
+  };
 }
 
 /**
@@ -379,7 +422,7 @@ async function assertSignerCoordinateIsNotSeries(
   signerPubkey: string,
   listId: string,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<VideoList | null> {
   const coord = buildSeriesCoordinate(signerPubkey, listId);
   const cachedLists = queryClient.getQueryData<VideoList[]>(['video-lists', signerPubkey]) ?? [];
   const cachedSeries = cachedLists.find((list) => list.id === listId && isSeriesList(list));
@@ -418,7 +461,7 @@ async function assertSignerCoordinateIsNotSeries(
     if (existingList && isSeriesList(existingList)) {
       throw new Error('A series with this identifier already exists');
     }
-    return;
+    return existingList ?? null;
   }
 
   let winningEvent = matchingEvents[0];
@@ -459,6 +502,7 @@ async function assertSignerCoordinateIsNotSeries(
   ) {
     throw new Error('A series with this identifier already exists');
   }
+  return existingList ?? null;
 }
 
 async function fetchAuthoritativeEditableSeries(
@@ -728,7 +772,8 @@ export function useAddVideoToList() {
       if (!user) throw new Error('Must be logged in to modify lists');
 
       const signal = AbortSignal.timeout(5000);
-      const currentList = await fetchListByOwner(nostr, ownerPubkey, listId, signal);
+      const ownerResult = await fetchListByOwner(nostr, ownerPubkey, listId, signal);
+      let currentList = ownerResult.list;
       if (isSeriesList(currentList)) {
         throw new Error('Cannot add videos to a series through generic lists');
       }
@@ -742,11 +787,36 @@ export function useAddVideoToList() {
       }
       if (user.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) {
         // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
-        // address; verify the signer does not own a series at that coordinate before publishing.
-        await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
+        // address; verify the signer does not own a series at that coordinate and reconcile if the
+        // signer read returned a newer collaborative revision so collaborator changes are not lost.
+        const signerList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
+        if (
+          signerList
+          && (
+            signerList.createdAt > currentList.createdAt
+            || (
+              signerList.createdAt === currentList.createdAt
+              && signerList.eventId
+              && currentList.eventId
+              && signerList.eventId < currentList.eventId
+            )
+          )
+        ) {
+          currentList = {
+            ...signerList,
+            isCollaborative: currentList.isCollaborative,
+            allowedCollaborators: currentList.allowedCollaborators,
+          };
+        }
+      }
+      const ownerCoord = buildSeriesCoordinate(ownerPubkey, listId);
+      if (
+        isObservedSeriesSnapshotDeleted(ownerCoord, ownerPubkey, ownerResult.ownerCreatedAt, ownerResult.ownerEventId)
+      ) {
+        throw new Error('List not found');
       }
       if (
-        isLatestObservedRevisionLiveSeries(buildSeriesCoordinate(ownerPubkey, listId), ownerPubkey)
+        isLatestObservedRevisionLiveSeries(ownerCoord, ownerPubkey)
         || isLatestObservedRevisionLiveSeries(buildSeriesCoordinate(user.pubkey, listId), user.pubkey)
       ) {
         throw new Error('Cannot add videos to a series through generic lists');
@@ -802,7 +872,8 @@ export function useRemoveVideoFromList() {
       if (!user) throw new Error('Must be logged in to modify lists');
 
       const signal = AbortSignal.timeout(5000);
-      const currentList = await fetchListByOwner(nostr, ownerPubkey, listId, signal);
+      const ownerResult = await fetchListByOwner(nostr, ownerPubkey, listId, signal);
+      let currentList = ownerResult.list;
       if (isSeriesList(currentList)) {
         throw new Error('Cannot remove videos from a series through generic lists');
       }
@@ -816,11 +887,36 @@ export function useRemoveVideoFromList() {
       }
       if (user.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) {
         // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
-        // address; verify the signer does not own a series at that coordinate before publishing.
-        await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
+        // address; verify the signer does not own a series at that coordinate and reconcile if the
+        // signer read returned a newer collaborative revision so collaborator changes are not lost.
+        const signerList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
+        if (
+          signerList
+          && (
+            signerList.createdAt > currentList.createdAt
+            || (
+              signerList.createdAt === currentList.createdAt
+              && signerList.eventId
+              && currentList.eventId
+              && signerList.eventId < currentList.eventId
+            )
+          )
+        ) {
+          currentList = {
+            ...signerList,
+            isCollaborative: currentList.isCollaborative,
+            allowedCollaborators: currentList.allowedCollaborators,
+          };
+        }
+      }
+      const ownerCoord = buildSeriesCoordinate(ownerPubkey, listId);
+      if (
+        isObservedSeriesSnapshotDeleted(ownerCoord, ownerPubkey, ownerResult.ownerCreatedAt, ownerResult.ownerEventId)
+      ) {
+        throw new Error('List not found');
       }
       if (
-        isLatestObservedRevisionLiveSeries(buildSeriesCoordinate(ownerPubkey, listId), ownerPubkey)
+        isLatestObservedRevisionLiveSeries(ownerCoord, ownerPubkey)
         || isLatestObservedRevisionLiveSeries(buildSeriesCoordinate(user.pubkey, listId), user.pubkey)
       ) {
         throw new Error('Cannot remove videos from a series through generic lists');

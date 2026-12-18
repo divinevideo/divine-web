@@ -1569,4 +1569,160 @@ describe('ListDetailPage permissions', () => {
     );
     expect(screen.getByText('Owner Series 600')).toBeInTheDocument();
   });
+
+  it('prefers a newer same-owner ordinary conversion (t=700) over an older verified series (t=600) and suppresses autoplay', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const verifiedSeries600: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Old Series 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const newerOrdinary700: NostrEvent = {
+      id: 'b'.repeat(64),
+      pubkey: OWNER,
+      created_at: 700,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Converted Owner 700'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+
+    let resolveVideos!: (videos: unknown[]) => void;
+    mockFetchListVideos.mockImplementation(() => new Promise((resolve) => {
+      resolveVideos = resolve;
+    }));
+    let resolveDisplay!: (events: NostrEvent[]) => void;
+    const displayPromise = new Promise<NostrEvent[]>((resolve) => {
+      resolveDisplay = resolve;
+    });
+    mockQuery.mockImplementation((_filters: unknown, options?: { requireComplete?: boolean }) => (
+      options?.requireComplete ? Promise.resolve([verifiedSeries600]) : displayPromise
+    ));
+
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+    });
+    // Wait for verified series 600 to land first, then resolve display with newer owner conversion 700, then videos.
+    expect(await screen.findByText('Old Series 600')).toBeInTheDocument();
+    await act(async () => {
+      resolveDisplay([newerOrdinary700]);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Converted Owner 700')).toBeInTheDocument();
+    await act(async () => {
+      resolveVideos([epA]);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText(epAId)).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('retains the verified owner series (t=600) on the grid after closing fullscreen clears ?play=&episode=', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const ownerSeries600: NostrEvent = {
+      id: 'c'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Verified Owner 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const staleDisplay200: NostrEvent = {
+      id: 'd'.repeat(64),
+      pubkey: OWNER,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Stale Display 200'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epA]);
+    mockQuery.mockImplementation((_filters: unknown, options?: { requireComplete?: boolean }) => (
+      Promise.resolve(options?.requireComplete ? [ownerSeries600] : [staleDisplay200])
+    ));
+
+    const { useNavigate } = await import('react-router-dom');
+    function CloseFullscreenButton() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(`/list/${OWNER}/list-1`, { replace: true })}>
+          Clear play params
+        </button>
+      );
+    }
+
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mockCurrentUser.mockReturnValue({ user: { pubkey: OUTSIDER } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[`/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`]}>
+          <Routes>
+            <Route
+              path="/list/:pubkey/:listId"
+              element={(
+                <>
+                  <CloseFullscreenButton />
+                  <ListDetailPage />
+                </>
+              )}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('Verified Owner 600')).toBeInTheDocument();
+
+    // Simulate AppLayout clearing ?play=&episode= on fullscreen close -> must keep Verified Owner 600!
+    fireEvent.click(screen.getByRole('button', { name: 'Clear play params' }));
+    expect(screen.getByText('Verified Owner 600')).toBeInTheDocument();
+    expect(screen.queryByText('Stale Display 200')).not.toBeInTheDocument();
+  });
 });
