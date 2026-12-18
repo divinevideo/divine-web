@@ -7,11 +7,38 @@ import { VideoMetadataForm } from './VideoMetadataForm';
 
 const mockUploadVideo = vi.fn();
 const mockPublishVideo = vi.fn();
+const mockCreateSeries = vi.fn();
+const mockAppendEpisodes = vi.fn();
 const mockToast = vi.fn();
+const OWNER = 'a'.repeat(64);
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
+  }),
+}));
+
+vi.mock('@/hooks/useCurrentUser', () => ({
+  useCurrentUser: () => ({
+    user: { pubkey: OWNER },
+  }),
+}));
+
+vi.mock('@/hooks/useVideoLists', () => ({
+  useVideoLists: () => ({
+    data: [],
+    isLoading: false,
+  }),
+}));
+
+vi.mock('@/hooks/useSeriesMutations', () => ({
+  useCreateSeries: () => ({
+    mutateAsync: mockCreateSeries,
+    isPending: false,
+  }),
+  useAppendEpisodesToSeries: () => ({
+    mutateAsync: mockAppendEpisodes,
+    isPending: false,
   }),
 }));
 
@@ -124,5 +151,66 @@ describe('VideoMetadataForm', () => {
 
     await waitFor(() => expect(mockPublishVideo).toHaveBeenCalledTimes(1));
     expect(mockPublishVideo.mock.calls[0][0].content).toBe('hello world');
+  });
+
+  it('aborts video upload and publish when creating a new series fails on relays', async () => {
+    mockCreateSeries.mockRejectedValueOnce(new Error('relay rejected'));
+    renderForm();
+
+    fireEvent.change(screen.getByLabelText('videoMetadataForm.titleLabel'), {
+      target: { value: 'Episode 1' },
+    });
+    fireEvent.change(screen.getByLabelText('series.partOfSeriesLabel'), {
+      target: { value: 'new' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('series.newSeriesNamePlaceholder'), {
+      target: { value: 'Midnight Kitchen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'videoMetadataForm.publishButton' }));
+
+    await waitFor(() => expect(mockCreateSeries).toHaveBeenCalledWith({ name: 'Midnight Kitchen' }));
+    expect(mockUploadVideo).not.toHaveBeenCalled();
+    expect(mockPublishVideo).not.toHaveBeenCalled();
+    expect(mockAppendEpisodes).not.toHaveBeenCalled();
+  });
+
+  it('creates the new series, publishes the video with seriesCoordinate, and appends the episode', async () => {
+    mockCreateSeries.mockResolvedValueOnce({
+      id: 'series-1',
+      name: 'Midnight Kitchen',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      sourceTags: [['d', 'series-1'], ['series', 'true']],
+    });
+    mockUploadVideo.mockResolvedValueOnce({ url: 'https://example.com/ep1.mp4', duration: 6000 });
+    mockPublishVideo.mockResolvedValueOnce({});
+    mockAppendEpisodes.mockResolvedValueOnce(null);
+
+    renderForm();
+
+    fireEvent.change(screen.getByLabelText('videoMetadataForm.titleLabel'), {
+      target: { value: 'Episode 1' },
+    });
+    fireEvent.change(screen.getByLabelText('series.partOfSeriesLabel'), {
+      target: { value: 'new' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('series.newSeriesNamePlaceholder'), {
+      target: { value: 'Midnight Kitchen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'videoMetadataForm.publishButton' }));
+
+    await waitFor(() => expect(mockAppendEpisodes).toHaveBeenCalledTimes(1));
+    expect(mockPublishVideo).toHaveBeenCalledWith(expect.objectContaining({
+      seriesCoordinate: `30005:${OWNER}:series-1`,
+    }));
+    expect(mockAppendEpisodes).toHaveBeenCalledWith({
+      ownerPubkey: OWNER,
+      listId: 'series-1',
+      episodeCoordinates: [expect.stringMatching(new RegExp(`^34236:${OWNER}:`))],
+    });
   });
 });
