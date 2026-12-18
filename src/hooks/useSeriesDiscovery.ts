@@ -27,15 +27,13 @@ import {
   isSeriesEventDeleted,
   markSeriesDeleted,
   markSeriesEventDeleted,
-  recordHydratedSeriesEventId,
-  recordSeriesRevisionSupersedes,
+  recordObservedSeriesRevision,
 } from '@/lib/seriesDiscoveryCache';
 import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import { parseVideoEvents } from '@/lib/videoParser';
 import {
-  fetchVideoModerationStatus,
+  normalizeSha256,
   resolveModerationStatusSha256,
-  type VideoModerationStatus,
 } from '@/lib/videoVerification';
 import type { FunnelcakeListCard } from '@/types/funnelcake';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
@@ -78,6 +76,87 @@ export interface DiscoveredSeriesItem {
 interface SeriesDiscoveryPage {
   series: DiscoveredSeriesItem[];
   nextCursor?: string;
+}
+
+type PreviewModerationOutcome = 'public' | 'age' | 'blocked' | 'unverified';
+
+/**
+ * Strictly validate a moderation-service `/check-result/{sha256}` payload against the requested hash
+ * and explicit allowed decisions (matching `src/lib/archiveMedia.ts`). Malformed or empty HTTP 200
+ * responses and removal actions (`DELETE`, `PERMANENT_BAN`, `QUARANTINE`) fail closed so discovery
+ * never unmasks unverified or removed media.
+ */
+async function checkPreviewMediaModeration(
+  sha256: string,
+  signal: AbortSignal,
+): Promise<PreviewModerationOutcome> {
+  const normalized = normalizeSha256(sha256);
+  if (!normalized) return 'unverified';
+
+  const baseUrl = API_CONFIG.moderationService.baseUrl || 'https://moderation-api.divine.video';
+  const url = `${baseUrl}${API_CONFIG.moderationService.endpoints.checkResult.replace('{sha256}', normalized)}`;
+
+  let payload: Record<string, unknown>;
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) return 'unverified';
+    const parsed = await response.json();
+    if (!parsed || typeof parsed !== 'object') return 'unverified';
+    payload = parsed as Record<string, unknown>;
+  } catch {
+    return 'unverified';
+  }
+
+  const action = typeof payload.action === 'string' ? payload.action.toUpperCase() : undefined;
+  // Preserve explicit age_restricted / removal signals even if other optional fields vary.
+  if (
+    payload.blocked === true
+    || payload.quarantined === true
+    || action === 'QUARANTINE'
+    || action === 'PERMANENT_BAN'
+    || action === 'DELETE'
+  ) {
+    return 'blocked';
+  }
+  if (payload.age_restricted === true || action === 'AGE_RESTRICTED') {
+    return 'age';
+  }
+
+  if (
+    normalizeSha256(typeof payload.sha256 === 'string' ? payload.sha256 : undefined) !== normalized
+    || typeof payload.blocked !== 'boolean'
+    || typeof payload.age_restricted !== 'boolean'
+    || typeof payload.moderated !== 'boolean'
+    || (payload.quarantined !== undefined && typeof payload.quarantined !== 'boolean')
+    || (payload.needs_review !== undefined && typeof payload.needs_review !== 'boolean')
+  ) {
+    return 'unverified';
+  }
+
+  // Valid unscanned blob: explicit `moderated: false`, `status: 'unknown'`, no action/flags.
+  if (!payload.moderated) {
+    if (
+      payload.status === 'unknown'
+      && payload.action == null
+      && (payload.quarantined === undefined || payload.quarantined === false)
+      && (payload.needs_review === undefined || payload.needs_review === false)
+    ) {
+      return 'public';
+    }
+    return 'unverified';
+  }
+
+  // Valid scanned allowed blob: explicit `SAFE` or `REVIEW` with consistent status and flags.
+  if (
+    (action === 'SAFE' || action === 'REVIEW')
+    && payload.status === action.toLowerCase()
+    && payload.quarantined === false
+    && payload.needs_review === (action === 'REVIEW')
+  ) {
+    return 'public';
+  }
+
+  return 'unverified';
 }
 
 function parseUpdatedAt(value: string | number | undefined): number {
@@ -435,19 +514,17 @@ export function useSeriesDiscovery() {
                 .filter((hash): hash is string => Boolean(hash)),
             ),
           );
-          const moderationStatusByHash = new Map<string, VideoModerationStatus | null>();
+          const moderationOutcomeByHash = new Map<string, PreviewModerationOutcome>();
           if (uniqueHashes.length > 0) {
             const moderationSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
             const moderationResults = await Promise.all(
               uniqueHashes.map(async (hash) => {
-                const status = await fetchVideoModerationStatus(hash, moderationSignal, {
-                  publicEndpointFallback: true,
-                });
-                return [hash, status] as const;
+                const outcome = await checkPreviewMediaModeration(hash, moderationSignal);
+                return [hash, outcome] as const;
               }),
             );
-            for (const [hash, status] of moderationResults) {
-              moderationStatusByHash.set(hash, status);
+            for (const [hash, outcome] of moderationResults) {
+              moderationOutcomeByHash.set(hash, outcome);
             }
           }
 
@@ -458,16 +535,16 @@ export function useSeriesDiscovery() {
               continue;
             }
             const hash = resolveModerationStatusSha256(video);
-            const status = hash ? (moderationStatusByHash.get(hash) ?? null) : null;
-            if (status?.ageRestricted === true) {
+            const outcome = hash ? (moderationOutcomeByHash.get(hash) ?? 'unverified') : 'unverified';
+            if (outcome === 'age') {
               previewVideosById.set(video.id, { ...video, ageRestricted: true });
               moderationVerifiedByVideoId.set(video.id, false);
-            } else if (status && !status.blocked && !status.quarantined) {
+            } else if (outcome === 'public') {
               previewVideosById.set(video.id, video);
               moderationVerifiedByVideoId.set(video.id, true);
             } else {
-              // Fail closed: keep thumbnail masked when moderation status cannot be confirmed
-              // or media is blocked/quarantined.
+              // Fail closed: keep thumbnail masked when moderation status is blocked, removed,
+              // malformed, or cannot be confirmed.
               previewVideosById.set(video.id, video);
               moderationVerifiedByVideoId.set(video.id, false);
             }
@@ -481,24 +558,12 @@ export function useSeriesDiscovery() {
         const coord = buildSeriesCoordinate(owner, card.d_tag);
         const hydratedList = hydratedByCoord.get(coord);
         const hydratedEventId = hydratedEventIdByCoord.get(coord);
-        if (hydratedEventId) {
-          recordHydratedSeriesEventId(coord, hydratedEventId);
-        }
-        // Only record that a hydrated revision supersedes the REST card's event_id when
-        // revision order is established (known REST timestamp strictly older, or lower event ID on tie).
         const restUpdatedAt = parseUpdatedAt(card.updated_at);
-        if (
-          hydratedList
-          && hydratedEventId
-          && card.event_id
-          && hydratedEventId !== card.event_id
-          && restUpdatedAt > 0
-          && (
-            hydratedList.createdAt > restUpdatedAt
-            || (hydratedList.createdAt === restUpdatedAt && hydratedEventId < card.event_id)
-          )
-        ) {
-          recordSeriesRevisionSupersedes(owner, hydratedEventId, card.event_id);
+        if (card.event_id) {
+          recordObservedSeriesRevision(coord, owner, card.event_id, restUpdatedAt);
+        }
+        if (hydratedList && hydratedEventId) {
+          recordObservedSeriesRevision(coord, owner, hydratedEventId, hydratedList.createdAt);
         }
         const eventDeleted = Boolean(card.event_id && deletedEventKeySet.has(`${owner}:${card.event_id}`));
         const item = buildDiscoveredSeriesItem(

@@ -4,11 +4,21 @@ const deletedSeriesTimestamps = new Map<string, number>();
 const deletedSeriesEventKeys = new Set<string>();
 // Maps `${owner}:${newerEventId}` -> Set of `${owner}:${olderEventId}` superseded by it.
 const supersededSeriesEventKeys = new Map<string, Set<string>>();
-// Tracks hydrated relay event IDs observed per series coordinate so later refreshes query #e deletions for them too.
+// Tracks hydrated/observed event IDs per series coordinate so later refreshes query #e deletions for them too.
 const hydratedSeriesEventIdsByCoord = new Map<string, Set<string>>();
+// Tracks observed revision timestamps per series coordinate so deleting a winner suppresses intermediate predecessors too.
+const observedRevisionsByCoord = new Map<string, Map<string, { eventId: string; createdAt: number }>>();
 
 function eventDeletionKey(ownerPubkey: string, eventId: string): string {
   return `${ownerPubkey.toLowerCase()}:${eventId}`;
+}
+
+function isNewerRevision(
+  candidate: { eventId: string; createdAt: number },
+  other: { eventId: string; createdAt: number },
+): boolean {
+  return candidate.createdAt > other.createdAt
+    || (candidate.createdAt === other.createdAt && candidate.eventId < other.eventId);
 }
 
 export function markSeriesDeleted(
@@ -32,6 +42,36 @@ export function recordHydratedSeriesEventId(seriesCoordinate: string, eventId: s
   hydratedSeriesEventIdsByCoord.set(seriesCoordinate, existing);
 }
 
+export function recordObservedSeriesRevision(
+  seriesCoordinate: string,
+  ownerPubkey: string,
+  eventId: string,
+  createdAt: number,
+): void {
+  if (!seriesCoordinate || !ownerPubkey || !eventId) return;
+  recordHydratedSeriesEventId(seriesCoordinate, eventId);
+  if (!Number.isFinite(createdAt) || createdAt <= 0) return;
+
+  const revisions = observedRevisionsByCoord.get(seriesCoordinate)
+    ?? new Map<string, { eventId: string; createdAt: number }>();
+  const incoming = { eventId, createdAt };
+  const previous = revisions.get(eventId);
+  if (!previous || createdAt > previous.createdAt) {
+    revisions.set(eventId, incoming);
+  }
+  observedRevisionsByCoord.set(seriesCoordinate, revisions);
+
+  const current = revisions.get(eventId)!;
+  for (const other of revisions.values()) {
+    if (other.eventId === current.eventId) continue;
+    if (isNewerRevision(current, other)) {
+      recordSeriesRevisionSupersedes(ownerPubkey, current.eventId, other.eventId);
+    } else if (isNewerRevision(other, current)) {
+      recordSeriesRevisionSupersedes(ownerPubkey, other.eventId, current.eventId);
+    }
+  }
+}
+
 export function getKnownHydratedSeriesEventIds(seriesCoordinate: string): string[] {
   const existing = hydratedSeriesEventIdsByCoord.get(seriesCoordinate);
   return existing ? Array.from(existing) : [];
@@ -51,7 +91,7 @@ export function recordSeriesRevisionSupersedes(
   existing.add(olderKey);
   supersededSeriesEventKeys.set(newerKey, existing);
   if (deletedSeriesEventKeys.has(newerKey)) {
-    deletedSeriesEventKeys.add(olderKey);
+    markSeriesEventDeleted(ownerPubkey, supersededEventId);
   }
 }
 
@@ -84,4 +124,5 @@ export function resetDeletedSeriesForTests(): void {
   deletedSeriesEventKeys.clear();
   supersededSeriesEventKeys.clear();
   hydratedSeriesEventIdsByCoord.clear();
+  observedRevisionsByCoord.clear();
 }

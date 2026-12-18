@@ -905,4 +905,113 @@ describe('ListDetailPage permissions', () => {
     expect(await screen.findByText(epBId)).toBeInTheDocument();
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
+
+  it('keeps the grid visible without autoplaying when the complete coordinate verification read times out on a stale backup', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const staleBackupSeries: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Backup Series'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epA]);
+    // Main list query omits requireComplete -> gets partial backup series so the grid stays usable.
+    // Coordinate verification passes requireComplete: true -> times out when primary stalls.
+    mockQuery.mockImplementation(async (_filters: unknown, options?: { requireComplete?: boolean }) => {
+      if (options?.requireComplete) {
+        throw new Error('Relay query timed out before all relays completed');
+      }
+      return [staleBackupSeries];
+    });
+
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+    });
+
+    expect(await screen.findByText('Backup Series')).toBeInTheDocument();
+    expect(await screen.findByText(`Ep 1:${epAId}`)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockQuery).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ requireComplete: true }),
+      );
+    });
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('preserves trailing whitespace in episode d-tags when resolving URL ?episode= coordinates', async () => {
+    const trimmedId = '1'.repeat(64);
+    const trailingSpaceId = '2'.repeat(64);
+    const trimmedEp = {
+      id: trimmedId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-1',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-1` },
+    };
+    const trailingSpaceEp = {
+      id: trailingSpaceId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-1 ',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-1 ` },
+    };
+    const seriesEvent: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 300,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Whitespace Series'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-1`],
+        ['a', `34236:${OWNER}:ep-1 `],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([trimmedEp, trailingSpaceEp]);
+
+    const params = new URLSearchParams();
+    params.set('play', '0');
+    params.set('episode', `34236:${OWNER}:ep-1 `);
+
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?${params.toString()}`,
+      listEvent: seriesEvent,
+    });
+
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: trimmedId }), expect.objectContaining({ id: trailingSpaceId })],
+      1,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+  });
 });

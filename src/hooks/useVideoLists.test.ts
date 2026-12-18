@@ -1125,6 +1125,7 @@ describe('useVideoLists hooks', () => {
           ['a', `30005:${TEST_PUBKEY}:to-delete`],
           ['k', '30005'],
         ],
+        expectedPubkey: TEST_PUBKEY,
       });
     });
 
@@ -1238,6 +1239,49 @@ describe('useVideoLists hooks', () => {
         expect.any(Object)
       );
       expect((result.current.data ?? []).every((l) => l.memberCount > 0)).toBe(true);
+    });
+  });
+
+  describe('useDeleteVideoList', () => {
+    it('binds deletion publication to expectedPubkey and leaves caches unchanged on signer mismatch', async () => {
+      const { getLocalSeriesDeletedAt, resetDeletedSeriesForTests } = await import('@/lib/seriesDiscoveryCache');
+      resetDeletedSeriesForTests();
+      const { useDeleteVideoList } = await import('./useVideoLists');
+
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const existingList = {
+        id: 'my-series',
+        name: 'My Series',
+        pubkey: TEST_PUBKEY,
+        createdAt: 100,
+        members: [],
+        memberCount: 0,
+        videoCoordinates: [],
+        public: true,
+        sourceTags: [['d', 'my-series'], ['series', 'true']],
+      };
+      queryClient.setQueryData(['video-lists', TEST_PUBKEY], [existingList]);
+
+      mockPublishAsync.mockRejectedValueOnce(new Error('Active account changed before publish'));
+
+      const wrapper = ({ children }: { children: React.ReactNode }) =>
+        React.createElement(QueryClientProvider, { client: queryClient }, children);
+      const { result } = renderHook(() => useDeleteVideoList(), { wrapper });
+
+      await expect(
+        result.current.mutateAsync({ listId: 'my-series', ownerPubkey: TEST_PUBKEY }),
+      ).rejects.toThrow('Active account changed before publish');
+
+      expect(mockPublishAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 5,
+          expectedPubkey: TEST_PUBKEY,
+        }),
+      );
+      expect(queryClient.getQueryData(['video-lists', TEST_PUBKEY])).toEqual([existingList]);
+      expect(getLocalSeriesDeletedAt(`30005:${TEST_PUBKEY}:my-series`)).toBeUndefined();
     });
   });
 });

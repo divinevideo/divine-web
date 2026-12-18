@@ -218,6 +218,35 @@ describe('SeriesDiscoveryTab', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it('omits episode thumbnail images when maskThumbnail is true and renders them when verified safe', () => {
+    mockUseSeriesDiscovery.mockReturnValue({
+      series: [{
+        ...sampleSeries,
+        previews: [
+          {
+            ...sampleSeries.previews[0],
+            maskThumbnail: true,
+          },
+          {
+            ...sampleSeries.previews[1],
+            maskThumbnail: false,
+          },
+        ],
+      }],
+      isLoading: false,
+      isError: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+      refetch: vi.fn(),
+    });
+
+    const { container } = renderTab();
+    const images = Array.from(container.querySelectorAll('img')).map((img) => img.getAttribute('src'));
+    expect(images).not.toContain('https://media.divine.video/ep1.jpg');
+    expect(images).toContain('https://media.divine.video/ep2.jpg');
+  });
+
   it('shows an empty state when no series are returned', () => {
     mockUseSeriesDiscovery.mockReturnValue({
       series: [],

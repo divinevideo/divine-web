@@ -684,7 +684,8 @@ export function useDeleteVideoList() {
         tags: [
           ['a', `30005:${ownerPubkey}:${listId}`],
           ['k', '30005'],
-        ]
+        ],
+        expectedPubkey: ownerPubkey,
       });
 
       return {

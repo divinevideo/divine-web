@@ -222,7 +222,9 @@ export function buildSeriesPlayUrl(
 ): string {
   const basePath = buildListPath(pubkey, listId);
   const hasValidIndex = options.listIndex !== undefined && Number.isInteger(options.listIndex) && options.listIndex >= 0;
-  const episodeCoordinate = options.episodeCoordinate?.trim() || undefined;
+  const episodeCoordinate = options.episodeCoordinate && options.episodeCoordinate.length > 0
+    ? options.episodeCoordinate
+    : undefined;
   if (hasValidIndex || episodeCoordinate) {
     const params = new URLSearchParams();
     if (hasValidIndex) {

@@ -388,7 +388,7 @@ describe('useSeriesDiscovery', () => {
             item_count: 1,
             member_count: 0,
             is_series: true,
-            updated_at: '2026-12-10T10:00:00Z',
+            updated_at: 200,
             previews: [],
           },
           {
@@ -401,7 +401,7 @@ describe('useSeriesDiscovery', () => {
             item_count: 1,
             member_count: 0,
             is_series: true,
-            updated_at: '2026-12-10T10:00:00Z',
+            updated_at: 200,
             previews: [],
           },
         ],
@@ -527,13 +527,18 @@ describe('useSeriesDiscovery', () => {
         };
       }
       if (url.includes('/check-result/')) {
+        const sha = url.split('/check-result/').pop();
         return {
           ok: true,
           json: async () => ({
+            sha256: sha,
             moderated: true,
+            action: 'SAFE',
+            status: 'safe',
             blocked: false,
             quarantined: false,
             age_restricted: false,
+            needs_review: false,
           }),
         };
       }
@@ -577,15 +582,21 @@ describe('useSeriesDiscovery', () => {
     ]);
   });
 
-  it('verifies media-level moderation status before unmasking thumbnails and fails closed on restricted, blocked, failed, or unhashed media', async () => {
+  it('verifies media-level moderation status strictly before unmasking thumbnails and fails closed on restricted, removed, malformed, failed, or unhashed media', async () => {
     const restrictedId = '1'.repeat(64);
     const blockedId = '2'.repeat(64);
+    const deletedDecisionId = '6'.repeat(64);
+    const empty200Id = '7'.repeat(64);
     const failedCheckId = '3'.repeat(64);
     const noHashId = '4'.repeat(64);
+    const unscannedSafeId = '8'.repeat(64);
     const safeId = '5'.repeat(64);
     const restrictedSha = 'a'.repeat(64);
     const blockedSha = 'b'.repeat(64);
+    const deletedDecisionSha = 'e'.repeat(64);
+    const empty200Sha = 'f'.repeat(64);
     const failedSha = 'c'.repeat(64);
+    const unscannedSafeSha = '0'.repeat(64);
     const safeSha = 'd'.repeat(64);
 
     const seenAgeRestrictedFlags = new Map<string, boolean | undefined>();
@@ -609,15 +620,18 @@ describe('useSeriesDiscovery', () => {
               d_tag: 'moderation-series',
               title: 'Moderation Series',
               description: '',
-              item_count: 5,
+              item_count: 8,
               member_count: 0,
               is_series: true,
               updated_at: '2026-12-10T10:00:00Z',
               previews: [
                 { id: restrictedId, pubkey: CREATOR, title: 'Age Gated', thumbnail: 'https://media.divine.video/1.jpg' },
                 { id: blockedId, pubkey: CREATOR, title: 'Blocked', thumbnail: 'https://media.divine.video/2.jpg' },
+                { id: deletedDecisionId, pubkey: CREATOR, title: 'Removed', thumbnail: 'https://media.divine.video/6.jpg' },
+                { id: empty200Id, pubkey: CREATOR, title: 'Empty 200', thumbnail: 'https://media.divine.video/7.jpg' },
                 { id: failedCheckId, pubkey: CREATOR, title: 'Check Failed', thumbnail: 'https://media.divine.video/3.jpg' },
                 { id: noHashId, pubkey: CREATOR, title: 'No Hash', thumbnail: 'https://media.divine.video/4.jpg' },
+                { id: unscannedSafeId, pubkey: CREATOR, title: 'Unscanned Valid', thumbnail: 'https://media.divine.video/8.jpg' },
                 { id: safeId, pubkey: CREATOR, title: 'Safe', thumbnail: 'https://media.divine.video/5.jpg' },
               ],
             }],
@@ -628,22 +642,82 @@ describe('useSeriesDiscovery', () => {
       if (url.endsWith(`/check-result/${restrictedSha}`)) {
         return {
           ok: true,
-          json: async () => ({ moderated: true, blocked: false, quarantined: false, age_restricted: true }),
+          json: async () => ({
+            sha256: restrictedSha,
+            moderated: true,
+            action: 'AGE_RESTRICTED',
+            status: 'age_restricted',
+            blocked: false,
+            quarantined: false,
+            age_restricted: true,
+            needs_review: false,
+          }),
         };
       }
       if (url.endsWith(`/check-result/${blockedSha}`)) {
         return {
           ok: true,
-          json: async () => ({ moderated: true, blocked: true, quarantined: false, age_restricted: false }),
+          json: async () => ({
+            sha256: blockedSha,
+            moderated: true,
+            action: 'PERMANENT_BAN',
+            status: 'permanent_ban',
+            blocked: true,
+            quarantined: false,
+            age_restricted: false,
+            needs_review: false,
+          }),
         };
+      }
+      if (url.endsWith(`/check-result/${deletedDecisionSha}`)) {
+        // DELETE reports blocked: false, but media was removed -> MUST stay masked!
+        return {
+          ok: true,
+          json: async () => ({
+            sha256: deletedDecisionSha,
+            moderated: true,
+            action: 'DELETE',
+            status: 'delete',
+            blocked: false,
+            quarantined: false,
+            age_restricted: false,
+            needs_review: false,
+          }),
+        };
+      }
+      if (url.endsWith(`/check-result/${empty200Sha}`)) {
+        // Malformed / incomplete HTTP 200 JSON -> MUST stay masked!
+        return { ok: true, json: async () => ({}) };
       }
       if (url.endsWith(`/check-result/${failedSha}`)) {
         return { ok: false, status: 500, json: async () => ({}) };
       }
+      if (url.endsWith(`/check-result/${unscannedSafeSha}`)) {
+        return {
+          ok: true,
+          json: async () => ({
+            sha256: unscannedSafeSha,
+            moderated: false,
+            action: null,
+            status: 'unknown',
+            blocked: false,
+            age_restricted: false,
+          }),
+        };
+      }
       if (url.endsWith(`/check-result/${safeSha}`)) {
         return {
           ok: true,
-          json: async () => ({ moderated: true, blocked: false, quarantined: false, age_restricted: false }),
+          json: async () => ({
+            sha256: safeSha,
+            moderated: true,
+            action: 'SAFE',
+            status: 'safe',
+            blocked: false,
+            quarantined: false,
+            age_restricted: false,
+            needs_review: false,
+          }),
         };
       }
       return { ok: false, status: 404, json: async () => ({}) };
@@ -666,14 +740,20 @@ describe('useSeriesDiscovery', () => {
           ['a', `34236:${CREATOR}:ep-3`],
           ['a', `34236:${CREATOR}:ep-4`],
           ['a', `34236:${CREATOR}:ep-5`],
+          ['a', `34236:${CREATOR}:ep-6`],
+          ['a', `34236:${CREATOR}:ep-7`],
+          ['a', `34236:${CREATOR}:ep-8`],
         ],
       }])
       .mockResolvedValueOnce([
         makeVideoEvent(restrictedId, CREATOR, 'ep-1', 'Age Gated', restrictedSha),
         makeVideoEvent(blockedId, CREATOR, 'ep-2', 'Blocked', blockedSha),
-        makeVideoEvent(failedCheckId, CREATOR, 'ep-3', 'Check Failed', failedSha),
-        makeVideoEvent(noHashId, CREATOR, 'ep-4', 'No Hash'),
-        makeVideoEvent(safeId, CREATOR, 'ep-5', 'Safe', safeSha),
+        makeVideoEvent(deletedDecisionId, CREATOR, 'ep-3', 'Removed', deletedDecisionSha),
+        makeVideoEvent(empty200Id, CREATOR, 'ep-4', 'Empty 200', empty200Sha),
+        makeVideoEvent(failedCheckId, CREATOR, 'ep-5', 'Check Failed', failedSha),
+        makeVideoEvent(noHashId, CREATOR, 'ep-6', 'No Hash'),
+        makeVideoEvent(unscannedSafeId, CREATOR, 'ep-7', 'Unscanned Valid', unscannedSafeSha),
+        makeVideoEvent(safeId, CREATOR, 'ep-8', 'Safe', safeSha),
       ])
       .mockResolvedValueOnce([]);
 
@@ -690,8 +770,11 @@ describe('useSeriesDiscovery', () => {
     }))).toEqual([
       { id: restrictedId, mask: true, ageRestricted: true },
       { id: blockedId, mask: true, ageRestricted: false },
+      { id: deletedDecisionId, mask: true, ageRestricted: false },
+      { id: empty200Id, mask: true, ageRestricted: false },
       { id: failedCheckId, mask: true, ageRestricted: false },
       { id: noHashId, mask: true, ageRestricted: false },
+      { id: unscannedSafeId, mask: false, ageRestricted: false },
       { id: safeId, mask: false, ageRestricted: false },
     ]);
     // Media-level age restriction is enriched before `shouldHideVideo` runs so hide-age-restricted
@@ -717,7 +800,7 @@ describe('useSeriesDiscovery', () => {
             item_count: 1,
             member_count: 0,
             is_series: true,
-            updated_at: '2026-12-10T10:00:00Z',
+            updated_at: 200,
             previews: [],
           },
         ],
@@ -1130,6 +1213,94 @@ describe('useSeriesDiscovery', () => {
     const pass5 = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc5) });
     await waitFor(() => expect(pass5.result.current.isSuccess).toBe(true));
     expect(pass5.result.current.series.map((s) => s.title)).toEqual(['Recreation C']);
+  });
+
+  it('suppresses intermediate revisions when the newest observed winner is deleted by event ID while still allowing a newer recreation', async () => {
+    const revA = '1'.repeat(64);
+    const revB = '2'.repeat(64);
+    const revC = '3'.repeat(64);
+    const revD = '4'.repeat(64);
+    const makeRestCard = (eventId: string, updatedAt: number, title: string) => ({
+      ok: true,
+      json: async () => ({
+        data: [{
+          event_id: eventId,
+          kind: 30005,
+          pubkey: CREATOR,
+          d_tag: 'multi-rev-series',
+          title,
+          description: '',
+          item_count: 1,
+          member_count: 0,
+          is_series: true,
+          updated_at: updatedAt,
+          previews: [],
+        }],
+        pagination: { has_more: false },
+      }),
+    });
+    const makeRelayRev = (id: string, createdAt: number, title: string): NostrEvent => ({
+      id,
+      pubkey: CREATOR,
+      kind: 30005,
+      created_at: createdAt,
+      content: '',
+      sig: '9'.repeat(128),
+      tags: [['d', 'multi-rev-series'], ['title', title], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+    });
+
+    // Pass 1: REST A@100 hydrates to B@200.
+    mockFetch.mockResolvedValueOnce(makeRestCard(revA, 100, 'Rev A'));
+    mockQuery.mockResolvedValueOnce([makeRelayRev(revB, 200, 'Rev B')]).mockResolvedValueOnce([]);
+    const p1 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(p1.result.current.isSuccess).toBe(true));
+
+    // Pass 2: REST still A@100 hydrates to C@300.
+    mockFetch.mockResolvedValueOnce(makeRestCard(revA, 100, 'Rev A'));
+    mockQuery.mockResolvedValueOnce([makeRelayRev(revC, 300, 'Rev C')]).mockResolvedValueOnce([]);
+    const p2 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(p2.result.current.isSuccess).toBe(true));
+
+    // Pass 3: Owner deletes C via #e while a lagging relay serves intermediate B@200 -> suppressed!
+    mockFetch.mockResolvedValueOnce(makeRestCard(revA, 100, 'Rev A'));
+    mockQuery
+      .mockResolvedValueOnce([makeRelayRev(revB, 200, 'Rev B')])
+      .mockResolvedValueOnce([{
+        id: '5'.repeat(64),
+        pubkey: CREATOR,
+        kind: 5,
+        created_at: 350,
+        content: '',
+        sig: '8'.repeat(128),
+        tags: [['e', revC]],
+      }]);
+    const p3 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(p3.result.current.isSuccess).toBe(true));
+    expect(p3.result.current.series).toEqual([]);
+
+    // Pass 4: REST later serves intermediate B@200 alone during relay outage -> still suppressed!
+    mockFetch.mockResolvedValueOnce(makeRestCard(revB, 200, 'Rev B'));
+    mockQuery.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+    const p4 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(p4.result.current.isSuccess).toBe(true));
+    expect(p4.result.current.series).toEqual([]);
+
+    // Pass 5: Genuine newer recreation D@400 appears!
+    mockFetch.mockResolvedValueOnce(makeRestCard(revB, 200, 'Rev B'));
+    mockQuery.mockResolvedValueOnce([makeRelayRev(revD, 400, 'Rev D')]).mockResolvedValueOnce([]);
+    const p5 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(p5.result.current.isSuccess).toBe(true));
+    expect(p5.result.current.series.map((s) => s.title)).toEqual(['Rev D']);
   });
 
   it('allows circuit breaker recovery after the 30-second cooldown with pure read-only availability checks', () => {

@@ -262,6 +262,12 @@ describe('getSeriesEpisodeNumber and filterSeriesEpisodes', () => {
         episodeCoordinate: `34236:${CREATOR}:ep-3`,
       }),
     ).toBe(`/list/${CREATOR}/my-series?episode=${encodeURIComponent(`34236:${CREATOR}:ep-3`)}`);
+    expect(
+      buildSeriesPlayUrl(CREATOR, 'my-series', {
+        listIndex: 0,
+        episodeCoordinate: `34236:${CREATOR}:ep-trailing `,
+      }),
+    ).toBe(`/list/${CREATOR}/my-series?play=0&episode=34236%3A${CREATOR}%3Aep-trailing+`);
     expect(buildSeriesPlayUrl(CREATOR, 'my-series')).toBe(`/list/${CREATOR}/my-series/play`);
   });
 });

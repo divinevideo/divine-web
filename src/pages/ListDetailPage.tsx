@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNostr } from '@nostrify/react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
@@ -92,6 +92,7 @@ export default function ListDetailPage() {
   const navigate = useSubdomainNavigate();
   const { enterFullscreen } = useFullscreenFeed();
   const { nostr } = useNostr();
+  const queryClient = useQueryClient();
   const { config } = useAppContext();
   const listLookupRelays = getEventLookupRelayUrls({
     configuredRelayUrls: [
@@ -139,8 +140,6 @@ export default function ListDetailPage() {
     data: list,
     isLoading: listLoading,
     isFetching: listFetching,
-    isError: listError,
-    isPaused: listPaused,
     isFetchedAfterMount: listFetchedAfterMount,
     refetch: refetchList,
   } = useQuery({
@@ -282,13 +281,60 @@ export default function ListDetailPage() {
     seriesContext,
   });
 
-  // Support deep-linking directly to a 0-based list member index (`?play=2`),
-  // matching Divine Mobile's series chip link. Stay on the grid if the index is
-  // malformed, out of range, or the requested episode is unavailable.
+  // Support deep-linking directly to a 0-based list member index (`?play=2`)
+  // or exact episode coordinate (`?episode=34236:<owner>:<dTag>`). Preserve
+  // exact d-tag whitespace and stay on the grid if unavailable or unverified.
   const rawPlayIndex = searchParams.get('play');
-  const urlEpisodeCoordinate = searchParams.get('episode')?.trim() || undefined;
+  const rawEpisodeParam = searchParams.get('episode');
+  const urlEpisodeCoordinate = rawEpisodeParam && rawEpisodeParam.length > 0 ? rawEpisodeParam : undefined;
   const preferredEpisodeCoordinate = urlEpisodeCoordinate
     ?? (location.state as { seriesEpisodeCoordinate?: string } | null)?.seriesEpisodeCoordinate;
+
+  // Coordinate-driven autoplay requires a complete post-mount owner + deletion relay read
+  // so a stalled primary + stale backup can never autoplay a removed/converted episode,
+  // while the page's main list query stays permissive so the grid still renders.
+  const {
+    data: verifiedCoordinateList,
+    isFetching: coordinateVerifyFetching,
+    isError: coordinateVerifyError,
+    isPaused: coordinateVerifyPaused,
+    isFetchedAfterMount: coordinateVerifyFetchedAfterMount,
+  } = useQuery({
+    queryKey: ['list-detail-coordinate-verify', pubkey, listId, listLookupRelayKey, preferredEpisodeCoordinate],
+    queryFn: async (context) => {
+      if (!pubkey || !listId) return null;
+      const signal = AbortSignal.any([
+        context.signal,
+        AbortSignal.timeout(5000),
+      ]);
+      const ownerEvents = await nostr.query([{
+        kinds: [30005],
+        authors: [pubkey],
+        '#d': [listId],
+        limit: 1,
+      }], {
+        signal,
+        relays: listLookupRelays,
+        requireComplete: true,
+      } as Parameters<typeof nostr.query>[1]);
+      if (ownerEvents.length === 0) return null;
+      const ownerEvent = latestEvent(ownerEvents);
+      const verifiedOwnerList = ownerEvent ? parseVideoListFromEvent(ownerEvent) : null;
+      if (verifiedOwnerList) {
+        if (isSeriesList(verifiedOwnerList) || !verifiedOwnerList.isCollaborative) {
+          queryClient.setQueryData(['list-detail', pubkey, listId, listLookupRelayKey], verifiedOwnerList);
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ['list-detail', pubkey, listId, listLookupRelayKey] });
+        }
+      }
+      return verifiedOwnerList;
+    },
+    enabled: Boolean(pubkey && listId && preferredEpisodeCoordinate),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+
   const openedPlayParamRef = useRef<string | null>(null);
   const retriedStalePlayRef = useRef<string | null>(null);
   useEffect(() => {
@@ -302,18 +348,19 @@ export default function ListDetailPage() {
     if (!list || listFetching || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
       return;
     }
-    // Always confirm a coordinate-driven deep link against a successful post-mount relay fetch
-    // before autoplaying, so a warm cache cannot open a series that was converted, removed, or failed refresh.
+    // Always confirm a coordinate-driven deep link against a complete post-mount owner + deletion
+    // relay read before autoplaying, so a warm cache or partial backup read cannot open a
+    // converted, removed, or timed-out series.
     if (preferredEpisodeCoordinate) {
-      if (!listFetchedAfterMount) {
-        if (retriedStalePlayRef.current !== playRequestKey) {
-          retriedStalePlayRef.current = playRequestKey;
-          void refetchList();
-        }
+      if (coordinateVerifyFetching || !coordinateVerifyFetchedAfterMount) {
         return;
       }
-      if (listError || listPaused) {
+      if (coordinateVerifyError || coordinateVerifyPaused || !verifiedCoordinateList || !isSeriesList(verifiedCoordinateList)) {
         openedPlayParamRef.current = playRequestKey;
+        return;
+      }
+      // Wait for the list and videos queries to reflect the verified revision after cache sync.
+      if (list !== verifiedCoordinateList) {
         return;
       }
     }
@@ -352,20 +399,23 @@ export default function ListDetailPage() {
     }
   }, [
     compilationVideos,
+    coordinateVerifyError,
+    coordinateVerifyFetchedAfterMount,
+    coordinateVerifyFetching,
+    coordinateVerifyPaused,
     enterFullscreen,
     isSeries,
     list,
-    listError,
     listFetchedAfterMount,
     listFetching,
     listId,
-    listPaused,
     preferredEpisodeCoordinate,
     pubkey,
     rawPlayIndex,
     refetchList,
     seriesContext,
     seriesEpisodes,
+    verifiedCoordinateList,
     videos,
     videosLoading,
   ]);
