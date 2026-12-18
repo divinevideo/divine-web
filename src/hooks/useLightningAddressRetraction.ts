@@ -1,10 +1,12 @@
 // ABOUTME: Removes the account's Lightning address registration while the account is marked as a minor
 // ABOUTME: Runs at the app root without a wallet, and keeps trying until the server has taken it
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { getLightningAddressApiUrl } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { onLightningRegistrationSettled } from '@/lib/cashu/lightningRegistrationSignal';
+import { debugLog } from '@/lib/debug';
 
 const RETRY_MS = 2 * 60_000;
 
@@ -27,10 +29,18 @@ const RETRY_MS = 2 * 60_000;
  *
  * A signer that would ask the person to approve the request is never asked,
  * because there is no telling beforehand whether there is anything to remove.
- * A failed attempt is repeated every two minutes while this stays mounted.
- * Once the server has answered it is not asked again, until the page is
- * reloaded or the hosted session is renewed; the request is harmless to
- * repeat.
+ * A failed attempt is repeated every two minutes while the account stays
+ * marked. Once the server has answered, the request is sent again only when
+ * something changes: the mark, the account, its signer (a renewed hosted
+ * session has a new one), or a wallet reporting that a registration request
+ * for this account has just been answered. The request is harmless to repeat.
+ *
+ * That last case is a registration already on its way when the mark arrived.
+ * The removal can reach the server first and find nothing, and the
+ * registration then lands behind it. The wallet cannot remove it: its account
+ * may have been marked, or its session renewed, since it was opened. So it
+ * reports the request and this removes again, with the current signer, the
+ * same account check and the same retry.
  *
  * `onFinishedLate` is called when a removal that removed something completes
  * after this stopped waiting for it, when the same hosted account is still
@@ -45,6 +55,15 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
   const recoveryPubkey = isHostedAccount && !markedMinor && !promptsOnUse ? pubkey : undefined;
   const finishedLate = useRef({ pubkey: recoveryPubkey, callback: onFinishedLate });
   finishedLate.current = { pubkey: recoveryPubkey, callback: onFinishedLate };
+
+  // Counts registration requests answered for the current account. Each one
+  // runs the removal below again; for an unmarked account that does nothing.
+  const [registrationsSettled, setRegistrationsSettled] = useState(0);
+  const currentPubkey = useRef(pubkey);
+  currentPubkey.current = pubkey;
+  useEffect(() => onLightningRegistrationSettled((account) => {
+    if (account === currentPubkey.current) setRegistrationsSettled((count) => count + 1);
+  }), []);
 
   useEffect(() => {
     if (!markedMinor || !isHostedAccount || !pubkey || !signer || !baseUrl || promptsOnUse) return;
@@ -64,7 +83,9 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
         }
       } catch (error) {
         if (cancelled) return;
-        console.warn('[cashu] Lightning address registration not removed yet', error);
+        // Not a warning: it would be reported, tied to a minor's account, on
+        // every attempt for as long as the tab stays open.
+        debugLog('[cashu] Lightning address registration not removed yet', error);
         timer = setTimeout(() => void attempt(), RETRY_MS);
       }
     };
@@ -74,5 +95,5 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [markedMinor, isHostedAccount, pubkey, signer, baseUrl, promptsOnUse]);
+  }, [markedMinor, isHostedAccount, pubkey, signer, baseUrl, promptsOnUse, registrationsSettled]);
 }

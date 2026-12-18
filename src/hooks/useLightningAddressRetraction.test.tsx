@@ -1,5 +1,7 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { noteLightningRegistrationSettled } from '@/lib/cashu/lightningRegistrationSignal';
 
 import { useLightningAddressRetraction } from './useLightningAddressRetraction';
 
@@ -140,6 +142,142 @@ describe('useLightningAddressRetraction', () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
 
     expect(mocks.unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not report a failed removal as a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    mocks.unregister.mockRejectedValue(new Error('refused'));
+    renderHook(() => useLightningAddressRetraction(true));
+
+    await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
+    await settle();
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  describe('when a registration request for the account is answered after the removal', () => {
+    /** The account is marked and the server has answered that it had nothing to remove. */
+    async function removedNothing(onFinishedLate?: () => void) {
+      mocks.unregister.mockResolvedValue(false);
+      const view = renderHook(({ marked }) => useLightningAddressRetraction(marked, onFinishedLate), { initialProps: { marked: true } });
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
+      await settle();
+      expect(mocks.unregister).toHaveBeenCalledTimes(1);
+      mocks.unregister.mockResolvedValue(true);
+      return view;
+    }
+    const registrationLands = (pubkey = PUBKEY) => act(() => noteLightningRegistrationSettled(pubkey));
+
+    it('removes again, since that registration may have landed behind the first removal', async () => {
+      await removedNothing();
+
+      registrationLands();
+
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(2));
+      expect(mocks.unregister).toHaveBeenLastCalledWith(PUBKEY, expect.any(Function));
+    });
+
+    it('keeps trying every two minutes while that removal fails', async () => {
+      await removedNothing();
+      mocks.unregister.mockRejectedValueOnce(new Error('refused'));
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+
+      registrationLands();
+      await vi.waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(2));
+      await vi.advanceTimersByTimeAsync(119_000);
+      expect(mocks.unregister).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      await vi.waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(3));
+    });
+
+    it('stops trying once the mark is lifted', async () => {
+      const { rerender } = await removedNothing();
+      mocks.unregister.mockRejectedValue(new Error('refused'));
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      registrationLands();
+      await vi.waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(2));
+
+      rerender({ marked: false });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+      expect(mocks.unregister).toHaveBeenCalledTimes(2);
+    });
+
+    it('stops trying once another account is signed in', async () => {
+      const { rerender } = await removedNothing();
+      mocks.unregister.mockRejectedValue(new Error('refused'));
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      registrationLands();
+      await vi.waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(2));
+
+      mocks.pubkey = 'bb'.repeat(32);
+      mocks.hosted = false;
+      rerender({ marked: true });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+      expect(mocks.unregister).toHaveBeenCalledTimes(2);
+    });
+
+    it('says so if the mark is lifted before that removal goes through, so the address is registered again', async () => {
+      const finishedLate = vi.fn();
+      const { rerender } = await removedNothing(finishedLate);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      mocks.unregister.mockImplementation(async () => {
+        await held;
+        return true;
+      });
+      registrationLands();
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(2));
+
+      rerender({ marked: false });
+      release();
+
+      await waitFor(() => expect(finishedLate).toHaveBeenCalledTimes(1));
+    });
+
+    it('does nothing for a registration of some other account', async () => {
+      await removedNothing();
+
+      registrationLands('bb'.repeat(32));
+      await settle();
+
+      expect(mocks.unregister).toHaveBeenCalledTimes(1);
+    });
+
+    it('does nothing for an account that is not marked', async () => {
+      renderHook(() => useLightningAddressRetraction(false));
+
+      registrationLands();
+      await settle();
+
+      expect(mocks.unregister).not.toHaveBeenCalled();
+    });
+
+    it('removes with the renewed signer when the hosted session was renewed meanwhile', async () => {
+      const { rerender } = await removedNothing();
+
+      // The session is being renewed: for a moment there is no account at all.
+      mocks.pubkey = null;
+      mocks.signer = null;
+      rerender({ marked: true });
+      registrationLands();
+      await settle();
+      expect(mocks.unregister).toHaveBeenCalledTimes(1);
+
+      // Renewed, and still marked. The registration landed during the gap.
+      mocks.pubkey = PUBKEY;
+      mocks.signer = { getPublicKey: async () => mocks.signerPubkey };
+      rerender({ marked: true });
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(2));
+      expect(mocks.created.at(-1)).toEqual({ baseUrl: 'https://names.example', signer: mocks.signer });
+
+      // One answered only now is removed as well.
+      registrationLands();
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(3));
+    });
   });
 
   describe('when the mark is lifted while a removal is under way', () => {

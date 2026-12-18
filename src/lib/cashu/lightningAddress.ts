@@ -17,6 +17,17 @@ export class LightningAddressError extends Error {
   }
 }
 
+/**
+ * A request was signed and then not sent, because the caller stopped wanting
+ * it while the signer answered. Nothing went wrong, and nothing reached the server.
+ */
+export class LightningRequestNotWanted extends LightningAddressError {
+  constructor() {
+    super('The request is no longer wanted');
+    this.name = 'LightningRequestNotWanted';
+  }
+}
+
 export interface LightningRegistration {
   /** Mint that issues the invoices, as the server wrote it. */
   mintUrl: string;
@@ -132,7 +143,7 @@ export function createLightningAddressApi(options: {
     // The server checks the signature against the full URL and the exact body.
     const authorization = await createNip98AuthHeader(signer, url, method, serialized, guard?.pubkey);
     if (!authorization) throw new LightningAddressError('The request could not be signed');
-    if (guard && !guard.stillWanted()) throw new LightningAddressError('The request is no longer wanted');
+    if (guard && !guard.stillWanted()) throw new LightningRequestNotWanted();
 
     let response: Response;
     try {

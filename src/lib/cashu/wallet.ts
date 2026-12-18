@@ -4,7 +4,8 @@
 import type { NostrEvent, NostrFilter, NostrSigner } from '@nostrify/nostrify';
 
 import { generateWalletPrivkey, walletPubkeyXOnly } from './keys';
-import type { LightningAddressApi, LightningQuote, LightningQuoteRef } from './lightningAddress';
+import { LightningRequestNotWanted } from './lightningAddress';
+import type { LightningAddressApi, LightningQuote, LightningQuoteRef, RegisterOutcome } from './lightningAddress';
 import {
   MintRefusedError,
   isAlreadySpentRefusal,
@@ -220,8 +221,21 @@ export interface CashuWalletDeps {
    * no deposit and pays nothing; what it holds stays where it is.
    */
   paused?: () => boolean;
-  /** True only for the current hosted account with a confirmed minor mark. */
-  markedMinor?: () => boolean;
+  /**
+   * True once the app has let go of this wallet: the account signed out or
+   * switched, or its hosted session is being renewed. Nothing tells a released
+   * wallet any more whether the account may receive, so it registers no
+   * Lightning address. Work already under way otherwise finishes.
+   */
+  released?: () => boolean;
+  /**
+   * Called when a request to register the Lightning address has been answered,
+   * or lost on the way: the server may now hold a registration. The wallet
+   * never removes one. Whoever removes the registration of an account that may
+   * not have one must do it again after this, because a removal sent while the
+   * request was on its way can have reached the server first.
+   */
+  lightningRegistrationSettled?: () => void;
   /**
    * The accounts this one has blocked or muted. Nutzaps from them are not collected
    * unasked; they stay claimable, and the person can collect them by hand.
@@ -2272,31 +2286,50 @@ export class CashuWallet {
       }
       if (!fresh.mints.includes(mint)) continue;
 
-      // The account may have lost the right to receive while the checks above
-      // were waiting. Registering now would put back an address that was just
-      // removed for that reason.
-      if (this.paused) return;
-      const outcome = await api.register(mint, walletPubkey, {
-        pubkey: this.deps.pubkey,
-        stillWanted: () => !this.paused,
-      });
-      // The same can happen while that request is on its way: a removal sent
-      // meanwhile reaches the server first and this registration lands after
-      // it. Take it back, or the address stays live with nothing left to ask.
-      if (outcome.status === 'registered' && this.deps.markedMinor?.()) {
-        const removed = await api.unregister(this.deps.pubkey, () => this.deps.markedMinor?.() === true);
-        if (removed && !this.paused) {
-          void this.settle(() => this.syncLightningAddress({ afterCurrent: true }));
-        }
-        return;
-      }
-      // Any other answer is the same for every mint.
-      if (outcome.status !== 'mint-not-allowed') return;
+      const outcome = await this.registerWhileAllowed(api, mint, walletPubkey);
+      // Nothing sent, or an answer that is the same for every mint.
+      if (outcome?.status !== 'mint-not-allowed') return;
     }
     // When the registered mint loses capability and no replacement qualifies,
     // leave teardown to a future conditional DELETE (matching mint/key) rather
     // than sending an unconditional DELETE that could erase another device's
     // concurrent migration to a healthy mint.
+  }
+
+  /** Whether this wallet may still put a Lightning address registration on the server. */
+  private get mayRegister(): boolean {
+    return !this.paused && !this.deps.released?.();
+  }
+
+  /**
+   * Send one registration request, unless the account stops being allowed to
+   * receive first. Resolves null when nothing was sent.
+   */
+  private async registerWhileAllowed(
+    api: LightningAddressApi,
+    mint: string,
+    walletPubkey: string,
+  ): Promise<RegisterOutcome | null> {
+    // The account may have lost the right to receive while the caller's checks
+    // were waiting. Registering now would put back an address that was just
+    // removed for that reason. The same is asked again once the request is signed.
+    if (!this.mayRegister) return null;
+    let sent = true;
+    try {
+      return await api.register(mint, walletPubkey, {
+        pubkey: this.deps.pubkey,
+        stillWanted: () => this.mayRegister,
+      });
+    } catch (error) {
+      if (!(error instanceof LightningRequestNotWanted)) throw error;
+      sent = false;
+      return null;
+    } finally {
+      // A removal sent while this request was on its way can have reached the
+      // server first, leaving this registration behind it. Only the app can
+      // remove it: it holds the current signer and knows the account's mark.
+      if (sent) this.deps.lightningRegistrationSettled?.();
+    }
   }
 
   private async collectLightningPayments(

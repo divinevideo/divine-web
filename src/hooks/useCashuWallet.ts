@@ -10,6 +10,7 @@ import { getDefaultCashuMints, getLightningAddressApiUrl, isCashuWalletEnabled, 
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAccountEnforcement } from '@/hooks/useAccountEnforcement';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
+import { noteLightningRegistrationSettled } from '@/lib/cashu/lightningRegistrationSignal';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import type { CashuWallet, WalletNostrClient, WalletSnapshot } from '@/lib/cashu/wallet';
 
@@ -37,7 +38,8 @@ interface WalletEntry {
   nostr: { current: AppNostr };
   /** Whether the account may not send or receive right now. The wallet asks before each such action. */
   paused: { current: boolean };
-  markedMinor: { current: boolean };
+  /** Set when the app lets go of the wallet. It may still be finishing something. */
+  released: { current: boolean };
 }
 
 const entries = new Map<string, WalletEntry>();
@@ -46,7 +48,9 @@ const entries = new Map<string, WalletEntry>();
 function forgetInactiveWallets(pubkey?: string): void {
   for (const [other, entry] of entries) {
     if (other !== pubkey) {
-      entry.markedMinor.current = false;
+      // Nothing updates a dropped wallet's `paused` any more, so it must not
+      // go on to register a Lightning address by what it last knew.
+      entry.released.current = true;
       entries.delete(other);
     }
   }
@@ -59,7 +63,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
     const signerRef = { current: signer };
     const nostrRef = { current: nostr };
     const pausedRef = { current: false };
-    const markedMinor = { current: false };
+    const releasedRef = { current: false };
     const liveSigner: NostrSigner = {
       getPublicKey: () => signerRef.current.getPublicKey(),
       signEvent: (event) => signerRef.current.signEvent(event),
@@ -100,7 +104,8 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       lookupRelays: getRelayUrls(PROFILE_RELAYS),
       nutzapsEnabled: isNutzapSendEnabled(),
       paused: () => pausedRef.current,
-      markedMinor: () => markedMinor.current,
+      released: () => releasedRef.current,
+      lightningRegistrationSettled: () => noteLightningRegistrationSettled(pubkey),
       blockedSenders: () => loadBlockedSenders({
         pubkey,
         readComplete: liveNostr.readComplete,
@@ -114,13 +119,12 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
         : undefined,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
-    entry = { wallet, signer: signerRef, nostr: nostrRef, paused: pausedRef, markedMinor };
+    entry = { wallet, signer: signerRef, nostr: nostrRef, paused: pausedRef, released: releasedRef };
     entries.set(pubkey, entry);
     wallet.catch(() => entries.delete(pubkey));
   }
   entry.signer.current = signer;
   entry.nostr.current = nostr;
-  entry.markedMinor.current = false;
   if (entry.paused.current) {
     entry.paused.current = false;
     // The account may receive again. A wallet that stayed open through the
@@ -218,10 +222,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if (!available || !pubkey || !signer) {
       // A wallet already open for this account stops sending and receiving at once.
       const open = pubkey ? entries.get(pubkey) : undefined;
-      if (open) {
-        open.paused.current = true;
-        open.markedMinor.current = isHostedAccount && isMinor;
-      }
+      if (open) open.paused.current = true;
       setLoaded(null);
       // Signed out, or not allowed a wallet: forget any wallet held for a previous account.
       forgetInactiveWallets(pubkey);
@@ -238,7 +239,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     return () => {
       cancelled = true;
     };
-  }, [available, pubkey, signer, nostr, isHostedAccount, isMinor]);
+  }, [available, pubkey, signer, nostr, isHostedAccount]);
 
   // When the person opens something that uses the wallet, bring the answer up
   // to date: a restriction placed, or lifted, while the tab sat open is then

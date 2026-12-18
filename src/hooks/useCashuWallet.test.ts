@@ -2,9 +2,10 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetCashuWallets, useCashuWallet } from '@/hooks/useCashuWallet';
+import { onLightningRegistrationSettled } from '@/lib/cashu/lightningRegistrationSignal';
 
 const mocks = vi.hoisted(() => ({
-  pubkey: 'aa'.repeat(32),
+  pubkey: 'aa'.repeat(32) as string | undefined,
   hosted: false,
   method: 'nsec' as string,
   signer: {},
@@ -24,7 +25,12 @@ const mocks = vi.hoisted(() => ({
   walletLoad: null as null | (() => Promise<void>),
   failWalletCode: false,
   enforcementEnabled: [] as boolean[],
-  walletDeps2: [] as Array<{ paused?: () => boolean; markedMinor?: () => boolean; blockedSenders?: () => Promise<ReadonlySet<string>> }>,
+  walletDeps2: [] as Array<{
+    paused?: () => boolean;
+    released?: () => boolean;
+    lightningRegistrationSettled?: () => void;
+    blockedSenders?: () => Promise<ReadonlySet<string>>;
+  }>,
   loadBlockedSenders: vi.fn(async (_deps: { pubkey: string; relayUrl: string }) => new Set<string>(['11'.repeat(32)])),
 }));
 
@@ -36,7 +42,11 @@ vi.mock('@/config/wallet', () => ({
   isNutzapSendEnabled: () => false,
 }));
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: { pubkey: mocks.pubkey, method: mocks.method }, signer: mocks.signer, isHostedAccount: mocks.hosted }),
+  useCurrentUser: () => ({
+    user: mocks.pubkey ? { pubkey: mocks.pubkey, method: mocks.method } : undefined,
+    signer: mocks.signer,
+    isHostedAccount: mocks.hosted,
+  }),
 }));
 vi.mock('@/hooks/useProtectedMinorStatus', () => ({
   useProtectedMinorStatus: () => mocks.minor,
@@ -424,49 +434,65 @@ describe('an account that may not send or receive', () => {
     expect(deps.paused!()).toBe(true);
   });
 
-  it('only retracts a late address registration for the marked hosted account', async () => {
-    mocks.hosted = true;
-    const { result, rerender } = renderHook(() => useCashuWallet());
-    await waitFor(() => expect(result.current.wallet).not.toBeNull());
-    const [deps] = mocks.walletDeps2;
+  describe('a wallet the app has let go of', () => {
+    it('is told so when the hosted session is renewed, and is not paused', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const [deps] = mocks.walletDeps2;
+      expect(deps.released!()).toBe(false);
 
-    mocks.enforcement = 'enforced';
-    rerender();
-    expect(deps.paused!()).toBe(true);
-    expect(deps.markedMinor!()).toBe(false);
+      // While a renewed session's signer answers there is no current account.
+      mocks.pubkey = undefined;
+      rerender();
 
-    mocks.minor = { isKnown: true, state: 'protected' };
-    rerender();
-    expect(deps.markedMinor!()).toBe(true);
+      expect(deps.released!()).toBe(true);
+      // Not paused: a payment it is in the middle of must not fail as restricted.
+      expect(deps.paused!()).toBe(false);
 
-    mocks.hosted = false;
-    rerender();
-    expect(deps.markedMinor!()).toBe(false);
+      // The same account comes back with a wallet of its own.
+      mocks.pubkey = 'aa'.repeat(32);
+      rerender();
+      await waitFor(() => expect(mocks.walletDeps2).toHaveLength(2));
+      expect(deps.released!()).toBe(true);
+      expect(mocks.walletDeps2[1].released!()).toBe(false);
+    });
 
-    mocks.hosted = true;
-    rerender();
-    expect(deps.markedMinor!()).toBe(true);
+    it('is told so when another account signs in', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const [deps] = mocks.walletDeps2;
 
-    mocks.pubkey = 'bb'.repeat(32);
-    rerender();
-    expect(deps.markedMinor!()).toBe(false);
+      mocks.pubkey = 'bb'.repeat(32);
+      rerender();
+      await waitFor(() => expect(mocks.walletDeps2).toHaveLength(2));
+
+      expect(deps.released!()).toBe(true);
+    });
+
+    it('keeps the wallet of an account that is only restricted', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const [deps] = mocks.walletDeps2;
+
+      mocks.enforcement = 'enforced';
+      rerender();
+
+      expect(deps.paused!()).toBe(true);
+      expect(deps.released!()).toBe(false);
+    });
   });
 
-  it('stops treating the account as marked once the mark is lifted', async () => {
-    mocks.hosted = true;
-    const { result, rerender } = renderHook(() => useCashuWallet());
+  it('passes on, with the account, that a registration request was answered', async () => {
+    const { result } = renderHook(() => useCashuWallet());
     await waitFor(() => expect(result.current.wallet).not.toBeNull());
-    const [deps] = mocks.walletDeps2;
+    const heard: string[] = [];
+    const stop = onLightningRegistrationSettled((pubkey) => heard.push(pubkey));
 
-    mocks.minor = { isKnown: true, state: 'protected' };
-    rerender();
-    expect(deps.markedMinor!()).toBe(true);
+    mocks.walletDeps2[0].lightningRegistrationSettled!();
+    stop();
+    mocks.walletDeps2[0].lightningRegistrationSettled!();
 
-    // Left set, the wallet would take back every address it registers from now on.
-    mocks.minor = { isKnown: true, state: 'not_protected' };
-    rerender();
-    expect(deps.paused!()).toBe(false);
-    expect(deps.markedMinor!()).toBe(false);
+    expect(heard).toEqual(['aa'.repeat(32)]);
   });
 
   it('opens no wallet for a protected minor', async () => {

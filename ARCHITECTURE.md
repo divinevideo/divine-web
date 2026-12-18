@@ -709,15 +709,28 @@ holds no Lightning or network code.
   belongs to: with an expired hosted session the app falls back to another
   stored login while the mark is still remembered, and that login's
   registration must not be touched. The signed request must also match the
-  marked account, and a mark lifted during signing cancels the removal. The
-  wallet checks it is not paused before preparing and again after signing a
-  registration request, then takes back a registration that landed while the
-  same hosted account was marked. A lost response or another client's request
-  can still leave a registration until the next retraction. Opening the wallet
-  after a standing check verifies the same account and its known, unprotected
-  verdict again. If the mark is lifted while a removal is on its way, the
+  marked account, and a mark lifted during signing cancels the removal.
+  The hook is the only thing that removes a registration, and it removes
+  again whenever something changes: the mark, the account, its signer, or a
+  wallet reporting (through
+  [`lightningRegistrationSignal.ts`](./src/lib/cashu/lightningRegistrationSignal.ts))
+  that a registration request for that account was answered or lost. The
+  last case is a registration already on its way when the mark arrived: the
+  removal can reach the server first, and the registration then lands behind
+  it. The wallet does not remove it itself, because the wallet may be out of
+  date by then: the app drops a wallet, without pausing it, when a hosted
+  session is renewed. A dropped wallet is told so and registers nothing more.
+  The wallet also checks it is not paused before preparing and again after
+  signing a registration request. A registration request whose answer never
+  reaches the browser, or one sent by another client, can still leave a
+  registration until the hook next runs. Opening the wallet after a standing
+  check verifies the same account and its known, unprotected verdict again.
+  If the mark is lifted while a removal is on its way, the
   wallet registers again if the same hosted account is still current and
   allowed to receive, with a fresh sync after any sync already running.
+  The hook is mounted only where the wallet is switched on
+  (`VITE_CASHU_WALLET_ENABLED`), so switching the web wallet off also stops
+  the removal.
   It applies to the mark alone: a suspended or banned account keeps its
   registration, which the server refuses to resolve while the restriction
   lasts. It takes effect only when the account opens the web app; an account
