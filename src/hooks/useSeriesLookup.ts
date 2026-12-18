@@ -44,7 +44,9 @@ export function useSeriesLookup(
         context.signal,
         AbortSignal.timeout(5000),
       ]);
-      const queryOptions = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+      // Display-only: take what the relays answered in time rather than failing the
+      // whole read (and hiding the chip) because one routed relay was slow.
+      const queryOptions = { signal } satisfies CachedNostrQueryOptions;
       const events = await nostr.query(
         [{
           kinds: [SERIES_LIST_KIND],

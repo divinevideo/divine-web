@@ -93,6 +93,28 @@ describe('useSeriesLookup', () => {
     expect(result.current.data?.series.name).toBe('Midnight Kitchen');
   });
 
+  it('reads the series list without failing closed on a slow relay', async () => {
+    // A complete read throws when any routed relay misses its deadline, which would
+    // hide the chip even though the primary relay returned the list. The chip is
+    // display-only, so it takes whatever the relays answered in time.
+    mockQuery.mockResolvedValueOnce([
+      makeSeriesEvent('midnight-kitchen', ['ep-1', 'ep-2']),
+    ]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const { result } = renderHook(
+      () => useSeriesLookup({
+        pubkey: CREATOR,
+        vineId: 'ep-1',
+        seriesCoordinate: `30005:${CREATOR}:midnight-kitchen`,
+      }),
+      { wrapper: createWrapper(queryClient) },
+    );
+
+    await waitFor(() => expect(result.current.data?.episodeNumber).toBe(1));
+    expect(mockQuery.mock.calls[0][1]).not.toHaveProperty('requireComplete', true);
+  });
+
   it('returns null when the referenced list is not marked as a series', async () => {
     mockQuery.mockResolvedValue([
       makeSeriesEvent('plain-list', ['ep-1'], {
