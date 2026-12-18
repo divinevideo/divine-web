@@ -21,6 +21,7 @@ import {
   type PendingSeriesListUpdates,
 } from '@/hooks/useSeriesMutations';
 import { useToast } from '@/hooks/useToast';
+import { useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { parseVideoDataFromEvent } from '@/lib/parsedVideoData';
 import { isNewerParsedVideo } from '@/lib/parsedVideoSelection';
@@ -30,6 +31,7 @@ import {
   parseSeriesCoordinate,
 } from '@/lib/series';
 import { cn } from '@/lib/utils';
+import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
 interface AddSeriesEpisodesDialogProps {
@@ -56,6 +58,7 @@ export function AddSeriesEpisodesDialog({
   const [pendingFailedCoords, setPendingFailedCoords] = useState<string[]>([]);
 
   const owner = series.pubkey.toLowerCase();
+  const discoveredAgeRestrictedIds = useDiscoveredAgeRestrictedIds();
   const targetSeriesCoord = buildSeriesCoordinate(owner, series.id);
   const existingEpisodeCoords = useMemo(
     () => new Set(getSeriesEpisodeCoordinates(series)),
@@ -346,7 +349,7 @@ export function AddSeriesEpisodesDialog({
                     )}
                   >
                     <div className="relative aspect-square bg-muted">
-                      {video.thumbnailUrl ? (
+                      {video.thumbnailUrl && !shouldMaskSeriesEpisodeThumbnail(video, discoveredAgeRestrictedIds) ? (
                         <img src={video.thumbnailUrl} alt="" className="h-full w-full object-cover" />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-muted-foreground">

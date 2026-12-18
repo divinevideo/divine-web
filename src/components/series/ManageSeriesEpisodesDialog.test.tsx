@@ -118,6 +118,30 @@ describe('ManageSeriesEpisodesDialog', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('masks restricted and content-warned episode thumbnails in the management dialog', () => {
+    const first = makeEpisode(1);
+    const second = makeEpisode(2);
+    const third = makeEpisode(3);
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ManageSeriesEpisodesDialog
+          open
+          onClose={vi.fn()}
+          series={series}
+          episodes={[
+            { ...first, video: { ...first.video, thumbnailUrl: 'https://example.com/safe.jpg' } },
+            { ...second, video: { ...second.video, thumbnailUrl: 'https://example.com/restricted.jpg', ageRestricted: true } },
+            { ...third, video: { ...third.video, thumbnailUrl: 'https://example.com/warning.jpg', contentWarnings: ['nudity'] } },
+          ]}
+        />
+      </I18nextProvider>,
+    );
+    // Radix portals the dialog to document.body.
+    expect(document.querySelector('img[src="https://example.com/safe.jpg"]')).toBeInTheDocument();
+    expect(document.querySelector('img[src="https://example.com/restricted.jpg"]')).not.toBeInTheDocument();
+    expect(document.querySelector('img[src="https://example.com/warning.jpg"]')).not.toBeInTheDocument();
+  });
+
   it('opens the Add episodes picker even when the series is empty', () => {
     render(
       <I18nextProvider i18n={i18n}>

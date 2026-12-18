@@ -23,10 +23,12 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useSaveSeriesEpisodeOrder } from '@/hooks/useSeriesMutations';
 import { useToast } from '@/hooks/useToast';
+import { useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { formatShortDate } from '@/lib/dateFormat';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { getSeriesEpisodeCoordinates } from '@/lib/series';
 import { cn } from '@/lib/utils';
+import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import type { ParsedVideoData } from '@/types/video';
 import { AddSeriesEpisodesDialog } from './AddSeriesEpisodesDialog';
 
@@ -80,6 +82,7 @@ export function ManageSeriesEpisodesDialog({
   }, [episodes, open, removedCoords]);
 
   const hasChanges = reordered || removedCoords.length > 0;
+  const discoveredAgeRestrictedIds = useDiscoveredAgeRestrictedIds();
 
   useEffect(() => {
     const target = pendingFocusRef.current;
@@ -272,7 +275,7 @@ export function ManageSeriesEpisodesDialog({
                       </span>
 
                       <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
-                        {entry.video.thumbnailUrl ? (
+                        {entry.video.thumbnailUrl && !shouldMaskSeriesEpisodeThumbnail(entry.video, discoveredAgeRestrictedIds) ? (
                           <img src={entry.video.thumbnailUrl} alt="" className="h-full w-full object-cover" />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-muted-foreground">

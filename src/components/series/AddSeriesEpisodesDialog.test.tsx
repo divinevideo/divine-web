@@ -117,6 +117,24 @@ describe('AddSeriesEpisodesDialog', () => {
     expect(screen.getByRole('button', { name: /Add 1 episode/i })).toBeInTheDocument();
   });
 
+  it('masks content-warned thumbnails in the published video picker', async () => {
+    mockQuery.mockResolvedValue([
+      makeVideoEvent('safe', 'Safe', [['image', 'https://example.com/safe.jpg']]),
+      makeVideoEvent('warned', 'Warned', [['image', 'https://example.com/warned.jpg'], ['content-warning', 'nudity']]),
+    ]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <AddSeriesEpisodesDialog open onClose={vi.fn()} series={targetSeries} />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('button', { name: 'Warned' });
+    expect(document.querySelector('img[src="https://example.com/safe.jpg"]')).toBeInTheDocument();
+    expect(document.querySelector('img[src="https://example.com/warned.jpg"]')).not.toBeInTheDocument();
+  });
+
   it('resolves locale-specific plural forms through i18next count resolution (e.g., Polish few)', async () => {
     const plI18n = i18next.createInstance();
     await plI18n.use(initReactI18next).init({
