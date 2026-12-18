@@ -154,7 +154,10 @@ describe('AddSeriesEpisodesDialog', () => {
     const page = Array.from({ length: 100 }, (_, index) => ({
       ...makeVideoEvent(`current-${index}`, `Current ${index}`), created_at: 200 - index,
     }));
-    mockQuery.mockResolvedValueOnce(page).mockResolvedValueOnce([makeVideoEvent('older', 'Older episode')]);
+    mockQuery.mockResolvedValueOnce(page).mockResolvedValueOnce([
+      page.at(-1)!,
+      { ...makeVideoEvent('older', 'Older episode'), created_at: 101 },
+    ]);
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const series = { ...targetSeries, videoCoordinates: page.map((event) => `34236:${OWNER}:${event.tags[0][1]}`) };
     render(
@@ -168,7 +171,7 @@ describe('AddSeriesEpisodesDialog', () => {
     expect(screen.queryByText(/All of your published videos/)).not.toBeInTheDocument();
     fireEvent.click(loadMore);
     expect(await screen.findByRole('button', { name: 'Older episode' })).toBeInTheDocument();
-    expect(mockQuery.mock.calls[1][0][0]).toMatchObject({ until: 100 });
+    expect(mockQuery.mock.calls[1][0][0]).toMatchObject({ until: 101 });
   });
 
   it('masks content-warned thumbnails in the published video picker', async () => {

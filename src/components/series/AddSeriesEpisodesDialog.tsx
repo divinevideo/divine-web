@@ -84,10 +84,15 @@ export function AddSeriesEpisodesDialog({
       const oldest = Math.min(...events.map((event) => event.created_at));
       return {
         videos: events.map(parseVideoDataFromEvent).filter((video): video is ParsedVideoData => Boolean(video)),
-        nextUntil: events.length >= pageSize && Number.isFinite(oldest) ? oldest - 1 : undefined,
+        eventIds: events.map((event) => event.id),
+        nextUntil: events.length >= pageSize && Number.isFinite(oldest) ? oldest : undefined,
       };
     },
-    getNextPageParam: (lastPage) => lastPage.nextUntil,
+    getNextPageParam: (lastPage, allPages) => {
+      if (lastPage.nextUntil === undefined) return undefined;
+      const seen = new Set(allPages.slice(0, -1).flatMap((page) => page.eventIds));
+      return lastPage.eventIds.some((id) => !seen.has(id)) ? lastPage.nextUntil : lastPage.nextUntil - 1;
+    },
     enabled: open,
   });
 
