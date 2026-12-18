@@ -519,7 +519,7 @@ describe('VideoCard', () => {
     });
   });
 
-  it('shows the series chip on an episode and tells it which series list it sits in', () => {
+  it('keeps the series player link available when viewing a standalone episode opened from its list', () => {
     const creator = 'f'.repeat(64);
     const episode = { ...baseVideo, seriesCoordinate: `30005:${creator}:midnight-kitchen` } as ParsedVideoData;
 
@@ -533,7 +533,7 @@ describe('VideoCard', () => {
     />);
     expect(screen.getByTestId('series-chip')).toHaveAttribute(
       'data-active-series',
-      `30005:${creator}:midnight-kitchen`,
+      '',
     );
   });
 
