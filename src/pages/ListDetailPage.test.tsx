@@ -254,6 +254,14 @@ describe('ListDetailPage permissions', () => {
     expect(screen.queryByRole('button', { name: /listDetailPage.delete/ })).not.toBeInTheDocument();
   });
 
+  it('does not offer collaborator editing on an empty owner-marked series', async () => {
+    const event = makeListEvent();
+    event.tags.push(['series', 'true']);
+    renderPage(COLLABORATOR, { listEvent: event });
+    expect(await screen.findByText('listDetailPage.emptyList')).toBeInTheDocument();
+    expect(screen.queryByText('listDetailPage.emptyListOwnerHint')).not.toBeInTheDocument();
+  });
+
   it('hides edit controls from non-collaborators', async () => {
     renderPage(OUTSIDER);
 

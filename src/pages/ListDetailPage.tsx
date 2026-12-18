@@ -218,9 +218,10 @@ export default function ListDetailPage() {
     enabled: !!pubkey && !!listId
   });
 
+  const isSeries = Boolean(list && isSeriesList(list));
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,
-    isCollaborative: list?.isCollaborative,
+    isCollaborative: !isSeries && list?.isCollaborative,
     allowedCollaborators: list?.allowedCollaborators,
   }, user?.pubkey);
 
@@ -503,7 +504,7 @@ export default function ListDetailPage() {
                       <PlayOrderLabel order={list.playOrder} />
                     </span>
                   )}
-                  {list.isCollaborative && (
+                  {!isSeries && list.isCollaborative && (
                     <span className="inline-flex items-center gap-1.5 text-primary">
                       <Users className="h-4 w-4" aria-hidden="true" />
                       {t('listDetailPage.collaborative')}
