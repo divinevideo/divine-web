@@ -5,9 +5,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
+import { resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import {
   resetSeriesMutationCacheForTests,
+  getRecentPublishedSeries,
   useAddPublishedVideosToSeries,
   useAppendEpisodesToSeries,
   useCreateSeries,
@@ -50,6 +52,7 @@ describe('useSeriesMutations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetSeriesMutationCacheForTests();
+    resetDeletedSeriesForTests();
     useRelaySource = false;
   });
 
@@ -540,6 +543,7 @@ describe('useSeriesMutations', () => {
         }),
       ).rejects.toThrow('Series not found on relays');
     });
+    expect(getRecentPublishedSeries(OWNER, created.id)).toBeUndefined();
     expect(mockPublish).toHaveBeenCalledTimes(1);
   });
 

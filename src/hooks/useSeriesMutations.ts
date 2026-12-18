@@ -10,7 +10,7 @@ import { seriesListQueryKey } from '@/hooks/useSeriesLookup';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { compareNostrEventsByNewest } from '@/lib/nostrEvents';
-import { getLocalSeriesDeletedAt, isSeriesEventDeleted } from '@/lib/seriesDiscoveryCache';
+import { getLocalSeriesDeletedAt, isSeriesEventDeleted, markSeriesDeleted, markSeriesEventDeleted } from '@/lib/seriesDiscoveryCache';
 import { excludeDeletedListEvents } from '@/lib/listEventDeletions';
 import {
   parseVideoListFromEvent,
@@ -153,8 +153,16 @@ async function findLatestSeries(
     : await (nostr as NostrQuerier).query(filters, { signal, requireComplete: true });
   signal.throwIfAborted();
 
+  const relayDeletedAt = getLatestDeletionTimestamp(events, ownerPubkey, coord);
+  if (relayDeletedAt !== undefined) markSeriesDeleted(coord, relayDeletedAt);
+  for (const event of events) {
+    if (event.kind !== 5 || event.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) continue;
+    for (const [name, target] of event.tags) {
+      if (name === 'e' && target) markSeriesEventDeleted(ownerPubkey, target);
+    }
+  }
   const deletedAt = Math.max(
-    getLatestDeletionTimestamp(events, ownerPubkey, coord) ?? -Infinity,
+    relayDeletedAt ?? -Infinity,
     getLocalSeriesDeletedAt(coord) ?? -Infinity,
   );
   const candidates = events.filter((event) => event.kind === SERIES_LIST_KIND
