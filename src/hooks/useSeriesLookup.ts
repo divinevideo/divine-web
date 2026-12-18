@@ -20,6 +20,11 @@ export interface ResolvedVideoSeries {
   listIndex: number;
 }
 
+// Episode misses already revalidated this session. Shared across chips: one cached
+// series list backs many episode cards, and a per-card record let every card mount
+// (and every remount) refetch the same list again.
+const revalidatedSeriesMisses = new Set<string>();
+
 export function seriesListQueryKey(coordinate: string) {
   return ['series-list', coordinate] as const;
 }
@@ -79,7 +84,6 @@ export function useSeriesLookup(
 
   // Never suppress series UI on a stale negative membership cache: refetch once
   // from relays when a previously cached list does not contain this episode yet.
-  const retriedMissesRef = useRef<Set<string>>(new Set());
   const missKey = parsed && video?.vineId ? `${parsed.coordinate}:${video.vineId}` : null;
   const cachedUpdatedAtOnMountRef = useRef<{ key: string | null; updatedAt: number }>({
     key: null,
@@ -99,14 +103,18 @@ export function useSeriesLookup(
     if (!parsed || !missKey || !query.isFetched || query.isFetching || resolved) {
       return;
     }
-    if (!hadCachedEntryOnMount || retriedMissesRef.current.has(missKey)) {
+    if (!hadCachedEntryOnMount || revalidatedSeriesMisses.has(missKey)) {
       return;
     }
-    retriedMissesRef.current.add(missKey);
-    void queryClient.invalidateQueries({
-      queryKey: seriesListQueryKey(parsed.coordinate),
-      refetchType: 'active',
-    });
+    revalidatedSeriesMisses.add(missKey);
+    const queryKey = seriesListQueryKey(parsed.coordinate);
+    const live = queryClient.getQueryState(queryKey);
+    // Another chip of the same series already refreshed the list since this one
+    // mounted, or is refreshing it now: that read covers this miss too.
+    if (live?.fetchStatus === 'fetching' || live?.dataUpdatedAt !== cachedUpdatedAtOnMountRef.current.updatedAt) {
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey, refetchType: 'active' });
   }, [hadCachedEntryOnMount, missKey, parsed, query.isFetched, query.isFetching, queryClient, resolved]);
 
   return {

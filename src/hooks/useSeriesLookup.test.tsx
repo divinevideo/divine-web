@@ -177,4 +177,44 @@ describe('useSeriesLookup', () => {
     expect(second.result.current.data?.totalEpisodes).toBe(3);
     expect(mockQuery).toHaveBeenCalledTimes(2);
   });
+
+  it('revalidates a cached miss once, however many chips mount against it', async () => {
+    // The series was deleted: every read comes back without it.
+    mockQuery.mockResolvedValue([]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = createWrapper(queryClient);
+    const coordinate = `30005:${CREATOR}:deleted-show`;
+
+    const warm = renderHook(
+      () => useSeriesLookup({ pubkey: CREATOR, vineId: 'gone-1', seriesCoordinate: coordinate }),
+      { wrapper },
+    );
+    await waitFor(() => expect(warm.result.current.isLoading).toBe(false));
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+
+    // A feed mounts several episode cards of that series at once against the cached miss.
+    const chips = renderHook(
+      () => [2, 3, 4].map((episode) => useSeriesLookup({
+        pubkey: CREATOR,
+        vineId: `gone-${episode}`,
+        seriesCoordinate: coordinate,
+      })),
+      { wrapper },
+    );
+    await waitFor(() => expect(chips.result.current.every((chip) => !chip.isLoading)).toBe(true));
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+
+    // Scrolling back remounts the same cards; their misses were already revalidated.
+    chips.unmount();
+    const remounted = renderHook(
+      () => [2, 3, 4].map((episode) => useSeriesLookup({
+        pubkey: CREATOR,
+        vineId: `gone-${episode}`,
+        seriesCoordinate: coordinate,
+      })),
+      { wrapper },
+    );
+    await waitFor(() => expect(remounted.result.current.every((chip) => !chip.isLoading)).toBe(true));
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+  });
 });
