@@ -21,7 +21,7 @@ import {
   getSeriesEpisodeCoordinates,
   isSeriesList,
 } from '@/lib/series';
-import { getLocalSeriesDeletedAt } from '@/lib/seriesDiscoveryCache';
+import { getLocalSeriesDeletedAt, isSeriesEventDeleted } from '@/lib/seriesDiscoveryCache';
 import { EditListDialog } from '@/components/EditListDialog';
 import { DeleteListDialog } from '@/components/DeleteListDialog';
 import { ManageSeriesEpisodesDialog } from '@/components/series/ManageSeriesEpisodesDialog';
@@ -124,6 +124,7 @@ export default function ListDetailPage() {
     && routeInitialList.pubkey.toLowerCase() === pubkey.toLowerCase()
     && routeInitialList.id === listId
     && (deletedAt === undefined || routeInitialList.createdAt > deletedAt)
+    && (!routeInitialList.eventId || !isSeriesEventDeleted(pubkey, routeInitialList.eventId))
   )
     ? routeInitialList
     : undefined;
@@ -193,7 +194,8 @@ export default function ListDetailPage() {
 
       const ownerEvent = latestEvent(ownerEvents);
       const ownerList = ownerEvent && parseVideoListFromEvent(ownerEvent);
-      if (!ownerList || (deletedAt !== undefined && ownerList.createdAt <= deletedAt)) {
+      if (!ownerList || (deletedAt !== undefined && ownerList.createdAt <= deletedAt)
+        || (ownerList.eventId && isSeriesEventDeleted(pubkey, ownerList.eventId))) {
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
@@ -233,7 +235,10 @@ export default function ListDetailPage() {
     enabled: !!pubkey && !!listId
   });
 
-  const list = loadedList && (deletedAt === undefined || loadedList.createdAt > deletedAt) ? loadedList : undefined;
+  const list = loadedList
+    && (deletedAt === undefined || loadedList.createdAt > deletedAt)
+    && (!loadedList.eventId || !isSeriesEventDeleted(loadedList.pubkey, loadedList.eventId))
+    ? loadedList : undefined;
   const isSeries = Boolean(list && isSeriesList(list));
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,

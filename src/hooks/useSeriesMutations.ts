@@ -48,8 +48,10 @@ export function resetSeriesMutationCacheForTests(): void {
 
 export function getRecentPublishedSeries(ownerPubkey: string, listId: string): VideoList | undefined {
   if (!ownerPubkey || !listId) return undefined;
-  const event = recentPublishedSeries.get(buildSeriesCoordinate(ownerPubkey, listId));
-  if (!event) return undefined;
+  const coord = buildSeriesCoordinate(ownerPubkey, listId);
+  const event = recentPublishedSeries.get(coord);
+  if (!event || isSeriesEventDeleted(ownerPubkey, event.id)
+    || event.created_at <= (getLocalSeriesDeletedAt(coord) ?? -Infinity)) return undefined;
   return parseVideoListFromEvent(event) ?? undefined;
 }
 

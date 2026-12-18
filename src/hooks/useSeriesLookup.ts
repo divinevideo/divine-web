@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { latestEvent } from '@/lib/nostrEvents';
 import { parseVideoListFromEvent, type VideoList } from '@/lib/parseVideoListFromEvent';
-import { getLocalSeriesDeletedAt } from '@/lib/seriesDiscoveryCache';
+import { getLocalSeriesDeletedAt, isSeriesEventDeleted } from '@/lib/seriesDiscoveryCache';
 import {
   getSeriesEpisodeNumber,
   isSeriesList,
@@ -71,7 +71,8 @@ export function useSeriesLookup(
       )));
       const latest = event && parseVideoListFromEvent(event);
       const deletedAt = getLocalSeriesDeletedAt(parsed.coordinate);
-      if (!latest || !isSeriesList(latest) || (deletedAt !== undefined && latest.createdAt <= deletedAt)) {
+      if (!latest || !isSeriesList(latest) || (deletedAt !== undefined && latest.createdAt <= deletedAt)
+        || (latest.eventId && isSeriesEventDeleted(parsed.pubkey, latest.eventId))) {
         return null;
       }
       // Keep any warm list-detail cache in step with this fresher revision so navigating
@@ -89,6 +90,9 @@ export function useSeriesLookup(
 
   const resolved = useMemo<ResolvedVideoSeries | null>(() => {
     if (!parsed || !video || !query.data) return null;
+    const deletedAt = getLocalSeriesDeletedAt(parsed.coordinate);
+    if ((deletedAt !== undefined && query.data.createdAt <= deletedAt)
+      || (query.data.eventId && isSeriesEventDeleted(parsed.pubkey, query.data.eventId))) return null;
     const position = getSeriesEpisodeNumber(query.data, video);
     if (!position) return null;
     return {

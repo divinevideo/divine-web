@@ -6,7 +6,7 @@ import type { NostrEvent } from '@nostrify/nostrify';
 
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { parseVideoListFromEvent } from '@/lib/parseVideoListFromEvent';
-import { markSeriesDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
+import { markSeriesDeleted, markSeriesEventDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
 import ListDetailPage from './ListDetailPage';
 
 const OWNER = 'a'.repeat(64);
@@ -256,11 +256,12 @@ describe('ListDetailPage permissions', () => {
     expect(screen.queryByRole('button', { name: /listDetailPage.delete/ })).not.toBeInTheDocument();
   });
 
-  it('does not reopen a locally deleted series from the creation history snapshot', async () => {
+  it.each(['a', 'e'])('does not reopen a series deleted by %s from the creation history snapshot', async (tag) => {
     const event = makeListEvent();
     event.tags.push(['series', 'true']);
     const initialList = parseVideoListFromEvent(event)!;
-    markSeriesDeleted(`30005:${OWNER}:${initialList.id}`, initialList.createdAt + 1);
+    if (tag === 'a') markSeriesDeleted(`30005:${OWNER}:${initialList.id}`, initialList.createdAt + 1);
+    else markSeriesEventDeleted(OWNER, event.id);
     mockQuery.mockResolvedValue([]);
     renderPage(OWNER, { initialPath: { pathname: `/list/${OWNER}/${initialList.id}`, state: { initialList } } });
     expect(await screen.findByText('listDetailPage.notFoundTitle')).toBeInTheDocument();
