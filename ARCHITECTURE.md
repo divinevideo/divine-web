@@ -705,6 +705,13 @@ holds no Lightning or network code.
   lives on the name server and the server does not know about the mark. The
   hook runs at the app root, needs no wallet, and sends one signed `DELETE`
   when it sees the mark, repeating every two minutes only while that fails.
+  It acts only when the current account is the hosted account the mark
+  belongs to: with an expired hosted session the app falls back to another
+  stored login while the mark is still remembered, and that login's
+  registration must not be touched. The wallet checks it is not paused
+  immediately before it registers, so a registration already under way when
+  the mark arrives does not put the address back. If the mark is lifted while
+  a removal is on its way, the wallet registers again.
   It applies to the mark alone: a suspended or banned account keeps its
   registration, which the server refuses to resolve while the restriction
   lasts. It takes effect only when the account opens the web app; an account

@@ -23,6 +23,9 @@ export function CashuWalletAutoInit() {
   // resolve a suspended or banned account, and their registration comes back
   // into use when the restriction ends.
   const minor = useProtectedMinorStatus();
-  useLightningAddressRetraction(minor.isKnown && minor.state === 'protected');
+  useLightningAddressRetraction(minor.isKnown && minor.state === 'protected', () => {
+    // The mark was lifted while the removal was on its way: register again.
+    void openWallet().then((wallet) => wallet?.syncLightningAddress()).catch(() => undefined);
+  });
   return null;
 }

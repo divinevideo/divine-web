@@ -1,7 +1,7 @@
 // ABOUTME: Removes the account's Lightning address registration while the account is marked as a minor
 // ABOUTME: Runs at the app root without a wallet, and keeps trying until the server has taken it
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { getLightningAddressApiUrl } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -18,21 +18,34 @@ const RETRY_MS = 2 * 60_000;
  * wallet key, only a request signed by the account, so it works although the
  * account's wallet is closed. Quotes already handed out stay on the server.
  *
- * Only for accounts Keycast marks, which sign without asking. A signer that
- * would ask the person to approve the request is never asked, because there
- * is no telling beforehand whether there is anything to remove. A failed
- * attempt is repeated every two minutes while this stays mounted. Once the
- * server has answered, it is not asked again for that account until the page
- * is reloaded.
+ * The mark belongs to the hosted (Keycast) session, and the current account
+ * is not always that session's account: when the session has expired, or its
+ * signer cannot be used, the app falls back to another login stored in the
+ * browser while the mark is still remembered. So this acts only when the
+ * current account is the hosted one. Anything else would remove the
+ * registration of an account the mark was never read for.
+ *
+ * A signer that would ask the person to approve the request is never asked,
+ * because there is no telling beforehand whether there is anything to remove.
+ * A failed attempt is repeated every two minutes while this stays mounted.
+ * Once the server has answered it is not asked again, until the page is
+ * reloaded or the hosted session is renewed; the request is harmless to
+ * repeat.
+ *
+ * `onFinishedLate` is called when a removal completes after it stopped being
+ * wanted, which can only happen when the mark is lifted while the request is
+ * on its way. The caller then has the wallet register again.
  */
-export function useLightningAddressRetraction(markedMinor: boolean): void {
-  const { user, signer } = useCurrentUser();
+export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLate?: () => void): void {
+  const { user, signer, isHostedAccount } = useCurrentUser();
   const pubkey = user?.pubkey;
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
   const baseUrl = getLightningAddressApiUrl();
+  const finishedLate = useRef(onFinishedLate);
+  finishedLate.current = onFinishedLate;
 
   useEffect(() => {
-    if (!markedMinor || !pubkey || !signer || !baseUrl || promptsOnUse) return;
+    if (!markedMinor || !isHostedAccount || !pubkey || !signer || !baseUrl || promptsOnUse) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -43,7 +56,8 @@ export function useLightningAddressRetraction(markedMinor: boolean): void {
         // The server takes the account from the signature. A signer for any
         // other account would remove that account's registration instead.
         if ((await signer.getPublicKey()) !== pubkey || cancelled) return;
-        await createLightningAddressApi({ baseUrl, signer }).unregister();
+        const removed = await createLightningAddressApi({ baseUrl, signer }).unregister();
+        if (cancelled && removed) finishedLate.current?.();
       } catch (error) {
         console.warn('[cashu] Lightning address registration not removed yet', error);
         if (!cancelled) timer = setTimeout(() => void attempt(), RETRY_MS);
@@ -55,5 +69,5 @@ export function useLightningAddressRetraction(markedMinor: boolean): void {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [markedMinor, pubkey, signer, baseUrl, promptsOnUse]);
+  }, [markedMinor, isHostedAccount, pubkey, signer, baseUrl, promptsOnUse]);
 }
