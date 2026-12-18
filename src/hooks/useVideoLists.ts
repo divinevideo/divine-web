@@ -24,6 +24,8 @@ import {
   getLocalSeriesDeletedAt,
   isSeriesEventDeleted,
   markSeriesDeleted,
+  markSeriesEventDeleted,
+  recordObservedSeriesRevision,
 } from '@/lib/seriesDiscoveryCache';
 import { debugLog } from '@/lib/debug';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
@@ -353,7 +355,20 @@ async function fetchAuthoritativeEditableSeries(
       ? Math.max(latestCoordDeletion, localCoordDeletion)
       : (latestCoordDeletion ?? localCoordDeletion);
 
-  // Exclude events covered by either relay deletion evidence or session-cached Discovery deletions.
+  for (const event of listEvents) {
+    if (event.kind === 30005 && event.pubkey.toLowerCase() === owner && event.id) {
+      const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+      if (dTag === listId) {
+        recordObservedSeriesRevision(coordinate, owner, event.id, event.created_at);
+      }
+    }
+  }
+  for (const deletedId of deletedEventIds) {
+    markSeriesEventDeleted(owner, deletedId);
+  }
+
+  // Exclude events covered by either relay deletion evidence or session-cached Discovery deletions
+  // (including predecessors superseded by a known deleted winner).
   const survivingEvents = listEvents.filter(
     (event) => (
       !deletedEventIds.has(event.id)

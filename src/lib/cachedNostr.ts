@@ -12,6 +12,11 @@ import {
   buildListDeletionFilters,
   excludeDeletedListEvents,
 } from '@/lib/listEventDeletions';
+import {
+  markSeriesDeleted,
+  markSeriesEventDeleted,
+  recordObservedSeriesRevision,
+} from '@/lib/seriesDiscoveryCache';
 
 export interface CachedNostrQueryOptions {
   signal?: AbortSignal;
@@ -123,6 +128,38 @@ async function readLocalListDeletions(filters: NostrFilter[], signal?: AbortSign
   }
 }
 
+function recordSeriesDeletionEvidence(
+  listEvents: readonly NostrEvent[],
+  deletionEvents: readonly NostrEvent[],
+): void {
+  for (const event of listEvents) {
+    if (event.kind !== 30005 || !event.pubkey || !event.id) continue;
+    const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+    if (!dTag) continue;
+    const owner = event.pubkey.toLowerCase();
+    recordObservedSeriesRevision(`30005:${owner}:${dTag}`, owner, event.id, event.created_at);
+  }
+  for (const event of deletionEvents) {
+    if (event.kind !== 5 || !event.pubkey) continue;
+    const author = event.pubkey.toLowerCase();
+    for (const tag of event.tags) {
+      if (tag[0] === 'a' && tag[1]) {
+        const firstColon = tag[1].indexOf(':');
+        const secondColon = firstColon > 0 ? tag[1].indexOf(':', firstColon + 1) : -1;
+        if (secondColon <= firstColon + 1) continue;
+        const kindPart = tag[1].slice(0, firstColon);
+        const targetOwner = tag[1].slice(firstColon + 1, secondColon).toLowerCase();
+        const dTag = tag[1].slice(secondColon + 1);
+        if (kindPart === '30005' && targetOwner === author && dTag) {
+          markSeriesDeleted(`30005:${targetOwner}:${dTag}`, event.created_at);
+        }
+      } else if (tag[0] === 'e' && tag[1]) {
+        markSeriesEventDeleted(author, tag[1]);
+      }
+    }
+  }
+}
+
 /**
  * Wrap a Nostr client with caching layer
  * Order: Local cache -> WebSocket
@@ -169,7 +206,9 @@ export function createCachedNostr<T extends NostrClient>(
         readLocalListDeletions(deletionFilters, opts?.signal),
         opts?.signal?.aborted ? [] : queryListPhase(baseNostr, deletionFilters, opts),
       ]);
-      results = excludeDeletedListEvents(results, [...response, ...localDeletions, ...deletions]);
+      const allDeletions = [...response, ...localDeletions, ...deletions];
+      recordSeriesDeletionEvidence(results, allDeletions);
+      results = excludeDeletedListEvents(results, allDeletions);
     }
     if (opts?.requireComplete) opts.signal?.throwIfAborted();
     // debugLog(`[CachedNostr] WebSocket returned ${results.length} events in ${(performance.now() - _wsStart).toFixed(0)}ms`);

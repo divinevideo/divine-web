@@ -82,6 +82,24 @@ function getReadableAuthorName(profileName: string | undefined, pubkey: string):
   return genUserName(pubkey);
 }
 
+function isSameListSnapshot(a: VideoList, b: VideoList): boolean {
+  if (
+    a.id !== b.id
+    || a.pubkey !== b.pubkey
+    || a.createdAt !== b.createdAt
+    || isSeriesList(a) !== isSeriesList(b)
+    || a.members.length !== b.members.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.members.length; i += 1) {
+    if (a.members[i].type !== b.members[i].type || a.members[i].value !== b.members[i].value) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export default function ListDetailPage() {
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const { checkContent } = useContentModeration();
@@ -359,8 +377,9 @@ export default function ListDetailPage() {
         openedPlayParamRef.current = playRequestKey;
         return;
       }
-      // Wait for the list and videos queries to reflect the verified revision after cache sync.
-      if (list !== verifiedCoordinateList) {
+      // Wait for the list and videos queries to reflect the verified revision by value
+      // (TanStack Query structural sharing may retain an existing object reference when equal).
+      if (!isSameListSnapshot(list, verifiedCoordinateList)) {
         return;
       }
     }

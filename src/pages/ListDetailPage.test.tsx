@@ -1014,4 +1014,120 @@ describe('ListDetailPage permissions', () => {
       expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
     );
   });
+
+  it('opens fullscreen on repeat visits with both identical and older reordered warm caches', async () => {
+    const epAId = '1'.repeat(64);
+    const epBId = '2'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const epB = {
+      id: epBId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-b',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-b` },
+    };
+    const relayKey = getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] }).join(',');
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+
+    // Case 1: Warm cache already holds an identical snapshot (TanStack Query structural sharing
+    // keeps the cached object reference when setQueryData writes a deeply equal list).
+    const identicalSeriesEvent: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 300,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Midnight Kitchen'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+        ['a', `34236:${OWNER}:ep-b`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epA, epB]);
+    const identicalQc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    identicalQc.setQueryData(['list-detail', OWNER, 'list-1', relayKey], {
+      id: 'list-1',
+      name: 'Midnight Kitchen',
+      pubkey: OWNER,
+      createdAt: 300,
+      members: [
+        { type: 'a', value: `34236:${OWNER}:ep-a` },
+        { type: 'a', value: `34236:${OWNER}:ep-b` },
+      ],
+      memberCount: 2,
+      videoCoordinates: [`34236:${OWNER}:ep-a`, `34236:${OWNER}:ep-b`],
+      public: true,
+      sourceTags: identicalSeriesEvent.tags,
+    });
+    const identicalView = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+      listEvent: identicalSeriesEvent,
+      queryClient: identicalQc,
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: epAId }), expect.objectContaining({ id: epBId })],
+      0,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+    identicalView.unmount();
+    mockEnterFullscreen.mockClear();
+
+    // Case 2: Warm cache holds an older order [ep-a, ep-b] while relay returns reordered [ep-b, ep-a].
+    const reorderedSeriesEvent: NostrEvent = {
+      ...identicalSeriesEvent,
+      created_at: 400,
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Midnight Kitchen'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-b`],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockImplementation(async (_nostr, members: Array<{ value: string }>) => (
+      members.map((member) => (member.value.endsWith(':ep-a') ? epA : epB))
+    ));
+    const olderQc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    olderQc.setQueryData(['list-detail', OWNER, 'list-1', relayKey], {
+      id: 'list-1',
+      name: 'Midnight Kitchen',
+      pubkey: OWNER,
+      createdAt: 300,
+      members: [
+        { type: 'a', value: `34236:${OWNER}:ep-a` },
+        { type: 'a', value: `34236:${OWNER}:ep-b` },
+      ],
+      memberCount: 2,
+      videoCoordinates: [`34236:${OWNER}:ep-a`, `34236:${OWNER}:ep-b`],
+      public: true,
+      sourceTags: identicalSeriesEvent.tags,
+    });
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+      listEvent: reorderedSeriesEvent,
+      queryClient: olderQc,
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: epBId }), expect.objectContaining({ id: epAId })],
+      1,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+  });
 });

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
+import { createCachedNostr } from '@/lib/cachedNostr';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
 import {
   isFunnelcakeAvailable,
@@ -587,6 +588,7 @@ describe('useSeriesDiscovery', () => {
     const blockedId = '2'.repeat(64);
     const deletedDecisionId = '6'.repeat(64);
     const empty200Id = '7'.repeat(64);
+    const paddedHashId = 'a'.repeat(64);
     const failedCheckId = '3'.repeat(64);
     const noHashId = '4'.repeat(64);
     const unscannedSafeId = '8'.repeat(64);
@@ -595,6 +597,7 @@ describe('useSeriesDiscovery', () => {
     const blockedSha = 'b'.repeat(64);
     const deletedDecisionSha = 'e'.repeat(64);
     const empty200Sha = 'f'.repeat(64);
+    const paddedHashSha = '1'.repeat(64);
     const failedSha = 'c'.repeat(64);
     const unscannedSafeSha = '0'.repeat(64);
     const safeSha = 'd'.repeat(64);
@@ -620,7 +623,7 @@ describe('useSeriesDiscovery', () => {
               d_tag: 'moderation-series',
               title: 'Moderation Series',
               description: '',
-              item_count: 8,
+              item_count: 9,
               member_count: 0,
               is_series: true,
               updated_at: '2026-12-10T10:00:00Z',
@@ -629,6 +632,7 @@ describe('useSeriesDiscovery', () => {
                 { id: blockedId, pubkey: CREATOR, title: 'Blocked', thumbnail: 'https://media.divine.video/2.jpg' },
                 { id: deletedDecisionId, pubkey: CREATOR, title: 'Removed', thumbnail: 'https://media.divine.video/6.jpg' },
                 { id: empty200Id, pubkey: CREATOR, title: 'Empty 200', thumbnail: 'https://media.divine.video/7.jpg' },
+                { id: paddedHashId, pubkey: CREATOR, title: 'Padded Hash', thumbnail: 'https://media.divine.video/a.jpg' },
                 { id: failedCheckId, pubkey: CREATOR, title: 'Check Failed', thumbnail: 'https://media.divine.video/3.jpg' },
                 { id: noHashId, pubkey: CREATOR, title: 'No Hash', thumbnail: 'https://media.divine.video/4.jpg' },
                 { id: unscannedSafeId, pubkey: CREATOR, title: 'Unscanned Valid', thumbnail: 'https://media.divine.video/8.jpg' },
@@ -689,6 +693,22 @@ describe('useSeriesDiscovery', () => {
         // Malformed / incomplete HTTP 200 JSON -> MUST stay masked!
         return { ok: true, json: async () => ({}) };
       }
+      if (url.endsWith(`/check-result/${paddedHashSha}`)) {
+        // Response hash with surrounding whitespace fails strict 64-hex validation -> MUST stay masked!
+        return {
+          ok: true,
+          json: async () => ({
+            sha256: ` ${paddedHashSha} `,
+            moderated: true,
+            action: 'SAFE',
+            status: 'safe',
+            blocked: false,
+            quarantined: false,
+            age_restricted: false,
+            needs_review: false,
+          }),
+        };
+      }
       if (url.endsWith(`/check-result/${failedSha}`)) {
         return { ok: false, status: 500, json: async () => ({}) };
       }
@@ -743,6 +763,7 @@ describe('useSeriesDiscovery', () => {
           ['a', `34236:${CREATOR}:ep-6`],
           ['a', `34236:${CREATOR}:ep-7`],
           ['a', `34236:${CREATOR}:ep-8`],
+          ['a', `34236:${CREATOR}:ep-9`],
         ],
       }])
       .mockResolvedValueOnce([
@@ -750,10 +771,11 @@ describe('useSeriesDiscovery', () => {
         makeVideoEvent(blockedId, CREATOR, 'ep-2', 'Blocked', blockedSha),
         makeVideoEvent(deletedDecisionId, CREATOR, 'ep-3', 'Removed', deletedDecisionSha),
         makeVideoEvent(empty200Id, CREATOR, 'ep-4', 'Empty 200', empty200Sha),
-        makeVideoEvent(failedCheckId, CREATOR, 'ep-5', 'Check Failed', failedSha),
-        makeVideoEvent(noHashId, CREATOR, 'ep-6', 'No Hash'),
-        makeVideoEvent(unscannedSafeId, CREATOR, 'ep-7', 'Unscanned Valid', unscannedSafeSha),
-        makeVideoEvent(safeId, CREATOR, 'ep-8', 'Safe', safeSha),
+        makeVideoEvent(paddedHashId, CREATOR, 'ep-5', 'Padded Hash', paddedHashSha),
+        makeVideoEvent(failedCheckId, CREATOR, 'ep-6', 'Check Failed', failedSha),
+        makeVideoEvent(noHashId, CREATOR, 'ep-7', 'No Hash'),
+        makeVideoEvent(unscannedSafeId, CREATOR, 'ep-8', 'Unscanned Valid', unscannedSafeSha),
+        makeVideoEvent(safeId, CREATOR, 'ep-9', 'Safe', safeSha),
       ])
       .mockResolvedValueOnce([]);
 
@@ -772,6 +794,7 @@ describe('useSeriesDiscovery', () => {
       { id: blockedId, mask: true, ageRestricted: false },
       { id: deletedDecisionId, mask: true, ageRestricted: false },
       { id: empty200Id, mask: true, ageRestricted: false },
+      { id: paddedHashId, mask: true, ageRestricted: false },
       { id: failedCheckId, mask: true, ageRestricted: false },
       { id: noHashId, mask: true, ageRestricted: false },
       { id: unscannedSafeId, mask: false, ageRestricted: false },
@@ -1301,6 +1324,107 @@ describe('useSeriesDiscovery', () => {
     });
     await waitFor(() => expect(p5.result.current.isSuccess).toBe(true));
     expect(p5.result.current.series.map((s) => s.title)).toEqual(['Rev D']);
+  });
+
+  it('suppresses a stale REST card on a cold first visit when cachedNostr filters out a deleted newer relay revision, while allowing a newer recreation', async () => {
+    const restA = '1'.repeat(64);
+    const deletedC = '3'.repeat(64);
+    const recreatedD = '4'.repeat(64);
+
+    let activeRelayLists: NostrEvent[] = [{
+      id: deletedC,
+      pubkey: CREATOR,
+      kind: 30005,
+      created_at: 300,
+      content: '',
+      sig: '9'.repeat(128),
+      tags: [['d', 'cold-deleted'], ['title', 'Deleted C'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+    }];
+    const relayDeletions: NostrEvent[] = [{
+      id: '5'.repeat(64),
+      pubkey: CREATOR,
+      kind: 5,
+      created_at: 350,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [['e', deletedC]],
+    }];
+
+    const cached = createCachedNostr({
+      query: async (filters) => {
+        const out: NostrEvent[] = [];
+        for (const filter of filters) {
+          if (filter.kinds?.includes(30005)) {
+            out.push(...activeRelayLists);
+          }
+          if (filter.kinds?.includes(5)) {
+            const eTargets = filter['#e'] ?? [];
+            for (const del of relayDeletions) {
+              if (del.tags.some((tag) => tag[0] === 'e' && eTargets.includes(tag[1]))) {
+                out.push(del);
+              }
+            }
+          }
+        }
+        return out;
+      },
+      event: async () => {},
+    });
+    mockQuery.mockImplementation((filters, opts) => cached.query(filters, opts));
+
+    const makeStaleRestResponse = () => ({
+      ok: true,
+      json: async () => ({
+        data: [{
+          event_id: restA,
+          kind: 30005,
+          pubkey: CREATOR,
+          d_tag: 'cold-deleted',
+          title: 'Stale REST A',
+          description: '',
+          item_count: 1,
+          member_count: 0,
+          is_series: true,
+          updated_at: 100,
+          previews: [],
+        }],
+        pagination: { has_more: false },
+      }),
+    });
+
+    // Cold first load: cachedNostr sees C@300 and its owner #e deletion internally, propagates evidence,
+    // and Discovery suppresses stale REST A@100 immediately.
+    mockFetch.mockResolvedValueOnce(makeStaleRestResponse());
+    const load1 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(load1.result.current.isSuccess).toBe(true));
+    expect(load1.result.current.series).toEqual([]);
+
+    // Second load still suppresses stale REST A@100.
+    mockFetch.mockResolvedValueOnce(makeStaleRestResponse());
+    const load2 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(load2.result.current.isSuccess).toBe(true));
+    expect(load2.result.current.series).toEqual([]);
+
+    // Control: genuine newer recreation D@400 appears!
+    activeRelayLists = [{
+      id: recreatedD,
+      pubkey: CREATOR,
+      kind: 30005,
+      created_at: 400,
+      content: '',
+      sig: '7'.repeat(128),
+      tags: [['d', 'cold-deleted'], ['title', 'Recreated D'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+    }];
+    mockFetch.mockResolvedValueOnce(makeStaleRestResponse());
+    const load3 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(load3.result.current.isSuccess).toBe(true));
+    expect(load3.result.current.series.map((s) => s.title)).toEqual(['Recreated D']);
   });
 
   it('allows circuit breaker recovery after the 30-second cooldown with pure read-only availability checks', () => {

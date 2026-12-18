@@ -12,6 +12,7 @@ import {
 import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
 import { useContentModeration } from '@/hooks/useModeration';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
+import { checkArchiveMedia } from '@/lib/archiveMedia';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { deduplicateVideoLists, type VideoList } from '@/lib/parseVideoListFromEvent';
@@ -81,10 +82,10 @@ interface SeriesDiscoveryPage {
 type PreviewModerationOutcome = 'public' | 'age' | 'blocked' | 'unverified';
 
 /**
- * Strictly validate a moderation-service `/check-result/{sha256}` payload against the requested hash
- * and explicit allowed decisions (matching `src/lib/archiveMedia.ts`). Malformed or empty HTTP 200
- * responses and removal actions (`DELETE`, `PERMANENT_BAN`, `QUARANTINE`) fail closed so discovery
- * never unmasks unverified or removed media.
+ * Strictly validate a moderation-service `/check-result/{sha256}` payload via the shared
+ * `checkArchiveMedia` validator (exact 64-hex hash match without trimming, explicit allowed
+ * decisions, and removal/malformed rejection). Fails closed so discovery never unmasks
+ * unverified, removed, or age-restricted media.
  */
 async function checkPreviewMediaModeration(
   sha256: string,
@@ -96,67 +97,11 @@ async function checkPreviewMediaModeration(
   const baseUrl = API_CONFIG.moderationService.baseUrl || 'https://moderation-api.divine.video';
   const url = `${baseUrl}${API_CONFIG.moderationService.endpoints.checkResult.replace('{sha256}', normalized)}`;
 
-  let payload: Record<string, unknown>;
   try {
-    const response = await fetch(url, { signal });
-    if (!response.ok) return 'unverified';
-    const parsed = await response.json();
-    if (!parsed || typeof parsed !== 'object') return 'unverified';
-    payload = parsed as Record<string, unknown>;
+    return await checkArchiveMedia(normalized, () => fetch(url, { signal }));
   } catch {
     return 'unverified';
   }
-
-  const action = typeof payload.action === 'string' ? payload.action.toUpperCase() : undefined;
-  // Preserve explicit age_restricted / removal signals even if other optional fields vary.
-  if (
-    payload.blocked === true
-    || payload.quarantined === true
-    || action === 'QUARANTINE'
-    || action === 'PERMANENT_BAN'
-    || action === 'DELETE'
-  ) {
-    return 'blocked';
-  }
-  if (payload.age_restricted === true || action === 'AGE_RESTRICTED') {
-    return 'age';
-  }
-
-  if (
-    normalizeSha256(typeof payload.sha256 === 'string' ? payload.sha256 : undefined) !== normalized
-    || typeof payload.blocked !== 'boolean'
-    || typeof payload.age_restricted !== 'boolean'
-    || typeof payload.moderated !== 'boolean'
-    || (payload.quarantined !== undefined && typeof payload.quarantined !== 'boolean')
-    || (payload.needs_review !== undefined && typeof payload.needs_review !== 'boolean')
-  ) {
-    return 'unverified';
-  }
-
-  // Valid unscanned blob: explicit `moderated: false`, `status: 'unknown'`, no action/flags.
-  if (!payload.moderated) {
-    if (
-      payload.status === 'unknown'
-      && payload.action == null
-      && (payload.quarantined === undefined || payload.quarantined === false)
-      && (payload.needs_review === undefined || payload.needs_review === false)
-    ) {
-      return 'public';
-    }
-    return 'unverified';
-  }
-
-  // Valid scanned allowed blob: explicit `SAFE` or `REVIEW` with consistent status and flags.
-  if (
-    (action === 'SAFE' || action === 'REVIEW')
-    && payload.status === action.toLowerCase()
-    && payload.quarantined === false
-    && payload.needs_review === (action === 'REVIEW')
-  ) {
-    return 'public';
-  }
-
-  return 'unverified';
 }
 
 function parseUpdatedAt(value: string | number | undefined): number {

@@ -717,6 +717,63 @@ describe('useVideoLists hooks', () => {
       expect(mockPublishAsync).toHaveBeenCalledWith(expect.objectContaining({
         expectedPubkey: TEST_PUBKEY,
       }));
+      mockPublishAsync.mockClear();
+
+      // Case 4: after A@100 and C@300 are observed and C is deleted by ID, an unseen intermediate
+      // predecessor B@200 returned by a lagging relay must be rejected, while D@400 succeeds!
+      const { recordObservedSeriesRevision } = await import('@/lib/seriesDiscoveryCache');
+      const revA = 'a'.repeat(64);
+      const revB = 'b'.repeat(64);
+      const revC = 'c'.repeat(64);
+      const revD = 'd'.repeat(64);
+      const predCoord = `30005:${TEST_PUBKEY}:predecessor-series`;
+      recordObservedSeriesRevision(predCoord, TEST_PUBKEY, revA, 100);
+      recordObservedSeriesRevision(predCoord, TEST_PUBKEY, revC, 300);
+      markSeriesEventDeleted(TEST_PUBKEY, revC);
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: revB,
+          created_at: 200,
+          tags: [
+            ['d', 'predecessor-series'],
+            ['title', 'Lagging Predecessor B'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'predecessor-series',
+          name: 'Renamed From B',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+          sourceTags: [['d', 'predecessor-series'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: revD,
+          created_at: 400,
+          tags: [
+            ['d', 'predecessor-series'],
+            ['title', 'Recreated D'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await result.current.mutateAsync({
+        id: 'predecessor-series',
+        name: 'Renamed D',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+        sourceTags: [['d', 'predecessor-series'], ['series', 'true']],
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
       resetDeletedSeriesForTests();
     });
   });
