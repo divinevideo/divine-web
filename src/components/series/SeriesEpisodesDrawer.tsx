@@ -68,7 +68,6 @@ export function SeriesEpisodesDrawer({
                   key={slot.coordinate}
                   type="button"
                   disabled={!playable}
-                  aria-label={`${epLabel} ${title}`}
                   onClick={() => {
                     if (slot.playerIndex !== undefined) {
                       onSelectEpisode(slot.playerIndex);

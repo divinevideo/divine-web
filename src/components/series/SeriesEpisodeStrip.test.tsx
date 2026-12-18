@@ -1,7 +1,7 @@
 // ABOUTME: Component tests for the in-player SeriesEpisodeStrip, All Episodes drawer, Ep-1 nudge, and Notify bell
 
 import { I18nextProvider } from 'react-i18next';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeI18nSync } from '@/lib/i18n';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
@@ -206,6 +206,35 @@ describe('SeriesEpisodeStrip', () => {
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
     }
+  });
+
+  it('names each episode with the watched and New state it shows', () => {
+    const episode1 = `${CREATOR}:34236:ep-1`;
+    localStorage.setItem('divine-watched-videos:viewer-1', JSON.stringify([episode1]));
+    // Ep 1 was watched before Ep 2 was published (Ep 2 is created at 200s), so Ep 2 is New.
+    localStorage.setItem('divine-watched-timestamps:viewer-1', JSON.stringify([[episode1, 150_000]]));
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={[makeVideo(1), makeVideo(2), makeVideo(3)]}
+          currentIndex={2}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Episode 1, Watched' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Episode 2, New' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Episode 3' })).toHaveAttribute('aria-current', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
+    const drawer = screen.getByRole('dialog');
+    expect(within(drawer).getByRole('button', { name: /^Ep 1 Chapter 1 Watched$/ })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: /^Ep 2 Chapter 2 New$/ })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: /^Ep 3 Chapter 3 Playing$/ })).toBeInTheDocument();
   });
 
   it('suppresses the Start from Ep 1 nudge when Episode 1 is in legacy watched history without a timestamp', () => {

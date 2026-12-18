@@ -183,10 +183,18 @@ export function SeriesEpisodeStrip({
         >
           {slots.map((slot) => {
             const playable = slot.playerIndex !== undefined;
-            const label = t('series.episodeButtonAria', {
+            const episodeLabel = t('series.episodeButtonAria', {
               number: slot.number,
               defaultValue: 'Episode {{number}}',
             });
+            // The tile shows watched and New only visually; say them in its name too.
+            // Playing is announced by aria-current, unavailable by the disabled state.
+            const status = slot.progress === 'watched'
+              ? t('series.watched', { defaultValue: 'Watched' })
+              : slot.isNew
+                ? t('series.newBadge', { defaultValue: 'New' })
+                : null;
+            const label = status ? `${episodeLabel}, ${status}` : episodeLabel;
 
             return (
               <li key={slot.coordinate} className="shrink-0">
@@ -217,7 +225,7 @@ export function SeriesEpisodeStrip({
                   <div className="absolute inset-0 bg-black/35" aria-hidden="true" />
                   {slot.isNew && (
                     <span
-                      aria-label={t('series.newBadge', { defaultValue: 'New' })}
+                      aria-hidden="true"
                       className="absolute right-1 top-1 h-2 w-2 rounded-full bg-brand-green ring-1 ring-black"
                     />
                   )}
