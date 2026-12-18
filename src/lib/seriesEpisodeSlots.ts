@@ -73,6 +73,7 @@ export function buildSeriesEpisodeSlots(params: {
   }
 
   const lastVisitMs = getLatestVisitMs(seenWhenOpened);
+  let markedPlaying = false;
 
   return episodeCoordinates.map((coordinate, index) => {
     const number = index + 1;
@@ -87,7 +88,11 @@ export function buildSeriesEpisodeSlots(params: {
     }
 
     const video = videos[playerIndex];
-    const progress: SeriesEpisodeProgress = playerIndex === currentIndex
+    const isPlaying = playerIndex === currentIndex && !markedPlaying;
+    if (isPlaying) {
+      markedPlaying = true;
+    }
+    const progress: SeriesEpisodeProgress = isPlaying
       ? 'playing'
       : watchedAddresses.has(videoAddress(video))
         ? 'watched'

@@ -1,18 +1,28 @@
 // ABOUTME: Feed and player chip showing which series a video belongs to and jumping straight to that episode
 
+import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CaretRight, FilmStrip } from '@phosphor-icons/react';
 import { SmartLink } from '@/components/SmartLink';
+import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useSeriesLookup } from '@/hooks/useSeriesLookup';
-import { buildSeriesPlayUrl } from '@/lib/series';
+import { buildSeriesPlayUrl, parseSeriesCoordinate } from '@/lib/series';
 import { cn } from '@/lib/utils';
 import type { ParsedVideoData } from '@/types/video';
 
 interface SeriesChipProps {
-  video: Pick<ParsedVideoData, 'pubkey' | 'vineId' | 'seriesCoordinate'>;
+  video: Pick<ParsedVideoData, 'pubkey' | 'vineId' | 'seriesCoordinate'> & Partial<Pick<ParsedVideoData, 'kind'>>;
   activeSeriesCoordinate?: string;
   variant?: 'card' | 'overlay';
   className?: string;
+}
+
+function isSameTabNavigation(event: MouseEvent<HTMLAnchorElement>): boolean {
+  return event.button === 0
+    && !event.metaKey
+    && !event.ctrlKey
+    && !event.shiftKey
+    && !event.altKey;
 }
 
 export function SeriesChip({
@@ -22,10 +32,11 @@ export function SeriesChip({
   className,
 }: SeriesChipProps) {
   const { t } = useTranslation();
+  const { state: fullscreenState, exitFullscreen } = useFullscreenFeed();
+  const parsedActive = parseSeriesCoordinate(activeSeriesCoordinate);
+  const parsedVideo = parseSeriesCoordinate(video.seriesCoordinate, video.pubkey);
   const isSameActiveSeries = Boolean(
-    activeSeriesCoordinate
-    && video.seriesCoordinate
-    && activeSeriesCoordinate.toLowerCase() === video.seriesCoordinate.toLowerCase(),
+    parsedActive && parsedVideo && parsedActive.coordinate === parsedVideo.coordinate,
   );
 
   const { data } = useSeriesLookup(video, { enabled: !isSameActiveSeries });
@@ -41,11 +52,20 @@ export function SeriesChip({
     defaultValue: '{{name}} · Ep {{episode}} of {{total}}',
   });
 
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    event.stopPropagation();
+    // Retire any originating fullscreen overlay on same-tab navigation so an unavailable
+    // or empty destination falls back cleanly to the series grid instead of staying covered.
+    if (fullscreenState.isOpen && isSameTabNavigation(event)) {
+      exitFullscreen(fullscreenState.requestId);
+    }
+  };
+
   return (
     <SmartLink
       to={buildSeriesPlayUrl(data.series.pubkey, data.series.id, { listIndex: data.listIndex })}
       ownerPubkey={data.series.pubkey}
-      onClick={(event) => event.stopPropagation()}
+      onClick={handleClick}
       aria-label={label}
       className={cn(
         'inline-flex max-w-full items-center gap-1.5 rounded-full border-2 px-2.5 py-1 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',

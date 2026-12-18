@@ -1,10 +1,21 @@
 // ABOUTME: Per-account persistence and eligibility check for offering to start a series at Episode 1
 
+import { parseSeriesCoordinate } from '@/lib/series';
 import { videoAddress } from '@/lib/videoAddress';
 import type { ParsedVideoData } from '@/types/video';
 
 const MAX_NUDGE_ENTRIES = 200;
 const STORAGE_PREFIX = 'divine-series-start-nudge-v1:';
+
+function normalizeSeriesCoordinateKey(seriesCoordinate: string): string {
+  const first = seriesCoordinate.indexOf(':');
+  const second = first > 0 ? seriesCoordinate.indexOf(':', first + 1) : -1;
+  if (second > first + 1) {
+    const normalized = `${seriesCoordinate.slice(0, first)}:${seriesCoordinate.slice(first + 1, second).toLowerCase()}:${seriesCoordinate.slice(second + 1)}`;
+    return parseSeriesCoordinate(normalized)?.coordinate ?? normalized;
+  }
+  return seriesCoordinate;
+}
 
 export interface StartNudgeSlot {
   number: number;
@@ -27,11 +38,11 @@ function readNudgedSeries(scope?: string): string[] {
 }
 
 export function wasSeriesStartNudgeShown(seriesCoordinate: string, scope?: string): boolean {
-  return readNudgedSeries(scope).includes(seriesCoordinate.toLowerCase());
+  return readNudgedSeries(scope).includes(normalizeSeriesCoordinateKey(seriesCoordinate));
 }
 
 export function markSeriesStartNudgeShown(seriesCoordinate: string, scope?: string): void {
-  const normalized = seriesCoordinate.toLowerCase();
+  const normalized = normalizeSeriesCoordinateKey(seriesCoordinate);
   const entries = readNudgedSeries(scope).filter((item) => item !== normalized);
   entries.push(normalized);
   try {

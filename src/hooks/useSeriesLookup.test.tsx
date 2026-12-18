@@ -217,4 +217,60 @@ describe('useSeriesLookup', () => {
     await waitFor(() => expect(remounted.result.current.every((chip) => !chip.isLoading)).toBe(true));
     expect(mockQuery).toHaveBeenCalledTimes(2);
   });
+
+  it('returns null without querying when video.kind is not 34236', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = createWrapper(queryClient);
+
+    const { result } = renderHook(
+      () => useSeriesLookup({
+        pubkey: CREATOR,
+        kind: 34235,
+        vineId: 'ep-1',
+        seriesCoordinate: `30005:${CREATOR}:midnight-kitchen`,
+      }),
+      { wrapper },
+    );
+
+    expect(result.current.data).toBeNull();
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('refreshes warm list-detail caches when a fresher series revision is fetched', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['list-detail', CREATOR, 'midnight-kitchen', 'wss://relay.divine.video'], {
+      id: 'midnight-kitchen',
+      name: 'Old Name',
+      pubkey: CREATOR,
+      createdAt: 50,
+      members: [{ type: 'a', value: `34236:${CREATOR}:ep-1` }],
+      memberCount: 1,
+      videoCoordinates: [`34236:${CREATOR}:ep-1`],
+      public: true,
+      sourceTags: [['d', 'midnight-kitchen'], ['series', 'true']],
+    });
+    mockQuery.mockResolvedValueOnce([
+      makeSeriesEvent('midnight-kitchen', ['ep-1', 'ep-2'], { created_at: 200 }),
+    ]);
+
+    const { result } = renderHook(
+      () => useSeriesLookup({
+        pubkey: CREATOR,
+        kind: 34236,
+        vineId: 'ep-2',
+        seriesCoordinate: `30005:${CREATOR}:midnight-kitchen`,
+      }),
+      { wrapper: createWrapper(queryClient) },
+    );
+
+    await waitFor(() => expect(result.current.data?.episodeNumber).toBe(2));
+    const updated = queryClient.getQueryData<{ createdAt: number; members: unknown[] }>([
+      'list-detail',
+      CREATOR,
+      'midnight-kitchen',
+      'wss://relay.divine.video',
+    ]);
+    expect(updated?.createdAt).toBe(200);
+    expect(updated?.members).toHaveLength(2);
+  });
 });

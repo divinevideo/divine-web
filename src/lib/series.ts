@@ -122,9 +122,10 @@ export function getSeriesEpisodeCoordinates(list: VideoList): string[] {
  */
 export function getSeriesEpisodeNumber(
   list: VideoList,
-  video: Pick<ParsedVideoData, 'pubkey' | 'vineId'>,
+  video: Pick<ParsedVideoData, 'pubkey' | 'vineId'> & Partial<Pick<ParsedVideoData, 'kind'>>,
 ): SeriesEpisodePosition | null {
   if (!isSeriesList(list) || !video.vineId) return null;
+  if (video.kind !== undefined && video.kind !== SHORT_VIDEO_KIND) return null;
   const author = list.pubkey.toLowerCase();
   if (video.pubkey.toLowerCase() !== author) return null;
 
@@ -151,7 +152,9 @@ export function getSeriesEpisodeNumber(
  * repeated episode is listed once, where it first appears; as in the app, the
  * repeat still takes its place in the numbering.
  */
-export function filterSeriesEpisodes<T extends Pick<ParsedVideoData, 'id' | 'pubkey' | 'vineId'>>(
+export function filterSeriesEpisodes<
+  T extends Pick<ParsedVideoData, 'id' | 'pubkey' | 'vineId'> & Partial<Pick<ParsedVideoData, 'kind' | 'createdAt'>>,
+>(
   list: VideoList,
   videos: readonly T[],
 ): ResolvedSeriesEpisode<T>[] {
@@ -159,8 +162,23 @@ export function filterSeriesEpisodes<T extends Pick<ParsedVideoData, 'id' | 'pub
   const byCoordinate = new Map<string, T>();
   for (const video of videos) {
     if (!video.vineId || video.pubkey.toLowerCase() !== author) continue;
+    if (video.kind !== undefined && video.kind !== SHORT_VIDEO_KIND) continue;
     const coordinate = `${SHORT_VIDEO_KIND}:${author}:${video.vineId}`;
-    if (!byCoordinate.has(coordinate)) {
+    const existing = byCoordinate.get(coordinate);
+    if (!existing) {
+      byCoordinate.set(coordinate, video);
+      continue;
+    }
+    const candidateCreatedAt = video.createdAt;
+    const existingCreatedAt = existing.createdAt;
+    if (candidateCreatedAt !== undefined && existingCreatedAt !== undefined) {
+      if (
+        candidateCreatedAt > existingCreatedAt ||
+        (candidateCreatedAt === existingCreatedAt && video.id < existing.id)
+      ) {
+        byCoordinate.set(coordinate, video);
+      }
+    } else if (candidateCreatedAt !== undefined && existingCreatedAt === undefined) {
       byCoordinate.set(coordinate, video);
     }
   }

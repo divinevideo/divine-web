@@ -1,7 +1,7 @@
 // ABOUTME: Maps a Nostr video event into ParsedVideoData grid rows
 
 import type { NostrEvent } from '@nostrify/nostrify';
-import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
+import type { ParsedVideoData } from '@/types/video';
 import {
   getLoopCount,
   getOriginalCommentCount,
@@ -32,7 +32,7 @@ export function parseVideoDataFromEvent(event: NostrEvent): ParsedVideoData | nu
   return {
     id: event.id,
     pubkey: event.pubkey,
-    kind: SHORT_VIDEO_KIND,
+    kind: event.kind,
     createdAt: event.created_at,
     originalVineTimestamp: getOriginalVineTimestamp(event),
     content: event.content,

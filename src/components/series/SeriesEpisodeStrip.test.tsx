@@ -1,8 +1,9 @@
 // ABOUTME: Component tests for the in-player SeriesEpisodeStrip, All Episodes drawer, Ep-1 nudge, and Notify bell
 
 import { I18nextProvider } from 'react-i18next';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { markAgeRestricted } from '@/hooks/useAgeRestrictedPreference';
 import { initializeI18nSync } from '@/lib/i18n';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import type { ParsedVideoData } from '@/types/video';
@@ -440,5 +441,68 @@ describe('SeriesEpisodeStrip', () => {
     expect(drawerEp2.querySelector('img')).toBeNull();
     expect(drawerEp3.querySelector('img')).toBeNull();
     expect(drawerEp4.querySelector('img')).toBeNull();
+  });
+
+  it('reactively masks thumbnails in the mounted strip and open drawer when age restrictions are discovered later', () => {
+    const ep1 = makeVideo(1);
+    const ep2 = makeVideo(2);
+    const ep3 = makeVideo(3);
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={[ep1, ep2, ep3]}
+          currentIndex={0}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
+    expect(screen.getByRole('button', { name: /^Episode 2/, hidden: true }).querySelector('img')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Ep 2.*Chapter 2/i }).querySelector('img')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /^Episode 3/, hidden: true }).querySelector('img')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Ep 3.*Chapter 3/i }).querySelector('img')).not.toBeNull();
+
+    // Mark ep2 by event id and ep3 by logical address after mount while the drawer is open.
+    act(() => {
+      markAgeRestricted(ep2.id);
+      markAgeRestricted(`${CREATOR}:34236:ep-3`);
+    });
+
+    expect(screen.getByRole('button', { name: /^Episode 2/, hidden: true }).querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: /Ep 2.*Chapter 2/i }).querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Episode 3/, hidden: true }).querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: /Ep 3.*Chapter 3/i }).querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Episode 1/, hidden: true }).querySelector('img')).toHaveAttribute('src', ep1.thumbnailUrl);
+  });
+
+  it('renders a placeholder instead of an img when thumbnailUrl points to a video file', () => {
+    const mp4ThumbEp1: ParsedVideoData = {
+      ...makeVideo(1),
+      thumbnailUrl: 'https://media.divine.video/ep-1.mp4',
+    };
+    const ep2 = makeVideo(2);
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={[mp4ThumbEp1, ep2]}
+          currentIndex={0}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: /^Episode 1/ }).querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Episode 2/ }).querySelector('img')).toHaveAttribute('src', ep2.thumbnailUrl);
+
+    fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
+    expect(screen.getByRole('button', { name: /Ep 1.*Chapter 1/i }).querySelector('img')).toBeNull();
+    expect(screen.getByRole('button', { name: /Ep 2.*Chapter 2/i }).querySelector('img')).toHaveAttribute('src', ep2.thumbnailUrl);
   });
 });

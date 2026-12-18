@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FilmStrip, ListBullets } from '@phosphor-icons/react';
+import { useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useWatchHistoryScope } from '@/hooks/useWatchHistoryScope';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
@@ -14,22 +15,12 @@ import {
 } from '@/lib/seriesStartNudge';
 import { cn } from '@/lib/utils';
 import { videoAddress } from '@/lib/videoAddress';
+import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import { readWatchedTimestamps, readWatchedVideos } from '@/lib/watchHistory';
 import type { ParsedVideoData } from '@/types/video';
 import { SeriesEpisodesDrawer } from './SeriesEpisodesDrawer';
 import { SeriesNotifyBell } from './SeriesNotifyBell';
 import { SeriesStartNudge } from './SeriesStartNudge';
-
-const DISCOVERED_AGE_RESTRICTED_KEY = 'discovered-age-restricted-video-ids';
-
-function readDiscoveredAgeRestrictedIds(): Set<string> {
-  try {
-    const raw: unknown = JSON.parse(localStorage.getItem(DISCOVERED_AGE_RESTRICTED_KEY) ?? '[]');
-    return new Set(Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []);
-  } catch {
-    return new Set();
-  }
-}
 
 interface SeriesEpisodeStripProps {
   series: VideoList;
@@ -90,7 +81,7 @@ export function SeriesEpisodeStrip({
     });
   }, [currentIndex, scope, series, videos]);
 
-  const discoveredAgeRestrictedIds = readDiscoveredAgeRestrictedIds();
+  const discoveredAgeRestrictedIds = useDiscoveredAgeRestrictedIds();
   const activeSlot = slots.find((slot) => slot.progress === 'playing');
   const [nudgeEpisode, setNudgeEpisode] = useState<number | null>(null);
   const nudgeDecidedRef = useRef<string | null>(null);
@@ -214,6 +205,7 @@ export function SeriesEpisodeStrip({
                 : null;
 
             const showThumbnail = Boolean(slot.video?.thumbnailUrl)
+              && !isVideoThumbnailUrl(slot.video!.thumbnailUrl!, slot.video!.videoUrl)
               && !shouldMaskSeriesEpisodeThumbnail(slot.video, discoveredAgeRestrictedIds);
 
             return (

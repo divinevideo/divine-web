@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
+import { PRIMARY_RELAY } from '@/config/relays';
 import { resetNotifyBellCacheForTests, useSeriesNotifyBell } from './useSeriesNotifyBell';
 
 type RelayMessage = ['EVENT', string, NostrEvent] | ['EOSE', string] | ['CLOSED', string, string?];
@@ -12,6 +13,15 @@ type RelayMessage = ['EVENT', string, NostrEvent] | ['EOSE', string] | ['CLOSED'
 const mockReq = vi.fn();
 const mockPublish = vi.fn();
 const mockCurrentUser = vi.fn();
+const mockDisabledPresetUrls = vi.fn<() => string[]>();
+
+vi.mock('@/hooks/useAppContext', () => ({
+  useAppContext: () => ({
+    config: {
+      disabledPresetUrls: mockDisabledPresetUrls(),
+    },
+  }),
+}));
 
 vi.mock('@nostrify/react', () => ({
   useNostr: () => ({
@@ -56,6 +66,7 @@ describe('useSeriesNotifyBell', () => {
     vi.clearAllMocks();
     resetNotifyBellCacheForTests();
     mockCurrentUser.mockReturnValue({ user: { pubkey: OWNER } });
+    mockDisabledPresetUrls.mockReturnValue([]);
   });
 
   it('stays unavailable and refuses to publish when the relay closes without EOSE', async () => {
@@ -277,6 +288,73 @@ describe('useSeriesNotifyBell', () => {
     } finally {
       dateNow.mockRestore();
     }
+  });
+
+  it('preserves a known baseline across an empty background refresh and an empty pre-write read', async () => {
+    const existing: NostrEvent = {
+      id: '6'.repeat(64),
+      pubkey: OWNER,
+      kind: 30000,
+      created_at: 100,
+      content: 'keep-me',
+      sig: '8'.repeat(128),
+      tags: [['d', 'notify'], ['p', CREATOR]],
+    };
+    mockReq
+      .mockImplementationOnce(() => streamMessages([['EVENT', 'sub-1', existing], ['EOSE', 'sub-1']]))
+      // Background refresh returns an empty EOSE.
+      .mockImplementationOnce(() => streamMessages([['EOSE', 'sub-2']]))
+      // Pre-write read also returns an empty EOSE.
+      .mockImplementationOnce(() => streamMessages([['EOSE', 'sub-3']]));
+    mockPublish.mockImplementationOnce(async (template: { tags: string[][]; content: string; created_at: number }) => ({
+      ...existing,
+      id: '9'.repeat(64),
+      created_at: template.created_at,
+      content: template.content,
+      tags: template.tags,
+    }));
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesNotifyBell(SERIES_COORD), {
+      wrapper: createWrapper(queryClient),
+    });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: ['series-notify-list', OWNER] });
+    });
+
+    await act(async () => {
+      await result.current.toggle();
+    });
+
+    expect(mockPublish).toHaveBeenCalledWith({
+      kind: 30000,
+      content: 'keep-me',
+      created_at: expect.any(Number),
+      tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD]],
+    });
+  });
+
+  it('stays unavailable and performs zero relay reads or publishes when the primary relay is disabled', async () => {
+    mockDisabledPresetUrls.mockReturnValue([PRIMARY_RELAY.url]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const { result } = renderHook(() => useSeriesNotifyBell(SERIES_COORD), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    expect(result.current.status).toBe('unavailable');
+    expect(mockReq).not.toHaveBeenCalled();
+
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.toggle();
+    });
+
+    expect(ok).toBe(false);
+    expect(mockReq).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('reports unauthenticated when no user is signed in', () => {

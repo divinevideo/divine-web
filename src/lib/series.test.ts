@@ -224,6 +224,30 @@ describe('getSeriesEpisodeNumber and filterSeriesEpisodes', () => {
     expect(getSeriesEpisodeNumber(list, v4)).toMatchObject({ episodeNumber: 4, totalEpisodes: 4 });
   });
 
+  it('rejects kind 34235 videos and selects the newest 34236 revision when an older revision precedes it', () => {
+    const list = videoList({
+      members: [
+        { type: 'e', value: 'old-event' },
+        { type: 'a', value: `34236:${CREATOR}:ep-1` },
+      ],
+      videoCoordinates: [`34236:${CREATOR}:ep-1`],
+    });
+    const wrongKind = { id: 'long-1', pubkey: CREATOR, kind: 34235, vineId: 'ep-1', createdAt: 500 };
+    const oldRev = { id: 'old-event', pubkey: CREATOR, kind: 34236, vineId: 'ep-1', createdAt: 100 };
+    const newRev = { id: 'new-event', pubkey: CREATOR, kind: 34236, vineId: 'ep-1', createdAt: 200 };
+
+    expect(getSeriesEpisodeNumber(list, wrongKind)).toBeNull();
+    expect(filterSeriesEpisodes(list, [wrongKind])).toEqual([]);
+    expect(filterSeriesEpisodes(list, [oldRev, wrongKind, newRev])).toEqual([
+      {
+        video: newRev,
+        episodeNumber: 1,
+        listIndex: 1,
+        coordinate: `34236:${CREATOR}:ep-1`,
+      },
+    ]);
+  });
+
   it('builds coordinates and deep-link play URLs', () => {
     expect(buildSeriesCoordinate(CREATOR.toUpperCase(), 'part-one')).toBe(`30005:${CREATOR}:part-one`);
     expect(buildSeriesPlayUrl(CREATOR, 'my series', { listIndex: 2 })).toBe(`/list/${CREATOR}/my%20series?play=2`);

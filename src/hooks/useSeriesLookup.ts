@@ -11,7 +11,7 @@ import {
   parseSeriesCoordinate,
   SERIES_LIST_KIND,
 } from '@/lib/series';
-import type { ParsedVideoData } from '@/types/video';
+import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
 export interface ResolvedVideoSeries {
   series: VideoList;
@@ -30,15 +30,16 @@ export function seriesListQueryKey(coordinate: string) {
 }
 
 export function useSeriesLookup(
-  video: Pick<ParsedVideoData, 'pubkey' | 'vineId' | 'seriesCoordinate'> | null | undefined,
+  video: (Pick<ParsedVideoData, 'pubkey' | 'vineId' | 'seriesCoordinate'> & Partial<Pick<ParsedVideoData, 'kind'>>) | null | undefined,
   options: { enabled?: boolean } = {},
 ) {
   const { nostr } = useNostr();
   const queryClient = useQueryClient();
   const enabled = options.enabled ?? true;
+  const isShortVideo = video?.kind === undefined || video.kind === SHORT_VIDEO_KIND;
   const parsed = useMemo(
-    () => (enabled && video?.vineId ? parseSeriesCoordinate(video.seriesCoordinate, video.pubkey) : null),
-    [enabled, video?.pubkey, video?.seriesCoordinate, video?.vineId],
+    () => (enabled && isShortVideo && video?.vineId ? parseSeriesCoordinate(video.seriesCoordinate, video.pubkey) : null),
+    [enabled, isShortVideo, video?.pubkey, video?.seriesCoordinate, video?.vineId],
   );
 
   const query = useQuery<VideoList | null>({
@@ -65,6 +66,12 @@ export function useSeriesLookup(
       if (!latest || !isSeriesList(latest) || latest.pubkey.toLowerCase() !== parsed.pubkey) {
         return null;
       }
+      // Keep any warm list-detail cache in step with this fresher revision so navigating
+      // from a newly resolved chip does not open a stale cached episode list.
+      queryClient.setQueriesData<VideoList | null>(
+        { queryKey: ['list-detail', parsed.pubkey, parsed.dTag] },
+        (previous) => (!previous || latest.createdAt >= previous.createdAt ? latest : previous),
+      );
       return latest;
     },
     enabled: Boolean(parsed),

@@ -16,6 +16,7 @@ import {
   type SeriesEpisodeSlot,
 } from '@/lib/seriesEpisodeSlots';
 import { cn } from '@/lib/utils';
+import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 
 interface SeriesEpisodesDrawerProps {
   open: boolean;
@@ -87,7 +88,9 @@ export function SeriesEpisodesDrawer({
                   )}
                 >
                   <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-muted">
-                    {slot.video?.thumbnailUrl && !shouldMaskSeriesEpisodeThumbnail(slot.video, discoveredAgeRestrictedIds) ? (
+                    {slot.video?.thumbnailUrl
+                      && !isVideoThumbnailUrl(slot.video.thumbnailUrl, slot.video.videoUrl)
+                      && !shouldMaskSeriesEpisodeThumbnail(slot.video, discoveredAgeRestrictedIds) ? (
                       <img
                         src={slot.video.thumbnailUrl}
                         alt=""

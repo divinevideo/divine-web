@@ -66,6 +66,22 @@ function subscribeDiscoveries(onChange: () => void): () => void {
   };
 }
 
+export function useDiscoveredAgeRestrictedIds(): ReadonlySet<string> {
+  const snapshot = useSyncExternalStore(
+    subscribeDiscoveries,
+    readDiscoverySnapshot,
+    () => EMPTY_SNAPSHOT,
+  );
+  return useMemo(() => {
+    try {
+      const value: unknown = JSON.parse(snapshot);
+      return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
+    } catch {
+      return new Set<string>();
+    }
+  }, [snapshot]);
+}
+
 export function useAgeRestrictedPreference() {
   const { hideAgeRestricted, setHideAgeRestricted } = useAgeRestrictedHideChoice();
   const subscribe = useCallback((listener: () => void) => hideAgeRestricted ? subscribeDiscoveries(listener) : () => {}, [hideAgeRestricted]);

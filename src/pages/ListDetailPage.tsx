@@ -134,7 +134,13 @@ export default function ListDetailPage() {
   };
 
   // Fetch list details
-  const { data: list, isLoading: listLoading } = useQuery({
+  const {
+    data: list,
+    isLoading: listLoading,
+    isFetching: listFetching,
+    isFetchedAfterMount: listFetchedAfterMount,
+    refetch: refetchList,
+  } = useQuery({
     queryKey: ['list-detail', pubkey, listId, listLookupRelayKey],
     queryFn: async (context) => {
       if (!pubkey || !listId) throw new Error(t('listDetailPage.invalidParamsError'));
@@ -163,7 +169,12 @@ export default function ListDetailPage() {
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
-      if (!ownerList.isCollaborative || !ownerList.allowedCollaborators || ownerList.allowedCollaborators.length === 0) {
+      if (
+        isSeriesList(ownerList) ||
+        !ownerList.isCollaborative ||
+        !ownerList.allowedCollaborators ||
+        ownerList.allowedCollaborators.length === 0
+      ) {
         return ownerList;
       }
 
@@ -239,7 +250,7 @@ export default function ListDetailPage() {
       pubkey: video.pubkey,
       eventId: video.id,
       hashtags: video.hashtags,
-      text: video.content,
+      text: [video.title, video.content].filter(Boolean).join('\n'),
     }).shouldFilter),
     [checkContent, visibleVideos],
   );
@@ -266,33 +277,83 @@ export default function ListDetailPage() {
   // malformed, out of range, or the requested episode is unavailable.
   const rawPlayIndex = searchParams.get('play');
   const openedPlayParamRef = useRef<string | null>(null);
+  const retriedStalePlayRef = useRef<string | null>(null);
   useEffect(() => {
     if (!rawPlayIndex || !/^\d+$/.test(rawPlayIndex)) {
       openedPlayParamRef.current = null;
+      retriedStalePlayRef.current = null;
       return;
     }
     if (!list || videosLoading || videos === undefined) {
       return;
     }
-    const playRequestKey = `${list.pubkey}:${list.id}:${rawPlayIndex}`;
+    const playRequestKey = `${list.pubkey}:${list.id}:${list.createdAt}:${rawPlayIndex}`;
     if (openedPlayParamRef.current === playRequestKey) {
       return;
     }
     const requestedIndex = Number(rawPlayIndex);
-    if (!Number.isSafeInteger(requestedIndex) || requestedIndex < 0 || requestedIndex >= list.members.length) {
+    const outOfRange = !Number.isSafeInteger(requestedIndex) || requestedIndex < 0 || requestedIndex >= list.members.length;
+    if (outOfRange) {
+      // If `list` came from a stale pre-mount cache, refresh once before giving up on a newer episode index.
+      if (!listFetchedAfterMount) {
+        const retryKey = `${pubkey ?? ''}:${listId ?? ''}:${rawPlayIndex}`;
+        if (listFetching) return;
+        if (retriedStalePlayRef.current !== retryKey) {
+          retriedStalePlayRef.current = retryKey;
+          void refetchList();
+          return;
+        }
+      }
       openedPlayParamRef.current = playRequestKey;
       return;
     }
-    const targetMember = list.members[requestedIndex];
-    const targetMemberKey = videoListMemberKey(targetMember);
-    const resolvedIndex = compilationVideos.findIndex(
-      (video) => videoListMemberKey(video.listMember) === targetMemberKey,
-    );
+    let resolvedIndex = -1;
+    if (isSeries) {
+      // For series, resolve strictly through authoritative owner 34236 episode entries so
+      // an earlier `e` reference to the same video cannot claim or suppress an episode's index.
+      const matchedEpisode = seriesEpisodes.find((entry) => entry.listIndex === requestedIndex);
+      if (matchedEpisode) {
+        resolvedIndex = compilationVideos.findIndex((video) => (
+          video.id === matchedEpisode.video.id
+          || (Boolean(video.vineId) && `${video.kind}:${video.pubkey.toLowerCase()}:${video.vineId}` === matchedEpisode.coordinate)
+        ));
+      }
+    } else {
+      const targetMember = list.members[requestedIndex];
+      const targetMemberKey = videoListMemberKey(targetMember);
+      resolvedIndex = compilationVideos.findIndex(
+        (video) => videoListMemberKey(video.listMember) === targetMemberKey,
+      );
+    }
+    if (resolvedIndex < 0 && !listFetchedAfterMount) {
+      const retryKey = `${pubkey ?? ''}:${listId ?? ''}:${rawPlayIndex}`;
+      if (listFetching) return;
+      if (retriedStalePlayRef.current !== retryKey) {
+        retriedStalePlayRef.current = retryKey;
+        void refetchList();
+        return;
+      }
+    }
     openedPlayParamRef.current = playRequestKey;
     if (resolvedIndex >= 0) {
       enterFullscreen([...compilationVideos], resolvedIndex, seriesContext);
     }
-  }, [compilationVideos, enterFullscreen, list, rawPlayIndex, seriesContext, videos, videosLoading]);
+  }, [
+    compilationVideos,
+    enterFullscreen,
+    isSeries,
+    list,
+    listFetchedAfterMount,
+    listFetching,
+    listId,
+    pubkey,
+    rawPlayIndex,
+    refetchList,
+    seriesContext,
+    seriesEpisodes,
+    videos,
+    videosLoading,
+  ]);
 
   const navigationIndices = new Map(displayVideos.map((video, index) => [video.id, index]));
 

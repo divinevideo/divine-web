@@ -2,7 +2,8 @@
 
 import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { nip19 } from 'nostr-tools';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { initializeI18nSync } from '@/lib/i18n';
 import { SeriesChip } from './SeriesChip';
@@ -11,6 +12,8 @@ const i18n = initializeI18nSync({ languages: ['en'] })!;
 
 const mockUseSeriesLookup = vi.fn();
 const mockGetSubdomainUser = vi.fn();
+const mockExitFullscreen = vi.fn();
+const mockFullscreenState = vi.fn();
 
 vi.mock('@/hooks/useSubdomainUser', () => ({
   getSubdomainUser: () => mockGetSubdomainUser(),
@@ -20,6 +23,13 @@ vi.mock('@/hooks/useSeriesLookup', () => ({
   useSeriesLookup: (...args: unknown[]) => mockUseSeriesLookup(...args),
 }));
 
+vi.mock('@/contexts/FullscreenFeedContext', () => ({
+  useFullscreenFeed: () => ({
+    state: mockFullscreenState(),
+    exitFullscreen: mockExitFullscreen,
+  }),
+}));
+
 const CREATOR = 'a'.repeat(64);
 const SERIES_COORD = `30005:${CREATOR}:midnight-kitchen`;
 
@@ -27,6 +37,7 @@ describe('SeriesChip', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockGetSubdomainUser.mockReturnValue(null);
+    mockFullscreenState.mockReturnValue({ isOpen: false, requestId: 0 });
   });
 
   it('leaves another creator\'s profile subdomain for the series player, like the card\'s other links', () => {
@@ -57,7 +68,7 @@ describe('SeriesChip', () => {
         </MemoryRouter>
       </I18nextProvider>
     );
-    const subdomainOf = (pubkey: string) => ({ pubkey, npub: `npub-${pubkey.slice(0, 4)}`, apexDomain: 'divine.video' });
+    const subdomainOf = (pubkey: string) => ({ pubkey, npub: nip19.npubEncode(pubkey), apexDomain: 'divine.video' });
 
     // A repost of this episode seen on someone else's subdomain.
     mockGetSubdomainUser.mockReturnValue(subdomainOf('b'.repeat(64)));
@@ -137,6 +148,44 @@ describe('SeriesChip', () => {
     );
 
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('closes the originating fullscreen overlay on a same-tab click', () => {
+    mockFullscreenState.mockReturnValue({ isOpen: true, requestId: 42 });
+    mockUseSeriesLookup.mockReturnValue({
+      data: {
+        series: {
+          id: 'Midnight-Kitchen',
+          name: 'Midnight Kitchen',
+          pubkey: CREATOR,
+          createdAt: 100,
+          members: [],
+          memberCount: 5,
+          videoCoordinates: [],
+          public: true,
+          sourceTags: [['d', 'Midnight-Kitchen'], ['series', 'true']],
+        },
+        episodeNumber: 2,
+        totalEpisodes: 5,
+        listIndex: 1,
+      },
+      isLoading: false,
+    });
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <SeriesChip
+            video={{ pubkey: CREATOR, vineId: 'ep-2', seriesCoordinate: `30005:${CREATOR}:Midnight-Kitchen` }}
+            activeSeriesCoordinate={`30005:${CREATOR}:midnight-kitchen`}
+          />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+
+    const link = screen.getByRole('link', { name: /Midnight Kitchen · Ep 2 of 5/i });
+    fireEvent.click(link);
+    expect(mockExitFullscreen).toHaveBeenCalledWith(42);
   });
 
   it('renders nothing when lookup resolves to null', () => {

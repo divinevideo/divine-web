@@ -115,4 +115,19 @@ describe('buildSeriesEpisodeSlots', () => {
 
     expect(slots.every((slot) => !slot.isNew)).toBe(true);
   });
+
+  it('marks only the first occurrence of a repeated episode as playing', () => {
+    const series = makeSeries(['ep-1', 'ep-2', 'ep-1']);
+    const videos = [makeVideo(1, 100), makeVideo(2, 200)];
+
+    const slots = buildSeriesEpisodeSlots({
+      series,
+      videos,
+      currentIndex: 0,
+      watchedAddresses: new Set(),
+      seenWhenOpened: new Map(),
+    });
+
+    expect(slots.map((slot) => slot.progress)).toEqual(['playing', 'unwatched', 'unwatched']);
+  });
 });

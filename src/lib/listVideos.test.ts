@@ -145,4 +145,38 @@ describe('fetchListVideos', () => {
     expect(videos.map(video => video.id)).toEqual([lowerId.id]);
     expect(videos[0]?.title).toBe('Lower id');
   });
+
+  it('keeps addressable kinds distinct so kind 34235 cannot satisfy a kind 34236 member', async () => {
+    const longForm = videoEvent({
+      id: '8'.repeat(64),
+      kind: 34235,
+      created_at: 300,
+      tags: [['d', 'shared-slug'], ['title', 'Long form']],
+    });
+    const shortForm = videoEvent({
+      id: '9'.repeat(64),
+      kind: SHORT_VIDEO_KIND,
+      created_at: 200,
+      tags: [['d', 'shared-slug'], ['title', 'Short episode']],
+    });
+    const members: VideoListMember[] = [
+      { type: 'a', value: `${SHORT_VIDEO_KIND}:${OWNER}:shared-slug` },
+    ];
+
+    const missingShort = await fetchListVideos(
+      { query: vi.fn().mockResolvedValue([longForm]) },
+      members,
+      new AbortController().signal,
+    );
+    expect(missingShort).toEqual([]);
+
+    const withShort = await fetchListVideos(
+      { query: vi.fn().mockResolvedValue([longForm, shortForm]) },
+      members,
+      new AbortController().signal,
+    );
+    expect(withShort).toHaveLength(1);
+    expect(withShort[0]?.id).toBe(shortForm.id);
+    expect(withShort[0]?.kind).toBe(SHORT_VIDEO_KIND);
+  });
 });
