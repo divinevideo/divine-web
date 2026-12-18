@@ -6,7 +6,11 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
-import { resetAllFunnelcakeCircuits } from '@/lib/funnelcakeHealth';
+import {
+  isFunnelcakeAvailable,
+  recordFunnelcakeFailure,
+  resetAllFunnelcakeCircuits,
+} from '@/lib/funnelcakeHealth';
 import { markSeriesDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
 import { useSeriesDiscovery } from './useSeriesDiscovery';
 
@@ -30,6 +34,7 @@ vi.mock('@/hooks/useFeedBlocklist', () => ({
 
 vi.mock('@/hooks/useAgeRestrictedPreference', () => ({
   useAgeRestrictedPreference: () => ({
+    hideAgeRestricted: false,
     shouldHideVideo: (...args: unknown[]) => mockShouldHideVideo(...args),
   }),
 }));
@@ -268,7 +273,8 @@ describe('useSeriesDiscovery', () => {
 
     mockQuery
       .mockResolvedValueOnce(relayListEvents)
-      .mockResolvedValueOnce(relayVideoEvents);
+      .mockResolvedValueOnce(relayVideoEvents)
+      .mockResolvedValueOnce([]);
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { result } = renderHook(() => useSeriesDiscovery(), {
@@ -346,8 +352,11 @@ describe('useSeriesDiscovery', () => {
     expect(result.current.series[0].previews[0].listIndex).toBeUndefined();
   });
 
-  it('excludes series coordinates confirmed deleted locally even when still in REST response', async () => {
-    markSeriesDeleted(`30005:${CREATOR}:deleted-series`);
+  it('excludes remotely deleted series while allowing recreated series with a newer revision', async () => {
+    const deletedCoord = `30005:${CREATOR}:deleted-series`;
+    const recreatedCoord = `30005:${CREATOR}:recreated-series`;
+    markSeriesDeleted(recreatedCoord, 150);
+
     mockFetch.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -365,10 +374,50 @@ describe('useSeriesDiscovery', () => {
             updated_at: '2026-12-10T10:00:00Z',
             previews: [],
           },
+          {
+            event_id: '2'.repeat(64),
+            kind: 30005,
+            pubkey: CREATOR,
+            d_tag: 'recreated-series',
+            title: 'Recreated Series',
+            description: '',
+            item_count: 1,
+            member_count: 0,
+            is_series: true,
+            updated_at: '2026-12-10T10:00:00Z',
+            previews: [],
+          },
         ],
         pagination: { has_more: false },
       }),
     });
+
+    mockQuery
+      // 1) Kind 30005 list hydration: recreated-series has created_at=300 (> deletedAt=150)
+      .mockResolvedValueOnce([{
+        id: 'a'.repeat(64),
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 300,
+        content: '',
+        sig: 'b'.repeat(128),
+        tags: [
+          ['d', 'recreated-series'],
+          ['title', 'Recreated Series'],
+          ['series', 'true'],
+          ['a', `34236:${CREATOR}:ep-1`],
+        ],
+      }])
+      // 2) Kind 5 deletion events: deleted-series was deleted remotely at created_at=250
+      .mockResolvedValueOnce([{
+        id: 'c'.repeat(64),
+        pubkey: CREATOR,
+        kind: 5,
+        created_at: 250,
+        content: '',
+        sig: 'd'.repeat(128),
+        tags: [['a', deletedCoord], ['k', '30005']],
+      }]);
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { result } = renderHook(() => useSeriesDiscovery(), {
@@ -376,6 +425,65 @@ describe('useSeriesDiscovery', () => {
     });
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    expect(result.current.series).toHaveLength(0);
+    expect(result.current.series.map((s) => s.listId)).toEqual(['recreated-series']);
+  });
+
+  it('applies age-hide by event ID during relay failure and checks preview title for muted keywords', async () => {
+    const knownAgeHiddenId = 'a'.repeat(64);
+    const keywordTitleId = 'b'.repeat(64);
+    mockShouldHideVideo.mockImplementation((video: { id?: string }) => video.id === knownAgeHiddenId);
+    mockShouldFilter.mockImplementation((input: { text?: string }) => (
+      typeof input.text === 'string' && input.text.includes('spoiler')
+    ));
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: [
+          {
+            event_id: '1'.repeat(64),
+            kind: 30005,
+            pubkey: CREATOR,
+            d_tag: 'midnight-kitchen',
+            title: 'Midnight Kitchen',
+            description: '',
+            item_count: 2,
+            member_count: 0,
+            is_series: true,
+            updated_at: '2026-12-10T10:00:00Z',
+            previews: [
+              { id: knownAgeHiddenId, pubkey: CREATOR, title: 'Spicy', thumbnail: 'https://media.divine.video/1.jpg' },
+              { id: keywordTitleId, pubkey: CREATOR, title: 'Big spoiler clip', thumbnail: 'https://media.divine.video/2.jpg' },
+            ],
+          },
+        ],
+        pagination: { has_more: false },
+      }),
+    });
+    mockQuery.mockRejectedValue(new Error('relay offline'));
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.series[0].previews).toEqual([]);
+  });
+
+  it('allows half-open circuit breaker retry after the 30-second cooldown', () => {
+    vi.useFakeTimers();
+    try {
+      const apiUrl = 'https://api.divine.video';
+      recordFunnelcakeFailure(apiUrl, 'err1');
+      recordFunnelcakeFailure(apiUrl, 'err2');
+      recordFunnelcakeFailure(apiUrl, 'err3');
+      expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+      vi.advanceTimersByTime(31_000);
+      expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

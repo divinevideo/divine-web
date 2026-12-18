@@ -157,6 +157,12 @@ async function fetchListByOwner(
     throw new Error('Invalid list format');
   }
 
+  // Series are always owner-curated; never allow a newer collaborative participant revision
+  // to shadow the owner's series marker.
+  if (isSeriesList(ownerList)) {
+    return ownerList;
+  }
+
   if (!ownerList.isCollaborative || !ownerList.allowedCollaborators || ownerList.allowedCollaborators.length === 0) {
     return ownerList;
   }
@@ -294,34 +300,51 @@ export function useCreateVideoList() {
       const incomingMarksSeries = Boolean(
         sourceTags?.some((tag) => tag[0] === 'series' && tag[1] === 'true'),
       );
+      let effectiveMembers = members ?? videoCoordinates
+        .filter(isVideoCoordinate)
+        .map(memberFromCoordinate);
+      let effectiveSourceTags = sourceTags;
+
       if (!incomingMarksSeries) {
         const cachedLists = queryClient.getQueryData<VideoList[]>(['video-lists', user.pubkey]) ?? [];
         if (cachedLists.some((list) => list.id === id && isSeriesList(list))) {
           throw new Error('A series with this identifier already exists');
         }
         if (typeof nostr?.query === 'function') {
-          let existingEvents: NostrEvent[] = [];
-          try {
-            const signal = AbortSignal.timeout(5000);
-            existingEvents = await nostr.query([{
-              kinds: [30005],
-              authors: [user.pubkey],
-              '#d': [id],
-              limit: 5,
-            }], { signal }) ?? [];
-          } catch {
-            // If relay lookup fails when no cached conflict exists, allow creation to proceed.
-          }
-          const existingList = deduplicateVideoLists(existingEvents).find((list) => list.id === id);
+          const signal = AbortSignal.timeout(5000);
+          const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+          const existingEvents = await nostr.query([{
+            kinds: [30005],
+            authors: [user.pubkey],
+            '#d': [id],
+            limit: 5,
+          }], options);
+          signal.throwIfAborted();
+          const existingList = deduplicateVideoLists(existingEvents ?? []).find((list) => list.id === id);
           if (existingList && isSeriesList(existingList)) {
             throw new Error('A series with this identifier already exists');
           }
         }
+      } else if (typeof nostr?.query === 'function') {
+        // Metadata edit on an existing series: preserve the freshest authoritative membership
+        // from relays rather than republishing stale cached members.
+        const signal = AbortSignal.timeout(5000);
+        const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+        const existingEvents = await nostr.query([{
+          kinds: [30005],
+          authors: [user.pubkey],
+          '#d': [id],
+          limit: 5,
+        }], options);
+        signal.throwIfAborted();
+        const existingSeries = deduplicateVideoLists(existingEvents ?? []).find((list) => list.id === id);
+        if (existingSeries && isSeriesList(existingSeries)) {
+          effectiveMembers = existingSeries.members;
+          effectiveSourceTags = existingSeries.sourceTags;
+        }
       }
 
-      const listMembers = members ?? videoCoordinates
-        .filter(isVideoCoordinate)
-        .map(memberFromCoordinate);
+      const listMembers = effectiveMembers;
       const tags = buildListTags({
         id,
         name,
@@ -332,7 +355,7 @@ export function useCreateVideoList() {
         allowedCollaborators,
         thumbnailEventId,
         playOrder,
-        sourceTags,
+        sourceTags: effectiveSourceTags,
       }, listMembers);
 
       await publishEvent({
@@ -463,7 +486,7 @@ export function useRemoveVideoFromList() {
       const signal = AbortSignal.timeout(5000);
       const currentList = await fetchListByOwner(nostr, ownerPubkey, listId, signal);
       if (isSeriesList(currentList)) {
-        throw new Error('Cannot add videos to a series through generic lists');
+        throw new Error('Cannot remove videos from a series through generic lists');
       }
       const permissions = resolveListPermissions({
         ownerPubkey,
@@ -551,7 +574,7 @@ export function useDeleteVideoList() {
 
       // Publish a kind 5 deletion event targeting the list.
       // The 'a' tag references the addressable event, and 'k' names its kind.
-      await publishEvent({
+      const deletionEvent = await publishEvent({
         kind: 5, // NIP-09 deletion event
         content: 'List deleted by owner',
         tags: [
@@ -560,9 +583,13 @@ export function useDeleteVideoList() {
         ]
       });
 
-      return { listId, ownerPubkey };
+      return {
+        listId,
+        ownerPubkey,
+        deletedAt: deletionEvent?.created_at ?? Math.floor(Date.now() / 1000),
+      };
     },
-    onSuccess: ({ listId, ownerPubkey }) => {
+    onSuccess: ({ listId, ownerPubkey, deletedAt }) => {
       // Remove from cache immediately
       if (user && user.pubkey === ownerPubkey) {
         queryClient.setQueryData<VideoList[]>(
@@ -570,7 +597,7 @@ export function useDeleteVideoList() {
           (oldLists) => oldLists?.filter(l => l.id !== listId) || []
         );
       }
-      markSeriesDeleted(buildSeriesCoordinate(ownerPubkey, listId));
+      markSeriesDeleted(buildSeriesCoordinate(ownerPubkey, listId), deletedAt);
       queryClient.invalidateQueries({ queryKey: ['video-lists'] });
       queryClient.invalidateQueries({ queryKey: ['list-detail', ownerPubkey, listId] });
       queryClient.invalidateQueries({ queryKey: ['trending-video-lists'] });

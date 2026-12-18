@@ -478,9 +478,83 @@ describe('useVideoLists hooks', () => {
       ).rejects.toThrow('A series with this identifier already exists');
       expect(mockPublishAsync).not.toHaveBeenCalled();
     });
+
+    it('rejects generic list creation when the series collision lookup fails instead of overwriting blindly', async () => {
+      mockNostrQuery.mockRejectedValueOnce(new Error('relay timeout'));
+      const { useCreateVideoList } = await import('./useVideoLists');
+      const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
+
+      await expect(
+        result.current.mutateAsync({
+          id: 'maybe-series',
+          name: 'Maybe Series',
+          videoCoordinates: [`${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:vid-1`],
+        }),
+      ).rejects.toThrow('relay timeout');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+    });
+
+    it('preserves freshly fetched relay membership when editing metadata on a marked series', async () => {
+      mockNostrQuery.mockResolvedValueOnce([listEvent({
+        tags: [
+          ['d', 'my-series'],
+          ['title', 'Old Name'],
+          ['series', 'true'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`],
+        ],
+      })]);
+      const { useCreateVideoList } = await import('./useVideoLists');
+      const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
+
+      await result.current.mutateAsync({
+        id: 'my-series',
+        name: 'New Name',
+        videoCoordinates: [],
+        // Stale caller snapshot only had ep-1; fresh relay revision has ep-1 + ep-2.
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+        sourceTags: [['d', 'my-series'], ['series', 'true']],
+      });
+
+      const publishedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(publishedTags).toContainEqual(['title', 'New Name']);
+      expect(publishedTags).toContainEqual(['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`]);
+      expect(publishedTags).toContainEqual(['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`]);
+    });
   });
 
   describe('useAddVideoToList', () => {
+    it('rejects generic list additions and removals on a marked series even when a collaborative participant published a newer unmarked revision', async () => {
+      mockNostrQuery.mockImplementation(async () => [listEvent({
+        tags: [
+          ['d', 'collab-series'],
+          ['title', 'Collab Series'],
+          ['series', 'true'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      })]);
+      const { useAddVideoToList, useRemoveVideoFromList } = await import('./useVideoLists');
+      const addHook = renderHook(() => useAddVideoToList(), { wrapper: createWrapper() });
+      const removeHook = renderHook(() => useRemoveVideoFromList(), { wrapper: createWrapper() });
+
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'collab-series',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
+        }),
+      ).rejects.toThrow('Cannot add videos to a series through generic lists');
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'collab-series',
+          ownerPubkey: TEST_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` },
+        }),
+      ).rejects.toThrow('Cannot remove videos from a series through generic lists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+    });
     it('rejects generic list additions when the freshly fetched list is a marked series', async () => {
       mockNostrQuery.mockResolvedValue([listEvent({
         tags: [

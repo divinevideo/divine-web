@@ -72,7 +72,7 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
               <Avatar size="xs">
-                <AvatarImage src={getSafeProfileImage(authorMetadata?.picture)} />
+                <AvatarImage src={getSafeProfileImage(authorMetadata?.picture)} alt="" />
                 <AvatarFallback>{authorName[0]?.toUpperCase()}</AvatarFallback>
               </Avatar>
               <span className="truncate">{authorName}</span>
@@ -106,6 +106,9 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
                   listIndex: preview.listIndex,
                 })
               : seriesHref;
+            const linkState = hasVerifiedPosition && preview.episodeCoordinate
+              ? { seriesEpisodeCoordinate: preview.episodeCoordinate }
+              : undefined;
             const baseAriaName = epLabel
               ? (preview.title ? `${epLabel} ${preview.title}` : epLabel)
               : (preview.title || series.title);
@@ -120,12 +123,13 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
               <Link
                 key={`${preview.videoId}-${preview.number ?? idx}`}
                 to={playHref}
+                state={linkState}
                 aria-label={ariaName}
                 data-next-unwatched={isNextUnwatched ? 'true' : undefined}
                 className="group block w-32 shrink-0 space-y-1.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-36"
               >
                 <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border-2 border-brand-dark-green/20 bg-muted transition-transform group-hover:-translate-y-0.5 dark:border-white/15">
-                  {preview.thumbnailUrl ? (
+                  {preview.thumbnailUrl && !preview.maskThumbnail ? (
                     <img
                       src={preview.thumbnailUrl}
                       alt=""

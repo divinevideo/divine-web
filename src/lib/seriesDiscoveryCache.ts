@@ -1,15 +1,21 @@
-// ABOUTME: Lightweight session-scoped tracking of deleted series coordinates for discovery reconciliation
+// ABOUTME: Session-scoped deletion timestamps for series coordinates so stale REST summaries do not resurrect deleted series
 
-const deletedSeriesCoordinates = new Set<string>();
+const deletedSeriesTimestamps = new Map<string, number>();
 
-export function markSeriesDeleted(seriesCoordinate: string): void {
-  deletedSeriesCoordinates.add(seriesCoordinate);
+export function markSeriesDeleted(
+  seriesCoordinate: string,
+  deletedAtSec: number = Math.floor(Date.now() / 1000),
+): void {
+  const existing = deletedSeriesTimestamps.get(seriesCoordinate);
+  if (existing === undefined || deletedAtSec > existing) {
+    deletedSeriesTimestamps.set(seriesCoordinate, deletedAtSec);
+  }
 }
 
-export function isSeriesDeleted(seriesCoordinate: string): boolean {
-  return deletedSeriesCoordinates.has(seriesCoordinate);
+export function getLocalSeriesDeletedAt(seriesCoordinate: string): number | undefined {
+  return deletedSeriesTimestamps.get(seriesCoordinate);
 }
 
 export function resetDeletedSeriesForTests(): void {
-  deletedSeriesCoordinates.clear();
+  deletedSeriesTimestamps.clear();
 }

@@ -152,6 +152,48 @@ describe('SeriesDiscoveryTab', () => {
     expect(fetchNextPage).toHaveBeenCalledTimes(1);
   });
 
+  it('retries fetchNextPage (not refetch) when loading the next page fails after a filtered page', () => {
+    const fetchNextPage = vi.fn();
+    const refetch = vi.fn();
+    mockUseSeriesDiscovery.mockReturnValue({
+      series: [],
+      isLoading: false,
+      isError: true,
+      isFetchNextPageError: true,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      fetchNextPage,
+      refetch,
+    });
+
+    renderTab();
+
+    fireEvent.click(screen.getByRole('button', { name: /Try again/i }));
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it('retries refetch (not fetchNextPage) when a background refresh fails with existing rows', () => {
+    const fetchNextPage = vi.fn();
+    const refetch = vi.fn();
+    mockUseSeriesDiscovery.mockReturnValue({
+      series: [sampleSeries],
+      isLoading: false,
+      isError: true,
+      isFetchNextPageError: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage,
+      refetch,
+    });
+
+    renderTab();
+
+    fireEvent.click(screen.getByRole('button', { name: /Try again/i }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(fetchNextPage).not.toHaveBeenCalled();
+  });
+
   it('shows a retryable error state when discovery fails', () => {
     const refetch = vi.fn();
     mockUseSeriesDiscovery.mockReturnValue({

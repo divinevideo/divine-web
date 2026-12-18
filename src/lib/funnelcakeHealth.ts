@@ -45,6 +45,7 @@ export function isFunnelcakeAvailable(apiUrl: string): boolean {
     }
     // Enough time has passed, allow one retry
     debugLog(`[FunnelcakeHealth] Circuit half-open for ${apiUrl}, allowing retry`);
+    return true;
   }
 
   return status.available;

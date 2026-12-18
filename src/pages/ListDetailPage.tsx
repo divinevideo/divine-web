@@ -284,6 +284,9 @@ export default function ListDetailPage() {
   // matching Divine Mobile's series chip link. Stay on the grid if the index is
   // malformed, out of range, or the requested episode is unavailable.
   const rawPlayIndex = searchParams.get('play');
+  const preferredEpisodeCoordinate = (
+    location.state as { seriesEpisodeCoordinate?: string } | null
+  )?.seriesEpisodeCoordinate;
   const openedPlayParamRef = useRef<string | null>(null);
   const retriedStalePlayRef = useRef<string | null>(null);
   useEffect(() => {
@@ -292,21 +295,33 @@ export default function ListDetailPage() {
       retriedStalePlayRef.current = null;
       return;
     }
-    const playRequestKey = JSON.stringify([pubkey, listId, rawPlayIndex]);
+    const playRequestKey = JSON.stringify([pubkey, listId, rawPlayIndex, preferredEpisodeCoordinate ?? null]);
     if (!list || listFetching || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
       return;
     }
-    const requestedIndex = Number(rawPlayIndex);
-    const targetMember = Number.isSafeInteger(requestedIndex) ? list.members[requestedIndex] : undefined;
     let resolvedIndex = -1;
-    if (targetMember && isSeries && targetMember.type === 'a') {
-      const matchedEpisode = seriesEpisodes.find(entry => entry.coordinate === targetMember.value);
-      if (matchedEpisode) {
-        resolvedIndex = compilationVideos.findIndex(video => video.id === matchedEpisode.video.id);
+    if (preferredEpisodeCoordinate) {
+      // When a caller specifies the exact episode coordinate (e.g. Discovery row),
+      // resolve strictly against the current owner's playable series episodes.
+      // Never fall back to a positional index if the series was converted or the episode was removed.
+      if (isSeries) {
+        const matchedEpisode = seriesEpisodes.find(entry => entry.coordinate === preferredEpisodeCoordinate);
+        if (matchedEpisode) {
+          resolvedIndex = compilationVideos.findIndex(video => video.id === matchedEpisode.video.id);
+        }
       }
-    } else if (targetMember && !isSeries) {
-      const targetMemberKey = videoListMemberKey(targetMember);
-      resolvedIndex = compilationVideos.findIndex(video => videoListMemberKey(video.listMember) === targetMemberKey);
+    } else {
+      const requestedIndex = Number(rawPlayIndex);
+      const targetMember = Number.isSafeInteger(requestedIndex) ? list.members[requestedIndex] : undefined;
+      if (targetMember && isSeries && targetMember.type === 'a') {
+        const matchedEpisode = seriesEpisodes.find(entry => entry.coordinate === targetMember.value);
+        if (matchedEpisode) {
+          resolvedIndex = compilationVideos.findIndex(video => video.id === matchedEpisode.video.id);
+        }
+      } else if (targetMember && !isSeries) {
+        const targetMemberKey = videoListMemberKey(targetMember);
+        resolvedIndex = compilationVideos.findIndex(video => videoListMemberKey(video.listMember) === targetMemberKey);
+      }
     }
     if (resolvedIndex < 0 && !listFetchedAfterMount && retriedStalePlayRef.current !== playRequestKey) {
       retriedStalePlayRef.current = playRequestKey;
@@ -325,6 +340,7 @@ export default function ListDetailPage() {
     listFetchedAfterMount,
     listFetching,
     listId,
+    preferredEpisodeCoordinate,
     pubkey,
     rawPlayIndex,
     refetchList,
@@ -545,7 +561,7 @@ export default function ListDetailPage() {
               </p>
             </div>
 
-            {visibleVideos.length === 0 ? <AgeRestrictedPreferenceCard /> : permissions.canEditContent ? (
+            {visibleVideos.length === 0 ? <AgeRestrictedPreferenceCard /> : permissions.canEditContent && !isSeries ? (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                 {visibleVideos.map((video) => {
                   return (

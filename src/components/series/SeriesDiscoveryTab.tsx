@@ -17,6 +17,7 @@ export function SeriesDiscoveryTab() {
     series,
     isLoading,
     isError,
+    isFetchNextPageError,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
@@ -27,7 +28,11 @@ export function SeriesDiscoveryTab() {
 
   if (isLoading && series.length === 0) {
     return (
-      <div className="space-y-6" aria-label={t('series.discoveryLoadingAria', { defaultValue: 'Loading series' })}>
+      <div
+        role="status"
+        className="space-y-6"
+        aria-label={t('series.discoveryLoadingAria', { defaultValue: 'Loading series' })}
+      >
         {Array.from({ length: 3 }, (_, rowIndex) => (
           <div key={rowIndex} className="space-y-3 border-b border-border pb-6">
             <Skeleton className="h-6 w-48" />
@@ -43,7 +48,7 @@ export function SeriesDiscoveryTab() {
     );
   }
 
-  if (isError && series.length === 0) {
+  if (isError && !isFetchNextPageError && series.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed p-10 text-center">
         <FilmStrip className="mx-auto mb-3 h-10 w-10 text-muted-foreground" aria-hidden="true" />
@@ -60,7 +65,7 @@ export function SeriesDiscoveryTab() {
     );
   }
 
-  if (series.length === 0 && !hasNextPage) {
+  if (series.length === 0 && !hasNextPage && !isFetchNextPageError) {
     return (
       <div className="rounded-2xl border border-dashed p-10 text-center">
         <FilmStrip className="mx-auto mb-3 h-10 w-10 text-muted-foreground" aria-hidden="true" />
@@ -78,6 +83,17 @@ export function SeriesDiscoveryTab() {
 
   return (
     <div className="space-y-6">
+      {isError && !isFetchNextPageError && series.length > 0 && (
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-4 text-center">
+          <p className="text-sm text-muted-foreground">
+            {t('series.discoveryErrorDescription', { defaultValue: 'Something got in the way. Try again?' })}
+          </p>
+          <Button type="button" variant="outline" onClick={() => void refetch()}>
+            {t('series.tryAgain', { defaultValue: 'Try again' })}
+          </Button>
+        </div>
+      )}
+
       {series.map((item) => (
         <SeriesDiscoveryRow
           key={item.coordinate}
@@ -86,7 +102,7 @@ export function SeriesDiscoveryTab() {
         />
       ))}
 
-      {isError && series.length > 0 && (
+      {isFetchNextPageError && (
         <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-6 text-center">
           <p className="text-sm text-muted-foreground">
             {t('series.discoveryErrorDescription', { defaultValue: 'Something got in the way. Try again?' })}
@@ -102,7 +118,7 @@ export function SeriesDiscoveryTab() {
         </div>
       )}
 
-      {hasNextPage && !isError && (
+      {hasNextPage && !isFetchNextPageError && (
         <div className="flex justify-center pt-2">
           <Button
             type="button"
