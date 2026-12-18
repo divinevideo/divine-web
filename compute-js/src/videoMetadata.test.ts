@@ -87,6 +87,7 @@ describe('addressableVideoLookup', () => {
     expect(matchesVideoLookup(note, { id: eventId, pubkey: otherPubkey, kind: 22, dTag: 'x' })).toBe(true);
     expect(matchesVideoLookup(note, { id: 'f'.repeat(64), pubkey, kind: 34236, dTag: eventId })).toBe(false);
     expect(matchesVideoLookup(nevent, { id: eventId, pubkey: otherPubkey, kind: 34236, dTag: 'x' })).toBe(false);
+    expect(matchesVideoLookup(nevent, { id: eventId, pubkey, kind: 34235, dTag: 'x' })).toBe(false);
   });
 
   it('has nothing to look up for an empty d tag or an unreadable reference', () => {

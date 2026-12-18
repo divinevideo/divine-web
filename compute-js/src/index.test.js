@@ -1075,12 +1075,62 @@ describe('author-named video links', () => {
 
   it('keeps the generic preview when an nevent ID only matches a d tag', async () => {
     const nevent = nip19.neventEncode({ id: eventId });
-    const fetchSpy = mockFunnelcake(eventId, videoPayload({ id: 'f'.repeat(64) }));
+    const fetchSpy = mockFunnelcake(eventId, videoPayload({ id: 'f'.repeat(64), d: eventId }));
     try {
       const html = await crawlerHtml(`/video/${nevent}`);
 
       expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
       expect(html).not.toContain('https://media.example/algae');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('withholds age-restricted media on an naddr preview, page and embed', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, { ...videoPayload(), age_restricted: true });
+    try {
+      const html = await crawlerHtml(`/video/${naddr}`);
+      expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+      expect(html).not.toContain('https://media.example/algae');
+
+      const page = await dispatch(`/video/${naddr}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' });
+      expect(await page.text()).not.toContain('https://media.example/algae');
+
+      const embed = await dispatch(`/embed/${naddr}`, 'divine.video');
+      expect(embed.status).toBe(404);
+      expect(embed.headers.get('Cache-Control')).toBe('no-store');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it.each(['SAFE', 'PERMANENT_BAN'])('checks the exact archive event and %s blob decision for an naddr', async action => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const hash = 'f'.repeat(64);
+    const payload = videoPayload();
+    payload.event.tags.push(['platform', 'vine']);
+    payload.stats.sha256 = hash;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith(`/api/videos/${dTag}`)) return Response.json(payload);
+      if (String(url).endsWith(`/api/videos/${eventId}`)) return Response.json(payload);
+      if (String(url).endsWith(`/check-result/${hash}`)) {
+        return Response.json({
+          sha256: hash, moderated: true, action, status: action.toLowerCase(),
+          blocked: action === 'PERMANENT_BAN', age_restricted: false, quarantined: false, needs_review: false,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    try {
+      const html = await crawlerHtml(`/video/${naddr}`);
+      expect(html.includes('https://media.example/algae.jpg')).toBe(action === 'SAFE');
+      expect(html.includes('https://media.example/algae.mp4')).toBe(action === 'SAFE');
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining(`/api/videos/${eventId}`), expect.anything());
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining(`/check-result/${hash}`), expect.anything());
+
+      const embed = await dispatch(`/embed/${naddr}`, 'divine.video');
+      expect(embed.status).toBe(action === 'SAFE' ? 200 : 404);
     } finally {
       fetchSpy.mockRestore();
     }
