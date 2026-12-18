@@ -1,0 +1,249 @@
+// ABOUTME: Hook tests for relay-confirmed series creation, adding published videos, and single-revision episode reorder
+
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NostrEvent } from '@nostrify/nostrify';
+import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import {
+  useAddPublishedVideosToSeries,
+  useCreateSeries,
+  useSaveSeriesEpisodeOrder,
+} from './useSeriesMutations';
+
+const mockQuery = vi.fn();
+const mockPublish = vi.fn();
+
+vi.mock('@nostrify/react', () => ({
+  useNostr: () => ({
+    nostr: {
+      query: mockQuery,
+    },
+  }),
+}));
+
+vi.mock('@/hooks/useNostrPublish', () => ({
+  useNostrPublish: () => ({
+    mutateAsync: mockPublish,
+  }),
+}));
+
+const OWNER = 'a'.repeat(64);
+
+vi.mock('@/hooks/useCurrentUser', () => ({
+  useCurrentUser: () => ({ user: { pubkey: OWNER } }),
+}));
+
+function createWrapper(queryClient: QueryClient) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  };
+}
+
+describe('useSeriesMutations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('creates a series only after relay acceptance and rejects without caching on relay failure', async () => {
+    const queryClient = new QueryClient();
+    const wrapper = createWrapper(queryClient);
+
+    mockPublish.mockRejectedValueOnce(new Error('relay rejected'));
+    const { result } = renderHook(() => useCreateSeries(), { wrapper });
+
+    await act(async () => {
+      await expect(
+        result.current.mutateAsync({ name: 'Midnight Kitchen' }),
+      ).rejects.toThrow('relay rejected');
+    });
+    expect(queryClient.getQueryData(['video-lists', OWNER])).toBeUndefined();
+
+    mockPublish.mockResolvedValueOnce({
+      id: '1'.repeat(64),
+      pubkey: OWNER,
+      kind: 30005,
+      created_at: 100,
+      content: '',
+      sig: '2'.repeat(128),
+      tags: [['d', 'series-1'], ['title', 'Midnight Kitchen'], ['playorder', 'manual'], ['series', 'true']],
+    });
+
+    const created = await act(async () => result.current.mutateAsync({ name: 'Midnight Kitchen' }));
+    expect(created.name).toBe('Midnight Kitchen');
+    expect(created.sourceTags).toContainEqual(['series', 'true']);
+    expect(queryClient.getQueryData<VideoList[]>(['video-lists', OWNER])?.[0]?.name).toBe('Midnight Kitchen');
+  });
+
+  it('republishes picked videos with the target series tag, appends them in one revision, and removes moved videos from old series', async () => {
+    const oldSeriesCoord = `30005:${OWNER}:old-series`;
+    const targetSeries: VideoList = {
+      id: 'new-series',
+      name: 'New Series',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [{ type: 'a', value: `34236:${OWNER}:ep-1` }],
+      memberCount: 1,
+      videoCoordinates: [`34236:${OWNER}:ep-1`],
+      public: true,
+      sourceTags: [['d', 'new-series'], ['title', 'New Series'], ['playorder', 'manual'], ['series', 'true']],
+    };
+
+    const ep2Event: NostrEvent = {
+      id: '2'.repeat(64),
+      pubkey: OWNER,
+      kind: 34236,
+      created_at: 150,
+      content: 'Ep 2',
+      sig: '3'.repeat(128),
+      tags: [
+        ['d', 'ep-2'],
+        ['title', 'Second'],
+        ['published_at', '150'],
+        ['a', oldSeriesCoord, '', 'series'],
+      ],
+    };
+
+    mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[]; '#d'?: string[] }>) => {
+      const f = filters[0];
+      if (f?.kinds?.includes(34236)) return [ep2Event];
+      if (f?.kinds?.includes(30005) && f['#d']?.includes('new-series')) {
+        return [{
+          id: '4'.repeat(64),
+          pubkey: OWNER,
+          kind: 30005,
+          created_at: 100,
+          content: '',
+          sig: '5'.repeat(128),
+          tags: [
+            ['d', 'new-series'],
+            ['title', 'New Series'],
+            ['playorder', 'manual'],
+            ['series', 'true'],
+            ['a', `34236:${OWNER}:ep-1`],
+          ],
+        }];
+      }
+      if (f?.kinds?.includes(30005) && f['#d']?.includes('old-series')) {
+        return [{
+          id: '6'.repeat(64),
+          pubkey: OWNER,
+          kind: 30005,
+          created_at: 100,
+          content: '',
+          sig: '7'.repeat(128),
+          tags: [
+            ['d', 'old-series'],
+            ['title', 'Old Series'],
+            ['playorder', 'manual'],
+            ['series', 'true'],
+            ['a', `34236:${OWNER}:ep-2`],
+          ],
+        }];
+      }
+      return [];
+    });
+
+    mockPublish.mockImplementation(async (event: Omit<NostrEvent, 'id' | 'pubkey' | 'sig'>) => ({
+      ...event,
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 200,
+      sig: '8'.repeat(128),
+    }));
+
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useAddPublishedVideosToSeries(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    const outcome = await act(async () => result.current.mutateAsync({
+      targetSeries,
+      videos: [{
+        id: '2'.repeat(64),
+        pubkey: OWNER,
+        vineId: 'ep-2',
+        seriesCoordinate: oldSeriesCoord,
+      }],
+    }));
+
+    expect(outcome.succeeded).toEqual([`34236:${OWNER}:ep-2`]);
+    expect(outcome.failed).toEqual([]);
+
+    // 1) Video republished with target series tag and original published_at
+    expect(mockPublish.mock.calls[0]?.[0]).toMatchObject({
+      kind: 34236,
+      tags: expect.arrayContaining([
+        ['published_at', '150'],
+        ['a', `30005:${OWNER}:new-series`, '', 'series'],
+      ]),
+    });
+    // 2) Target series appended in one revision
+    expect(mockPublish.mock.calls[1]?.[0]).toMatchObject({
+      kind: 30005,
+      tags: expect.arrayContaining([
+        ['d', 'new-series'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-1`],
+        ['a', `34236:${OWNER}:ep-2`],
+      ]),
+    });
+    // 3) Old series had moved video removed
+    expect(mockPublish.mock.calls[2]?.[0].tags).not.toContainEqual(['a', `34236:${OWNER}:ep-2`]);
+  });
+
+  it('saves reordered and removed episodes in one reconciled revision', async () => {
+    mockQuery.mockResolvedValueOnce([{
+      id: '4'.repeat(64),
+      pubkey: OWNER,
+      kind: 30005,
+      created_at: 100,
+      content: '',
+      sig: '5'.repeat(128),
+      tags: [
+        ['d', 'my-series'],
+        ['title', 'My Series'],
+        ['playorder', 'manual'],
+        ['series', 'true'],
+        ['custom', 'keep'],
+        ['a', `34236:${OWNER}:ep-1`],
+        ['a', `34236:${OWNER}:ep-2`],
+        ['a', `34236:${OWNER}:ep-3`],
+      ],
+    }]);
+    mockPublish.mockResolvedValueOnce({
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      kind: 30005,
+      created_at: 200,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [],
+    });
+
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useSaveSeriesEpisodeOrder(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        ownerPubkey: OWNER,
+        listId: 'my-series',
+        orderedEpisodeCoordinates: [`34236:${OWNER}:ep-3`, `34236:${OWNER}:ep-1`],
+        removedCoordinates: [`34236:${OWNER}:ep-2`],
+        reordered: true,
+      });
+    });
+
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+    const publishedTags = mockPublish.mock.calls[0]?.[0].tags as string[][];
+    expect(publishedTags).toContainEqual(['series', 'true']);
+    expect(publishedTags).toContainEqual(['custom', 'keep']);
+    expect(publishedTags.filter((t) => t[0] === 'a')).toEqual([
+      ['a', `34236:${OWNER}:ep-3`],
+      ['a', `34236:${OWNER}:ep-1`],
+    ]);
+  });
+});
