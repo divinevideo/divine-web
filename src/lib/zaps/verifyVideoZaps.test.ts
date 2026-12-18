@@ -640,4 +640,73 @@ describe('verifyVideoZaps', () => {
     expect(result.cashuTotalSats).toBe(0);
     expect(verifyDleq).not.toHaveBeenCalled();
   });
+
+  it('isolates per-mint deadlines so an interleaved slow mint does not drop a healthy mint receipt', async () => {
+    vi.useFakeTimers();
+    try {
+      const sk = generateSecretKey();
+      const slowMint = 'https://slow-mint.example.com';
+      const makeNutzap = (mintUrl: string, createdAt: number, nonceHex: string) => finalizeEvent({
+        kind: 9321,
+        created_at: createdAt,
+        content: '',
+        tags: [
+          ['proof', makeProofTag({
+            secret: JSON.stringify(['P2PK', {
+              nonce: nonceHex.repeat(16),
+              data: `02${WALLET_XONLY_ODD}`,
+            }]),
+          })],
+          ['unit', 'sat'],
+          ['u', mintUrl],
+          ['e', V9_VIDEO_ID],
+          ['a', `34236:${NOSTR_PUBKEY}:${V9_VIDEO_D_TAG}`],
+          ['p', NOSTR_PUBKEY],
+        ],
+      }, sk);
+
+      const healthyFirst = makeNutzap(MINT_1, V9_NUTZAP.created_at + 1, '11');
+      const slowInterleaved = makeNutzap(slowMint, V9_NUTZAP.created_at + 2, '22');
+      const healthySecond = makeNutzap(MINT_1, V9_NUTZAP.created_at + 3, '33');
+
+      const verifyDleq = vi.fn((mint: string, _proofs: unknown, mintSignal?: AbortSignal) => {
+        if (mint === slowMint) {
+          return new Promise<boolean>((_resolve, reject) => {
+            if (mintSignal?.aborted) {
+              reject(mintSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+              return;
+            }
+            mintSignal?.addEventListener('abort', () => {
+              reject(mintSignal.reason ?? new DOMException('Aborted', 'AbortError'));
+            }, { once: true });
+          });
+        }
+        return Promise.resolve(true);
+      });
+
+      const pending = verifyVideoZaps({
+        events: [healthyFirst, slowInterleaved, healthySecond],
+        target: TARGET,
+        recipientNutzapInfo: {
+          ...RECIPIENT_INFO,
+          mints: [
+            ...RECIPIENT_INFO.mints,
+            { url: slowMint, normalized: slowMint, units: ['sat'] },
+          ],
+        },
+        recipientLightningPubkey: null,
+        allowedMints: new Set([MINT_1, slowMint]),
+        verifyDleq,
+      });
+
+      await vi.advanceTimersByTimeAsync(9_000);
+      const result = await pending;
+
+      expect(result.cashuTotalSats).toBe(16);
+      expect(result.entries.map((entry) => entry.id)).toEqual([healthySecond.id, healthyFirst.id]);
+      expect(verifyDleq).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

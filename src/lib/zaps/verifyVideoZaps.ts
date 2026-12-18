@@ -373,8 +373,7 @@ export async function verifyVideoZaps(params: {
 
   const seenPaymentHashes = new Set<string>();
   const seenProofSecrets = new Set<string>();
-  const failedMints = new Set<string>();
-  const mintBudgets = new Map<string, { deadline: AbortSignal; signal: AbortSignal }>();
+  const cashuByMint = new Map<string, Array<{ event: NostrEvent; dedupedProofs: WireProof[] }>>();
   const recipientLockXOnly = recipientNutzapInfo ? toXOnly(recipientNutzapInfo.lockPubkey) : null;
   const entries: VerifiedZapEntry[] = [];
 
@@ -429,7 +428,6 @@ export async function verifyVideoZaps(params: {
 
     // D11 privacy boundary: never contact a mint outside default + viewer mints.
     if (!allowedMints.has(nutzap.mint)) continue;
-    if (failedMints.has(nutzap.mint)) continue;
 
     // Deduplicate proofs within the event so each proof is checked once.
     const dedupedProofs: WireProof[] = [];
@@ -442,52 +440,58 @@ export async function verifyVideoZaps(params: {
     }
     if (dedupedProofs.length === 0) continue;
 
-    let mintBudget = mintBudgets.get(nutzap.mint);
-    if (!mintBudget) {
-      const deadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
-      mintBudget = {
-        deadline,
-        signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-      };
-      mintBudgets.set(nutzap.mint, mintBudget);
-    }
-    if (mintBudget.deadline.aborted) {
-      failedMints.add(nutzap.mint);
-      continue;
-    }
+    const queue = cashuByMint.get(nutzap.mint);
+    if (queue) queue.push({ event, dedupedProofs });
+    else cashuByMint.set(nutzap.mint, [{ event, dedupedProofs }]);
+  }
 
-    let dleqValid = false;
-    try {
-      dleqValid = await verifyDleq(nutzap.mint, dedupedProofs, mintBudget.signal);
-    } catch (err) {
-      if (signal?.aborted) throw err;
-      failedMints.add(nutzap.mint);
-      continue;
+  // Verify each mint's receipts chronologically under that mint's own budget
+  // so a slow mint cannot exhaust another healthy mint's deadline.
+  for (const [mint, candidates] of cashuByMint) {
+    if (signal?.aborted) {
+      throw new DOMException('The operation was aborted.', 'AbortError');
     }
-    if (!dleqValid) continue;
+    const deadline = AbortSignal.timeout(OBSERVER_MINT_PASS_BUDGET_MS);
+    const mintSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
 
-    let creditedAmount = 0;
-    for (const proof of dedupedProofs) {
-      const key = `${nutzap.mint}\0${proof.secret}`;
-      if (seenProofSecrets.has(key)) continue;
-      seenProofSecrets.add(key);
-      creditedAmount += proof.amount;
+    for (const { event, dedupedProofs } of candidates) {
+      if (signal?.aborted) {
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+      if (deadline.aborted) break;
+
+      let dleqValid = false;
+      try {
+        dleqValid = await verifyDleq(mint, dedupedProofs, mintSignal);
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        break;
+      }
+      if (!dleqValid) continue;
+
+      let creditedAmount = 0;
+      for (const proof of dedupedProofs) {
+        const key = `${mint}\0${proof.secret}`;
+        if (seenProofSecrets.has(key)) continue;
+        seenProofSecrets.add(key);
+        creditedAmount += proof.amount;
+      }
+      if (creditedAmount <= 0) continue;
+
+      // NUT-12 DLEQ establishes mint-signed sat proofs locked to the creator's
+      // 10019 key, not which Nostr event first published them, so sender/comment
+      // attribution is intentionally omitted on public 9321 display rows.
+      entries.push({
+        id: event.id,
+        senderPubkey: null,
+        attributionVerified: false,
+        amountMsat: creditedAmount * 1000,
+        amountSats: creditedAmount,
+        comment: '',
+        createdAt: event.created_at,
+        kind: 9321,
+      });
     }
-    if (creditedAmount <= 0) continue;
-
-    // NUT-12 DLEQ establishes mint-signed sat proofs locked to the creator's
-    // 10019 key, not which Nostr event first published them, so sender/comment
-    // attribution is intentionally omitted on public 9321 display rows.
-    entries.push({
-      id: event.id,
-      senderPubkey: null,
-      attributionVerified: false,
-      amountMsat: creditedAmount * 1000,
-      amountSats: creditedAmount,
-      comment: '',
-      createdAt: event.created_at,
-      kind: 9321,
-    });
   }
 
   entries.sort((a, b) => (b.createdAt - a.createdAt) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
