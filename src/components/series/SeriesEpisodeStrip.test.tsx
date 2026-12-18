@@ -11,13 +11,14 @@ import { SeriesEpisodeStrip } from './SeriesEpisodeStrip';
 const mockToggleBell = vi.fn();
 const mockNotifyState = vi.fn();
 const mockOpenLoginDialog = vi.fn();
+const mockWatchHistoryScope = vi.fn();
 
 vi.mock('@/hooks/useSeriesNotifyBell', () => ({
   useSeriesNotifyBell: () => mockNotifyState(),
 }));
 
 vi.mock('@/hooks/useWatchHistoryScope', () => ({
-  useWatchHistoryScope: () => ({ scope: 'viewer-1', isPending: false }),
+  useWatchHistoryScope: () => mockWatchHistoryScope(),
 }));
 
 vi.mock('@/contexts/LoginDialogContext', () => ({
@@ -73,6 +74,7 @@ describe('SeriesEpisodeStrip', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
+    mockWatchHistoryScope.mockReturnValue({ scope: 'viewer-1', isPending: false });
     mockNotifyState.mockReturnValue({
       status: 'ready',
       isSubscribed: false,
@@ -147,6 +149,34 @@ describe('SeriesEpisodeStrip', () => {
     rerender(strip(1));
 
     expect(screen.queryByText(/Jumping in at Ep 3/i)).not.toBeInTheDocument();
+  });
+
+  it('waits for a resolving sign-in before deciding the Start from Ep 1 nudge', () => {
+    // Until the sign-in resolves, the history in reach is the signed-out one, which
+    // knows nothing of the episodes this account already watched.
+    mockWatchHistoryScope.mockReturnValue({ scope: undefined, isPending: true });
+    const videos = [makeVideo(1), makeVideo(2), makeVideo(3)];
+    const strip = () => (
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={videos}
+          currentIndex={2}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>
+    );
+
+    const { rerender } = render(strip());
+
+    expect(screen.queryByText(/Jumping in at Ep 3/i)).not.toBeInTheDocument();
+    expect(localStorage.getItem('divine-series-start-nudge-v1:anonymous')).toBeNull();
+
+    mockWatchHistoryScope.mockReturnValue({ scope: 'viewer-1', isPending: false });
+    rerender(strip());
+
+    expect(screen.getByText(/Jumping in at Ep 3/i)).toBeInTheDocument();
   });
 
   it('suppresses the Start from Ep 1 nudge when Episode 1 is in legacy watched history without a timestamp', () => {

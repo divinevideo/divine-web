@@ -35,7 +35,7 @@ export function SeriesEpisodeStrip({
   onSelectEpisode,
 }: SeriesEpisodeStripProps) {
   const { t } = useTranslation();
-  const { scope } = useWatchHistoryScope();
+  const { scope, isPending: isScopePending } = useWatchHistoryScope();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Snapshot watch timestamps and legacy watched membership as each video first appears in this
@@ -86,7 +86,9 @@ export function SeriesEpisodeStrip({
   }, [sessionKey]);
 
   useEffect(() => {
-    if (!activeSlot || nudgeDecidedRef.current === sessionKey) {
+    // While a sign-in resolves, the history in reach is the signed-out one: decide
+    // (and record the nudge) once the account whose history applies is known.
+    if (isScopePending || !activeSlot || nudgeDecidedRef.current === sessionKey) {
       return;
     }
     if (landingEpisodeRef.current === null) {
@@ -110,7 +112,7 @@ export function SeriesEpisodeStrip({
       markSeriesStartNudgeShown(seriesCoordinate, scope);
       setNudgeEpisode(activeSlot.number);
     }
-  }, [activeSlot, scope, seriesCoordinate, sessionKey, slots]);
+  }, [activeSlot, isScopePending, scope, seriesCoordinate, sessionKey, slots]);
 
   // The nudge is about the episode the viewer landed on: moving to any other one
   // (a swipe, the arrow keys, auto-advance) dismisses it, not only the strip.
