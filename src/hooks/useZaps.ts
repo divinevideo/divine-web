@@ -369,7 +369,45 @@ export function useZaps(
         refuse(standing);
         return;
       }
-      await webln.sendPayment(issuedInvoice.bolt11);
+      if (target) {
+        const wallet = await openWallet();
+        const earlier = wallet ? await wallet.settleEarlierNutzap(target) : null;
+        if (earlier?.status === 'paid') {
+          setIssuedInvoice(null);
+          if (target.event) {
+            void queryClient.invalidateQueries({ queryKey: ['video-zaps-raw', target.event.id] });
+          }
+          toast({
+            title: t('zapDialog.zappedTitle'),
+            description: t('zapDialog.zappedFromWalletDescription', { amount: earlier.delivered ?? issuedInvoice.amount }),
+          });
+          onZapSuccess?.();
+          return;
+        }
+        if (earlier) {
+          setIssuedInvoice(null);
+          toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
+          onZapSuccess?.();
+          return;
+        }
+      }
+      try {
+        await webln.sendPayment(issuedInvoice.bolt11);
+      } catch (error) {
+        console.error('WebLN payment failed:', error);
+        if (!isDefiniteWeblnRefusal(error)) {
+          setIssuedInvoice(null);
+          toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
+          onZapSuccess?.();
+          return;
+        }
+        toast({
+          title: t('zapDialog.weblnFailedTitle'),
+          description: t('zapDialog.weblnRetryFailedDescription'),
+          variant: 'destructive',
+        });
+        return;
+      }
       setIssuedInvoice(null);
       if (target?.event) {
         void queryClient.invalidateQueries({ queryKey: ['video-zaps-raw', target.event.id] });
@@ -380,16 +418,10 @@ export function useZaps(
       });
       onZapSuccess?.();
     } catch (error) {
-      console.error('WebLN payment failed:', error);
-      if (!isDefiniteWeblnRefusal(error)) {
-        setIssuedInvoice(null);
-        toast({ title: t('zapDialog.pendingTitle'), description: t('zapDialog.pendingDescription') });
-        onZapSuccess?.();
-        return;
-      }
+      console.error('Zap error:', error);
       toast({
-        title: t('zapDialog.weblnFailedTitle'),
-        description: t('zapDialog.weblnRetryFailedDescription'),
+        title: t('zapDialog.failedTitle'),
+        description: error instanceof Error ? error.message : undefined,
         variant: 'destructive',
       });
     } finally {

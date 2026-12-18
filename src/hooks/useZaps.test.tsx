@@ -985,5 +985,69 @@ describe('useZaps', () => {
         queryKey: ['video-zaps-raw', TARGET.event.id],
       });
     });
+
+    it.each([
+      {
+        label: 'payment-pending',
+        earlier: { status: 'unknown' as const, reason: 'payment-pending' as const },
+        expectedTitle: 'zapDialog.pendingTitle',
+      },
+      {
+        label: 'paid',
+        earlier: { status: 'paid' as const, delivered: 21 },
+        expectedTitle: 'zapDialog.zappedTitle',
+      },
+    ])(
+      'payInvoiceWithWebLN stops without paying when settleEarlierNutzap reports $label',
+      async ({ earlier, expectedTitle }) => {
+        mocks.hasWallet = true;
+        mocks.wallet.canNutzap.mockReturnValue(false);
+        mocks.walletSnapshot = { status: 'ready', total: 0 };
+        const sendPayment = vi.fn()
+          .mockRejectedValueOnce(new Error('user declined'))
+          .mockResolvedValue({ preimage: 'pre' });
+        const webln = { enable: vi.fn(), sendPayment } as unknown as WebLNProvider;
+        const { result, onSuccess } = setup(webln);
+        await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+        await act(() => result.current.zap(21, ''));
+        expect(result.current.invoice).toBe('lnbc1invoice');
+
+        sendPayment.mockClear();
+        mocks.toast.mockClear();
+        onSuccess.mockClear();
+        mocks.wallet.settleEarlierNutzap.mockResolvedValueOnce(earlier);
+
+        await act(() => result.current.payInvoiceWithWebLN());
+        expect(mocks.wallet.settleEarlierNutzap).toHaveBeenLastCalledWith(TARGET);
+        expect(sendPayment).not.toHaveBeenCalled();
+        expect(result.current.invoice).toBeNull();
+        expect(toastTitles()).toContain(expectedTitle);
+        expect(onSuccess).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('payInvoiceWithWebLN pays the same issued invoice when settleEarlierNutzap clears', async () => {
+      mocks.hasWallet = true;
+      mocks.wallet.canNutzap.mockReturnValue(false);
+      mocks.walletSnapshot = { status: 'ready', total: 0 };
+      const sendPayment = vi.fn()
+        .mockRejectedValueOnce(new Error('user declined'))
+        .mockResolvedValue({ preimage: 'pre' });
+      const webln = { enable: vi.fn(), sendPayment } as unknown as WebLNProvider;
+      const { result } = setup(webln);
+      await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+      await act(() => result.current.zap(21, ''));
+      expect(result.current.invoice).toBe('lnbc1invoice');
+
+      sendPayment.mockClear();
+      mocks.wallet.settleEarlierNutzap.mockResolvedValueOnce(null);
+
+      await act(() => result.current.payInvoiceWithWebLN());
+      expect(mocks.wallet.settleEarlierNutzap).toHaveBeenLastCalledWith(TARGET);
+      expect(sendPayment).toHaveBeenCalledWith('lnbc1invoice');
+      expect(result.current.invoice).toBeNull();
+    });
   });
 });
