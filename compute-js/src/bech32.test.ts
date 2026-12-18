@@ -37,6 +37,33 @@ describe('decodeNostrReference', () => {
     });
   });
 
+  describe('TLV payload', () => {
+    // Builds a correctly checksummed reference around a hand-made payload,
+    // so the TLV checks are reached rather than the checksum check.
+    function encodeRaw(prefix: string, bytes: number[]) {
+      return nip19.encodeBytes(prefix as 'naddr', Uint8Array.from(bytes));
+    }
+    const author = Array(32).fill(0xaa);
+    const kind = [0, 0, 0x85, 0x7c];
+    const identifier = [...new TextEncoder().encode('clip')];
+
+    it('reads a payload built by hand', () => {
+      const naddr = encodeRaw('naddr', [0, identifier.length, ...identifier, 2, 32, ...author, 3, 4, ...kind]);
+
+      expect(decodeNostrReference(naddr)).toEqual({ type: 'naddr', kind: 34172, pubkey: 'a'.repeat(64), identifier: 'clip' });
+    });
+
+    it.each([
+      ['an entry longer than the payload', [0, 10, ...identifier]],
+      ['an author that is not 32 bytes', [0, 4, ...identifier, 2, 31, ...author.slice(1), 3, 4, ...kind]],
+      ['a kind that is not 4 bytes', [0, 4, ...identifier, 2, 32, ...author, 3, 2, 0x85, 0x7c]],
+      ['a missing author', [0, 4, ...identifier, 3, 4, ...kind]],
+      ['an identifier that is not UTF-8', [0, 2, 0xc3, 0x28, 2, 32, ...author, 3, 4, ...kind]],
+    ])('rejects %s', (_label, bytes) => {
+      expect(decodeNostrReference(encodeRaw('naddr', bytes))).toBeNull();
+    });
+  });
+
   describe('nevent', () => {
     it('reads the event ID with its optional kind and author', () => {
       const nevent = nip19.neventEncode({ id: eventId, kind: 34236, author: pubkey });

@@ -269,11 +269,17 @@ by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
 resolves by event id or `d` tag. The mobile app accepts the same coordinate as
-a `/video/:id` route id. Both edges (Fastly `compute-js` and the Cloudflare
-function) skip their per-video metadata lookup for coordinate and NIP-19 routes, because
-`/api/videos/{id}` would read the whole coordinate as one `d` tag, and the
-Cloudflare function also omits its oEmbed link. They fall back to generic
-metadata: the shell's, or for crawlers on Fastly its "Video on Divine" card.
+a `/video/:id` route id. The Cloudflare function skips its per-video metadata
+lookup for coordinate and NIP-19 routes, because `/api/videos/{id}` would read
+the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to
+the shell's generic metadata. The Fastly edge (`compute-js`) resolves these
+routes with `addressableVideoLookup`: it asks `/api/videos/{id}` for an
+address's `d` tag, or for an `nevent` or `note` event ID, and keeps the answer
+only when the event carries the author and, except for a raw kind 34236
+coordinate, the kind the address names, or the exact event ID. It does not
+scan the author's videos as `VideoPage` does, so when another account's video
+answers for the `d` tag, crawlers get the "Video on Divine" card and browsers
+the SPA shell. Fastly keeps generic metadata for these routes under `/v/`.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves

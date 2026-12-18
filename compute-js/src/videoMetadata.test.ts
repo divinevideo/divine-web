@@ -61,7 +61,16 @@ describe('addressableVideoLookup', () => {
   it('looks up a percent-encoded kind:pubkey:d coordinate the same way', () => {
     const lookup = addressableVideoLookup(`34236%3A${pubkey.toUpperCase()}%3Afolder%2Fclip`);
 
-    expect(lookup).toEqual({ lookupId: 'folder/clip', kind: 34236, pubkey, dTag: 'folder/clip' });
+    expect(lookup).toEqual({ lookupId: 'folder/clip', kind: null, pubkey, dTag: 'folder/clip' });
+  });
+
+  it('holds a raw coordinate to its kind except for the historical kind 34236', () => {
+    const shortVideo = addressableVideoLookup(`34236:${pubkey}:${dTag}`);
+    const normalVideo = addressableVideoLookup(`34235:${pubkey}:${dTag}`);
+
+    expect(matchesVideoLookup(shortVideo, { id: eventId, pubkey, kind: 34235, dTag })).toBe(true);
+    expect(matchesVideoLookup(shortVideo, { id: eventId, pubkey: otherPubkey, kind: 34236, dTag })).toBe(false);
+    expect(matchesVideoLookup(normalVideo, { id: eventId, pubkey, kind: 34236, dTag })).toBe(false);
   });
 
   it('looks up an nevent or note by its event ID and requires that ID', () => {

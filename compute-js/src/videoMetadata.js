@@ -85,6 +85,7 @@ export function isAddressableVideoRouteId(rawId) {
 }
 
 const ADDRESSABLE_ROUTE_PARTS = /^(\d+):([0-9a-f]{64}):([\s\S]*)$/i;
+const SHORT_VIDEO_KIND = 34236;
 
 function addressLookup(kind, pubkey, dTag) {
   if (!dTag) return { lookupId: null };
@@ -96,7 +97,9 @@ function addressLookup(kind, pubkey, dTag) {
  * `isAddressableVideoRouteId`), with the identity the returned event must carry.
  *
  * An address is looked up by its d tag, which another author's video can share,
- * so the event must also match its kind and author. An event reference is
+ * so the event must also match its author, and its kind except for a raw kind
+ * 34236 coordinate. Funnelcake returns one event per d tag, so when another
+ * account shares the d tag the route keeps the generic metadata. An event reference is
  * looked up by its ID, which can also match a d tag, so the event must carry
  * that ID. Returns null for any other route, and `{ lookupId: null }` for an
  * addressable route that cannot be read.
@@ -107,7 +110,10 @@ export function addressableVideoLookup(rawId) {
 
   const coordinate = ADDRESSABLE_ROUTE_PARTS.exec(id);
   if (coordinate) {
-    return addressLookup(Number(coordinate[1]), coordinate[2], coordinate[3]);
+    // As in the app's `parseVideoRouteId`, a raw kind 34236 coordinate keeps
+    // its historical behaviour of matching the author's video of either kind.
+    const kind = Number(coordinate[1]);
+    return addressLookup(kind === SHORT_VIDEO_KIND ? null : kind, coordinate[2], coordinate[3]);
   }
 
   const reference = decodeNostrReference(id);
