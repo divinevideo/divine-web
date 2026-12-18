@@ -1270,7 +1270,8 @@ A video names its series with a marked
 `["a", "30005:<creator>:<d-tag>", "", "series"]` tag, or Funnelcake's `series`
 field, and gets a series chip only once
 [`useSeriesLookup`](./src/hooks/useSeriesLookup.ts) confirms that the creator's
-kind `30005` list is a series holding it. That read is display-only: it takes
+kind `30005` list is a series holding it. Same-second list revisions are
+resolved by lowest event ID. That read is display-only: it takes
 what the relays answer in time, and a cached miss is revalidated once per
 episode. Opening a series puts a `FullscreenSeriesContext` (`series`,
 `seriesCoordinate`) on the fullscreen feed, which draws the episode strip and

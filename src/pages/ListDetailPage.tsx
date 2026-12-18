@@ -12,6 +12,7 @@ import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useRemoveVideoFromList, useDeleteVideoList } from '@/hooks/useVideoLists';
+import { latestEvent } from '@/lib/nostrEvents';
 import { parseVideoListFromEvent, videoListMemberKey, type PlayOrder, type VideoList } from '@/lib/parseVideoListFromEvent';
 import {
   buildSeriesCoordinate,
@@ -164,7 +165,8 @@ export default function ListDetailPage() {
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
-      const ownerList = parseVideoListFromEvent(ownerEvents[0]);
+      const ownerEvent = latestEvent(ownerEvents);
+      const ownerList = ownerEvent && parseVideoListFromEvent(ownerEvent);
       if (!ownerList) {
         throw new Error(t('listDetailPage.notFoundError'));
       }

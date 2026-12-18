@@ -93,6 +93,22 @@ describe('useSeriesLookup', () => {
     expect(result.current.data?.series.name).toBe('Midnight Kitchen');
   });
 
+  it('uses the lowest event id when relays return same-second list revisions', async () => {
+    mockQuery.mockResolvedValueOnce([
+      makeSeriesEvent('tied-series', ['ep-2'], { id: 'f'.repeat(64) }),
+      makeSeriesEvent('tied-series', ['ep-1', 'ep-2'], { id: '1'.repeat(64) }),
+    ]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesLookup({
+      pubkey: CREATOR,
+      vineId: 'ep-2',
+      seriesCoordinate: `30005:${CREATOR}:tied-series`,
+    }), { wrapper: createWrapper(queryClient) });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toMatchObject({ episodeNumber: 2, totalEpisodes: 2, listIndex: 1 });
+  });
+
   it('reads the series list without failing closed on a slow relay', async () => {
     // A complete read throws when any routed relay misses its deadline, which would
     // hide the chip even though the primary relay returned the list. The chip is

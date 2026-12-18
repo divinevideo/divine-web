@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useNostr } from '@nostrify/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
-import { deduplicateVideoLists, type VideoList } from '@/lib/parseVideoListFromEvent';
+import { latestEvent } from '@/lib/nostrEvents';
+import { parseVideoListFromEvent, type VideoList } from '@/lib/parseVideoListFromEvent';
 import {
   getSeriesEpisodeNumber,
   isSeriesList,
@@ -62,8 +63,13 @@ export function useSeriesLookup(
         }],
         queryOptions,
       );
-      const latest = deduplicateVideoLists(events)[0] ?? null;
-      if (!latest || !isSeriesList(latest) || latest.pubkey.toLowerCase() !== parsed.pubkey) {
+      const event = latestEvent(events.filter((candidate) => (
+        candidate.kind === SERIES_LIST_KIND
+        && candidate.pubkey === parsed.pubkey
+        && candidate.tags.find(([name]) => name === 'd')?.[1] === parsed.dTag
+      )));
+      const latest = event && parseVideoListFromEvent(event);
+      if (!latest || !isSeriesList(latest)) {
         return null;
       }
       // Keep any warm list-detail cache in step with this fresher revision so navigating
