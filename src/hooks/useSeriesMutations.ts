@@ -86,6 +86,13 @@ function getLatestDeletionTimestamp(
   return maxDeletedAt;
 }
 
+export class SeriesNotFoundError extends Error {
+  constructor(message = 'Series not found on relays') {
+    super(message);
+    this.name = 'SeriesNotFoundError';
+  }
+}
+
 function seedSeriesCaches(queryClient: QueryClient, updated: VideoList): void {
   const coord = buildSeriesCoordinate(updated.pubkey, updated.id);
   queryClient.setQueryData<VideoList | null>(seriesListQueryKey(coord), updated);
@@ -93,8 +100,10 @@ function seedSeriesCaches(queryClient: QueryClient, updated: VideoList): void {
     { queryKey: ['list-detail', updated.pubkey, updated.id] },
     updated,
   );
-  queryClient.setQueryData<VideoList[]>(['video-lists', updated.pubkey], (previous) => (
-    previous ? [updated, ...previous.filter((item) => item.id !== updated.id)] : [updated]
+  // Only update `video-lists` when already populated so seeding never creates an incomplete
+  // single-item cache that hides the creator's other lists for the 60s staleTime window.
+  queryClient.setQueryData<VideoList[] | undefined>(['video-lists', updated.pubkey], (previous) => (
+    previous ? [updated, ...previous.filter((item) => item.id !== updated.id)] : previous
   ));
 }
 
@@ -147,26 +156,26 @@ async function fetchLatestSeries(
   }
 
   if (!latest) {
-    throw new Error('Series not found on relays');
+    throw new SeriesNotFoundError();
   }
   return latest;
 }
 
 async function fetchNewestVideoRevision(
-  nostr: NostrQuerier,
+  nostr: unknown,
   authorPubkey: string,
   dTag: string,
   signal: AbortSignal,
 ): Promise<NostrEvent> {
-  const events = await nostr.query(
-    [{
-      kinds: [SHORT_VIDEO_KIND],
-      authors: [authorPubkey],
-      '#d': [dTag],
-      limit: 10,
-    }],
-    { signal, requireComplete: true },
-  );
+  const filters: NostrFilter[] = [{
+    kinds: [SHORT_VIDEO_KIND],
+    authors: [authorPubkey],
+    '#d': [dTag],
+    limit: 10,
+  }];
+  const events = isRelaySource(nostr)
+    ? await readUntilEose(nostr, PRIMARY_RELAY.url, filters, signal)
+    : await (nostr as NostrQuerier).query(filters, { signal, requireComplete: true });
   signal.throwIfAborted();
   const matching = events
     .filter((event) => (
@@ -330,7 +339,7 @@ export function useAddPublishedVideosToSeries() {
           try {
             const signal = AbortSignal.timeout(8000);
             const newestEvent = await fetchNewestVideoRevision(
-              nostr as NostrQuerier,
+              nostr,
               owner,
               video.vineId,
               signal,
@@ -427,7 +436,11 @@ export function useAddPublishedVideosToSeries() {
               if (updatedPrior) {
                 seedSeriesCaches(queryClient, updatedPrior);
               }
-            } catch {
+            } catch (error) {
+              if (error instanceof SeriesNotFoundError) {
+                // Old series is confirmed deleted or absent on the primary relay: nothing left to clean up.
+                continue;
+              }
               cleanupFailed.push(priorCoord);
               remainingMoved.set(priorCoord, new Set(movedCoords));
             }

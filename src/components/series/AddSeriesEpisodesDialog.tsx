@@ -51,7 +51,9 @@ export function AddSeriesEpisodesDialog({
   const addPublished = useAddPublishedVideosToSeries();
   const [selectedCoords, setSelectedCoords] = useState<string[]>([]);
   const [confirmMoveOpen, setConfirmMoveOpen] = useState(false);
+  const [confirmDiscardPending, setConfirmDiscardPending] = useState(false);
   const [pendingListUpdates, setPendingListUpdates] = useState<PendingSeriesListUpdates | null>(null);
+  const [pendingFailedCoords, setPendingFailedCoords] = useState<string[]>([]);
 
   const owner = series.pubkey.toLowerCase();
   const targetSeriesCoord = buildSeriesCoordinate(owner, series.id);
@@ -125,6 +127,8 @@ export function AddSeriesEpisodesDialog({
 
   const runAdd = async () => {
     setConfirmMoveOpen(false);
+    setConfirmDiscardPending(false);
+    const wasRetry = Boolean(pendingListUpdates);
     if (!pendingListUpdates && pickedVideos.length === 0) return;
 
     try {
@@ -145,27 +149,42 @@ export function AddSeriesEpisodesDialog({
         onEpisodesAdded?.(outcome.succeeded);
       }
 
+      const failedCoords = wasRetry
+        ? pendingFailedCoords
+        : outcome.failed.map((item) => item.coordinate);
+
       if (outcome.pendingListUpdates) {
         setPendingListUpdates(outcome.pendingListUpdates);
+        setPendingFailedCoords(failedCoords);
+        if (failedCoords.length > 0) {
+          setSelectedCoords(failedCoords);
+        }
         toast({
-          title: t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' }),
-          description: t('series.attachErrorDescription', {
-            defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
-          }),
+          title: outcome.pendingListUpdates.targetNeedsAppend
+            ? t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' })
+            : t('series.addErrorTitle', { defaultValue: 'Could not add episodes' }),
+          description: outcome.pendingListUpdates.targetNeedsAppend
+            ? t('series.attachErrorDescription', {
+                defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
+              })
+            : t('series.notifyErrorDescription', {
+                defaultValue: 'Relay trouble got in the way. Try again?',
+              }),
           variant: 'destructive',
         });
         return;
       }
 
       setPendingListUpdates(null);
+      setPendingFailedCoords([]);
 
-      if (outcome.failed.length > 0) {
+      if (failedCoords.length > 0) {
         // Keep only the failed videos selected so the creator can retry cleanly.
-        setSelectedCoords(outcome.failed.map((item) => item.coordinate));
+        setSelectedCoords(failedCoords);
         toast({
           title: t('series.addPartialErrorTitle', { defaultValue: 'Some episodes could not be added' }),
           description: t('series.addPartialErrorDescription', {
-            failedCount: outcome.failed.length,
+            failedCount: failedCoords.length,
             defaultValue: '{{failedCount}} video(s) stayed selected so you can try again.',
           }),
           variant: 'destructive',
@@ -193,6 +212,18 @@ export function AddSeriesEpisodesDialog({
     }
   };
 
+  const requestClose = () => {
+    if (addPublished.isPending) return;
+    if (pendingListUpdates && !confirmDiscardPending) {
+      setConfirmDiscardPending(true);
+      return;
+    }
+    setConfirmDiscardPending(false);
+    setPendingListUpdates(null);
+    setPendingFailedCoords([]);
+    onClose();
+  };
+
   const handlePrimaryClick = () => {
     if (addPublished.isPending) return;
     if (pendingListUpdates) {
@@ -215,7 +246,7 @@ export function AddSeriesEpisodesDialog({
       });
 
   return (
-    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) requestClose(); }}>
       <DialogContent className="max-w-2xl border-2 border-brand-dark-green sm:rounded-[22px]">
         <DialogHeader>
           <DialogTitle className="font-display text-xl font-extrabold">
@@ -228,7 +259,31 @@ export function AddSeriesEpisodesDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {confirmMoveOpen ? (
+        {confirmDiscardPending ? (
+          <div className="space-y-4 rounded-2xl border-2 border-brand-dark-green bg-muted/40 p-5">
+            <div className="flex items-start gap-3">
+              <Warning className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-semibold text-foreground">
+                  {t('series.unsavedTitle', { defaultValue: 'Unsaved changes' })}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {t('series.attachErrorDescription', {
+                    defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
+                  })}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setConfirmDiscardPending(false)}>
+                {t('series.keepEditing', { defaultValue: 'Keep editing' })}
+              </Button>
+              <Button type="button" variant="destructive" onClick={requestClose}>
+                {t('series.discard', { defaultValue: 'Discard' })}
+              </Button>
+            </div>
+          </div>
+        ) : confirmMoveOpen ? (
           <div className="space-y-4 rounded-2xl border-2 border-brand-dark-green bg-muted/40 p-5">
             <div className="flex items-start gap-3">
               <Warning className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
@@ -317,9 +372,9 @@ export function AddSeriesEpisodesDialog({
           </ScrollArea>
         )}
 
-        {!confirmMoveOpen && (
+        {!confirmMoveOpen && !confirmDiscardPending && (
           <DialogFooter className="gap-2">
-            <Button type="button" variant="outline" onClick={onClose} disabled={addPublished.isPending}>
+            <Button type="button" variant="outline" onClick={requestClose} disabled={addPublished.isPending}>
               {t('series.cancel', { defaultValue: 'Cancel' })}
             </Button>
             <Button

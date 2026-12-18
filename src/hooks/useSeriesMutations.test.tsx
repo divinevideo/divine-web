@@ -53,6 +53,7 @@ describe('useSeriesMutations', () => {
     const queryClient = new QueryClient();
     const wrapper = createWrapper(queryClient);
 
+    queryClient.setQueryData<VideoList[]>(['video-lists', OWNER], []);
     mockPublish.mockRejectedValueOnce(new Error('relay rejected'));
     const { result } = renderHook(() => useCreateSeries(), { wrapper });
 
@@ -61,7 +62,7 @@ describe('useSeriesMutations', () => {
         result.current.mutateAsync({ name: 'Midnight Kitchen' }),
       ).rejects.toThrow('relay rejected');
     });
-    expect(queryClient.getQueryData(['video-lists', OWNER])).toBeUndefined();
+    expect(queryClient.getQueryData(['video-lists', OWNER])).toEqual([]);
 
     mockPublish.mockResolvedValueOnce({
       id: '1'.repeat(64),
@@ -543,5 +544,107 @@ describe('useSeriesMutations', () => {
     // List detail cache seeded with the newly saved revision!
     const seededDetail = queryClient.getQueryData<VideoList>(['list-detail', OWNER, 'new-series', 'relay-key']);
     expect(seededDetail?.videoCoordinates).toEqual([`34236:${OWNER}:ep-1`]);
+  });
+
+  it('completes cleanly without stuck cleanup retries when moving a video out of a kind-5 deleted series', async () => {
+    const deletedOldCoord = `30005:${OWNER}:deleted-old-series`;
+    const targetSeries: VideoList = {
+      id: 'new-series',
+      name: 'New Series',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      sourceTags: [['d', 'new-series'], ['title', 'New Series'], ['series', 'true']],
+    };
+    const epEvent: NostrEvent = {
+      id: '2'.repeat(64),
+      pubkey: OWNER,
+      kind: 34236,
+      created_at: 150,
+      content: 'Ep 1',
+      sig: '3'.repeat(128),
+      tags: [['d', 'ep-1'], ['title', 'First'], ['a', deletedOldCoord, '', 'series']],
+    };
+
+    mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[]; '#d'?: string[] }>) => {
+      const f = filters[0];
+      if (f?.kinds?.includes(34236)) return [epEvent];
+      if (f?.kinds?.includes(30005) && f['#d']?.includes('new-series')) {
+        return [{
+          id: '4'.repeat(64),
+          pubkey: OWNER,
+          kind: 30005,
+          created_at: 100,
+          content: '',
+          sig: '5'.repeat(128),
+          tags: [['d', 'new-series'], ['title', 'New Series'], ['series', 'true']],
+        }];
+      }
+      if (f?.kinds?.includes(30005) && f['#d']?.includes('deleted-old-series')) {
+        // Old series is covered by an owner kind-5 deletion.
+        return [{
+          id: 'd'.repeat(64),
+          pubkey: OWNER,
+          kind: 5,
+          created_at: 200,
+          content: '',
+          sig: 'e'.repeat(128),
+          tags: [['a', deletedOldCoord], ['k', '30005']],
+        }];
+      }
+      return [];
+    });
+
+    mockPublish.mockImplementation(async (event: Omit<NostrEvent, 'id' | 'pubkey' | 'sig'>) => ({
+      ...event,
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 250,
+      sig: '8'.repeat(128),
+    }));
+
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useAddPublishedVideosToSeries(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    const outcome = await act(async () => result.current.mutateAsync({
+      targetSeries,
+      videos: [{ id: '2'.repeat(64), pubkey: OWNER, vineId: 'ep-1', seriesCoordinate: deletedOldCoord }],
+    }));
+
+    expect(outcome.succeeded).toEqual([`34236:${OWNER}:ep-1`]);
+    expect(outcome.targetAppendFailed).toBe(false);
+    expect(outcome.cleanupFailed).toEqual([]);
+    expect(outcome.pendingListUpdates).toBeNull();
+    // Only 2 publishes: video republish + target series append (no resurrection of deleted old series).
+    expect(mockPublish).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not create an incomplete video-lists cache entry when video-lists was not previously cached', async () => {
+    mockPublish.mockResolvedValueOnce({
+      id: '1'.repeat(64),
+      pubkey: OWNER,
+      kind: 30005,
+      created_at: 100,
+      content: '',
+      sig: '2'.repeat(128),
+      tags: [['d', 'fresh-series'], ['title', 'Fresh'], ['series', 'true']],
+    });
+
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useCreateSeries(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ name: 'Fresh' });
+    });
+
+    // video-lists was never loaded before -> must remain undefined instead of a 1-item array!
+    expect(queryClient.getQueryData(['video-lists', OWNER])).toBeUndefined();
   });
 });

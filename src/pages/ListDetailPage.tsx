@@ -113,6 +113,16 @@ export default function ListDetailPage() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const listOwnerPubkey = pubkey || undefined;
+  const routeInitialList = (location.state as { initialList?: VideoList } | null)?.initialList;
+  const matchingInitialList = (
+    routeInitialList
+    && pubkey
+    && listId
+    && routeInitialList.pubkey.toLowerCase() === pubkey.toLowerCase()
+    && routeInitialList.id === listId
+  )
+    ? routeInitialList
+    : undefined;
 
   const handleDeleteList = async () => {
     if (!list || !listOwnerPubkey) return;
@@ -164,6 +174,9 @@ export default function ListDetailPage() {
       });
 
       if (ownerEvents.length === 0) {
+        if (matchingInitialList) {
+          return matchingInitialList;
+        }
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
@@ -201,6 +214,7 @@ export default function ListDetailPage() {
 
       return latestList || ownerList;
     },
+    initialData: matchingInitialList,
     enabled: !!pubkey && !!listId
   });
 

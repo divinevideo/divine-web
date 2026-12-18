@@ -1,6 +1,6 @@
 // ABOUTME: Dialog for managing a series' episodes: drag/keyboard reorder, remove with confirmation, add published videos, and single-revision save
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowDown,
@@ -60,6 +60,9 @@ export function ManageSeriesEpisodesDialog({
   const [pendingRemoval, setPendingRemoval] = useState<{ coord: string; number: number; title: string } | null>(null);
   const [showUnsavedPrompt, setShowUnsavedPrompt] = useState(false);
   const [showAddPicker, setShowAddPicker] = useState(false);
+  const [liveAnnouncement, setLiveAnnouncement] = useState('');
+  const pendingFocusRef = useRef<{ coord: string; direction: 'up' | 'down' } | null>(null);
+  const moveButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
 
   // Sync newly added remote episodes without discarding unsaved order edits.
   useEffect(() => {
@@ -78,8 +81,32 @@ export function ManageSeriesEpisodesDialog({
 
   const hasChanges = reordered || removedCoords.length > 0;
 
-  const moveEpisode = (fromIndex: number, toIndex: number) => {
+  useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    const primary = moveButtonRefs.current.get(`${target.coord}:${target.direction}`);
+    const fallbackDirection = target.direction === 'up' ? 'down' : 'up';
+    const fallback = moveButtonRefs.current.get(`${target.coord}:${fallbackDirection}`);
+    const button = primary && !primary.disabled ? primary : fallback;
+    if (button && !button.disabled) {
+      button.focus();
+    }
+  }, [draftEpisodes]);
+
+  const moveEpisode = (fromIndex: number, toIndex: number, keyboardDirection?: 'up' | 'down') => {
     if (toIndex < 0 || toIndex >= draftEpisodes.length || fromIndex === toIndex) return;
+    const movedEntry = draftEpisodes[fromIndex];
+    if (keyboardDirection && movedEntry) {
+      pendingFocusRef.current = { coord: movedEntry.coordinate, direction: keyboardDirection };
+    }
+    if (movedEntry) {
+      const title = movedEntry.video.title || movedEntry.video.content || t('series.episodeTitleFallback', {
+        number: toIndex + 1,
+        defaultValue: 'Episode {{number}}',
+      });
+      setLiveAnnouncement(`${title} — ${t('series.episodeShort', { number: toIndex + 1, defaultValue: 'Ep {{number}}' })}`);
+    }
     setDraftEpisodes((previous) => {
       const next = [...previous];
       const [moved] = next.splice(fromIndex, 1);
@@ -263,24 +290,34 @@ export function ManageSeriesEpisodesDialog({
 
                       <div className="flex shrink-0 items-center gap-1">
                         <Button
+                          ref={(node) => {
+                            const key = `${entry.coordinate}:up`;
+                            if (node) moveButtonRefs.current.set(key, node);
+                            else moveButtonRefs.current.delete(key);
+                          }}
                           type="button"
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8"
                           disabled={index === 0}
                           aria-label={t('series.moveUpAria', { title, defaultValue: 'Move {{title}} up' })}
-                          onClick={() => moveEpisode(index, index - 1)}
+                          onClick={() => moveEpisode(index, index - 1, 'up')}
                         >
                           <ArrowUp className="h-4 w-4" aria-hidden="true" />
                         </Button>
                         <Button
+                          ref={(node) => {
+                            const key = `${entry.coordinate}:down`;
+                            if (node) moveButtonRefs.current.set(key, node);
+                            else moveButtonRefs.current.delete(key);
+                          }}
                           type="button"
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8"
                           disabled={index === draftEpisodes.length - 1}
                           aria-label={t('series.moveDownAria', { title, defaultValue: 'Move {{title}} down' })}
-                          onClick={() => moveEpisode(index, index + 1)}
+                          onClick={() => moveEpisode(index, index + 1, 'down')}
                         >
                           <ArrowDown className="h-4 w-4" aria-hidden="true" />
                         </Button>
@@ -301,6 +338,10 @@ export function ManageSeriesEpisodesDialog({
               </ul>
             </ScrollArea>
           )}
+
+          <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {liveAnnouncement}
+          </span>
 
           {!showUnsavedPrompt && !pendingRemoval && (
             <DialogFooter className="flex-wrap items-center justify-between gap-2 sm:justify-between">

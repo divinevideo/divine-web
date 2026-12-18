@@ -147,4 +147,62 @@ describe('AddSeriesEpisodesDialog', () => {
     // Polish count=2 uses the `_few` plural form ("Dodaj 2 odcinki"), not `_other`.
     expect(screen.getByRole('button', { name: 'Dodaj 2 odcinki' })).toBeInTheDocument();
   });
+
+  it('keeps failed video picks selected across a pending list-update retry and warns before discarding pending repairs', async () => {
+    mockAddPublished
+      // Attempt 1: ep-2 republished but target append failed, while ep-3 republish failed.
+      .mockResolvedValueOnce({
+        succeeded: [`34236:${OWNER}:ep-2`],
+        failed: [{ coordinate: `34236:${OWNER}:ep-3`, error: 'video publish failed' }],
+        targetAppendFailed: true,
+        cleanupFailed: [],
+        pendingListUpdates: {
+          succeeded: [`34236:${OWNER}:ep-2`],
+          movedFromSeries: {},
+          targetNeedsAppend: true,
+        },
+        updatedSeries: null,
+      })
+      // Attempt 2 (Retry attaching): target append succeeds for ep-2.
+      .mockResolvedValueOnce({
+        succeeded: [`34236:${OWNER}:ep-2`],
+        failed: [],
+        targetAppendFailed: false,
+        cleanupFailed: [],
+        pendingListUpdates: null,
+        updatedSeries: targetSeries,
+      });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const onClose = vi.fn();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <AddSeriesEpisodesDialog open onClose={onClose} series={targetSeries} />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Standalone Clip')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Standalone Clip/i }));
+    fireEvent.click(screen.getByRole('button', { name: /From Another Series/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Add 2 episodes/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Move and add/i }));
+
+    // Pending list update appears -> Cancel warns before discarding!
+    expect(await screen.findByRole('button', { name: /Retry attaching/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Cancel/i }));
+    expect(screen.getByText(/Unsaved changes/i)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Keep editing and retry attaching.
+    fireEvent.click(screen.getByRole('button', { name: /Keep editing/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Retry attaching/i }));
+
+    await waitFor(() => expect(mockAddPublished).toHaveBeenCalledTimes(2));
+    // Dialog stays open because ep-3 still failed to publish, and ep-3 remains selected for retry!
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Add 1 episode/i })).toBeInTheDocument();
+  });
 });

@@ -356,7 +356,9 @@ export default function ListsPage() {
         <CreateSeriesDialog
           open={showCreateSeriesDialog}
           onClose={() => setShowCreateSeriesDialog(false)}
-          onCreated={(created) => navigate(buildListPath(created.pubkey, created.id))}
+          onCreated={(created) => navigate(buildListPath(created.pubkey, created.id), {
+            state: { initialList: created },
+          })}
         />
       )}
     </div>
