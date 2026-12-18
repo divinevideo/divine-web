@@ -26,6 +26,7 @@ import {
   isSeriesEventDeleted,
   markSeriesDeleted,
   markSeriesEventDeleted,
+  recordSeriesRevisionSupersedes,
 } from '@/lib/seriesDiscoveryCache';
 import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import { parseVideoEvents } from '@/lib/videoParser';
@@ -56,7 +57,8 @@ export interface DiscoveredSeriesItem {
   title: string;
   description?: string;
   image?: string;
-  episodeCount: number;
+  /** Authoritative creator episode count once relay membership is verified (omitted when unverified). */
+  episodeCount?: number;
   updatedAt: number;
   previews: DiscoveredSeriesEpisodePreview[];
   hydratedList?: VideoList;
@@ -248,7 +250,7 @@ export function buildDiscoveredSeriesItem(
     title: hydratedList ? (hydratedList.name || card.d_tag) : (card.title?.trim() || card.d_tag),
     description: hydratedList ? (hydratedList.description || undefined) : (card.description?.trim() || undefined),
     image: hydratedList ? (hydratedList.image || undefined) : (card.image || undefined),
-    episodeCount: episodeEntries ? episodeEntries.length : Math.max(card.item_count, previews.length),
+    episodeCount: episodeEntries ? episodeEntries.length : undefined,
     updatedAt: hydratedList?.createdAt ?? parseUpdatedAt(card.updated_at),
     previews,
     hydratedList,
@@ -418,6 +420,10 @@ export function useSeriesDiscovery() {
       for (const card of validCards) {
         const owner = card.pubkey.toLowerCase();
         const coord = buildSeriesCoordinate(owner, card.d_tag);
+        const hydratedEventId = hydratedEventIdByCoord.get(coord);
+        if (hydratedEventId && card.event_id && hydratedEventId !== card.event_id) {
+          recordSeriesRevisionSupersedes(owner, hydratedEventId, card.event_id);
+        }
         const eventDeleted = Boolean(card.event_id && deletedEventKeySet.has(`${owner}:${card.event_id}`));
         const item = buildDiscoveredSeriesItem(
           card,
@@ -425,7 +431,7 @@ export function useSeriesDiscovery() {
           previewVideosById,
           deletedAtByCoord.get(coord),
           eventDeleted,
-          hydratedEventIdByCoord.get(coord),
+          hydratedEventId,
         );
         if (item) {
           series.push(item);

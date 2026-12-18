@@ -715,4 +715,68 @@ describe('ListDetailPage permissions', () => {
     expect(await screen.findByText(epBId)).toBeInTheDocument();
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
+
+  it('revalidates a warm cached series before coordinate-driven autoplay so converted or removed episodes stay on the grid', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const convertedOrdinaryEvent: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 500,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Now Ordinary'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epA]);
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000 },
+      },
+    });
+    // Pre-populate warm 60s cache claiming `list-1` is STILL a series containing `ep-a`.
+    queryClient.setQueryData(
+      ['list-detail', OWNER, 'list-1', getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] }).join(',')],
+      {
+        id: 'list-1',
+        name: 'Stale Series',
+        pubkey: OWNER,
+        createdAt: 100,
+        members: [{ type: 'a', value: `34236:${OWNER}:ep-a` }],
+        memberCount: 1,
+        videoCoordinates: [`34236:${OWNER}:ep-a`],
+        public: true,
+        sourceTags: [['d', 'list-1'], ['series', 'true']],
+      },
+    );
+
+    renderPage(OUTSIDER, {
+      initialPath: {
+        pathname: `/list/${OWNER}/list-1`,
+        search: '?play=0',
+        state: { seriesEpisodeCoordinate: `34236:${OWNER}:ep-a` },
+      },
+      listEvent: convertedOrdinaryEvent,
+      queryClient,
+    });
+
+    // Must revalidate against relays and discover it is now an ordinary list -> no autoplay!
+    expect(await screen.findByText('Now Ordinary')).toBeInTheDocument();
+    expect(mockQuery).toHaveBeenCalled();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
 });

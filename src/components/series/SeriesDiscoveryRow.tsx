@@ -78,14 +78,18 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
               </Avatar>
               <span className="truncate">{authorName}</span>
             </span>
-            <span aria-hidden="true">·</span>
-            <span className="inline-flex items-center gap-1">
-              <FilmStrip className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              {t('series.episodeCount', {
-                count: series.episodeCount,
-                defaultValue: '{{count}} episodes',
-              })}
-            </span>
+            {series.episodeCount !== undefined && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1">
+                  <FilmStrip className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  {t('series.episodeCount', {
+                    count: series.episodeCount,
+                    defaultValue: '{{count}} episodes',
+                  })}
+                </span>
+              </>
+            )}
           </div>
         </div>
       </div>

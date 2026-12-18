@@ -352,6 +352,7 @@ describe('useSeriesDiscovery', () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
     expect(result.current.series).toHaveLength(1);
+    expect(result.current.series[0].episodeCount).toBeUndefined();
     expect(result.current.series[0].previews[0].number).toBeUndefined();
     expect(result.current.series[0].previews[0].listIndex).toBeUndefined();
     expect(result.current.series[0].previews[0].maskThumbnail).toBe(true);
@@ -742,6 +743,85 @@ describe('useSeriesDiscovery', () => {
 
     await result.current.fetchNextPage();
     await waitFor(() => expect(result.current.series).toEqual([]));
+
+    // Refetching the same pages (online with filtered relay results OR during a relay outage)
+    // must NOT restore the superseded REST card `restEventId`.
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              event_id: restEventId,
+              kind: 30005,
+              pubkey: CREATOR,
+              d_tag: 'cleared-fields-series',
+              title: 'Old Title',
+              description: 'Stale REST description',
+              image: 'https://media.divine.video/stale.jpg',
+              item_count: 1,
+              member_count: 0,
+              is_series: true,
+              updated_at: '2026-12-10T10:00:00Z',
+              previews: [],
+            },
+          ],
+          pagination: { has_more: false },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          data: [
+            {
+              event_id: restEventId,
+              kind: 30005,
+              pubkey: CREATOR,
+              d_tag: 'cleared-fields-series',
+              title: 'Old Title',
+              description: 'Stale REST description',
+              image: 'https://media.divine.video/stale.jpg',
+              item_count: 1,
+              member_count: 0,
+              is_series: true,
+              updated_at: '2026-12-10T10:00:00Z',
+              previews: [],
+            },
+          ],
+          pagination: { has_more: false },
+        }),
+      });
+    // Refetch 1: relay returns empty (cached client stripped deleted revision) -> stays suppressed.
+    mockQuery.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+    const queryClient2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const refetched = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(queryClient2) });
+    await waitFor(() => expect(refetched.result.current.isSuccess).toBe(true));
+    expect(refetched.result.current.series).toEqual([]);
+
+    // Refetch 2: genuine new recreation with a distinct event ID `recreatedEventId` -> appears!
+    const recreatedEventId = '4'.repeat(64);
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: recreatedEventId,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 500,
+        content: '',
+        sig: 'b'.repeat(128),
+        tags: [
+          ['d', 'cleared-fields-series'],
+          ['title', 'Brand New Recreation'],
+          ['series', 'true'],
+          ['a', `34236:${CREATOR}:ep-1`],
+        ],
+      }])
+      .mockResolvedValueOnce([]);
+    const queryClient3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const recreated = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(queryClient3) });
+    await waitFor(() => expect(recreated.result.current.isSuccess).toBe(true));
+    expect(recreated.result.current.series.map((s) => ({ title: s.title, eventId: s.eventId }))).toEqual([
+      { title: 'Brand New Recreation', eventId: recreatedEventId },
+    ]);
   });
 
   it('allows circuit breaker recovery after the 30-second cooldown with pure read-only availability checks', () => {

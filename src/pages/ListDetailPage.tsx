@@ -299,6 +299,13 @@ export default function ListDetailPage() {
     if (!list || listFetching || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
       return;
     }
+    // Always confirm a coordinate-driven deep link against a post-mount relay fetch before
+    // autoplaying, so a warm cache cannot open a series that was converted or had the episode removed.
+    if (preferredEpisodeCoordinate && !listFetchedAfterMount && retriedStalePlayRef.current !== playRequestKey) {
+      retriedStalePlayRef.current = playRequestKey;
+      void refetchList();
+      return;
+    }
     let resolvedIndex = -1;
     if (preferredEpisodeCoordinate) {
       // When a caller specifies the exact episode coordinate (e.g. Discovery row),
@@ -601,10 +608,10 @@ export default function ListDetailPage() {
                                     title: t('listDetailPage.videoRemovedTitle'),
                                     description: t('listDetailPage.videoRemovedDescription'),
                                   });
-                                } catch (error) {
+                                } catch {
                                   toast({
                                     title: t('listDetailPage.errorTitle'),
-                                    description: error instanceof Error ? error.message : t('listDetailPage.removeVideoFailedDescription'),
+                                    description: t('listDetailPage.removeVideoFailedDescription'),
                                     variant: 'destructive',
                                   });
                                 }

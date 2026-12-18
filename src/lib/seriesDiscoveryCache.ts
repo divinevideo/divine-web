@@ -2,6 +2,8 @@
 
 const deletedSeriesTimestamps = new Map<string, number>();
 const deletedSeriesEventKeys = new Set<string>();
+// Maps `${owner}:${newerEventId}` -> Set of `${owner}:${olderEventId}` superseded by it.
+const supersededSeriesEventKeys = new Map<string, Set<string>>();
 
 function eventDeletionKey(ownerPubkey: string, eventId: string): string {
   return `${ownerPubkey.toLowerCase()}:${eventId}`;
@@ -21,9 +23,41 @@ export function getLocalSeriesDeletedAt(seriesCoordinate: string): number | unde
   return deletedSeriesTimestamps.get(seriesCoordinate);
 }
 
+export function recordSeriesRevisionSupersedes(
+  ownerPubkey: string,
+  newerEventId: string,
+  supersededEventId: string,
+): void {
+  if (!ownerPubkey || !newerEventId || !supersededEventId || newerEventId === supersededEventId) {
+    return;
+  }
+  const newerKey = eventDeletionKey(ownerPubkey, newerEventId);
+  const olderKey = eventDeletionKey(ownerPubkey, supersededEventId);
+  const existing = supersededSeriesEventKeys.get(newerKey) ?? new Set<string>();
+  existing.add(olderKey);
+  supersededSeriesEventKeys.set(newerKey, existing);
+  if (deletedSeriesEventKeys.has(newerKey)) {
+    deletedSeriesEventKeys.add(olderKey);
+  }
+}
+
 export function markSeriesEventDeleted(ownerPubkey: string, eventId: string): void {
   if (!ownerPubkey || !eventId) return;
-  deletedSeriesEventKeys.add(eventDeletionKey(ownerPubkey, eventId));
+  const key = eventDeletionKey(ownerPubkey, eventId);
+  const stack = [key];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (deletedSeriesEventKeys.has(current)) continue;
+    deletedSeriesEventKeys.add(current);
+    const superseded = supersededSeriesEventKeys.get(current);
+    if (superseded) {
+      for (const olderKey of superseded) {
+        if (!deletedSeriesEventKeys.has(olderKey)) {
+          stack.push(olderKey);
+        }
+      }
+    }
+  }
 }
 
 export function isSeriesEventDeleted(ownerPubkey: string, eventId: string): boolean {
@@ -34,4 +68,5 @@ export function isSeriesEventDeleted(ownerPubkey: string, eventId: string): bool
 export function resetDeletedSeriesForTests(): void {
   deletedSeriesTimestamps.clear();
   deletedSeriesEventKeys.clear();
+  supersededSeriesEventKeys.clear();
 }
