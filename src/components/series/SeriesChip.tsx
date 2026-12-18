@@ -1,8 +1,8 @@
 // ABOUTME: Feed and player chip showing which series a video belongs to and jumping straight to that episode
 
-import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { CaretRight, FilmStrip } from '@phosphor-icons/react';
+import { SmartLink } from '@/components/SmartLink';
 import { useSeriesLookup } from '@/hooks/useSeriesLookup';
 import { buildSeriesPlayUrl } from '@/lib/series';
 import { cn } from '@/lib/utils';
@@ -42,8 +42,9 @@ export function SeriesChip({
   });
 
   return (
-    <Link
+    <SmartLink
       to={buildSeriesPlayUrl(data.series.pubkey, data.series.id, { listIndex: data.listIndex })}
+      ownerPubkey={data.series.pubkey}
       onClick={(event) => event.stopPropagation()}
       aria-label={label}
       className={cn(
@@ -57,6 +58,6 @@ export function SeriesChip({
       <FilmStrip className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span className="truncate">{label}</span>
       <CaretRight className="h-3 w-3 shrink-0" aria-hidden="true" />
-    </Link>
+    </SmartLink>
   );
 }

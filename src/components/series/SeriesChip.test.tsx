@@ -10,6 +10,11 @@ import { SeriesChip } from './SeriesChip';
 const i18n = initializeI18nSync({ languages: ['en'] })!;
 
 const mockUseSeriesLookup = vi.fn();
+const mockGetSubdomainUser = vi.fn();
+
+vi.mock('@/hooks/useSubdomainUser', () => ({
+  getSubdomainUser: () => mockGetSubdomainUser(),
+}));
 
 vi.mock('@/hooks/useSeriesLookup', () => ({
   useSeriesLookup: (...args: unknown[]) => mockUseSeriesLookup(...args),
@@ -21,6 +26,49 @@ const SERIES_COORD = `30005:${CREATOR}:midnight-kitchen`;
 describe('SeriesChip', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetSubdomainUser.mockReturnValue(null);
+  });
+
+  it('leaves another creator\'s profile subdomain for the series player, like the card\'s other links', () => {
+    const resolved = {
+      data: {
+        series: {
+          id: 'midnight-kitchen',
+          name: 'Midnight Kitchen',
+          pubkey: CREATOR,
+          createdAt: 100,
+          members: [],
+          memberCount: 3,
+          videoCoordinates: [],
+          public: true,
+          sourceTags: [['d', 'midnight-kitchen'], ['series', 'true']],
+        },
+        episodeNumber: 2,
+        totalEpisodes: 3,
+        listIndex: 1,
+      },
+      isLoading: false,
+    };
+    mockUseSeriesLookup.mockReturnValue(resolved);
+    const chip = () => (
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <SeriesChip video={{ pubkey: CREATOR, vineId: 'ep-2', seriesCoordinate: SERIES_COORD }} />
+        </MemoryRouter>
+      </I18nextProvider>
+    );
+    const subdomainOf = (pubkey: string) => ({ pubkey, npub: `npub-${pubkey.slice(0, 4)}`, apexDomain: 'divine.video' });
+
+    // A repost of this episode seen on someone else's subdomain.
+    mockGetSubdomainUser.mockReturnValue(subdomainOf('b'.repeat(64)));
+    const { unmount } = render(chip());
+    expect(screen.getByRole('link')).toHaveAttribute('href', `https://divine.video/list/${CREATOR}/midnight-kitchen?play=1`);
+    unmount();
+
+    // On the creator's own subdomain the series player stays local.
+    mockGetSubdomainUser.mockReturnValue(subdomainOf(CREATOR));
+    render(chip());
+    expect(screen.getByRole('link')).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen?play=1`);
   });
 
   it('renders series name, episode number, total, and links to series playback at that episode', () => {
