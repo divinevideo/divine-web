@@ -34,6 +34,7 @@ describe('parseVideoListFromEvent', () => {
     const list = parseVideoListFromEvent(ev);
     expect(list).toEqual({
       id: 'list-d',
+      eventId: 'e'.repeat(64),
       name: 'list-d',
       description: undefined,
       image: undefined,

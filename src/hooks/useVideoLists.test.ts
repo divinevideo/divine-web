@@ -884,6 +884,128 @@ describe('useVideoLists hooks', () => {
         videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
       });
       expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      mockPublishAsync.mockClear();
+
+      // Case 7: owner collaborative read returns ordinary t=100, then participant read includes
+      // owner's newer marked series at t=200 alongside collaborator's t=300 -> both owner add and
+      // remove MUST reject without publishing unmarked tags!
+      const oldCollabOwner = listEvent({
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'owner-recheck'],
+          ['title', 'Old Collab'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+      const ownerMarkedSeries200 = listEvent({
+        id: '2'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'owner-recheck'],
+          ['title', 'Now A Series'],
+          ['series', 'true'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+      const collabOrdinary300 = listEvent({
+        id: '3'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'owner-recheck'],
+          ['title', 'Collab Update'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+      mockNostrQuery
+        .mockResolvedValueOnce([oldCollabOwner])
+        .mockResolvedValueOnce([ownerMarkedSeries200, collabOrdinary300]);
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'owner-recheck',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
+        }),
+      ).rejects.toThrow('Cannot add videos to a series through generic lists');
+
+      mockNostrQuery
+        .mockResolvedValueOnce([oldCollabOwner])
+        .mockResolvedValueOnce([ownerMarkedSeries200, collabOrdinary300]);
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'owner-recheck',
+          ownerPubkey: TEST_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` },
+        }),
+      ).rejects.toThrow(/series through generic lists/);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 8: warm signer video-lists cache holds a series at t=200 -> still rejects older
+      // ordinary revisions (t=150) and empty misses, but allows a genuinely newer ordinary
+      // conversion (t=400) returned by the fresh signer lookup!
+      const warmQc = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      warmQc.setQueryData(['video-lists', TEST_PUBKEY], [{
+        id: 'warm-converted',
+        eventId: '4'.repeat(64),
+        name: 'Warm Series',
+        pubkey: TEST_PUBKEY,
+        createdAt: 200,
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+        memberCount: 1,
+        videoCoordinates: [`${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        public: true,
+        sourceTags: [['d', 'warm-converted'], ['series', 'true']],
+      }]);
+      const warmCreate = renderHook(() => useCreateVideoList(), {
+        wrapper: ({ children }: { children: React.ReactNode }) =>
+          React.createElement(QueryClientProvider, { client: warmQc }, children),
+      });
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: '5'.repeat(64),
+          created_at: 150,
+          tags: [['d', 'warm-converted'], ['title', 'Older Ordinary']],
+        }),
+      ]);
+      await expect(
+        warmCreate.result.current.mutateAsync({
+          id: 'warm-converted',
+          name: 'Plain',
+          videoCoordinates: [],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+
+      mockNostrQuery.mockResolvedValueOnce([]);
+      await expect(
+        warmCreate.result.current.mutateAsync({
+          id: 'warm-converted',
+          name: 'Plain',
+          videoCoordinates: [],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: '6'.repeat(64),
+          created_at: 400,
+          tags: [['d', 'warm-converted'], ['title', 'Converted Ordinary']],
+        }),
+      ]);
+      await warmCreate.result.current.mutateAsync({
+        id: 'warm-converted',
+        name: 'Updated Plain',
+        videoCoordinates: [],
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
       resetDeletedSeriesForTests();
     });
   });

@@ -27,6 +27,7 @@ import {
   getLocalSeriesDeletedAt,
   isNewerSeriesRevision,
   isSeriesEventDeleted,
+  isSupersededByObservedConversion,
   markSeriesDeleted,
   markSeriesEventDeleted,
   recordObservedSeriesRevision,
@@ -220,6 +221,11 @@ export function buildDiscoveredSeriesItem(
     if (!isSeriesList(hydratedList) || getSeriesEpisodeCoordinates(hydratedList).length === 0) {
       return null;
     }
+  }
+
+  const candidateUpdatedAt = hydratedList?.createdAt ?? parseUpdatedAt(card.updated_at);
+  if (isSupersededByObservedConversion(coordinate, owner, candidateUpdatedAt, displayedEventId)) {
+    return null;
   }
 
   const ownerPreviews = (card.previews ?? []).filter(
@@ -574,6 +580,9 @@ export function useSeriesDiscovery() {
           continue;
         }
         if (item.eventId && isSeriesEventDeleted(item.pubkey, item.eventId)) continue;
+        if (isSupersededByObservedConversion(item.coordinate, item.pubkey, item.updatedAt, item.eventId)) {
+          continue;
+        }
         if (feedBlocklist.has(item.pubkey.toLowerCase())) continue;
         if (checkContent({ pubkey: item.pubkey, text: `${item.title} ${item.description ?? ''}` }).shouldFilter) {
           continue;

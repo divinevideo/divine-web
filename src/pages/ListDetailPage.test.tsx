@@ -1279,4 +1279,196 @@ describe('ListDetailPage permissions', () => {
     await waitFor(() => expect(mockQuery).toHaveBeenCalled());
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
+
+  it('hides a deleted warm snapshot even after a newer recreation is observed and only plays the recreation on ?play=0', async () => {
+    const oldEpId = '1'.repeat(64);
+    const newEpId = '2'.repeat(64);
+    const oldEp = {
+      id: oldEpId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-old',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-old` },
+    };
+    const newEp = {
+      id: newEpId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-new',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-new` },
+    };
+    const coord = `30005:${OWNER}:list-1`;
+    const relayKey = getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] }).join(',');
+    const rev200Id = 'a'.repeat(64);
+    const rev500Id = 'b'.repeat(64);
+
+    // rev200 was deleted by event ID, then recreation rev500 was observed (so latestObserved is rev500, alive).
+    recordObservedSeriesRevision(coord, OWNER, rev200Id, 200, true);
+    markSeriesEventDeleted(OWNER, rev200Id);
+    recordObservedSeriesRevision(coord, OWNER, rev500Id, 500, true);
+
+    const recreatedEvent: NostrEvent = {
+      id: rev500Id,
+      pubkey: OWNER,
+      created_at: 500,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Recreated Series'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-new`],
+      ],
+    };
+    mockFetchListVideos.mockImplementation(async (_nostr, members: Array<{ value: string }>) => (
+      members.map((member) => (member.value.endsWith(':ep-new') ? newEp : oldEp))
+    ));
+    mockQuery.mockResolvedValue([recreatedEvent]);
+
+    const warmQc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    // Warm cache holds the deleted rev200 snapshot with its eventId preserved.
+    warmQc.setQueryData(['list-detail', OWNER, 'list-1', relayKey], {
+      id: 'list-1',
+      eventId: rev200Id,
+      name: 'Deleted Old Series',
+      pubkey: OWNER,
+      createdAt: 200,
+      members: [{ type: 'a', value: `34236:${OWNER}:ep-old` }],
+      memberCount: 1,
+      videoCoordinates: [`34236:${OWNER}:ep-old`],
+      public: true,
+      sourceTags: [['d', 'list-1'], ['series', 'true']],
+    });
+
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0`,
+      queryClient: warmQc,
+    });
+
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: newEpId })],
+      0,
+      expect.objectContaining({ seriesCoordinate: coord }),
+    );
+    expect(screen.queryByText('Deleted Old Series')).not.toBeInTheDocument();
+  });
+
+  it('prevents a late older display read from overwriting a newer verified snapshot regardless of completion order', async () => {
+    const epAId = '1'.repeat(64);
+    const epBId = '2'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const epB = {
+      id: epBId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-b',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-b` },
+    };
+    const olderDisplayEvent: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: OWNER,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Old 200'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const newerVerifiedEvent: NostrEvent = {
+      id: 'b'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Verified 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-b`],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockImplementation(async (_nostr, members: Array<{ value: string }>) => (
+      members.map((member) => (member.value.endsWith(':ep-a') ? epA : epB))
+    ));
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+
+    // Order 1: verification (t=600) settles FIRST, display (t=200) settles LAST -> must keep 600 and open ep-a at index 1!
+    let resolveDisplay!: (events: NostrEvent[]) => void;
+    const displayPromise = new Promise<NostrEvent[]>((resolve) => {
+      resolveDisplay = resolve;
+    });
+    mockQuery.mockImplementation((_filters: unknown, options?: { requireComplete?: boolean }) => (
+      options?.requireComplete ? Promise.resolve([newerVerifiedEvent]) : displayPromise
+    ));
+
+    const view1 = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+    });
+    await waitFor(() => {
+      expect(mockQuery).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ requireComplete: true }));
+    });
+    await act(async () => {
+      resolveDisplay([olderDisplayEvent]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: epBId }), expect.objectContaining({ id: epAId })],
+      1,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+    view1.unmount();
+    mockEnterFullscreen.mockClear();
+
+    // Order 2: display (t=200) settles FIRST, verification (t=600) settles LAST -> must update to 600 and open ep-a at index 1!
+    let resolveVerify!: (events: NostrEvent[]) => void;
+    const verifyPromise = new Promise<NostrEvent[]>((resolve) => {
+      resolveVerify = resolve;
+    });
+    mockQuery.mockImplementation((_filters: unknown, options?: { requireComplete?: boolean }) => (
+      options?.requireComplete ? verifyPromise : Promise.resolve([olderDisplayEvent])
+    ));
+
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+    });
+    expect(await screen.findByText('Old 200')).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    await act(async () => {
+      resolveVerify([newerVerifiedEvent]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: epBId }), expect.objectContaining({ id: epAId })],
+      1,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+  });
 });

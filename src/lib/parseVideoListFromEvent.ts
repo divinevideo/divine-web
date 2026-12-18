@@ -15,6 +15,7 @@ const HEX_EVENT_ID_RE = /^[0-9a-f]{64}$/i;
 
 export interface VideoList {
   id: string;
+  eventId?: string;
   name: string;
   description?: string;
   image?: string;
@@ -119,6 +120,7 @@ export function parseVideoListFromEvent(event: NostrEvent): VideoList | null {
 
   return {
     id: dTag,
+    eventId: event.id || undefined,
     name: title,
     description,
     image,

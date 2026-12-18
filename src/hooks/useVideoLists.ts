@@ -25,6 +25,7 @@ import {
   getLocalSeriesDeletedAt,
   isLatestObservedRevisionLiveSeries,
   isNewerSeriesRevision,
+  isObservedSeriesSnapshotDeleted,
   isSeriesEventDeleted,
   markSeriesDeleted,
   markSeriesEventDeleted,
@@ -220,13 +221,62 @@ async function fetchListByOwner(
   }], options);
   signal.throwIfAborted();
 
-  const participantSet = new Set(participantPubkeys);
+  // Re-resolve the owner's authoritative revision across BOTH owner and participant reads
+  // before selecting participant content, so a newer marked series (or non-collaborative revision)
+  // returned in the second query cannot be shadowed by a participant revision.
+  const combinedOwnerEvents = [
+    ...matchingOwnerEvents,
+    ...participantEvents.filter((event) => (
+      event.kind === 30005
+      && event.pubkey.toLowerCase() === ownerPubkey.toLowerCase()
+      && event.tags.find((tag) => tag[0] === 'd')?.[1] === listId
+    )),
+  ];
+  for (const event of combinedOwnerEvents) {
+    const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+    recordObservedSeriesRevision(coord, ownerPubkey, event.id, event.created_at, markedSeries);
+  }
+  let authoritativeOwnerEvent = ownerEvent;
+  for (const candidate of combinedOwnerEvents) {
+    if (
+      isNewerSeriesRevision(
+        { eventId: candidate.id, createdAt: candidate.created_at },
+        { eventId: authoritativeOwnerEvent.id, createdAt: authoritativeOwnerEvent.created_at },
+      )
+    ) {
+      authoritativeOwnerEvent = candidate;
+    }
+  }
+  const authoritativeOwnerList = parseVideoListFromEvent(authoritativeOwnerEvent) || ownerList;
+  if (isSeriesList(authoritativeOwnerList)) {
+    return authoritativeOwnerList;
+  }
+  const latestObservedAfterParticipants = getLatestObservedSeriesRevision(coord);
+  if (
+    latestObservedAfterParticipants
+    && isLatestObservedRevisionLiveSeries(coord, ownerPubkey)
+    && isNewerSeriesRevision(
+      latestObservedAfterParticipants,
+      { eventId: authoritativeOwnerEvent.id, createdAt: authoritativeOwnerEvent.created_at },
+    )
+  ) {
+    throw new Error('Cannot modify a series through generic lists');
+  }
+  if (
+    !authoritativeOwnerList.isCollaborative
+    || !authoritativeOwnerList.allowedCollaborators
+    || authoritativeOwnerList.allowedCollaborators.length === 0
+  ) {
+    return authoritativeOwnerList;
+  }
+
+  const participantSet = new Set([ownerPubkey, ...authoritativeOwnerList.allowedCollaborators]);
   const latestList = participantEvents
     .map(parseVideoListFromEvent)
     .filter((list): list is VideoList => list !== null && participantSet.has(list.pubkey))
     .sort((a, b) => b.createdAt - a.createdAt)[0];
 
-  return latestList || ownerList;
+  return latestList || authoritativeOwnerList;
 }
 
 /**
@@ -313,10 +363,13 @@ async function assertSignerCoordinateIsNotSeries(
   listId: string,
   signal: AbortSignal,
 ): Promise<void> {
+  const coord = buildSeriesCoordinate(signerPubkey, listId);
   const cachedLists = queryClient.getQueryData<VideoList[]>(['video-lists', signerPubkey]) ?? [];
-  if (cachedLists.some((list) => list.id === listId && isSeriesList(list))) {
-    throw new Error('A series with this identifier already exists');
-  }
+  const cachedSeries = cachedLists.find((list) => list.id === listId && isSeriesList(list));
+  const cachedSeriesIsLive = Boolean(
+    cachedSeries
+    && !isObservedSeriesSnapshotDeleted(coord, signerPubkey, cachedSeries.createdAt, cachedSeries.eventId),
+  );
   if (typeof nostr?.query !== 'function') {
     throw new Error('Unable to verify existing series state');
   }
@@ -328,7 +381,6 @@ async function assertSignerCoordinateIsNotSeries(
     limit: 5,
   }], options);
   signal.throwIfAborted();
-  const coord = buildSeriesCoordinate(signerPubkey, listId);
   const matchingEvents = (existingEvents ?? []).filter((event) => {
     if (event.kind !== 30005 || event.pubkey.toLowerCase() !== signerPubkey.toLowerCase()) return false;
     const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
@@ -342,7 +394,7 @@ async function assertSignerCoordinateIsNotSeries(
   const observedLiveSeries = isLatestObservedRevisionLiveSeries(coord, signerPubkey);
 
   if (matchingEvents.length === 0) {
-    if (observedLiveSeries) {
+    if (observedLiveSeries || cachedSeriesIsLive) {
       throw new Error('A series with this identifier already exists');
     }
     const existingList = deduplicateVideoLists(existingEvents ?? []).find((list) => list.id === listId);
@@ -372,6 +424,21 @@ async function assertSignerCoordinateIsNotSeries(
     observedLiveSeries
     && latestObserved
     && isNewerSeriesRevision(latestObserved, { eventId: winningEvent.id, createdAt: winningEvent.created_at })
+  ) {
+    throw new Error('A series with this identifier already exists');
+  }
+  // Treat a warm cached series as comparison evidence: reject an older ordinary revision
+  // while allowing a genuinely newer ordinary conversion.
+  if (
+    cachedSeriesIsLive
+    && cachedSeries
+    && (
+      cachedSeries.createdAt > winningEvent.created_at
+      || (
+        cachedSeries.createdAt === winningEvent.created_at
+        && (!cachedSeries.eventId || cachedSeries.eventId <= winningEvent.id)
+      )
+    )
   ) {
     throw new Error('A series with this identifier already exists');
   }
@@ -661,6 +728,12 @@ export function useAddVideoToList() {
         // address; verify the signer does not own a series at that coordinate before publishing.
         await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
       }
+      if (
+        isLatestObservedRevisionLiveSeries(buildSeriesCoordinate(ownerPubkey, listId), ownerPubkey)
+        || isLatestObservedRevisionLiveSeries(buildSeriesCoordinate(user.pubkey, listId), user.pubkey)
+      ) {
+        throw new Error('Cannot add videos to a series through generic lists');
+      }
 
       const incomingMember = memberFromCoordinate(videoCoordinate);
       const incomingVideoId = videoCoordinate.split(':').at(-1) ?? '';
@@ -728,6 +801,12 @@ export function useRemoveVideoFromList() {
         // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
         // address; verify the signer does not own a series at that coordinate before publishing.
         await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
+      }
+      if (
+        isLatestObservedRevisionLiveSeries(buildSeriesCoordinate(ownerPubkey, listId), ownerPubkey)
+        || isLatestObservedRevisionLiveSeries(buildSeriesCoordinate(user.pubkey, listId), user.pubkey)
+      ) {
+        throw new Error('Cannot remove videos from a series through generic lists');
       }
 
       const updatedMembers = currentList.members

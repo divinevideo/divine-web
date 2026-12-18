@@ -90,6 +90,16 @@ function getReadableAuthorName(profileName: string | undefined, pubkey: string):
   return genUserName(pubkey);
 }
 
+function isNewerListSnapshot(candidate: VideoList, existing: VideoList): boolean {
+  if (candidate.createdAt !== existing.createdAt) {
+    return candidate.createdAt > existing.createdAt;
+  }
+  if (candidate.eventId && existing.eventId) {
+    return candidate.eventId < existing.eventId;
+  }
+  return false;
+}
+
 function isSameListSnapshot(a: VideoList, b: VideoList): boolean {
   if (
     a.id !== b.id
@@ -207,13 +217,25 @@ export default function ListDetailPage() {
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
+      const resolveAgainstVerifiedCache = (candidate: VideoList): VideoList => {
+        const existingCached = queryClient.getQueryData<VideoList>(['list-detail', pubkey, listId, listLookupRelayKey]);
+        if (
+          existingCached
+          && !isObservedSeriesSnapshotDeleted(coord, pubkey, existingCached.createdAt, existingCached.eventId)
+          && isNewerListSnapshot(existingCached, candidate)
+        ) {
+          return existingCached;
+        }
+        return candidate;
+      };
+
       if (
         isSeriesList(ownerList) ||
         !ownerList.isCollaborative ||
         !ownerList.allowedCollaborators ||
         ownerList.allowedCollaborators.length === 0
       ) {
-        return ownerList;
+        return resolveAgainstVerifiedCache(ownerList);
       }
 
       const participantPubkeys = Array.from(new Set([pubkey, ...ownerList.allowedCollaborators]));
@@ -233,7 +255,7 @@ export default function ListDetailPage() {
         .filter((candidate): candidate is VideoList => candidate !== null && participantSet.has(candidate.pubkey))
         .sort((a, b) => b.createdAt - a.createdAt)[0];
 
-      return latestList || ownerList;
+      return resolveAgainstVerifiedCache(latestList || ownerList);
     },
     enabled: !!pubkey && !!listId
   });
@@ -244,18 +266,23 @@ export default function ListDetailPage() {
     rawList
     && pubkey
     && listId
-    && isObservedSeriesSnapshotDeleted(buildSeriesCoordinate(pubkey, listId), pubkey, rawList.createdAt),
+    && isObservedSeriesSnapshotDeleted(
+      buildSeriesCoordinate(pubkey, listId),
+      pubkey,
+      rawList.createdAt,
+      rawList.eventId,
+    ),
   );
   const retriedDeletedWarmListRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isWarmListSessionDeleted || !pubkey || !listId || listFetching || listFetchedAfterMount) {
       return;
     }
-    const key = `${pubkey}:${listId}:${rawList?.createdAt ?? ''}`;
+    const key = `${pubkey}:${listId}:${rawList?.createdAt ?? ''}:${rawList?.eventId ?? ''}`;
     if (retriedDeletedWarmListRef.current === key) return;
     retriedDeletedWarmListRef.current = key;
     void refetchList();
-  }, [isWarmListSessionDeleted, listFetchedAfterMount, listFetching, listId, pubkey, rawList?.createdAt, refetchList]);
+  }, [isWarmListSessionDeleted, listFetchedAfterMount, listFetching, listId, pubkey, rawList?.createdAt, rawList?.eventId, refetchList]);
 
   const list = isWarmListSessionDeleted ? undefined : rawList;
 
@@ -399,7 +426,14 @@ export default function ListDetailPage() {
       const verifiedOwnerList = parseVideoListFromEvent(ownerEvent);
       if (verifiedOwnerList) {
         if (isSeriesList(verifiedOwnerList) || !verifiedOwnerList.isCollaborative) {
-          queryClient.setQueryData(['list-detail', pubkey, listId, listLookupRelayKey], verifiedOwnerList);
+          const existingCached = queryClient.getQueryData<VideoList>(['list-detail', pubkey, listId, listLookupRelayKey]);
+          if (
+            !existingCached
+            || isObservedSeriesSnapshotDeleted(coord, pubkey, existingCached.createdAt, existingCached.eventId)
+            || !isNewerListSnapshot(existingCached, verifiedOwnerList)
+          ) {
+            queryClient.setQueryData(['list-detail', pubkey, listId, listLookupRelayKey], verifiedOwnerList);
+          }
         } else {
           void queryClient.invalidateQueries({ queryKey: ['list-detail', pubkey, listId, listLookupRelayKey] });
         }

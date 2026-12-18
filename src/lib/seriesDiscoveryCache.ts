@@ -52,6 +52,28 @@ export function isLatestObservedRevisionLiveSeries(
   return localDeletedAt === undefined || latest.createdAt > localDeletedAt;
 }
 
+export function isSupersededByObservedConversion(
+  seriesCoordinate: string,
+  ownerPubkey: string,
+  candidateCreatedAt: number,
+  candidateEventId?: string,
+): boolean {
+  const latest = getLatestObservedSeriesRevision(seriesCoordinate);
+  if (!latest || latest.isSeries !== false) return false;
+  if (isSeriesEventDeleted(ownerPubkey, latest.eventId)) return false;
+  const localDeletedAt = getLocalSeriesDeletedAt(seriesCoordinate);
+  if (localDeletedAt !== undefined && latest.createdAt <= localDeletedAt) return false;
+  if (latest.createdAt > candidateCreatedAt) return true;
+  if (
+    latest.createdAt === candidateCreatedAt
+    && candidateEventId
+    && latest.eventId < candidateEventId
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function isObservedSeriesSnapshotDeleted(
   seriesCoordinate: string,
   ownerPubkey: string,

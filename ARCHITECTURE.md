@@ -1008,8 +1008,9 @@ Disabled relays are excluded from list reads and writes. Non-list reads retain
 their existing last-resort primary fallback, matching non-list publication.
 [`src/lib/cachedNostr.ts`](./src/lib/cachedNostr.ts) checks matching list
 addresses and event IDs for owner-authored kind-5 deletion requests before
-returning list events. Deletion queries target only returned list addresses
-and event IDs, in a separate request; there is no network-wide deletion scan.
+returning list events. Deletion queries target returned list addresses,
+returned event IDs, and previously observed event IDs for returned kind-30005
+coordinates, in a separate request; there is no network-wide deletion scan.
 The provider shares its routing function with the cached client. Each selected
 relay receives one list request, and addressable versions are merged using
 NSet. The canonical primary and configured author-less discovery sources keep

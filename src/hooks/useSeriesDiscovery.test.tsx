@@ -1491,6 +1491,88 @@ describe('useSeriesDiscovery', () => {
     });
   });
 
+  it('keeps a converted ordinary list suppressed across lagging refreshes until a newer marked series revision exists', async () => {
+    const staleId = '2'.repeat(64);
+    const convertedId = '4'.repeat(64);
+    const reMarkedId = '5'.repeat(64);
+    const makeStaleRest = () => ({
+      ok: true,
+      json: async () => ({
+        data: [{
+          event_id: staleId,
+          kind: 30005,
+          pubkey: CREATOR,
+          d_tag: 'converted-series',
+          title: 'Stale Series',
+          description: '',
+          item_count: 1,
+          member_count: 0,
+          is_series: true,
+          updated_at: 200,
+          previews: [],
+        }],
+        pagination: { has_more: false },
+      }),
+    });
+
+    // Pass 1: relay returns ordinary non-series conversion at t=400 -> card hidden!
+    mockFetch.mockResolvedValueOnce(makeStaleRest());
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: convertedId,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 400,
+        content: '',
+        sig: '9'.repeat(128),
+        tags: [['d', 'converted-series'], ['title', 'Now Plain'], ['a', `34236:${CREATOR}:ep-1`]],
+      }])
+      .mockResolvedValueOnce([]);
+    const p1 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(p1.result.current.isSuccess).toBe(true));
+    expect(p1.result.current.series).toEqual([]);
+
+    // Pass 2: lagging refresh where BOTH REST and relay return stale marked series at t=200 -> MUST stay hidden!
+    mockFetch.mockResolvedValueOnce(makeStaleRest());
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: staleId,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 200,
+        content: '',
+        sig: '9'.repeat(128),
+        tags: [['d', 'converted-series'], ['title', 'Stale Series'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+      }])
+      .mockResolvedValueOnce([]);
+    const p2 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(p2.result.current.isSuccess).toBe(true));
+    expect(p2.result.current.series).toEqual([]);
+
+    // Pass 3: owner re-marks it as a series at t=500 -> appears!
+    mockFetch.mockResolvedValueOnce(makeStaleRest());
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: reMarkedId,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 500,
+        content: '',
+        sig: '9'.repeat(128),
+        tags: [['d', 'converted-series'], ['title', 'Back As Series'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+      }])
+      .mockResolvedValueOnce([]);
+    const p3 = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(p3.result.current.isSuccess).toBe(true));
+    expect(p3.result.current.series.map((s) => s.title)).toEqual(['Back As Series']);
+  });
+
   it('allows circuit breaker recovery after the 30-second cooldown with pure read-only availability checks', () => {
     vi.useFakeTimers();
     try {
