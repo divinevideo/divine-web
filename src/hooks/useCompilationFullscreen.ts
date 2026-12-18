@@ -64,9 +64,7 @@ export function useCompilationFullscreen({
       return;
     }
 
-    releaseFeedRef.current = seriesContext
-      ? setVideosForFullscreen([...videos], fetchNextPage, hasNextPage, seriesContext)
-      : setVideosForFullscreen([...videos], fetchNextPage, hasNextPage);
+    releaseFeedRef.current = setVideosForFullscreen([...videos], fetchNextPage, hasNextPage, seriesContext);
   }, [enabled, exitFullscreen, fetchNextPage, hasNextPage, seriesContext, setVideosForFullscreen, videos]);
 
   useEffect(() => {
@@ -74,11 +72,7 @@ export function useCompilationFullscreen({
       return;
     }
 
-    if (seriesContext) {
-      updateVideos([...videos], seriesContext);
-    } else {
-      updateVideos([...videos]);
-    }
+    updateVideos([...videos], seriesContext);
   }, [enabled, seriesContext, updateVideos, videos]);
 
   useEffect(() => {
@@ -99,11 +93,7 @@ export function useCompilationFullscreen({
     }
 
     const startIndex = getCompilationStartIndex(request, videos);
-    if (seriesContext) {
-      enterFullscreen([...videos], Math.max(startIndex, 0), seriesContext);
-    } else {
-      enterFullscreen([...videos], Math.max(startIndex, 0));
-    }
+    enterFullscreen([...videos], Math.max(startIndex, 0), seriesContext);
     hasOpenedRef.current = true;
   }, [enabled, enterFullscreen, hasNextPage, isFetchingNextPage, pageProgress, request, seriesContext, videos]);
 }

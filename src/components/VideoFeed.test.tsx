@@ -291,7 +291,7 @@ describe('VideoFeed', () => {
     mockUseVideoProvider.mockReturnValue({ ...query, data: { pages: [...query.data.pages, { videos: [next] }] }, hasNextPage: false, fetchedCount: 3 });
     mockSetVideosForFullscreen.mockClear();
     rerender(<MemoryRouter initialEntries={['/discovery/classics?play=compilation']}><VideoFeed feedType="classics" unwatchedOnly /></MemoryRouter>);
-    expect(mockSetVideosForFullscreen).toHaveBeenLastCalledWith([first, next], fetchNextPage, false);
+    expect(mockSetVideosForFullscreen).toHaveBeenLastCalledWith([first, next], fetchNextPage, false, undefined);
     expect(mockInfiniteScroll).toHaveBeenLastCalledWith({ dataLength: 3 });
   });
 
@@ -525,6 +525,7 @@ describe('VideoFeed', () => {
     expect(mockEnterFullscreen).toHaveBeenCalledWith(
       [expect.objectContaining({ id: 'video-1' })],
       0,
+      undefined, // no series context: a feed is not a series
     );
   });
 
