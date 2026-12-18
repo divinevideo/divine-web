@@ -946,11 +946,12 @@ describe('useZaps', () => {
       await act(async () => {
         const first = result.current.payInvoiceWithWebLN();
         const second = result.current.payInvoiceWithWebLN();
+        expect(mocks.confirmStanding).toHaveBeenCalledTimes(1);
         resolveStanding('allowed');
         await Promise.all([first, second]);
       });
 
-      expect(mocks.confirmStanding).toHaveBeenCalledTimes(1);
+      expect(mocks.confirmStanding).toHaveBeenCalledTimes(2);
       expect(sendPayment).toHaveBeenCalledTimes(1);
     });
 
@@ -1049,5 +1050,39 @@ describe('useZaps', () => {
       expect(sendPayment).toHaveBeenCalledWith('lnbc1invoice');
       expect(result.current.invoice).toBeNull();
     });
+
+    it.each(['restricted', 'unknown'] as const)(
+      'payInvoiceWithWebLN stops without paying if standing becomes %s during earlier-nutzap settlement',
+      async (laterStanding) => {
+        mocks.hasWallet = true;
+        mocks.wallet.canNutzap.mockReturnValue(false);
+        mocks.walletSnapshot = { status: 'ready', total: 0 };
+        const sendPayment = vi.fn()
+          .mockRejectedValueOnce(new Error('user declined'))
+          .mockResolvedValue({ preimage: 'pre' });
+        const webln = { enable: vi.fn(), sendPayment } as unknown as WebLNProvider;
+        const { result } = setup(webln);
+        await waitFor(() => expect(result.current.isResolvingRecipient).toBe(false));
+
+        await act(() => result.current.zap(21, ''));
+        expect(result.current.invoice).toBe('lnbc1invoice');
+
+        sendPayment.mockClear();
+        mocks.toast.mockClear();
+        mocks.confirmStanding.mockClear();
+        mocks.confirmStanding
+          .mockResolvedValueOnce('allowed')
+          .mockResolvedValueOnce(laterStanding);
+        mocks.wallet.settleEarlierNutzap.mockResolvedValueOnce(null);
+
+        await act(() => result.current.payInvoiceWithWebLN());
+        expect(mocks.confirmStanding).toHaveBeenCalledTimes(2);
+        expect(sendPayment).not.toHaveBeenCalled();
+        expect(result.current.invoice).toBeNull();
+        expect(toastTitles()).toContain(
+          laterStanding === 'restricted' ? 'zapDialog.pausedTitle' : 'zapDialog.checkFailedTitle',
+        );
+      },
+    );
   });
 });

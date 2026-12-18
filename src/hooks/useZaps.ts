@@ -391,6 +391,12 @@ export function useZaps(
           return;
         }
       }
+      // Recheck standing right before paying through an outside wallet, matching zap().
+      const stillAllowed = await confirmStanding();
+      if (stillAllowed !== 'allowed') {
+        refuse(stillAllowed);
+        return;
+      }
       try {
         await webln.sendPayment(issuedInvoice.bolt11);
       } catch (error) {
