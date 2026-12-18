@@ -1,7 +1,10 @@
 // ABOUTME: Vitest unit tests for parseImetaTag and transformVideoApiResponse
 import { describe, expect, it } from 'vitest';
+import { nip19 } from 'nostr-tools';
 import {
+  addressableVideoLookup,
   isAddressableVideoRouteId,
+  matchesVideoLookup,
   parseImetaTag,
   progressive720pUrl,
   transformVideoApiResponse,
@@ -36,6 +39,51 @@ describe('isAddressableVideoRouteId', () => {
     ['a malformed escape', '%E0%A4%A'],
   ])('leaves %s to the normal lookup', (_label, id) => {
     expect(isAddressableVideoRouteId(id)).toBe(false);
+  });
+});
+
+describe('addressableVideoLookup', () => {
+  const pubkey = 'a'.repeat(64);
+  const otherPubkey = 'b'.repeat(64);
+  const eventId = 'e'.repeat(64);
+  const dTag = 'c'.repeat(64);
+
+  it('looks up an naddr by its d tag and requires its kind and author', () => {
+    const lookup = addressableVideoLookup(nip19.naddrEncode({ kind: 34236, pubkey, identifier: dTag }));
+
+    expect(lookup).toEqual({ lookupId: dTag, kind: 34236, pubkey, dTag });
+    expect(matchesVideoLookup(lookup, { id: eventId, pubkey, kind: 34236, dTag })).toBe(true);
+    expect(matchesVideoLookup(lookup, { id: eventId, pubkey: otherPubkey, kind: 34236, dTag })).toBe(false);
+    expect(matchesVideoLookup(lookup, { id: eventId, pubkey, kind: 34235, dTag })).toBe(false);
+    expect(matchesVideoLookup(lookup, { id: eventId, pubkey, kind: 34236, dTag: 'other' })).toBe(false);
+  });
+
+  it('looks up a percent-encoded kind:pubkey:d coordinate the same way', () => {
+    const lookup = addressableVideoLookup(`34236%3A${pubkey.toUpperCase()}%3Afolder%2Fclip`);
+
+    expect(lookup).toEqual({ lookupId: 'folder/clip', kind: 34236, pubkey, dTag: 'folder/clip' });
+  });
+
+  it('looks up an nevent or note by its event ID and requires that ID', () => {
+    const nevent = addressableVideoLookup(nip19.neventEncode({ id: eventId, kind: 34236, author: pubkey }));
+    const note = addressableVideoLookup(nip19.noteEncode(eventId));
+
+    expect(nevent).toEqual({ lookupId: eventId, eventId, kind: 34236, pubkey });
+    expect(note).toEqual({ lookupId: eventId, eventId, kind: null, pubkey: null });
+    expect(matchesVideoLookup(note, { id: eventId, pubkey: otherPubkey, kind: 22, dTag: 'x' })).toBe(true);
+    expect(matchesVideoLookup(note, { id: 'f'.repeat(64), pubkey, kind: 34236, dTag: eventId })).toBe(false);
+    expect(matchesVideoLookup(nevent, { id: eventId, pubkey: otherPubkey, kind: 34236, dTag: 'x' })).toBe(false);
+  });
+
+  it('has nothing to look up for an empty d tag or an unreadable reference', () => {
+    expect(addressableVideoLookup(`34236:${pubkey}:`)).toEqual({ lookupId: null });
+    expect(addressableVideoLookup('naddr1notavalidreference')).toEqual({ lookupId: null });
+    expect(matchesVideoLookup({ lookupId: null }, { id: eventId, pubkey, kind: 34236, dTag })).toBe(false);
+  });
+
+  it('leaves ordinary event IDs and d tags to the plain lookup', () => {
+    expect(addressableVideoLookup(eventId)).toBeNull();
+    expect(addressableVideoLookup('hBFP5LFKUOU')).toBeNull();
   });
 });
 

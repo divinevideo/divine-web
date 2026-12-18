@@ -1,6 +1,7 @@
 // ABOUTME: Funnelcake video event → OG-friendly metadata transformer
 // ABOUTME: Pure transform + a thin Fastly-aware fetch wrapper
 
+import { decodeNostrReference } from './bech32.js';
 import { cleanText, truncateText } from './ogTags.js';
 
 const DIVINE_ORIGINAL_BLOB_URL = /^https:\/\/media\.divine\.video\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
@@ -73,15 +74,68 @@ export function decodeRouteId(rawId) {
 }
 
 /**
- * Whether a raw `/video/:id` segment is an author-named `kind:pubkey:d` route,
- * which the app writes for an naddr1. Funnelcake's `/api/videos/{id}` reads the
- * whole segment as one d tag, which can name a different video than the
- * coordinate's author and d tag, so these routes keep the generic metadata
- * and the app resolves the video itself.
+ * Whether a raw `/video/:id` segment names its video by author or exact event:
+ * a `kind:pubkey:d` coordinate, or an `naddr1`, `nevent1` or `note1` reference.
+ * Funnelcake's `/api/videos/{id}` reads the whole segment as one d tag, so these
+ * routes go through `addressableVideoLookup` instead.
  */
 export function isAddressableVideoRouteId(rawId) {
   const id = decodeRouteId(rawId);
   return ADDRESSABLE_ROUTE_ID.test(id) || /^(?:naddr|nevent|note)1/i.test(id);
+}
+
+const ADDRESSABLE_ROUTE_PARTS = /^(\d+):([0-9a-f]{64}):([\s\S]*)$/i;
+
+function addressLookup(kind, pubkey, dTag) {
+  if (!dTag) return { lookupId: null };
+  return { lookupId: dTag, kind, pubkey: pubkey.toLowerCase(), dTag };
+}
+
+/**
+ * The Funnelcake lookup for an addressable route (see
+ * `isAddressableVideoRouteId`), with the identity the returned event must carry.
+ *
+ * An address is looked up by its d tag, which another author's video can share,
+ * so the event must also match its kind and author. An event reference is
+ * looked up by its ID, which can also match a d tag, so the event must carry
+ * that ID. Returns null for any other route, and `{ lookupId: null }` for an
+ * addressable route that cannot be read.
+ */
+export function addressableVideoLookup(rawId) {
+  if (!isAddressableVideoRouteId(rawId)) return null;
+  const id = decodeRouteId(rawId);
+
+  const coordinate = ADDRESSABLE_ROUTE_PARTS.exec(id);
+  if (coordinate) {
+    return addressLookup(Number(coordinate[1]), coordinate[2], coordinate[3]);
+  }
+
+  const reference = decodeNostrReference(id);
+  if (reference?.type === 'naddr') {
+    return addressLookup(reference.kind, reference.pubkey, reference.identifier);
+  }
+  if (reference?.type === 'nevent' || reference?.type === 'note') {
+    return {
+      lookupId: reference.id,
+      eventId: reference.id,
+      kind: reference.kind ?? null,
+      pubkey: reference.author ?? null,
+    };
+  }
+  return { lookupId: null };
+}
+
+/**
+ * Whether the event Funnelcake returned for `addressableVideoLookup(...)` is
+ * the one the route names. `event` carries `id`, `pubkey`, `kind` and `dTag`.
+ */
+export function matchesVideoLookup(lookup, event) {
+  if (!lookup?.lookupId || !event) return false;
+  if (lookup.eventId && event.id?.toLowerCase() !== lookup.eventId) return false;
+  if (lookup.dTag !== undefined && event.dTag !== lookup.dTag) return false;
+  if (lookup.kind != null && event.kind !== lookup.kind) return false;
+  if (lookup.pubkey && event.pubkey?.toLowerCase() !== lookup.pubkey) return false;
+  return true;
 }
 
 export function videoPageCanonicalUrl(videoId, isLegacyAlias) {

@@ -1,4 +1,4 @@
-// ABOUTME: bech32 encode/decode helpers for npub <-> hex pubkey conversion
+// ABOUTME: bech32 helpers for npub <-> hex pubkey conversion and NIP-19 reference decoding
 // ABOUTME: Pure JS, no Fastly dependencies. Spec: BIP-173 + NIP-19.
 
 /**
@@ -127,4 +127,112 @@ function createChecksum(data) {
     result.push((mod >> (5 * (5 - i))) & 31);
   }
   return result;
+}
+
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const TLV_SPECIAL = 0;
+const TLV_AUTHOR = 2;
+const TLV_KIND = 3;
+
+function bytesToHex(bytes) {
+  return bytes.map(value => value.toString(16).padStart(2, '0')).join('');
+}
+
+/** The prefix and 8-bit payload of a checksummed bech32 string, or null. */
+function decodeBech32(input) {
+  if (typeof input !== 'string') return null;
+  // BIP-173 allows either case, but not both in one string.
+  const value = input.toLowerCase();
+  if (input !== value && input !== input.toUpperCase()) {
+    return null;
+  }
+  const separatorIndex = value.lastIndexOf('1');
+  if (separatorIndex < 1 || value.length - separatorIndex - 1 < 6) {
+    return null;
+  }
+  const prefix = value.slice(0, separatorIndex);
+  const values = [...value.slice(separatorIndex + 1)].map(char => BECH32_CHARSET.indexOf(char));
+  if (values.some(v => v === -1) || polymod(hrpExpand(prefix).concat(values)) !== 1) {
+    return null;
+  }
+  const bytes = convertBits(values.slice(0, -6), 5, 8, false);
+  return bytes ? { prefix, bytes } : null;
+}
+
+function readTlv(bytes) {
+  const entries = [];
+  for (let i = 0; i < bytes.length;) {
+    if (i + 2 > bytes.length) return null;
+    const type = bytes[i];
+    const length = bytes[i + 1];
+    const end = i + 2 + length;
+    if (end > bytes.length) return null;
+    entries.push({ type, value: bytes.slice(i + 2, end) });
+    i = end;
+  }
+  return entries;
+}
+
+function firstTlv(entries, type) {
+  return entries.find(entry => entry.type === type)?.value;
+}
+
+function readKind(entries) {
+  const value = firstTlv(entries, TLV_KIND);
+  if (!value) return undefined;
+  if (value.length !== 4) return null;
+  return ((value[0] << 24) >>> 0) + (value[1] << 16) + (value[2] << 8) + value[3];
+}
+
+function readAuthor(entries) {
+  const value = firstTlv(entries, TLV_AUTHOR);
+  if (!value) return undefined;
+  return value.length === 32 ? bytesToHex(value) : null;
+}
+
+/**
+ * Decode a NIP-19 `naddr1`, `nevent1` or `note1` reference.
+ *
+ * Returns `{ type: 'naddr', kind, pubkey, identifier }`,
+ * `{ type: 'nevent', id, kind?, author? }` or `{ type: 'note', id }`, with
+ * hex in lowercase, or null when the string is not a valid reference of one of
+ * those types.
+ */
+export function decodeNostrReference(value) {
+  const decoded = decodeBech32(value);
+  if (!decoded) return null;
+  const { prefix, bytes } = decoded;
+
+  if (prefix === 'note') {
+    return bytes.length === 32 ? { type: 'note', id: bytesToHex(bytes) } : null;
+  }
+  if (prefix !== 'naddr' && prefix !== 'nevent') {
+    return null;
+  }
+
+  const entries = readTlv(bytes);
+  if (!entries) return null;
+  const special = firstTlv(entries, TLV_SPECIAL);
+  const kind = readKind(entries);
+  const author = readAuthor(entries);
+  if (!special || kind === null || author === null) return null;
+
+  if (prefix === 'nevent') {
+    if (special.length !== 32) return null;
+    return {
+      type: 'nevent',
+      id: bytesToHex(special),
+      ...(kind === undefined ? {} : { kind }),
+      ...(author === undefined ? {} : { author }),
+    };
+  }
+
+  if (kind === undefined || author === undefined) return null;
+  let identifier;
+  try {
+    identifier = new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(special));
+  } catch {
+    return null;
+  }
+  return { type: 'naddr', kind, pubkey: author, identifier };
 }
