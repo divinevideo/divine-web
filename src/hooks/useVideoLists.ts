@@ -374,6 +374,7 @@ export function useCreateVideoList() {
       }, listMembers);
 
       const published = await publishEvent({
+        ...(latestSeries ? { expectedPubkey: user.pubkey } : {}),
         kind: 30005,
         content: '', // Empty for public lists
         tags,
@@ -617,6 +618,7 @@ export function useDeleteVideoList() {
       // Publish a kind 5 deletion event targeting the list.
       // The 'a' tag references the addressable event, and 'k' names its kind.
       const deletionEvent = await publishEvent({
+        ...(isSeries ? { expectedPubkey: ownerPubkey } : {}),
         kind: 5, // NIP-09 deletion event
         content: 'List deleted by owner',
         tags: [

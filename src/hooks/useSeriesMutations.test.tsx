@@ -79,6 +79,7 @@ describe('useSeriesMutations', () => {
     });
 
     const created = await act(async () => result.current.mutateAsync({ name: 'Midnight Kitchen' }));
+    expect(mockPublish.mock.calls.at(-1)?.[0].expectedPubkey).toBe(OWNER);
     expect(created.name).toBe('Midnight Kitchen');
     expect(created.sourceTags).toContainEqual(['series', 'true']);
     expect(queryClient.getQueryData<VideoList[]>(['video-lists', OWNER])?.[0]?.name).toBe('Midnight Kitchen');
@@ -199,6 +200,7 @@ describe('useSeriesMutations', () => {
     });
     // 3) Old series had moved video removed
     expect(mockPublish.mock.calls[2]?.[0].tags).not.toContainEqual(['a', `34236:${OWNER}:ep-2`]);
+    expect(mockPublish.mock.calls.map(([event]) => event.expectedPubkey)).toEqual([OWNER, OWNER, OWNER]);
   });
 
   it('saves reordered and removed episodes in one reconciled revision', async () => {

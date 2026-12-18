@@ -84,6 +84,7 @@ export function usePublishVideo() {
 
       // Publish the event
       const event = await publishEvent({
+        ...(parsedSeries ? { expectedPubkey: parsedSeries.pubkey } : {}),
         kind: SHORT_VIDEO_KIND,
         content,
         tags

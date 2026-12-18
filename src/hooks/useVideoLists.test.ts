@@ -525,6 +525,7 @@ describe('useVideoLists hooks', () => {
 
       const publishedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
       expect(mockPublishAsync.mock.calls[0]?.[0].created_at).toBeGreaterThan(newestTimestamp);
+      expect(mockPublishAsync.mock.calls[0]?.[0].expectedPubkey).toBe(TEST_PUBKEY);
       expect(publishedTags).toContainEqual(['title', 'New Name']);
       expect(publishedTags).toContainEqual(['playorder', 'manual']);
       expect(publishedTags).not.toContainEqual(['collaborative', 'true']);
@@ -1114,6 +1115,7 @@ describe('useVideoLists hooks', () => {
       const { result } = renderHook(() => useDeleteVideoList(), { wrapper: createWrapper(client) });
       await result.current.mutateAsync({ listId: 'to-delete', ownerPubkey: TEST_PUBKEY, isSeries: true });
       expect(mockPublishAsync.mock.calls[0][0].created_at).toBeGreaterThanOrEqual(latestTimestamp);
+      expect(mockPublishAsync.mock.calls[0][0].expectedPubkey).toBe(TEST_PUBKEY);
       expect(client.getQueryData(['series-list', `30005:${TEST_PUBKEY}:to-delete`])).toBeNull();
     });
 

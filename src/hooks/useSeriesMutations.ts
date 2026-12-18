@@ -234,6 +234,7 @@ export function useCreateSeries() {
       // useNostrPublish routes kind 30005 through publishToPrimary and rejects
       // if the primary relay does not accept the event.
       const published = await publishEvent({
+        expectedPubkey: user.pubkey,
         kind: SERIES_LIST_KIND,
         content: '',
         tags,
@@ -290,6 +291,7 @@ export function useAppendEpisodesToSeries() {
       const nextMembers = [...latest.members, ...additions];
       const tags = buildSeriesRevisionTags(latest, nextMembers);
       const published = await publishEvent({
+        expectedPubkey: user.pubkey,
         kind: SERIES_LIST_KIND,
         content: '',
         tags,
@@ -398,6 +400,7 @@ export function useAddPublishedVideosToSeries() {
 
             const updatedTags = buildRepublishedEpisodeTags(newestEvent, targetCoordinate);
             const publishedVideo = await publishEvent({
+              expectedPubkey: user.pubkey,
               kind: SHORT_VIDEO_KIND,
               content: newestEvent.content,
               tags: updatedTags,
@@ -443,6 +446,7 @@ export function useAddPublishedVideosToSeries() {
             }
             const tags = buildSeriesRevisionTags(latestTarget, [...latestTarget.members, ...additions]);
             const publishedTarget = await publishEvent({
+              expectedPubkey: user.pubkey,
               kind: SERIES_LIST_KIND,
               content: '',
               tags,
@@ -477,6 +481,7 @@ export function useAddPublishedVideosToSeries() {
               if (nextPriorMembers.length === latestPrior.members.length) continue;
               const priorTags = buildSeriesRevisionTags(latestPrior, nextPriorMembers);
               const publishedPrior = await publishEvent({
+                expectedPubkey: user.pubkey,
                 kind: SERIES_LIST_KIND,
                 content: '',
                 tags: priorTags,
@@ -573,6 +578,7 @@ export function useSaveSeriesEpisodeOrder() {
 
       const tags = buildSeriesRevisionTags(latest, nextMembers);
       const published = await publishEvent({
+        expectedPubkey: user.pubkey,
         kind: SERIES_LIST_KIND,
         content: '',
         tags,

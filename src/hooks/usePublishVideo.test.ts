@@ -149,6 +149,7 @@ describe('usePublishVideo', () => {
       });
     });
 
+    expect(publishAsync.mock.calls[0]![0].expectedPubkey).toBe(creator);
     expect(publishAsync.mock.calls[0]![0].tags).toContainEqual([
       'a',
       `30005:${creator}:midnight-kitchen`,
