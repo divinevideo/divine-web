@@ -44,12 +44,23 @@ interface WalletEntry {
 
 const entries = new Map<string, WalletEntry>();
 
+/**
+ * The minor verdict as of the latest render of any wallet hook. It lives
+ * outside the hook because the mark can unmount the very caller that needs to
+ * see it: the zap button disappears for a marked account while its zap is
+ * still running. The app-root instance stays mounted and keeps this current.
+ */
+const minorVerdict = { known: false, isMinor: false };
+
 // One account is active at a time. Dropping the others keeps their decrypted wallet keys out of memory.
 function forgetInactiveWallets(pubkey?: string): void {
   for (const [other, entry] of entries) {
     if (other !== pubkey) {
       // Nothing updates a dropped wallet's `paused` any more, so it must not
-      // go on to register a Lightning address by what it last knew.
+      // go on to register a Lightning address by what it last knew. This also
+      // runs when a wallet panel or zap dialog mounts under a hosted session:
+      // its own account lookup starts empty. That component then loads the
+      // wallet it is given, which registers in the dropped one's place.
       entry.released.current = true;
       entries.delete(other);
     }
@@ -201,8 +212,10 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   });
 
   const isMinor = minor.isKnown && minor.state === 'protected';
-  const currentAccount = useRef({ pubkey, signer, minorKnown: minor.isKnown, isMinor });
-  currentAccount.current = { pubkey, signer, minorKnown: minor.isKnown, isMinor };
+  const currentAccount = useRef({ pubkey, signer });
+  currentAccount.current = { pubkey, signer };
+  minorVerdict.known = minor.isKnown;
+  minorVerdict.isMinor = isMinor;
   const restricted = enabled && (isMinor || enforcement.state === 'enforced');
   // Fail closed while either check is pending or unknown.
   const available = enabled && minor.isKnown && !isMinor && enforcement.state === 'clear';
@@ -210,15 +223,14 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   const { confirm } = enforcement;
   const confirmStanding = useCallback(async (): Promise<AccountStanding> => {
     // The mark as it is now, not as it was when this was rendered. A caller
-    // keeps hold of this function across its own waits, and a payment through
-    // an outside wallet has nothing else to stop it once the mark arrives.
-    const before = currentAccount.current;
-    if (before.isMinor) return 'restricted';
-    if (!enabled || !before.minorKnown) return 'unknown';
+    // keeps hold of this function across its own waits, even after it has
+    // unmounted, and a payment through an outside wallet has nothing else to
+    // stop it once the mark arrives.
+    if (minorVerdict.isMinor) return 'restricted';
+    if (!enabled || !minorVerdict.known) return 'unknown';
     const state = await confirm();
-    const after = currentAccount.current;
-    if (after.isMinor) return 'restricted';
-    if (!after.minorKnown) return 'unknown';
+    if (minorVerdict.isMinor) return 'restricted';
+    if (!minorVerdict.known) return 'unknown';
     return state === 'clear' ? 'allowed' : state === 'enforced' ? 'restricted' : 'unknown';
   }, [enabled, confirm]);
 
@@ -260,7 +272,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if (!pubkey || !signer) return null;
     // Asked here too, so a wallet is never opened for an account that may not have one.
     if ((await confirmStanding()) !== 'allowed') return null;
-    // That can take a moment, and it answers for the mark only.
+    // That can take a moment. It has just looked at the mark again, but not at who is signed in.
     const latest = currentAccount.current;
     if (latest.pubkey !== pubkey || latest.signer !== signer) return null;
     try {

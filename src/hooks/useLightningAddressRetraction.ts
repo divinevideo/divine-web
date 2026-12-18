@@ -33,7 +33,8 @@ const RETRY_MS = 2 * 60_000;
  * marked. Once the server has answered, the request is sent again only when
  * something changes: the mark, the account, its signer (a renewed hosted
  * session has a new one), or a wallet reporting that a registration request
- * for this account has just been answered. The request is harmless to repeat.
+ * for this account has just ended, with an answer or without one. The request
+ * is harmless to repeat.
  *
  * That last case is a registration already on its way when the mark arrived.
  * The removal can reach the server first and find nothing, and the
@@ -56,7 +57,7 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
   const finishedLate = useRef({ pubkey: recoveryPubkey, callback: onFinishedLate });
   finishedLate.current = { pubkey: recoveryPubkey, callback: onFinishedLate };
 
-  // Counts registration requests answered for the current account. Each one
+  // Counts registration requests that ended for the current account. Each one
   // runs the removal below again; for an unmarked account that does nothing.
   const [registrationsSettled, setRegistrationsSettled] = useState(0);
   const currentPubkey = useRef(pubkey);

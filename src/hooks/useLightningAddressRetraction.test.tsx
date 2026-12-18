@@ -256,6 +256,22 @@ describe('useLightningAddressRetraction', () => {
       expect(mocks.unregister).not.toHaveBeenCalled();
     });
 
+    it('hears about the account that is signed in now, not the one at mount', async () => {
+      mocks.pubkey = null;
+      mocks.signer = null;
+      mocks.unregister.mockResolvedValue(false);
+      const { rerender } = renderHook(() => useLightningAddressRetraction(true));
+      mocks.pubkey = PUBKEY;
+      mocks.signer = { getPublicKey: async () => mocks.signerPubkey };
+      rerender();
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
+      await settle();
+
+      registrationLands();
+
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(2));
+    });
+
     it('removes with the renewed signer when the hosted session was renewed meanwhile', async () => {
       const { rerender } = await removedNothing();
 

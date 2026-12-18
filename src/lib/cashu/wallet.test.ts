@@ -3215,7 +3215,8 @@ describe('Lightning address', () => {
       const mint = new FakeMint();
       const server = new FakeLightningServer();
       let mayNotReceive = false;
-      const s = setup({ relay, mint, lightningAddress: server, paused: () => mayNotReceive });
+      const settled = vi.fn();
+      const s = setup({ relay, mint, lightningAddress: server, paused: () => mayNotReceive, lightningRegistrationSettled: settled });
       await s.wallet.load();
 
       // Hold the first registration at its mint check.
@@ -3244,6 +3245,8 @@ describe('Lightning address', () => {
 
       expect(server.registration).toBeNull();
       expect(server.calls.some((call) => call.startsWith('register'))).toBe(false);
+      // Nothing was sent, so there is nothing for the app to remove.
+      expect(settled).not.toHaveBeenCalled();
     });
 
     it('reports a registration that lands, and never removes one itself', async () => {
@@ -3280,18 +3283,6 @@ describe('Lightning address', () => {
       await s.wallet.syncLightningAddress();
 
       expect(settled).toHaveBeenCalledTimes(1);
-    });
-
-    it('reports nothing when it sent no registration request', async () => {
-      const server = new FakeLightningServer();
-      const settled = vi.fn();
-      const s = setup({ lightningAddress: server, paused: () => true, lightningRegistrationSettled: settled });
-      await s.wallet.load();
-
-      await s.wallet.syncLightningAddress();
-
-      expect(server.calls.some((call) => call.startsWith('register'))).toBe(false);
-      expect(settled).not.toHaveBeenCalled();
     });
 
     it('does not register once the app has let go of the wallet', async () => {

@@ -222,15 +222,17 @@ export interface CashuWalletDeps {
    */
   paused?: () => boolean;
   /**
-   * True once the app has let go of this wallet: the account signed out or
-   * switched, or its hosted session is being renewed. Nothing tells a released
-   * wallet any more whether the account may receive, so it registers no
-   * Lightning address. Work already under way otherwise finishes.
+   * True once the app has let go of this wallet and will open another when
+   * one is needed: the account signed out or switched, its hosted session is
+   * being renewed, or another part of the app looked the account up afresh.
+   * Nothing tells a released wallet any more whether the account may receive,
+   * so it registers no Lightning address. Work already under way otherwise
+   * finishes.
    */
   released?: () => boolean;
   /**
-   * Called when a request to register the Lightning address has been answered,
-   * or lost on the way: the server may now hold a registration. The wallet
+   * Called when a request to register the Lightning address has ended, with
+   * an answer or without one: the server may now hold a registration. The wallet
    * never removes one. Whoever removes the registration of an account that may
    * not have one must do it again after this, because a removal sent while the
    * request was on its way can have reached the server first.

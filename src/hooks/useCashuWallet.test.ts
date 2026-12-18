@@ -525,6 +525,26 @@ describe('an account that may not send or receive', () => {
       expect(await checking).toBe('restricted');
     });
 
+    it('refuses after the caller itself has unmounted, as the zap button does for a marked account', async () => {
+      const root = renderHook(() => useCashuWallet({ autoLoad: true }));
+      const caller = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(caller.result.current.wallet).not.toBeNull());
+      const { confirmStanding, openWallet } = caller.result.current;
+      const [deps] = mocks.walletDeps2;
+
+      // The mark arrives. The caller is gone; only the app root renders again.
+      mocks.minor = { isKnown: true, state: 'protected' };
+      caller.unmount();
+      root.rerender();
+      mocks.confirm.mockClear();
+
+      expect(await confirmStanding()).toBe('restricted');
+      expect(mocks.confirm).not.toHaveBeenCalled();
+      // Opening the wallet from that stale caller must not unpause it either.
+      expect(await openWallet()).toBeNull();
+      expect(deps.paused!()).toBe(true);
+    });
+
     it('does not answer for a verdict that is no longer known', async () => {
       const { result, rerender } = renderHook(() => useCashuWallet());
       await waitFor(() => expect(result.current.wallet).not.toBeNull());

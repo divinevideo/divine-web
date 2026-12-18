@@ -719,14 +719,18 @@ holds no Lightning or network code.
   removal can reach the server first, and the registration then lands behind
   it. The wallet does not remove it itself, because the wallet may be out of
   date by then: the app drops a wallet, without pausing it, when a hosted
-  session is renewed. A dropped wallet is told so and registers nothing more.
+  session is renewed, and also when a wallet panel or zap dialog mounts under
+  a hosted session, since that component's own account lookup starts empty.
+  A dropped wallet is told so and registers nothing more; the component that
+  mounted loads a new one, which registers in its place.
   The wallet also checks it is not paused before preparing and again after
   signing a registration request. A registration request whose answer never
   reaches the browser, or one sent by another client, can still leave a
   registration until the hook next runs. `confirmStanding` and `openWallet`
-  read the minor verdict as it is when they are called, not as it was when
-  the caller rendered, so a mark that arrives mid-payment stops an outside
-  wallet too. If the mark is lifted while a removal is on its way, the
+  read the minor verdict as it is when they are called, from a value the
+  app-root wallet hook keeps current, not from the render of the caller: the
+  zap button unmounts for a marked account while its zap is still running. So
+  a mark that arrives mid-payment stops an outside wallet too. If the mark is lifted while a removal is on its way, the
   wallet registers again if the same hosted account is still current and
   allowed to receive, with a fresh sync after any sync already running.
   The hook is mounted only where the wallet is switched on
