@@ -192,21 +192,20 @@ export function SeriesEpisodeStrip({
               number: slot.number,
               defaultValue: 'Episode {{number}}',
             });
-            // The tile shows watched and New only visually; say them in its name too.
-            // Playing is announced by aria-current, unavailable by the disabled state.
+            // The tile shows watched and New only visually; say them in its name too,
+            // as separate words rather than a joiner that would be English in every
+            // locale. Playing is announced by aria-current, unavailable by disabled.
             const status = slot.progress === 'watched'
               ? t('series.watched', { defaultValue: 'Watched' })
               : slot.isNew
                 ? t('series.newBadge', { defaultValue: 'New' })
                 : null;
-            const label = status ? `${episodeLabel}, ${status}` : episodeLabel;
 
             return (
               <li key={slot.number} className="shrink-0">
                 <button
                   type="button"
                   disabled={!playable}
-                  aria-label={label}
                   aria-current={slot.progress === 'playing' ? 'true' : undefined}
                   onClick={() => {
                     if (slot.playerIndex !== undefined) {
@@ -236,7 +235,12 @@ export function SeriesEpisodeStrip({
                       className="absolute right-1 top-1 h-2 w-2 rounded-full bg-brand-green ring-1 ring-black"
                     />
                   )}
-                  <span className="absolute inset-x-0 top-1.5 text-center text-[11px] font-extrabold text-white drop-shadow tabular-nums">
+                  <span className="sr-only">{episodeLabel}</span>
+                  {status && <span className="sr-only"> {status}</span>}
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 top-1.5 text-center text-[11px] font-extrabold text-white drop-shadow tabular-nums"
+                  >
                     {slot.number}
                   </span>
                   <div className="absolute inset-x-1 bottom-1.5 h-1 overflow-hidden rounded-full bg-white/25">

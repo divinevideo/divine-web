@@ -232,8 +232,8 @@ describe('SeriesEpisodeStrip', () => {
       </I18nextProvider>,
     );
 
-    expect(screen.getByRole('button', { name: 'Episode 1, Watched' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Episode 2, New' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Episode 1 Watched' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Episode 2 New' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Episode 3' })).toHaveAttribute('aria-current', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
