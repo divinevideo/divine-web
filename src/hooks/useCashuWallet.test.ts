@@ -356,6 +356,24 @@ describe('an account that may not send or receive', () => {
     expect(mocks.walletDeps).toHaveLength(0);
   });
 
+  it('opens no wallet, and leaves it paused, for an account marked as a minor while its standing was being checked', async () => {
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    const [deps] = mocks.walletDeps2;
+    // The standing check is still on its way when the mark arrives.
+    let answer = (_state: 'clear') => {};
+    mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const opening = result.current.openWallet();
+
+    mocks.minor = { isKnown: true, state: 'protected' };
+    rerender();
+    expect(deps.paused!()).toBe(true);
+    answer('clear');
+
+    expect(await opening).toBeNull();
+    expect(deps.paused!()).toBe(true);
+  });
+
   it('opens no wallet for a protected minor', async () => {
     mocks.minor = { isKnown: true, state: 'protected' };
     const { result } = renderHook(() => useCashuWallet());

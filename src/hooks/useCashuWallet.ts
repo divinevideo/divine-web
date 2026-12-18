@@ -1,7 +1,7 @@
 // ABOUTME: React access to the current account's built-in Cashu wallet
 // ABOUTME: Loads the wallet code on demand and keeps one wallet instance per account
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNostr } from '@nostrify/react';
 import type { NostrSigner } from '@nostrify/nostrify';
 
@@ -186,6 +186,9 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   });
 
   const isMinor = minor.isKnown && minor.state === 'protected';
+  // The mark as of the latest render, for code that has been waiting on something.
+  const isMinorNow = useRef(isMinor);
+  isMinorNow.current = isMinor;
   const restricted = enabled && (isMinor || enforcement.state === 'enforced');
   // Fail closed while either check is pending or unknown.
   const available = enabled && minor.isKnown && !isMinor && enforcement.state === 'clear';
@@ -236,6 +239,9 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if (!pubkey || !signer) return null;
     // Asked here too, so a wallet is never opened for an account that may not have one.
     if ((await confirmStanding()) !== 'allowed') return null;
+    // That check can take a moment. A mark that arrived meanwhile has already
+    // paused the account's wallet, and opening it here would unpause it.
+    if (isMinorNow.current) return null;
     try {
       const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet;
       // Wait only for a first load, and not for long. A wallet already found

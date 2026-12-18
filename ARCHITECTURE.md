@@ -709,9 +709,13 @@ holds no Lightning or network code.
   belongs to: with an expired hosted session the app falls back to another
   stored login while the mark is still remembered, and that login's
   registration must not be touched. The wallet checks it is not paused
-  immediately before it registers, so a registration already under way when
-  the mark arrives does not put the address back. If the mark is lifted while
-  a removal is on its way, the wallet registers again.
+  immediately before it registers, and again when the registration request
+  returns: one that landed after the account was paused is taken back, so a
+  registration under way when the mark arrives does not leave the address
+  live. Opening the wallet for code that waited on a standing check looks at
+  the mark again afterwards, so a mark that arrived meanwhile is not undone.
+  If the mark is lifted while a removal is on its way, the wallet registers
+  again.
   It applies to the mark alone: a suspended or banned account keeps its
   registration, which the server refuses to resolve while the restriction
   lasts. It takes effect only when the account opens the web app; an account
