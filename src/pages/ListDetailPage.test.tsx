@@ -6,9 +6,8 @@ import type { NostrEvent } from '@nostrify/nostrify';
 
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { parseVideoListFromEvent } from '@/lib/parseVideoListFromEvent';
-import ListDetailPage from './ListDetailPage';
-import { parseVideoListFromEvent } from '@/lib/parseVideoListFromEvent';
 import { markSeriesDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
+import ListDetailPage from './ListDetailPage';
 
 const OWNER = 'a'.repeat(64);
 const COLLABORATOR = 'b'.repeat(64);

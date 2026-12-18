@@ -676,6 +676,13 @@ describe('useVideoLists hooks', () => {
           ],
         }),
       ]);
+      mockPublishAsync.mockImplementationOnce(async (template: { tags: string[][]; created_at?: number }) => (
+        listEvent({
+          id: '4'.repeat(64),
+          created_at: template.created_at ?? 401,
+          tags: template.tags,
+        })
+      ));
       await result.current.mutateAsync({
         id: 'lagging-coord',
         name: 'Recreated Renamed',

@@ -241,8 +241,6 @@ export default function ListDetailPage() {
     allowedCollaborators: list?.allowedCollaborators,
   }, user?.pubkey);
 
-  const isSeries = Boolean(list && isSeriesList(list));
-
   // Fetch videos in the list
   const { data: videos, isLoading: videosLoading } = useQuery({
     queryKey: ['list-videos', pubkey, listId, list?.members, isSeries],
