@@ -231,12 +231,15 @@ people sets use separate owner-aware detail routes: `/list/:pubkey/:listId`
 for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
 apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
-creator's series, the kind `30005` lists they tagged `["series", "true"]`. The
+creator's series, the kind `30005` lists they tagged `["series", "true"]`.
+Opening a series at `/list/:pubkey/:listId` shows only its creator's own
+episodes, numbered in list order, and `?play=<listIndex>`, the mobile app's
+series-chip link, opens the player at that list member. The
 iOS association file does not claim `/series/*` yet: installed apps without a
 series route would open those links on an error screen, so the claim waits for
 an app release that handles them. Kind `30000`
 is not uniformly a people set: reserved system lists such as mute, block, DM-contact,
-hidden, and deny lists also use kind `30000` events. Their normalized d-tags
+hidden, deny, and the series notify (`d=notify`) lists also use kind `30000` events. Their normalized d-tags
 are rejected by
 [`parsePeopleListFromEvent`](./src/lib/parsePeopleListFromEvent.ts), so the
 route builders in [`src/lib/eventRouting.ts`](./src/lib/eventRouting.ts) leave
@@ -1268,7 +1271,9 @@ the page header alongside Human Made. Filter hints sit below the controls, so
 enabling Human Made keeps both switches in place. The unwatched filter applies
 to the existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
 most recently watched logical video identities per account (or signed-out
-browser) in localStorage. Watch detection is approximate: playback qualifies
+browser) in localStorage, and alongside them the time each was watched
+(`divine-watched-timestamps:<scope>`, same cap), which the series player reads
+to mark episodes published since the viewer's last visit as New. Watch detection is approximate: playback qualifies
 once whole seconds actually played reach 75% of the video's duration, so a play
 that stops just past 75%, or a clip shorter than one second, can go unrecorded.
 It is independent of analytics consent or successful view-event publication. Storage
