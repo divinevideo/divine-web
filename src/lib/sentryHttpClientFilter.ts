@@ -1,4 +1,5 @@
 import { API_CONFIG } from '@/config/api';
+import { getLightningAddressApiUrl } from '@/config/wallet';
 import { DIVINE_LOGIN_ORIGIN } from '@/lib/divineLoginOrigin';
 
 type SentryExceptionValue = {
@@ -370,6 +371,22 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
     && parsedUrl.origin === verificationOrigin
     && normalizedPath === API_CONFIG.verificationService.endpoints.verify
     && statusCode === 400
+  ) {
+    return true;
+  }
+
+  // The app removes the Lightning address registration of an account marked
+  // as a minor and tries again every two minutes until the name server takes
+  // it, so a refusal is handled. Reported, it would repeat for as long as the
+  // tab stays open, tied to that account. Server errors stay visible.
+  const lightningOrigin = getLightningAddressApiUrl();
+  if (
+    lightningOrigin
+    && parsedUrl.origin === lightningOrigin
+    && normalizedPath === '/api/lightning/wallet'
+    && toSafeString(event.request?.method)?.toUpperCase() === 'DELETE'
+    && statusCode >= 400
+    && statusCode < 500
   ) {
     return true;
   }
