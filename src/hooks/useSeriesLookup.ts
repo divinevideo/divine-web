@@ -1,0 +1,114 @@
+// ABOUTME: Exact-coordinate lookup for a video's parent series list with negative-membership revalidation
+
+import { useEffect, useMemo, useRef } from 'react';
+import { useNostr } from '@nostrify/react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
+import { deduplicateVideoLists, type VideoList } from '@/lib/parseVideoListFromEvent';
+import {
+  getSeriesEpisodeNumber,
+  isSeriesList,
+  parseSeriesCoordinate,
+  SERIES_LIST_KIND,
+} from '@/lib/series';
+import type { ParsedVideoData } from '@/types/video';
+
+export interface ResolvedVideoSeries {
+  series: VideoList;
+  episodeNumber: number;
+  totalEpisodes: number;
+  listIndex: number;
+}
+
+export function seriesListQueryKey(coordinate: string) {
+  return ['series-list', coordinate] as const;
+}
+
+export function useSeriesLookup(
+  video: Pick<ParsedVideoData, 'pubkey' | 'vineId' | 'seriesCoordinate'> | null | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  const { nostr } = useNostr();
+  const queryClient = useQueryClient();
+  const enabled = options.enabled ?? true;
+  const parsed = useMemo(
+    () => (enabled && video?.vineId ? parseSeriesCoordinate(video.seriesCoordinate, video.pubkey) : null),
+    [enabled, video?.pubkey, video?.seriesCoordinate, video?.vineId],
+  );
+
+  const query = useQuery<VideoList | null>({
+    queryKey: parsed ? seriesListQueryKey(parsed.coordinate) : ['series-list', 'none'],
+    queryFn: async (context) => {
+      if (!parsed) return null;
+      const signal = AbortSignal.any([
+        context.signal,
+        AbortSignal.timeout(5000),
+      ]);
+      const queryOptions = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+      const events = await nostr.query(
+        [{
+          kinds: [SERIES_LIST_KIND],
+          authors: [parsed.pubkey],
+          '#d': [parsed.dTag],
+          limit: 10,
+        }],
+        queryOptions,
+      );
+      const latest = deduplicateVideoLists(events)[0] ?? null;
+      if (!latest || !isSeriesList(latest) || latest.pubkey.toLowerCase() !== parsed.pubkey) {
+        return null;
+      }
+      return latest;
+    },
+    enabled: Boolean(parsed),
+    staleTime: 60_000,
+    gcTime: 300_000,
+  });
+
+  const resolved = useMemo<ResolvedVideoSeries | null>(() => {
+    if (!parsed || !video || !query.data) return null;
+    const position = getSeriesEpisodeNumber(query.data, video);
+    if (!position) return null;
+    return {
+      series: query.data,
+      ...position,
+    };
+  }, [parsed, query.data, video]);
+
+  // Never suppress series UI on a stale negative membership cache: refetch once
+  // from relays when a previously cached list does not contain this episode yet.
+  const retriedMissesRef = useRef<Set<string>>(new Set());
+  const missKey = parsed && video?.vineId ? `${parsed.coordinate}:${video.vineId}` : null;
+  const cachedUpdatedAtOnMountRef = useRef<{ key: string | null; updatedAt: number }>({
+    key: null,
+    updatedAt: 0,
+  });
+  if (cachedUpdatedAtOnMountRef.current.key !== missKey) {
+    cachedUpdatedAtOnMountRef.current = {
+      key: missKey,
+      updatedAt: parsed
+        ? (queryClient.getQueryState(seriesListQueryKey(parsed.coordinate))?.dataUpdatedAt ?? 0)
+        : 0,
+    };
+  }
+  const hadCachedEntryOnMount = cachedUpdatedAtOnMountRef.current.updatedAt > 0;
+
+  useEffect(() => {
+    if (!parsed || !missKey || !query.isFetched || query.isFetching || resolved) {
+      return;
+    }
+    if (!hadCachedEntryOnMount || retriedMissesRef.current.has(missKey)) {
+      return;
+    }
+    retriedMissesRef.current.add(missKey);
+    void queryClient.invalidateQueries({
+      queryKey: seriesListQueryKey(parsed.coordinate),
+      refetchType: 'active',
+    });
+  }, [hadCachedEntryOnMount, missKey, parsed, query.isFetched, query.isFetching, queryClient, resolved]);
+
+  return {
+    data: resolved,
+    isLoading: Boolean(parsed) && (query.isLoading || query.isFetching),
+  };
+}

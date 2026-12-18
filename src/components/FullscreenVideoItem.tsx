@@ -15,6 +15,7 @@ import { VideoCommentsModal } from '@/components/VideoCommentsModal';
 import { VideoReactionsModal } from '@/components/VideoReactionsModal';
 import { NoteContent } from '@/components/NoteContent';
 import { AddToListDialog } from '@/components/AddToListDialog';
+import { SeriesChip } from '@/components/series/SeriesChip';
 import { ReportContentDialog } from '@/components/ReportContentDialog';
 import { DeleteVideoDialog } from '@/components/DeleteVideoDialog';
 import { ViewSourceDialog } from '@/components/ViewSourceDialog';
@@ -69,6 +70,7 @@ interface FullscreenVideoItemProps {
   repostCount: number;
   commentCount: number;
   viewCount?: number;
+  activeSeriesCoordinate?: string;
 }
 
 // The age gate unmounts once the viewer is verified, which brings the player in.
@@ -96,6 +98,7 @@ export function FullscreenVideoItem({
   commentCount,
   viewCount = 0,
   trafficSource,
+  activeSeriesCoordinate,
 }: FullscreenVideoItemProps) {
   const { t } = useTranslation();
   const { isVerified: isAdultVerified } = useAdultVerification();
@@ -431,6 +434,17 @@ export function FullscreenVideoItem({
                   )}
                 </div>
               </SmartLink>
+
+              {/* Series chip when video belongs to a series outside the current series player */}
+              {video.seriesCoordinate && (
+                <div className="mb-2 pointer-events-auto">
+                  <SeriesChip
+                    video={video}
+                    activeSeriesCoordinate={activeSeriesCoordinate}
+                    variant="overlay"
+                  />
+                </div>
+              )}
 
               {/* Title/Description with NoteContent parsing */}
               {(video.title || video.content) && (

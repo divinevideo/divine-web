@@ -1,0 +1,158 @@
+// ABOUTME: Unit tests for exact-coordinate series lookup and negative-membership cache revalidation
+
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { renderHook, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NostrEvent } from '@nostrify/nostrify';
+import { useSeriesLookup } from './useSeriesLookup';
+
+const mockQuery = vi.fn();
+
+vi.mock('@nostrify/react', () => ({
+  useNostr: () => ({
+    nostr: {
+      query: mockQuery,
+    },
+  }),
+}));
+
+const CREATOR = 'a'.repeat(64);
+const OTHER = 'b'.repeat(64);
+
+function makeSeriesEvent(dTag: string, episodeDTags: string[], overrides: Partial<NostrEvent> = {}): NostrEvent {
+  return {
+    id: '1'.repeat(64),
+    pubkey: CREATOR,
+    kind: 30005,
+    created_at: 100,
+    content: '',
+    sig: '2'.repeat(128),
+    tags: [
+      ['d', dTag],
+      ['title', 'Midnight Kitchen'],
+      ['series', 'true'],
+      ['playorder', 'manual'],
+      ...episodeDTags.map((ep) => ['a', `34236:${CREATOR}:${ep}`]),
+    ],
+    ...overrides,
+  };
+}
+
+function createWrapper(queryClient: QueryClient) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
+  };
+}
+
+describe('useSeriesLookup', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('returns null without querying when video has no valid same-author seriesCoordinate', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = createWrapper(queryClient);
+
+    const { result: noSeries } = renderHook(
+      () => useSeriesLookup({ pubkey: CREATOR, vineId: 'ep-1' }),
+      { wrapper },
+    );
+    const { result: foreign } = renderHook(
+      () => useSeriesLookup({ pubkey: CREATOR, vineId: 'ep-1', seriesCoordinate: `30005:${OTHER}:theirs` }),
+      { wrapper },
+    );
+
+    expect(noSeries.current.data).toBeNull();
+    expect(foreign.current.data).toBeNull();
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('resolves exact series title, episode number, total, and list index', async () => {
+    mockQuery.mockResolvedValueOnce([
+      makeSeriesEvent('midnight-kitchen', ['ep-1', 'ep-2', 'ep-3']),
+    ]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = createWrapper(queryClient);
+
+    const { result } = renderHook(
+      () => useSeriesLookup({
+        pubkey: CREATOR,
+        vineId: 'ep-2',
+        seriesCoordinate: `30005:${CREATOR}:midnight-kitchen`,
+      }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    expect(result.current.data).toMatchObject({
+      episodeNumber: 2,
+      totalEpisodes: 3,
+      listIndex: 1,
+    });
+    expect(result.current.data?.series.name).toBe('Midnight Kitchen');
+  });
+
+  it('returns null when the referenced list is not marked as a series', async () => {
+    mockQuery.mockResolvedValue([
+      makeSeriesEvent('plain-list', ['ep-1'], {
+        tags: [
+          ['d', 'plain-list'],
+          ['title', 'Just a playlist'],
+          ['a', `34236:${CREATOR}:ep-1`],
+        ],
+      }),
+    ]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = createWrapper(queryClient);
+
+    const { result } = renderHook(
+      () => useSeriesLookup({
+        pubkey: CREATOR,
+        vineId: 'ep-1',
+        seriesCoordinate: `30005:${CREATOR}:plain-list`,
+      }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.data).toBeNull();
+  });
+
+  it('invalidates a cached series and refetches once when a newly published episode is missing from cache', async () => {
+    // First query caches episodes 1-2.
+    mockQuery
+      .mockResolvedValueOnce([makeSeriesEvent('midnight-kitchen', ['ep-1', 'ep-2'], { created_at: 100 })])
+      // Fresh refetch sees episode 3 appended.
+      .mockResolvedValueOnce([makeSeriesEvent('midnight-kitchen', ['ep-1', 'ep-2', 'ep-3'], { created_at: 200 })]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = createWrapper(queryClient);
+
+    // Warm the cache via episode 1.
+    const first = renderHook(
+      () => useSeriesLookup({
+        pubkey: CREATOR,
+        vineId: 'ep-1',
+        seriesCoordinate: `30005:${CREATOR}:midnight-kitchen`,
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(first.result.current.data?.episodeNumber).toBe(1));
+    expect(mockQuery).toHaveBeenCalledTimes(1);
+
+    // Now episode 3 mounts against the 60s cached list that only has ep-1..ep-2.
+    const second = renderHook(
+      () => useSeriesLookup({
+        pubkey: CREATOR,
+        vineId: 'ep-3',
+        seriesCoordinate: `30005:${CREATOR}:midnight-kitchen`,
+      }),
+      { wrapper },
+    );
+
+    await waitFor(() => expect(second.result.current.data?.episodeNumber).toBe(3));
+    expect(second.result.current.data?.totalEpisodes).toBe(3);
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+  });
+});
