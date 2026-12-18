@@ -2005,10 +2005,14 @@ export class CashuWallet {
    * The server hands a payer an invoice from one of the wallet's mints, locked
    * to the wallet key, and remembers the quote. Only this wallet can turn a
    * paid quote into ecash. Each run handles a bounded number of pages of the
-   * server's list and the next run resumes after them.
+   * server's list and the next run resumes after them. When an address was
+   * removed during a sync, afterCurrent ensures registration is checked again.
    */
-  syncLightningAddress(): Promise<number> {
+  syncLightningAddress(options: { afterCurrent?: boolean } = {}): Promise<number> {
     if (this.paused) return Promise.resolve(0);
+    if (options.afterCurrent && this.lightningSync) {
+      return this.lightningSync.catch(() => 0).then(() => this.syncLightningAddress());
+    }
     this.lightningSync ??= this.runLightningSync().finally(() => {
       this.lightningSync = null;
     });

@@ -28,7 +28,7 @@ export function CashuWalletAutoInit() {
     // happens when the mark is lifted mid-request. `openWallet` answers only
     // for an account that may have a wallet now, so this registers again only
     // where an address belongs.
-    void openWallet().then((wallet) => wallet?.syncLightningAddress()).catch(() => undefined);
+    void openWallet().then((wallet) => wallet?.syncLightningAddress({ afterCurrent: true })).catch(() => undefined);
   });
   return null;
 }

@@ -3309,6 +3309,34 @@ describe('Lightning address', () => {
       expect(fetchFn).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'PUT' }));
     });
 
+    it('registers again after a late removal during an existing Lightning sync', async () => {
+      const server = new FakeLightningServer();
+      const s = setup({ lightningAddress: server });
+      await s.wallet.load();
+
+      let reached = () => {};
+      const atListQuotes = new Promise<void>((resolve) => { reached = resolve; });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const listQuotes = server.listQuotes.bind(server);
+      vi.spyOn(server, 'listQuotes').mockImplementationOnce(async (cursor) => {
+        reached();
+        await held;
+        return listQuotes(cursor);
+      });
+      const sync = s.wallet.syncLightningAddress();
+      await atListQuotes;
+      expect(server.registration).not.toBeNull();
+
+      await server.unregister();
+      const restore = s.wallet.syncLightningAddress({ afterCurrent: true });
+      release();
+      await sync;
+      await restore;
+
+      expect(server.registration).not.toBeNull();
+    });
+
     it('refreshes cached collection keys when another tab already reconciled a replacement wallet', async () => {
       const relay = new FakeRelay();
       const mint = new FakeMint();

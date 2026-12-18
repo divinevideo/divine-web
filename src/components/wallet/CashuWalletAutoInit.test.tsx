@@ -81,7 +81,7 @@ describe('CashuWalletAutoInit', () => {
   it('has the wallet register again when a removal went through after the mark was lifted', async () => {
     render(<CashuWalletAutoInit />);
     mocks.addressRetraction[0].onFinishedLate!();
-    await waitFor(() => expect(mocks.syncLightningAddress).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.syncLightningAddress).toHaveBeenCalledWith({ afterCurrent: true }));
   });
 
   it('registers nothing after a late removal for an account that may not have a wallet', async () => {
