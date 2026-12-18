@@ -369,6 +369,26 @@ describe('ListDetailPage permissions', () => {
     );
   });
 
+  it('does not reopen the requested episode when the current series revision refreshes', async () => {
+    const event = makeListEvent();
+    const coordinate = `34236:${OWNER}:ep-1`;
+    event.tags.push(['series', 'true'], ['a', coordinate]);
+    mockFetchListVideos.mockResolvedValue([{
+      id: 'ep1-id', pubkey: OWNER, kind: 34236, vineId: 'ep-1', hashtags: [], content: '',
+      listMember: { type: 'a', value: coordinate },
+    }]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderPage(OUTSIDER, { initialPath: `/list/${OWNER}/favorites?play=0`, listEvent: event, queryClient });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    act(() => {
+      queryClient.setQueriesData({ queryKey: ['list-detail', OWNER, 'favorites'] }, (previous: unknown) => ({
+        ...(previous as object), createdAt: event.created_at + 1, name: 'Updated name',
+      }));
+    });
+    expect(await screen.findByRole('heading', { name: 'Updated name' })).toBeInTheDocument();
+    expect(mockEnterFullscreen).toHaveBeenCalledTimes(1);
+  });
+
   it('stays on the grid when ?play= points to an unavailable or invalid episode index', async () => {
     const seriesEvent: NostrEvent = {
       id: '9'.repeat(64),

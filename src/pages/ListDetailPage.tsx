@@ -316,7 +316,7 @@ export default function ListDetailPage() {
       retriedStalePlayRef.current = null;
       return;
     }
-    const playRequestKey = JSON.stringify([pubkey, listId, rawPlayIndex, preferredEpisodeCoordinate ?? null]);
+    const playRequestKey = JSON.stringify([location.key, pubkey, listId, rawPlayIndex, preferredEpisodeCoordinate ?? null]);
     if (!list || listFetching || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
       return;
     }
@@ -368,6 +368,7 @@ export default function ListDetailPage() {
     listFetchedAfterMount,
     listFetching,
     listId,
+    location.key,
     preferredEpisodeCoordinate,
     pubkey,
     rawPlayIndex,
