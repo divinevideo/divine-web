@@ -1006,6 +1006,64 @@ describe('useVideoLists hooks', () => {
         videoCoordinates: [],
       });
       expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      mockPublishAsync.mockClear();
+
+      // Case 9: lagging participant read returns an older owner copy (t=100, [one]) while the first
+      // owner read returned t=300 ([one, two]) -> must retain [one, two] and never drop members!
+      const owner300 = listEvent({
+        id: 'a'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'lagging-part-owner'],
+          ['title', 'Collab List'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:two`],
+        ],
+      });
+      const owner100Lagging = listEvent({
+        id: 'b'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'lagging-part-owner'],
+          ['title', 'Collab List'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one`],
+        ],
+      });
+
+      mockNostrQuery
+        .mockResolvedValueOnce([owner300])
+        .mockResolvedValueOnce([owner100Lagging]);
+      await addHook.result.current.mutateAsync({
+        listId: 'lagging-part-owner',
+        ownerPubkey: TEST_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:three`,
+      });
+      const addedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(addedTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one`,
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:two`,
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:three`,
+      ]);
+
+      mockPublishAsync.mockClear();
+      mockNostrQuery
+        .mockResolvedValueOnce([owner300])
+        .mockResolvedValueOnce([owner100Lagging]);
+      await removeHook.result.current.mutateAsync({
+        listId: 'lagging-part-owner',
+        ownerPubkey: TEST_PUBKEY,
+        videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one` },
+      });
+      const removedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(removedTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:two`,
+      ]);
       resetDeletedSeriesForTests();
     });
   });

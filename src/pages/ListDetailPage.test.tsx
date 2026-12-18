@@ -1455,7 +1455,7 @@ describe('ListDetailPage permissions', () => {
       options?.requireComplete ? verifyPromise : Promise.resolve([olderDisplayEvent])
     ));
 
-    renderPage(OUTSIDER, {
+    const view2 = renderPage(OUTSIDER, {
       initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
     });
     expect(await screen.findByText('Old 200')).toBeInTheDocument();
@@ -1470,5 +1470,103 @@ describe('ListDetailPage permissions', () => {
       1,
       expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
     );
+    view2.unmount();
+    mockEnterFullscreen.mockClear();
+
+    // Order 3: BOTH resolve in the EXACT same turn (display 200 first, verification 600 right after
+    // without awaiting between them) -> derived winner MUST stay 600 and open ep-a at index 1!
+    let resolveDisplaySameTurn!: (events: NostrEvent[]) => void;
+    let resolveVerifySameTurn!: (events: NostrEvent[]) => void;
+    const sameTurnDisplay = new Promise<NostrEvent[]>((resolve) => {
+      resolveDisplaySameTurn = resolve;
+    });
+    const sameTurnVerify = new Promise<NostrEvent[]>((resolve) => {
+      resolveVerifySameTurn = resolve;
+    });
+    mockQuery.mockImplementation((_filters: unknown, options?: { requireComplete?: boolean }) => (
+      options?.requireComplete ? sameTurnVerify : sameTurnDisplay
+    ));
+
+    const view3 = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+    });
+    await waitFor(() => {
+      expect(mockQuery).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ requireComplete: true }));
+    });
+    await act(async () => {
+      resolveDisplaySameTurn([olderDisplayEvent]);
+      resolveVerifySameTurn([newerVerifiedEvent]);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: epBId }), expect.objectContaining({ id: epAId })],
+      1,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+    expect(screen.getByText('Verified 600')).toBeInTheDocument();
+    view3.unmount();
+  });
+
+  it('lets a verified owner series at t=600 supersede a higher-timestamp warm collaborator revision at t=700', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const relayKey = getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] }).join(',');
+    const ownerSeries600: NostrEvent = {
+      id: 'c'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner Series 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epA]);
+    mockQuery.mockResolvedValue([ownerSeries600]);
+
+    const warmQc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    // Warm cache holds a collaborator's higher-timestamp revision at t=700!
+    warmQc.setQueryData(['list-detail', OWNER, 'list-1', relayKey], {
+      id: 'list-1',
+      eventId: 'd'.repeat(64),
+      name: 'Collaborator 700',
+      pubkey: COLLABORATOR,
+      createdAt: 700,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      isCollaborative: true,
+      allowedCollaborators: [COLLABORATOR],
+      sourceTags: [['d', 'list-1'], ['title', 'Collaborator 700']],
+    });
+
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+      queryClient: warmQc,
+    });
+
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: epAId })],
+      0,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+    expect(screen.getByText('Owner Series 600')).toBeInTheDocument();
   });
 });

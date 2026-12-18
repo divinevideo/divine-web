@@ -270,13 +270,30 @@ async function fetchListByOwner(
     return authoritativeOwnerList;
   }
 
-  const participantSet = new Set([ownerPubkey, ...authoritativeOwnerList.allowedCollaborators]);
-  const latestList = participantEvents
+  const allowedCollaborators = new Set(
+    authoritativeOwnerList.allowedCollaborators.map((pk) => pk.toLowerCase()),
+  );
+  const ownerLower = ownerPubkey.toLowerCase();
+  // Discard older owner copies from the lagging second read and compete allowed collaborator
+  // revisions against the winning owner revision while preserving the owner's collaboration settings.
+  const collaboratorCandidates = participantEvents
     .map(parseVideoListFromEvent)
-    .filter((list): list is VideoList => list !== null && participantSet.has(list.pubkey))
+    .filter((list): list is VideoList => (
+      list !== null
+      && list.pubkey.toLowerCase() !== ownerLower
+      && allowedCollaborators.has(list.pubkey.toLowerCase())
+    ));
+  const latestList = [authoritativeOwnerList, ...collaboratorCandidates]
     .sort((a, b) => b.createdAt - a.createdAt)[0];
 
-  return latestList || authoritativeOwnerList;
+  if (latestList !== authoritativeOwnerList) {
+    return {
+      ...latestList,
+      isCollaborative: authoritativeOwnerList.isCollaborative,
+      allowedCollaborators: authoritativeOwnerList.allowedCollaborators,
+    };
+  }
+  return authoritativeOwnerList;
 }
 
 /**
