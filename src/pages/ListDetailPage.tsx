@@ -208,9 +208,11 @@ export default function ListDetailPage() {
     allowedCollaborators: list?.allowedCollaborators,
   }, user?.pubkey);
 
+  const isSeries = Boolean(list && isSeriesList(list));
+
   // Fetch videos in the list
   const { data: videos, isLoading: videosLoading } = useQuery({
-    queryKey: ['list-videos', pubkey, listId, list?.members],
+    queryKey: ['list-videos', pubkey, listId, list?.members, isSeries],
     queryFn: async (context) => {
       if (!list) return [];
 
@@ -219,12 +221,16 @@ export default function ListDetailPage() {
         AbortSignal.timeout(10000)
       ]);
 
+      if (isSeries) {
+        const coordinates = new Set(getSeriesEpisodeCoordinates(list));
+        const members = list.members.filter(member => member.type === 'a' && coordinates.has(member.value));
+        return fetchListVideos(nostr, members, signal);
+      }
       return fetchListVideos(nostr, list.members, signal);
     },
     enabled: !!list
   });
 
-  const isSeries = Boolean(list && isSeriesList(list));
   const seriesEpisodes = useMemo(
     () => (isSeries && list && videos ? filterSeriesEpisodes(list, videos) : []),
     [isSeries, list, videos],

@@ -404,14 +404,18 @@ describe('ListDetailPage permissions', () => {
       hashtags: [],
       content: '',
       ageRestricted: false,
-      listMember: { type: 'e' as const, value: ep1Id },
     };
-    mockFetchListVideos.mockResolvedValue([resolvedEp1]);
+    mockFetchListVideos.mockImplementation(async (_nostr, members) => [{
+      ...resolvedEp1, listMember: members[0],
+    }]);
 
     // Index 0 is the raw `e` reference, not the episode's authoritative `a` member index.
     const first = renderPage(OUTSIDER, { initialPath: `/list/${OWNER}/list-1?play=0`, listEvent: seriesEvent });
     expect(await screen.findByText(`Ep 1:${ep1Id}`)).toBeInTheDocument();
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    expect(mockFetchListVideos).toHaveBeenCalledWith(
+      expect.anything(), [expect.objectContaining({ type: 'a', value: `34236:${OWNER}:ep-1` })], expect.any(AbortSignal),
+    );
     first.unmount();
 
     // Index 1 is the authoritative `a` member and must open episode 1 in fullscreen.

@@ -233,8 +233,9 @@ people lists outside `/list/*` preserves compatibility with installed mobile
 apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
 creator's series, the kind `30005` lists they tagged `["series", "true"]`.
 Opening a series at `/list/:pubkey/:listId` shows only its creator's own
-episodes, numbered in list order, and `?play=<listIndex>`, the mobile app's
-series-chip link, opens the player at that list member. The
+episodes, numbered in list order. Series hydration resolves only the creator's
+kind `34236` address members. `?play=<listIndex>`, the mobile app's series-chip
+link, opens the player at that list member. The
 iOS association file does not claim `/series/*` yet: installed apps without a
 series route would open those links on an error screen, so the claim waits for
 an app release that handles them. Kind `30000`
