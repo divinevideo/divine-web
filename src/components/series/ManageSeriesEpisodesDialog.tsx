@@ -25,6 +25,7 @@ import { useSaveSeriesEpisodeOrder } from '@/hooks/useSeriesMutations';
 import { useToast } from '@/hooks/useToast';
 import { formatShortDate } from '@/lib/dateFormat';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import { getSeriesEpisodeCoordinates } from '@/lib/series';
 import { cn } from '@/lib/utils';
 import type { ParsedVideoData } from '@/types/video';
 import { AddSeriesEpisodesDialog } from './AddSeriesEpisodesDialog';
@@ -106,6 +107,8 @@ export function ManageSeriesEpisodesDialog({
         orderedEpisodeCoordinates: draftEpisodes.map((item) => item.coordinate),
         removedCoordinates: removedCoords,
         reordered,
+        knownSeries: series,
+        initialSeriesEpisodeCoordinates: getSeriesEpisodeCoordinates(series),
       });
       toast({
         title: t('series.orderSavedTitle', { defaultValue: 'Series updated' }),
@@ -218,7 +221,11 @@ export function ManageSeriesEpisodesDialog({
                     <li
                       key={entry.coordinate}
                       draggable
-                      onDragStart={() => setDragIndex(index)}
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData('text/plain', entry.coordinate);
+                        event.dataTransfer.effectAllowed = 'move';
+                        setDragIndex(index);
+                      }}
                       onDragOver={(event) => event.preventDefault()}
                       onDrop={() => {
                         if (dragIndex !== null) {

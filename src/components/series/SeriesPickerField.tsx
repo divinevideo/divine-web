@@ -27,12 +27,20 @@ export function SeriesPickerField({ value, onChange, disabled = false }: SeriesP
   const { data: lists } = useVideoLists(user?.pubkey);
 
   const creatorSeries = useMemo(() => {
-    if (!user?.pubkey || !lists) return [];
+    if (!user?.pubkey) return [];
     const owner = user.pubkey.toLowerCase();
-    return lists
+    const base = (lists ?? [])
       .filter((list) => list.pubkey.toLowerCase() === owner && isSeriesList(list))
       .sort((a, b) => b.createdAt - a.createdAt);
-  }, [lists, user?.pubkey]);
+    if (
+      value.mode === 'existing'
+      && value.series.pubkey.toLowerCase() === owner
+      && !base.some((item) => item.id === value.series.id)
+    ) {
+      return [value.series, ...base];
+    }
+    return base;
+  }, [lists, user?.pubkey, value]);
 
   const selectValue = value.mode === 'existing'
     ? `existing:${value.series.id}`
@@ -90,6 +98,7 @@ export function SeriesPickerField({ value, onChange, disabled = false }: SeriesP
           value={value.name}
           onChange={(event) => onChange({ mode: 'new', name: event.target.value })}
           placeholder={t('series.newSeriesNamePlaceholder', { defaultValue: 'New series name' })}
+          aria-label={t('series.newSeriesNamePlaceholder', { defaultValue: 'New series name' })}
           disabled={disabled}
         />
       )}

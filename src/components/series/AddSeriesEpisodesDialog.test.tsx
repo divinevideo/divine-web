@@ -1,11 +1,13 @@
 // ABOUTME: Component tests for AddSeriesEpisodesDialog tap-order numbering, cross-series move prompt, and retry retention
 
-import { I18nextProvider } from 'react-i18next';
+import i18next from 'i18next';
+import { I18nextProvider, initReactI18next } from 'react-i18next';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { initializeI18nSync } from '@/lib/i18n';
+import plCommon from '@/lib/i18n/locales/pl/common.json';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { AddSeriesEpisodesDialog } from './AddSeriesEpisodesDialog';
 
@@ -109,5 +111,36 @@ describe('AddSeriesEpisodesDialog', () => {
     // Partial failure keeps dialog open with only the failed video still selected.
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Add 1 episode/i })).toBeInTheDocument();
+  });
+
+  it('resolves locale-specific plural forms through i18next count resolution (e.g., Polish few)', async () => {
+    const plI18n = i18next.createInstance();
+    await plI18n.use(initReactI18next).init({
+      lng: 'pl',
+      fallbackLng: 'pl',
+      defaultNS: 'common',
+      resources: { pl: { common: plCommon } },
+      interpolation: { escapeValue: false },
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mockQuery.mockResolvedValue([
+      makeVideoEvent('ep-2', 'Second'),
+      makeVideoEvent('ep-3', 'Third'),
+    ]);
+
+    render(
+      <I18nextProvider i18n={plI18n}>
+        <QueryClientProvider client={queryClient}>
+          <AddSeriesEpisodesDialog open onClose={vi.fn()} series={targetSeries} />
+        </QueryClientProvider>
+      </I18nextProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Second' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Second' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Third' }));
+
+    // Polish count=2 uses the `_few` plural form ("Dodaj 2 odcinki"), not `_other`.
+    expect(screen.getByRole('button', { name: 'Dodaj 2 odcinki' })).toBeInTheDocument();
   });
 });

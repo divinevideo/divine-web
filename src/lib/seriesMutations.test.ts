@@ -2,10 +2,11 @@
 
 import { describe, expect, it } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
-import type { VideoListMember } from '@/lib/parseVideoListFromEvent';
+import type { VideoList, VideoListMember } from '@/lib/parseVideoListFromEvent';
 import {
   buildNewSeriesTags,
   buildRepublishedEpisodeTags,
+  buildSeriesRevisionTags,
   reconcileSeriesEpisodeOrder,
 } from './seriesMutations';
 
@@ -75,6 +76,52 @@ describe('buildRepublishedEpisodeTags', () => {
     expect(nextTags).toContainEqual(['published_at', '1700000555']);
     expect(nextTags).toContainEqual(['a', `30005:${OWNER}:new-series`, '', 'series']);
   });
+
+  it('preserves case-sensitive d-tags in the target series coordinate', () => {
+    const original: NostrEvent = {
+      id: '1'.repeat(64),
+      pubkey: OWNER,
+      kind: 34236,
+      created_at: 1_700_000_555,
+      content: '',
+      sig: '2'.repeat(128),
+      tags: [['d', 'ep-1']],
+    };
+
+    const mixedCoord = `30005:${OWNER}:Midnight-Kitchen`;
+    const nextTags = buildRepublishedEpisodeTags(original, mixedCoord);
+    expect(nextTags).toContainEqual(['a', mixedCoord, '', 'series']);
+  });
+});
+
+describe('buildSeriesRevisionTags', () => {
+  it('preserves non-member a/e tags and episode relay hints on save', () => {
+    const list: VideoList = {
+      id: 'my-series',
+      name: 'My Series',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [
+        { type: 'a', value: ep(1), sourceTag: ['a', ep(1), 'wss://relay.divine.video', 'marker'] },
+      ],
+      memberCount: 1,
+      videoCoordinates: [ep(1)],
+      public: true,
+      sourceTags: [
+        ['d', 'my-series'],
+        ['title', 'My Series'],
+        ['series', 'true'],
+        ['a', `30000:${OWNER}:related-list`, 'wss://relay.divine.video'],
+        ['e', 'not-a-hex-event-id'],
+        ['a', ep(1), 'wss://relay.divine.video', 'marker'],
+      ],
+    };
+
+    const tags = buildSeriesRevisionTags(list, list.members);
+    expect(tags).toContainEqual(['a', `30000:${OWNER}:related-list`, 'wss://relay.divine.video']);
+    expect(tags).toContainEqual(['e', 'not-a-hex-event-id']);
+    expect(tags).toContainEqual(['a', ep(1), 'wss://relay.divine.video', 'marker']);
+  });
 });
 
 describe('reconcileSeriesEpisodeOrder', () => {
@@ -125,6 +172,30 @@ describe('reconcileSeriesEpisodeOrder', () => {
     expect(reconciled).toEqual([
       { type: 'a', value: ep(3) },
       { type: 'a', value: ep(1) },
+    ]);
+  });
+
+  it('preserves original sourceTag relay hints and anchors unloaded episodes in place during reorder', () => {
+    const latestMembers: VideoListMember[] = [
+      { type: 'a', value: ep(1), sourceTag: ['a', ep(1), 'wss://relay.one'] },
+      { type: 'a', value: ep(2), sourceTag: ['a', ep(2), 'wss://relay.two'] },
+      { type: 'a', value: ep(3), sourceTag: ['a', ep(3), 'wss://relay.three'] },
+    ];
+
+    // ep(2) was unloaded when the dialog opened, so user only reordered ep(3) ahead of ep(1).
+    const reconciled = reconcileSeriesEpisodeOrder({
+      latestMembers,
+      ownerPubkey: OWNER,
+      orderedEpisodeCoordinates: [ep(3), ep(1)],
+      removedCoordinates: new Set(),
+      reordered: true,
+      initialSeriesEpisodeCoordinates: [ep(1), ep(2), ep(3)],
+    });
+
+    expect(reconciled).toEqual([
+      { type: 'a', value: ep(3), sourceTag: ['a', ep(3), 'wss://relay.three'] },
+      { type: 'a', value: ep(2), sourceTag: ['a', ep(2), 'wss://relay.two'] },
+      { type: 'a', value: ep(1), sourceTag: ['a', ep(1), 'wss://relay.one'] },
     ]);
   });
 });

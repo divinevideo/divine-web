@@ -211,6 +211,60 @@ describe('VideoMetadataForm', () => {
       ownerPubkey: OWNER,
       listId: 'series-1',
       episodeCoordinates: [expect.stringMatching(new RegExp(`^34236:${OWNER}:`))],
+      knownSeries: expect.objectContaining({ id: 'series-1', pubkey: OWNER }),
     });
+  });
+
+  it('retries only the series append without re-uploading or re-publishing when append fails after video publish', async () => {
+    const createdSeries = {
+      id: 'series-1',
+      name: 'Midnight Kitchen',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      sourceTags: [['d', 'series-1'], ['series', 'true']],
+    };
+    mockCreateSeries.mockResolvedValueOnce(createdSeries);
+    mockUploadVideo.mockResolvedValueOnce({ url: 'https://example.com/ep1.mp4', duration: 6000 });
+    mockPublishVideo.mockResolvedValueOnce({});
+    mockAppendEpisodes
+      .mockRejectedValueOnce(new Error('temporary relay error'))
+      .mockResolvedValueOnce(createdSeries);
+
+    const onPublished = vi.fn();
+    render(
+      <VideoMetadataForm
+        segments={[{ blob: new Blob(['a']), blobUrl: 'blob:1' }]}
+        onCancel={vi.fn()}
+        onPublished={onPublished}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('videoMetadataForm.titleLabel'), {
+      target: { value: 'Episode 1' },
+    });
+    fireEvent.change(screen.getByLabelText('series.partOfSeriesLabel'), {
+      target: { value: 'new' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('series.newSeriesNamePlaceholder'), {
+      target: { value: 'Midnight Kitchen' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'videoMetadataForm.publishButton' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'series.retryAttachButton' })).toBeInTheDocument());
+    expect(onPublished).not.toHaveBeenCalled();
+
+    // Retry attaching must NOT re-upload or re-publish the video.
+    fireEvent.click(screen.getByRole('button', { name: 'series.retryAttachButton' }));
+    await waitFor(() => expect(onPublished).toHaveBeenCalledTimes(1));
+
+    expect(mockCreateSeries).toHaveBeenCalledTimes(1);
+    expect(mockUploadVideo).toHaveBeenCalledTimes(1);
+    expect(mockPublishVideo).toHaveBeenCalledTimes(1);
+    expect(mockAppendEpisodes).toHaveBeenCalledTimes(2);
+    expect(mockAppendEpisodes.mock.calls[1]?.[0]).toEqual(mockAppendEpisodes.mock.calls[0]?.[0]);
   });
 });

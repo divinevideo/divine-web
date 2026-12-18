@@ -103,13 +103,19 @@ describe('ManageSeriesEpisodesDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save order/i }));
 
     await waitFor(() => expect(mockSaveOrder).toHaveBeenCalledTimes(1));
-    expect(mockSaveOrder).toHaveBeenCalledWith({
+    expect(mockSaveOrder).toHaveBeenCalledWith(expect.objectContaining({
       ownerPubkey: OWNER,
       listId: 'midnight-kitchen',
       orderedEpisodeCoordinates: [`34236:${OWNER}:ep-3`, `34236:${OWNER}:ep-2`],
       removedCoordinates: [`34236:${OWNER}:ep-1`],
       reordered: true,
-    });
+      knownSeries: series,
+      initialSeriesEpisodeCoordinates: [
+        `34236:${OWNER}:ep-1`,
+        `34236:${OWNER}:ep-2`,
+        `34236:${OWNER}:ep-3`,
+      ],
+    }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

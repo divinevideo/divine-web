@@ -1816,6 +1816,10 @@
     "saveOrder": "Save order",
     "orderSavedTitle": "Series updated",
     "orderSavedDescription": "Your episode order is live.",
-    "orderSaveErrorTitle": "Could not save series"
+    "orderSaveErrorTitle": "Could not save series",
+    "attachErrorTitle": "Video is live, but series update failed",
+    "attachErrorDescription": "Your video published. Retry attaching it to the series without re-uploading.",
+    "retryAttachButton": "Retry attaching",
+    "finishWithoutAttachButton": "Done for now"
   }
 }

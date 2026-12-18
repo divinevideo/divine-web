@@ -2,6 +2,8 @@
 
 import type { NostrEvent } from '@nostrify/nostrify';
 import {
+  isVideoCoordinate,
+  isVideoEventId,
   videoListMemberToTag,
   type VideoList,
   type VideoListMember,
@@ -32,16 +34,23 @@ export function buildNewSeriesTags(params: {
   return tags;
 }
 
+function isParsedVideoMemberTag(tag: readonly string[]): boolean {
+  if (!tag[1]) return false;
+  if (tag[0] === 'e' && isVideoEventId(tag[1])) return true;
+  if (tag[0] === 'a' && isVideoCoordinate(tag[1])) return true;
+  return false;
+}
+
 /**
  * Rebuild a series list's tags while preserving all non-member/unknown tags
- * (`sourceTags`) and updating the member entries.
+ * (including non-video `a`/`e` tags) and updating the video member entries.
  */
 export function buildSeriesRevisionTags(
   latestList: VideoList,
   members: readonly VideoListMember[],
 ): string[][] {
   const nonMemberTags = (latestList.sourceTags ?? [])
-    .filter((tag) => tag[0] && tag[0] !== 'a' && tag[0] !== 'e')
+    .filter((tag) => tag[0] && !isParsedVideoMemberTag(tag))
     .map((tag) => [...tag]);
 
   if (!nonMemberTags.some((tag) => tag[0] === 'd')) {
@@ -57,7 +66,8 @@ export function buildSeriesRevisionTags(
 /**
  * Build replacement tags for an already-published video being added to a series:
  * preserves every existing tag including original `published_at`, backfills
- * `published_at` from `created_at` if missing, and replaces only the `series`-marked `a` tag.
+ * `published_at` from `created_at` if missing, and replaces only the `series`-marked `a` tag
+ * while preserving the target series coordinate's case-sensitive d-tag.
  */
 export function buildRepublishedEpisodeTags(
   originalEvent: NostrEvent,
@@ -81,7 +91,7 @@ export function buildRepublishedEpisodeTags(
     tags.push(['published_at', String(originalEvent.created_at)]);
   }
 
-  tags.push(['a', targetSeriesCoordinate.toLowerCase(), '', 'series']);
+  tags.push(['a', targetSeriesCoordinate, '', 'series']);
   return tags;
 }
 
@@ -93,9 +103,11 @@ function isOwnerEpisodeMember(member: VideoListMember, ownerPrefix: string): boo
  * Reconcile a creator's episode reorder/removal edits against the latest relay
  * revision of a series:
  * - Non-episode items (foreign videos, `e` tags) keep their slots.
+ * - Surviving episodes keep their original `sourceTag` (relay hints / extra fields).
  * - Removed episodes stay out; episodes deleted remotely stay out.
- * - When reordering, surviving episodes follow `orderedEpisodeCoordinates` and
- *   newly added remote episodes are appended at the end.
+ * - Unloaded episodes (present in `initialSeriesEpisodeCoordinates` but absent from
+ *   `orderedEpisodeCoordinates`) remain anchored in their episode slots during reorder.
+ * - Newly added remote episodes are appended at the end.
  * - When only removing (not reordering), surviving episodes keep the relay's latest order.
  */
 export function reconcileSeriesEpisodeOrder(params: {
@@ -104,14 +116,24 @@ export function reconcileSeriesEpisodeOrder(params: {
   orderedEpisodeCoordinates: readonly string[];
   removedCoordinates: ReadonlySet<string>;
   reordered: boolean;
+  initialSeriesEpisodeCoordinates?: readonly string[];
 }): VideoListMember[] {
-  const { latestMembers, ownerPubkey, orderedEpisodeCoordinates, removedCoordinates, reordered } = params;
+  const {
+    latestMembers,
+    ownerPubkey,
+    orderedEpisodeCoordinates,
+    removedCoordinates,
+    reordered,
+    initialSeriesEpisodeCoordinates,
+  } = params;
   const ownerPrefix = `${SHORT_VIDEO_KIND}:${ownerPubkey.toLowerCase()}:`;
 
+  const memberByCoord = new Map<string, VideoListMember>();
   const latestEpisodes: string[] = [];
   for (const member of latestMembers) {
     if (isOwnerEpisodeMember(member, ownerPrefix) && !removedCoordinates.has(member.value)) {
-      if (!latestEpisodes.includes(member.value)) {
+      if (!memberByCoord.has(member.value)) {
+        memberByCoord.set(member.value, member);
         latestEpisodes.push(member.value);
       }
     }
@@ -122,9 +144,17 @@ export function reconcileSeriesEpisodeOrder(params: {
     finalEpisodes = latestEpisodes;
   } else {
     const survivingSet = new Set(latestEpisodes);
+    const orderedSet = new Set(orderedEpisodeCoordinates);
+    const initialSet = new Set(initialSeriesEpisodeCoordinates ?? []);
+
+    // Unloaded episodes were in the series when the dialog opened, were not shown in
+    // `orderedEpisodeCoordinates`, and were not explicitly removed: anchor them in place.
+    const anchoredUnloaded = new Set(
+      latestEpisodes.filter((coord) => initialSet.has(coord) && !orderedSet.has(coord)),
+    );
+
     const orderedSurviving: string[] = [];
     const placed = new Set<string>();
-
     for (const coord of orderedEpisodeCoordinates) {
       if (survivingSet.has(coord) && !placed.has(coord)) {
         orderedSurviving.push(coord);
@@ -132,16 +162,36 @@ export function reconcileSeriesEpisodeOrder(params: {
       }
     }
 
+    const interleaved: string[] = [];
+    let orderedCursor = 0;
+    for (const coord of latestEpisodes) {
+      if (anchoredUnloaded.has(coord)) {
+        interleaved.push(coord);
+        placed.add(coord);
+      } else if (orderedCursor < orderedSurviving.length) {
+        interleaved.push(orderedSurviving[orderedCursor]);
+        orderedCursor += 1;
+      }
+    }
+    while (orderedCursor < orderedSurviving.length) {
+      interleaved.push(orderedSurviving[orderedCursor]);
+      orderedCursor += 1;
+    }
+
     // Append any episodes added concurrently on another device.
     for (const coord of latestEpisodes) {
       if (!placed.has(coord)) {
-        orderedSurviving.push(coord);
+        interleaved.push(coord);
         placed.add(coord);
       }
     }
 
-    finalEpisodes = orderedSurviving;
+    finalEpisodes = interleaved;
   }
+
+  const toMember = (coord: string): VideoListMember => (
+    memberByCoord.get(coord) ?? { type: 'a', value: coord }
+  );
 
   // Re-interleave surviving episodes into the episode slots of latestMembers so
   // non-episode items stay anchored in their positions.
@@ -154,13 +204,13 @@ export function reconcileSeriesEpisodeOrder(params: {
       continue;
     }
     if (episodeCursor < finalEpisodes.length) {
-      result.push({ type: 'a', value: finalEpisodes[episodeCursor] });
+      result.push(toMember(finalEpisodes[episodeCursor]));
       episodeCursor += 1;
     }
   }
 
   while (episodeCursor < finalEpisodes.length) {
-    result.push({ type: 'a', value: finalEpisodes[episodeCursor] });
+    result.push(toMember(finalEpisodes[episodeCursor]));
     episodeCursor += 1;
   }
 

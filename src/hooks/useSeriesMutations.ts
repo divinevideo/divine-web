@@ -16,6 +16,7 @@ import {
 } from '@/lib/parseVideoListFromEvent';
 import {
   buildSeriesCoordinate,
+  extractSeriesCoordinateFromTags,
   parseSeriesCoordinate,
   SERIES_LIST_KIND,
 } from '@/lib/series';
@@ -32,12 +33,49 @@ interface NostrQuerier {
   query: (filters: NostrFilter[], options: CachedNostrQueryOptions) => Promise<NostrEvent[]>;
 }
 
+// Track the newest locally published revision per series coordinate so read-after-write lag
+// on relays never causes immediate follow-up appends, adds, or reorders to fail or drop items.
+const recentPublishedSeries = new Map<string, VideoList>();
+
+export function resetSeriesMutationCacheForTests(): void {
+  recentPublishedSeries.clear();
+}
+
+function recordPublishedSeries(list: VideoList | null | undefined): void {
+  if (!list) return;
+  const coord = buildSeriesCoordinate(list.pubkey, list.id);
+  const existing = recentPublishedSeries.get(coord);
+  if (!existing || list.createdAt >= existing.createdAt) {
+    recentPublishedSeries.set(coord, list);
+  }
+}
+
+function selectNewestSeriesRevision(
+  relayRevision: VideoList | undefined,
+  knownRevision: VideoList | undefined,
+  recentLocalRevision: VideoList | undefined,
+): VideoList | null {
+  // Prefer local/recent revision on equal createdAt because Nostr timestamps are whole seconds
+  // and a relay may still serve the prior revision from the same second.
+  let best: VideoList | null = null;
+  for (const candidate of [relayRevision, knownRevision, recentLocalRevision]) {
+    if (!candidate) continue;
+    if (!best || candidate.createdAt >= best.createdAt) {
+      best = candidate;
+    }
+  }
+  return best;
+}
+
 async function fetchLatestSeries(
   nostr: NostrQuerier,
   ownerPubkey: string,
   listId: string,
   signal: AbortSignal,
+  knownRevision?: VideoList,
 ): Promise<VideoList> {
+  const coord = buildSeriesCoordinate(ownerPubkey, listId);
+  const recentLocal = recentPublishedSeries.get(coord);
   const events = await nostr.query(
     [{
       kinds: [SERIES_LIST_KIND],
@@ -47,7 +85,8 @@ async function fetchLatestSeries(
     }],
     { signal, requireComplete: true },
   );
-  const latest = deduplicateVideoLists(events)[0];
+  const relayLatest = deduplicateVideoLists(events)[0];
+  const latest = selectNewestSeriesRevision(relayLatest, knownRevision, recentLocal);
   if (!latest) {
     throw new Error('Series not found on relays');
   }
@@ -108,6 +147,7 @@ export function useCreateSeries() {
       if (!parsed) {
         throw new Error('Failed to parse created series');
       }
+      recordPublishedSeries(parsed);
       return parsed;
     },
     onSuccess: async (created) => {
@@ -136,10 +176,12 @@ export function useAppendEpisodesToSeries() {
       ownerPubkey,
       listId,
       episodeCoordinates,
+      knownSeries,
     }: {
       ownerPubkey: string;
       listId: string;
       episodeCoordinates: string[];
+      knownSeries?: VideoList;
     }) => {
       if (!user) throw new Error('Must be logged in to update a series');
       if (user.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) {
@@ -147,7 +189,13 @@ export function useAppendEpisodesToSeries() {
       }
 
       const signal = AbortSignal.timeout(8000);
-      const latest = await fetchLatestSeries(nostr as NostrQuerier, ownerPubkey, listId, signal);
+      const latest = await fetchLatestSeries(
+        nostr as NostrQuerier,
+        ownerPubkey,
+        listId,
+        signal,
+        knownSeries,
+      );
       const existingCoords = new Set(
         latest.members.filter((m) => m.type === 'a').map((m) => m.value),
       );
@@ -167,7 +215,9 @@ export function useAppendEpisodesToSeries() {
         tags,
       });
 
-      return parseVideoListFromEvent(published);
+      const updated = parseVideoListFromEvent(published);
+      recordPublishedSeries(updated);
+      return updated;
     },
     onSuccess: async (updated, variables) => {
       const coord = buildSeriesCoordinate(variables.ownerPubkey, variables.listId);
@@ -188,6 +238,8 @@ export function useAppendEpisodesToSeries() {
 export interface AddPublishedVideosOutcome {
   succeeded: string[];
   failed: Array<{ coordinate: string; error: string }>;
+  cleanupFailed: string[];
+  updatedSeries: VideoList | null;
 }
 
 export function useAddPublishedVideosToSeries() {
@@ -213,6 +265,7 @@ export function useAddPublishedVideosToSeries() {
       const targetCoordinate = buildSeriesCoordinate(owner, targetSeries.id);
       const succeeded: string[] = [];
       const failed: Array<{ coordinate: string; error: string }> = [];
+      const cleanupFailed: string[] = [];
       const movedFromSeries = new Map<string, Set<string>>();
 
       for (const video of videos) {
@@ -226,6 +279,8 @@ export function useAddPublishedVideosToSeries() {
             video.vineId,
             signal,
           );
+          // Read prior series membership from the freshest video revision rather than stale picker cache.
+          const freshSeriesCoord = extractSeriesCoordinateFromTags(newestEvent.tags, owner) ?? video.seriesCoordinate;
           const updatedTags = buildRepublishedEpisodeTags(newestEvent, targetCoordinate);
           await publishEvent({
             kind: SHORT_VIDEO_KIND,
@@ -234,7 +289,7 @@ export function useAddPublishedVideosToSeries() {
           });
           succeeded.push(episodeCoord);
 
-          const priorCoord = parseSeriesCoordinate(video.seriesCoordinate, owner)?.coordinate;
+          const priorCoord = parseSeriesCoordinate(freshSeriesCoord, owner)?.coordinate;
           if (priorCoord && priorCoord !== targetCoordinate) {
             const set = movedFromSeries.get(priorCoord) ?? new Set<string>();
             set.add(episodeCoord);
@@ -248,9 +303,16 @@ export function useAddPublishedVideosToSeries() {
         }
       }
 
+      let updatedSeries: VideoList | null = null;
       if (succeeded.length > 0) {
         const signal = AbortSignal.timeout(8000);
-        const latestTarget = await fetchLatestSeries(nostr as NostrQuerier, owner, targetSeries.id, signal);
+        const latestTarget = await fetchLatestSeries(
+          nostr as NostrQuerier,
+          owner,
+          targetSeries.id,
+          signal,
+          targetSeries,
+        );
         const existingCoords = new Set(
           latestTarget.members.filter((m) => m.type === 'a').map((m) => m.value),
         );
@@ -262,11 +324,13 @@ export function useAddPublishedVideosToSeries() {
           }
         }
         const tags = buildSeriesRevisionTags(latestTarget, [...latestTarget.members, ...additions]);
-        await publishEvent({
+        const publishedTarget = await publishEvent({
           kind: SERIES_LIST_KIND,
           content: '',
           tags,
         });
+        updatedSeries = parseVideoListFromEvent(publishedTarget);
+        recordPublishedSeries(updatedSeries);
 
         // Remove moved episodes from their previous series (one revision per previous series).
         for (const [priorCoord, movedCoords] of movedFromSeries) {
@@ -284,21 +348,25 @@ export function useAddPublishedVideosToSeries() {
               (member) => !(member.type === 'a' && movedCoords.has(member.value)),
             );
             const priorTags = buildSeriesRevisionTags(latestPrior, nextPriorMembers);
-            await publishEvent({
+            const publishedPrior = await publishEvent({
               kind: SERIES_LIST_KIND,
               content: '',
               tags: priorTags,
             });
+            recordPublishedSeries(parseVideoListFromEvent(publishedPrior));
           } catch {
-            // Keep target series append intact even if old series cleanup fails.
+            cleanupFailed.push(priorCoord);
           }
         }
       }
 
-      return { succeeded, failed };
+      return { succeeded, failed, cleanupFailed, updatedSeries };
     },
-    onSuccess: async (_, variables) => {
+    onSuccess: async (outcome, variables) => {
       const targetCoord = buildSeriesCoordinate(variables.targetSeries.pubkey, variables.targetSeries.id);
+      if (outcome.updatedSeries) {
+        queryClient.setQueryData<VideoList | null>(seriesListQueryKey(targetCoord), outcome.updatedSeries);
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['video-lists'] }),
         queryClient.invalidateQueries({ queryKey: ['list-detail'] }),
@@ -323,12 +391,16 @@ export function useSaveSeriesEpisodeOrder() {
       orderedEpisodeCoordinates,
       removedCoordinates,
       reordered,
+      knownSeries,
+      initialSeriesEpisodeCoordinates,
     }: {
       ownerPubkey: string;
       listId: string;
       orderedEpisodeCoordinates: string[];
       removedCoordinates: string[];
       reordered: boolean;
+      knownSeries?: VideoList;
+      initialSeriesEpisodeCoordinates?: string[];
     }) => {
       if (!user) throw new Error('Must be logged in to reorder a series');
       if (user.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) {
@@ -336,13 +408,20 @@ export function useSaveSeriesEpisodeOrder() {
       }
 
       const signal = AbortSignal.timeout(8000);
-      const latest = await fetchLatestSeries(nostr as NostrQuerier, ownerPubkey, listId, signal);
+      const latest = await fetchLatestSeries(
+        nostr as NostrQuerier,
+        ownerPubkey,
+        listId,
+        signal,
+        knownSeries,
+      );
       const nextMembers = reconcileSeriesEpisodeOrder({
         latestMembers: latest.members,
         ownerPubkey,
         orderedEpisodeCoordinates,
         removedCoordinates: new Set(removedCoordinates),
         reordered,
+        initialSeriesEpisodeCoordinates,
       });
 
       const tags = buildSeriesRevisionTags(latest, nextMembers);
@@ -352,7 +431,9 @@ export function useSaveSeriesEpisodeOrder() {
         tags,
       });
 
-      return parseVideoListFromEvent(published);
+      const updated = parseVideoListFromEvent(published);
+      recordPublishedSeries(updated);
+      return updated;
     },
     onSuccess: async (updated, variables) => {
       const coord = buildSeriesCoordinate(variables.ownerPubkey, variables.listId);

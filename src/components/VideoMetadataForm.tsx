@@ -15,6 +15,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAppendEpisodesToSeries, useCreateSeries } from '@/hooks/useSeriesMutations';
 import { SeriesPickerField, type SeriesSelection } from '@/components/series/SeriesPickerField';
 import { generateVineId } from '@/lib/publishVideoTags';
+import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { buildSeriesCoordinate } from '@/lib/series';
 import { SHORT_VIDEO_KIND } from '@/types/video';
 import { Progress } from '@/components/ui/progress';
@@ -45,6 +46,10 @@ export function VideoMetadataForm({
   const [hashtagInput, setHashtagInput] = useState('');
   const [hashtags, setHashtags] = useState<string[]>([]);
   const [seriesSelection, setSeriesSelection] = useState<SeriesSelection>({ mode: 'none' });
+  const [pendingSeriesAttach, setPendingSeriesAttach] = useState<{
+    targetSeries: VideoList;
+    episodeCoordinate: string;
+  } | null>(null);
   const [isDesktop, setIsDesktop] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
@@ -131,9 +136,39 @@ export function VideoMetadataForm({
       return;
     }
 
+    // If the video already published but attaching it to the series failed, retry ONLY the append
+    // so we never re-upload the video or mint a duplicate vineId.
+    if (pendingSeriesAttach) {
+      try {
+        await appendEpisodes({
+          ownerPubkey: pendingSeriesAttach.targetSeries.pubkey,
+          listId: pendingSeriesAttach.targetSeries.id,
+          episodeCoordinates: [pendingSeriesAttach.episodeCoordinate],
+          knownSeries: pendingSeriesAttach.targetSeries,
+        });
+        setPendingSeriesAttach(null);
+        toast({
+          title: t('videoMetadataForm.publishSuccessTitle'),
+          description: t('videoMetadataForm.publishSuccessDescription'),
+        });
+        onPublished();
+      } catch {
+        toast({
+          title: t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' }),
+          description: t('series.attachErrorDescription', {
+            defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
+          }),
+          variant: 'destructive',
+        });
+      }
+      return;
+    }
+
+    let targetSeries = seriesSelection.mode === 'existing' ? seriesSelection.series : null;
+    let publishedEpisodeCoordinate: string | null = null;
+
     try {
       // Step 0: If publishing into a new series, confirm series creation on relays first.
-      let targetSeries = seriesSelection.mode === 'existing' ? seriesSelection.series : null;
       if (seriesSelection.mode === 'new') {
         targetSeries = await createSeries({ name: seriesSelection.name.trim() });
         setSeriesSelection({ mode: 'existing', series: targetSeries });
@@ -161,22 +196,9 @@ export function VideoMetadataForm({
         seriesCoordinate,
       });
 
-      // Step 3: Append the published video's coordinate to the series list
       if (targetSeries && user?.pubkey) {
-        const episodeCoordinate = `${SHORT_VIDEO_KIND}:${user.pubkey.toLowerCase()}:${vineId}`;
-        await appendEpisodes({
-          ownerPubkey: targetSeries.pubkey,
-          listId: targetSeries.id,
-          episodeCoordinates: [episodeCoordinate],
-        });
+        publishedEpisodeCoordinate = `${SHORT_VIDEO_KIND}:${user.pubkey.toLowerCase()}:${vineId}`;
       }
-
-      toast({
-        title: t('videoMetadataForm.publishSuccessTitle'),
-        description: t('videoMetadataForm.publishSuccessDescription'),
-      });
-
-      onPublished();
     } catch (error) {
       console.error('Failed to publish video:', error);
       toast({
@@ -184,7 +206,42 @@ export function VideoMetadataForm({
         description: error instanceof Error ? error.message : t('videoMetadataForm.publishErrorDescription'),
         variant: 'destructive',
       });
+      return;
     }
+
+    // Step 3: Append the published video's coordinate to the series list.
+    // Separated from Step 2 so a relay failure here never triggers a duplicate video upload/publish.
+    if (targetSeries && publishedEpisodeCoordinate) {
+      try {
+        await appendEpisodes({
+          ownerPubkey: targetSeries.pubkey,
+          listId: targetSeries.id,
+          episodeCoordinates: [publishedEpisodeCoordinate],
+          knownSeries: targetSeries,
+        });
+      } catch (error) {
+        console.error('Failed to append published video to series:', error);
+        setPendingSeriesAttach({
+          targetSeries,
+          episodeCoordinate: publishedEpisodeCoordinate,
+        });
+        toast({
+          title: t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' }),
+          description: t('series.attachErrorDescription', {
+            defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
+          }),
+          variant: 'destructive',
+        });
+        return;
+      }
+    }
+
+    toast({
+      title: t('videoMetadataForm.publishSuccessTitle'),
+      description: t('videoMetadataForm.publishSuccessDescription'),
+    });
+
+    onPublished();
   };
 
   const currentProgress = isUploading 
@@ -297,8 +354,52 @@ export function VideoMetadataForm({
           <SeriesPickerField
             value={seriesSelection}
             onChange={setSeriesSelection}
-            disabled={isProcessing}
+            disabled={isProcessing || Boolean(pendingSeriesAttach)}
           />
+
+          {pendingSeriesAttach && (
+            <div
+              role="alert"
+              className="space-y-3 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm"
+            >
+              <div className="flex items-start gap-2 text-destructive">
+                <Warning className="h-4 w-4 mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">
+                    {t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' })}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {t('series.attachErrorDescription', {
+                      defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
+                    })}
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isProcessing}
+                  onClick={() => {
+                    setPendingSeriesAttach(null);
+                    onPublished();
+                  }}
+                >
+                  {t('series.finishWithoutAttachButton', { defaultValue: 'Done for now' })}
+                </Button>
+                <Button
+                  type="button"
+                  variant="sticker"
+                  size="sm"
+                  disabled={isProcessing}
+                  onClick={() => void handlePublish()}
+                >
+                  {t('series.retryAttachButton', { defaultValue: 'Retry attaching' })}
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* Upload Progress */}
           {isProcessing && (

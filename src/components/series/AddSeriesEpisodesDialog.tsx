@@ -176,9 +176,10 @@ export function AddSeriesEpisodesDialog({
     void runAdd();
   };
 
-  const addButtonLabel = selectedCoords.length === 1
-    ? t('series.addCountEpisodes_one', { count: 1, defaultValue: 'Add {{count}} episode' })
-    : t('series.addCountEpisodes_other', { count: selectedCoords.length, defaultValue: 'Add {{count}} episodes' });
+      const addButtonLabel = t('series.addCountEpisodes', {
+        count: selectedCoords.length,
+        defaultValue: 'Add {{count}} episodes',
+      });
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>

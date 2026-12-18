@@ -7,7 +7,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import {
+  resetSeriesMutationCacheForTests,
   useAddPublishedVideosToSeries,
+  useAppendEpisodesToSeries,
   useCreateSeries,
   useSaveSeriesEpisodeOrder,
 } from './useSeriesMutations';
@@ -44,6 +46,7 @@ function createWrapper(queryClient: QueryClient) {
 describe('useSeriesMutations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetSeriesMutationCacheForTests();
   });
 
   it('creates a series only after relay acceptance and rejects without caching on relay failure', async () => {
@@ -245,5 +248,137 @@ describe('useSeriesMutations', () => {
       ['a', `34236:${OWNER}:ep-3`],
       ['a', `34236:${OWNER}:ep-1`],
     ]);
+  });
+
+  it('succeeds when a relay does not immediately serve events it just accepted (create -> append -> reorder)', async () => {
+    const queryClient = new QueryClient();
+    const wrapper = createWrapper(queryClient);
+
+    // Relay always lags behind and returns [] on reads.
+    mockQuery.mockResolvedValue([]);
+
+    let seq = 1;
+    mockPublish.mockImplementation(async (event: Omit<NostrEvent, 'id' | 'pubkey' | 'sig'>) => {
+      seq += 1;
+      return {
+        ...event,
+        id: String(seq).repeat(64).slice(0, 64),
+        pubkey: OWNER,
+        created_at: 100 + seq,
+        sig: '8'.repeat(128),
+      };
+    });
+
+    const createHook = renderHook(() => useCreateSeries(), { wrapper });
+    const appendHook = renderHook(() => useAppendEpisodesToSeries(), { wrapper });
+    const saveHook = renderHook(() => useSaveSeriesEpisodeOrder(), { wrapper });
+
+    const created = await act(async () => createHook.result.current.mutateAsync({ name: 'Fresh Series' }));
+    const afterAppend = await act(async () => appendHook.result.current.mutateAsync({
+      ownerPubkey: OWNER,
+      listId: created.id,
+      episodeCoordinates: [`34236:${OWNER}:ep-1`, `34236:${OWNER}:ep-2`],
+      knownSeries: created,
+    }));
+    expect(afterAppend?.videoCoordinates).toEqual([
+      `34236:${OWNER}:ep-1`,
+      `34236:${OWNER}:ep-2`,
+    ]);
+
+    // Immediate reorder save still sees the just-appended episodes even though the relay returned [].
+    const afterReorder = await act(async () => saveHook.result.current.mutateAsync({
+      ownerPubkey: OWNER,
+      listId: created.id,
+      orderedEpisodeCoordinates: [`34236:${OWNER}:ep-2`, `34236:${OWNER}:ep-1`],
+      removedCoordinates: [],
+      reordered: true,
+    }));
+    expect(afterReorder?.videoCoordinates).toEqual([
+      `34236:${OWNER}:ep-2`,
+      `34236:${OWNER}:ep-1`,
+    ]);
+  });
+
+  it('reads prior series from the freshly fetched video revision instead of stale picker cache', async () => {
+    const freshOldSeries = `30005:${OWNER}:real-old-series`;
+    const targetSeries: VideoList = {
+      id: 'target-series',
+      name: 'Target Series',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      sourceTags: [['d', 'target-series'], ['title', 'Target Series'], ['playorder', 'manual'], ['series', 'true']],
+    };
+    const epEvent: NostrEvent = {
+      id: '2'.repeat(64),
+      pubkey: OWNER,
+      kind: 34236,
+      created_at: 150,
+      content: 'Ep 1',
+      sig: '3'.repeat(128),
+      tags: [
+        ['d', 'ep-1'],
+        ['title', 'First'],
+        ['published_at', '150'],
+        ['a', freshOldSeries, '', 'series'],
+      ],
+    };
+
+    mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[]; '#d'?: string[] }>) => {
+      const f = filters[0];
+      if (f?.kinds?.includes(34236)) return [epEvent];
+      if (f?.kinds?.includes(30005) && f['#d']?.includes('real-old-series')) {
+        return [{
+          id: '6'.repeat(64),
+          pubkey: OWNER,
+          kind: 30005,
+          created_at: 100,
+          content: '',
+          sig: '7'.repeat(128),
+          tags: [
+            ['d', 'real-old-series'],
+            ['title', 'Real Old Series'],
+            ['series', 'true'],
+            ['a', `34236:${OWNER}:ep-1`],
+          ],
+        }];
+      }
+      // Target series not served yet by lagging relay -> falls back to targetSeries knownRevision.
+      return [];
+    });
+
+    mockPublish.mockImplementation(async (event: Omit<NostrEvent, 'id' | 'pubkey' | 'sig'>) => ({
+      ...event,
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 200,
+      sig: '8'.repeat(128),
+    }));
+
+    const queryClient = new QueryClient();
+    const { result } = renderHook(() => useAddPublishedVideosToSeries(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    const outcome = await act(async () => result.current.mutateAsync({
+      targetSeries,
+      // Stale picker cache had seriesCoordinate: undefined, but freshest event has real-old-series!
+      videos: [{
+        id: '2'.repeat(64),
+        pubkey: OWNER,
+        vineId: 'ep-1',
+        seriesCoordinate: undefined,
+      }],
+    }));
+
+    expect(outcome.succeeded).toEqual([`34236:${OWNER}:ep-1`]);
+    expect(outcome.cleanupFailed).toEqual([]);
+    // Third publish cleaned up real-old-series!
+    expect(mockPublish).toHaveBeenCalledTimes(3);
+    expect(mockPublish.mock.calls[2]?.[0].tags).toContainEqual(['d', 'real-old-series']);
+    expect(mockPublish.mock.calls[2]?.[0].tags).not.toContainEqual(['a', `34236:${OWNER}:ep-1`]);
   });
 });
