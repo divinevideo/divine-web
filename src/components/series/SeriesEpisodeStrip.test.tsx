@@ -237,6 +237,31 @@ describe('SeriesEpisodeStrip', () => {
     expect(within(drawer).getByRole('button', { name: /^Ep 3 Chapter 3 Playing$/ })).toBeInTheDocument();
   });
 
+  it('loads episode thumbnails lazily so they do not compete with the playing episode', () => {
+    const { container } = render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={[makeVideo(1), makeVideo(2), makeVideo(3)]}
+          currentIndex={0}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
+
+    const thumbnails = [
+      ...container.querySelectorAll('img'),
+      ...screen.getByRole('dialog').querySelectorAll('img'),
+    ];
+    expect(thumbnails).toHaveLength(6);
+    for (const thumbnail of thumbnails) {
+      expect(thumbnail).toHaveAttribute('loading', 'lazy');
+      expect(thumbnail).toHaveAttribute('decoding', 'async');
+    }
+  });
+
   it('suppresses the Start from Ep 1 nudge when Episode 1 is in legacy watched history without a timestamp', () => {
     localStorage.setItem(
       'divine-watched-videos:viewer-1',
