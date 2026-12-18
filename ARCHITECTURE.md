@@ -232,6 +232,7 @@ for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
 apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
 creator's series, the kind `30005` lists they tagged `["series", "true"]`.
+Creators can also create a series and return to their own empty series here.
 Opening a series at `/list/:pubkey/:listId` shows only its creator's own
 episodes, numbered in list order. Series hydration resolves only the creator's
 kind `34236` address members. `?play=<listIndex>`, the mobile app's series-chip
