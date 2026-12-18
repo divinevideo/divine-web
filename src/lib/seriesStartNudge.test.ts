@@ -40,6 +40,14 @@ describe('seriesStartNudge storage', () => {
     expect(wasSeriesStartNudgeShown(`30005:${CREATOR}:series-204`, 'viewer-1')).toBe(true);
   });
 
+  it('keeps case-sensitive series identifiers distinct', () => {
+    const upper = `30005:${CREATOR}:Show`;
+    const lower = `30005:${CREATOR}:show`;
+    markSeriesStartNudgeShown(upper, 'viewer-1');
+    expect(wasSeriesStartNudgeShown(upper, 'viewer-1')).toBe(true);
+    expect(wasSeriesStartNudgeShown(lower, 'viewer-1')).toBe(false);
+  });
+
   it('survives corrupt or blocked localStorage without throwing', () => {
     localStorage.setItem('divine-series-start-nudge-v1:viewer-1', '{bad');
     expect(wasSeriesStartNudgeShown(COORD, 'viewer-1')).toBe(false);
