@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
-import { createCachedNostr } from '@/lib/cachedNostr';
+import { createCachedNostr, type CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
 import {
   isFunnelcakeAvailable,
@@ -187,7 +187,7 @@ describe('useSeriesDiscovery', () => {
             item_count: 5,
             member_count: 0,
             is_series: true,
-            updated_at: '2026-12-10T10:00:00Z',
+            updated_at: 100,
             // REST previews intentionally out of order, include a removed episode, a foreign preview,
             // a muted event, and an age-restricted hidden episode.
             previews: [
@@ -235,7 +235,7 @@ describe('useSeriesDiscovery', () => {
             item_count: 1,
             member_count: 0,
             is_series: true,
-            updated_at: '2026-12-10T07:00:00Z',
+            updated_at: 100,
             previews: [],
           },
         ],
@@ -515,7 +515,7 @@ describe('useSeriesDiscovery', () => {
                 item_count: 3,
                 member_count: 0,
                 is_series: true,
-                updated_at: '2026-12-10T10:00:00Z',
+                updated_at: 200,
                 previews: [
                   { id: ep1Id, pubkey: CREATOR, title: 'Ep 1', thumbnail: 'https://media.divine.video/1.jpg' },
                   { id: ep2Id, pubkey: CREATOR, title: 'Ep 2', thumbnail: 'https://media.divine.video/2.jpg' },
@@ -626,7 +626,7 @@ describe('useSeriesDiscovery', () => {
               item_count: 9,
               member_count: 0,
               is_series: true,
-              updated_at: '2026-12-10T10:00:00Z',
+              updated_at: 200,
               previews: [
                 { id: restrictedId, pubkey: CREATOR, title: 'Age Gated', thumbnail: 'https://media.divine.video/1.jpg' },
                 { id: blockedId, pubkey: CREATOR, title: 'Blocked', thumbnail: 'https://media.divine.video/2.jpg' },
@@ -1192,6 +1192,13 @@ describe('useSeriesDiscovery', () => {
     const qc4 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const pass4 = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc4) });
     await waitFor(() => expect(pass4.result.current.isSuccess).toBe(true));
+    // While relay lags behind REST C@300, Discovery retains REST's newer summary and omits unverified counts.
+    expect(pass4.result.current.series).toHaveLength(1);
+    expect(pass4.result.current.series[0]).toMatchObject({
+      title: 'Recreation C',
+      eventId: restC,
+      episodeCount: undefined,
+    });
 
     // Delete older laggingB2, relay now serves Recreation C -> C MUST remain visible!
     mockFetch.mockResolvedValueOnce({
@@ -1351,7 +1358,7 @@ describe('useSeriesDiscovery', () => {
     }];
 
     const cached = createCachedNostr({
-      query: async (filters) => {
+      query: async (filters, _opts?: CachedNostrQueryOptions) => {
         const out: NostrEvent[] = [];
         for (const filter of filters) {
           if (filter.kinds?.includes(30005)) {

@@ -25,6 +25,7 @@ import {
 import {
   getKnownHydratedSeriesEventIds,
   getLocalSeriesDeletedAt,
+  isNewerSeriesRevision,
   isSeriesEventDeleted,
   markSeriesDeleted,
   markSeriesEventDeleted,
@@ -510,14 +511,27 @@ export function useSeriesDiscovery() {
         if (hydratedList && hydratedEventId) {
           recordObservedSeriesRevision(coord, owner, hydratedEventId, hydratedList.createdAt);
         }
+        // When REST is strictly newer than a lagging relay revision, retain REST's summary
+        // and omit unverified counts/autoplay targets until relay membership catches up.
+        const isRestAheadOfRelay = Boolean(
+          hydratedList
+          && hydratedEventId
+          && card.event_id
+          && hydratedEventId !== card.event_id
+          && restUpdatedAt > 0
+          && isNewerSeriesRevision(
+            { eventId: card.event_id, createdAt: restUpdatedAt },
+            { eventId: hydratedEventId, createdAt: hydratedList.createdAt },
+          ),
+        );
         const eventDeleted = Boolean(card.event_id && deletedEventKeySet.has(`${owner}:${card.event_id}`));
         const item = buildDiscoveredSeriesItem(
           card,
-          hydratedList,
+          isRestAheadOfRelay ? undefined : hydratedList,
           previewVideosById,
           deletedAtByCoord.get(coord),
           eventDeleted,
-          hydratedEventId,
+          isRestAheadOfRelay ? undefined : hydratedEventId,
           moderationVerifiedByVideoId,
         );
         if (item) {

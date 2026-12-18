@@ -6,6 +6,11 @@ import type { NostrEvent } from '@nostrify/nostrify';
 
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { parseVideoListFromEvent } from '@/lib/parseVideoListFromEvent';
+import {
+  markSeriesEventDeleted,
+  recordObservedSeriesRevision,
+  resetDeletedSeriesForTests,
+} from '@/lib/seriesDiscoveryCache';
 import ListDetailPage from './ListDetailPage';
 
 const OWNER = 'a'.repeat(64);
@@ -195,6 +200,7 @@ describe('ListDetailPage permissions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockQuery.mockReset();
+    resetDeletedSeriesForTests();
     localStorage.clear();
     compilationVideoIds.value = [];
     mutedEventIds.clear();
@@ -1129,5 +1135,75 @@ describe('ListDetailPage permissions', () => {
       1,
       expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
     );
+  });
+
+  it('refuses coordinate autoplay when a lagging complete read returns a predecessor of a deleted series while allowing a newer recreation', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const revBId = 'b'.repeat(64);
+    const revCId = 'c'.repeat(64);
+    const revDId = 'd'.repeat(64);
+    const coord = `30005:${OWNER}:list-1`;
+    recordObservedSeriesRevision(coord, OWNER, revCId, 300);
+    markSeriesEventDeleted(OWNER, revCId);
+
+    const laggingB: NostrEvent = {
+      id: revBId,
+      pubkey: OWNER,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Lagging Predecessor B'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const recreatedD: NostrEvent = {
+      ...laggingB,
+      id: revDId,
+      created_at: 400,
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Recreated D'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epA]);
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+
+    // Lagging predecessor B@200 -> must NOT autoplay!
+    const laggingView = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+      listEvent: laggingB,
+    });
+    expect(await screen.findByText('Lagging Predecessor B')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockQuery).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ requireComplete: true }),
+      );
+    });
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    laggingView.unmount();
+
+    // Newer recreation D@400 -> opens fullscreen!
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+      listEvent: recreatedD,
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
   });
 });

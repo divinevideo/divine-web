@@ -774,6 +774,41 @@ describe('useVideoLists hooks', () => {
         sourceTags: [['d', 'predecessor-series'], ['series', 'true']],
       });
       expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      mockPublishAsync.mockClear();
+
+      // Case 5 (no deletion): session observed a newer 2-episode revision at t=300; a lagging
+      // relay returning an older 1-episode revision at t=200 must be rejected so metadata edits
+      // cannot drop episodes or undo a newer conversion!
+      const liveCoord = `30005:${TEST_PUBKEY}:lagging-live`;
+      const newerTwoEpId = 'e'.repeat(64);
+      const olderOneEpId = 'f'.repeat(64);
+      recordObservedSeriesRevision(liveCoord, TEST_PUBKEY, newerTwoEpId, 300);
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: olderOneEpId,
+          created_at: 200,
+          tags: [
+            ['d', 'lagging-live'],
+            ['title', 'Old 1-Ep'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'lagging-live',
+          name: 'Renamed On Lagging Read',
+          videoCoordinates: [],
+          members: [
+            { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` },
+            { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2` },
+          ],
+          sourceTags: [['d', 'lagging-live'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
       resetDeletedSeriesForTests();
     });
   });

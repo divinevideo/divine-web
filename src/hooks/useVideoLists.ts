@@ -21,7 +21,9 @@ import {
 import { resolveListPermissions } from '@/lib/listPermissions';
 import { buildSeriesCoordinate, isSeriesList } from '@/lib/series';
 import {
+  getLatestObservedSeriesRevision,
   getLocalSeriesDeletedAt,
+  isNewerSeriesRevision,
   isSeriesEventDeleted,
   markSeriesDeleted,
   markSeriesEventDeleted,
@@ -380,7 +382,30 @@ async function fetchAuthoritativeEditableSeries(
     return null;
   }
 
-  const existingSeries = deduplicateVideoLists(survivingEvents).find((list) => list.id === listId);
+  // Pick the newest surviving owner event deterministically (highest created_at, lowest id tie-break)
+  // and reject lagging responses older than the latest revision already observed in this session
+  // (e.g., an older revision missing episodes or predating a conversion to an ordinary list).
+  let winningEvent = survivingEvents[0];
+  for (let i = 1; i < survivingEvents.length; i += 1) {
+    const candidate = survivingEvents[i];
+    if (
+      isNewerSeriesRevision(
+        { eventId: candidate.id, createdAt: candidate.created_at },
+        { eventId: winningEvent.id, createdAt: winningEvent.created_at },
+      )
+    ) {
+      winningEvent = candidate;
+    }
+  }
+  const latestObserved = getLatestObservedSeriesRevision(coordinate);
+  if (
+    latestObserved
+    && isNewerSeriesRevision(latestObserved, { eventId: winningEvent.id, createdAt: winningEvent.created_at })
+  ) {
+    return null;
+  }
+
+  const existingSeries = deduplicateVideoLists([winningEvent]).find((list) => list.id === listId);
   if (!existingSeries || !isSeriesList(existingSeries)) {
     return null;
   }
@@ -464,12 +489,21 @@ export function useCreateVideoList() {
         sourceTags: effectiveSourceTags,
       }, listMembers);
 
-      await publishEvent({
+      const publishedEvent = await publishEvent({
         kind: 30005,
         content: '', // Empty for public lists
         tags,
         expectedPubkey: user.pubkey,
       });
+
+      if (publishedEvent?.id && publishedEvent?.created_at) {
+        recordObservedSeriesRevision(
+          buildSeriesCoordinate(user.pubkey, id),
+          user.pubkey,
+          publishedEvent.id,
+          publishedEvent.created_at,
+        );
+      }
 
       // Return the created list data for optimistic update
       return toVideoListSnapshot({

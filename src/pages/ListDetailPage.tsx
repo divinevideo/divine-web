@@ -20,6 +20,11 @@ import {
   getSeriesEpisodeCoordinates,
   isSeriesList,
 } from '@/lib/series';
+import {
+  getLocalSeriesDeletedAt,
+  isSeriesEventDeleted,
+  recordObservedSeriesRevision,
+} from '@/lib/seriesDiscoveryCache';
 import { EditListDialog } from '@/components/EditListDialog';
 import { DeleteListDialog } from '@/components/DeleteListDialog';
 import { VideoGrid } from '@/components/VideoGrid';
@@ -335,8 +340,15 @@ export default function ListDetailPage() {
         relays: listLookupRelays,
         requireComplete: true,
       } as Parameters<typeof nostr.query>[1]);
-      if (ownerEvents.length === 0) return null;
-      const ownerEvent = latestEvent(ownerEvents);
+      const coord = buildSeriesCoordinate(pubkey, listId);
+      const localDeletedAt = getLocalSeriesDeletedAt(coord);
+      const survivingOwnerEvents = ownerEvents.filter((event) => {
+        recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at);
+        if (isSeriesEventDeleted(event.pubkey, event.id)) return false;
+        return localDeletedAt === undefined || event.created_at > localDeletedAt;
+      });
+      if (survivingOwnerEvents.length === 0) return null;
+      const ownerEvent = latestEvent(survivingOwnerEvents);
       const verifiedOwnerList = ownerEvent ? parseVideoListFromEvent(ownerEvent) : null;
       if (verifiedOwnerList) {
         if (isSeriesList(verifiedOwnerList) || !verifiedOwnerList.isCollaborative) {

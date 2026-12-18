@@ -13,12 +13,31 @@ function eventDeletionKey(ownerPubkey: string, eventId: string): string {
   return `${ownerPubkey.toLowerCase()}:${eventId}`;
 }
 
-function isNewerRevision(
-  candidate: { eventId: string; createdAt: number },
-  other: { eventId: string; createdAt: number },
+export interface ObservedSeriesRevision {
+  eventId: string;
+  createdAt: number;
+}
+
+export function isNewerSeriesRevision(
+  candidate: ObservedSeriesRevision,
+  other: ObservedSeriesRevision,
 ): boolean {
   return candidate.createdAt > other.createdAt
     || (candidate.createdAt === other.createdAt && candidate.eventId < other.eventId);
+}
+
+export function getLatestObservedSeriesRevision(
+  seriesCoordinate: string,
+): ObservedSeriesRevision | undefined {
+  const revisions = observedRevisionsByCoord.get(seriesCoordinate);
+  if (!revisions || revisions.size === 0) return undefined;
+  let latest: ObservedSeriesRevision | undefined;
+  for (const rev of revisions.values()) {
+    if (!latest || isNewerSeriesRevision(rev, latest)) {
+      latest = rev;
+    }
+  }
+  return latest;
 }
 
 export function markSeriesDeleted(
@@ -64,9 +83,9 @@ export function recordObservedSeriesRevision(
   const current = revisions.get(eventId)!;
   for (const other of revisions.values()) {
     if (other.eventId === current.eventId) continue;
-    if (isNewerRevision(current, other)) {
+    if (isNewerSeriesRevision(current, other)) {
       recordSeriesRevisionSupersedes(ownerPubkey, current.eventId, other.eventId);
-    } else if (isNewerRevision(other, current)) {
+    } else if (isNewerSeriesRevision(other, current)) {
       recordSeriesRevisionSupersedes(ownerPubkey, other.eventId, current.eventId);
     }
   }

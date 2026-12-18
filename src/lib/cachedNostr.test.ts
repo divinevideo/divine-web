@@ -22,6 +22,7 @@ vi.mock('./debug', () => ({
 }));
 
 import { createCachedNostr } from './cachedNostr';
+import { resetDeletedSeriesForTests } from './seriesDiscoveryCache';
 
 const contactEvent: NostrEvent = {
   id: 'a'.repeat(64),
@@ -117,6 +118,7 @@ const routingContext: RoutingContext = {
 describe('createCachedNostr', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetDeletedSeriesForTests();
     mockEventCache.query.mockResolvedValue([]);
     mockEventCache.event.mockResolvedValue(undefined);
   });
@@ -458,6 +460,52 @@ describe('createCachedNostr', () => {
     ], { created_at: 99 })]);
 
     expect(await nostr.query([{ kinds: [30005] }])).toEqual([listEvent]);
+  });
+
+  it('strips a lagging predecessor series revision after a newer revision was deleted by event ID while allowing a newer recreation', async () => {
+    const owner = listEvent.pubkey;
+    const revB: NostrEvent = {
+      ...listEvent,
+      id: 'b'.repeat(64),
+      created_at: 200,
+      tags: [['d', 'lagging-del'], ['title', 'Old B'], ['series', 'true']],
+    };
+    const revC: NostrEvent = {
+      ...listEvent,
+      id: 'c'.repeat(64),
+      created_at: 300,
+      tags: [['d', 'lagging-del'], ['title', 'Deleted C'], ['series', 'true']],
+    };
+    const revD: NostrEvent = {
+      ...listEvent,
+      id: 'd'.repeat(64),
+      created_at: 400,
+      tags: [['d', 'lagging-del'], ['title', 'Recreated D'], ['series', 'true']],
+    };
+    const deleteC = deletionEvent([['e', revC.id]], { created_at: 350 });
+
+    let relayListEvents: NostrEvent[] = [revC];
+    let relayDeletionEvents: NostrEvent[] = [deleteC];
+    const nostr = createCachedNostr({
+      query: async (filters) => {
+        if (filters.some((f) => f.kinds?.includes(30005))) return relayListEvents;
+        if (filters.some((f) => f.kinds?.includes(5))) return relayDeletionEvents;
+        return [];
+      },
+      event: async () => {},
+    });
+
+    // Read 1: observes C@300 and its owner #e deletion.
+    expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['lagging-del'] }])).toEqual([]);
+
+    // Read 2: lagging relay returns predecessor B@200 with no deletion event -> stripped!
+    relayListEvents = [revB];
+    relayDeletionEvents = [];
+    expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['lagging-del'] }])).toEqual([]);
+
+    // Read 3: genuine newer recreation D@400 -> survives!
+    relayListEvents = [revD];
+    expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['lagging-del'] }])).toEqual([revD]);
   });
 
   it('uses known local deletions when the remote deletion lookup returns partial results', async () => {

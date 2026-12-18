@@ -13,6 +13,8 @@ import {
   excludeDeletedListEvents,
 } from '@/lib/listEventDeletions';
 import {
+  getLocalSeriesDeletedAt,
+  isSeriesEventDeleted,
   markSeriesDeleted,
   markSeriesEventDeleted,
   recordObservedSeriesRevision,
@@ -209,6 +211,16 @@ export function createCachedNostr<T extends NostrClient>(
       const allDeletions = [...response, ...localDeletions, ...deletions];
       recordSeriesDeletionEvidence(results, allDeletions);
       results = excludeDeletedListEvents(results, allDeletions);
+    }
+    if (isListRead && results.length > 0) {
+      results = results.filter((event) => {
+        if (event.kind !== 30005 || !event.pubkey) return true;
+        if (isSeriesEventDeleted(event.pubkey, event.id)) return false;
+        const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+        if (!dTag) return true;
+        const deletedAt = getLocalSeriesDeletedAt(`30005:${event.pubkey.toLowerCase()}:${dTag}`);
+        return deletedAt === undefined || event.created_at > deletedAt;
+      });
     }
     if (opts?.requireComplete) opts.signal?.throwIfAborted();
     // debugLog(`[CachedNostr] WebSocket returned ${results.length} events in ${(performance.now() - _wsStart).toFixed(0)}ms`);
