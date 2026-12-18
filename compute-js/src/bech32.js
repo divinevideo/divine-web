@@ -1,13 +1,12 @@
 // ABOUTME: bech32 helpers for npub <-> hex pubkey conversion and NIP-19 reference decoding
 // ABOUTME: Pure JS, no Fastly dependencies. Spec: BIP-173 + NIP-19.
 
+const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+
 /**
  * Convert hex pubkey to npub (Bech32) format
  */
 export function hexToNpub(hex) {
-  // Bech32 character set
-  const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
-
   // Convert hex to 5-bit groups
   const data = [];
   for (let i = 0; i < hex.length; i += 2) {
@@ -25,14 +24,13 @@ export function hexToNpub(hex) {
   // Encode
   let result = hrp + '1';
   for (const b of converted.concat(checksum)) {
-    result += CHARSET[b];
+    result += BECH32_CHARSET[b];
   }
 
   return result;
 }
 
 export function decodeNpubToHex(npub) {
-  const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
   const normalized = (npub || '').toLowerCase();
   if (!normalized.startsWith('npub1')) {
     return null;
@@ -48,7 +46,7 @@ export function decodeNpubToHex(npub) {
     return null;
   }
 
-  const values = [...dataPart].map(char => CHARSET.indexOf(char));
+  const values = [...dataPart].map(char => BECH32_CHARSET.indexOf(char));
   if (values.some(value => value === -1)) {
     return null;
   }
@@ -59,7 +57,7 @@ export function decodeNpubToHex(npub) {
     return null;
   }
 
-  return decoded.map(value => value.toString(16).padStart(2, '0')).join('');
+  return bytesToHex(decoded);
 }
 
 function convertBits(data, fromBits, toBits, pad) {
@@ -129,7 +127,6 @@ function createChecksum(data) {
   return result;
 }
 
-const BECH32_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
 const TLV_SPECIAL = 0;
 const TLV_AUTHOR = 2;
 const TLV_KIND = 3;
