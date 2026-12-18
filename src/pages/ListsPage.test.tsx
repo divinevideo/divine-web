@@ -19,6 +19,7 @@ vi.mock('react-i18next', () => ({
         'listsPage.createFirstList': 'Create Your First List',
         'listsPage.createVideoList': 'Video list',
         'listsPage.createPeopleList': 'People list',
+        'series.shelfHeading': 'Series',
       };
       return translations[key] ?? key;
     },
@@ -122,6 +123,11 @@ describe('ListsPage', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Video list/ })[1]);
 
     expect(screen.getByRole('dialog', { name: 'Create video list' })).toBeInTheDocument();
+  });
+
+  it('links the signed-in creator to their series gallery even before they have any episodes', () => {
+    renderPage();
+    expect(screen.getByRole('link', { name: 'Series' })).toHaveAttribute('href', `/series/${'a'.repeat(64)}`);
   });
 
   it('excludes video series from ordinary video-list tabs', () => {

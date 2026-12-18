@@ -162,12 +162,20 @@ export default function ListsPage() {
             Video Lists
           </h1>
           {user && (
-            <CreateListMenu
-              label={t('listsPage.createList')}
-              onCreateVideoList={() => setShowCreateVideoDialog(true)}
-              onCreatePeopleList={() => setShowCreatePeopleDialog(true)}
-              onCreateSeries={() => setShowCreateSeriesDialog(true)}
-            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="outline" asChild>
+                <Link to={`/series/${user.pubkey}`}>
+                  <FilmStrip className="mr-2 h-4 w-4" aria-hidden="true" />
+                  {t('series.shelfHeading', { defaultValue: 'Series' })}
+                </Link>
+              </Button>
+              <CreateListMenu
+                label={t('listsPage.createList')}
+                onCreateVideoList={() => setShowCreateVideoDialog(true)}
+                onCreatePeopleList={() => setShowCreatePeopleDialog(true)}
+                onCreateSeries={() => setShowCreateSeriesDialog(true)}
+              />
+            </div>
           )}
         </div>
         <p className="text-muted-foreground">
