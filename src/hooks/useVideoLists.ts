@@ -643,6 +643,7 @@ export function useDeleteVideoList() {
       const coordinate = buildSeriesCoordinate(ownerPubkey, listId);
       markSeriesDeleted(coordinate, deletedAt);
       queryClient.setQueryData(seriesListQueryKey(coordinate), null);
+      queryClient.setQueriesData<VideoList | null>({ queryKey: ['list-detail', ownerPubkey, listId] }, null);
       queryClient.invalidateQueries({ queryKey: ['video-lists'] });
       queryClient.invalidateQueries({ queryKey: ['list-detail', ownerPubkey, listId] });
       queryClient.invalidateQueries({ queryKey: ['trending-video-lists'] });

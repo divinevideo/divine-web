@@ -84,7 +84,7 @@ function SeriesGallery({ pubkey }: { pubkey: string }) {
         <CreateSeriesDialog
           open
           onClose={() => setShowCreateSeries(false)}
-          onCreated={(created) => navigate(buildListPath(created.pubkey, created.id))}
+          onCreated={(created) => navigate(buildListPath(created.pubkey, created.id), { state: { initialList: created } })}
         />
       )}
     </div>

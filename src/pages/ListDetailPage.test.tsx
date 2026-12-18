@@ -7,6 +7,8 @@ import type { NostrEvent } from '@nostrify/nostrify';
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { parseVideoListFromEvent } from '@/lib/parseVideoListFromEvent';
 import ListDetailPage from './ListDetailPage';
+import { parseVideoListFromEvent } from '@/lib/parseVideoListFromEvent';
+import { markSeriesDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
 
 const OWNER = 'a'.repeat(64);
 const COLLABORATOR = 'b'.repeat(64);
@@ -195,6 +197,7 @@ describe('ListDetailPage permissions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockQuery.mockReset();
+    resetDeletedSeriesForTests();
     localStorage.clear();
     compilationVideoIds.value = [];
     mutedEventIds.clear();
@@ -252,6 +255,17 @@ describe('ListDetailPage permissions', () => {
     expect(await screen.findByText('listDetailPage.emptyListOwnerHint')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /listDetailPage.editList/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /listDetailPage.delete/ })).not.toBeInTheDocument();
+  });
+
+  it('does not reopen a locally deleted series from the creation history snapshot', async () => {
+    const event = makeListEvent();
+    event.tags.push(['series', 'true']);
+    const initialList = parseVideoListFromEvent(event)!;
+    markSeriesDeleted(`30005:${OWNER}:${initialList.id}`, initialList.createdAt + 1);
+    mockQuery.mockResolvedValue([]);
+    renderPage(OWNER, { initialPath: { pathname: `/list/${OWNER}/${initialList.id}`, state: { initialList } } });
+    expect(await screen.findByText('listDetailPage.notFoundTitle')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /series.manageEpisodesButton/ })).not.toBeInTheDocument();
   });
 
   it('does not offer collaborator editing on an empty owner-marked series', async () => {

@@ -20,6 +20,7 @@ import {
   getSeriesEpisodeCoordinates,
   isSeriesList,
 } from '@/lib/series';
+import { getLocalSeriesDeletedAt } from '@/lib/seriesDiscoveryCache';
 import { EditListDialog } from '@/components/EditListDialog';
 import { DeleteListDialog } from '@/components/DeleteListDialog';
 import { ManageSeriesEpisodesDialog } from '@/components/series/ManageSeriesEpisodesDialog';
@@ -113,6 +114,7 @@ export default function ListDetailPage() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   const listOwnerPubkey = pubkey || undefined;
+  const deletedAt = pubkey && listId ? getLocalSeriesDeletedAt(buildSeriesCoordinate(pubkey, listId)) : undefined;
   const routeInitialList = (location.state as { initialList?: VideoList } | null)?.initialList;
   const matchingInitialList = (
     routeInitialList
@@ -120,6 +122,7 @@ export default function ListDetailPage() {
     && listId
     && routeInitialList.pubkey.toLowerCase() === pubkey.toLowerCase()
     && routeInitialList.id === listId
+    && (deletedAt === undefined || routeInitialList.createdAt > deletedAt)
   )
     ? routeInitialList
     : undefined;
@@ -148,7 +151,7 @@ export default function ListDetailPage() {
 
   // Fetch list details
   const {
-    data: list,
+    data: loadedList,
     isLoading: listLoading,
     isFetching: listFetching,
     isFetchedAfterMount: listFetchedAfterMount,
@@ -182,7 +185,7 @@ export default function ListDetailPage() {
 
       const ownerEvent = latestEvent(ownerEvents);
       const ownerList = ownerEvent && parseVideoListFromEvent(ownerEvent);
-      if (!ownerList) {
+      if (!ownerList || (deletedAt !== undefined && ownerList.createdAt <= deletedAt)) {
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
@@ -218,6 +221,7 @@ export default function ListDetailPage() {
     enabled: !!pubkey && !!listId
   });
 
+  const list = loadedList && (deletedAt === undefined || loadedList.createdAt > deletedAt) ? loadedList : undefined;
   const isSeries = Boolean(list && isSeriesList(list));
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,

@@ -4,8 +4,13 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useNostr } from '@nostrify/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
+<<<<<<< HEAD
 import { latestEvent } from '@/lib/nostrEvents';
 import { parseVideoListFromEvent, type VideoList } from '@/lib/parseVideoListFromEvent';
+=======
+import { getLocalSeriesDeletedAt } from '@/lib/seriesDiscoveryCache';
+import { deduplicateVideoLists, type VideoList } from '@/lib/parseVideoListFromEvent';
+>>>>>>> 5110b581 (fix(series): respect confirmed deletion when restoring detail history)
 import {
   getSeriesEpisodeNumber,
   isSeriesList,
@@ -69,7 +74,8 @@ export function useSeriesLookup(
         && candidate.tags.find(([name]) => name === 'd')?.[1] === parsed.dTag
       )));
       const latest = event && parseVideoListFromEvent(event);
-      if (!latest || !isSeriesList(latest)) {
+      const deletedAt = getLocalSeriesDeletedAt(parsed.coordinate);
+      if (!latest || !isSeriesList(latest) || (deletedAt !== undefined && latest.createdAt <= deletedAt)) {
         return null;
       }
       // Keep any warm list-detail cache in step with this fresher revision so navigating
