@@ -185,6 +185,38 @@ describe('useLightningAddressRetraction', () => {
       expect(first).not.toHaveBeenCalled();
     });
 
+    it.each(['nsec', 'extension', 'bunker'])('does not reopen a different account with a %s signer', async (method) => {
+      const release = heldRemoval(true);
+      const finishedLate = vi.fn();
+      const { rerender } = renderHook(({ marked }) => useLightningAddressRetraction(marked, finishedLate), { initialProps: { marked: true } });
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
+
+      mocks.pubkey = 'bb'.repeat(32);
+      mocks.signerPubkey = mocks.pubkey;
+      mocks.hosted = false;
+      mocks.method = method;
+      rerender({ marked: false });
+      release();
+      await settle();
+
+      expect(finishedLate).not.toHaveBeenCalled();
+    });
+
+    it('does not reopen a different hosted account', async () => {
+      const release = heldRemoval(true);
+      const finishedLate = vi.fn();
+      const { rerender } = renderHook(({ marked }) => useLightningAddressRetraction(marked, finishedLate), { initialProps: { marked: true } });
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
+
+      mocks.pubkey = 'bb'.repeat(32);
+      mocks.signerPubkey = mocks.pubkey;
+      rerender({ marked: false });
+      release();
+      await settle();
+
+      expect(finishedLate).not.toHaveBeenCalled();
+    });
+
     it('says nothing when there was no registration to remove', async () => {
       const release = heldRemoval(false);
       const finishedLate = vi.fn();

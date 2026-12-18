@@ -33,18 +33,18 @@ const RETRY_MS = 2 * 60_000;
  * repeat.
  *
  * `onFinishedLate` is called when a removal that removed something completes
- * after this stopped waiting for it: the mark was lifted while the request
- * was on its way, or the session was renewed, the account changed, or the
- * component unmounted. It does not say the account may receive again. The
- * caller must check that itself before it has a wallet register.
+ * after this stopped waiting for it, when the same hosted account is still
+ * current and no longer marked. The caller must confirm the account may
+ * receive before it has a wallet register.
  */
 export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLate?: () => void): void {
   const { user, signer, isHostedAccount } = useCurrentUser();
   const pubkey = user?.pubkey;
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
   const baseUrl = getLightningAddressApiUrl();
-  const finishedLate = useRef(onFinishedLate);
-  finishedLate.current = onFinishedLate;
+  const recoveryPubkey = isHostedAccount && !markedMinor && !promptsOnUse ? pubkey : undefined;
+  const finishedLate = useRef({ pubkey: recoveryPubkey, callback: onFinishedLate });
+  finishedLate.current = { pubkey: recoveryPubkey, callback: onFinishedLate };
 
   useEffect(() => {
     if (!markedMinor || !isHostedAccount || !pubkey || !signer || !baseUrl || promptsOnUse) return;
@@ -59,7 +59,9 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
         // other account would remove that account's registration instead.
         if ((await signer.getPublicKey()) !== pubkey || cancelled) return;
         const removed = await createLightningAddressApi({ baseUrl, signer }).unregister();
-        if (cancelled && removed) finishedLate.current?.();
+        if (cancelled && removed && finishedLate.current.pubkey === pubkey) {
+          finishedLate.current.callback?.();
+        }
       } catch (error) {
         console.warn('[cashu] Lightning address registration not removed yet', error);
         if (!cancelled) timer = setTimeout(() => void attempt(), RETRY_MS);

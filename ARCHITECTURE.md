@@ -715,7 +715,7 @@ holds no Lightning or network code.
   live. Opening the wallet for code that waited on a standing check looks at
   the mark again afterwards, so a mark that arrived meanwhile is not undone.
   If the mark is lifted while a removal is on its way, the wallet registers
-  again.
+  again if the same hosted account is still current and allowed to receive.
   It applies to the mark alone: a suspended or banned account keeps its
   registration, which the server refuses to resolve while the restriction
   lasts. It takes effect only when the account opens the web app; an account
