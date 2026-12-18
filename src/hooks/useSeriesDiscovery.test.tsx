@@ -6,17 +6,31 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
+import { resetAllFunnelcakeCircuits } from '@/lib/funnelcakeHealth';
+import { markSeriesDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
 import { useSeriesDiscovery } from './useSeriesDiscovery';
 
 const mockQuery = vi.fn();
 const mockFetch = vi.fn();
 const mockShouldFilter = vi.fn();
+const mockShouldHideVideo = vi.fn();
+let mockFeedBlocklist = new Set<string>();
 
 vi.mock('@nostrify/react', () => ({
   useNostr: () => ({
     nostr: {
       query: mockQuery,
     },
+  }),
+}));
+
+vi.mock('@/hooks/useFeedBlocklist', () => ({
+  useFeedBlocklist: () => mockFeedBlocklist,
+}));
+
+vi.mock('@/hooks/useAgeRestrictedPreference', () => ({
+  useAgeRestrictedPreference: () => ({
+    shouldHideVideo: (...args: unknown[]) => mockShouldHideVideo(...args),
   }),
 }));
 
@@ -39,7 +53,24 @@ vi.mock('@/hooks/useVideoProvider', () => ({
 
 const CREATOR = 'a'.repeat(64);
 const BLOCKED = 'b'.repeat(64);
+const RECIPROCAL_BLOCKED = 'd'.repeat(64);
 const OTHER = 'c'.repeat(64);
+
+function makeVideoEvent(id: string, pubkey: string, dTag: string, title: string): NostrEvent {
+  return {
+    id,
+    pubkey,
+    kind: 34236,
+    created_at: 100,
+    content: title,
+    sig: '9'.repeat(128),
+    tags: [
+      ['d', dTag],
+      ['title', title],
+      ['imeta', `url https://media.divine.video/${dTag}.mp4`, `image https://media.divine.video/${dTag}.jpg`],
+    ],
+  };
+}
 
 function createWrapper(queryClient: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -50,6 +81,8 @@ function createWrapper(queryClient: QueryClient) {
 describe('discoverPublicLists', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetAllFunnelcakeCircuits();
+    resetDeletedSeriesForTests();
     vi.stubGlobal('fetch', mockFetch);
   });
 
@@ -97,13 +130,27 @@ describe('discoverPublicLists', () => {
 describe('useSeriesDiscovery', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetAllFunnelcakeCircuits();
+    resetDeletedSeriesForTests();
     vi.stubGlobal('fetch', mockFetch);
     mockShouldFilter.mockReturnValue(false);
+    mockShouldHideVideo.mockReturnValue(false);
+    mockFeedBlocklist = new Set();
     mockQuery.mockResolvedValue([]);
   });
 
-  it('filters out non-series cards, blocked authors, foreign preview videos, and hydrates from relays', async () => {
-    mockShouldFilter.mockImplementation((input: { pubkey?: string }) => input.pubkey === BLOCKED);
+  it('resolves previews against authoritative relay order (reordered, missing, removed) and filters feed blocklist + episode moderation', async () => {
+    mockFeedBlocklist = new Set([RECIPROCAL_BLOCKED]);
+    mockShouldFilter.mockImplementation((input: { pubkey?: string; eventId?: string }) => (
+      input.pubkey === BLOCKED || input.eventId === 'f'.repeat(64)
+    ));
+    mockShouldHideVideo.mockImplementation((video: { vineId?: string }) => video.vineId === 'ep-hidden');
+
+    const epAId = '2'.repeat(64);
+    const epBId = '4'.repeat(64);
+    const epRemovedId = 'e'.repeat(64);
+    const epMutedId = 'f'.repeat(64);
+    const epHiddenId = '0'.repeat(64);
 
     mockFetch.mockResolvedValueOnce({
       ok: true,
@@ -116,14 +163,19 @@ describe('useSeriesDiscovery', () => {
             d_tag: 'midnight-kitchen',
             title: 'Midnight Kitchen',
             description: 'Late night recipes',
-            item_count: 3,
+            item_count: 5,
             member_count: 0,
             is_series: true,
             updated_at: '2026-12-10T10:00:00Z',
+            // REST previews intentionally out of order, include a removed episode, a foreign preview,
+            // a muted event, and an age-restricted hidden episode.
             previews: [
-              { id: '2'.repeat(64), pubkey: CREATOR, title: 'Toast', thumbnail: 'https://media.divine.video/1.jpg' },
+              { id: epRemovedId, pubkey: CREATOR, title: 'Removed', thumbnail: 'https://media.divine.video/rem.jpg' },
+              { id: epAId, pubkey: CREATOR, title: 'Toast', thumbnail: 'https://media.divine.video/1.jpg' },
               { id: '3'.repeat(64), pubkey: OTHER, title: 'Guest clip', thumbnail: 'https://media.divine.video/guest.jpg' },
-              { id: '4'.repeat(64), pubkey: CREATOR, title: 'Soup', thumbnail: 'https://media.divine.video/2.jpg' },
+              { id: epHiddenId, pubkey: CREATOR, title: 'Hidden', thumbnail: 'https://media.divine.video/hid.jpg' },
+              { id: epMutedId, pubkey: CREATOR, title: 'Muted', thumbnail: 'https://media.divine.video/mut.jpg' },
+              { id: epBId, pubkey: CREATOR, title: 'Soup', thumbnail: 'https://media.divine.video/2.jpg' },
             ],
           },
           {
@@ -142,14 +194,14 @@ describe('useSeriesDiscovery', () => {
           {
             event_id: '6'.repeat(64),
             kind: 30005,
-            pubkey: CREATOR,
-            d_tag: 'ordinary-list',
-            title: 'Ordinary list',
+            pubkey: RECIPROCAL_BLOCKED,
+            d_tag: 'reciprocal-blocked-series',
+            title: 'Reciprocal Blocked',
             description: '',
             item_count: 2,
             member_count: 0,
-            is_series: false,
-            updated_at: '2026-12-10T08:00:00Z',
+            is_series: true,
+            updated_at: '2026-12-10T08:30:00Z',
             previews: [],
           },
           {
@@ -170,7 +222,9 @@ describe('useSeriesDiscovery', () => {
       }),
     });
 
-    const relayEvents: NostrEvent[] = [
+    // Authoritative relay order: guest (idx 0), ep-b (Ep 1, idx 1), ep-hidden (Ep 2, idx 2),
+    // ep-muted (Ep 3, idx 3), ep-a (Ep 4, idx 4). ep-removed was deleted from the list.
+    const relayListEvents: NostrEvent[] = [
       {
         id: '8'.repeat(64),
         pubkey: CREATOR,
@@ -183,11 +237,12 @@ describe('useSeriesDiscovery', () => {
           ['title', 'Midnight Kitchen'],
           ['series', 'true'],
           ['a', `34236:${OTHER}:guest`],
-          ['a', `34236:${CREATOR}:ep-1`],
-          ['a', `34236:${CREATOR}:ep-2`],
+          ['a', `34236:${CREATOR}:ep-b`],
+          ['a', `34236:${CREATOR}:ep-hidden`],
+          ['a', `34236:${CREATOR}:ep-muted`],
+          ['a', `34236:${CREATOR}:ep-a`],
         ],
       },
-      // Emptied series now has 0 episodes on relay -> must drop out!
       {
         id: 'a'.repeat(64),
         pubkey: CREATOR,
@@ -202,7 +257,18 @@ describe('useSeriesDiscovery', () => {
         ],
       },
     ];
-    mockQuery.mockResolvedValueOnce(relayEvents);
+
+    const relayVideoEvents: NostrEvent[] = [
+      makeVideoEvent(epAId, CREATOR, 'ep-a', 'Toast'),
+      makeVideoEvent(epBId, CREATOR, 'ep-b', 'Soup'),
+      makeVideoEvent(epRemovedId, CREATOR, 'ep-removed', 'Removed'),
+      makeVideoEvent(epMutedId, CREATOR, 'ep-muted', 'Muted'),
+      makeVideoEvent(epHiddenId, CREATOR, 'ep-hidden', 'Hidden'),
+    ];
+
+    mockQuery
+      .mockResolvedValueOnce(relayListEvents)
+      .mockResolvedValueOnce(relayVideoEvents);
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { result } = renderHook(() => useSeriesDiscovery(), {
@@ -217,26 +283,99 @@ describe('useSeriesDiscovery', () => {
       pubkey: CREATOR,
       listId: 'midnight-kitchen',
       title: 'Midnight Kitchen',
-      episodeCount: 2,
+      episodeCount: 4,
     });
-    // Foreign preview dropped; hydrated list indices align with relay member positions (1 and 2, skipping guest at 0).
-    expect(items[0].previews).toEqual([
+    // Sorted by authoritative order; ep-hidden (Ep 2) and ep-muted (Ep 3) filtered out while
+    // preserving ep-a's true episode number (Ep 4) and listIndex (4).
+    expect(items[0].previews.map(({ number, videoId, listIndex, episodeCoordinate }) => ({
+      number,
+      videoId,
+      listIndex,
+      episodeCoordinate,
+    }))).toEqual([
       {
         number: 1,
-        videoId: '2'.repeat(64),
-        title: 'Toast',
-        thumbnailUrl: 'https://media.divine.video/1.jpg',
+        videoId: epBId,
         listIndex: 1,
-        episodeCoordinate: `34236:${CREATOR}:ep-1`,
+        episodeCoordinate: `34236:${CREATOR}:ep-b`,
       },
       {
-        number: 2,
-        videoId: '4'.repeat(64),
-        title: 'Soup',
-        thumbnailUrl: 'https://media.divine.video/2.jpg',
-        listIndex: 2,
-        episodeCoordinate: `34236:${CREATOR}:ep-2`,
+        number: 4,
+        videoId: epAId,
+        listIndex: 4,
+        episodeCoordinate: `34236:${CREATOR}:ep-a`,
       },
     ]);
+  });
+
+  it('omits episode numbers and play indices when relay hydration fails instead of fabricating them', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: [
+          {
+            event_id: '1'.repeat(64),
+            kind: 30005,
+            pubkey: CREATOR,
+            d_tag: 'midnight-kitchen',
+            title: 'Midnight Kitchen',
+            description: '',
+            item_count: 2,
+            member_count: 0,
+            is_series: true,
+            updated_at: '2026-12-10T10:00:00Z',
+            previews: [
+              { id: '2'.repeat(64), pubkey: CREATOR, title: 'Soup', thumbnail: 'https://media.divine.video/2.jpg' },
+            ],
+          },
+        ],
+        pagination: { has_more: false },
+      }),
+    });
+    mockQuery.mockRejectedValue(new Error('relay offline'));
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.series).toHaveLength(1);
+    expect(result.current.series[0].previews[0].number).toBeUndefined();
+    expect(result.current.series[0].previews[0].listIndex).toBeUndefined();
+  });
+
+  it('excludes series coordinates confirmed deleted locally even when still in REST response', async () => {
+    markSeriesDeleted(`30005:${CREATOR}:deleted-series`);
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: [
+          {
+            event_id: '1'.repeat(64),
+            kind: 30005,
+            pubkey: CREATOR,
+            d_tag: 'deleted-series',
+            title: 'Deleted Series',
+            description: '',
+            item_count: 1,
+            member_count: 0,
+            is_series: true,
+            updated_at: '2026-12-10T10:00:00Z',
+            previews: [],
+          },
+        ],
+        pagination: { has_more: false },
+      }),
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.series).toHaveLength(0);
   });
 });

@@ -1766,6 +1766,7 @@
     "loadingMore": "لوڈ ہو رہا ہے…",
     "shelfHeading": "سیریز",
     "seeAll": "سب دیکھیں",
-    "shelfProgress": "قسط {{watched}} از {{total}}"
+    "shelfProgress": "قسط {{watched}} از {{total}}",
+    "nextUp": "اگلا"
   }
 }

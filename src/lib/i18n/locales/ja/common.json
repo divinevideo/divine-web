@@ -1766,6 +1766,7 @@
     "loadingMore": "読み込み中…",
     "shelfHeading": "シリーズ",
     "seeAll": "すべて見る",
-    "shelfProgress": "第{{watched}}話 / 全{{total}}話"
+    "shelfProgress": "第{{watched}}話 / 全{{total}}話",
+    "nextUp": "次へ"
   }
 }

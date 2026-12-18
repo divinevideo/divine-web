@@ -1776,6 +1776,7 @@
     "loadingMore": "Se încarcă…",
     "shelfHeading": "Serii",
     "seeAll": "Vezi tot",
-    "shelfProgress": "Ep {{watched}} din {{total}}"
+    "shelfProgress": "Ep {{watched}} din {{total}}",
+    "nextUp": "Următorul"
   }
 }

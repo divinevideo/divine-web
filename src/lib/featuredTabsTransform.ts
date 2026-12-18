@@ -9,7 +9,7 @@ import type {
 const MAX_LABEL_LENGTH = 24;
 const MAX_PILL_LABEL_LENGTH = 24;
 const MAX_SPONSOR_NAME_LENGTH = 24;
-const DISCOVERY_TAB_NAMES = new Set<DiscoveryTabName>(['foryou', 'classics', 'hot', 'hashtags']);
+const DISCOVERY_TAB_NAMES = new Set<DiscoveryTabName>(['foryou', 'classics', 'hot', 'hashtags', 'series']);
 // The slug is both the `/discovery/:tab` route segment and the Radix Tabs value.
 // The route comparison lowercases `params.tab`, so anything outside this shape
 // either breaks the URL or renders a tab that cannot be resolved on reload.

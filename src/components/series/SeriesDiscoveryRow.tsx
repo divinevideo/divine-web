@@ -42,8 +42,14 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
   const authorName = resolveDisplayName(authorMetadata, series.pubkey);
   const seriesHref = buildListPath(series.pubkey, series.listId);
 
-  const watchedFlags = series.previews.map((preview) => isPreviewWatched(preview, watchedAddresses));
-  const firstUnwatchedIndex = watchedFlags.findIndex((watched) => !watched);
+  const watchedFlags = series.previews.map((preview) => (
+    preview.number !== undefined && preview.listIndex !== undefined
+      ? isPreviewWatched(preview, watchedAddresses)
+      : false
+  ));
+  const firstUnwatchedIndex = series.previews.findIndex(
+    (preview, idx) => preview.number !== undefined && preview.listIndex !== undefined && !watchedFlags[idx],
+  );
 
   return (
     <article className="space-y-4 border-b border-border pb-6 last:border-b-0">
@@ -86,20 +92,33 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
       {series.previews.length > 0 && (
         <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-hide">
           {series.previews.map((preview, idx) => {
-            const watched = watchedFlags[idx];
-            const isNextUnwatched = idx === firstUnwatchedIndex;
-            const epLabel = t('series.episodeShort', {
-              number: preview.number,
-              defaultValue: 'Ep {{number}}',
-            });
-            const playHref = buildSeriesPlayUrl(series.pubkey, series.listId, {
-              listIndex: preview.listIndex,
-            });
-            const ariaName = preview.title ? `${epLabel} ${preview.title}` : epLabel;
+            const hasVerifiedPosition = preview.number !== undefined && preview.listIndex !== undefined;
+            const watched = hasVerifiedPosition && watchedFlags[idx];
+            const isNextUnwatched = hasVerifiedPosition && idx === firstUnwatchedIndex;
+            const epLabel = preview.number !== undefined
+              ? t('series.episodeShort', {
+                  number: preview.number,
+                  defaultValue: 'Ep {{number}}',
+                })
+              : null;
+            const playHref = hasVerifiedPosition
+              ? buildSeriesPlayUrl(series.pubkey, series.listId, {
+                  listIndex: preview.listIndex,
+                })
+              : seriesHref;
+            const baseAriaName = epLabel
+              ? (preview.title ? `${epLabel} ${preview.title}` : epLabel)
+              : (preview.title || series.title);
+            const ariaStatus = watched
+              ? t('series.watched', { defaultValue: 'Watched' })
+              : isNextUnwatched
+                ? t('series.nextUp', { defaultValue: 'Next up' })
+                : null;
+            const ariaName = ariaStatus ? `${baseAriaName}, ${ariaStatus}` : baseAriaName;
 
             return (
               <Link
-                key={`${preview.videoId}-${preview.number}`}
+                key={`${preview.videoId}-${preview.number ?? idx}`}
                 to={playHref}
                 aria-label={ariaName}
                 data-next-unwatched={isNextUnwatched ? 'true' : undefined}
@@ -119,9 +138,11 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
                     </div>
                   )}
 
-                  <span className="absolute left-2 top-2 rounded-md bg-black/80 px-1.5 py-0.5 text-[11px] font-bold text-white tabular-nums">
-                    {epLabel}
-                  </span>
+                  {epLabel && (
+                    <span className="absolute left-2 top-2 rounded-md bg-black/80 px-1.5 py-0.5 text-[11px] font-bold text-white tabular-nums">
+                      {epLabel}
+                    </span>
+                  )}
 
                   {isNextUnwatched && (
                     <span
@@ -133,14 +154,14 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
                   )}
 
                   {watched && (
-                    <div className="absolute inset-x-0 bottom-0 h-1.5 bg-black/40">
+                    <div className="absolute inset-x-0 bottom-0 h-1.5 bg-black/40" aria-hidden="true">
                       <div className="h-full w-full bg-brand-green" />
                     </div>
                   )}
                 </div>
 
                 <p className="line-clamp-1 text-xs font-medium text-foreground">
-                  {preview.title || epLabel}
+                  {preview.title || epLabel || series.title}
                 </p>
               </Link>
             );

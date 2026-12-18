@@ -1766,6 +1766,7 @@
     "loadingMore": "Laddar…",
     "shelfHeading": "Serier",
     "seeAll": "Visa alla",
-    "shelfProgress": "Avsn {{watched}} av {{total}}"
+    "shelfProgress": "Avsn {{watched}} av {{total}}",
+    "nextUp": "Nästa"
   }
 }

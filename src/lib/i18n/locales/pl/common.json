@@ -1786,6 +1786,7 @@
     "loadingMore": "Ładowanie…",
     "shelfHeading": "Serie",
     "seeAll": "Zobacz wszystkie",
-    "shelfProgress": "Odc {{watched}} z {{total}}"
+    "shelfProgress": "Odc {{watched}} z {{total}}",
+    "nextUp": "Następny"
   }
 }

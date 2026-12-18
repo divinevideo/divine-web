@@ -280,7 +280,7 @@ describe('useVideoLists hooks', () => {
         id: 'backup-list', name: 'Saved list', videoCoordinates: [],
       });
 
-      await waitFor(() => expect(mockNostrQuery).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(mockNostrQuery).toHaveBeenCalledTimes(3));
       await waitFor(() => expect(lists.result.current.isFetching).toBe(false));
       expect(lists.result.current.data?.map(list => list.id)).toEqual(['backup-list']);
 
@@ -456,9 +456,52 @@ describe('useVideoLists hooks', () => {
       expect(cached?.[0]?.id).toBe('cache-list');
       expect(cached?.some((l) => l.id === 'cache-list')).toBe(true);
     });
+
+    it('rejects generic list creation that would overwrite an existing marked series', async () => {
+      mockNostrQuery.mockResolvedValue([listEvent({
+        tags: [
+          ['d', 'my-series'],
+          ['title', 'My Series'],
+          ['series', 'true'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      })]);
+      const { useCreateVideoList } = await import('./useVideoLists');
+      const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
+
+      await expect(
+        result.current.mutateAsync({
+          id: 'my-series',
+          name: 'My Series',
+          videoCoordinates: [`${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:vid-1`],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+    });
   });
 
   describe('useAddVideoToList', () => {
+    it('rejects generic list additions when the freshly fetched list is a marked series', async () => {
+      mockNostrQuery.mockResolvedValue([listEvent({
+        tags: [
+          ['d', 'converted-series'],
+          ['title', 'Converted Series'],
+          ['series', 'true'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      })]);
+      const { useAddVideoToList } = await import('./useVideoLists');
+      const { result } = renderHook(() => useAddVideoToList(), { wrapper: createWrapper() });
+
+      await expect(
+        result.current.mutateAsync({
+          listId: 'converted-series',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
+        }),
+      ).rejects.toThrow('Cannot add videos to a series through generic lists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+    });
     it.each(['add', 'remove'])('does not %s membership from an aborted collaborative participant read', async (operation) => {
       const controller = new AbortController();
       vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);

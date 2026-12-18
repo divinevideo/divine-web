@@ -1766,6 +1766,7 @@
     "loadingMore": "불러오는 중…",
     "shelfHeading": "시리즈",
     "seeAll": "모두 보기",
-    "shelfProgress": "{{watched}}화 / {{total}}화"
+    "shelfProgress": "{{watched}}화 / {{total}}화",
+    "nextUp": "다음"
   }
 }

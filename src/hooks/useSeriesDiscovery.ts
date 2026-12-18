@@ -4,9 +4,12 @@ import { useMemo } from 'react';
 import { useNostr } from '@nostrify/react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { API_CONFIG } from '@/config/api';
+import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
 import { useContentModeration } from '@/hooks/useModeration';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
+import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { deduplicateVideoLists, type VideoList } from '@/lib/parseVideoListFromEvent';
 import {
   buildSeriesCoordinate,
@@ -14,18 +17,23 @@ import {
   isSeriesList,
   SERIES_LIST_KIND,
 } from '@/lib/series';
+import { isSeriesDeleted } from '@/lib/seriesDiscoveryCache';
+import { parseVideoEvents } from '@/lib/videoParser';
 import type { FunnelcakeListCard } from '@/types/funnelcake';
-import { SHORT_VIDEO_KIND } from '@/types/video';
+import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
 const SERIES_DISCOVERY_PAGE_SIZE = 20;
 
 export interface DiscoveredSeriesEpisodePreview {
-  number: number;
+  /** Authoritative 1-based episode number from hydrated series membership (omitted when unverified). */
+  number?: number;
   videoId: string;
   title: string;
   thumbnailUrl?: string;
-  listIndex: number;
+  /** Authoritative 0-based index in `list.members` for `?play=` deep links (omitted when unverified). */
+  listIndex?: number;
   episodeCoordinate?: string;
+  video?: ParsedVideoData;
 }
 
 export interface DiscoveredSeriesItem {
@@ -68,33 +76,84 @@ function getEpisodeMemberIndices(list: VideoList): Array<{ coordinate: string; l
   return result;
 }
 
-function buildDiscoveredSeriesItem(
+export function buildDiscoveredSeriesItem(
   card: FunnelcakeListCard,
   hydratedList?: VideoList,
+  previewVideosById: ReadonlyMap<string, ParsedVideoData> = new Map(),
 ): DiscoveredSeriesItem | null {
   const owner = card.pubkey.toLowerCase();
+  const coordinate = buildSeriesCoordinate(owner, card.d_tag);
+  if (isSeriesDeleted(coordinate)) {
+    return null;
+  }
+
   if (hydratedList) {
     if (!isSeriesList(hydratedList) || getSeriesEpisodeCoordinates(hydratedList).length === 0) {
       return null;
     }
   }
 
-  const episodeEntries = hydratedList ? getEpisodeMemberIndices(hydratedList) : null;
   const ownerPreviews = (card.previews ?? []).filter(
     (preview) => preview.pubkey?.toLowerCase() === owner,
   );
 
-  const previews: DiscoveredSeriesEpisodePreview[] = ownerPreviews.map((preview, idx) => ({
-    number: idx + 1,
-    videoId: preview.id,
-    title: preview.title?.trim() ?? '',
-    thumbnailUrl: preview.thumbnail || undefined,
-    listIndex: episodeEntries?.[idx]?.listIndex ?? idx,
-    episodeCoordinate: episodeEntries?.[idx]?.coordinate,
-  }));
+  let previews: DiscoveredSeriesEpisodePreview[];
+  const episodeEntries = hydratedList ? getEpisodeMemberIndices(hydratedList) : null;
+
+  if (episodeEntries) {
+    const positionByCoord = new Map<string, { number: number; listIndex: number }>();
+    for (let index = 0; index < episodeEntries.length; index += 1) {
+      const entry = episodeEntries[index];
+      if (!positionByCoord.has(entry.coordinate)) {
+        positionByCoord.set(entry.coordinate, {
+          number: index + 1,
+          listIndex: entry.listIndex,
+        });
+      }
+    }
+
+    const resolved: DiscoveredSeriesEpisodePreview[] = [];
+    const seenCoordinates = new Set<string>();
+
+    for (const preview of ownerPreviews) {
+      const video = previewVideosById.get(preview.id);
+      if (!video || video.pubkey.toLowerCase() !== owner || !video.vineId) {
+        continue;
+      }
+      const episodeCoordinate = `${SHORT_VIDEO_KIND}:${owner}:${video.vineId}`;
+      const position = positionByCoord.get(episodeCoordinate);
+      if (!position || seenCoordinates.has(episodeCoordinate)) {
+        continue;
+      }
+      seenCoordinates.add(episodeCoordinate);
+      resolved.push({
+        number: position.number,
+        videoId: preview.id,
+        title: video.title?.trim() || preview.title?.trim() || '',
+        thumbnailUrl: video.thumbnailUrl || preview.thumbnail || undefined,
+        listIndex: position.listIndex,
+        episodeCoordinate,
+        video,
+      });
+    }
+
+    resolved.sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+    previews = resolved;
+  } else {
+    // Without hydrated membership, never manufacture episode numbers or ?play= indices.
+    previews = ownerPreviews.map((preview) => {
+      const video = previewVideosById.get(preview.id);
+      return {
+        videoId: preview.id,
+        title: video?.title?.trim() || preview.title?.trim() || '',
+        thumbnailUrl: video?.thumbnailUrl || preview.thumbnail || undefined,
+        video,
+      };
+    });
+  }
 
   return {
-    coordinate: buildSeriesCoordinate(owner, card.d_tag),
+    coordinate,
     pubkey: owner,
     listId: card.d_tag,
     title: hydratedList?.name || card.title?.trim() || card.d_tag,
@@ -110,13 +169,19 @@ function buildDiscoveredSeriesItem(
 export function useSeriesDiscovery() {
   const { nostr } = useNostr();
   const { apiUrl } = useFunnelcakeSupport();
+  const feedBlocklist = useFeedBlocklist();
   const { checkContent } = useContentModeration();
+  const { shouldHideVideo } = useAgeRestrictedPreference();
   const effectiveApiUrl = apiUrl || API_CONFIG.funnelcake.baseUrl;
 
   const query = useInfiniteQuery<SeriesDiscoveryPage>({
     queryKey: ['series-discovery', effectiveApiUrl],
     initialPageParam: undefined as string | undefined,
     queryFn: async ({ pageParam, signal }) => {
+      if (!isFunnelcakeAvailable(effectiveApiUrl)) {
+        throw new Error('Funnelcake series discovery is temporarily unavailable');
+      }
+
       const response = await discoverPublicLists(
         effectiveApiUrl,
         {
@@ -135,20 +200,33 @@ export function useSeriesDiscovery() {
           continue;
         }
         const coord = buildSeriesCoordinate(card.pubkey, card.d_tag);
-        if (seenCoords.has(coord)) continue;
+        if (seenCoords.has(coord) || isSeriesDeleted(coord)) continue;
         seenCoords.add(coord);
         validCards.push(card);
       }
 
-      // Hydrate the page's series from relays in one batched query to get exact
-      // episode counts, authoritative member indices, and drop emptied/unmarked revisions.
+      // Hydrate the page's series lists and preview video events from relays so episode
+      // numbers and ?play= targets match authoritative membership rather than preview array order.
       const hydratedByCoord = new Map<string, VideoList>();
+      const previewVideosById = new Map<string, ParsedVideoData>();
+
       if (validCards.length > 0) {
-        try {
-          const authors = Array.from(new Set(validCards.map((c) => c.pubkey.toLowerCase())));
-          const dTags = Array.from(new Set(validCards.map((c) => c.d_tag)));
-          const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
-          const events = await nostr.query(
+        const authors = Array.from(new Set(validCards.map((c) => c.pubkey.toLowerCase())));
+        const dTags = Array.from(new Set(validCards.map((c) => c.d_tag)));
+        const previewIds = Array.from(
+          new Set(
+            validCards.flatMap((card) => {
+              const owner = card.pubkey.toLowerCase();
+              return (card.previews ?? [])
+                .filter((preview) => preview.id && preview.pubkey?.toLowerCase() === owner)
+                .map((preview) => preview.id);
+            }),
+          ),
+        );
+
+        const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+        const [listsResult, videosResult] = await Promise.allSettled([
+          nostr.query(
             [{
               kinds: [SERIES_LIST_KIND],
               authors,
@@ -156,19 +234,35 @@ export function useSeriesDiscovery() {
               limit: Math.max(validCards.length * 2, 40),
             }],
             { signal: relaySignal },
-          );
-          for (const list of deduplicateVideoLists(events)) {
+          ),
+          previewIds.length > 0
+            ? nostr.query(
+                [{
+                  kinds: [SHORT_VIDEO_KIND],
+                  ids: previewIds,
+                  limit: Math.max(previewIds.length, 40),
+                }],
+                { signal: relaySignal },
+              )
+            : Promise.resolve([]),
+        ]);
+
+        if (listsResult.status === 'fulfilled') {
+          for (const list of deduplicateVideoLists(listsResult.value)) {
             hydratedByCoord.set(buildSeriesCoordinate(list.pubkey, list.id), list);
           }
-        } catch {
-          // Relay hydration failure keeps the server summary cards intact.
+        }
+        if (videosResult.status === 'fulfilled') {
+          for (const video of parseVideoEvents(videosResult.value)) {
+            previewVideosById.set(video.id, video);
+          }
         }
       }
 
       const series: DiscoveredSeriesItem[] = [];
       for (const card of validCards) {
         const coord = buildSeriesCoordinate(card.pubkey, card.d_tag);
-        const item = buildDiscoveredSeriesItem(card, hydratedByCoord.get(coord));
+        const item = buildDiscoveredSeriesItem(card, hydratedByCoord.get(coord), previewVideosById);
         if (item) {
           series.push(item);
         }
@@ -190,16 +284,36 @@ export function useSeriesDiscovery() {
     const items: DiscoveredSeriesItem[] = [];
     for (const page of query.data?.pages ?? []) {
       for (const item of page.series) {
-        if (seen.has(item.coordinate)) continue;
+        if (seen.has(item.coordinate) || isSeriesDeleted(item.coordinate)) continue;
+        if (feedBlocklist.has(item.pubkey.toLowerCase())) continue;
         if (checkContent({ pubkey: item.pubkey, text: `${item.title} ${item.description ?? ''}` }).shouldFilter) {
           continue;
         }
+        const filteredPreviews = item.previews.filter((preview) => {
+          if (preview.video && shouldHideVideo(preview.video)) {
+            return false;
+          }
+          if (
+            checkContent({
+              pubkey: item.pubkey,
+              eventId: preview.videoId,
+              hashtags: preview.video?.hashtags,
+              text: preview.video?.content ?? preview.title,
+            }).shouldFilter
+          ) {
+            return false;
+          }
+          return true;
+        });
         seen.add(item.coordinate);
-        items.push(item);
+        items.push({
+          ...item,
+          previews: filteredPreviews,
+        });
       }
     }
     return items;
-  }, [checkContent, query.data?.pages]);
+  }, [checkContent, feedBlocklist, query.data?.pages, shouldHideVideo]);
 
   return {
     ...query,

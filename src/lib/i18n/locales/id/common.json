@@ -1766,6 +1766,7 @@
     "loadingMore": "Memuat…",
     "shelfHeading": "Seri",
     "seeAll": "Lihat semua",
-    "shelfProgress": "Ep {{watched}} dari {{total}}"
+    "shelfProgress": "Ep {{watched}} dari {{total}}",
+    "nextUp": "Berikutnya"
   }
 }

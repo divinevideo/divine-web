@@ -1870,6 +1870,7 @@
     "loadingMore": "جارٍ التحميل…",
     "shelfHeading": "السلاسل",
     "seeAll": "عرض الكل",
-    "shelfProgress": "حلقة {{watched}} من {{total}}"
+    "shelfProgress": "حلقة {{watched}} من {{total}}",
+    "nextUp": "التالي"
   }
 }

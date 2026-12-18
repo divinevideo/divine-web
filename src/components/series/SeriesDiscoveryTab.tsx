@@ -51,7 +51,7 @@ export function SeriesDiscoveryTab() {
           {t('series.discoveryErrorTitle', { defaultValue: 'Series did not load.' })}
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          {t('series.discoveryErrorDescription', { defaultValue: 'Relay trouble got in the way. Try again?' })}
+          {t('series.discoveryErrorDescription', { defaultValue: 'Something got in the way. Try again?' })}
         </p>
         <Button type="button" variant="outline" className="mt-4" onClick={() => void refetch()}>
           {t('series.tryAgain', { defaultValue: 'Try again' })}
@@ -60,7 +60,7 @@ export function SeriesDiscoveryTab() {
     );
   }
 
-  if (series.length === 0) {
+  if (series.length === 0 && !hasNextPage) {
     return (
       <div className="rounded-2xl border border-dashed p-10 text-center">
         <FilmStrip className="mx-auto mb-3 h-10 w-10 text-muted-foreground" aria-hidden="true" />
@@ -86,7 +86,23 @@ export function SeriesDiscoveryTab() {
         />
       ))}
 
-      {hasNextPage && (
+      {isError && series.length > 0 && (
+        <div className="flex flex-col items-center gap-2 rounded-2xl border border-dashed p-6 text-center">
+          <p className="text-sm text-muted-foreground">
+            {t('series.discoveryErrorDescription', { defaultValue: 'Something got in the way. Try again?' })}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isFetchingNextPage}
+            onClick={() => void fetchNextPage()}
+          >
+            {t('series.tryAgain', { defaultValue: 'Try again' })}
+          </Button>
+        </div>
+      )}
+
+      {hasNextPage && !isError && (
         <div className="flex justify-center pt-2">
           <Button
             type="button"

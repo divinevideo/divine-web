@@ -1766,6 +1766,7 @@
     "loadingMore": "正在加载…",
     "shelfHeading": "系列",
     "seeAll": "查看全部",
-    "shelfProgress": "第{{watched}}集 / 共{{total}}集"
+    "shelfProgress": "第{{watched}}集 / 共{{total}}集",
+    "nextUp": "接下来"
   }
 }

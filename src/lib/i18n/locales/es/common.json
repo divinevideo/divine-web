@@ -1775,6 +1775,7 @@
     "loadingMore": "Cargando…",
     "shelfHeading": "Series",
     "seeAll": "Ver todas",
-    "shelfProgress": "Ep {{watched}} de {{total}}"
+    "shelfProgress": "Ep {{watched}} de {{total}}",
+    "nextUp": "A continuación"
   }
 }

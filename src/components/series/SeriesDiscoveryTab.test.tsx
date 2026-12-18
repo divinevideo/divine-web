@@ -98,12 +98,58 @@ describe('SeriesDiscoveryTab', () => {
     expect(screen.getByText('Chef Alice')).toBeInTheDocument();
     expect(screen.getByText('3 episodes')).toBeInTheDocument();
 
-    const ep1Link = screen.getByRole('link', { name: /Ep 1.*Garlic Toast/i });
-    const ep2Link = screen.getByRole('link', { name: /Ep 2.*Miso Ramen/i });
+    const ep1Link = screen.getByRole('link', { name: /Ep 1.*Garlic Toast.*Watched/i });
+    const ep2Link = screen.getByRole('link', { name: /Ep 2.*Miso Ramen.*Next up/i });
     expect(ep1Link).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen?play=0`);
     expect(ep2Link).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen?play=1`);
     expect(ep2Link).toHaveAttribute('data-next-unwatched', 'true');
     expect(ep1Link).not.toHaveAttribute('data-next-unwatched', 'true');
+  });
+
+  it('routes unverified previews to the series page without fabricating Ep badges or ?play= indices', () => {
+    mockUseSeriesDiscovery.mockReturnValue({
+      series: [{
+        ...sampleSeries,
+        previews: [
+          {
+            videoId: '9'.repeat(64),
+            title: 'Unverified Clip',
+            thumbnailUrl: 'https://media.divine.video/ep9.jpg',
+          },
+        ],
+      }],
+      isLoading: false,
+      isError: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+      refetch: vi.fn(),
+    });
+
+    renderTab();
+
+    const previewLink = screen.getByRole('link', { name: 'Unverified Clip' });
+    expect(previewLink).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen`);
+    expect(screen.queryByText(/Ep 1/)).not.toBeInTheDocument();
+  });
+
+  it('keeps Load more reachable when the current page is entirely filtered out but more pages exist', () => {
+    const fetchNextPage = vi.fn();
+    mockUseSeriesDiscovery.mockReturnValue({
+      series: [],
+      isLoading: false,
+      isError: false,
+      hasNextPage: true,
+      isFetchingNextPage: false,
+      fetchNextPage,
+      refetch: vi.fn(),
+    });
+
+    renderTab();
+
+    expect(screen.queryByText(/No series yet/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Load more series/i }));
+    expect(fetchNextPage).toHaveBeenCalledTimes(1);
   });
 
   it('shows a retryable error state when discovery fails', () => {

@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "Relay trouble got in the way. Try again?",
     "discoveryLoadingAria": "Loading series",
     "discoveryErrorTitle": "Series did not load.",
-    "discoveryErrorDescription": "Relay trouble got in the way. Try again?",
+    "discoveryErrorDescription": "Something got in the way. Try again?",
     "discoveryEmptyTitle": "No series yet.",
     "discoveryEmptyDescription": "Stories told one loop at a time will show up here.",
     "tryAgain": "Try again",
@@ -1766,6 +1766,7 @@
     "loadingMore": "Loading more…",
     "shelfHeading": "Series",
     "seeAll": "See all",
-    "shelfProgress": "Ep {{watched}} of {{total}}"
+    "shelfProgress": "Ep {{watched}} of {{total}}",
+    "nextUp": "Next up"
   }
 }

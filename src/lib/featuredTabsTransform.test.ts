@@ -26,6 +26,7 @@ describe('featured tab transforms', () => {
     expect(parseFeaturedTabSlug('classics')).toBeNull();
     expect(parseFeaturedTabSlug('hot')).toBeNull();
     expect(parseFeaturedTabSlug('hashtags')).toBeNull();
+    expect(parseFeaturedTabSlug('series')).toBeNull();
     expect(parseFeaturedTabSlug('top')).toBeNull();
   });
 

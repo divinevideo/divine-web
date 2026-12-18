@@ -1766,6 +1766,7 @@
     "loadingMore": "Yükleniyor…",
     "shelfHeading": "Seriler",
     "seeAll": "Tümünü gör",
-    "shelfProgress": "Böl {{watched}} / {{total}}"
+    "shelfProgress": "Böl {{watched}} / {{total}}",
+    "nextUp": "Sıradaki"
   }
 }
