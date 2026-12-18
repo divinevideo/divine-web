@@ -1095,6 +1095,21 @@ describe('useVideoLists hooks', () => {
       });
     });
 
+    it('dates deletion at least as late as the confirmed series revision', async () => {
+      const latestTimestamp = Math.floor(Date.now() / 1000) + 3;
+      mockNostrQuery.mockResolvedValueOnce([listEvent({
+        created_at: latestTimestamp,
+        tags: [['d', 'to-delete'], ['series', 'true']],
+      })]);
+      mockPublishAsync.mockImplementationOnce(async (event) => ({ ...event, pubkey: TEST_PUBKEY, id: 'e'.repeat(64), sig: 's'.repeat(128) }));
+      const client = new QueryClient();
+      const { useDeleteVideoList } = await import('./useVideoLists');
+      const { result } = renderHook(() => useDeleteVideoList(), { wrapper: createWrapper(client) });
+      await result.current.mutateAsync({ listId: 'to-delete', ownerPubkey: TEST_PUBKEY, isSeries: true });
+      expect(mockPublishAsync.mock.calls[0][0].created_at).toBeGreaterThanOrEqual(latestTimestamp);
+      expect(client.getQueryData(['series-list', `30005:${TEST_PUBKEY}:to-delete`])).toBeNull();
+    });
+
     it('removes list from video-lists cache on success', async () => {
       const queryClient = new QueryClient({
         defaultOptions: {

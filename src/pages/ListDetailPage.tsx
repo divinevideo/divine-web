@@ -128,7 +128,7 @@ export default function ListDetailPage() {
     if (!list || !listOwnerPubkey) return;
     setIsDeleting(true);
     try {
-      await deleteList.mutateAsync({ listId: list.id, ownerPubkey: listOwnerPubkey });
+      await deleteList.mutateAsync({ listId: list.id, ownerPubkey: listOwnerPubkey, isSeries: isSeriesList(list) });
       toast({
         title: t('listDetailPage.listDeletedTitle'),
         description: t('listDetailPage.listDeletedDescription', { name: list.name }),

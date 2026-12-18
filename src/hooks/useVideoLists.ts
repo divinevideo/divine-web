@@ -6,6 +6,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { fetchLatestSeries, nextMonotonicTimestamp, recordPublishedSeries, seedSeriesCaches, SeriesNotFoundError } from '@/hooks/useSeriesMutations';
+import { seriesListQueryKey } from '@/hooks/useSeriesLookup';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import {
   deduplicateVideoLists,
@@ -598,17 +599,21 @@ export function useTrendingVideoLists() {
  * Hook to delete a video list (publishes deletion event)
  */
 export function useDeleteVideoList() {
+  const { nostr } = useNostr();
   const { mutateAsync: publishEvent } = useNostrPublish();
   const queryClient = useQueryClient();
   const { user } = useCurrentUser();
 
   return useMutation({
-    mutationFn: async ({ listId, ownerPubkey }: { listId: string; ownerPubkey: string }) => {
+    mutationFn: async ({ listId, ownerPubkey, isSeries }: { listId: string; ownerPubkey: string; isSeries?: boolean }) => {
       if (!user) throw new Error('Must be logged in to delete lists');
       if (user.pubkey !== ownerPubkey) {
         throw new Error('Only the list owner can delete this list');
       }
 
+      const latestSeries = isSeries
+        ? await fetchLatestSeries(nostr, ownerPubkey, listId, AbortSignal.timeout(8000))
+        : undefined;
       // Publish a kind 5 deletion event targeting the list.
       // The 'a' tag references the addressable event, and 'k' names its kind.
       const deletionEvent = await publishEvent({
@@ -617,7 +622,8 @@ export function useDeleteVideoList() {
         tags: [
           ['a', `30005:${ownerPubkey}:${listId}`],
           ['k', '30005'],
-        ]
+        ],
+        ...(latestSeries ? { created_at: Math.max(Math.floor(Date.now() / 1000), latestSeries.createdAt) } : {}),
       });
 
       return {
@@ -634,7 +640,9 @@ export function useDeleteVideoList() {
           (oldLists) => oldLists?.filter(l => l.id !== listId) || []
         );
       }
-      markSeriesDeleted(buildSeriesCoordinate(ownerPubkey, listId), deletedAt);
+      const coordinate = buildSeriesCoordinate(ownerPubkey, listId);
+      markSeriesDeleted(coordinate, deletedAt);
+      queryClient.setQueryData(seriesListQueryKey(coordinate), null);
       queryClient.invalidateQueries({ queryKey: ['video-lists'] });
       queryClient.invalidateQueries({ queryKey: ['list-detail', ownerPubkey, listId] });
       queryClient.invalidateQueries({ queryKey: ['trending-video-lists'] });
