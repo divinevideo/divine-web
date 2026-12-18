@@ -3350,6 +3350,41 @@ describe('Lightning address', () => {
       expect(fetchFn).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'PUT' }));
     });
 
+    it('does not send a compensating removal if the mark is lifted while the signer answers', async () => {
+      const signer = signerFor(v.NOSTR_PRIVKEY);
+      const sign = signer.signEvent.bind(signer);
+      let markedMinor = false;
+      vi.spyOn(signer, 'signEvent').mockImplementation(async (event) => {
+        const signed = await sign(event);
+        if (event.kind === 27235 && event.tags.some(([name, value]) => name === 'method' && value === 'DELETE')) {
+          markedMinor = false;
+        }
+        return signed;
+      });
+      const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') {
+          // The registration lands just as the account is marked.
+          markedMinor = true;
+          const sent = JSON.parse(String(init.body)) as { mint_url: string; wallet_pubkey: string };
+          return Response.json({ ok: true, wallet: sent, lightning_address: 'alice@divine.video' });
+        }
+        if (init?.method === 'DELETE') return Response.json({ ok: true, removed: true });
+        if (String(input).endsWith('/wallet')) return Response.json({ ok: false }, { status: 404 });
+        return Response.json({ ok: true, quotes: [], next_cursor: null });
+      });
+      const lightningAddress = createLightningAddressApi({ baseUrl: 'https://names.example', signer, fetch: fetchFn });
+      const s = setup({ signer, lightningAddress, paused: () => markedMinor, markedMinor: () => markedMinor });
+      await s.wallet.load();
+      await s.wallet.syncLightningAddress().catch(() => 0);
+
+      expect(fetchFn).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'PUT' }));
+      expect(signer.signEvent).toHaveBeenCalledWith(expect.objectContaining({
+        kind: 27235,
+        tags: expect.arrayContaining([['method', 'DELETE']]),
+      }));
+      expect(fetchFn).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'DELETE' }));
+    });
+
     it('registers again after a late removal during an existing Lightning sync', async () => {
       const server = new FakeLightningServer();
       const s = setup({ lightningAddress: server });

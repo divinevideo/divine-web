@@ -391,6 +391,22 @@ describe('an account that may not send or receive', () => {
     expect(await opening).toBeNull();
   });
 
+  it('does not reopen the wallet for a signer that was replaced during a standing check', async () => {
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    let answer = (_state: 'clear') => {};
+    mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const opening = result.current.openWallet();
+
+    // The session was renewed: same account, new signer. Opening with the old
+    // one would hand the wallet a signer that is no longer the current one.
+    mocks.signer = {};
+    rerender();
+    answer('clear');
+
+    expect(await opening).toBeNull();
+  });
+
   it('keeps the wallet paused when the minor verdict becomes unknown during a standing check', async () => {
     const { result, rerender } = renderHook(() => useCashuWallet());
     await waitFor(() => expect(result.current.wallet).not.toBeNull());
@@ -433,6 +449,23 @@ describe('an account that may not send or receive', () => {
 
     mocks.pubkey = 'bb'.repeat(32);
     rerender();
+    expect(deps.markedMinor!()).toBe(false);
+  });
+
+  it('stops treating the account as marked once the mark is lifted', async () => {
+    mocks.hosted = true;
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    const [deps] = mocks.walletDeps2;
+
+    mocks.minor = { isKnown: true, state: 'protected' };
+    rerender();
+    expect(deps.markedMinor!()).toBe(true);
+
+    // Left set, the wallet would take back every address it registers from now on.
+    mocks.minor = { isKnown: true, state: 'not_protected' };
+    rerender();
+    expect(deps.paused!()).toBe(false);
     expect(deps.markedMinor!()).toBe(false);
   });
 

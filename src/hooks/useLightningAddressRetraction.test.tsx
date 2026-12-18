@@ -218,6 +218,22 @@ describe('useLightningAddressRetraction', () => {
       expect(finishedLate).not.toHaveBeenCalled();
     });
 
+    it('says nothing for a removal that outlives a renewed session while the account is still marked', async () => {
+      const release = heldRemoval(true);
+      const finishedLate = vi.fn();
+      const { rerender } = renderHook(() => useLightningAddressRetraction(true, finishedLate));
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
+
+      // Same account, new signer: the first removal is abandoned and a second starts.
+      mocks.signer = { getPublicKey: async () => mocks.signerPubkey };
+      rerender();
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(2));
+      release();
+      await settle();
+
+      expect(finishedLate).not.toHaveBeenCalled();
+    });
+
     it('says nothing when there was no registration to remove', async () => {
       const release = heldRemoval(false);
       const finishedLate = vi.fn();
