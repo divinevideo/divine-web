@@ -22,6 +22,7 @@ import {
 } from '@/lib/series';
 import { EditListDialog } from '@/components/EditListDialog';
 import { DeleteListDialog } from '@/components/DeleteListDialog';
+import { ManageSeriesEpisodesDialog } from '@/components/series/ManageSeriesEpisodesDialog';
 import { VideoGrid } from '@/components/VideoGrid';
 import { AgeRestrictedPreferenceCard } from '@/components/AgeRestrictedPreferenceCard';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
@@ -108,6 +109,7 @@ export default function ListDetailPage() {
   const deleteList = useDeleteVideoList();
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showManageEpisodesDialog, setShowManageEpisodesDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const listOwnerPubkey = pubkey || undefined;
@@ -527,6 +529,12 @@ export default function ListDetailPage() {
                 )}
                 {permissions.canEditMetadata && (
                   <>
+                    {isSeries && (
+                      <Button variant="outline" size="sm" onClick={() => setShowManageEpisodesDialog(true)}>
+                        <List className="mr-2 h-4 w-4" />
+                        {t('series.manageEpisodesButton', { defaultValue: 'Manage episodes' })}
+                      </Button>
+                    )}
                     <Button variant="outline" size="sm" onClick={() => setShowEditDialog(true)}>
                       <Edit className="mr-2 h-4 w-4" />
                       {t('listDetailPage.editList')}
@@ -649,9 +657,20 @@ export default function ListDetailPage() {
                 {t('listDetailPage.emptyList')}
               </p>
               {permissions.canEditContent && (
-                <p className="text-sm text-muted-foreground mt-2">
-                  {t('listDetailPage.emptyListOwnerHint')}
-                </p>
+                isSeries && permissions.canEditMetadata ? (
+                  <Button
+                    type="button"
+                    variant="sticker"
+                    className="mt-4"
+                    onClick={() => setShowManageEpisodesDialog(true)}
+                  >
+                    {t('series.manageEpisodesButton', { defaultValue: 'Manage episodes' })}
+                  </Button>
+                ) : (
+                  <p className="text-sm text-muted-foreground mt-2">
+                    {t('listDetailPage.emptyListOwnerHint')}
+                  </p>
+                )
               )}
             </CardContent>
           </Card>
@@ -675,6 +694,16 @@ export default function ListDetailPage() {
           onConfirm={handleDeleteList}
           listName={list.name}
           isDeleting={isDeleting}
+        />
+      )}
+
+      {/* Manage Series Episodes Dialog */}
+      {list && isSeries && showManageEpisodesDialog && (
+        <ManageSeriesEpisodesDialog
+          open={showManageEpisodesDialog}
+          onClose={() => setShowManageEpisodesDialog(false)}
+          series={list}
+          episodes={seriesEpisodes}
         />
       )}
     </div>

@@ -1,0 +1,307 @@
+// ABOUTME: Picker dialog letting a series creator add their already-published videos in chosen order with cross-series move confirmation
+
+import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useNostr } from '@nostrify/react';
+import { useQuery } from '@tanstack/react-query';
+import { CircleNotch, FilmStrip, Warning } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useAddPublishedVideosToSeries } from '@/hooks/useSeriesMutations';
+import { useToast } from '@/hooks/useToast';
+import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import { parseVideoDataFromEvent } from '@/lib/parsedVideoData';
+import { isNewerParsedVideo } from '@/lib/parsedVideoSelection';
+import {
+  buildSeriesCoordinate,
+  getSeriesEpisodeCoordinates,
+  parseSeriesCoordinate,
+} from '@/lib/series';
+import { cn } from '@/lib/utils';
+import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
+
+interface AddSeriesEpisodesDialogProps {
+  open: boolean;
+  onClose: () => void;
+  series: VideoList;
+  onEpisodesAdded?: (addedCoordinates: string[]) => void;
+}
+
+export function AddSeriesEpisodesDialog({
+  open,
+  onClose,
+  series,
+  onEpisodesAdded,
+}: AddSeriesEpisodesDialogProps) {
+  const { t } = useTranslation();
+  const { nostr } = useNostr();
+  const { toast } = useToast();
+  const addPublished = useAddPublishedVideosToSeries();
+  const [selectedCoords, setSelectedCoords] = useState<string[]>([]);
+  const [confirmMoveOpen, setConfirmMoveOpen] = useState(false);
+
+  const owner = series.pubkey.toLowerCase();
+  const targetSeriesCoord = buildSeriesCoordinate(owner, series.id);
+  const existingEpisodeCoords = useMemo(
+    () => new Set(getSeriesEpisodeCoordinates(series)),
+    [series],
+  );
+  const baseEpisodeCount = existingEpisodeCoords.size;
+
+  const { data: candidateVideos = [], isLoading } = useQuery<ParsedVideoData[]>({
+    queryKey: ['series-add-candidates', owner, series.id],
+    queryFn: async (context) => {
+      const signal = AbortSignal.any([context.signal, AbortSignal.timeout(8000)]);
+      const events = await nostr.query(
+        [{
+          kinds: [SHORT_VIDEO_KIND],
+          authors: [owner],
+          limit: 100,
+        }],
+        { signal },
+      );
+
+      const byCoordinate = new Map<string, ParsedVideoData>();
+      for (const event of events) {
+        const parsed = parseVideoDataFromEvent(event);
+        if (!parsed || !parsed.vineId || parsed.pubkey.toLowerCase() !== owner) continue;
+        const coord = `${SHORT_VIDEO_KIND}:${owner}:${parsed.vineId}`;
+        if (existingEpisodeCoords.has(coord)) continue;
+        const existing = byCoordinate.get(coord);
+        if (!existing || isNewerParsedVideo(parsed, existing)) {
+          byCoordinate.set(coord, parsed);
+        }
+      }
+
+      return Array.from(byCoordinate.values()).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    enabled: open,
+  });
+
+  const videoByCoord = useMemo(() => {
+    const map = new Map<string, ParsedVideoData>();
+    for (const video of candidateVideos) {
+      if (!video.vineId) continue;
+      map.set(`${SHORT_VIDEO_KIND}:${owner}:${video.vineId}`, video);
+    }
+    return map;
+  }, [candidateVideos, owner]);
+
+  const pickedVideos = useMemo(
+    () => selectedCoords
+      .map((coord) => videoByCoord.get(coord))
+      .filter((video): video is ParsedVideoData => Boolean(video)),
+    [selectedCoords, videoByCoord],
+  );
+
+  const videosInOtherSeries = useMemo(
+    () => pickedVideos.filter((video) => {
+      const prior = parseSeriesCoordinate(video.seriesCoordinate, owner)?.coordinate;
+      return Boolean(prior && prior !== targetSeriesCoord);
+    }),
+    [owner, pickedVideos, targetSeriesCoord],
+  );
+
+  const toggleCoordinate = (coord: string) => {
+    setSelectedCoords((previous) => (
+      previous.includes(coord)
+        ? previous.filter((item) => item !== coord)
+        : [...previous, coord]
+    ));
+  };
+
+  const runAdd = async () => {
+    setConfirmMoveOpen(false);
+    if (pickedVideos.length === 0) return;
+
+    try {
+      const outcome = await addPublished.mutateAsync({
+        targetSeries: series,
+        videos: pickedVideos,
+      });
+
+      if (outcome.succeeded.length > 0) {
+        onEpisodesAdded?.(outcome.succeeded);
+      }
+
+      if (outcome.failed.length > 0) {
+        // Keep only the failed videos selected so the creator can retry cleanly.
+        setSelectedCoords(outcome.failed.map((item) => item.coordinate));
+        toast({
+          title: t('series.addPartialErrorTitle', { defaultValue: 'Some episodes could not be added' }),
+          description: t('series.addPartialErrorDescription', {
+            failedCount: outcome.failed.length,
+            defaultValue: '{{failedCount}} video(s) stayed selected so you can try again.',
+          }),
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      toast({
+        title: t('series.episodesAddedTitle', { defaultValue: 'Episodes added' }),
+        description: t('series.episodesAddedDescription', {
+          count: outcome.succeeded.length,
+          defaultValue: 'Added {{count}} episode(s) to this series.',
+        }),
+      });
+      setSelectedCoords([]);
+      onClose();
+    } catch (error) {
+      toast({
+        title: t('series.addErrorTitle', { defaultValue: 'Could not add episodes' }),
+        description: error instanceof Error ? error.message : t('series.notifyErrorDescription', {
+          defaultValue: 'Relay trouble got in the way. Try again?',
+        }),
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handlePrimaryClick = () => {
+    if (pickedVideos.length === 0 || addPublished.isPending) return;
+    if (videosInOtherSeries.length > 0) {
+      setConfirmMoveOpen(true);
+      return;
+    }
+    void runAdd();
+  };
+
+  const addButtonLabel = selectedCoords.length === 1
+    ? t('series.addCountEpisodes_one', { count: 1, defaultValue: 'Add {{count}} episode' })
+    : t('series.addCountEpisodes_other', { count: selectedCoords.length, defaultValue: 'Add {{count}} episodes' });
+
+  return (
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) onClose(); }}>
+      <DialogContent className="max-w-2xl border-2 border-brand-dark-green sm:rounded-[22px]">
+        <DialogHeader>
+          <DialogTitle className="font-display text-xl font-extrabold">
+            {t('series.addEpisodesTitle', { defaultValue: 'Add published videos' })}
+          </DialogTitle>
+          <DialogDescription>
+            {t('series.addEpisodesDescription', {
+              defaultValue: 'Tap your videos in the order they should join the end of this series.',
+            })}
+          </DialogDescription>
+        </DialogHeader>
+
+        {confirmMoveOpen ? (
+          <div className="space-y-4 rounded-2xl border-2 border-brand-dark-green bg-muted/40 p-5">
+            <div className="flex items-start gap-3">
+              <Warning className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+              <div className="space-y-1">
+                <p className="font-semibold text-foreground">
+                  {t('series.moveConfirmTitle', { defaultValue: 'Move from another series?' })}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {t('series.moveConfirmDescription', {
+                    count: videosInOtherSeries.length,
+                    defaultValue: '{{count}} selected video(s) belong to another series and will move into this one.',
+                  })}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setConfirmMoveOpen(false)}>
+                {t('series.cancel', { defaultValue: 'Cancel' })}
+              </Button>
+              <Button type="button" variant="sticker" onClick={() => void runAdd()}>
+                {t('series.moveAndAddButton', { defaultValue: 'Move and add' })}
+              </Button>
+            </div>
+          </div>
+        ) : isLoading ? (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {Array.from({ length: 6 }, (_, index) => (
+              <Skeleton key={index} className="aspect-square rounded-xl" />
+            ))}
+          </div>
+        ) : candidateVideos.length === 0 ? (
+          <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+            {t('series.noCandidateVideos', {
+              defaultValue: 'All of your published videos are already in this series.',
+            })}
+          </div>
+        ) : (
+          <ScrollArea className="max-h-[55vh] pr-2">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {candidateVideos.map((video) => {
+                if (!video.vineId) return null;
+                const coord = `${SHORT_VIDEO_KIND}:${owner}:${video.vineId}`;
+                const pickIndex = selectedCoords.indexOf(coord);
+                const isSelected = pickIndex >= 0;
+                const assignedEpisodeNumber = baseEpisodeCount + pickIndex + 1;
+                const title = video.title || video.content || video.vineId;
+
+                return (
+                  <button
+                    key={coord}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-label={title}
+                    onClick={() => toggleCoordinate(coord)}
+                    className={cn(
+                      'group relative overflow-hidden rounded-xl border-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      isSelected
+                        ? 'border-brand-green ring-2 ring-brand-green'
+                        : 'border-border hover:border-primary',
+                    )}
+                  >
+                    <div className="relative aspect-square bg-muted">
+                      {video.thumbnailUrl ? (
+                        <img src={video.thumbnailUrl} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                          <FilmStrip className="h-7 w-7" aria-hidden="true" />
+                        </div>
+                      )}
+                      {isSelected && (
+                        <span className="absolute left-2 top-2 rounded-full bg-brand-green px-2 py-0.5 text-xs font-bold text-brand-dark-green tabular-nums">
+                          {t('series.episodeShort', {
+                            number: assignedEpisodeNumber,
+                            defaultValue: 'Ep {{number}}',
+                          })}
+                        </span>
+                      )}
+                    </div>
+                    <p className="line-clamp-1 p-2 text-xs font-medium text-foreground">
+                      {title}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </ScrollArea>
+        )}
+
+        {!confirmMoveOpen && (
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={onClose} disabled={addPublished.isPending}>
+              {t('series.cancel', { defaultValue: 'Cancel' })}
+            </Button>
+            <Button
+              type="button"
+              variant="sticker"
+              disabled={selectedCoords.length === 0 || addPublished.isPending}
+              onClick={handlePrimaryClick}
+            >
+              {addPublished.isPending && (
+                <CircleNotch className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              )}
+              {addButtonLabel}
+            </Button>
+          </DialogFooter>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
