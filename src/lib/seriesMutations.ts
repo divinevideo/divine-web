@@ -8,6 +8,7 @@ import {
   type VideoList,
   type VideoListMember,
 } from '@/lib/parseVideoListFromEvent';
+import { getOriginalVineTimestamp } from '@/lib/videoParser';
 import { SHORT_VIDEO_KIND } from '@/types/video';
 
 export function generateSeriesId(): string {
@@ -66,7 +67,7 @@ export function buildSeriesRevisionTags(
 /**
  * Build replacement tags for an already-published video being added to a series:
  * preserves every existing tag including original `published_at`, backfills
- * `published_at` from `created_at` if missing, and replaces only the `series`-marked `a` tag
+ * `published_at` from the original publication time if missing, and replaces only the `series`-marked `a` tag
  * while preserving the target series coordinate's case-sensitive d-tag.
  */
 export function buildRepublishedEpisodeTags(
@@ -88,7 +89,7 @@ export function buildRepublishedEpisodeTags(
   }
 
   if (!hasPublishedAt) {
-    tags.push(['published_at', String(originalEvent.created_at)]);
+    tags.push(['published_at', String(getOriginalVineTimestamp(originalEvent) ?? originalEvent.created_at)]);
   }
 
   tags.push(['a', targetSeriesCoordinate, '', 'series']);

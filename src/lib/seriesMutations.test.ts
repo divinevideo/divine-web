@@ -77,6 +77,15 @@ describe('buildRepublishedEpisodeTags', () => {
     expect(nextTags).toContainEqual(['a', `30005:${OWNER}:new-series`, '', 'series']);
   });
 
+  it('preserves legacy original publication time when backfilling published_at', () => {
+    const original: NostrEvent = {
+      id: '1'.repeat(64), pubkey: OWNER, kind: 34236, created_at: 1_700_000_555,
+      content: '', sig: '2'.repeat(128),
+      tags: [['d', 'ep-1'], ['vine_created_at', '1400000000']],
+    };
+    expect(buildRepublishedEpisodeTags(original, `30005:${OWNER}:new-series`)).toContainEqual(['published_at', '1400000000']);
+  });
+
   it('preserves case-sensitive d-tags in the target series coordinate', () => {
     const original: NostrEvent = {
       id: '1'.repeat(64),
