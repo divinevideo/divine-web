@@ -306,6 +306,8 @@ describe('useSeriesMutations', () => {
       `34236:${OWNER}:ep-2`,
       `34236:${OWNER}:ep-1`,
     ]);
+    // Create, append and reorder each bind their publish to the creator who started them.
+    expect(mockPublish.mock.calls.map(([event]) => event.expectedPubkey)).toEqual([OWNER, OWNER, OWNER]);
   });
 
   it('requires a new move confirmation when the freshly fetched series differs from the picker', async () => {
@@ -765,5 +767,102 @@ describe('useSeriesMutations', () => {
 
     // video-lists was never loaded before -> must remain undefined instead of a 1-item array!
     expect(queryClient.getQueryData(['video-lists', OWNER])).toBeUndefined();
+  });
+
+  describe('owner guards', () => {
+    const OTHER = 'b'.repeat(64);
+    const otherSeries: VideoList = {
+      id: 'their-series',
+      name: 'Their Series',
+      pubkey: OTHER,
+      createdAt: 100,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      sourceTags: [['d', 'their-series'], ['title', 'Their Series'], ['series', 'true']],
+    };
+
+    it('refuses to append episodes to a series the signer does not own, before any relay read or publish', async () => {
+      const { result } = renderHook(() => useAppendEpisodesToSeries(), {
+        wrapper: createWrapper(new QueryClient()),
+      });
+      await act(async () => {
+        await expect(result.current.mutateAsync({
+          ownerPubkey: OTHER,
+          listId: 'their-series',
+          episodeCoordinates: [`34236:${OWNER}:ep-1`],
+        })).rejects.toThrow('Only the series creator can add episodes');
+      });
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(mockPublish).not.toHaveBeenCalled();
+    });
+
+    it('refuses to add published videos to a series the signer does not own, before republishing anything', async () => {
+      const { result } = renderHook(() => useAddPublishedVideosToSeries(), {
+        wrapper: createWrapper(new QueryClient()),
+      });
+      await act(async () => {
+        await expect(result.current.mutateAsync({
+          targetSeries: otherSeries,
+          videos: [{ id: '1'.repeat(64), pubkey: OWNER, vineId: 'ep-1', seriesCoordinate: undefined }],
+        })).rejects.toThrow('Only the series creator can add episodes');
+      });
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(mockPublish).not.toHaveBeenCalled();
+    });
+
+    it('refuses to save episode order for a series the signer does not own, before any relay read or publish', async () => {
+      const { result } = renderHook(() => useSaveSeriesEpisodeOrder(), {
+        wrapper: createWrapper(new QueryClient()),
+      });
+      await act(async () => {
+        await expect(result.current.mutateAsync({
+          ownerPubkey: OTHER,
+          listId: 'their-series',
+          orderedEpisodeCoordinates: [],
+          removedCoordinates: [],
+          reordered: true,
+        })).rejects.toThrow('Only the series creator can manage episodes');
+      });
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(mockPublish).not.toHaveBeenCalled();
+    });
+  });
+
+  it('never rewrites a series from a relay event for another list or another author', async () => {
+    // The revision copies the latest event's tags, `d` included, so a relay that ignores the
+    // #d/authors filter must not get another list's tags into the creator's revision.
+    mockQuery.mockResolvedValueOnce([{
+      id: '6'.repeat(64),
+      pubkey: OWNER,
+      kind: 30005,
+      created_at: 300,
+      content: '',
+      sig: '7'.repeat(128),
+      tags: [['d', 'some-other-list'], ['title', 'Other List'], ['series', 'true']],
+    }, {
+      id: '8'.repeat(64),
+      pubkey: 'c'.repeat(64),
+      kind: 30005,
+      created_at: 400,
+      content: '',
+      sig: '9'.repeat(128),
+      tags: [['d', 'my-series'], ['title', 'Not Mine'], ['series', 'true']],
+    }]);
+
+    const { result } = renderHook(() => useSaveSeriesEpisodeOrder(), {
+      wrapper: createWrapper(new QueryClient()),
+    });
+    await act(async () => {
+      await expect(result.current.mutateAsync({
+        ownerPubkey: OWNER,
+        listId: 'my-series',
+        orderedEpisodeCoordinates: [],
+        removedCoordinates: [],
+        reordered: true,
+      })).rejects.toThrow('Series not found on relays');
+    });
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 });
