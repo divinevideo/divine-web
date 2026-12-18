@@ -48,32 +48,23 @@ export function SeriesEpisodeStrip({
   if (seenWhenOpenedRef.current.key !== sessionKey) {
     seenWhenOpenedRef.current = { key: sessionKey, map: new Map() };
   }
-  const latestTimestamps = useMemo(
-    () => readWatchedTimestamps(scope),
-    [scope, currentIndex, videos.length],
-  );
-  for (const video of videos) {
-    const addr = videoAddress(video);
-    if (!seenWhenOpenedRef.current.map.has(addr)) {
-      seenWhenOpenedRef.current.map.set(addr, latestTimestamps.get(addr) ?? null);
+  const slots = useMemo(() => {
+    const latestTimestamps = readWatchedTimestamps(scope);
+    for (const video of videos) {
+      const addr = videoAddress(video);
+      if (!seenWhenOpenedRef.current.map.has(addr)) {
+        seenWhenOpenedRef.current.map.set(addr, latestTimestamps.get(addr) ?? null);
+      }
     }
-  }
-
-  const watchedAddresses = useMemo(
-    () => readWatchedVideos(scope),
-    [scope, currentIndex, videos.length],
-  );
-
-  const slots = useMemo(
-    () => buildSeriesEpisodeSlots({
+    const watchedAddresses = readWatchedVideos(scope);
+    return buildSeriesEpisodeSlots({
       series,
       videos,
       currentIndex,
       watchedAddresses,
       seenWhenOpened: seenWhenOpenedRef.current.map,
-    }),
-    [currentIndex, series, videos, watchedAddresses],
-  );
+    });
+  }, [currentIndex, scope, series, videos]);
 
   const activeSlot = slots.find((slot) => slot.progress === 'playing');
   const [nudgeEpisode, setNudgeEpisode] = useState<number | null>(null);
