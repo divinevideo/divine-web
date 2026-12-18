@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "中继连接出现问题，重试一下？",
     "discoveryLoadingAria": "正在加载系列",
     "discoveryErrorTitle": "系列加载失败。",
-    "discoveryErrorDescription": "中继连接出现问题，重试一下？",
+    "discoveryErrorDescription": "加载出现问题，重试一下？",
     "discoveryEmptyTitle": "暂无系列。",
     "discoveryEmptyDescription": "一段段循环讲述的故事会出现在这里。",
     "tryAgain": "重试",

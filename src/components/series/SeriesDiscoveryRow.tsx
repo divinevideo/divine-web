@@ -10,6 +10,7 @@ import { buildListPath } from '@/lib/eventRouting';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import { resolveDisplayName } from '@/lib/resolveDisplayName';
 import { buildSeriesPlayUrl } from '@/lib/series';
+import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import { SHORT_VIDEO_KIND } from '@/types/video';
 
 interface SeriesDiscoveryRowProps {
@@ -129,7 +130,7 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
                 className="group block w-32 shrink-0 space-y-1.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-36"
               >
                 <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border-2 border-brand-dark-green/20 bg-muted transition-transform group-hover:-translate-y-0.5 dark:border-white/15">
-                  {preview.thumbnailUrl && !preview.maskThumbnail ? (
+                  {preview.thumbnailUrl && !preview.maskThumbnail && !isVideoThumbnailUrl(preview.thumbnailUrl, preview.video?.videoUrl) ? (
                     <img
                       src={preview.thumbnailUrl}
                       alt=""

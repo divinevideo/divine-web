@@ -5,7 +5,10 @@ import { useNostr } from '@nostrify/react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { API_CONFIG } from '@/config/api';
-import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
+import {
+  useAgeRestrictedPreference,
+  useDiscoveredAgeRestrictedIds,
+} from '@/hooks/useAgeRestrictedPreference';
 import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
 import { useContentModeration } from '@/hooks/useModeration';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
@@ -18,7 +21,12 @@ import {
   isSeriesList,
   SERIES_LIST_KIND,
 } from '@/lib/series';
-import { getLocalSeriesDeletedAt } from '@/lib/seriesDiscoveryCache';
+import {
+  getLocalSeriesDeletedAt,
+  isSeriesEventDeleted,
+  markSeriesDeleted,
+  markSeriesEventDeleted,
+} from '@/lib/seriesDiscoveryCache';
 import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import { parseVideoEvents } from '@/lib/videoParser';
 import type { FunnelcakeListCard } from '@/types/funnelcake';
@@ -42,6 +50,7 @@ export interface DiscoveredSeriesEpisodePreview {
 
 export interface DiscoveredSeriesItem {
   coordinate: string;
+  eventId?: string;
   pubkey: string;
   listId: string;
   title: string;
@@ -82,32 +91,47 @@ function getEpisodeMemberIndices(list: VideoList): Array<{ coordinate: string; l
   return result;
 }
 
-function collectDeletionTimestamps(
+function collectDeletionEvidence(
   events: readonly NostrEvent[],
   validCoordsByOwner: ReadonlyMap<string, Set<string>>,
-): Map<string, number> {
+  validEventIdsByOwner: ReadonlyMap<string, Set<string>>,
+): {
+  deletedAtByCoord: Map<string, number>;
+  deletedEvents: Array<{ owner: string; eventId: string }>;
+} {
   const deletedAtByCoord = new Map<string, number>();
+  const deletedEventKeys = new Set<string>();
+  const deletedEvents: Array<{ owner: string; eventId: string }> = [];
+
   for (const event of events) {
     if (event.kind !== 5) continue;
     const author = event.pubkey.toLowerCase();
     const ownedCoords = validCoordsByOwner.get(author);
-    if (!ownedCoords) continue;
+    const ownedEventIds = validEventIdsByOwner.get(author);
+    if (!ownedCoords && !ownedEventIds) continue;
 
     for (const tag of event.tags) {
-      if (tag[0] !== 'a' || !tag[1]) continue;
-      const firstColon = tag[1].indexOf(':');
-      const secondColon = firstColon > 0 ? tag[1].indexOf(':', firstColon + 1) : -1;
-      if (secondColon <= firstColon + 1) continue;
-      const normalizedCoord = `${tag[1].slice(0, firstColon)}:${tag[1].slice(firstColon + 1, secondColon).toLowerCase()}:${tag[1].slice(secondColon + 1)}`;
-      if (!ownedCoords.has(normalizedCoord)) continue;
+      if (tag[0] === 'a' && tag[1] && ownedCoords) {
+        const firstColon = tag[1].indexOf(':');
+        const secondColon = firstColon > 0 ? tag[1].indexOf(':', firstColon + 1) : -1;
+        if (secondColon <= firstColon + 1) continue;
+        const normalizedCoord = `${tag[1].slice(0, firstColon)}:${tag[1].slice(firstColon + 1, secondColon).toLowerCase()}:${tag[1].slice(secondColon + 1)}`;
+        if (!ownedCoords.has(normalizedCoord)) continue;
 
-      const existing = deletedAtByCoord.get(normalizedCoord);
-      if (existing === undefined || event.created_at > existing) {
-        deletedAtByCoord.set(normalizedCoord, event.created_at);
+        const existing = deletedAtByCoord.get(normalizedCoord);
+        if (existing === undefined || event.created_at > existing) {
+          deletedAtByCoord.set(normalizedCoord, event.created_at);
+        }
+      } else if (tag[0] === 'e' && tag[1] && ownedEventIds?.has(tag[1])) {
+        const key = `${author}:${tag[1]}`;
+        if (!deletedEventKeys.has(key)) {
+          deletedEventKeys.add(key);
+          deletedEvents.push({ owner: author, eventId: tag[1] });
+        }
       }
     }
   }
-  return deletedAtByCoord;
+  return { deletedAtByCoord, deletedEvents };
 }
 
 function isDeletedWithoutNewerRevision(
@@ -126,6 +150,7 @@ export function buildDiscoveredSeriesItem(
   hydratedList?: VideoList,
   previewVideosById: ReadonlyMap<string, ParsedVideoData> = new Map(),
   relayDeletedAt?: number,
+  eventDeleted = false,
 ): DiscoveredSeriesItem | null {
   const owner = card.pubkey.toLowerCase();
   const coordinate = buildSeriesCoordinate(owner, card.d_tag);
@@ -135,6 +160,12 @@ export function buildDiscoveredSeriesItem(
     : (relayDeletedAt ?? localDeletedAt);
 
   if (isDeletedWithoutNewerRevision(effectiveDeletedAt, hydratedList)) {
+    return null;
+  }
+
+  // If the specific REST card event_id was deleted by the owner and no surviving recreation
+  // exists on relays, never fall back to constructing a stale REST-only card.
+  if (card.event_id && (eventDeleted || isSeriesEventDeleted(owner, card.event_id)) && !hydratedList) {
     return null;
   }
 
@@ -205,6 +236,7 @@ export function buildDiscoveredSeriesItem(
 
   return {
     coordinate,
+    eventId: card.event_id || undefined,
     pubkey: owner,
     listId: card.d_tag,
     title: hydratedList?.name || card.title?.trim() || card.d_tag,
@@ -223,7 +255,8 @@ export function useSeriesDiscovery() {
   const { apiUrl } = useFunnelcakeSupport();
   const feedBlocklist = useFeedBlocklist();
   const { checkContent } = useContentModeration();
-  const { hideAgeRestricted, shouldHideVideo } = useAgeRestrictedPreference();
+  const { shouldHideVideo } = useAgeRestrictedPreference();
+  const discoveredAgeRestrictedIds = useDiscoveredAgeRestrictedIds();
   const effectiveApiUrl = apiUrl || API_CONFIG.funnelcake.baseUrl;
 
   const query = useInfiniteQuery<SeriesDiscoveryPage>({
@@ -248,6 +281,7 @@ export function useSeriesDiscovery() {
       const validCards: FunnelcakeListCard[] = [];
       const seenCoords = new Set<string>();
       const validCoordsByOwner = new Map<string, Set<string>>();
+      const validEventIdsByOwner = new Map<string, Set<string>>();
       for (const card of response.data) {
         if (card.kind !== SERIES_LIST_KIND || card.is_series !== true || !card.pubkey || !card.d_tag) {
           continue;
@@ -259,6 +293,11 @@ export function useSeriesDiscovery() {
         const ownerSet = validCoordsByOwner.get(owner) ?? new Set<string>();
         ownerSet.add(coord);
         validCoordsByOwner.set(owner, ownerSet);
+        if (card.event_id) {
+          const eventSet = validEventIdsByOwner.get(owner) ?? new Set<string>();
+          eventSet.add(card.event_id);
+          validEventIdsByOwner.set(owner, eventSet);
+        }
         validCards.push(card);
       }
 
@@ -267,11 +306,15 @@ export function useSeriesDiscovery() {
       const hydratedByCoord = new Map<string, VideoList>();
       const previewVideosById = new Map<string, ParsedVideoData>();
       let deletedAtByCoord = new Map<string, number>();
+      const deletedEventKeySet = new Set<string>();
 
       if (validCards.length > 0) {
         const authors = Array.from(new Set(validCards.map((c) => c.pubkey.toLowerCase())));
         const dTags = Array.from(new Set(validCards.map((c) => c.d_tag)));
         const allCoords = Array.from(seenCoords);
+        const allEventIds = Array.from(
+          new Set(validCards.map((card) => card.event_id).filter((id): id is string => Boolean(id))),
+        );
         const previewIds = Array.from(
           new Set(
             validCards.flatMap((card) => {
@@ -282,6 +325,23 @@ export function useSeriesDiscovery() {
             }),
           ),
         );
+
+        const deletionFilters = [
+          {
+            kinds: [5],
+            authors,
+            '#a': allCoords,
+            limit: Math.max(allCoords.length * 4, 40),
+          },
+          ...(allEventIds.length > 0
+            ? [{
+                kinds: [5],
+                authors,
+                '#e': allEventIds,
+                limit: Math.max(allEventIds.length * 4, 40),
+              }]
+            : []),
+        ];
 
         const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
         const [listsResult, videosResult, deletionsResult] = await Promise.allSettled([
@@ -304,19 +364,34 @@ export function useSeriesDiscovery() {
                 { signal: relaySignal },
               )
             : Promise.resolve([]),
-          nostr.query(
-            [{
-              kinds: [5],
-              authors,
-              '#a': allCoords,
-              limit: Math.max(allCoords.length * 4, 40),
-            }],
-            { signal: relaySignal },
-          ),
+          nostr.query(deletionFilters, { signal: relaySignal }),
         ]);
 
+        if (deletionsResult.status === 'fulfilled') {
+          const evidence = collectDeletionEvidence(
+            deletionsResult.value,
+            validCoordsByOwner,
+            validEventIdsByOwner,
+          );
+          deletedAtByCoord = evidence.deletedAtByCoord;
+          for (const [coord, deletedAt] of deletedAtByCoord) {
+            markSeriesDeleted(coord, deletedAt);
+          }
+          for (const { owner, eventId } of evidence.deletedEvents) {
+            deletedEventKeySet.add(`${owner}:${eventId}`);
+            markSeriesEventDeleted(owner, eventId);
+          }
+        }
         if (listsResult.status === 'fulfilled') {
-          for (const list of deduplicateVideoLists(listsResult.value)) {
+          // Exclude any list event whose exact event ID was deleted by its owner before deduplicating
+          // so only surviving recreations can hydrate a series card.
+          const survivingListEvents = listsResult.value.filter(
+            (event) => (
+              !deletedEventKeySet.has(`${event.pubkey.toLowerCase()}:${event.id}`)
+              && !isSeriesEventDeleted(event.pubkey, event.id)
+            ),
+          );
+          for (const list of deduplicateVideoLists(survivingListEvents)) {
             hydratedByCoord.set(buildSeriesCoordinate(list.pubkey, list.id), list);
           }
         }
@@ -325,19 +400,19 @@ export function useSeriesDiscovery() {
             previewVideosById.set(video.id, video);
           }
         }
-        if (deletionsResult.status === 'fulfilled') {
-          deletedAtByCoord = collectDeletionTimestamps(deletionsResult.value, validCoordsByOwner);
-        }
       }
 
       const series: DiscoveredSeriesItem[] = [];
       for (const card of validCards) {
-        const coord = buildSeriesCoordinate(card.pubkey, card.d_tag);
+        const owner = card.pubkey.toLowerCase();
+        const coord = buildSeriesCoordinate(owner, card.d_tag);
+        const eventDeleted = Boolean(card.event_id && deletedEventKeySet.has(`${owner}:${card.event_id}`));
         const item = buildDiscoveredSeriesItem(
           card,
           hydratedByCoord.get(coord),
           previewVideosById,
           deletedAtByCoord.get(coord),
+          eventDeleted,
         );
         if (item) {
           series.push(item);
@@ -363,6 +438,7 @@ export function useSeriesDiscovery() {
         if (seen.has(item.coordinate)) continue;
         const localDeletedAt = getLocalSeriesDeletedAt(item.coordinate);
         if (isDeletedWithoutNewerRevision(localDeletedAt, item.hydratedList)) continue;
+        if (item.eventId && !item.hydratedList && isSeriesEventDeleted(item.pubkey, item.eventId)) continue;
         if (feedBlocklist.has(item.pubkey.toLowerCase())) continue;
         if (checkContent({ pubkey: item.pubkey, text: `${item.title} ${item.description ?? ''}` }).shouldFilter) {
           continue;
@@ -384,10 +460,12 @@ export function useSeriesDiscovery() {
           ) {
             continue;
           }
-          // Mask thumbnails for age-restricted/content-warned episodes, or unverified episodes
-          // when the viewer opted to hide age-restricted videos.
-          const maskThumbnail = shouldMaskSeriesEpisodeThumbnail(preview.video)
-            || (hideAgeRestricted && !preview.video);
+          // Mask thumbnails when metadata safety cannot be established (unhydrated REST preview),
+          // or when the episode is age-restricted, content-warned, or runtime-discovered as gated
+          // (independently of the viewer's hideAgeRestricted preference).
+          const maskThumbnail = !preview.video
+            || discoveredAgeRestrictedIds.has(preview.videoId)
+            || shouldMaskSeriesEpisodeThumbnail(preview.video, discoveredAgeRestrictedIds);
           filteredPreviews.push({
             ...preview,
             maskThumbnail,
@@ -401,7 +479,7 @@ export function useSeriesDiscovery() {
       }
     }
     return items;
-  }, [checkContent, feedBlocklist, hideAgeRestricted, query.data?.pages, shouldHideVideo]);
+  }, [checkContent, discoveredAgeRestrictedIds, feedBlocklist, query.data?.pages, shouldHideVideo]);
 
   return {
     ...query,

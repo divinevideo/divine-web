@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "Reläproblem kom i vägen. Försök igen?",
     "discoveryLoadingAria": "Laddar serier",
     "discoveryErrorTitle": "Serier kunde inte laddas.",
-    "discoveryErrorDescription": "Reläproblem kom i vägen. Försök igen?",
+    "discoveryErrorDescription": "Något kom i vägen. Försök igen?",
     "discoveryEmptyTitle": "Inga serier ännu.",
     "discoveryEmptyDescription": "Berättelser i avsnitt dyker upp här.",
     "tryAgain": "Försök igen",

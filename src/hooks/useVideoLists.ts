@@ -258,6 +258,104 @@ export function useVideosInLists(videoId?: string, videoEventId?: string) {
   });
 }
 
+async function assertSignerCoordinateIsNotSeries(
+  nostr: {
+    query: (filters: NostrFilter[], options?: CachedNostrQueryOptions) => Promise<NostrEvent[]>;
+  },
+  queryClient: ReturnType<typeof useQueryClient>,
+  signerPubkey: string,
+  listId: string,
+  signal: AbortSignal,
+): Promise<void> {
+  const cachedLists = queryClient.getQueryData<VideoList[]>(['video-lists', signerPubkey]) ?? [];
+  if (cachedLists.some((list) => list.id === listId && isSeriesList(list))) {
+    throw new Error('A series with this identifier already exists');
+  }
+  if (typeof nostr?.query !== 'function') {
+    throw new Error('Unable to verify existing series state');
+  }
+  const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+  const existingEvents = await nostr.query([{
+    kinds: [30005],
+    authors: [signerPubkey],
+    '#d': [listId],
+    limit: 5,
+  }], options);
+  signal.throwIfAborted();
+  const existingList = deduplicateVideoLists(existingEvents ?? []).find((list) => list.id === listId);
+  if (existingList && isSeriesList(existingList)) {
+    throw new Error('A series with this identifier already exists');
+  }
+}
+
+async function fetchAuthoritativeEditableSeries(
+  nostr: {
+    query: (filters: NostrFilter[], options?: CachedNostrQueryOptions) => Promise<NostrEvent[]>;
+  },
+  ownerPubkey: string,
+  listId: string,
+  signal: AbortSignal,
+): Promise<VideoList | null> {
+  if (typeof nostr?.query !== 'function') {
+    throw new Error('Unable to verify existing series state');
+  }
+  const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+  const coordinate = buildSeriesCoordinate(ownerPubkey, listId);
+  const existingEvents = await nostr.query([
+    {
+      kinds: [30005],
+      authors: [ownerPubkey],
+      '#d': [listId],
+      limit: 5,
+    },
+    {
+      kinds: [5],
+      authors: [ownerPubkey],
+      '#a': [coordinate],
+      limit: 10,
+    },
+  ], options);
+  signal.throwIfAborted();
+
+  const owner = ownerPubkey.toLowerCase();
+  const listEvents = (existingEvents ?? []).filter(
+    (event) => event.kind === 30005 && event.pubkey.toLowerCase() === owner,
+  );
+  let latestCoordDeletion: number | undefined;
+  const deletedEventIds = new Set<string>();
+  for (const event of existingEvents ?? []) {
+    if (event.kind !== 5 || event.pubkey.toLowerCase() !== owner) continue;
+    for (const tag of event.tags) {
+      if (tag[0] === 'a' && tag[1]) {
+        const firstColon = tag[1].indexOf(':');
+        const secondColon = firstColon > 0 ? tag[1].indexOf(':', firstColon + 1) : -1;
+        if (secondColon > firstColon + 1) {
+          const normalized = `${tag[1].slice(0, firstColon)}:${tag[1].slice(firstColon + 1, secondColon).toLowerCase()}:${tag[1].slice(secondColon + 1)}`;
+          if (normalized === coordinate && (latestCoordDeletion === undefined || event.created_at > latestCoordDeletion)) {
+            latestCoordDeletion = event.created_at;
+          }
+        }
+      } else if (tag[0] === 'e' && tag[1]) {
+        deletedEventIds.add(tag[1]);
+      }
+    }
+  }
+
+  // Also check event-ID deletions targeting the newest returned list events.
+  const survivingEvents = listEvents.filter(
+    (event) => !deletedEventIds.has(event.id) && (latestCoordDeletion === undefined || event.created_at > latestCoordDeletion),
+  );
+  if (survivingEvents.length === 0) {
+    return null;
+  }
+
+  const existingSeries = deduplicateVideoLists(survivingEvents).find((list) => list.id === listId);
+  if (!existingSeries || !isSeriesList(existingSeries)) {
+    return null;
+  }
+  return existingSeries;
+}
+
 /**
  * Hook to create or update a video list
  */
@@ -304,44 +402,21 @@ export function useCreateVideoList() {
         .filter(isVideoCoordinate)
         .map(memberFromCoordinate);
       let effectiveSourceTags = sourceTags;
+      const signal = AbortSignal.timeout(5000);
 
       if (!incomingMarksSeries) {
-        const cachedLists = queryClient.getQueryData<VideoList[]>(['video-lists', user.pubkey]) ?? [];
-        if (cachedLists.some((list) => list.id === id && isSeriesList(list))) {
-          throw new Error('A series with this identifier already exists');
+        await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, id, signal);
+      } else {
+        // Metadata edit on an existing series: require a current, owner-authored, marked series
+        // revision from relays so stale edits can never recreate deleted series or undo conversions.
+        const existingSeries = await fetchAuthoritativeEditableSeries(nostr, user.pubkey, id, signal);
+        if (!existingSeries) {
+          queryClient.invalidateQueries({ queryKey: ['video-lists'] });
+          queryClient.invalidateQueries({ queryKey: ['list-detail', user.pubkey, id] });
+          throw new Error('Series no longer exists or is no longer a series');
         }
-        if (typeof nostr?.query === 'function') {
-          const signal = AbortSignal.timeout(5000);
-          const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
-          const existingEvents = await nostr.query([{
-            kinds: [30005],
-            authors: [user.pubkey],
-            '#d': [id],
-            limit: 5,
-          }], options);
-          signal.throwIfAborted();
-          const existingList = deduplicateVideoLists(existingEvents ?? []).find((list) => list.id === id);
-          if (existingList && isSeriesList(existingList)) {
-            throw new Error('A series with this identifier already exists');
-          }
-        }
-      } else if (typeof nostr?.query === 'function') {
-        // Metadata edit on an existing series: preserve the freshest authoritative membership
-        // from relays rather than republishing stale cached members.
-        const signal = AbortSignal.timeout(5000);
-        const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
-        const existingEvents = await nostr.query([{
-          kinds: [30005],
-          authors: [user.pubkey],
-          '#d': [id],
-          limit: 5,
-        }], options);
-        signal.throwIfAborted();
-        const existingSeries = deduplicateVideoLists(existingEvents ?? []).find((list) => list.id === id);
-        if (existingSeries && isSeriesList(existingSeries)) {
-          effectiveMembers = existingSeries.members;
-          effectiveSourceTags = existingSeries.sourceTags;
-        }
+        effectiveMembers = existingSeries.members;
+        effectiveSourceTags = existingSeries.sourceTags;
       }
 
       const listMembers = effectiveMembers;
@@ -434,6 +509,11 @@ export function useAddVideoToList() {
       if (!permissions.canEditContent) {
         throw new Error('You do not have permission to edit this list');
       }
+      if (user.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) {
+        // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
+        // address; verify the signer does not own a series at that coordinate before publishing.
+        await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
+      }
 
       const incomingMember = memberFromCoordinate(videoCoordinate);
       const incomingVideoId = videoCoordinate.split(':').at(-1) ?? '';
@@ -495,6 +575,11 @@ export function useRemoveVideoFromList() {
       }, user.pubkey);
       if (!permissions.canEditContent) {
         throw new Error('You do not have permission to edit this list');
+      }
+      if (user.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) {
+        // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
+        // address; verify the signer does not own a series at that coordinate before publishing.
+        await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
       }
 
       const updatedMembers = currentList.members

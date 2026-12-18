@@ -1767,7 +1767,7 @@
     "notifyErrorDescription": "Problema con il relay. Riprovare?",
     "discoveryLoadingAria": "Caricamento serie",
     "discoveryErrorTitle": "Impossibile caricare le serie.",
-    "discoveryErrorDescription": "Problema con il relay. Riprovare?",
+    "discoveryErrorDescription": "Qualcosa è andato storto. Riprovare?",
     "discoveryEmptyTitle": "Nessuna serie per ora.",
     "discoveryEmptyDescription": "Le storie a episodi appariranno qui.",
     "tryAgain": "Riprova",

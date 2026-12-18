@@ -521,11 +521,84 @@ describe('useVideoLists hooks', () => {
       expect(publishedTags).toContainEqual(['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`]);
       expect(publishedTags).toContainEqual(['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`]);
     });
+    it('rejects stale series metadata edits when the series is missing, deleted, or converted to an ordinary list', async () => {
+      const { useCreateVideoList } = await import('./useVideoLists');
+      const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
+
+      // 1. Missing / deleted on relays
+      mockNostrQuery.mockResolvedValueOnce([]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'gone-series',
+          name: 'Renamed',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+          sourceTags: [['d', 'gone-series'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+
+      // 2. Deleted by kind-5 #a event
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          created_at: 100,
+          tags: [
+            ['d', 'deleted-series'],
+            ['title', 'Old'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+        {
+          id: '5'.repeat(64),
+          pubkey: TEST_PUBKEY,
+          kind: 5,
+          created_at: 200,
+          content: '',
+          sig: '6'.repeat(128),
+          tags: [['a', `30005:${TEST_PUBKEY}:deleted-series`]],
+        },
+      ]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'deleted-series',
+          name: 'Renamed',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+          sourceTags: [['d', 'deleted-series'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+
+      // 3. Converted to an ordinary list on relays
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          created_at: 300,
+          tags: [
+            ['d', 'converted-list'],
+            ['title', 'Plain List'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'converted-list',
+          name: 'Renamed',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+          sourceTags: [['d', 'converted-list'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+    });
   });
 
   describe('useAddVideoToList', () => {
     it('rejects generic list additions and removals on a marked series even when a collaborative participant published a newer unmarked revision', async () => {
-      mockNostrQuery.mockImplementation(async () => [listEvent({
+      const ownerMarkedSeries = listEvent({
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
         tags: [
           ['d', 'collab-series'],
           ['title', 'Collab Series'],
@@ -534,7 +607,23 @@ describe('useVideoLists hooks', () => {
           ['collaborator', OTHER_PUBKEY],
           ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
         ],
-      })]);
+      });
+      const newerUnmarkedParticipant = listEvent({
+        id: '2'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 500,
+        tags: [
+          ['d', 'collab-series'],
+          ['title', 'Hijacked Plain List'],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:clip-1`],
+        ],
+      });
+      mockNostrQuery.mockImplementation(async (filters: Array<{ authors?: string[] }>) => {
+        if (filters[0]?.authors?.includes(OTHER_PUBKEY)) {
+          return [ownerMarkedSeries, newerUnmarkedParticipant];
+        }
+        return [ownerMarkedSeries];
+      });
       const { useAddVideoToList, useRemoveVideoFromList } = await import('./useVideoLists');
       const addHook = renderHook(() => useAddVideoToList(), { wrapper: createWrapper() });
       const removeHook = renderHook(() => useRemoveVideoFromList(), { wrapper: createWrapper() });
@@ -553,6 +642,62 @@ describe('useVideoLists hooks', () => {
           videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` },
         }),
       ).rejects.toThrow('Cannot remove videos from a series through generic lists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+    });
+
+    it.each(['add', 'remove'])('rejects collaborative %s when the signer owns a series at the same d-tag or collision lookup fails', async (operation) => {
+      const ownerPlainCollab = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 500,
+        tags: [
+          ['d', 'shared-slug'],
+          ['title', 'Shared Playlist'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:clip-1`],
+        ],
+      });
+      const signerSeries = listEvent({
+        id: '2'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'shared-slug'],
+          ['title', 'My Own Series'],
+          ['series', 'true'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+
+      const { useAddVideoToList, useRemoveVideoFromList } = await import('./useVideoLists');
+      const hook = operation === 'add' ? useAddVideoToList : useRemoveVideoFromList;
+      const { result } = renderHook(() => hook(), { wrapper: createWrapper() });
+
+      const variables = {
+        listId: 'shared-slug',
+        ownerPubkey: OTHER_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:clip-2`,
+        videoMember: { type: 'a' as const, value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:clip-1` },
+      };
+
+      // Case 1: signer's own coordinate is a series
+      mockNostrQuery
+        .mockResolvedValueOnce([ownerPlainCollab])
+        .mockResolvedValueOnce([ownerPlainCollab, signerSeries])
+        .mockResolvedValueOnce([signerSeries]);
+
+      await expect(result.current.mutateAsync(variables)).rejects.toThrow(
+        'A series with this identifier already exists',
+      );
+
+      // Case 2: signer collision lookup fails -> fail closed
+      mockNostrQuery
+        .mockResolvedValueOnce([ownerPlainCollab])
+        .mockResolvedValueOnce([ownerPlainCollab])
+        .mockRejectedValueOnce(new Error('incomplete relay read'));
+
+      await expect(result.current.mutateAsync(variables)).rejects.toThrow('incomplete relay read');
       expect(mockPublishAsync).not.toHaveBeenCalled();
     });
     it('rejects generic list additions when the freshly fetched list is a marked series', async () => {

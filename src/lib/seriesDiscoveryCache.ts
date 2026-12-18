@@ -1,6 +1,11 @@
-// ABOUTME: Session-scoped deletion timestamps for series coordinates so stale REST summaries do not resurrect deleted series
+// ABOUTME: Session-scoped deletion records for series coordinates and event IDs so stale REST summaries do not resurrect deleted series
 
 const deletedSeriesTimestamps = new Map<string, number>();
+const deletedSeriesEventKeys = new Set<string>();
+
+function eventDeletionKey(ownerPubkey: string, eventId: string): string {
+  return `${ownerPubkey.toLowerCase()}:${eventId}`;
+}
 
 export function markSeriesDeleted(
   seriesCoordinate: string,
@@ -16,6 +21,17 @@ export function getLocalSeriesDeletedAt(seriesCoordinate: string): number | unde
   return deletedSeriesTimestamps.get(seriesCoordinate);
 }
 
+export function markSeriesEventDeleted(ownerPubkey: string, eventId: string): void {
+  if (!ownerPubkey || !eventId) return;
+  deletedSeriesEventKeys.add(eventDeletionKey(ownerPubkey, eventId));
+}
+
+export function isSeriesEventDeleted(ownerPubkey: string, eventId: string): boolean {
+  if (!ownerPubkey || !eventId) return false;
+  return deletedSeriesEventKeys.has(eventDeletionKey(ownerPubkey, eventId));
+}
+
 export function resetDeletedSeriesForTests(): void {
   deletedSeriesTimestamps.clear();
+  deletedSeriesEventKeys.clear();
 }

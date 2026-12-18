@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "Relay bermasalah. Coba lagi?",
     "discoveryLoadingAria": "Memuat seri",
     "discoveryErrorTitle": "Seri gagal dimuat.",
-    "discoveryErrorDescription": "Relay bermasalah. Coba lagi?",
+    "discoveryErrorDescription": "Ada kendala. Coba lagi?",
     "discoveryEmptyTitle": "Belum ada seri.",
     "discoveryEmptyDescription": "Cerita berseri akan muncul di sini.",
     "tryAgain": "Coba lagi",

@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "Nagkaproblema sa relay. Subukan ulit?",
     "discoveryLoadingAria": "Nilo-load ang mga serye",
     "discoveryErrorTitle": "Hindi na-load ang mga serye.",
-    "discoveryErrorDescription": "Nagkaproblema sa relay. Subukan ulit?",
+    "discoveryErrorDescription": "May naging problema. Subukan ulit?",
     "discoveryEmptyTitle": "Wala pang mga serye.",
     "discoveryEmptyDescription": "Lalabas dito ang mga kwentong may episode.",
     "tryAgain": "Subukan ulit",

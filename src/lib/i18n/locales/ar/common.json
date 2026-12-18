@@ -1862,7 +1862,7 @@
     "notifyErrorDescription": "حدثت مشكلة في الاتصال بالمرحل. حاول مجدداً؟",
     "discoveryLoadingAria": "جارٍ تحميل السلاسل",
     "discoveryErrorTitle": "تعذر تحميل السلاسل.",
-    "discoveryErrorDescription": "حدثت مشكلة في المرحل. حاول مجدداً؟",
+    "discoveryErrorDescription": "حدث خطأ ما. حاول مجدداً؟",
     "discoveryEmptyTitle": "لا توجد سلاسل بعد.",
     "discoveryEmptyDescription": "ستظهر القصص المتسلسلة هنا.",
     "tryAgain": "حاول مجدداً",

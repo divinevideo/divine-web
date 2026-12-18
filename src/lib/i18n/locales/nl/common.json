@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "Relay-probleem. Opnieuw proberen?",
     "discoveryLoadingAria": "Series laden",
     "discoveryErrorTitle": "Series konden niet worden geladen.",
-    "discoveryErrorDescription": "Relay-probleem. Opnieuw proberen?",
+    "discoveryErrorDescription": "Er ging iets mis. Opnieuw proberen?",
     "discoveryEmptyTitle": "Nog geen series.",
     "discoveryEmptyDescription": "Verhalen in afleveringen verschijnen hier.",
     "tryAgain": "Opnieuw proberen",

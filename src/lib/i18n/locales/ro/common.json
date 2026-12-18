@@ -1768,7 +1768,7 @@
     "notifyErrorDescription": "A apărut o problemă cu releul. Încerci din nou?",
     "discoveryLoadingAria": "Se încarcă seriile",
     "discoveryErrorTitle": "Seriile nu s-au încărcat.",
-    "discoveryErrorDescription": "A apărut o problemă cu releul. Încerci din nou?",
+    "discoveryErrorDescription": "Ceva nu a mers. Încerci din nou?",
     "discoveryEmptyTitle": "Încă nu există serii.",
     "discoveryEmptyDescription": "Poveștile pe episoade vor apărea aici.",
     "tryAgain": "Încearcă din nou",

@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?",
     "discoveryLoadingAria": "시리즈 불러오는 중",
     "discoveryErrorTitle": "시리즈를 불러오지 못했습니다.",
-    "discoveryErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?",
+    "discoveryErrorDescription": "문제가 발생했습니다. 다시 시도할까요?",
     "discoveryEmptyTitle": "아직 시리즈가 없습니다.",
     "discoveryEmptyDescription": "에피소드로 이어지는 이야기가 여기에 표시됩니다.",
     "tryAgain": "다시 시도",

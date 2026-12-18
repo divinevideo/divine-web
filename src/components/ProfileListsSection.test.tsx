@@ -65,7 +65,7 @@ describe('ProfileListsSection', () => {
     );
   });
 
-  it('excludes public series with episodes that belong to the profile Series shelf', () => {
+  it('excludes all marked series (with or without episodes) from the ordinary profile lists shelf', () => {
     mockUseVideoLists.mockReturnValue(listResult([
       {
         id: 'my-series',
@@ -77,6 +77,17 @@ describe('ProfileListsSection', () => {
         videoCoordinates: [`34236:${OWNER}:ep-1`],
         public: true,
         sourceTags: [['d', 'my-series'], ['series', 'true']],
+      },
+      {
+        id: 'empty-series',
+        name: 'Upcoming Series',
+        pubkey: OWNER,
+        createdAt: 40,
+        members: [],
+        memberCount: 0,
+        videoCoordinates: [],
+        public: true,
+        sourceTags: [['d', 'empty-series'], ['series', 'true']],
       },
       {
         id: 'ordinary',
@@ -95,5 +106,6 @@ describe('ProfileListsSection', () => {
 
     expect(screen.getByText('Ordinary playlist')).toBeInTheDocument();
     expect(screen.queryByText('Midnight Kitchen')).not.toBeInTheDocument();
+    expect(screen.queryByText('Upcoming Series')).not.toBeInTheDocument();
   });
 });

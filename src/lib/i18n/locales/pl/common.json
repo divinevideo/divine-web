@@ -1778,7 +1778,7 @@
     "notifyErrorDescription": "Problem z przekaźnikiem. Spróbować ponownie?",
     "discoveryLoadingAria": "Ładowanie serii",
     "discoveryErrorTitle": "Nie udało się załadować serii.",
-    "discoveryErrorDescription": "Problem z przekaźnikiem. Spróbować ponownie?",
+    "discoveryErrorDescription": "Coś poszło nie tak. Spróbować ponownie?",
     "discoveryEmptyTitle": "Brak serii.",
     "discoveryEmptyDescription": "Historie w odcinkach pojawią się tutaj.",
     "tryAgain": "Spróbuj ponownie",

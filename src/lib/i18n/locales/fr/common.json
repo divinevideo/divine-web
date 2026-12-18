@@ -1767,7 +1767,7 @@
     "notifyErrorDescription": "Souci de relais. Réessayer ?",
     "discoveryLoadingAria": "Chargement des séries",
     "discoveryErrorTitle": "Les séries n’ont pas chargé.",
-    "discoveryErrorDescription": "Souci de relais. Réessayer ?",
+    "discoveryErrorDescription": "Un souci est survenu. Réessayer ?",
     "discoveryEmptyTitle": "Pas encore de séries.",
     "discoveryEmptyDescription": "Les histoires en épisodes apparaîtront ici.",
     "tryAgain": "Réessayer",

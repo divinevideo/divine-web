@@ -156,7 +156,11 @@ function makeListEvent(): NostrEvent {
 
 function renderPage(
   currentUserPubkey: string,
-  options: { initialPath?: string; listEvent?: NostrEvent; queryClient?: QueryClient } = {},
+  options: {
+    initialPath?: string | { pathname: string; search?: string; state?: unknown };
+    listEvent?: NostrEvent;
+    queryClient?: QueryClient;
+  } = {},
 ) {
   mockCurrentUser.mockReturnValue({ pubkey: currentUserPubkey });
   if (options.listEvent || !mockQuery.getMockImplementation()) {
@@ -581,6 +585,105 @@ describe('ListDetailPage permissions', () => {
         expect.objectContaining({ id: 'ep1-id' }),
         expect.objectContaining({ id: 'ep2-id' }),
       ]),
+      1,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+  });
+
+  it('resolves supplied seriesEpisodeCoordinate across removal, index shifts, and reordering without positional fallback', async () => {
+    const epA = {
+      id: 'epA-id',
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const epB = {
+      id: 'epB-id',
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-b',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-b` },
+    };
+
+    // Case 1: ep-a (formerly at index 0) was removed, leaving only ep-b at index 0.
+    // Navigating with stale ?play=0 + seriesEpisodeCoordinate=ep-a must stay on the grid, NOT open ep-b.
+    const onlyBSeries: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 300,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Midnight Kitchen'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-b`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epB]);
+    const removedView = renderPage(OUTSIDER, {
+      initialPath: {
+        pathname: `/list/${OWNER}/list-1`,
+        search: '?play=0',
+        state: { seriesEpisodeCoordinate: `34236:${OWNER}:ep-a` },
+      },
+      listEvent: onlyBSeries,
+    });
+    expect(await screen.findByText('Ep 1:epB-id')).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    removedView.unmount();
+
+    // Case 2: ep-b shifted from index 1 to index 0 after ep-a was removed.
+    // Navigating with stale ?play=1 (now out of range!) + seriesEpisodeCoordinate=ep-b must open ep-b.
+    const shiftedView = renderPage(OUTSIDER, {
+      initialPath: {
+        pathname: `/list/${OWNER}/list-1`,
+        search: '?play=1',
+        state: { seriesEpisodeCoordinate: `34236:${OWNER}:ep-b` },
+      },
+      listEvent: onlyBSeries,
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'epB-id' })],
+      0,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+    shiftedView.unmount();
+    mockEnterFullscreen.mockClear();
+
+    // Case 3: episodes reordered [ep-b, ep-a]; stale ?play=0 + seriesEpisodeCoordinate=ep-a must open ep-a at index 1.
+    const reorderedSeries: NostrEvent = {
+      ...onlyBSeries,
+      created_at: 400,
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Midnight Kitchen'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-b`],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epB, epA]);
+    renderPage(OUTSIDER, {
+      initialPath: {
+        pathname: `/list/${OWNER}/list-1`,
+        search: '?play=0',
+        state: { seriesEpisodeCoordinate: `34236:${OWNER}:ep-a` },
+      },
+      listEvent: reorderedSeries,
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: 'epB-id' }), expect.objectContaining({ id: 'epA-id' })],
       1,
       expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
     );

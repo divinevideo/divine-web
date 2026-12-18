@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePeopleLists } from '@/hooks/usePeopleLists';
 import { useVideoLists } from '@/hooks/useVideoLists';
 import { mergeProfileLists } from '@/lib/profileLists';
-import { getSeriesEpisodeCoordinates, isSeriesList } from '@/lib/series';
+import { isSeriesList } from '@/lib/series';
 
 function decodeProfilePubkey(identifier: string | undefined): string | null {
   if (!identifier) return null;
@@ -28,9 +28,7 @@ function decodeProfilePubkey(identifier: string | undefined): string | null {
 function ListsGallery({ pubkey, profileIdentifier }: { pubkey: string; profileIdentifier: string }) {
   const peopleQuery = usePeopleLists(pubkey);
   const videoQuery = useVideoLists(pubkey);
-  const nonSeriesVideoLists = (videoQuery.data ?? []).filter(
-    (list) => !(isSeriesList(list) && getSeriesEpisodeCoordinates(list).length > 0),
-  );
+  const nonSeriesVideoLists = (videoQuery.data ?? []).filter((list) => !isSeriesList(list));
   const lists = mergeProfileLists(peopleQuery.data ?? [], nonSeriesVideoLists);
   const peopleLists = lists.filter((list) => list.type === 'people');
   const videoLists = lists.filter((list) => list.type === 'videos');

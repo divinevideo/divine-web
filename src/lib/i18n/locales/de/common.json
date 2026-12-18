@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "Relay-Problem. Noch einmal versuchen?",
     "discoveryLoadingAria": "Serien werden geladen",
     "discoveryErrorTitle": "Serien konnten nicht geladen werden.",
-    "discoveryErrorDescription": "Relay-Problem. Noch einmal versuchen?",
+    "discoveryErrorDescription": "Etwas kam dazwischen. Noch einmal versuchen?",
     "discoveryEmptyTitle": "Noch keine Serien.",
     "discoveryEmptyDescription": "Geschichten in mehreren Teilen erscheinen hier.",
     "tryAgain": "Noch einmal versuchen",

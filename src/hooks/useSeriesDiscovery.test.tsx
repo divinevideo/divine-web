@@ -9,6 +9,7 @@ import { discoverPublicLists } from '@/lib/funnelcakeClient';
 import {
   isFunnelcakeAvailable,
   recordFunnelcakeFailure,
+  recordFunnelcakeSuccess,
   resetAllFunnelcakeCircuits,
 } from '@/lib/funnelcakeHealth';
 import { markSeriesDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
@@ -19,6 +20,7 @@ const mockFetch = vi.fn();
 const mockShouldFilter = vi.fn();
 const mockShouldHideVideo = vi.fn();
 let mockFeedBlocklist = new Set<string>();
+let mockDiscoveredAgeRestrictedIds = new Set<string>();
 
 vi.mock('@nostrify/react', () => ({
   useNostr: () => ({
@@ -37,6 +39,7 @@ vi.mock('@/hooks/useAgeRestrictedPreference', () => ({
     hideAgeRestricted: false,
     shouldHideVideo: (...args: unknown[]) => mockShouldHideVideo(...args),
   }),
+  useDiscoveredAgeRestrictedIds: () => mockDiscoveredAgeRestrictedIds,
 }));
 
 vi.mock('@/hooks/useModeration', () => ({
@@ -141,6 +144,7 @@ describe('useSeriesDiscovery', () => {
     mockShouldFilter.mockReturnValue(false);
     mockShouldHideVideo.mockReturnValue(false);
     mockFeedBlocklist = new Set();
+    mockDiscoveredAgeRestrictedIds = new Set();
     mockQuery.mockResolvedValue([]);
   });
 
@@ -350,6 +354,7 @@ describe('useSeriesDiscovery', () => {
     expect(result.current.series).toHaveLength(1);
     expect(result.current.series[0].previews[0].number).toBeUndefined();
     expect(result.current.series[0].previews[0].listIndex).toBeUndefined();
+    expect(result.current.series[0].previews[0].maskThumbnail).toBe(true);
   });
 
   it('excludes remotely deleted series while allowing recreated series with a newer revision', async () => {
@@ -471,7 +476,169 @@ describe('useSeriesDiscovery', () => {
     expect(result.current.series[0].previews).toEqual([]);
   });
 
-  it('allows half-open circuit breaker retry after the 30-second cooldown', () => {
+  it('masks thumbnails for previously discovered age-restricted episodes even with default hide preference', async () => {
+    const ep1Id = '2'.repeat(64);
+    const ep2Id = '3'.repeat(64);
+    const ep3Id = '4'.repeat(64);
+    mockDiscoveredAgeRestrictedIds = new Set([ep1Id, `${CREATOR}:34236:ep-2`]);
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: [
+          {
+            event_id: '1'.repeat(64),
+            kind: 30005,
+            pubkey: CREATOR,
+            d_tag: 'midnight-kitchen',
+            title: 'Midnight Kitchen',
+            description: '',
+            item_count: 3,
+            member_count: 0,
+            is_series: true,
+            updated_at: '2026-12-10T10:00:00Z',
+            previews: [
+              { id: ep1Id, pubkey: CREATOR, title: 'Ep 1', thumbnail: 'https://media.divine.video/1.jpg' },
+              { id: ep2Id, pubkey: CREATOR, title: 'Ep 2', thumbnail: 'https://media.divine.video/2.jpg' },
+              { id: ep3Id, pubkey: CREATOR, title: 'Ep 3', thumbnail: 'https://media.divine.video/3.jpg' },
+            ],
+          },
+        ],
+        pagination: { has_more: false },
+      }),
+    });
+
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: '1'.repeat(64),
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 200,
+        content: '',
+        sig: '9'.repeat(128),
+        tags: [
+          ['d', 'midnight-kitchen'],
+          ['title', 'Midnight Kitchen'],
+          ['series', 'true'],
+          ['a', `34236:${CREATOR}:ep-1`],
+          ['a', `34236:${CREATOR}:ep-2`],
+          ['a', `34236:${CREATOR}:ep-3`],
+        ],
+      }])
+      .mockResolvedValueOnce([
+        makeVideoEvent(ep1Id, CREATOR, 'ep-1', 'Ep 1'),
+        makeVideoEvent(ep2Id, CREATOR, 'ep-2', 'Ep 2'),
+        makeVideoEvent(ep3Id, CREATOR, 'ep-3', 'Ep 3'),
+      ])
+      .mockResolvedValueOnce([]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.series[0].previews.map((p) => ({ id: p.videoId, mask: p.maskThumbnail }))).toEqual([
+      { id: ep1Id, mask: true },
+      { id: ep2Id, mask: true },
+      { id: ep3Id, mask: false },
+    ]);
+  });
+
+  it('suppresses event-ID-only deletions across subsequent relay failures while allowing a recreated revision', async () => {
+    const deletedEventId = 'e'.repeat(64);
+    const recreatedEventId = 'f'.repeat(64);
+
+    const makeCardResponse = () => ({
+      ok: true,
+      json: async () => ({
+        data: [
+          {
+            event_id: deletedEventId,
+            kind: 30005,
+            pubkey: CREATOR,
+            d_tag: 'event-deleted-series',
+            title: 'Gone By Event ID',
+            description: '',
+            item_count: 1,
+            member_count: 0,
+            is_series: true,
+            updated_at: '2026-12-10T10:00:00Z',
+            previews: [],
+          },
+        ],
+        pagination: { has_more: false },
+      }),
+    });
+
+    // Pass 1: relay returns no surviving 30005 and an owner kind-5 deleting `deletedEventId` via #e only.
+    mockFetch.mockResolvedValueOnce(makeCardResponse());
+    mockQuery
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{
+        id: '5'.repeat(64),
+        pubkey: CREATOR,
+        kind: 5,
+        created_at: 250,
+        content: '',
+        sig: '6'.repeat(128),
+        tags: [['e', deletedEventId]],
+      }]);
+
+    const queryClient1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient1),
+    });
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true));
+    expect(first.result.current.series).toEqual([]);
+
+    // Pass 2: subsequent relay outage still keeps the confirmed deleted event_id suppressed.
+    mockFetch.mockResolvedValueOnce(makeCardResponse());
+    mockQuery.mockRejectedValueOnce(new Error('relay offline')).mockRejectedValueOnce(new Error('relay offline'));
+
+    const queryClient2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const second = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient2),
+    });
+    await waitFor(() => expect(second.result.current.isSuccess).toBe(true));
+    expect(second.result.current.series).toEqual([]);
+
+    // Pass 3: owner recreates the series with a new event_id -> appears!
+    mockFetch.mockResolvedValueOnce(makeCardResponse());
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: recreatedEventId,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 400,
+        content: '',
+        sig: '7'.repeat(128),
+        tags: [
+          ['d', 'event-deleted-series'],
+          ['title', 'Recreated Series'],
+          ['series', 'true'],
+          ['a', `34236:${CREATOR}:ep-1`],
+        ],
+      }])
+      .mockResolvedValueOnce([{
+        id: '5'.repeat(64),
+        pubkey: CREATOR,
+        kind: 5,
+        created_at: 250,
+        content: '',
+        sig: '6'.repeat(128),
+        tags: [['e', deletedEventId]],
+      }]);
+
+    const queryClient3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const third = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient3),
+    });
+    await waitFor(() => expect(third.result.current.isSuccess).toBe(true));
+    expect(third.result.current.series.map((s) => s.title)).toEqual(['Recreated Series']);
+  });
+
+  it('allows a single half-open circuit breaker probe after the 30-second cooldown until it settles', () => {
     vi.useFakeTimers();
     try {
       const apiUrl = 'https://api.divine.video';
@@ -481,6 +648,12 @@ describe('useSeriesDiscovery', () => {
       expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
 
       vi.advanceTimersByTime(31_000);
+      // First caller gets the single half-open probe; concurrent caller waits.
+      expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+      expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+      // Once the probe succeeds, the circuit closes for all callers.
+      recordFunnelcakeSuccess(apiUrl);
       expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
     } finally {
       vi.useRealTimers();

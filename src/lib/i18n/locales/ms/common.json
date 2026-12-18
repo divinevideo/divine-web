@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "Masalah geganti berlaku. Cuba lagi?",
     "discoveryLoadingAria": "Memuatkan siri",
     "discoveryErrorTitle": "Siri tidak dapat dimuatkan.",
-    "discoveryErrorDescription": "Masalah geganti berlaku. Cuba lagi?",
+    "discoveryErrorDescription": "Sesuatu telah menghalang. Cuba lagi?",
     "discoveryEmptyTitle": "Belum ada siri lagi.",
     "discoveryEmptyDescription": "Cerita yang diceritakan satu gelung demi satu gelung akan muncul di sini.",
     "tryAgain": "Cuba lagi",

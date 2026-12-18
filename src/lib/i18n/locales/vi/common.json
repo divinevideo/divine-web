@@ -1758,7 +1758,7 @@
     "notifyErrorDescription": "Relay đang gặp trục trặc. Thử lại nhé?",
     "discoveryLoadingAria": "Đang tải loạt video",
     "discoveryErrorTitle": "Không thể tải loạt video.",
-    "discoveryErrorDescription": "Relay đang gặp trục trặc. Thử lại nhé?",
+    "discoveryErrorDescription": "Đã xảy ra sự cố. Thử lại nhé?",
     "discoveryEmptyTitle": "Chưa có loạt video nào.",
     "discoveryEmptyDescription": "Những câu chuyện kể qua từng vòng lặp sẽ xuất hiện ở đây.",
     "tryAgain": "Thử lại",
