@@ -1,6 +1,6 @@
 // ABOUTME: Ephemeral pill offering to jump back to Episode 1 when opening a series mid-way
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowCounterClockwise, X } from '@phosphor-icons/react';
 
@@ -18,15 +18,27 @@ export function SeriesStartNudge({
   durationMs = 8000,
 }: SeriesStartNudgeProps) {
   const { t } = useTranslation();
+  // WCAG 2.2.1: the timeout waits while the viewer is pointing at the nudge or has
+  // focus in it, and starts over once they leave it.
+  const [isHovered, setIsHovered] = useState(false);
+  const [hasFocus, setHasFocus] = useState(false);
+  const isHeld = isHovered || hasFocus;
 
   useEffect(() => {
+    if (isHeld) return;
     const timer = window.setTimeout(onDismiss, durationMs);
     return () => window.clearTimeout(timer);
-  }, [durationMs, onDismiss]);
+  }, [durationMs, isHeld, onDismiss]);
 
   return (
     <div
       role="status"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      onFocus={() => setHasFocus(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHasFocus(false);
+      }}
       className="mx-auto mb-2 flex w-max max-w-[calc(100%-1rem)] items-center gap-2 rounded-full border border-white/25 bg-black/85 px-3 py-1.5 text-xs text-white shadow-lg backdrop-blur-sm"
     >
       <span className="truncate font-medium">
