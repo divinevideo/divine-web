@@ -112,6 +112,15 @@ export function SeriesEpisodeStrip({
     }
   }, [activeSlot, scope, seriesCoordinate, sessionKey, slots]);
 
+  // The nudge is about the episode the viewer landed on: moving to any other one
+  // (a swipe, the arrow keys, auto-advance) dismisses it, not only the strip.
+  const activeEpisodeNumber = activeSlot?.number;
+  useEffect(() => {
+    if (nudgeEpisode !== null && activeEpisodeNumber !== nudgeEpisode) {
+      setNudgeEpisode(null);
+    }
+  }, [activeEpisodeNumber, nudgeEpisode]);
+
   const dismissNudge = useCallback(() => {
     setNudgeEpisode(null);
   }, []);

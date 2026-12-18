@@ -126,6 +126,29 @@ describe('SeriesEpisodeStrip', () => {
     expect(screen.queryByText(/Jumping in at Ep 3/i)).not.toBeInTheDocument();
   });
 
+  it('dismisses the Start from Ep 1 nudge once the viewer moves to another episode', () => {
+    const videos = [makeVideo(1), makeVideo(2), makeVideo(3)];
+    const strip = (currentIndex: number) => (
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={videos}
+          currentIndex={currentIndex}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>
+    );
+
+    const { rerender } = render(strip(2));
+    expect(screen.getByText(/Jumping in at Ep 3/i)).toBeInTheDocument();
+
+    // A swipe or arrow key moves the player without going through the strip.
+    rerender(strip(1));
+
+    expect(screen.queryByText(/Jumping in at Ep 3/i)).not.toBeInTheDocument();
+  });
+
   it('suppresses the Start from Ep 1 nudge when Episode 1 is in legacy watched history without a timestamp', () => {
     localStorage.setItem(
       'divine-watched-videos:viewer-1',
