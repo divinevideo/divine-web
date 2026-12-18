@@ -33,7 +33,7 @@ export function SeriesEpisodesDrawer({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="z-[120] max-w-md border-2 border-brand-dark-green bg-background p-0 sm:rounded-[22px]">
+      <DialogContent className="max-w-md border-2 border-brand-dark-green bg-background p-0 sm:rounded-[22px]">
         <DialogHeader className="border-b px-5 py-4 text-left">
           <div className="flex items-center gap-2 text-xs font-bold text-primary">
             <FilmStrip className="h-4 w-4" aria-hidden="true" />

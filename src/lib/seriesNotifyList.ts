@@ -36,6 +36,18 @@ export function parseNotifyListSeries(event: NostrEvent | null): Set<string> {
   return subscribed;
 }
 
+function normalizeNotifySeriesCoordinate(coordinate: string | undefined): string | null {
+  if (!coordinate) return null;
+  const firstColon = coordinate.indexOf(':');
+  if (firstColon <= 0) return null;
+  const secondColon = coordinate.indexOf(':', firstColon + 1);
+  if (secondColon <= firstColon + 1) return null;
+  const kind = coordinate.slice(0, firstColon);
+  const pubkey = coordinate.slice(firstColon + 1, secondColon).toLowerCase();
+  const dTag = coordinate.slice(secondColon + 1);
+  return parseSeriesCoordinate(`${kind}:${pubkey}:${dTag}`)?.coordinate ?? null;
+}
+
 /**
  * Build replacement tags for kind 30000 d=notify, preserving all existing `p`,
  * other `a`, and unknown tags while adding or removing [seriesCoordinate].
@@ -45,13 +57,17 @@ export function buildNotifyListTags(
   seriesCoordinate: string,
   subscribe: boolean,
 ): string[][] {
-  const target = seriesCoordinate.toLowerCase();
+  const target = normalizeNotifySeriesCoordinate(seriesCoordinate) ?? seriesCoordinate;
   const tags: string[][] = [['d', NOTIFY_LIST_DTAG]];
+  if (!existingEvent) {
+    tags.push(['title', 'Notify']);
+  }
   let alreadyPresent = false;
 
   for (const tag of existingEvent?.tags ?? []) {
     if (!tag[0] || tag[0] === 'd') continue;
-    if (tag[0] === 'a' && tag[1]?.toLowerCase() === target) {
+    const tagSeriesCoord = tag[0] === 'a' ? normalizeNotifySeriesCoordinate(tag[1]) : null;
+    if (tagSeriesCoord === target) {
       if (subscribe && !alreadyPresent) {
         tags.push(['a', target]);
         alreadyPresent = true;

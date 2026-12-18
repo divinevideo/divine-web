@@ -70,10 +70,29 @@ describe('seriesNotifyList', () => {
     ]);
   });
 
-  it('creates a minimal valid d=notify tag list when the viewer had no prior notify event', () => {
+  it('creates a minimal valid d=notify tag list with title when the viewer had no prior notify event', () => {
     expect(buildNotifyListTags(null, SERIES_A, true)).toEqual([
       ['d', NOTIFY_LIST_DTAG],
+      ['title', 'Notify'],
       ['a', SERIES_A],
+    ]);
+  });
+
+  it('preserves case-sensitive d-tags while normalizing pubkey casing', () => {
+    const mixedCoord = `30005:${CREATOR_A.toUpperCase()}:Midnight-Kitchen`;
+    const expectedCoord = `30005:${CREATOR_A}:Midnight-Kitchen`;
+    const subscribed = buildNotifyListTags(null, mixedCoord, true);
+    expect(subscribed).toEqual([
+      ['d', NOTIFY_LIST_DTAG],
+      ['title', 'Notify'],
+      ['a', expectedCoord],
+    ]);
+    expect(parseNotifyListSeries(makeNotifyEvent(subscribed))).toEqual(new Set([expectedCoord]));
+
+    const unsubscribed = buildNotifyListTags(makeNotifyEvent(subscribed), mixedCoord, false);
+    expect(unsubscribed).toEqual([
+      ['d', NOTIFY_LIST_DTAG],
+      ['title', 'Notify'],
     ]);
   });
 });

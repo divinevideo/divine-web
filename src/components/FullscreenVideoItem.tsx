@@ -415,7 +415,7 @@ export function FullscreenVideoItem({
         <div
           className={cn(
             'absolute bottom-0 left-0 right-0',
-            hasSeriesStrip ? 'pb-[112px]' : 'pb-safe-offset-8',
+            hasSeriesStrip ? 'pb-[calc(112px+env(safe-area-inset-bottom))]' : 'pb-safe-offset-8',
           )}
           onClick={(e) => e.stopPropagation()}
         >

@@ -4,9 +4,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNostr } from '@nostrify/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NostrEvent } from '@nostrify/nostrify';
+import { PRIMARY_RELAY } from '@/config/relays';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
-import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
+import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import {
   buildNotifyListTags,
   NOTIFY_LIST_DTAG,
@@ -20,6 +21,14 @@ export type SeriesNotifyBellStatus = 'unauthenticated' | 'loading' | 'ready' | '
 
 // Serialize read-modify-write mutations per owner so concurrent toggles cannot clobber each other.
 const ownerMutationQueues = new Map<string, Promise<unknown>>();
+// Retain the latest locally published revision per owner so read-after-write lag on relays
+// cannot cause a rapid follow-up toggle or background refetch to revert or wipe subscriptions.
+const lastPublishedNotifyEvents = new Map<string, NostrEvent>();
+
+export function resetNotifyBellCacheForTests(): void {
+  lastPublishedNotifyEvents.clear();
+  ownerMutationQueues.clear();
+}
 
 function enqueueOwnerMutation<T>(ownerPubkey: string, task: () => Promise<T>): Promise<T> {
   const key = ownerPubkey.toLowerCase();
@@ -37,6 +46,47 @@ function enqueueOwnerMutation<T>(ownerPubkey: string, task: () => Promise<T>): P
 
 export function notifyListQueryKey(ownerPubkey: string) {
   return ['notify-list', ownerPubkey.toLowerCase()] as const;
+}
+
+function isRelaySource(client: unknown): client is RelaySource {
+  return typeof client === 'object' && client !== null && typeof (client as RelaySource).relay === 'function';
+}
+
+async function readCompleteNotifyList(
+  nostr: unknown,
+  ownerPubkey: string,
+  signal: AbortSignal,
+): Promise<NostrEvent[]> {
+  if (!isRelaySource(nostr)) {
+    throw new Error('Relay EOSE read source is unavailable');
+  }
+  return readUntilEose(
+    nostr,
+    PRIMARY_RELAY.url,
+    [{
+      kinds: [NOTIFY_LIST_KIND],
+      authors: [ownerPubkey],
+      '#d': [NOTIFY_LIST_DTAG],
+      limit: 10,
+    }],
+    signal,
+  );
+}
+
+function mergeLatestNotifyEvent(
+  relayEvents: readonly NostrEvent[],
+  ownerPubkey: string,
+  cachedEvent?: NostrEvent | null,
+): NostrEvent | null {
+  const candidates: NostrEvent[] = [...relayEvents];
+  const lastPublished = lastPublishedNotifyEvents.get(ownerPubkey.toLowerCase());
+  if (lastPublished) {
+    candidates.push(lastPublished);
+  }
+  if (cachedEvent) {
+    candidates.push(cachedEvent);
+  }
+  return selectLatestNotifyEvent(candidates, ownerPubkey);
 }
 
 export function useSeriesNotifyBell(seriesCoordinate: string | undefined) {
@@ -57,17 +107,8 @@ export function useSeriesNotifyBell(seriesCoordinate: string | undefined) {
         context.signal,
         AbortSignal.timeout(5000),
       ]);
-      const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
-      const events = await nostr.query(
-        [{
-          kinds: [NOTIFY_LIST_KIND],
-          authors: [ownerPubkey],
-          '#d': [NOTIFY_LIST_DTAG],
-          limit: 10,
-        }],
-        options,
-      );
-      return selectLatestNotifyEvent(events, ownerPubkey);
+      const events = await readCompleteNotifyList(nostr, ownerPubkey, signal);
+      return mergeLatestNotifyEvent(events, ownerPubkey);
     },
     enabled,
     staleTime: 60_000,
@@ -107,23 +148,19 @@ export function useSeriesNotifyBell(seriesCoordinate: string | undefined) {
     try {
       const published = await enqueueOwnerMutation(ownerPubkey, async () => {
         const signal = AbortSignal.timeout(5000);
-        const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
-        const freshEvents = await nostr.query(
-          [{
-            kinds: [NOTIFY_LIST_KIND],
-            authors: [ownerPubkey],
-            '#d': [NOTIFY_LIST_DTAG],
-            limit: 10,
-          }],
-          options,
+        const freshEvents = await readCompleteNotifyList(nostr, ownerPubkey, signal);
+        const cachedQueryEvent = queryClient.getQueryData<NostrEvent | null>(
+          notifyListQueryKey(ownerPubkey),
         );
-        const latestEvent = selectLatestNotifyEvent(freshEvents, ownerPubkey);
+        const latestEvent = mergeLatestNotifyEvent(freshEvents, ownerPubkey, cachedQueryEvent);
         const tags = buildNotifyListTags(latestEvent, parsedSeries.coordinate, nextSubscribed);
-        return publishEvent({
+        const created = await publishEvent({
           kind: NOTIFY_LIST_KIND,
           content: latestEvent?.content ?? '',
           tags,
         });
+        lastPublishedNotifyEvents.set(ownerPubkey.toLowerCase(), created);
+        return created;
       });
 
       queryClient.setQueryData<NostrEvent | null>(notifyListQueryKey(ownerPubkey), published);

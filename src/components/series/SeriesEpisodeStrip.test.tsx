@@ -126,7 +126,30 @@ describe('SeriesEpisodeStrip', () => {
     expect(screen.queryByText(/Jumping in at Ep 3/i)).not.toBeInTheDocument();
   });
 
-  it('opens the all-episodes drawer and jumps when an episode row is clicked', () => {
+  it('suppresses the Start from Ep 1 nudge when Episode 1 is in legacy watched history without a timestamp', () => {
+    localStorage.setItem(
+      'divine-watched-videos:viewer-1',
+      JSON.stringify([`${CREATOR}:34236:ep-1`, `${CREATOR}:34236:ep-2`]),
+    );
+    const onSelectEpisode = vi.fn();
+    const videos = [makeVideo(1), makeVideo(2), makeVideo(3)];
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={videos}
+          currentIndex={2}
+          onSelectEpisode={onSelectEpisode}
+        />
+      </I18nextProvider>,
+    );
+
+    expect(screen.queryByText(/Jumping in at Ep 3/i)).not.toBeInTheDocument();
+  });
+
+  it('opens the all-episodes drawer above its backdrop and jumps when an episode row is clicked', () => {
     const onSelectEpisode = vi.fn();
     const videos = [makeVideo(1), makeVideo(2), makeVideo(3)];
 
@@ -143,6 +166,9 @@ describe('SeriesEpisodeStrip', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('z-[200]');
+    expect(dialog.className).not.toContain('z-[120]');
     expect(screen.getByText('Chapter 3')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Ep 3.*Chapter 3/i }));
     expect(onSelectEpisode).toHaveBeenCalledWith(2);

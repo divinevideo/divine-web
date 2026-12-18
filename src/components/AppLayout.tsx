@@ -176,7 +176,8 @@ export function AppLayout() {
     }
 
     const currentRequest = parseCompilationPlaybackParams(liveParams);
-    if (!currentRequest.play && !parseCompilationPlaybackParams(searchParams).play) {
+    const hasNumericPlayParam = /^\d+$/.test(liveParams.get('play') ?? '') || /^\d+$/.test(searchParams.get('play') ?? '');
+    if (!currentRequest.play && !parseCompilationPlaybackParams(searchParams).play && !hasNumericPlayParam) {
       return;
     }
 

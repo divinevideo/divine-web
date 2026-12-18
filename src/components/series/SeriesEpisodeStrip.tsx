@@ -38,25 +38,33 @@ export function SeriesEpisodeStrip({
   const { scope } = useWatchHistoryScope();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Snapshot watch timestamps as each video first appears in this session so
-  // "New" badges and the Ep-1 nudge reflect the viewer's state when they opened the series.
-  const seenWhenOpenedRef = useRef<{ key: string; map: Map<string, number | null> }>({
+  // Snapshot watch timestamps and legacy watched membership as each video first appears in this
+  // session so "New" badges and the Ep-1 nudge reflect the viewer's state when they opened the series.
+  const seenWhenOpenedRef = useRef<{
+    key: string;
+    map: Map<string, number | null>;
+    watched: Set<string>;
+  }>({
     key: '',
     map: new Map(),
+    watched: new Set(),
   });
   const sessionKey = `${seriesCoordinate}:${scope ?? 'anonymous'}`;
   if (seenWhenOpenedRef.current.key !== sessionKey) {
-    seenWhenOpenedRef.current = { key: sessionKey, map: new Map() };
+    seenWhenOpenedRef.current = { key: sessionKey, map: new Map(), watched: new Set() };
   }
   const slots = useMemo(() => {
     const latestTimestamps = readWatchedTimestamps(scope);
+    const watchedAddresses = readWatchedVideos(scope);
     for (const video of videos) {
       const addr = videoAddress(video);
       if (!seenWhenOpenedRef.current.map.has(addr)) {
         seenWhenOpenedRef.current.map.set(addr, latestTimestamps.get(addr) ?? null);
+        if (watchedAddresses.has(addr)) {
+          seenWhenOpenedRef.current.watched.add(addr);
+        }
       }
     }
-    const watchedAddresses = readWatchedVideos(scope);
     return buildSeriesEpisodeSlots({
       series,
       videos,
@@ -95,6 +103,7 @@ export function SeriesEpisodeStrip({
       slots,
       activeEpisodeNumber: activeSlot.number,
       seenWhenOpened: seenWhenOpenedRef.current.map,
+      watchedWhenOpened: seenWhenOpenedRef.current.watched,
       alreadyShown,
     })) {
       nudgeDecidedRef.current = sessionKey;

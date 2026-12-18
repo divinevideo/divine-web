@@ -45,9 +45,10 @@ export function shouldOfferStartFromFirstEpisode(params: {
   slots: readonly StartNudgeSlot[];
   activeEpisodeNumber: number;
   seenWhenOpened: ReadonlyMap<string, number | null>;
+  watchedWhenOpened?: ReadonlySet<string>;
   alreadyShown: boolean;
 }): boolean {
-  const { slots, activeEpisodeNumber, seenWhenOpened, alreadyShown } = params;
+  const { slots, activeEpisodeNumber, seenWhenOpened, watchedWhenOpened, alreadyShown } = params;
   if (alreadyShown || activeEpisodeNumber <= 1) return false;
 
   const firstSlot = slots.find((slot) => slot.number === 1);
@@ -61,7 +62,7 @@ export function shouldOfferStartFromFirstEpisode(params: {
       return false;
     }
     const address = videoAddress(slot.video);
-    if (seenWhenOpened.get(address) != null) {
+    if (seenWhenOpened.get(address) != null || watchedWhenOpened?.has(address)) {
       return false;
     }
   }
