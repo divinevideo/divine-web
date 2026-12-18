@@ -423,6 +423,13 @@ class FakeLightningServer implements LightningAddressApi {
     return { status: 'registered', registration: this.registration };
   }
 
+  async unregister() {
+    this.calls.push('unregister');
+    const removed = this.registration !== null;
+    this.registration = null;
+    return removed;
+  }
+
   async listQuotes(cursor?: string) {
     if (this.calls.filter((call) => call.startsWith('list')).length >= this.failListAfter) throw new Error('server error');
     this.calls.push(`list ${cursor ?? 'start'}`);

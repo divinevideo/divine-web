@@ -58,6 +58,11 @@ export interface LightningAddressApi {
   /** The account's registration, or null when it has none. Throws when unsure. */
   getRegistration(): Promise<LightningRegistration | null>;
   register(mintUrl: string, walletPubkey: string): Promise<RegisterOutcome>;
+  /**
+   * Remove the account's registration, so its address stops resolving.
+   * Resolves true when there was one. Quotes already handed out stay listed.
+   */
+  unregister(): Promise<boolean>;
   /** One page of quotes the account has not reported yet, oldest first. */
   listQuotes(cursor?: string): Promise<{ quotes: LightningQuote[]; nextCursor: string | null }>;
   /** Tell the server these quotes need no more attention. At most 200 per call. */
@@ -167,6 +172,14 @@ export function createLightningAddressApi(options: {
         quotes: body.quotes.map(parseQuote).filter((quote): quote is LightningQuote => quote !== null),
         nextCursor: typeof body.next_cursor === 'string' && body.next_cursor ? body.next_cursor : null,
       };
+    },
+
+    async unregister() {
+      const { status, body } = await request('DELETE', '/api/lightning/wallet');
+      if (status !== 200 || typeof body.removed !== 'boolean') {
+        throw new LightningAddressError(`Registration could not be removed (${status})`);
+      }
+      return body.removed;
     },
 
     async reportCollected(quotes) {

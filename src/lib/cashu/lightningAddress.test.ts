@@ -238,6 +238,37 @@ describe('reportCollected', () => {
   });
 });
 
+describe('unregister', () => {
+  it('asks the server to remove the registration, with a request signed by the account', async () => {
+    const { api, calls } = harness(() => Response.json({ ok: true, removed: true }));
+
+    expect(await api.unregister()).toBe(true);
+
+    const [call] = calls;
+    expect(call.url).toBe(`${BASE}/api/lightning/wallet`);
+    expect(call.method).toBe('DELETE');
+    expect(call.body).toBeUndefined();
+    expect(verifyEvent(call.auth)).toBe(true);
+    expect(tag(call.auth, 'u')).toBe(call.url);
+    expect(tag(call.auth, 'method')).toBe('DELETE');
+  });
+
+  it('answers false when there was no registration to remove', async () => {
+    const { api } = harness(() => Response.json({ ok: true, removed: false }));
+    expect(await api.unregister()).toBe(false);
+  });
+
+  it.each([
+    ['a server error', () => Response.json({ ok: false }, { status: 500 })],
+    ['an error answer that claims it was removed', () => Response.json({ ok: false, removed: true }, { status: 500 })],
+    ['a refused signature', () => Response.json({ ok: false, error: 'Event too old' }, { status: 401 })],
+    ['an answer that does not say what happened', () => Response.json({ ok: true })],
+  ])('throws on %s, so a failure is never read as removed', async (_label, respond) => {
+    const { api } = harness(respond);
+    await expect(api.unregister()).rejects.toBeInstanceOf(LightningAddressError);
+  });
+});
+
 describe('a signer that refuses', () => {
   it('throws without sending a request', async () => {
     const fetchFn = vi.fn();

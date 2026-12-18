@@ -653,8 +653,8 @@ holds no Lightning or network code.
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
   wallet is given that amount as a ceiling.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
-  is the client for the name server's Lightning address API (4 endpoints:
-  `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,
+  is the client for the name server's Lightning address API (5 endpoints:
+  `GET`/`PUT`/`DELETE /api/lightning/wallet`, `GET /api/lightning/quotes`,
   `POST /api/lightning/quotes/collected`), and
   `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
   invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
@@ -698,6 +698,18 @@ holds no Lightning or network code.
   Extension and bunker accounts are left out for now: every run signs at least
   two requests, and those signers would ask the user to approve each one.
   Nothing shows the address in the app yet.
+- [`src/hooks/useLightningAddressRetraction.ts`](./src/hooks/useLightningAddressRetraction.ts)
+  removes the registration of an account Keycast marks as a minor. The wallet
+  never registers such an account, but one that registered first and was
+  marked afterwards would keep a payable address, because the registration
+  lives on the name server and the server does not know about the mark. The
+  hook runs at the app root, needs no wallet, and sends one signed `DELETE`
+  when it sees the mark, repeating every two minutes only while that fails.
+  It applies to the mark alone: a suspended or banned account keeps its
+  registration, which the server refuses to resolve while the restriction
+  lasts. It takes effect only when the account opens the web app; an account
+  that never does keeps its registration until the server checks the mark
+  itself.
 
 Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
 encrypted to self, and kind 10019 when nutzaps are on), plus a per-account
