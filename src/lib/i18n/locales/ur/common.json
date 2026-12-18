@@ -414,6 +414,8 @@
     "mintHelp": "mint آپ کے والیٹ کے sats سنبھالتا ہے۔ صرف وہی شامل کریں جس پر آپ کو بھروسا ہو۔",
     "mintAddFailedTitle": "وہ mint کام نہیں کر سکا۔",
     "pendingAmount": "{{amount}} sats ابھی طے ہو رہے ہیں",
+    "blockedNutzapsNote": "جن لوگوں کو آپ نے بلاک یا میوٹ کیا ہے ان کی زیپس میں {{amount}} sats منتظر ہیں۔ جب تک آپ وصول نہ کریں یہ وہیں رہیں گے۔",
+    "collectBlockedNutzaps": "پھر بھی وصول کریں",
     "depositAmountLabel": "رقم sats میں",
     "deposit": "sats شامل کریں",
     "depositInvoiceHelp": "{{amount}} sats شامل کرنے کے لیے یہ Lightning انوائس ادا کریں۔ ادائیگی پہنچتے ہی وہ یہاں نظر آئیں گے۔",

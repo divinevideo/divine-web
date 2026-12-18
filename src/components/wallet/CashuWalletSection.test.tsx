@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   dismissDeposit: vi.fn(),
   standing: { available: true, restricted: false, checkFailed: false },
   confirmStanding: vi.fn(async () => 'allowed'),
+  heldNutzaps: { count: 0, total: 0 },
+  claimNutzaps: vi.fn(async (_options?: { includeBlocked?: boolean }) => 0),
   hookOptions: [] as Array<{ active?: boolean } | undefined>,
 }));
 
@@ -21,7 +23,7 @@ vi.mock('@/hooks/useCashuWallet', () => ({
     restricted: mocks.standing.restricted,
     checkFailed: mocks.standing.checkFailed,
     confirmStanding: mocks.confirmStanding,
-    wallet: { dismissDeposit: mocks.dismissDeposit, checkDeposit: async () => false },
+    wallet: { dismissDeposit: mocks.dismissDeposit, checkDeposit: async () => false, claimNutzaps: mocks.claimNutzaps },
     snapshot: {
       status: 'ready',
       total: 0,
@@ -29,6 +31,7 @@ vi.mock('@/hooks/useCashuWallet', () => ({
       mints: ['https://mint.example.com'],
       balances: {},
       deposits: [{ quote: 'q1', mint: 'https://mint.example.com', request: 'lnbc1', amount: 1000 }],
+      heldNutzaps: mocks.heldNutzaps,
     },
     load: async () => {},
   }),
@@ -93,4 +96,43 @@ describe('CashuWalletSection when the account could not be checked', () => {
       mocks.standing = { available: true, restricted: false, checkFailed: false };
     }
   });
+});
+
+describe('CashuWalletSection with zaps from blocked accounts waiting', () => {
+  it('says nothing about them when there are none', () => {
+    render(<CashuWalletSection />);
+    expect(screen.queryByTestId('cashu-wallet-held-nutzaps')).not.toBeInTheDocument();
+  });
+
+  it('says how much is waiting and collects it only when the person asks', async () => {
+    mocks.heldNutzaps = { count: 2, total: 1042 };
+    mocks.claimNutzaps.mockClear();
+    try {
+      render(<CashuWalletSection />);
+      expect(screen.getByTestId('cashu-wallet-held-nutzaps')).toHaveTextContent('walletModal.blockedNutzapsNote');
+      expect(mocks.claimNutzaps).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('button', { name: 'walletModal.collectBlockedNutzaps' }));
+      await waitFor(() => expect(mocks.claimNutzaps).toHaveBeenCalledWith({ includeBlocked: true }));
+    } finally {
+      mocks.heldNutzaps = { count: 0, total: 0 };
+    }
+  });
+
+  it.each(['restricted', 'unknown'] as const)(
+    'does not collect held nutzaps when confirmStanding returns %s',
+    async (standing) => {
+      mocks.heldNutzaps = { count: 1, total: 21 };
+      mocks.claimNutzaps.mockClear();
+      mocks.confirmStanding.mockResolvedValueOnce(standing);
+      try {
+        render(<CashuWalletSection />);
+        fireEvent.click(screen.getByRole('button', { name: 'walletModal.collectBlockedNutzaps' }));
+        await waitFor(() => expect(mocks.confirmStanding).toHaveBeenCalled());
+        expect(mocks.claimNutzaps).not.toHaveBeenCalled();
+      } finally {
+        mocks.heldNutzaps = { count: 0, total: 0 };
+      }
+    },
+  );
 });

@@ -21,6 +21,7 @@ const EMPTY_SNAPSHOT: WalletSnapshot = Object.freeze({
   pendingTotal: 0,
   deposits: [],
   undeliveredNutzaps: 0,
+  heldNutzaps: { count: 0, total: 0 },
 });
 
 /** The longest a caller of `openWallet` waits for a wallet's first load. */
@@ -68,7 +69,14 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       import('@/lib/cashu/mint'),
       import('@/lib/cashu/walletStore'),
       import('@/lib/cashu/lightningAddress'),
-    ]).then(([{ CashuWallet }, { createMintOps }, { createIndexedDbWalletStore }, { createLightningAddressApi }]) => new CashuWallet({
+      import('@/lib/zaps/blockedSenders'),
+    ]).then(([
+      { CashuWallet },
+      { createMintOps },
+      { createIndexedDbWalletStore },
+      { createLightningAddressApi },
+      { loadBlockedSenders, rememberedMuteListOf },
+    ]) => new CashuWallet({
       pubkey,
       signer: liveSigner,
       nostr: liveNostr,
@@ -83,6 +91,12 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       lookupRelays: getRelayUrls(PROFILE_RELAYS),
       nutzapsEnabled: isNutzapSendEnabled(),
       paused: () => pausedRef.current,
+      blockedSenders: () => loadBlockedSenders({
+        pubkey,
+        readComplete: liveNostr.readComplete,
+        relayUrl: PRIMARY_RELAY.url,
+        rememberedMuteList: rememberedMuteListOf(pubkey),
+      }),
       // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
       locks: navigator.locks ?? null,
       lightningAddress: lightningAddressApiUrl

@@ -866,6 +866,28 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   checked and offers to try again; it does not call that a pause. The wallet
   is closed until a check succeeds.
 
+- **Blocked and muted senders.** Nutzaps from accounts on this account's mute
+  or legacy block list are not collected unasked. `claimNutzaps` leaves them
+  exactly as they were (nothing is asked of the mint and nothing is recorded),
+  so they stay claimable, and the wallet panel shows how much is waiting with a
+  control to collect it. What is shown as waiting stays until it is actually
+  collected or confirmed unredeemable: a mint failure, an unconfirmed answer,
+  or an incomplete kind 9321 relay read does not clear it, while an invalid
+  DLEQ check during manual collection records the event so it is not counted
+  again. Only a signature that fails counts as invalid: `verifyDleq` throws
+  when it cannot get the mint's keys for the proof's keyset, so a nutzap is
+  never given up on because a key fetch failed. The list is the account's own
+  ([`src/lib/zaps/blockedSenders.ts`](./src/lib/zaps/blockedSenders.ts)): the
+  people on its mute list (kind 10000, where web stores blocks and mutes) and
+  on its older kind 30000 `d=block` list (queried by `#d` on the account's
+  relay), read with a read that must complete. For the mute list, the newer of
+  the relay's copy and the copy this browser remembers is used whole; the two
+  are never joined, so an unblock made here or on another device is not undone
+  by an older copy. People who blocked this account are not on the list. If the
+  list cannot be read, that pass collects nothing unasked: a list that failed
+  to load is not an empty one. Entries encrypted in a list's content are not
+  read.
+
 Limits, on web:
 
 - There is no withdraw or export screen, so a restricted account, or one whose

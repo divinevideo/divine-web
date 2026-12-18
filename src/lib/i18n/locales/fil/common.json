@@ -414,6 +414,8 @@
     "mintHelp": "Hawak ng mint ang sats ng wallet mo. Idagdag lang ang pinagkakatiwalaan mo.",
     "mintAddFailedTitle": "Hindi gumana ang mint na iyon.",
     "pendingAmount": "{{amount}} sats ang inaayos pa",
+    "blockedNutzapsNote": "May {{amount}} sats na zap mula sa mga taong na-block o na-mute mo. Mananatili ito roon hangga't hindi mo kinukuha.",
+    "collectBlockedNutzaps": "Kunin pa rin",
     "depositAmountLabel": "Halaga sa sats",
     "deposit": "Magdagdag ng sats",
     "depositInvoiceHelp": "Bayaran ang Lightning invoice na ito para magdagdag ng {{amount}} sats. Lalabas dito pagdating ng bayad.",

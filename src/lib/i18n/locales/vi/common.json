@@ -414,6 +414,8 @@
     "mintHelp": "Mint giữ số sats đứng sau ví của bạn. Chỉ thêm mint mà bạn tin tưởng.",
     "mintAddFailedTitle": "Mint đó không hoạt động.",
     "pendingAmount": "{{amount}} sats vẫn đang được xử lý",
+    "blockedNutzapsNote": "Có {{amount}} sats zap từ những người bạn đã chặn hoặc tắt tiếng đang chờ. Chúng nằm yên đó cho đến khi bạn nhận.",
+    "collectBlockedNutzaps": "Vẫn nhận",
     "depositAmountLabel": "Số tiền tính bằng sats",
     "deposit": "Nạp sats",
     "depositInvoiceHelp": "Thanh toán hóa đơn Lightning này để nạp {{amount}} sats. Chúng sẽ hiện ở đây ngay khi tiền tới.",

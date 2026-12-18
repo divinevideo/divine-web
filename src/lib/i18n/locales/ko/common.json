@@ -414,6 +414,8 @@
     "mintHelp": "Mint는 지갑에 담긴 sats를 보관합니다. 신뢰하는 곳만 추가하세요.",
     "mintAddFailedTitle": "그 Mint는 작동하지 않았습니다.",
     "pendingAmount": "{{amount}} sats 처리 중",
+    "blockedNutzapsNote": "차단하거나 뮤트한 사람들이 보낸 Zap {{amount}} sats가 대기 중입니다. 받기 전까지 그대로 남아 있습니다.",
+    "collectBlockedNutzaps": "그래도 받기",
     "depositAmountLabel": "금액(sats)",
     "deposit": "sats 추가",
     "depositInvoiceHelp": "이 Lightning 인보이스를 결제하면 {{amount}} sats가 추가됩니다. 입금되면 여기에 표시됩니다.",

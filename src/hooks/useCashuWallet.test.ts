@@ -23,7 +23,8 @@ const mocks = vi.hoisted(() => ({
   walletLoad: null as null | (() => Promise<void>),
   failWalletCode: false,
   enforcementEnabled: [] as boolean[],
-  walletDeps2: [] as Array<{ paused?: () => boolean }>,
+  walletDeps2: [] as Array<{ paused?: () => boolean; blockedSenders?: () => Promise<ReadonlySet<string>> }>,
+  loadBlockedSenders: vi.fn(async (_deps: { pubkey: string; relayUrl: string }) => new Set<string>(['11'.repeat(32)])),
 }));
 
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: mocks.nostr }) }));
@@ -81,6 +82,10 @@ vi.mock('@/lib/cashu/wallet', () => ({
 }));
 vi.mock('@/lib/cashu/lightningAddress', () => ({ createLightningAddressApi: mocks.createLightningAddressApi }));
 vi.mock('@/lib/cashu/mint', () => ({ createMintOps: vi.fn() }));
+vi.mock('@/lib/zaps/blockedSenders', () => ({
+  loadBlockedSenders: (deps: { pubkey: string; relayUrl: string }) => mocks.loadBlockedSenders(deps),
+  rememberedMuteListOf: (pubkey: string) => ({ forPubkey: pubkey }),
+}));
 vi.mock('@/lib/cashu/walletStore', () => ({ createIndexedDbWalletStore: vi.fn() }));
 
 beforeEach(() => {
@@ -357,6 +362,19 @@ describe('an account that may not send or receive', () => {
     expect(await result.current.openWallet()).toBeNull();
     expect(mocks.walletDeps).toHaveLength(0);
   });
+});
+
+it('gives the wallet the account\'s own block list, read from the account\'s relay', async () => {
+  const { result } = renderHook(() => useCashuWallet());
+  await waitFor(() => expect(result.current.wallet).not.toBeNull());
+
+  const blocked = await mocks.walletDeps2[0].blockedSenders!();
+  expect([...blocked]).toEqual(['11'.repeat(32)]);
+  expect(mocks.loadBlockedSenders).toHaveBeenCalledWith(expect.objectContaining({
+    pubkey: mocks.pubkey,
+    relayUrl: 'wss://relay.divine.video',
+    rememberedMuteList: { forPubkey: mocks.pubkey },
+  }));
 });
 
 describe('an answer about the account that may be out of date', () => {

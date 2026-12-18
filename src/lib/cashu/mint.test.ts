@@ -556,6 +556,33 @@ describe('a mint that does not answer', () => {
   });
 });
 
+// The wallet gives up on a nutzap for good when this check says no, so "no"
+// has to mean a bad signature, never keys the wallet did not manage to get.
+describe('checking the mint signed ecash from outside', () => {
+  it('says no to a proof whose DLEQ does not verify', async () => {
+    const { ops, held } = await funded();
+    const forged = held.map((proof) => ({ ...proof, dleq: { ...proof.dleq!, s: proof.dleq!.e } }));
+    expect(await ops.verifyDleq(MINT, forged)).toBe(false);
+  });
+
+  it('throws, and does not say no, when the keys for a retired keyset cannot be fetched', async () => {
+    const { held } = await funded();
+    const retired = held[0].id;
+    mint.rotateKeyset(2);
+    mint.onRequest = async (path) => {
+      if (path === `/v1/keys/${retired}`) throw new TypeError('fetch failed');
+    };
+    await expect(createMintOps().verifyDleq(MINT, held)).rejects.toThrow();
+  });
+
+  it('finds a keyset the mint added after this wallet first connected to it', async () => {
+    const { ops } = await funded();
+    mint.rotateKeyset(2);
+    const { held: fresh } = await funded();
+    expect(await ops.verifyDleq(MINT, fresh)).toBe(true);
+  });
+});
+
 describe('a swap the wallet does not need', () => {
   it('hands over proofs that already add up to the amount, without a request or a record', async () => {
     const { ops, held } = await funded(); // 64 + 32 + 4

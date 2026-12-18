@@ -414,6 +414,8 @@
     "mintHelp": "Mint przechowuje sats twojego portfela. Dodaj tylko taki, któremu ufasz.",
     "mintAddFailedTitle": "Ten mint nie zadziałał.",
     "pendingAmount": "{{amount}} sats wciąż w rozliczeniu",
+    "blockedNutzapsNote": "Czeka {{amount}} satów w zapach od osób, które zablokowałeś lub wyciszyłeś. Zostaną tam, dopóki ich nie odbierzesz.",
+    "collectBlockedNutzaps": "Odbierz mimo to",
     "depositAmountLabel": "Kwota w sats",
     "deposit": "Dodaj sats",
     "depositInvoiceHelp": "Opłać tę fakturę Lightning, żeby dodać {{amount}} sats. Pojawią się tutaj, gdy tylko dotrze.",

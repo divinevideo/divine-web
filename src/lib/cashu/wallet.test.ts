@@ -331,7 +331,17 @@ class FakeRelay implements WalletNostrClient {
   readComplete = vi.fn(async (filters: NostrFilter[], relayUrl: string, _signal: AbortSignal) => {
     const unanswered = relayUrl === RELAY ? this.failReads : this.down.has(relayUrl);
     if (unanswered) throw new Error('Relay ended the read before sending all stored events');
-    if (relayUrl === RELAY) return this.match(filters);
+    if (relayUrl === RELAY) {
+      const seen = new Map<string, NostrEvent>();
+      for (const filter of filters) {
+        const matched = this.match([filter])
+          .filter((event) => this.ignoresUntil || filter.until === undefined || event.created_at <= filter.until)
+          .sort((a, b) => b.created_at - a.created_at)
+          .slice(0, filter.limit ?? Infinity);
+        for (const event of matched) seen.set(event.id, event);
+      }
+      return [...seen.values()];
+    }
     const kinds = new Set(filters.flatMap((filter) => filter.kinds ?? []));
     return (this.elsewhere[relayUrl] ?? []).filter((event) => kinds.has(event.kind));
   });
@@ -1630,10 +1640,14 @@ describe('nutzaps', () => {
     await recipient.wallet.load();
     addUnredeemableNutzaps(s.relay, 120, (index) => 1765000000 + index);
     s.relay.ignoresUntil = true;
-    s.relay.query.mockClear();
+    s.relay.readComplete.mockClear();
 
     expect(await recipient.wallet.claimNutzaps()).toBe(0);
-    expect(s.relay.query.mock.calls.length).toBeLessThanOrEqual(3);
+    const nutzapReads = s.relay.readComplete.mock.calls.filter(
+      ([filters]) => filters.some((filter) => filter.kinds?.includes(KIND_NUTZAP)),
+    );
+    expect(nutzapReads.length).toBeGreaterThanOrEqual(2);
+    expect(nutzapReads.length).toBeLessThanOrEqual(3);
   });
 
   it('ignores a nutzap locked to someone else or sent on a mint we did not list', async () => {
@@ -4729,3 +4743,359 @@ describe('an account that may not send or receive', () => {
     expect(current[0].created_at).toBeGreaterThan(old.created_at);
   });
 });
+
+describe('nutzaps from accounts this one has blocked', () => {
+  const target = { pubkey: v.NOSTR_PUBKEY, event: { id: v.V9_VIDEO_ID, kind: 34236, dTag: v.V9_VIDEO_D_TAG } };
+
+  /** A recipient with one nutzap of 21 waiting from the sender, and a block list the test controls. */
+  async function waiting(blockedSenders: () => Promise<ReadonlySet<string>>) {
+    const sender = setup({ pubkey: v.SENDER_PUBKEY, signer: signerFor(v.SENDER_PRIVKEY) });
+    await sender.wallet.load();
+    await fund(sender, 100);
+    const recipient = setup({ relay: sender.relay, mint: sender.mint, defaultMints: [], blockedSenders });
+    sender.relay.events.push(await recipient.signer.signEvent({ kind: KIND_WALLET, content: v.V1_CIPHERTEXT, tags: [], created_at: 1765000000 }));
+    await recipient.wallet.load();
+    const info = parseNutzapInfo(sender.relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
+    expect(await sender.wallet.sendNutzap(info, 21, target, '')).toMatchObject({ status: 'paid' });
+    return { sender, recipient };
+  }
+
+  it('are not collected unasked, and are left exactly as they were', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    const arrived = sender.mint.arrived;
+
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot()).toMatchObject({ total: 0, heldNutzaps: { count: 1, total: 21 } });
+    // Nothing was asked of the mint and nothing was written down about the nutzap, so it stays claimable.
+    expect(sender.mint.arrived).toBe(arrived);
+    expect(await recipient.store.read()).toMatchObject({ redeemedNutzaps: [], pendingOps: [] });
+  });
+
+  it('can be collected when the person asks', async () => {
+    const { recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
+    expect(recipient.wallet.getSnapshot()).toMatchObject({ total: 21, heldNutzaps: { count: 0, total: 0 } });
+  });
+
+  it('are collected as usual once the sender is unblocked', async () => {
+    let blocked = new Set([v.SENDER_PUBKEY]);
+    const { recipient } = await waiting(async () => blocked);
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+
+    blocked = new Set();
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('collects from everyone else as before', async () => {
+    const { recipient } = await waiting(async () => new Set(['cc'.repeat(32)]));
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('matches the sender whatever letter case the block list uses for the key', async () => {
+    const { recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY.toLowerCase()]));
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+  });
+
+  it('collects nothing unasked when the block list cannot be read, since that is not an empty list', async () => {
+    let readable = false;
+    const { sender, recipient } = await waiting(async () => {
+      if (!readable) throw new Error('Relay ended the read before sending all stored events');
+      return new Set<string>();
+    });
+    const arrived = sender.mint.arrived;
+
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(sender.mint.arrived).toBe(arrived);
+    expect(await recipient.store.read()).toMatchObject({ redeemedNutzaps: [], pendingOps: [] });
+    // Nothing is known about what is held, so nothing is claimed about it.
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+
+    readable = true;
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
+  });
+
+  it('still settles an earlier collection whose answer was lost while the block list cannot be read', async () => {
+    let readable = true;
+    const { sender, recipient } = await waiting(async () => {
+      if (!readable) throw new Error('Relay ended the read before sending all stored events');
+      return new Set<string>();
+    });
+    sender.mint.fault = 'answer-lost';
+    sender.mint.failRestore = true;
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    sender.mint.fault = 'none';
+    sender.mint.failRestore = false;
+
+    // That ecash is already this wallet's; recovering it is not a new collection.
+    readable = false;
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
+  });
+
+  it('keeps showing what is waiting when the person asks to collect it and the mint cannot be reached', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    sender.mint.restoreDownAt.add(MINT); // the mint's checks fail, as when it is down
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    sender.mint.restoreDownAt.clear();
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('keeps showing what is waiting when the answer to the person\'s collection is lost, until it is settled', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+
+    sender.mint.fault = 'answer-lost';
+    sender.mint.failRestore = true;
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+    // An unasked pass, with the outcome still open, does not lose sight of it either.
+    sender.mint.fault = 'none';
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    sender.mint.failRestore = false;
+    expect(await recipient.wallet.claimNutzaps()).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('drops a recovered nutzap from heldNutzaps when refresh or claimNutzaps settles it while the block list cannot be read', async () => {
+    let readable = true;
+    const { sender, recipient } = await waiting(async () => {
+      if (!readable) throw new Error('Relay ended the read before sending all stored events');
+      return new Set([v.SENDER_PUBKEY]);
+    });
+    const info = parseNutzapInfo(sender.relay.ofKind(KIND_NUTZAP_INFO).find((event) => event.pubkey === v.NOSTR_PUBKEY)!)!;
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Lose the mint answer for the first nutzap during manual collect; fail restore so it stays pending.
+    sender.mint.fault = 'answer-lost';
+    sender.mint.failRestore = true;
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Add a second blocked nutzap so we also verify unresolved holds stay intact when blocked === null.
+    sender.mint.fault = 'none';
+    expect(await sender.wallet.sendNutzap(info, 13, target, '')).toMatchObject({ status: 'paid' });
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 2, total: 34 });
+
+    // Now the block list cannot be read while refresh() recovers the first pending receive.
+    readable = false;
+    sender.mint.failRestore = false;
+    await recipient.wallet.refresh();
+    expect(recipient.wallet.getSnapshot().total).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 13 });
+
+    // An automatic claimNutzaps pass with unreadable block list keeps the remaining unresolved hold.
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().total).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 13 });
+
+    // Recovering directly via claimNutzaps() (without prior refresh()) also clears the settled hold.
+    readable = true;
+    sender.mint.fault = 'answer-lost';
+    sender.mint.failRestore = true;
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 13 });
+
+    readable = false;
+    sender.mint.fault = 'none';
+    sender.mint.failRestore = false;
+    expect(await recipient.wallet.claimNutzaps()).toBe(13);
+    expect(recipient.wallet.getSnapshot().total).toBe(34);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('stops showing a nutzap that turned out to be spent already when the person asked for it', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    const [nutzap] = sender.relay.ofKind(KIND_NUTZAP);
+    sender.mint.spent.add(JSON.parse(nutzap.tags.find((tag) => tag[0] === 'proof')![1]).secret);
+
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('collects everything when asked even if the block list cannot be read, and still says what did not come through', async () => {
+    let readable = true;
+    const { sender, recipient } = await waiting(async () => {
+      if (!readable) throw new Error('Relay ended the read before sending all stored events');
+      return new Set([v.SENDER_PUBKEY]);
+    });
+    await recipient.wallet.claimNutzaps();
+    readable = false;
+
+    sender.mint.restoreDownAt.add(MINT);
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    sender.mint.restoreDownAt.clear();
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('keeps the last count of what is held when a later pass cannot read the block list', async () => {
+    let readable = true;
+    const { recipient } = await waiting(async () => {
+      if (!readable) throw new Error('Relay ended the read before sending all stored events');
+      return new Set([v.SENDER_PUBKEY]);
+    });
+    await recipient.wallet.claimNutzaps();
+    readable = false;
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('keeps the last count of what is held when the kind 9321 relay read does not complete', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    sender.relay.failReads = true;
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('stops counting a blocked sender nutzap after a manual collect finds its DLEQ proof invalid', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    vi.spyOn(sender.mint, 'verifyDleq').mockResolvedValue(false);
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+
+    // A later automatic pass does not resurface the unredeemable nutzap as waiting.
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('keeps a blocked sender nutzap waiting, and does not give up on it, when its DLEQ cannot be checked', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    const check = vi.spyOn(sender.mint, 'verifyDleq').mockRejectedValue(new MintUnreachableError('Failed to fetch'));
+
+    await recipient.wallet.claimNutzaps();
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+    expect((await recipient.store.read()).redeemedNutzaps).toEqual([]);
+
+    check.mockRestore();
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
+  });
+
+  function addFillerNutzaps(
+    relay: FakeRelay,
+    count: number,
+    timestamp: (index: number) => number,
+    position: 'append' | 'prepend' = 'append',
+  ) {
+    const batch: NostrEvent[] = [];
+    for (let index = 0; index < count; index++) {
+      const createdAt = timestamp(index);
+      batch.push({
+        ...v.V9_NUTZAP,
+        id: (BigInt(createdAt) * 1_000_000n + BigInt(index)).toString(16).padStart(64, '0'),
+        content: '',
+        tags: [['p', v.NOSTR_PUBKEY], ['u', v.MINT_2]],
+        created_at: createdAt,
+      });
+    }
+    if (position === 'prepend') relay.events.unshift(...batch);
+    else relay.events.push(...batch);
+  }
+
+  it('keeps the last held count when paging stalls on a relay that ignores until', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Newer filler nutzaps push the older held nutzap past page 1; relay ignores `until`.
+    const later = Math.max(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) + 10;
+    addFillerNutzaps(sender.relay, 120, (index) => later + index);
+    sender.relay.ignoresUntil = true;
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('keeps the last held count when paging hits the page cap before reaching older events', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // 2,005 newer events saturate all 20 pages (NUTZAP_MAX_PAGES = 20, NUTZAP_PAGE_SIZE = 100), leaving the older held nutzap unread.
+    const later = Math.max(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) + 10;
+    addFillerNutzaps(sender.relay, 2005, (index) => later + index);
+    sender.relay.readComplete.mockClear();
+
+    await recipient.wallet.claimNutzaps();
+    const nutzapReads = sender.relay.readComplete.mock.calls.filter(
+      ([filters]) => filters.some((filter) => filter.kinds?.includes(KIND_NUTZAP)),
+    );
+    expect(nutzapReads).toHaveLength(20);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('keeps the last held count when paging had to step past a saturated second', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Prepend 120 events at the exact same timestamp so the held nutzap sits past index 99
+    // and is genuinely missed when paging steps past that saturated second.
+    const sameSecond = sender.relay.ofKind(KIND_NUTZAP)[0].created_at;
+    addFillerNutzaps(sender.relay, 120, () => sameSecond, 'prepend');
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+  });
+
+  it('surfaces newly observed held nutzaps and decrements redeemed ones during partial scans', async () => {
+    const { sender, recipient } = await waiting(async () => new Set([v.SENDER_PUBKEY]));
+    // Add older filler events that stall paging after page 1, while the held nutzap is newest (on page 1).
+    const earlier = Math.min(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) - 200;
+    addFillerNutzaps(sender.relay, 120, (index) => earlier + index);
+    sender.relay.ignoresUntil = true;
+
+    // Fresh session partial scan still surfaces the page-1 blocked nutzap so "Collect anyway" appears.
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Manual collection during the same partial scan redeems it and clears the held notice.
+    expect(await recipient.wallet.claimNutzaps({ includeBlocked: true })).toBe(21);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+
+  it('stops showing a nutzap as held during a partial scan once its sender is unblocked, even if collecting it fails', async () => {
+    let blocked = new Set([v.SENDER_PUBKEY]);
+    const { sender, recipient } = await waiting(async () => blocked);
+    const earlier = Math.min(...sender.relay.ofKind(KIND_NUTZAP).map((event) => event.created_at)) - 200;
+    addFillerNutzaps(sender.relay, 120, (index) => earlier + index);
+    sender.relay.ignoresUntil = true;
+
+    await recipient.wallet.claimNutzaps();
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 1, total: 21 });
+
+    // Unblocked, so this pass tries to collect it, and the mint cannot be reached.
+    // The scan saw the nutzap, so it is no longer waiting from a blocked sender.
+    blocked = new Set();
+    sender.mint.fault = 'dropped';
+    expect(await recipient.wallet.claimNutzaps()).toBe(0);
+    expect(recipient.wallet.getSnapshot().heldNutzaps).toEqual({ count: 0, total: 0 });
+  });
+});
+

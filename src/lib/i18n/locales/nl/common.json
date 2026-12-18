@@ -414,6 +414,8 @@
     "mintHelp": "Een mint bewaart de sats achter je wallet. Voeg er alleen een toe die je vertrouwt.",
     "mintAddFailedTitle": "Die mint werkte niet.",
     "pendingAmount": "{{amount}} sats worden nog verwerkt",
+    "blockedNutzapsNote": "Er wachten {{amount}} sats aan zaps van mensen die je hebt geblokkeerd of gedempt. Ze blijven staan tot je ze ophaalt.",
+    "collectBlockedNutzaps": "Toch ophalen",
     "depositAmountLabel": "Bedrag in sats",
     "deposit": "Sats toevoegen",
     "depositInvoiceHelp": "Betaal deze Lightning-factuur om {{amount}} sats toe te voegen. Ze verschijnen hier zodra hij binnen is.",

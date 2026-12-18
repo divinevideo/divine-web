@@ -414,6 +414,8 @@
     "mintHelp": "Un mint păstrează sats din spatele portofelului tău. Adaugă doar unul în care ai încredere.",
     "mintAddFailedTitle": "Mintul acela nu a funcționat.",
     "pendingAmount": "{{amount}} sats încă în decontare",
+    "blockedNutzapsNote": "{{amount}} sats în zap-uri de la persoane pe care le-ai blocat sau pus pe silențios așteaptă. Rămân acolo până le colectezi.",
+    "collectBlockedNutzaps": "Colectează oricum",
     "depositAmountLabel": "Sumă în sats",
     "deposit": "Adaugă sats",
     "depositInvoiceHelp": "Plătește această factură Lightning ca să adaugi {{amount}} sats. Apar aici imediat ce ajunge.",

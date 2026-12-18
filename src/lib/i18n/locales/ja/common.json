@@ -414,6 +414,8 @@
     "mintHelp": "Mintはウォレットのsatsを預かります。信頼できるものだけを追加してください。",
     "mintAddFailedTitle": "そのMintは使えませんでした。",
     "pendingAmount": "{{amount}} satsを処理中",
+    "blockedNutzapsNote": "ブロックまたはミュートした相手からのZapが{{amount}} sats届いています。受け取るまでそのまま残ります。",
+    "collectBlockedNutzaps": "それでも受け取る",
     "depositAmountLabel": "金額(sats)",
     "deposit": "satsを追加",
     "depositInvoiceHelp": "このLightningインボイスを支払うと{{amount}} satsが追加されます。着金するとここに表示されます。",
