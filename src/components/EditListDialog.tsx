@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { CircleNotch as Loader2, FloppyDisk as Save, X } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
+import { isSeriesList } from '@/lib/series';
 
 interface EditListDialogProps {
   open: boolean;
@@ -30,6 +31,7 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const updateList = useCreateVideoList();
+  const isSeries = isSeriesList(list);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -170,7 +172,7 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
             )}
           </div>
 
-          <div className="space-y-2">
+          {!isSeries && <div className="space-y-2">
             <Label htmlFor="edit-play-order">{t('editListDialog.playOrderLabel')}</Label>
             <Select value={playOrder} onValueChange={(value) => setPlayOrder(value as PlayOrder)} disabled={isSaving}>
               <SelectTrigger id="edit-play-order">
@@ -186,7 +188,7 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
             <p className="text-xs text-muted-foreground">
               {t('editListDialog.playOrderHelp')}
             </p>
-          </div>
+          </div>}
 
           <div className="space-y-2">
             <Label htmlFor="edit-tags">{t('editListDialog.tagsLabel')}</Label>
@@ -236,7 +238,7 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
             )}
           </div>
 
-          <div className="flex items-center justify-between space-x-2 pt-2">
+          {!isSeries && <div className="flex items-center justify-between space-x-2 pt-2">
             <div className="space-y-0.5">
               <Label htmlFor="edit-collaborative">{t('editListDialog.collaborativeLabel')}</Label>
               <p className="text-xs text-muted-foreground">
@@ -249,7 +251,7 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
               onCheckedChange={setIsCollaborative}
               disabled={isSaving}
             />
-          </div>
+          </div>}
 
           <div className="flex gap-2 pt-4 sticky bottom-0 bg-background">
             <Button

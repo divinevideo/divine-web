@@ -46,7 +46,7 @@ export function resetSeriesMutationCacheForTests(): void {
   recentPublishedSeries.clear();
 }
 
-function recordPublishedSeries(list: VideoList | null | undefined): void {
+export function recordPublishedSeries(list: VideoList | null | undefined): void {
   if (!list) return;
   const coord = buildSeriesCoordinate(list.pubkey, list.id);
   const existing = recentPublishedSeries.get(coord);
@@ -59,7 +59,7 @@ function isRelaySource(client: unknown): client is RelaySource {
   return typeof client === 'object' && client !== null && typeof (client as RelaySource).relay === 'function';
 }
 
-function nextMonotonicTimestamp(previousCreatedAt: number | undefined): number {
+export function nextMonotonicTimestamp(previousCreatedAt: number | undefined): number {
   const nowSec = Math.floor(Date.now() / 1000);
   return previousCreatedAt !== undefined ? Math.max(nowSec, previousCreatedAt + 1) : nowSec;
 }
@@ -95,7 +95,7 @@ export class SeriesNotFoundError extends Error {
   }
 }
 
-function seedSeriesCaches(queryClient: QueryClient, updated: VideoList): void {
+export function seedSeriesCaches(queryClient: QueryClient, updated: VideoList): void {
   const coord = buildSeriesCoordinate(updated.pubkey, updated.id);
   queryClient.setQueryData<VideoList | null>(seriesListQueryKey(coord), updated);
   queryClient.setQueriesData<VideoList | null>(
@@ -163,7 +163,7 @@ async function findLatestSeries(
   return latest && isSeriesList(latest) ? latest : null;
 }
 
-async function fetchLatestSeries(
+export async function fetchLatestSeries(
   nostr: unknown,
   ownerPubkey: string,
   listId: string,

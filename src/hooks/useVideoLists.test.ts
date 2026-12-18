@@ -495,15 +495,19 @@ describe('useVideoLists hooks', () => {
     });
 
     it('preserves freshly fetched relay membership when editing metadata on a marked series', async () => {
+      const newestTimestamp = Math.floor(Date.now() / 1000) + 2;
       mockNostrQuery.mockResolvedValueOnce([listEvent({
+        created_at: newestTimestamp,
         tags: [
           ['d', 'my-series'],
           ['title', 'Old Name'],
           ['series', 'true'],
+          ['a', `30000:${TEST_PUBKEY}:related`],
           ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
           ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`],
         ],
       })]);
+      mockPublishAsync.mockImplementationOnce(async (event) => ({ ...event, pubkey: TEST_PUBKEY, id: 'e'.repeat(64), sig: 's'.repeat(128) }));
       const { useCreateVideoList } = await import('./useVideoLists');
       const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
 
@@ -514,10 +518,17 @@ describe('useVideoLists hooks', () => {
         // Stale caller snapshot only had ep-1; fresh relay revision has ep-1 + ep-2.
         members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
         sourceTags: [['d', 'my-series'], ['series', 'true']],
+        playOrder: 'shuffle',
+        isCollaborative: true,
+        allowedCollaborators: [OTHER_PUBKEY],
       });
 
       const publishedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(mockPublishAsync.mock.calls[0]?.[0].created_at).toBeGreaterThan(newestTimestamp);
       expect(publishedTags).toContainEqual(['title', 'New Name']);
+      expect(publishedTags).toContainEqual(['playorder', 'manual']);
+      expect(publishedTags).not.toContainEqual(['collaborative', 'true']);
+      expect(publishedTags).toContainEqual(['a', `30000:${TEST_PUBKEY}:related`]);
       expect(publishedTags).toContainEqual(['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`]);
       expect(publishedTags).toContainEqual(['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`]);
     });
