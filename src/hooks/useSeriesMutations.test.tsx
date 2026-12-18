@@ -299,7 +299,7 @@ describe('useSeriesMutations', () => {
     ]);
   });
 
-  it('reads prior series from the freshly fetched video revision instead of stale picker cache', async () => {
+  it('requires a new move confirmation when the freshly fetched series differs from the picker', async () => {
     const freshOldSeries = `30005:${OWNER}:real-old-series`;
     const targetSeries: VideoList = {
       id: 'target-series',
@@ -389,10 +389,16 @@ describe('useSeriesMutations', () => {
       }],
     }));
 
-    expect(outcome.succeeded).toEqual([`34236:${OWNER}:ep-1`]);
-    expect(outcome.cleanupFailed).toEqual([]);
-    // Third publish cleaned up real-old-series!
-    expect(mockPublish).toHaveBeenCalledTimes(3);
+    expect(outcome.succeeded).toEqual([]);
+    expect(outcome.failed.map((item) => item.coordinate)).toEqual([`34236:${OWNER}:ep-1`]);
+    expect(mockPublish).not.toHaveBeenCalled();
+
+    const confirmed = await act(async () => result.current.mutateAsync({
+      targetSeries,
+      videos: [{ id: epEvent.id, pubkey: OWNER, vineId: 'ep-1', seriesCoordinate: freshOldSeries }],
+    }));
+    expect(confirmed.succeeded).toEqual([`34236:${OWNER}:ep-1`]);
+    expect(confirmed.cleanupFailed).toEqual([]);
     expect(mockPublish.mock.calls[2]?.[0].tags).toContainEqual(['d', 'real-old-series']);
     expect(mockPublish.mock.calls[2]?.[0].tags).not.toContainEqual(['a', `34236:${OWNER}:ep-1`]);
   });

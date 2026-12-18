@@ -348,9 +348,11 @@ export function useAddPublishedVideosToSeries() {
               signal,
             );
             // Determine prior series BEFORE republishing so a later list-write failure cannot lose it.
-            const freshSeriesCoord = extractSeriesCoordinateFromTags(newestEvent.tags, owner)
-              ?? video.seriesCoordinate;
-            const priorCoord = parseSeriesCoordinate(freshSeriesCoord, owner)?.coordinate;
+            const priorCoord = extractSeriesCoordinateFromTags(newestEvent.tags, owner);
+            const confirmedPrior = parseSeriesCoordinate(video.seriesCoordinate, owner)?.coordinate;
+            if (priorCoord && priorCoord !== targetCoordinate && priorCoord !== confirmedPrior) {
+              throw new Error('Video changed series since selection');
+            }
 
             const updatedTags = buildRepublishedEpisodeTags(newestEvent, targetCoordinate);
             await publishEvent({
