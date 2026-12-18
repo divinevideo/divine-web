@@ -275,8 +275,9 @@ the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to
 the shell's generic metadata. The Fastly edge (`compute-js`) resolves these
 routes with `addressableVideoLookup`: it asks `/api/videos/{id}` for an
 address's `d` tag, or for an `nevent` or `note` event ID, and keeps the answer
-only when the event carries the author and, except for a raw kind 34236
-coordinate, the kind the address names, or the exact event ID. It does not
+only when the event carries the `d` tag, the author and, except for a raw kind
+34236 coordinate, the kind the address names, or the exact event ID and any
+author or kind hint the `nevent` carries. It does not
 scan the author's videos as `VideoPage` does, so when another account's video
 answers for the `d` tag, crawlers get the "Video on Divine" card and browsers
 the SPA shell. Fastly keeps generic metadata for these routes under `/v/`.

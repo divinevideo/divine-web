@@ -54,7 +54,7 @@ describe('decodeNostrReference', () => {
     });
 
     it.each([
-      ['an entry longer than the payload', [0, 10, ...identifier]],
+      ['a last entry longer than the payload', [2, 32, ...author, 3, 4, ...kind, 0, 10, ...identifier]],
       ['an author that is not 32 bytes', [0, 4, ...identifier, 2, 31, ...author.slice(1), 3, 4, ...kind]],
       ['a kind that is not 4 bytes', [0, 4, ...identifier, 2, 32, ...author, 3, 2, 0x85, 0x7c]],
       ['a missing author', [0, 4, ...identifier, 3, 4, ...kind]],
