@@ -74,6 +74,12 @@ vi.mock('@/components/CreatePeopleListDialog', () => ({
   ),
 }));
 
+vi.mock('@/components/series/CreateSeriesDialog', () => ({
+  CreateSeriesDialog: ({ open }: { open: boolean }) => (
+    open ? <div role="dialog" aria-label="Create video series" /> : null
+  ),
+}));
+
 function renderPage() {
   return render(
     <MemoryRouter>

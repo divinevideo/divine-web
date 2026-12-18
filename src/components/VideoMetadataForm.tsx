@@ -11,6 +11,12 @@ import { Badge } from '@/components/ui/badge';
 import { X, Hash, CircleNotch as Loader2, Warning } from '@phosphor-icons/react';
 import { useVideoUpload } from '@/hooks/useVideoUpload';
 import { usePublishVideo } from '@/hooks/usePublishVideo';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useAppendEpisodesToSeries, useCreateSeries } from '@/hooks/useSeriesMutations';
+import { SeriesPickerField, type SeriesSelection } from '@/components/series/SeriesPickerField';
+import { generateVineId } from '@/lib/publishVideoTags';
+import { buildSeriesCoordinate } from '@/lib/series';
+import { SHORT_VIDEO_KIND } from '@/types/video';
 import { Progress } from '@/components/ui/progress';
 import { useToast } from '@/hooks/useToast';
 import { isVideoMetadataOverLimit } from '@/lib/videoMetadataLimits';
@@ -38,13 +44,17 @@ export function VideoMetadataForm({
   const [description, setDescription] = useState('');
   const [hashtagInput, setHashtagInput] = useState('');
   const [hashtags, setHashtags] = useState<string[]>([]);
+  const [seriesSelection, setSeriesSelection] = useState<SeriesSelection>({ mode: 'none' });
   const [isDesktop, setIsDesktop] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
 
+  const { user } = useCurrentUser();
   const { uploadVideo, uploadProgress, isUploading } = useVideoUpload();
   const { mutateAsync: publishVideo, isPending: isPublishing } = usePublishVideo();
+  const { mutateAsync: createSeries, isPending: isCreatingSeries } = useCreateSeries();
+  const { mutateAsync: appendEpisodes, isPending: isAppendingEpisode } = useAppendEpisodesToSeries();
 
-  const isProcessing = isUploading || isPublishing;
+  const isProcessing = isUploading || isPublishing || isCreatingSeries || isAppendingEpisode;
   const isMetadataOverLimit = isVideoMetadataOverLimit({
     title,
     description,
@@ -112,12 +122,33 @@ export function VideoMetadataForm({
       return;
     }
 
+    if (seriesSelection.mode === 'new' && !seriesSelection.name.trim()) {
+      toast({
+        title: t('series.createErrorTitle', { defaultValue: 'Could not create series' }),
+        description: t('series.nameRequiredDescription', { defaultValue: 'Enter a name for your new series.' }),
+        variant: 'destructive',
+      });
+      return;
+    }
+
     try {
+      // Step 0: If publishing into a new series, confirm series creation on relays first.
+      let targetSeries = seriesSelection.mode === 'existing' ? seriesSelection.series : null;
+      if (seriesSelection.mode === 'new') {
+        targetSeries = await createSeries({ name: seriesSelection.name.trim() });
+        setSeriesSelection({ mode: 'existing', series: targetSeries });
+      }
+
       // Step 1: Upload video to Blossom
       const uploadResult = await uploadVideo({
         segments,
         filename: `vine-${Date.now()}.webm`,
       });
+
+      const vineId = generateVineId();
+      const seriesCoordinate = targetSeries
+        ? buildSeriesCoordinate(targetSeries.pubkey, targetSeries.id)
+        : undefined;
 
       // Step 2: Publish to Nostr
       await publishVideo({
@@ -126,7 +157,19 @@ export function VideoMetadataForm({
         title: title.trim(),
         duration: Math.round(uploadResult.duration / 1000), // Convert ms to seconds
         hashtags,
+        vineId,
+        seriesCoordinate,
       });
+
+      // Step 3: Append the published video's coordinate to the series list
+      if (targetSeries && user?.pubkey) {
+        const episodeCoordinate = `${SHORT_VIDEO_KIND}:${user.pubkey.toLowerCase()}:${vineId}`;
+        await appendEpisodes({
+          ownerPubkey: targetSeries.pubkey,
+          listId: targetSeries.id,
+          episodeCoordinates: [episodeCoordinate],
+        });
+      }
 
       toast({
         title: t('videoMetadataForm.publishSuccessTitle'),
@@ -250,6 +293,12 @@ export function VideoMetadataForm({
               </div>
             )}
           </div>
+
+          <SeriesPickerField
+            value={seriesSelection}
+            onChange={setSeriesSelection}
+            disabled={isProcessing}
+          />
 
           {/* Upload Progress */}
           {isProcessing && (

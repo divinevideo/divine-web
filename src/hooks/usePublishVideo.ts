@@ -4,6 +4,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { buildImetaTag, generateVineId } from '@/lib/publishVideoTags';
+import { parseSeriesCoordinate } from '@/lib/series';
 import { SHORT_VIDEO_KIND } from '@/types/video';
 import type { VideoMetadata } from '@/types/video';
 
@@ -16,6 +17,7 @@ interface PublishVideoOptions {
   dimensions?: string;
   hashtags?: string[];
   vineId?: string; // Optional, will generate if not provided
+  seriesCoordinate?: string; // Optional kind-30005 coordinate when publishing as a series episode
 }
 
 /**
@@ -34,7 +36,8 @@ export function usePublishVideo() {
         duration = 6,
         dimensions = '480x480',
         hashtags = [],
-        vineId = generateVineId()
+        vineId = generateVineId(),
+        seriesCoordinate,
       } = options;
 
       // Build tags according to NIP-71
@@ -68,6 +71,12 @@ export function usePublishVideo() {
       // Add alt text for accessibility
       if (content) {
         tags.push(['alt', content]);
+      }
+
+      // Attach marked series reference when publishing an episode into a series
+      const parsedSeries = parseSeriesCoordinate(seriesCoordinate);
+      if (parsedSeries) {
+        tags.push(['a', parsedSeries.coordinate, '', 'series']);
       }
 
       // Add client tag for attribution
