@@ -7,6 +7,7 @@ import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/Fullscreen
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { AppLayout } from './AppLayout';
 import type { ParsedVideoData } from '@/types/video';
+import type { VideoList } from '@/lib/parseVideoListFromEvent';
 
 const mockExitFullscreen = vi.fn();
 const mockOnLoadMore = vi.fn();
@@ -65,6 +66,7 @@ interface MockFullscreenFeedProps {
   onClose: () => void;
   onVideoChange?: (videoId: string, index: number) => void;
   onAutoAdvanceChange?: (enabled: boolean, index: number, videoId?: string) => void;
+  seriesContext?: { seriesCoordinate: string };
 }
 
 vi.mock('@/components/FullscreenFeed', () => ({
@@ -80,7 +82,7 @@ vi.mock('@/components/FullscreenFeed', () => ({
   },
 }));
 
-function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChange }: MockFullscreenFeedProps) {
+function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChange, seriesContext }: MockFullscreenFeedProps) {
   const lastReportedVideoIdRef = useRef<string>();
 
   useEffect(() => {
@@ -94,7 +96,7 @@ function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChang
   }, [onVideoChange, videos]);
 
   return (
-    <div>
+    <div data-testid="mock-fullscreen-feed" data-series={seriesContext?.seriesCoordinate ?? ''}>
       <button type="button" onClick={() => onAutoAdvanceChange?.(false, 0, 'video-1')}>
         disable autoplay
       </button>
@@ -457,6 +459,23 @@ describe('AppLayout', () => {
     expect(window.location.pathname).toBe('/u/alice');
     expect(window.location.hash).toBe('');
   });
+  it('hands the open series to the fullscreen feed so it can show the episode strip', async () => {
+    const seriesCoordinate = `30005:${'a'.repeat(64)}:midnight-kitchen`;
+    vi.mocked(useFullscreenFeed).mockReturnValue({
+      ...vi.mocked(useFullscreenFeed)(),
+      state: {
+        isOpen: true,
+        requestId: 1,
+        videos: mockVideos,
+        startIndex: 0,
+        seriesContext: { series: { id: 'midnight-kitchen' } as VideoList, seriesCoordinate },
+      },
+    });
+    renderLayout(`/list/${'a'.repeat(64)}/midnight-kitchen?play=2`);
+
+    expect(await screen.findByTestId('mock-fullscreen-feed')).toHaveAttribute('data-series', seriesCoordinate);
+  });
+
   it('drops a series episode deep link from the url when the viewer closes the player', async () => {
     // `?play=<listIndex>` is the mobile series link. Left in place, Back to this
     // history entry would reopen the player the viewer already closed.

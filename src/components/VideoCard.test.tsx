@@ -247,6 +247,12 @@ vi.mock('@/components/ViewSourceDialog', () => ({
   },
 }));
 
+vi.mock('@/components/series/SeriesChip', () => ({
+  SeriesChip: ({ activeSeriesCoordinate }: { activeSeriesCoordinate?: string }) => (
+    <span data-testid="series-chip" data-active-series={activeSeriesCoordinate ?? ''} />
+  ),
+}));
+
 vi.mock('@/components/VideoVerificationBadgeRow', () => ({
   VideoVerificationBadgeRow: () => <div>Badges</div>,
 }));
@@ -511,6 +517,29 @@ describe('VideoCard', () => {
       state: 'invalid',
       nip05: undefined,
     });
+  });
+
+  it('shows the series chip on an episode and tells it which series list it sits in', () => {
+    const creator = 'f'.repeat(64);
+    const episode = { ...baseVideo, seriesCoordinate: `30005:${creator}:midnight-kitchen` } as ParsedVideoData;
+
+    const { unmount } = render(<VideoCard video={episode} />);
+    expect(screen.getByTestId('series-chip')).toHaveAttribute('data-active-series', '');
+    unmount();
+
+    render(<VideoCard
+      video={episode}
+      navigationContext={{ source: 'video-list', pubkey: creator, listId: 'midnight-kitchen' }}
+    />);
+    expect(screen.getByTestId('series-chip')).toHaveAttribute(
+      'data-active-series',
+      `30005:${creator}:midnight-kitchen`,
+    );
+  });
+
+  it('shows no series chip on a video that belongs to no series', () => {
+    render(<VideoCard video={baseVideo} />);
+    expect(screen.queryByTestId('series-chip')).not.toBeInTheDocument();
   });
 
   it('renders the thumbnail as a real link to the video page in thumbnail mode', () => {

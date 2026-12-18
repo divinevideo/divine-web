@@ -74,6 +74,15 @@ describe('VideoGrid age-restricted gating', () => {
     vi.restoreAllMocks();
   });
 
+  it('badges each series episode tile with its episode number', () => {
+    renderGrid(<VideoGrid
+      videos={[makeVideo({ id: 'episode-3' }), makeVideo({ id: 'not-an-episode' })]}
+      episodeNumbers={new Map([['episode-3', 3]])}
+    />);
+
+    expect(screen.getAllByText(/^Ep \d+$/).map((badge) => badge.textContent)).toEqual(['Ep 3']);
+  });
+
   it('prioritizes the first accessible profile thumbnail and leaves later images lazy', () => {
     renderGrid(<VideoGrid prioritizeFirstThumbnail videos={[
       makeVideo({ id: 'restricted', ageRestricted: true }),

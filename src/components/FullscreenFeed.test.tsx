@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { FullscreenFeed } from './FullscreenFeed';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 import { initializeI18n } from '@/lib/i18n';
+import type { VideoList } from '@/lib/parseVideoListFromEvent';
 
 const mockSetGlobalMuted = vi.fn();
 const mockSetVisibilitySuspended = vi.fn();
@@ -89,6 +90,8 @@ vi.mock('@/components/FullscreenVideoItem', () => ({
     loopPlayback,
     onEnded,
     onPlaybackReady,
+    activeSeriesCoordinate,
+    hasSeriesStrip,
   }: {
     video: { id: string };
     isActive: boolean;
@@ -96,12 +99,16 @@ vi.mock('@/components/FullscreenVideoItem', () => ({
     loopPlayback?: boolean;
     onEnded?: () => void;
     onPlaybackReady?: () => void;
+    activeSeriesCoordinate?: string;
+    hasSeriesStrip?: boolean;
   }) => (
     <div
       data-testid={`fullscreen-item-${video.id}`}
       data-active={String(isActive)}
       data-prepare-media={String(Boolean(prepareMedia))}
       data-loop-playback={String(Boolean(loopPlayback))}
+      data-active-series={activeSeriesCoordinate ?? ''}
+      data-series-strip={String(Boolean(hasSeriesStrip))}
     >
       <textarea aria-label={`Comment on ${video.id}`} />
       <button type="button" onClick={onPlaybackReady}>
@@ -110,6 +117,22 @@ vi.mock('@/components/FullscreenVideoItem', () => ({
       <button type="button" onClick={onEnded}>
         end-{video.id}
       </button>
+    </div>
+  ),
+}));
+
+vi.mock('@/components/series/SeriesEpisodeStrip', () => ({
+  SeriesEpisodeStrip: ({
+    seriesCoordinate,
+    currentIndex,
+    onSelectEpisode,
+  }: {
+    seriesCoordinate: string;
+    currentIndex: number;
+    onSelectEpisode: (index: number) => void;
+  }) => (
+    <div data-testid="series-strip" data-series={seriesCoordinate} data-current-index={String(currentIndex)}>
+      <button type="button" onClick={() => onSelectEpisode(2)}>strip-select-2</button>
     </div>
   ),
 }));
@@ -146,6 +169,35 @@ describe('FullscreenFeed', () => {
       } satisfies Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'clear'>,
     });
     await initializeI18n({ force: true, languages: ['en-US'] });
+  });
+
+  it('shows the episode strip for a series player and jumps where the strip points', () => {
+    const series = `30005:${'s'.repeat(64)}:midnight-kitchen`;
+    const videos = [makeVideo('video-a'), makeVideo('video-b'), makeVideo('video-c')];
+    render(
+      <FullscreenFeed
+        videos={videos}
+        startIndex={0}
+        onClose={vi.fn()}
+        seriesContext={{ series: { id: 'midnight-kitchen' } as VideoList, seriesCoordinate: series }}
+      />,
+    );
+
+    const strip = screen.getByTestId('series-strip');
+    expect(strip).toHaveAttribute('data-series', series);
+    expect(strip).toHaveAttribute('data-current-index', '0');
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-active-series', series);
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-series-strip', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'strip-select-2' }));
+    expect(screen.getByTestId('series-strip')).toHaveAttribute('data-current-index', '2');
+  });
+
+  it('shows no episode strip outside a series player', () => {
+    render(<FullscreenFeed videos={[makeVideo('video-a')]} startIndex={0} onClose={vi.fn()} />);
+
+    expect(screen.queryByTestId('series-strip')).not.toBeInTheDocument();
+    expect(screen.getByTestId('fullscreen-item-video-a')).toHaveAttribute('data-series-strip', 'false');
   });
 
   it('auto-advances to the next fullscreen item in compilation mode', () => {
