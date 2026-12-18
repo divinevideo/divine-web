@@ -3,13 +3,7 @@
 
 import { debugLog, debugError } from './debug';
 import { API_CONFIG } from '@/config/api';
-import {
-  recordFunnelcakeSuccess,
-  recordFunnelcakeFailure,
-  isFunnelcakeAvailable,
-  tryAcquireFunnelcakeHalfOpenProbe,
-  releaseFunnelcakeHalfOpenProbe,
-} from './funnelcakeHealth';
+import { recordFunnelcakeSuccess, recordFunnelcakeFailure, isFunnelcakeAvailable } from './funnelcakeHealth';
 import type {
   FunnelcakeVideoRaw,
   FunnelcakeResponse,
@@ -77,13 +71,6 @@ async function funnelcakeRequest<T>(
   signal?: AbortSignal,
   timeoutMs: number = API_CONFIG.funnelcake.timeout
 ): Promise<T> {
-  const probeState = typeof tryAcquireFunnelcakeHalfOpenProbe === 'function'
-    ? tryAcquireFunnelcakeHalfOpenProbe(apiUrl)
-    : 'closed';
-  if (probeState === 'blocked') {
-    throw new FunnelcakeApiError('Funnelcake API circuit open', null);
-  }
-
   const url = buildUrl(apiUrl, endpoint, params);
 
   debugLog(`[FunnelcakeClient] Request: ${url}`);
@@ -140,11 +127,8 @@ async function funnelcakeRequest<T>(
     const timedOut = signalTimedOut || timeoutSignal.aborted || isTimeoutRequestError(err);
 
     // Aborted requests (e.g. user typing fast in search) are not backend failures —
-    // don't let them trip the circuit breaker (fixes #167), and release any half-open probe slot.
+    // don't let them trip the circuit breaker (fixes #167)
     if (abortedByCaller || (!timedOut && isAbortRequestError(err))) {
-      if (probeState === 'probe' && typeof releaseFunnelcakeHalfOpenProbe === 'function') {
-        releaseFunnelcakeHalfOpenProbe(apiUrl);
-      }
       debugLog(`[FunnelcakeClient] Request aborted (not a failure): ${endpoint}`);
       throw err;
     }
@@ -1462,13 +1446,6 @@ async function authenticatedFunnelcakeRequest<T>(
   } = {},
 ): Promise<T> {
   const { method = 'GET', params = {}, body, signal } = options;
-  const probeState = typeof tryAcquireFunnelcakeHalfOpenProbe === 'function'
-    ? tryAcquireFunnelcakeHalfOpenProbe(apiUrl)
-    : 'closed';
-  if (probeState === 'blocked') {
-    throw new FunnelcakeApiError('Funnelcake API circuit open', null);
-  }
-
   const url = buildUrl(apiUrl, endpoint, params);
   const timeout = API_CONFIG.funnelcake.timeout;
   const serializedBody = body === undefined ? undefined : JSON.stringify(body);

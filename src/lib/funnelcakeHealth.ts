@@ -11,8 +11,6 @@ const CIRCUIT_BREAKER_RESET_MS = 30000;  // Auto-retry after 30 seconds
 
 // In-memory health status (one per API base URL)
 const healthStatusByUrl = new Map<string, FunnelcakeHealthStatus>();
-// Tracks endpoints with an active half-open probe so concurrent callers do not stampede.
-const halfOpenProbeInFlight = new Set<string>();
 
 /**
  * Get current health status for a Funnelcake API endpoint
@@ -32,58 +30,24 @@ export function getFunnelcakeStatus(apiUrl: string): FunnelcakeHealthStatus {
 }
 
 /**
- * Check if Funnelcake API is available (circuit is closed or ready for a half-open probe).
- * Pure read-only check — never consumes the half-open probe slot.
+ * Check if Funnelcake API is available (circuit is closed or cooldown has elapsed).
  */
 export function isFunnelcakeAvailable(apiUrl: string): boolean {
   const status = getFunnelcakeStatus(apiUrl);
 
-  // Circuit is open - check if enough time has passed for a half-open probe
+  // Circuit is open - check if enough time has passed for retry
   if (status.errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
     const timeSinceLastCheck = Date.now() - status.lastChecked;
     if (timeSinceLastCheck < CIRCUIT_BREAKER_RESET_MS) {
       debugLog(`[FunnelcakeHealth] Circuit open for ${apiUrl}, waiting ${Math.round((CIRCUIT_BREAKER_RESET_MS - timeSinceLastCheck) / 1000)}s for retry`);
       return false;
     }
-    if (halfOpenProbeInFlight.has(apiUrl)) {
-      debugLog(`[FunnelcakeHealth] Circuit half-open probe already in flight for ${apiUrl}`);
-      return false;
-    }
-    debugLog(`[FunnelcakeHealth] Circuit half-open for ${apiUrl}, ready for probe`);
+    // Enough time has passed, allow retry after cooldown
+    debugLog(`[FunnelcakeHealth] Circuit half-open for ${apiUrl}, allowing retry`);
     return true;
   }
 
   return status.available;
-}
-
-/**
- * Reserve the single half-open recovery probe at request dispatch time.
- * Returns:
- * - 'closed' when the circuit is closed (normal request)
- * - 'probe' when the circuit is half-open and this caller acquired the single probe slot
- * - 'blocked' when the circuit is open or another half-open probe is already in flight
- */
-export function tryAcquireFunnelcakeHalfOpenProbe(apiUrl: string): 'closed' | 'probe' | 'blocked' {
-  const status = getFunnelcakeStatus(apiUrl);
-  if (status.errorCount < CIRCUIT_BREAKER_THRESHOLD) {
-    return status.available ? 'closed' : 'blocked';
-  }
-  const timeSinceLastCheck = Date.now() - status.lastChecked;
-  if (timeSinceLastCheck < CIRCUIT_BREAKER_RESET_MS || halfOpenProbeInFlight.has(apiUrl)) {
-    return 'blocked';
-  }
-  halfOpenProbeInFlight.add(apiUrl);
-  debugLog(`[FunnelcakeHealth] Acquired half-open probe for ${apiUrl}`);
-  return 'probe';
-}
-
-/**
- * Release an in-flight half-open probe when the request is cancelled/aborted before settling.
- */
-export function releaseFunnelcakeHalfOpenProbe(apiUrl: string): void {
-  if (halfOpenProbeInFlight.delete(apiUrl)) {
-    debugLog(`[FunnelcakeHealth] Released aborted half-open probe for ${apiUrl}`);
-  }
 }
 
 /**
@@ -97,7 +61,6 @@ export function recordFunnelcakeSuccess(apiUrl: string): void {
     debugLog(`[FunnelcakeHealth] Funnelcake recovered for ${apiUrl}, resetting circuit`);
   }
 
-  halfOpenProbeInFlight.delete(apiUrl);
   healthStatusByUrl.set(apiUrl, {
     available: true,
     lastChecked: Date.now(),
@@ -121,7 +84,6 @@ export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
     lastError: error,
   };
 
-  halfOpenProbeInFlight.delete(apiUrl);
   healthStatusByUrl.set(apiUrl, newStatus);
 
   // Report only the closed -> open transition. Failures before it, and failures
@@ -142,7 +104,6 @@ export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
  * Reset circuit breaker state (useful for manual retry or testing)
  */
 export function resetFunnelcakeCircuit(apiUrl: string): void {
-  halfOpenProbeInFlight.delete(apiUrl);
   healthStatusByUrl.delete(apiUrl);
   debugLog(`[FunnelcakeHealth] Circuit reset for ${apiUrl}`);
 }
@@ -151,7 +112,6 @@ export function resetFunnelcakeCircuit(apiUrl: string): void {
  * Reset all circuit breaker states
  */
 export function resetAllFunnelcakeCircuits(): void {
-  halfOpenProbeInFlight.clear();
   healthStatusByUrl.clear();
   debugLog(`[FunnelcakeHealth] All circuits reset`);
 }

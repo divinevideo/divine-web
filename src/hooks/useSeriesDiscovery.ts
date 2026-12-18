@@ -93,8 +93,6 @@ function getEpisodeMemberIndices(list: VideoList): Array<{ coordinate: string; l
 
 function collectDeletionEvidence(
   events: readonly NostrEvent[],
-  validCoordsByOwner: ReadonlyMap<string, Set<string>>,
-  validEventIdsByOwner: ReadonlyMap<string, Set<string>>,
 ): {
   deletedAtByCoord: Map<string, number>;
   deletedEvents: Array<{ owner: string; eventId: string }>;
@@ -104,25 +102,28 @@ function collectDeletionEvidence(
   const deletedEvents: Array<{ owner: string; eventId: string }> = [];
 
   for (const event of events) {
-    if (event.kind !== 5) continue;
+    if (event.kind !== 5 || !event.pubkey) continue;
     const author = event.pubkey.toLowerCase();
-    const ownedCoords = validCoordsByOwner.get(author);
-    const ownedEventIds = validEventIdsByOwner.get(author);
-    if (!ownedCoords && !ownedEventIds) continue;
 
     for (const tag of event.tags) {
-      if (tag[0] === 'a' && tag[1] && ownedCoords) {
+      if (tag[0] === 'a' && tag[1]) {
         const firstColon = tag[1].indexOf(':');
         const secondColon = firstColon > 0 ? tag[1].indexOf(':', firstColon + 1) : -1;
         if (secondColon <= firstColon + 1) continue;
-        const normalizedCoord = `${tag[1].slice(0, firstColon)}:${tag[1].slice(firstColon + 1, secondColon).toLowerCase()}:${tag[1].slice(secondColon + 1)}`;
-        if (!ownedCoords.has(normalizedCoord)) continue;
+        const kindPart = tag[1].slice(0, firstColon);
+        const targetOwner = tag[1].slice(firstColon + 1, secondColon).toLowerCase();
+        const dTag = tag[1].slice(secondColon + 1);
+        // Only the series owner can delete their own kind-30005 coordinate.
+        if (kindPart !== String(SERIES_LIST_KIND) || targetOwner !== author || !dTag) continue;
+        const normalizedCoord = `${kindPart}:${targetOwner}:${dTag}`;
 
         const existing = deletedAtByCoord.get(normalizedCoord);
         if (existing === undefined || event.created_at > existing) {
           deletedAtByCoord.set(normalizedCoord, event.created_at);
         }
-      } else if (tag[0] === 'e' && tag[1] && ownedEventIds?.has(tag[1])) {
+      } else if (tag[0] === 'e' && tag[1]) {
+        // Scoped to `author`: can only suppress events authored by the same pubkey,
+        // including hydrated revisions loaded on earlier pages.
         const key = `${author}:${tag[1]}`;
         if (!deletedEventKeys.has(key)) {
           deletedEventKeys.add(key);
@@ -285,8 +286,6 @@ export function useSeriesDiscovery() {
 
       const validCards: FunnelcakeListCard[] = [];
       const seenCoords = new Set<string>();
-      const validCoordsByOwner = new Map<string, Set<string>>();
-      const validEventIdsByOwner = new Map<string, Set<string>>();
       for (const card of response.data) {
         if (card.kind !== SERIES_LIST_KIND || card.is_series !== true || !card.pubkey || !card.d_tag) {
           continue;
@@ -295,14 +294,6 @@ export function useSeriesDiscovery() {
         const coord = buildSeriesCoordinate(owner, card.d_tag);
         if (seenCoords.has(coord)) continue;
         seenCoords.add(coord);
-        const ownerSet = validCoordsByOwner.get(owner) ?? new Set<string>();
-        ownerSet.add(coord);
-        validCoordsByOwner.set(owner, ownerSet);
-        if (card.event_id) {
-          const eventSet = validEventIdsByOwner.get(owner) ?? new Set<string>();
-          eventSet.add(card.event_id);
-          validEventIdsByOwner.set(owner, eventSet);
-        }
         validCards.push(card);
       }
 
@@ -374,11 +365,7 @@ export function useSeriesDiscovery() {
         ]);
 
         if (deletionsResult.status === 'fulfilled') {
-          const evidence = collectDeletionEvidence(
-            deletionsResult.value,
-            validCoordsByOwner,
-            validEventIdsByOwner,
-          );
+          const evidence = collectDeletionEvidence(deletionsResult.value);
           deletedAtByCoord = evidence.deletedAtByCoord;
           for (const [coord, deletedAt] of deletedAtByCoord) {
             markSeriesDeleted(coord, deletedAt);

@@ -12,8 +12,6 @@ vi.mock('./funnelcakeHealth', () => ({
   recordFunnelcakeSuccess: vi.fn(),
   recordFunnelcakeFailure: vi.fn(),
   isFunnelcakeAvailable: vi.fn().mockReturnValue(true),
-  tryAcquireFunnelcakeHalfOpenProbe: vi.fn().mockReturnValue('closed'),
-  releaseFunnelcakeHalfOpenProbe: vi.fn(),
 }));
 
 vi.mock('./debug', () => ({

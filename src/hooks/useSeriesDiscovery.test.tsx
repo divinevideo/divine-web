@@ -10,9 +10,7 @@ import {
   isFunnelcakeAvailable,
   recordFunnelcakeFailure,
   recordFunnelcakeSuccess,
-  releaseFunnelcakeHalfOpenProbe,
   resetAllFunnelcakeCircuits,
-  tryAcquireFunnelcakeHalfOpenProbe,
 } from '@/lib/funnelcakeHealth';
 import { markSeriesDeleted, resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
 import { useSeriesDiscovery } from './useSeriesDiscovery';
@@ -640,9 +638,10 @@ describe('useSeriesDiscovery', () => {
     expect(third.result.current.series.map((s) => s.title)).toEqual(['Recreated Series']);
   });
 
-  it('tracks the hydrated event ID across pages for event-ID deletion and respects cleared optional fields when hydrated', async () => {
+  it('reconciles a multi-target owner deletion for an earlier page hydrated revision and ignores foreign deletions while respecting cleared fields', async () => {
     const restEventId = '1'.repeat(64);
     const hydratedEventId = '2'.repeat(64);
+    const page2EventId = '3'.repeat(64);
     mockFetch
       .mockResolvedValueOnce({
         ok: true,
@@ -671,11 +670,11 @@ describe('useSeriesDiscovery', () => {
         json: async () => ({
           data: [
             {
-              event_id: hydratedEventId,
+              event_id: page2EventId,
               kind: 30005,
               pubkey: CREATOR,
-              d_tag: 'page-2-copy',
-              title: 'Page 2 Copy',
+              d_tag: 'page-2-series',
+              title: 'Page 2 Series',
               description: '',
               item_count: 1,
               member_count: 0,
@@ -704,11 +703,19 @@ describe('useSeriesDiscovery', () => {
           ['a', `34236:${CREATOR}:ep-1`],
         ],
       }])
-      // Page 1 deletions: none yet.
-      .mockResolvedValueOnce([])
+      // Page 1 deletions: foreign deletion from OTHER targeting hydratedEventId must be ignored!
+      .mockResolvedValueOnce([{
+        id: '7'.repeat(64),
+        pubkey: OTHER,
+        kind: 5,
+        created_at: 350,
+        content: '',
+        sig: '6'.repeat(128),
+        tags: [['e', hydratedEventId]],
+      }])
       // Page 2 lists: none.
       .mockResolvedValueOnce([])
-      // Page 2 deletions: owner deleted `hydratedEventId` by #e!
+      // Page 2 deletions: single multi-target owner kind-5 deleting BOTH page 1's hydratedEventId and page 2's distinct page2EventId!
       .mockResolvedValueOnce([{
         id: '9'.repeat(64),
         pubkey: CREATOR,
@@ -716,7 +723,7 @@ describe('useSeriesDiscovery', () => {
         created_at: 400,
         content: '',
         sig: 'a'.repeat(128),
-        tags: [['e', hydratedEventId]],
+        tags: [['e', hydratedEventId], ['e', page2EventId]],
       }]);
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -737,7 +744,7 @@ describe('useSeriesDiscovery', () => {
     await waitFor(() => expect(result.current.series).toEqual([]));
   });
 
-  it('keeps availability checks pure, reserves a single half-open probe on dispatch, and releases it on abort', async () => {
+  it('allows circuit breaker recovery after the 30-second cooldown with pure read-only availability checks', () => {
     vi.useFakeTimers();
     try {
       const apiUrl = 'https://api.divine.video';
@@ -747,24 +754,12 @@ describe('useSeriesDiscovery', () => {
       expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
 
       vi.advanceTimersByTime(31_000);
-      // Multiple pure status checks (e.g. React Query `enabled` + `queryFn`) must NOT consume the probe.
+      // Repeated availability checks (e.g. React Query `enabled` + `queryFn`) remain side-effect free.
       expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
       expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
 
-      // Dispatching a request acquires the single probe slot; concurrent callers wait.
-      expect(tryAcquireFunnelcakeHalfOpenProbe(apiUrl)).toBe('probe');
-      expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
-      expect(tryAcquireFunnelcakeHalfOpenProbe(apiUrl)).toBe('blocked');
-
-      // Caller abort releases the probe slot without recording a backend failure.
-      releaseFunnelcakeHalfOpenProbe(apiUrl);
-      expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
-
-      // Re-acquire and settle with success -> circuit closes.
-      expect(tryAcquireFunnelcakeHalfOpenProbe(apiUrl)).toBe('probe');
       recordFunnelcakeSuccess(apiUrl);
       expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
-      expect(tryAcquireFunnelcakeHalfOpenProbe(apiUrl)).toBe('closed');
     } finally {
       vi.useRealTimers();
     }
