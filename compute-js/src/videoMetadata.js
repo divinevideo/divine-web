@@ -1,6 +1,7 @@
 // ABOUTME: Funnelcake video event → OG-friendly metadata transformer
 // ABOUTME: Pure transform + a thin Fastly-aware fetch wrapper
 
+import { NORMAL_VIDEO_KIND, SHORT_VIDEO_KIND } from '../../src/types/video.ts';
 import { decodeNostrReference } from './bech32.js';
 import { cleanText, truncateText } from './ogTags.js';
 
@@ -85,11 +86,10 @@ export function isAddressableVideoRouteId(rawId) {
 }
 
 const ADDRESSABLE_ROUTE_PARTS = /^(\d+):([0-9a-f]{64}):([\s\S]*)$/i;
-const SHORT_VIDEO_KIND = 34236;
 
-function addressLookup(kind, pubkey, dTag) {
-  if (!dTag) return { lookupId: null };
-  return { lookupId: dTag, kind, pubkey: pubkey.toLowerCase(), dTag };
+function addressLookup(kind, pubkey, dTag, strictKind = true) {
+  if (!dTag || ![NORMAL_VIDEO_KIND, SHORT_VIDEO_KIND].includes(kind)) return { lookupId: null };
+  return { lookupId: dTag, kind: strictKind ? kind : null, pubkey: pubkey.toLowerCase(), dTag };
 }
 
 /**
@@ -113,7 +113,7 @@ export function addressableVideoLookup(rawId) {
     // As in the app's `parseVideoRouteId`, a raw kind 34236 coordinate keeps
     // its historical behaviour of matching the author's video of either kind.
     const kind = Number(coordinate[1]);
-    return addressLookup(kind === SHORT_VIDEO_KIND ? null : kind, coordinate[2], coordinate[3]);
+    return addressLookup(kind, coordinate[2], coordinate[3], kind !== SHORT_VIDEO_KIND);
   }
 
   const reference = decodeNostrReference(id);

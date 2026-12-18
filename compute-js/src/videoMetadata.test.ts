@@ -73,6 +73,11 @@ describe('addressableVideoLookup', () => {
     expect(matchesVideoLookup(normalVideo, { id: eventId, pubkey, kind: 34236, dTag })).toBe(false);
   });
 
+  it('keeps non-video address kinds out of the address lookup', () => {
+    expect(addressableVideoLookup(`21:${pubkey}:${dTag}`)).toEqual({ lookupId: null });
+    expect(addressableVideoLookup(nip19.naddrEncode({ kind: 21, pubkey, identifier: dTag }))).toEqual({ lookupId: null });
+  });
+
   it('looks up an nevent or note by its event ID and requires that ID', () => {
     const nevent = addressableVideoLookup(nip19.neventEncode({ id: eventId, kind: 34236, author: pubkey }));
     const note = addressableVideoLookup(nip19.noteEncode(eventId));

@@ -273,8 +273,8 @@ a `/video/:id` route id. The Cloudflare function skips its per-video metadata
 lookup for coordinate and NIP-19 routes, because `/api/videos/{id}` would read
 the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to
 the shell's generic metadata. The Fastly edge (`compute-js`) resolves these
-routes with `addressableVideoLookup`: it asks `/api/videos/{id}` for an
-address's `d` tag, or for an `nevent` or `note` event ID, and keeps the answer
+routes with `addressableVideoLookup`: it asks `/api/videos/{id}` for the
+`d` tag of a kind 34235 or 34236 address, or for an `nevent` or `note` event ID, and keeps the answer
 only when the event carries the `d` tag, the author and, except for a raw kind
 34236 coordinate, the kind the address names, or the exact event ID and any
 author or kind hint the `nevent` carries. It does not
