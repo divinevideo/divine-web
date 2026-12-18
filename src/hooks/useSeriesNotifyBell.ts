@@ -189,6 +189,7 @@ export function useSeriesNotifyBell(seriesCoordinate: string | undefined) {
         const tags = buildNotifyListTags(latestEvent, parsedSeries.coordinate, nextSubscribed);
         const created = await publishEvent({
           kind: NOTIFY_LIST_KIND,
+          expectedPubkey: ownerPubkey,
           content: latestEvent?.content ?? '',
           tags,
           // Replaceable revisions that share a second resolve by lowest id, so date this

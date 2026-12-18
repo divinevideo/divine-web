@@ -95,6 +95,38 @@ describe('useNostrPublish', () => {
     vi.restoreAllMocks();
   });
 
+  it('rejects a list update prepared for a different account before signing', async () => {
+    const { result } = renderHook(() => useNostrPublish(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await expect(result.current.mutateAsync({
+        kind: 30000,
+        tags: [['d', 'notify']],
+        content: '',
+        expectedPubkey: 'b'.repeat(64),
+      })).rejects.toThrow();
+    });
+
+    expect(mockSignEvent).not.toHaveBeenCalled();
+    expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
+  it('rejects a signed list revision from an unexpected signer', async () => {
+    const { result } = renderHook(() => useNostrPublish(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await expect(result.current.mutateAsync({
+        kind: 30000,
+        tags: [['d', 'notify']],
+        content: '',
+        expectedPubkey: 'a'.repeat(64),
+      })).rejects.toThrow();
+    });
+
+    expect(mockSignEvent).toHaveBeenCalledTimes(1);
+    expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
   it('retries a timed-out primary with a fresh deadline without signing again', async () => {
     vi.useFakeTimers();
     vi.spyOn(AbortSignal, 'timeout').mockImplementation(milliseconds => {

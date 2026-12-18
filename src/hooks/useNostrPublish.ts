@@ -9,6 +9,8 @@ import { debugLog } from '@/lib/debug';
 
 import type { NostrEvent } from "@nostrify/nostrify";
 
+type PublishTemplate = Omit<NostrEvent, 'id' | 'pubkey' | 'sig'> & { expectedPubkey?: string };
+
 export function useNostrPublish(): UseMutationResult<NostrEvent> {
   const { nostr } = useNostr();
   const { user, signer } = useCurrentUser();
@@ -16,8 +18,11 @@ export function useNostrPublish(): UseMutationResult<NostrEvent> {
 
   return useMutation({
     retry: false,
-    mutationFn: async (t: Omit<NostrEvent, 'id' | 'pubkey' | 'sig'>) => {
+    mutationFn: async (t: PublishTemplate) => {
       if (user && signer) {
+        if (t.expectedPubkey && user.pubkey !== t.expectedPubkey) {
+          throw new Error('Account changed before publishing');
+        }
         const requiresPrimary = isListPublication(t);
         if (requiresPrimary && config.disabledPresetUrls?.includes(PRIMARY_RELAY.url)) {
           throw new Error('Enable the Divine primary relay to save lists');
@@ -35,6 +40,10 @@ export function useNostrPublish(): UseMutationResult<NostrEvent> {
           tags,
           created_at: t.created_at ?? Math.floor(Date.now() / 1000),
         });
+
+        if (t.expectedPubkey && event.pubkey !== t.expectedPubkey) {
+          throw new Error('Signer returned an event for another account');
+        }
 
         if (requiresPrimary) {
           await publishListToPrimary(nostr, event);

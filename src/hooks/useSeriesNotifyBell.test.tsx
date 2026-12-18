@@ -147,6 +147,7 @@ describe('useSeriesNotifyBell', () => {
 
     expect(mockPublish).toHaveBeenCalledWith({
       kind: 30000,
+      expectedPubkey: OWNER,
       content: '',
       created_at: expect.any(Number),
       tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD]],
@@ -207,6 +208,7 @@ describe('useSeriesNotifyBell', () => {
 
     expect(mockPublish).toHaveBeenNthCalledWith(2, {
       kind: 30000,
+      expectedPubkey: OWNER,
       content: '',
       created_at: expect.any(Number),
       tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD], ['a', SERIES_COORD_2]],
@@ -246,6 +248,7 @@ describe('useSeriesNotifyBell', () => {
 
     expect(mockPublish).toHaveBeenCalledWith({
       kind: 30000,
+      expectedPubkey: OWNER,
       content: '',
       created_at: expect.any(Number),
       tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD_2], ['a', SERIES_COORD]],
@@ -330,6 +333,7 @@ describe('useSeriesNotifyBell', () => {
 
     expect(mockPublish).toHaveBeenCalledWith({
       kind: 30000,
+      expectedPubkey: OWNER,
       content: 'keep-me',
       created_at: expect.any(Number),
       tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD]],
