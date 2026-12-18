@@ -278,7 +278,6 @@ describe('useSeriesMutations', () => {
       ownerPubkey: OWNER,
       listId: created.id,
       episodeCoordinates: [`34236:${OWNER}:ep-1`, `34236:${OWNER}:ep-2`],
-      knownSeries: created,
     }));
     expect(afterAppend?.videoCoordinates).toEqual([
       `34236:${OWNER}:ep-1`,
@@ -330,6 +329,22 @@ describe('useSeriesMutations', () => {
     mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[]; '#d'?: string[] }>) => {
       const f = filters[0];
       if (f?.kinds?.includes(34236)) return [epEvent];
+      if (f?.kinds?.includes(30005) && f['#d']?.includes('target-series')) {
+        return [{
+          id: '5'.repeat(64),
+          pubkey: OWNER,
+          kind: 30005,
+          created_at: 100,
+          content: '',
+          sig: '7'.repeat(128),
+          tags: [
+            ['d', 'target-series'],
+            ['title', 'Target Series'],
+            ['playorder', 'manual'],
+            ['series', 'true'],
+          ],
+        }];
+      }
       if (f?.kinds?.includes(30005) && f['#d']?.includes('real-old-series')) {
         return [{
           id: '6'.repeat(64),
@@ -346,7 +361,6 @@ describe('useSeriesMutations', () => {
           ],
         }];
       }
-      // Target series not served yet by lagging relay -> falls back to targetSeries knownRevision.
       return [];
     });
 
@@ -380,5 +394,154 @@ describe('useSeriesMutations', () => {
     expect(mockPublish).toHaveBeenCalledTimes(3);
     expect(mockPublish.mock.calls[2]?.[0].tags).toContainEqual(['d', 'real-old-series']);
     expect(mockPublish.mock.calls[2]?.[0].tags).not.toContainEqual(['a', `34236:${OWNER}:ep-1`]);
+  });
+
+  it('refuses to resurrect a deleted series or write from an unverified empty relay read', async () => {
+    const queryClient = new QueryClient();
+    const wrapper = createWrapper(queryClient);
+
+    // Relay returns a kind 5 deletion for a series created earlier in this session.
+    mockPublish.mockResolvedValueOnce({
+      id: '1'.repeat(64),
+      pubkey: OWNER,
+      kind: 30005,
+      created_at: 100,
+      content: '',
+      sig: '2'.repeat(128),
+      tags: [['d', 'deleted-series'], ['title', 'Deleted'], ['series', 'true']],
+    });
+    const createHook = renderHook(() => useCreateSeries(), { wrapper });
+    const created = await act(async () => createHook.result.current.mutateAsync({ name: 'Deleted' }));
+
+    mockQuery.mockResolvedValueOnce([{
+      id: 'd'.repeat(64),
+      pubkey: OWNER,
+      kind: 5,
+      created_at: 200,
+      content: '',
+      sig: 'e'.repeat(128),
+      tags: [['a', `30005:${OWNER}:${created.id}`], ['k', '30005']],
+    }]);
+
+    const saveHook = renderHook(() => useSaveSeriesEpisodeOrder(), { wrapper });
+    await act(async () => {
+      await expect(
+        saveHook.result.current.mutateAsync({
+          ownerPubkey: OWNER,
+          listId: created.id,
+          orderedEpisodeCoordinates: [],
+          removedCoordinates: [],
+          reordered: true,
+        }),
+      ).rejects.toThrow('Series not found on relays');
+    });
+    expect(mockPublish).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves old-series cleanup across retry when target-series append fails after video republish', async () => {
+    const oldSeriesCoord = `30005:${OWNER}:old-series`;
+    const targetSeries: VideoList = {
+      id: 'new-series',
+      name: 'New Series',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      sourceTags: [['d', 'new-series'], ['title', 'New Series'], ['series', 'true']],
+    };
+    const epEvent: NostrEvent = {
+      id: '2'.repeat(64),
+      pubkey: OWNER,
+      kind: 34236,
+      created_at: 150,
+      content: 'Ep 1',
+      sig: '3'.repeat(128),
+      tags: [['d', 'ep-1'], ['title', 'First'], ['a', oldSeriesCoord, '', 'series']],
+    };
+
+    mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[]; '#d'?: string[] }>) => {
+      const f = filters[0];
+      if (f?.kinds?.includes(34236)) return [epEvent];
+      if (f?.kinds?.includes(30005) && f['#d']?.includes('new-series')) {
+        return [{
+          id: '4'.repeat(64),
+          pubkey: OWNER,
+          kind: 30005,
+          created_at: 100,
+          content: '',
+          sig: '5'.repeat(128),
+          tags: [['d', 'new-series'], ['title', 'New Series'], ['series', 'true']],
+        }];
+      }
+      if (f?.kinds?.includes(30005) && f['#d']?.includes('old-series')) {
+        return [{
+          id: '6'.repeat(64),
+          pubkey: OWNER,
+          kind: 30005,
+          created_at: 100,
+          content: '',
+          sig: '7'.repeat(128),
+          tags: [['d', 'old-series'], ['title', 'Old Series'], ['series', 'true'], ['a', `34236:${OWNER}:ep-1`]],
+        }];
+      }
+      return [];
+    });
+
+    // 1st publish (video) succeeds; 2nd publish (target series) fails; retry succeeds for target + old cleanup.
+    mockPublish
+      .mockResolvedValueOnce({
+        id: '9'.repeat(64),
+        pubkey: OWNER,
+        kind: 34236,
+        created_at: 200,
+        content: 'Ep 1',
+        sig: '8'.repeat(128),
+        tags: [['d', 'ep-1'], ['a', `30005:${OWNER}:new-series`, '', 'series']],
+      })
+      .mockRejectedValueOnce(new Error('target relay timeout'))
+      .mockImplementation(async (event: Omit<NostrEvent, 'id' | 'pubkey' | 'sig'>) => ({
+        ...event,
+        id: 'a'.repeat(64),
+        pubkey: OWNER,
+        created_at: 205,
+        sig: '8'.repeat(128),
+      }));
+
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['list-detail', OWNER, 'new-series', 'relay-key'], targetSeries);
+    const { result } = renderHook(() => useAddPublishedVideosToSeries(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    const firstAttempt = await act(async () => result.current.mutateAsync({
+      targetSeries,
+      videos: [{ id: '2'.repeat(64), pubkey: OWNER, vineId: 'ep-1', seriesCoordinate: oldSeriesCoord }],
+    }));
+
+    expect(firstAttempt.targetAppendFailed).toBe(true);
+    expect(firstAttempt.pendingListUpdates).toEqual({
+      succeeded: [`34236:${OWNER}:ep-1`],
+      movedFromSeries: { [oldSeriesCoord]: [`34236:${OWNER}:ep-1`] },
+      targetNeedsAppend: true,
+    });
+
+    const retryAttempt = await act(async () => result.current.mutateAsync({
+      targetSeries,
+      videos: [],
+      retryListUpdates: firstAttempt.pendingListUpdates!,
+    }));
+
+    expect(retryAttempt.targetAppendFailed).toBe(false);
+    expect(retryAttempt.cleanupFailed).toEqual([]);
+    expect(retryAttempt.pendingListUpdates).toBeNull();
+    // Video was NEVER republished on retry (only 1 video publish total, plus target retry + old cleanup).
+    expect(mockPublish.mock.calls.filter((call) => call[0].kind === 34236)).toHaveLength(1);
+    expect(mockPublish.mock.calls.at(-1)?.[0].tags).toContainEqual(['d', 'old-series']);
+    expect(mockPublish.mock.calls.at(-1)?.[0].tags).not.toContainEqual(['a', `34236:${OWNER}:ep-1`]);
+    // List detail cache seeded with the newly saved revision!
+    const seededDetail = queryClient.getQueryData<VideoList>(['list-detail', OWNER, 'new-series', 'relay-key']);
+    expect(seededDetail?.videoCoordinates).toEqual([`34236:${OWNER}:ep-1`]);
   });
 });

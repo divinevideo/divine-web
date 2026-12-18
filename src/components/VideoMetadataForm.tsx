@@ -109,6 +109,33 @@ export function VideoMetadataForm({
 
   // Publish video
   const handlePublish = async () => {
+    // If the video already published but attaching it to the series failed, retry ONLY the append
+    // so we never re-upload the video or mint a duplicate vineId.
+    if (pendingSeriesAttach) {
+      try {
+        await appendEpisodes({
+          ownerPubkey: pendingSeriesAttach.targetSeries.pubkey,
+          listId: pendingSeriesAttach.targetSeries.id,
+          episodeCoordinates: [pendingSeriesAttach.episodeCoordinate],
+        });
+        setPendingSeriesAttach(null);
+        toast({
+          title: t('videoMetadataForm.publishSuccessTitle'),
+          description: t('videoMetadataForm.publishSuccessDescription'),
+        });
+        onPublished();
+      } catch {
+        toast({
+          title: t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' }),
+          description: t('series.attachErrorDescription', {
+            defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
+          }),
+          variant: 'destructive',
+        });
+      }
+      return;
+    }
+
     if (!title.trim()) {
       toast({
         title: t('videoMetadataForm.titleRequiredTitle'),
@@ -133,34 +160,6 @@ export function VideoMetadataForm({
         description: t('series.nameRequiredDescription', { defaultValue: 'Enter a name for your new series.' }),
         variant: 'destructive',
       });
-      return;
-    }
-
-    // If the video already published but attaching it to the series failed, retry ONLY the append
-    // so we never re-upload the video or mint a duplicate vineId.
-    if (pendingSeriesAttach) {
-      try {
-        await appendEpisodes({
-          ownerPubkey: pendingSeriesAttach.targetSeries.pubkey,
-          listId: pendingSeriesAttach.targetSeries.id,
-          episodeCoordinates: [pendingSeriesAttach.episodeCoordinate],
-          knownSeries: pendingSeriesAttach.targetSeries,
-        });
-        setPendingSeriesAttach(null);
-        toast({
-          title: t('videoMetadataForm.publishSuccessTitle'),
-          description: t('videoMetadataForm.publishSuccessDescription'),
-        });
-        onPublished();
-      } catch {
-        toast({
-          title: t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' }),
-          description: t('series.attachErrorDescription', {
-            defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
-          }),
-          variant: 'destructive',
-        });
-      }
       return;
     }
 
@@ -217,7 +216,6 @@ export function VideoMetadataForm({
           ownerPubkey: targetSeries.pubkey,
           listId: targetSeries.id,
           episodeCoordinates: [publishedEpisodeCoordinate],
-          knownSeries: targetSeries,
         });
       } catch (error) {
         console.error('Failed to append published video to series:', error);

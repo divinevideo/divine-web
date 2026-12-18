@@ -211,7 +211,6 @@ describe('VideoMetadataForm', () => {
       ownerPubkey: OWNER,
       listId: 'series-1',
       episodeCoordinates: [expect.stringMatching(new RegExp(`^34236:${OWNER}:`))],
-      knownSeries: expect.objectContaining({ id: 'series-1', pubkey: OWNER }),
     });
   });
 

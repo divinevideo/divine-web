@@ -16,7 +16,10 @@ import {
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAddPublishedVideosToSeries } from '@/hooks/useSeriesMutations';
+import {
+  useAddPublishedVideosToSeries,
+  type PendingSeriesListUpdates,
+} from '@/hooks/useSeriesMutations';
 import { useToast } from '@/hooks/useToast';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { parseVideoDataFromEvent } from '@/lib/parsedVideoData';
@@ -48,6 +51,7 @@ export function AddSeriesEpisodesDialog({
   const addPublished = useAddPublishedVideosToSeries();
   const [selectedCoords, setSelectedCoords] = useState<string[]>([]);
   const [confirmMoveOpen, setConfirmMoveOpen] = useState(false);
+  const [pendingListUpdates, setPendingListUpdates] = useState<PendingSeriesListUpdates | null>(null);
 
   const owner = series.pubkey.toLowerCase();
   const targetSeriesCoord = buildSeriesCoordinate(owner, series.id);
@@ -121,17 +125,39 @@ export function AddSeriesEpisodesDialog({
 
   const runAdd = async () => {
     setConfirmMoveOpen(false);
-    if (pickedVideos.length === 0) return;
+    if (!pendingListUpdates && pickedVideos.length === 0) return;
 
     try {
-      const outcome = await addPublished.mutateAsync({
-        targetSeries: series,
-        videos: pickedVideos,
-      });
+      const outcome = await addPublished.mutateAsync(
+        pendingListUpdates
+          ? {
+              targetSeries: series,
+              videos: [],
+              retryListUpdates: pendingListUpdates,
+            }
+          : {
+              targetSeries: series,
+              videos: pickedVideos,
+            },
+      );
 
-      if (outcome.succeeded.length > 0) {
+      if (outcome.succeeded.length > 0 && !outcome.targetAppendFailed) {
         onEpisodesAdded?.(outcome.succeeded);
       }
+
+      if (outcome.pendingListUpdates) {
+        setPendingListUpdates(outcome.pendingListUpdates);
+        toast({
+          title: t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' }),
+          description: t('series.attachErrorDescription', {
+            defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
+          }),
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      setPendingListUpdates(null);
 
       if (outcome.failed.length > 0) {
         // Keep only the failed videos selected so the creator can retry cleanly.
@@ -168,7 +194,12 @@ export function AddSeriesEpisodesDialog({
   };
 
   const handlePrimaryClick = () => {
-    if (pickedVideos.length === 0 || addPublished.isPending) return;
+    if (addPublished.isPending) return;
+    if (pendingListUpdates) {
+      void runAdd();
+      return;
+    }
+    if (pickedVideos.length === 0) return;
     if (videosInOtherSeries.length > 0) {
       setConfirmMoveOpen(true);
       return;
@@ -176,7 +207,9 @@ export function AddSeriesEpisodesDialog({
     void runAdd();
   };
 
-      const addButtonLabel = t('series.addCountEpisodes', {
+  const addButtonLabel = pendingListUpdates
+    ? t('series.retryAttachButton', { defaultValue: 'Retry attaching' })
+    : t('series.addCountEpisodes', {
         count: selectedCoords.length,
         defaultValue: 'Add {{count}} episodes',
       });
@@ -292,7 +325,7 @@ export function AddSeriesEpisodesDialog({
             <Button
               type="button"
               variant="sticker"
-              disabled={selectedCoords.length === 0 || addPublished.isPending}
+              disabled={(!pendingListUpdates && selectedCoords.length === 0) || addPublished.isPending}
               onClick={handlePrimaryClick}
             >
               {addPublished.isPending && (

@@ -109,7 +109,6 @@ describe('ManageSeriesEpisodesDialog', () => {
       orderedEpisodeCoordinates: [`34236:${OWNER}:ep-3`, `34236:${OWNER}:ep-2`],
       removedCoordinates: [`34236:${OWNER}:ep-1`],
       reordered: true,
-      knownSeries: series,
       initialSeriesEpisodeCoordinates: [
         `34236:${OWNER}:ep-1`,
         `34236:${OWNER}:ep-2`,

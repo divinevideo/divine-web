@@ -76,6 +76,10 @@ describe('AddSeriesEpisodesDialog', () => {
     mockAddPublished.mockResolvedValueOnce({
       succeeded: [`34236:${OWNER}:ep-2`],
       failed: [{ coordinate: `34236:${OWNER}:ep-3`, error: 'relay error' }],
+      targetAppendFailed: false,
+      cleanupFailed: [],
+      pendingListUpdates: null,
+      updatedSeries: null,
     });
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

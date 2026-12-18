@@ -7,7 +7,7 @@ import { useVideoLists, useTrendingVideoLists, useFollowedUsersLists } from '@/h
 import { useFollowList } from '@/hooks/useFollowList';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAuthor } from '@/hooks/useAuthor';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -139,6 +139,7 @@ function CreateListMenu({
 
 export default function ListsPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { user } = useCurrentUser();
   const { data: rawUserLists, isLoading: userListsLoading } = useVideoLists(user?.pubkey);
   const { data: rawTrendingLists, isLoading: trendingLoading } = useTrendingVideoLists();
@@ -355,6 +356,7 @@ export default function ListsPage() {
         <CreateSeriesDialog
           open={showCreateSeriesDialog}
           onClose={() => setShowCreateSeriesDialog(false)}
+          onCreated={(created) => navigate(buildListPath(created.pubkey, created.id))}
         />
       )}
     </div>

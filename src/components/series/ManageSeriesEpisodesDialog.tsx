@@ -107,7 +107,6 @@ export function ManageSeriesEpisodesDialog({
         orderedEpisodeCoordinates: draftEpisodes.map((item) => item.coordinate),
         removedCoordinates: removedCoords,
         reordered,
-        knownSeries: series,
         initialSeriesEpisodeCoordinates: getSeriesEpisodeCoordinates(series),
       });
       toast({
