@@ -15,7 +15,7 @@ export function selectLatestNotifyEvent(
   const candidates = events.filter((event) => (
     event.kind === NOTIFY_LIST_KIND
     && event.pubkey.toLowerCase() === owner
-    && event.tags.some((tag) => tag[0] === 'd' && tag[1] === NOTIFY_LIST_DTAG)
+    && event.tags.find((tag) => tag[0] === 'd')?.[1] === NOTIFY_LIST_DTAG
   ));
   if (candidates.length === 0) return null;
   return [...candidates].sort(compareNostrEventsByNewest)[0] ?? null;

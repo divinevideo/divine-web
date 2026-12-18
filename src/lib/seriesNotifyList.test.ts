@@ -41,6 +41,14 @@ describe('seriesNotifyList', () => {
     expect(parseNotifyListSeries(latest)).toEqual(new Set([SERIES_A]));
   });
 
+  it('uses the first d-tag as the list address', () => {
+    const notify = makeNotifyEvent([['d', NOTIFY_LIST_DTAG], ['a', SERIES_A]]);
+    const otherList = makeNotifyEvent([['d', 'friends'], ['d', NOTIFY_LIST_DTAG], ['p', CREATOR_B]], {
+      id: '3'.repeat(64), created_at: 200,
+    });
+    expect(selectLatestNotifyEvent([otherList, notify], OWNER)).toEqual(notify);
+  });
+
   it('preserves p tags, other series a tags, and unknown tags when subscribing and unsubscribing', () => {
     const existing = makeNotifyEvent([
       ['d', NOTIFY_LIST_DTAG],
