@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Could not save series",
     "attachErrorTitle": "Video is live, but series update failed",
     "attachErrorDescription": "Your video published. Retry attaching it to the series without re-uploading.",
+    "addRepairDescription": "The video series update is incomplete. Retry to finish it.",
+    "addRepairLaterDescription": "You can return to Add published videos to finish the series update later.",
     "retryAttachButton": "Retry attaching",
     "finishWithoutAttachButton": "Done for now"
   }

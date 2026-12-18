@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Seri kaydedilemedi",
     "attachErrorTitle": "Video yayında, ancak seri güncellenemedi",
     "attachErrorDescription": "Videon yayınlandı. Yeniden yüklemeden seriye eklemeyi tekrar dene.",
+    "addRepairDescription": "Video serisi güncellemesi tamamlanmadı. Bitirmek için tekrar dene.",
+    "addRepairLaterDescription": "Seri güncellemesini daha sonra tamamlamak için Yayınlanan videoları ekle seçeneğine dönebilirsin.",
     "retryAttachButton": "Eklemeyi tekrar dene",
     "finishWithoutAttachButton": "Şimdilik tamam"
   }

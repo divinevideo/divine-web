@@ -1927,6 +1927,8 @@
     "addCountEpisodes_many": "إضافة {{count}} حلقة",
     "attachErrorTitle": "الفيديو منشور، لكن تعذر تحديث السلسلة",
     "attachErrorDescription": "تم نشر الفيديو. أعد محاولة إضافته إلى السلسلة دون إعادة الرفع.",
+    "addRepairDescription": "لم يكتمل تحديث سلسلة الفيديوهات. أعد المحاولة لإتمامه.",
+    "addRepairLaterDescription": "يمكنك العودة إلى إضافة الفيديوهات المنشورة لإتمام تحديث السلسلة لاحقًا.",
     "retryAttachButton": "إعادة المحاولة",
     "finishWithoutAttachButton": "تم في الوقت الحالي"
   }

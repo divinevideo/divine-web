@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "无法保存合集",
     "attachErrorTitle": "视频已发布，但更新合集失败",
     "attachErrorDescription": "你的视频已发布。可重试将其加入合集，无需重新上传。",
+    "addRepairDescription": "视频合集尚未更新完成。请重试以完成更新。",
+    "addRepairLaterDescription": "你可以稍后返回添加已发布视频，完成合集更新。",
     "retryAttachButton": "重试加入合集",
     "finishWithoutAttachButton": "暂时完成"
   }

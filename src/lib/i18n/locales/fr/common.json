@@ -1828,6 +1828,8 @@
     "orderSaveErrorTitle": "Impossible d’enregistrer la série",
     "attachErrorTitle": "Vidéo publiée, mais la mise à jour de la série a échoué",
     "attachErrorDescription": "Votre vidéo est publiée. Réessayez de l’associer à la série sans la renvoyer.",
+    "addRepairDescription": "La mise à jour de la série de vidéos est incomplète. Réessaie pour la terminer.",
+    "addRepairLaterDescription": "Tu peux revenir à l’ajout de vidéos publiées pour terminer la mise à jour de la série plus tard.",
     "retryAttachButton": "Réessayer l’ajout",
     "finishWithoutAttachButton": "Terminer pour l’instant"
   }

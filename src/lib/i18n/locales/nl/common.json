@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Kon serie niet opslaan",
     "attachErrorTitle": "Video staat live, maar bijwerken van serie mislukte",
     "attachErrorDescription": "Je video is gepubliceerd. Probeer opnieuw om deze aan de serie te koppelen zonder opnieuw te uploaden.",
+    "addRepairDescription": "De update van de videoreeks is nog niet voltooid. Probeer het opnieuw om deze af te ronden.",
+    "addRepairLaterDescription": "Je kunt later teruggaan naar Gepubliceerde video’s toevoegen om de update van de reeks af te ronden.",
     "retryAttachButton": "Opnieuw koppelen",
     "finishWithoutAttachButton": "Voor nu klaar"
   }

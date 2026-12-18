@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "シリーズを保存できませんでした",
     "attachErrorTitle": "動画は公開されましたがシリーズの更新に失敗しました",
     "attachErrorDescription": "動画は公開済みです。再アップロードせずにシリーズへの追加だけやり直せます。",
+    "addRepairDescription": "動画シリーズの更新が完了していません。再試行して完了してください。",
+    "addRepairLaterDescription": "後で公開済み動画の追加に戻り、シリーズの更新を完了できます。",
     "retryAttachButton": "追加を再試行",
     "finishWithoutAttachButton": "いったん完了"
   }

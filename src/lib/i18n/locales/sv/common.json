@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Kunde inte spara serien",
     "attachErrorTitle": "Videon är live, men serien kunde inte uppdateras",
     "attachErrorDescription": "Din video publicerades. Försök koppla den till serien igen utan att ladda upp på nytt.",
+    "addRepairDescription": "Uppdateringen av videoserien är inte klar. Försök igen för att slutföra den.",
+    "addRepairLaterDescription": "Du kan återvända till Lägg till publicerade videor för att slutföra uppdateringen av serien senare.",
     "retryAttachButton": "Försök koppla igen",
     "finishWithoutAttachButton": "Klar för nu"
   }

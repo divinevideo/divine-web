@@ -1828,6 +1828,8 @@
     "orderSaveErrorTitle": "Não foi possível salvar a série",
     "attachErrorTitle": "O vídeo está no ar, mas a série não foi atualizada",
     "attachErrorDescription": "Seu vídeo foi publicado. Tente anexá-lo à série novamente sem reenviar o arquivo.",
+    "addRepairDescription": "A atualização da série de vídeos está incompleta. Tente novamente para concluí-la.",
+    "addRepairLaterDescription": "Você pode voltar a Adicionar vídeos publicados para concluir a atualização da série mais tarde.",
     "retryAttachButton": "Tentar anexar novamente",
     "finishWithoutAttachButton": "Concluir por enquanto"
   }

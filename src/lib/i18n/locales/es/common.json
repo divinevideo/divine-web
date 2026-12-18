@@ -1828,6 +1828,8 @@
     "orderSaveErrorTitle": "No se pudo guardar la serie",
     "attachErrorTitle": "El video ya se publicó, pero falló la actualización de la serie",
     "attachErrorDescription": "Tu video se publicó. Vuelve a intentar añadirlo a la serie sin subirlo de nuevo.",
+    "addRepairDescription": "La actualización de la serie de videos está incompleta. Inténtalo de nuevo para terminarla.",
+    "addRepairLaterDescription": "Puedes volver a Añadir videos publicados para completar la actualización de la serie más tarde.",
     "retryAttachButton": "Reintentar añadir",
     "finishWithoutAttachButton": "Listo por ahora"
   }

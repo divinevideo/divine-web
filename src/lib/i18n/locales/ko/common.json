@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "시리즈를 저장하지 못했어요",
     "attachErrorTitle": "동영상은 게시되었지만 시리즈 업데이트에 실패했어요",
     "attachErrorDescription": "동영상은 게시되었어요. 다시 업로드하지 않고 시리즈 연결만 재시도하세요.",
+    "addRepairDescription": "동영상 시리즈 업데이트가 완료되지 않았습니다. 다시 시도해 완료하세요.",
+    "addRepairLaterDescription": "나중에 게시된 동영상 추가로 돌아와 시리즈 업데이트를 완료할 수 있습니다.",
     "retryAttachButton": "연결 다시 시도",
     "finishWithoutAttachButton": "일단 완료"
   }

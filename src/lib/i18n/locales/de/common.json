@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Serie konnte nicht gespeichert werden",
     "attachErrorTitle": "Video ist live, aber die Serie konnte nicht aktualisiert werden",
     "attachErrorDescription": "Dein Video wurde veröffentlicht. Versuche erneut, es ohne erneuten Upload zur Serie hinzuzufügen.",
+    "addRepairDescription": "Die Aktualisierung der Videoreihe ist noch nicht abgeschlossen. Versuche es erneut.",
+    "addRepairLaterDescription": "Du kannst später zu „Veröffentlichte Videos hinzufügen“ zurückkehren, um die Aktualisierung abzuschließen.",
     "retryAttachButton": "Erneut anhängen",
     "finishWithoutAttachButton": "Erstmal fertig"
   }

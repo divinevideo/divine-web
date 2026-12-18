@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Tidak dapat menyimpan siri",
     "attachErrorTitle": "Video sudah disiarkan, tetapi kemas kini siri gagal",
     "attachErrorDescription": "Video anda telah diterbitkan. Cuba pautkan semula ke siri tanpa memuat naik sekali lagi.",
+    "addRepairDescription": "Kemas kini siri video belum selesai. Cuba lagi untuk menyelesaikannya.",
+    "addRepairLaterDescription": "Anda boleh kembali ke Tambah video yang telah diterbitkan untuk menyelesaikan kemas kini siri kemudian.",
     "retryAttachButton": "Cuba pautkan semula",
     "finishWithoutAttachButton": "Selesai buat masa ini"
   }

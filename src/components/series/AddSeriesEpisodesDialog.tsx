@@ -176,16 +176,10 @@ export function AddSeriesEpisodesDialog({
         setSelectedCoords(failedCoords);
         writePendingSeriesAddition(targetSeriesCoord, { updates: outcome.pendingListUpdates, failedCoordinates: failedCoords });
         toast({
-          title: outcome.pendingListUpdates.targetNeedsAppend
-            ? t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' })
-            : t('series.addErrorTitle', { defaultValue: 'Could not add episodes' }),
-          description: outcome.pendingListUpdates.targetNeedsAppend
-            ? t('series.attachErrorDescription', {
-                defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
-              })
-            : t('series.notifyErrorDescription', {
-                defaultValue: 'Relay trouble got in the way. Try again?',
-              }),
+          title: t('series.addPartialErrorTitle', { defaultValue: 'Some episodes could not be added' }),
+          description: t('series.addRepairDescription', {
+            defaultValue: 'The video series update is incomplete. Retry to finish it.',
+          }),
           variant: 'destructive',
         });
         return;
@@ -278,7 +272,7 @@ export function AddSeriesEpisodesDialog({
 
         {pendingListUpdates && !confirmDiscardPending && (
           <p role="alert" className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
-            {t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' })}
+            {t('series.addRepairDescription', { defaultValue: 'The video series update is incomplete. Retry to finish it.' })}
           </p>
         )}
         {confirmDiscardPending ? (
@@ -290,8 +284,8 @@ export function AddSeriesEpisodesDialog({
                   {t('series.unsavedChangesTitle', { defaultValue: 'Save changes before closing?' })}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {t('series.attachErrorDescription', {
-                    defaultValue: 'Your video published. Retry attaching it to the series without re-uploading.',
+                  {t('series.addRepairLaterDescription', {
+                    defaultValue: 'You can return to Add published videos to finish the series update later.',
                   })}
                 </p>
               </div>

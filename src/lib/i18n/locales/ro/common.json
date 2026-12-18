@@ -1830,6 +1830,8 @@
     "addCountEpisodes_few": "Adaugă {{count}} episoade",
     "attachErrorTitle": "Videoclipul este live, dar actualizarea seriei a eșuat",
     "attachErrorDescription": "Videoclipul tău a fost publicat. Reîncearcă asocierea la serie fără a-l reîncărca.",
+    "addRepairDescription": "Actualizarea seriei de videoclipuri este incompletă. Încearcă din nou pentru a o finaliza.",
+    "addRepairLaterDescription": "Poți reveni mai târziu la adăugarea videoclipurilor publicate pentru a finaliza actualizarea seriei.",
     "retryAttachButton": "Reîncearcă asocierea",
     "finishWithoutAttachButton": "Gata deocamdată"
   }

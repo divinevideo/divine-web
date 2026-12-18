@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Hindi ma-save ang serye",
     "attachErrorTitle": "Live na ang video, pero nabigo ang pag-update ng serye",
     "attachErrorDescription": "Nai-publish na ang video mo. Subukan ulit na ikabit ito sa serye nang hindi nag-a-upload muli.",
+    "addRepairDescription": "Hindi pa tapos ang pag-update ng serye ng video. Subukan ulit para matapos ito.",
+    "addRepairLaterDescription": "Maaari kang bumalik sa pagdagdag ng mga nai-publish na video para tapusin ang update sa ibang pagkakataon.",
     "retryAttachButton": "Subukang ikabit muli",
     "finishWithoutAttachButton": "Tapos na muna"
   }

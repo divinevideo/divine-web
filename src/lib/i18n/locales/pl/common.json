@@ -1841,6 +1841,8 @@
     "addCountEpisodes_many": "Dodaj {{count}} odcinków",
     "attachErrorTitle": "Film jest opublikowany, ale aktualizacja serii nie powiodła się",
     "attachErrorDescription": "Twój film został opublikowany. Spróbuj ponownie dopisać go do serii bez ponownego przesyłania.",
+    "addRepairDescription": "Aktualizacja serii filmów nie została ukończona. Spróbuj ponownie, aby ją zakończyć.",
+    "addRepairLaterDescription": "Możesz wrócić później do dodawania opublikowanych filmów, aby dokończyć aktualizację serii.",
     "retryAttachButton": "Ponów dopisanie",
     "finishWithoutAttachButton": "Gotowe na razie"
   }

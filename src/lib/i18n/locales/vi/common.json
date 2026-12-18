@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Không thể lưu chuỗi",
     "attachErrorTitle": "Video đã đăng, nhưng cập nhật chuỗi thất bại",
     "attachErrorDescription": "Video của bạn đã được đăng. Thử gắn lại vào chuỗi mà không cần tải lên lại.",
+    "addRepairDescription": "Việc cập nhật chuỗi video chưa hoàn tất. Hãy thử lại để hoàn tất.",
+    "addRepairLaterDescription": "Bạn có thể quay lại mục Thêm video đã đăng để hoàn tất việc cập nhật chuỗi sau.",
     "retryAttachButton": "Thử gắn lại",
     "finishWithoutAttachButton": "Xong lúc này"
   }

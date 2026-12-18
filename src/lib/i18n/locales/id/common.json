@@ -1819,6 +1819,8 @@
     "orderSaveErrorTitle": "Tidak dapat menyimpan seri",
     "attachErrorTitle": "Video sudah terbit, tetapi pembaruan seri gagal",
     "attachErrorDescription": "Videomu sudah terbit. Coba kaitkan lagi ke seri tanpa mengunggah ulang.",
+    "addRepairDescription": "Pembaruan seri video belum selesai. Coba lagi untuk menyelesaikannya.",
+    "addRepairLaterDescription": "Kamu bisa kembali ke Tambahkan video yang sudah dipublikasikan untuk menyelesaikan pembaruan seri nanti.",
     "retryAttachButton": "Coba kaitkan lagi",
     "finishWithoutAttachButton": "Selesai dulu"
   }
