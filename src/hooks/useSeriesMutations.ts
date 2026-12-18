@@ -19,6 +19,7 @@ import {
 import {
   buildSeriesCoordinate,
   extractSeriesCoordinateFromTags,
+  isSeriesList,
   parseSeriesCoordinate,
   SERIES_LIST_KIND,
 } from '@/lib/series';
@@ -155,7 +156,7 @@ async function fetchLatestSeries(
     }
   }
 
-  if (!latest) {
+  if (!latest || !isSeriesList(latest)) {
     throw new SeriesNotFoundError();
   }
   return latest;
@@ -333,6 +334,8 @@ export function useAddPublishedVideosToSeries() {
           movedFromSeries.set(priorCoord, new Set(coords));
         }
       } else {
+        // Confirm the target still exists before changing any published video.
+        await fetchLatestSeries(nostr, owner, targetSeries.id, AbortSignal.timeout(8000));
         for (const video of videos) {
           if (!video.vineId || video.pubkey.toLowerCase() !== owner) continue;
           const episodeCoord = `${SHORT_VIDEO_KIND}:${owner}:${video.vineId}`;

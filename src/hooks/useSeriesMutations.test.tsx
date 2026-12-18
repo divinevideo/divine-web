@@ -397,6 +397,30 @@ describe('useSeriesMutations', () => {
     expect(mockPublish.mock.calls[2]?.[0].tags).not.toContainEqual(['a', `34236:${OWNER}:ep-1`]);
   });
 
+  it('does not republish a video when the target series has been deleted since the picker opened', async () => {
+    const targetSeries: VideoList = {
+      id: 'target-series', name: 'Target', pubkey: OWNER, createdAt: 100,
+      members: [], memberCount: 0, videoCoordinates: [], public: true,
+      sourceTags: [['d', 'target-series'], ['series', 'true']],
+    };
+    const video: NostrEvent = {
+      id: '2'.repeat(64), pubkey: OWNER, kind: 34236, created_at: 150,
+      content: 'Episode', sig: '3'.repeat(128), tags: [['d', 'ep-1']],
+    };
+    mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[] }>) => (
+      filters[0]?.kinds?.includes(34236) ? [video] : []
+    ));
+    const { result } = renderHook(() => useAddPublishedVideosToSeries(), {
+      wrapper: createWrapper(new QueryClient()),
+    });
+    await act(async () => {
+      await expect(result.current.mutateAsync({
+        targetSeries, videos: [{ id: video.id, pubkey: OWNER, vineId: 'ep-1' }],
+      })).rejects.toThrow('Series not found on relays');
+    });
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
   it('refuses to resurrect a deleted series or write from an unverified empty relay read', async () => {
     const queryClient = new QueryClient();
     const wrapper = createWrapper(queryClient);
