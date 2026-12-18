@@ -541,7 +541,7 @@ describe('useSeriesMutations', () => {
     expect(mockPublish).toHaveBeenCalledTimes(1);
   });
 
-  it('preserves old-series cleanup across retry when target-series append fails after video republish', async () => {
+  it.each([false, true])('retries list repair without clobbering a subsequent move (changed: %s)', async (changedSeries) => {
     const oldSeriesCoord = `30005:${OWNER}:old-series`;
     const targetSeries: VideoList = {
       id: 'new-series',
@@ -564,9 +564,10 @@ describe('useSeriesMutations', () => {
       tags: [['d', 'ep-1'], ['title', 'First'], ['a', oldSeriesCoord, '', 'series']],
     };
 
+    let newestVideo = epEvent;
     mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[]; '#d'?: string[] }>) => {
       const f = filters[0];
-      if (f?.kinds?.includes(34236)) return [epEvent];
+      if (f?.kinds?.includes(34236)) return [newestVideo];
       if (f?.kinds?.includes(30005) && f['#d']?.includes('new-series')) {
         return [{
           id: '4'.repeat(64),
@@ -628,7 +629,11 @@ describe('useSeriesMutations', () => {
       succeeded: [`34236:${OWNER}:ep-1`],
       movedFromSeries: { [oldSeriesCoord]: [`34236:${OWNER}:ep-1`] },
       targetNeedsAppend: true,
+      confirmedVideoRevisions: { [`34236:${OWNER}:ep-1`]: { id: '9'.repeat(64), created_at: 200 } },
     });
+    if (changedSeries) {
+      newestVideo = { ...epEvent, created_at: 300, tags: [['d', 'ep-1'], ['a', oldSeriesCoord, '', 'series']] };
+    }
 
     const retryAttempt = await act(async () => result.current.mutateAsync({
       targetSeries,
@@ -639,6 +644,11 @@ describe('useSeriesMutations', () => {
     expect(retryAttempt.targetAppendFailed).toBe(false);
     expect(retryAttempt.cleanupFailed).toEqual([]);
     expect(retryAttempt.pendingListUpdates).toBeNull();
+    if (changedSeries) {
+      expect(retryAttempt.succeeded).toEqual([]);
+      expect(mockPublish).toHaveBeenCalledTimes(2);
+      return;
+    }
     // Video was NEVER republished on retry (only 1 video publish total, plus target retry + old cleanup).
     expect(mockPublish.mock.calls.filter((call) => call[0].kind === 34236)).toHaveLength(1);
     expect(mockPublish.mock.calls.at(-1)?.[0].tags).toContainEqual(['d', 'old-series']);

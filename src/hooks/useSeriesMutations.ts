@@ -20,6 +20,7 @@ import {
 import {
   buildSeriesCoordinate,
   extractSeriesCoordinateFromTags,
+  getSeriesEpisodeCoordinates,
   isSeriesList,
   parseSeriesCoordinate,
   SERIES_LIST_KIND,
@@ -302,6 +303,7 @@ export interface PendingSeriesListUpdates {
   succeeded: string[];
   movedFromSeries: Record<string, string[]>;
   targetNeedsAppend: boolean;
+  confirmedVideoRevisions?: Record<string, Pick<NostrEvent, 'id' | 'created_at'>>;
 }
 
 export interface AddPublishedVideosOutcome {
@@ -336,17 +338,33 @@ export function useAddPublishedVideosToSeries() {
       }
 
       const targetCoordinate = buildSeriesCoordinate(owner, targetSeries.id);
-      const succeeded: string[] = retryListUpdates ? [...retryListUpdates.succeeded] : [];
+      const succeeded: string[] = [];
+      const confirmedVideoRevisions = { ...retryListUpdates?.confirmedVideoRevisions };
       const failed: Array<{ coordinate: string; error: string }> = [];
       const movedFromSeries = new Map<string, Set<string>>();
 
+      // Confirm the target still exists before changing any published video or resuming a repair.
+      const currentTarget = await fetchLatestSeries(nostr, owner, targetSeries.id, AbortSignal.timeout(8000));
       if (retryListUpdates) {
+        const episodePrefix = `${SHORT_VIDEO_KIND}:${owner}:`;
+        const targetMembers = new Set(getSeriesEpisodeCoordinates(currentTarget));
+        for (const coord of retryListUpdates.succeeded) {
+          if (!coord.startsWith(episodePrefix) || coord.length === episodePrefix.length) continue;
+          if (!retryListUpdates.targetNeedsAppend && !targetMembers.has(coord)) continue;
+          const current = await fetchNewestVideoRevision(nostr as NostrQuerier, owner, coord.slice(episodePrefix.length), AbortSignal.timeout(8000));
+          const confirmed = confirmedVideoRevisions[coord];
+          const readLagging = confirmed && (current.created_at < confirmed.created_at
+            || (current.created_at === confirmed.created_at && current.id > confirmed.id));
+          if (readLagging || extractSeriesCoordinateFromTags(current.tags, owner) === targetCoordinate) {
+            succeeded.push(coord);
+          }
+        }
+        const stillMoving = new Set(succeeded);
         for (const [priorCoord, coords] of Object.entries(retryListUpdates.movedFromSeries)) {
-          movedFromSeries.set(priorCoord, new Set(coords));
+          const remaining = coords.filter((coord) => stillMoving.has(coord));
+          if (remaining.length > 0) movedFromSeries.set(priorCoord, new Set(remaining));
         }
       } else {
-        // Confirm the target still exists before changing any published video.
-        await fetchLatestSeries(nostr, owner, targetSeries.id, AbortSignal.timeout(8000));
         for (const video of videos) {
           if (!video.vineId || video.pubkey.toLowerCase() !== owner) continue;
           const episodeCoord = `${SHORT_VIDEO_KIND}:${owner}:${video.vineId}`;
@@ -366,13 +384,14 @@ export function useAddPublishedVideosToSeries() {
             }
 
             const updatedTags = buildRepublishedEpisodeTags(newestEvent, targetCoordinate);
-            await publishEvent({
+            const publishedVideo = await publishEvent({
               kind: SHORT_VIDEO_KIND,
               content: newestEvent.content,
               tags: updatedTags,
               created_at: nextMonotonicTimestamp(newestEvent.created_at),
             });
             succeeded.push(episodeCoord);
+            confirmedVideoRevisions[episodeCoord] = { id: publishedVideo.id, created_at: publishedVideo.created_at };
 
             if (priorCoord && priorCoord !== targetCoordinate) {
               const set = movedFromSeries.get(priorCoord) ?? new Set<string>();
@@ -475,6 +494,7 @@ export function useAddPublishedVideosToSeries() {
                 Array.from(remainingMoved.entries()).map(([k, v]) => [k, Array.from(v)]),
               ),
               targetNeedsAppend: targetAppendFailed,
+              confirmedVideoRevisions,
             }
           : null;
 
