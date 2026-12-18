@@ -10,6 +10,7 @@ import { seriesListQueryKey } from '@/hooks/useSeriesLookup';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { compareNostrEventsByNewest } from '@/lib/nostrEvents';
+import { getLocalSeriesDeletedAt } from '@/lib/seriesDiscoveryCache';
 import {
   deduplicateVideoLists,
   parseVideoListFromEvent,
@@ -113,12 +114,12 @@ function seedSeriesCaches(queryClient: QueryClient, updated: VideoList): void {
  * when a RelaySource is available). Only falls back to `recentPublishedSeries` (revisions
  * published by this session), and never resurrects a series confirmed deleted by kind 5.
  */
-async function fetchLatestSeries(
+async function findLatestSeries(
   nostr: unknown,
   ownerPubkey: string,
   listId: string,
   signal: AbortSignal,
-): Promise<VideoList> {
+): Promise<VideoList | null> {
   const coord = buildSeriesCoordinate(ownerPubkey, listId);
   const filters: NostrFilter[] = [
     {
@@ -140,7 +141,10 @@ async function fetchLatestSeries(
     : await (nostr as NostrQuerier).query(filters, { signal, requireComplete: true });
   signal.throwIfAborted();
 
-  const deletedAt = getLatestDeletionTimestamp(events, ownerPubkey, coord);
+  const deletedAt = Math.max(
+    getLatestDeletionTimestamp(events, ownerPubkey, coord) ?? -Infinity,
+    getLocalSeriesDeletedAt(coord) ?? -Infinity,
+  );
   const relayLists = deduplicateVideoLists(
     events.filter((event) => event.kind === SERIES_LIST_KIND),
   );
@@ -150,15 +154,23 @@ async function fetchLatestSeries(
   let latest: VideoList | null = null;
   for (const candidate of [relayLatest, recentLocal]) {
     if (!candidate) continue;
-    if (deletedAt !== undefined && candidate.createdAt <= deletedAt) continue;
+    if (candidate.createdAt <= deletedAt) continue;
     if (!latest || candidate.createdAt >= latest.createdAt) {
       latest = candidate;
     }
   }
 
-  if (!latest || !isSeriesList(latest)) {
-    throw new SeriesNotFoundError();
-  }
+  return latest && isSeriesList(latest) ? latest : null;
+}
+
+async function fetchLatestSeries(
+  nostr: unknown,
+  ownerPubkey: string,
+  listId: string,
+  signal: AbortSignal,
+): Promise<VideoList> {
+  const latest = await findLatestSeries(nostr, ownerPubkey, listId, signal);
+  if (!latest) throw new SeriesNotFoundError();
   return latest;
 }
 
@@ -425,10 +437,13 @@ export function useAddPublishedVideosToSeries() {
             if (!parsedPrior) continue;
             try {
               const priorSignal = AbortSignal.timeout(8000);
-              const latestPrior = await fetchLatestSeries(nostr, owner, parsedPrior.dTag, priorSignal);
+              const latestPrior = await findLatestSeries(nostr, owner, parsedPrior.dTag, priorSignal);
+              // A complete read confirming the prior series is gone leaves nothing to clean up.
+              if (!latestPrior) continue;
               const nextPriorMembers = latestPrior.members.filter(
                 (member) => !(member.type === 'a' && movedCoords.has(member.value)),
               );
+              if (nextPriorMembers.length === latestPrior.members.length) continue;
               const priorTags = buildSeriesRevisionTags(latestPrior, nextPriorMembers);
               const publishedPrior = await publishEvent({
                 kind: SERIES_LIST_KIND,

@@ -427,6 +427,40 @@ describe('useSeriesMutations', () => {
     expect(mockPublish).not.toHaveBeenCalled();
   });
 
+  it('adds a video whose previous series has already been deleted without requiring endless cleanup retries', async () => {
+    const targetSeries: VideoList = {
+      id: 'target-series', name: 'Target', pubkey: OWNER, createdAt: 100,
+      members: [], memberCount: 0, videoCoordinates: [], public: true,
+      sourceTags: [['d', 'target-series'], ['series', 'true']],
+    };
+    const priorCoordinate = `30005:${OWNER}:deleted-series`;
+    const video: NostrEvent = {
+      id: '2'.repeat(64), pubkey: OWNER, kind: 34236, created_at: 150,
+      content: 'Episode', sig: '3'.repeat(128), tags: [['d', 'ep-1'], ['a', priorCoordinate, '', 'series']],
+    };
+    const targetEvent: NostrEvent = {
+      id: '4'.repeat(64), pubkey: OWNER, kind: 30005, created_at: 100,
+      content: '', sig: '5'.repeat(128), tags: targetSeries.sourceTags,
+    };
+    mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[]; '#d'?: string[] }>) => {
+      if (filters[0]?.kinds?.includes(34236)) return [video];
+      if (filters[0]?.['#d']?.includes('target-series')) return [targetEvent];
+      return [];
+    });
+    mockPublish.mockImplementation(async (event: Omit<NostrEvent, 'id' | 'pubkey' | 'sig'>) => ({
+      ...event, id: '9'.repeat(64), pubkey: OWNER, sig: '8'.repeat(128),
+    }));
+    const { result } = renderHook(() => useAddPublishedVideosToSeries(), {
+      wrapper: createWrapper(new QueryClient()),
+    });
+    const outcome = await act(async () => result.current.mutateAsync({
+      targetSeries, videos: [{ id: video.id, pubkey: OWNER, vineId: 'ep-1', seriesCoordinate: priorCoordinate }],
+    }));
+    expect(outcome.succeeded).toEqual([`34236:${OWNER}:ep-1`]);
+    expect(outcome.pendingListUpdates).toBeNull();
+    expect(mockPublish).toHaveBeenCalledTimes(2);
+  });
+
   it('refuses to resurrect a deleted series or write from an unverified empty relay read', async () => {
     const queryClient = new QueryClient();
     const wrapper = createWrapper(queryClient);
