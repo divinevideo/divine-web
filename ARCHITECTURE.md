@@ -723,9 +723,10 @@ holds no Lightning or network code.
   The wallet also checks it is not paused before preparing and again after
   signing a registration request. A registration request whose answer never
   reaches the browser, or one sent by another client, can still leave a
-  registration until the hook next runs. Opening the wallet after a standing
-  check verifies the same account and its known, unprotected verdict again.
-  If the mark is lifted while a removal is on its way, the
+  registration until the hook next runs. `confirmStanding` and `openWallet`
+  read the minor verdict as it is when they are called, not as it was when
+  the caller rendered, so a mark that arrives mid-payment stops an outside
+  wallet too. If the mark is lifted while a removal is on its way, the
   wallet registers again if the same hosted account is still current and
   allowed to receive, with a fresh sync after any sync already running.
   The hook is mounted only where the wallet is switched on

@@ -495,6 +495,50 @@ describe('an account that may not send or receive', () => {
     expect(heard).toEqual(['aa'.repeat(32)]);
   });
 
+  describe('confirmStanding, held by a caller since before the account was marked as a minor', () => {
+    it('refuses', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const heldSinceBefore = result.current.confirmStanding;
+      expect(await heldSinceBefore()).toBe('allowed');
+
+      mocks.minor = { isKnown: true, state: 'protected' };
+      rerender();
+      mocks.confirm.mockClear();
+
+      expect(await heldSinceBefore()).toBe('restricted');
+      // Settled by the mark alone, without another signed request.
+      expect(mocks.confirm).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the mark arrives while the account is being checked', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      let answer = (_state: 'clear') => {};
+      mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+      const checking = result.current.confirmStanding();
+
+      mocks.minor = { isKnown: true, state: 'protected' };
+      rerender();
+      answer('clear');
+
+      expect(await checking).toBe('restricted');
+    });
+
+    it('does not answer for a verdict that is no longer known', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const heldSinceBefore = result.current.confirmStanding;
+
+      mocks.minor = { isKnown: false, state: 'unknown' };
+      rerender();
+      mocks.confirm.mockClear();
+
+      expect(await heldSinceBefore()).toBe('unknown');
+      expect(mocks.confirm).not.toHaveBeenCalled();
+    });
+  });
+
   it('opens no wallet for a protected minor', async () => {
     mocks.minor = { isKnown: true, state: 'protected' };
     const { result } = renderHook(() => useCashuWallet());

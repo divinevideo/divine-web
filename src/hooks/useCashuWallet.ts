@@ -209,11 +209,18 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   const checkFailed = enabled && !restricted && !available && enforcement.failed;
   const { confirm } = enforcement;
   const confirmStanding = useCallback(async (): Promise<AccountStanding> => {
-    if (isMinor) return 'restricted';
-    if (!enabled || !minor.isKnown) return 'unknown';
+    // The mark as it is now, not as it was when this was rendered. A caller
+    // keeps hold of this function across its own waits, and a payment through
+    // an outside wallet has nothing else to stop it once the mark arrives.
+    const before = currentAccount.current;
+    if (before.isMinor) return 'restricted';
+    if (!enabled || !before.minorKnown) return 'unknown';
     const state = await confirm();
+    const after = currentAccount.current;
+    if (after.isMinor) return 'restricted';
+    if (!after.minorKnown) return 'unknown';
     return state === 'clear' ? 'allowed' : state === 'enforced' ? 'restricted' : 'unknown';
-  }, [enabled, minor.isKnown, isMinor, confirm]);
+  }, [enabled, confirm]);
 
   const [loaded, setLoaded] = useState<{ pubkey: string; wallet: CashuWallet } | null>(null);
   const wallet = available && loaded?.pubkey === pubkey ? loaded?.wallet ?? null : null;
@@ -253,8 +260,9 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if (!pubkey || !signer) return null;
     // Asked here too, so a wallet is never opened for an account that may not have one.
     if ((await confirmStanding()) !== 'allowed') return null;
+    // That can take a moment, and it answers for the mark only.
     const latest = currentAccount.current;
-    if (latest.pubkey !== pubkey || latest.signer !== signer || !latest.minorKnown || latest.isMinor) return null;
+    if (latest.pubkey !== pubkey || latest.signer !== signer) return null;
     try {
       const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet;
       // Wait only for a first load, and not for long. A wallet already found
