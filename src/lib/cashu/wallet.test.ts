@@ -3,7 +3,7 @@ import { NSecSigner, type NostrEvent, type NostrFilter, type NostrSigner } from 
 import { hexToBytes } from '@noble/hashes/utils';
 
 import { lockedXOnlyKey, walletPubkeyXOnly } from './keys';
-import type { LightningAddressApi, LightningQuote, LightningQuoteRef, LightningRegistration, RegisterOutcome } from './lightningAddress';
+import { createLightningAddressApi, type LightningAddressApi, type LightningQuote, type LightningQuoteRef, type LightningRegistration, type RegisterOutcome } from './lightningAddress';
 import { MintRefusedError, MintUnreachableError, UnsupportedMintError, type BeforeSend, type DepositStatus, type MeltResult, type MintOps, type ProofState, type QuoteState, type SavedOutputs } from './mint';
 import { KIND_NUTZAP, KIND_NUTZAP_INFO, KIND_TOKEN, KIND_WALLET, encodeWalletContent, parseTokenContent, parseWalletContent, sumProofs, type WireProof } from './nip60';
 import { parseNutzapInfo } from './nip61';
@@ -3282,6 +3282,31 @@ describe('Lightning address', () => {
 
       expect(server.registration).not.toBeNull();
       expect(server.calls).not.toContain('unregister');
+    });
+
+    it('does not send a registration when the account becomes restricted during signing', async () => {
+      const signer = signerFor(v.NOSTR_PRIVKEY);
+      const sign = signer.signEvent.bind(signer);
+      let mayNotReceive = false;
+      vi.spyOn(signer, 'signEvent').mockImplementation(async (event) => {
+        const signed = await sign(event);
+        if (event.kind === 27235 && event.tags.some(([name, value]) => name === 'method' && value === 'PUT')) {
+          mayNotReceive = true;
+        }
+        return signed;
+      });
+      const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') return Response.json({ ok: false }, { status: 503 });
+        if (String(input).endsWith('/wallet')) return Response.json({ ok: false }, { status: 404 });
+        return Response.json({ ok: true, quotes: [], next_cursor: null });
+      });
+      const lightningAddress = createLightningAddressApi({ baseUrl: 'https://names.example', signer, fetch: fetchFn });
+      const s = setup({ signer, lightningAddress, paused: () => mayNotReceive });
+      await s.wallet.load();
+      await s.wallet.syncLightningAddress();
+
+      expect(mayNotReceive).toBe(true);
+      expect(fetchFn).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: 'PUT' }));
     });
 
     it('refreshes cached collection keys when another tab already reconciled a replacement wallet', async () => {

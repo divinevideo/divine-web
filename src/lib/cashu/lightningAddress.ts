@@ -54,10 +54,15 @@ export interface LightningQuoteRef {
   quoteId: string;
 }
 
+interface LightningRequestGuard {
+  pubkey: string;
+  stillWanted: () => boolean;
+}
+
 export interface LightningAddressApi {
   /** The account's registration, or null when it has none. Throws when unsure. */
   getRegistration(): Promise<LightningRegistration | null>;
-  register(mintUrl: string, walletPubkey: string): Promise<RegisterOutcome>;
+  register(mintUrl: string, walletPubkey: string, guard?: LightningRequestGuard): Promise<RegisterOutcome>;
   /**
    * Remove the account's registration, so its address stops resolving.
    * Resolves true when there was one. Quotes already handed out stay listed.
@@ -120,7 +125,7 @@ export function createLightningAddressApi(options: {
     method: string,
     path: string,
     body?: unknown,
-    guard?: { pubkey: string; stillWanted: () => boolean },
+    guard?: LightningRequestGuard,
   ): Promise<{ status: number; body: Record<string, unknown> }> {
     const url = `${baseUrl}${path}`;
     const serialized = body === undefined ? undefined : JSON.stringify(body);
@@ -159,8 +164,8 @@ export function createLightningAddressApi(options: {
       return parseRegistration(body);
     },
 
-    async register(mintUrl, walletPubkey) {
-      const { status, body } = await request('PUT', '/api/lightning/wallet', { mint_url: mintUrl, wallet_pubkey: walletPubkey });
+    async register(mintUrl, walletPubkey, guard) {
+      const { status, body } = await request('PUT', '/api/lightning/wallet', { mint_url: mintUrl, wallet_pubkey: walletPubkey }, guard);
       if (status === 200) return { status: 'registered', registration: parseRegistration(body) };
       if (status === 400 && body.code === 'mint_not_allowed') return { status: 'mint-not-allowed' };
       if (status === 409 && body.code === 'no_active_username') return { status: 'no-username' };
