@@ -172,6 +172,7 @@ describe('AddSeriesEpisodesDialog', () => {
     fireEvent.click(loadMore);
     expect(await screen.findByRole('button', { name: 'Older episode' })).toBeInTheDocument();
     expect(mockQuery.mock.calls[1][0][0]).toMatchObject({ until: 101 });
+    expect(mockQuery.mock.calls[1][1]).toMatchObject({ requireComplete: true });
   });
 
   it('masks content-warned thumbnails in the published video picker', async () => {

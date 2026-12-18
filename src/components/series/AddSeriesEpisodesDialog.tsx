@@ -23,6 +23,7 @@ import {
 import { useToast } from '@/hooks/useToast';
 import { useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { parseVideoDataFromEvent } from '@/lib/parsedVideoData';
 import { isNewerParsedVideo } from '@/lib/parsedVideoSelection';
 import {
@@ -79,7 +80,7 @@ export function AddSeriesEpisodesDialog({
           limit: pageSize,
           until: context.pageParam,
         }],
-        { signal },
+        { signal, requireComplete: true } satisfies CachedNostrQueryOptions,
       );
       const oldest = Math.min(...events.map((event) => event.created_at));
       return {
