@@ -83,6 +83,7 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, unknown>) => {
       if (key === 'listDetailPage.videoCount') return `${params?.count ?? 0} videos`;
+      if (key === 'series.episodeCount') return `${params?.count ?? 0} episodes`;
       return key;
     },
   }),
@@ -323,6 +324,8 @@ describe('ListDetailPage permissions', () => {
     expect(await screen.findByText('Ep 1:ep1-id')).toBeInTheDocument();
     expect(screen.getByText('Ep 3:ep3-id')).toBeInTheDocument();
     expect(screen.queryByText(/guest-id/)).not.toBeInTheDocument();
+    // The heading counts the series, like the chip and drawer, not only what loaded.
+    expect(screen.getByRole('heading', { name: '3 episodes' })).toBeInTheDocument();
 
     await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
     expect(mockEnterFullscreen).toHaveBeenCalledWith(

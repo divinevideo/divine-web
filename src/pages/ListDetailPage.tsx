@@ -16,6 +16,7 @@ import { parseVideoListFromEvent, videoListMemberKey, type PlayOrder, type Video
 import {
   buildSeriesCoordinate,
   filterSeriesEpisodes,
+  getSeriesEpisodeCoordinates,
   isSeriesList,
 } from '@/lib/series';
 import { EditListDialog } from '@/components/EditListDialog';
@@ -219,6 +220,9 @@ export default function ListDetailPage() {
     () => (isSeries ? seriesEpisodes.map((entry) => entry.video) : (videos ?? [])),
     [isSeries, seriesEpisodes, videos],
   );
+  // The series' own size, as the chip ("Ep 2 of 5") and the drawer count it, not just
+  // the episodes that loaded: the grid numbers its tiles across the gaps.
+  const seriesEpisodeCount = isSeries && list ? getSeriesEpisodeCoordinates(list).length : 0;
   const episodeNumbers = useMemo(
     () => (isSeries ? new Map(seriesEpisodes.map((entry) => [entry.video.id, entry.episodeNumber])) : undefined),
     [isSeries, seriesEpisodes],
@@ -491,7 +495,7 @@ export default function ListDetailPage() {
             <div>
               <h2 id="list-videos-heading" className="font-display text-2xl font-extrabold text-brand-dark-green dark:text-brand-off-white">
                 {isSeries
-                  ? t('series.episodeCount', { count: visibleVideos.length, defaultValue: '{{count}} episodes' })
+                  ? t('series.episodeCount', { count: seriesEpisodeCount, defaultValue: '{{count}} episodes' })
                   : t('listDetailPage.videoCount', { count: visibleVideos.length })}
               </h2>
               <p className="text-sm text-muted-foreground">
