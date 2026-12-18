@@ -1857,7 +1857,6 @@
     "startFromFirstButton": "ابدأ من الحلقة 1",
     "dismissNudgeAria": "إغلاق",
     "notifySubscribeAria": "أخبرني عند نزول الحلقة {{episode}}",
-    "notifySubscribedAria": "إيقاف إشعارات الحلقة {{episode}}",
     "notifyErrorTitle": "تعذر تحديث الإشعارات",
     "notifyErrorDescription": "حدثت مشكلة في الاتصال بالمرحل. حاول مجدداً؟"
   }

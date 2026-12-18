@@ -1762,7 +1762,6 @@
     "startFromFirstButton": "Inizia dall’Ep 1",
     "dismissNudgeAria": "Chiudi",
     "notifySubscribeAria": "Avvisami quando esce l’episodio {{episode}}",
-    "notifySubscribedAria": "Disattiva avvisi per l’episodio {{episode}}",
     "notifyErrorTitle": "Impossibile aggiornare le notifiche",
     "notifyErrorDescription": "Problema con il relay. Riprovare?"
   }

@@ -299,6 +299,25 @@ describe('SeriesEpisodeStrip', () => {
     }
   });
 
+  it('keeps the notify bell\'s name and reports its state through aria-pressed', () => {
+    mockNotifyState.mockReturnValue({ status: 'ready', isSubscribed: true, isPending: false, toggle: mockToggleBell });
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={[makeVideo(1), makeVideo(2), makeVideo(3)]}
+          currentIndex={0}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Notify me when Episode 4 drops' }))
+      .toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('offers no notify bell to the creator of the series', () => {
     mockCurrentUser.mockReturnValue({ user: { pubkey: CREATOR } });
 

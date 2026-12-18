@@ -1753,7 +1753,6 @@
     "startFromFirstButton": "第1話から見る",
     "dismissNudgeAria": "閉じる",
     "notifySubscribeAria": "第{{episode}}話が公開されたら通知する",
-    "notifySubscribedAria": "第{{episode}}話の通知をオフにする",
     "notifyErrorTitle": "通知を更新できませんでした",
     "notifyErrorDescription": "リレーへの接続で問題が発生しました。もう一度試しますか？"
   }

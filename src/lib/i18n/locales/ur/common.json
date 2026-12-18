@@ -1753,7 +1753,6 @@
     "startFromFirstButton": "قسط 1 سے شروع کریں",
     "dismissNudgeAria": "بند کریں",
     "notifySubscribeAria": "قسط {{episode}} آنے پر مطلع کریں",
-    "notifySubscribedAria": "قسط {{episode}} کی اطلاعات بند کریں",
     "notifyErrorTitle": "اطلاعات اپ ڈیٹ نہ ہو سکیں",
     "notifyErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟"
   }

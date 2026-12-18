@@ -1763,7 +1763,6 @@
     "startFromFirstButton": "Începe de la Ep 1",
     "dismissNudgeAria": "Închide",
     "notifySubscribeAria": "Anunță-mă când apare episodul {{episode}}",
-    "notifySubscribedAria": "Oprește notificările pentru episodul {{episode}}",
     "notifyErrorTitle": "Nu s-au putut actualiza notificările",
     "notifyErrorDescription": "A apărut o problemă cu releul. Încerci din nou?"
   }

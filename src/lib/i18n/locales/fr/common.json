@@ -1762,7 +1762,6 @@
     "startFromFirstButton": "Commencer à l’ép 1",
     "dismissNudgeAria": "Fermer",
     "notifySubscribeAria": "M’avertir quand l’épisode {{episode}} sort",
-    "notifySubscribedAria": "Arrêter les alertes pour l’épisode {{episode}}",
     "notifyErrorTitle": "Impossible de mettre à jour les notifications",
     "notifyErrorDescription": "Souci de relais. Réessayer ?"
   }

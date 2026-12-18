@@ -1773,7 +1773,6 @@
     "startFromFirstButton": "Zacznij od Odc 1",
     "dismissNudgeAria": "Zamknij",
     "notifySubscribeAria": "Powiadom mnie, gdy pojawi się odcinek {{episode}}",
-    "notifySubscribedAria": "Wyłącz powiadomienia o odcinku {{episode}}",
     "notifyErrorTitle": "Nie udało się zaktualizować powiadomień",
     "notifyErrorDescription": "Problem z przekaźnikiem. Spróbować ponownie?"
   }

@@ -1753,7 +1753,6 @@
     "startFromFirstButton": "1화부터 보기",
     "dismissNudgeAria": "닫기",
     "notifySubscribeAria": "{{episode}}화가 올라오면 알림 받기",
-    "notifySubscribedAria": "{{episode}}화 알림 끄기",
     "notifyErrorTitle": "알림을 업데이트하지 못했습니다",
     "notifyErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?"
   }

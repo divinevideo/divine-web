@@ -1753,7 +1753,6 @@
     "startFromFirstButton": "Börja från Avsn 1",
     "dismissNudgeAria": "Stäng",
     "notifySubscribeAria": "Meddela mig när avsnitt {{episode}} släpps",
-    "notifySubscribedAria": "Sluta avisera om avsnitt {{episode}}",
     "notifyErrorTitle": "Kunde inte uppdatera aviseringar",
     "notifyErrorDescription": "Reläproblem kom i vägen. Försök igen?"
   }

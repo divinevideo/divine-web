@@ -1753,7 +1753,6 @@
     "startFromFirstButton": "Start bij Afl 1",
     "dismissNudgeAria": "Sluiten",
     "notifySubscribeAria": "Seintje geven als aflevering {{episode}} verschijnt",
-    "notifySubscribedAria": "Meldingen voor aflevering {{episode}} stoppen",
     "notifyErrorTitle": "Kon meldingen niet bijwerken",
     "notifyErrorDescription": "Relay-probleem. Opnieuw proberen?"
   }

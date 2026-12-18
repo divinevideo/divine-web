@@ -20,15 +20,11 @@ export function SeriesNotifyBell({ seriesCoordinate, nextEpisodeNumber }: Series
 
   const disabled = status === 'loading' || status === 'unavailable' || isPending;
 
-  const ariaLabel = isSubscribed
-    ? t('series.notifySubscribedAria', {
-        episode: nextEpisodeNumber,
-        defaultValue: 'Stop notifications for Episode {{episode}}',
-      })
-    : t('series.notifySubscribeAria', {
-        episode: nextEpisodeNumber,
-        defaultValue: 'Notify me when Episode {{episode}} drops',
-      });
+  // A toggle button keeps one name; aria-pressed says whether it is on.
+  const ariaLabel = t('series.notifySubscribeAria', {
+    episode: nextEpisodeNumber,
+    defaultValue: 'Notify me when Episode {{episode}} drops',
+  });
 
   const handleClick = async () => {
     if (status === 'unauthenticated') {
