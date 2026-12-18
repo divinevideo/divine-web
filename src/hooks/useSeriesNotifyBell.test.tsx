@@ -200,6 +200,44 @@ describe('useSeriesNotifyBell', () => {
     });
   });
 
+  it('keeps the subscriptions it already read when the pre-write read comes back without the list', async () => {
+    const existing: NostrEvent = {
+      id: '7'.repeat(64),
+      pubkey: OWNER,
+      kind: 30000,
+      created_at: 100,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD_2]],
+    };
+    mockReq
+      .mockImplementationOnce(() => streamMessages([['EVENT', 'sub-1', existing], ['EOSE', 'sub-1']]))
+      // The relay answers the read-before-write with EOSE but without the list it just served.
+      .mockImplementationOnce(() => streamMessages([['EOSE', 'sub-2']]));
+    mockPublish.mockImplementationOnce(async (template: { tags: string[][] }) => ({
+      ...existing,
+      id: '9'.repeat(64),
+      created_at: 200,
+      tags: template.tags,
+    }));
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesNotifyBell(SERIES_COORD), {
+      wrapper: createWrapper(queryClient),
+    });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+
+    await act(async () => {
+      await result.current.toggle();
+    });
+
+    expect(mockPublish).toHaveBeenCalledWith({
+      kind: 30000,
+      content: '',
+      tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD_2], ['a', SERIES_COORD]],
+    });
+  });
+
   it('reports unauthenticated when no user is signed in', () => {
     mockCurrentUser.mockReturnValue({ user: null });
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
