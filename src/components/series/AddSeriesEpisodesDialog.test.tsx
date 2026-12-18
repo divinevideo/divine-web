@@ -281,4 +281,60 @@ describe('AddSeriesEpisodesDialog', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Add 1 episode/i })).toBeInTheDocument();
   });
+
+  it('shows a retryable load error instead of claiming every video is already in the series', async () => {
+    mockQuery.mockReset();
+    mockQuery
+      .mockRejectedValueOnce(new Error('relay timeout'))
+      .mockResolvedValue([makeVideoEvent('ep-2', 'Standalone Clip')]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <AddSeriesEpisodesDialog open onClose={vi.fn()} series={targetSeries} />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('Failed to load videos')).toBeInTheDocument();
+    expect(screen.queryByText(/All of your published videos/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: 'Standalone Clip' })).toBeInTheDocument();
+  });
+
+  it('numbers and adds picked videos in tap order, not picker order', async () => {
+    mockQuery.mockResolvedValue([
+      makeVideoEvent('ep-2', 'Second Pick'),
+      makeVideoEvent('ep-3', 'First Pick'),
+    ]);
+    mockAddPublished.mockResolvedValueOnce({
+      succeeded: [`34236:${OWNER}:ep-3`, `34236:${OWNER}:ep-2`],
+      failed: [],
+      targetAppendFailed: false,
+      cleanupFailed: [],
+      pendingListUpdates: null,
+      updatedSeries: targetSeries,
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <AddSeriesEpisodesDialog open onClose={vi.fn()} series={targetSeries} />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+
+    const firstPick = await screen.findByRole('button', { name: 'First Pick' });
+    const secondPick = screen.getByRole('button', { name: 'Second Pick' });
+    fireEvent.click(firstPick);
+    fireEvent.click(secondPick);
+    // The series already has one episode, so the first tap becomes Ep 2.
+    expect(firstPick).toHaveTextContent('Ep 2');
+    expect(secondPick).toHaveTextContent('Ep 3');
+
+    fireEvent.click(screen.getByRole('button', { name: /Add 2 episodes/i }));
+    await waitFor(() => expect(mockAddPublished).toHaveBeenCalledTimes(1));
+    expect(mockAddPublished.mock.calls[0][0].videos.map((video: { vineId?: string }) => video.vineId))
+      .toEqual(['ep-3', 'ep-2']);
+  });
 });

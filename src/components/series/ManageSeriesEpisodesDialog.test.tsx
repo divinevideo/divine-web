@@ -157,4 +157,22 @@ describe('ManageSeriesEpisodesDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add episodes/i }));
     expect(screen.getByRole('dialog', { name: 'Add episodes picker' })).toBeInTheDocument();
   });
+
+  it('keeps the series page episode numbers until the creator reorders', () => {
+    // Episode 2 did not load (hidden or slow), so the loaded rows are episodes 1 and 3.
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ManageSeriesEpisodesDialog
+          open
+          onClose={vi.fn()}
+          series={series}
+          episodes={[makeEpisode(1), makeEpisode(3)]}
+        />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByText('Ep 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Chapter 3' }));
+    expect(screen.getByText('Remove episode 3?')).toBeInTheDocument();
+  });
 });
