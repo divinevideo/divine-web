@@ -123,6 +123,16 @@ export function SeriesEpisodeStrip({
     }
   }, [activeEpisodeNumber, nudgeEpisode]);
 
+  // Keep the playing tile in sight: the player can open at, or move to, an episode
+  // far down a long strip.
+  const episodeListRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const playingTile = episodeListRef.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (typeof playingTile?.scrollIntoView === 'function') {
+      playingTile.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [activeEpisodeNumber]);
+
   const dismissNudge = useCallback(() => {
     setNudgeEpisode(null);
   }, []);
@@ -167,6 +177,7 @@ export function SeriesEpisodeStrip({
         </button>
 
         <ul
+          ref={episodeListRef}
           className="flex flex-1 items-center gap-2 overflow-x-auto scrollbar-hide"
           aria-label={series.name}
         >

@@ -179,6 +179,35 @@ describe('SeriesEpisodeStrip', () => {
     expect(screen.getByText(/Jumping in at Ep 3/i)).toBeInTheDocument();
   });
 
+  it('scrolls the playing episode into view in the strip', () => {
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const videos = [makeVideo(1), makeVideo(2), makeVideo(3)];
+      const strip = (currentIndex: number) => (
+        <I18nextProvider i18n={i18n}>
+          <SeriesEpisodeStrip
+            series={series}
+            seriesCoordinate={SERIES_COORD}
+            videos={videos}
+            currentIndex={currentIndex}
+            onSelectEpisode={vi.fn()}
+          />
+        </I18nextProvider>
+      );
+
+      const { rerender } = render(strip(2));
+      expect(scrollIntoView).toHaveBeenLastCalledWith(expect.objectContaining({ inline: 'nearest', block: 'nearest' }));
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('button', { name: /^Episode 3/i }));
+
+      rerender(strip(0));
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('button', { name: /^Episode 1/i }));
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
   it('suppresses the Start from Ep 1 nudge when Episode 1 is in legacy watched history without a timestamp', () => {
     localStorage.setItem(
       'divine-watched-videos:viewer-1',
