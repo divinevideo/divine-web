@@ -1116,7 +1116,9 @@ videos while retaining original navigation indices. The age-gate
 controls, feed restore button, and moderation settings share this local
 preference, including for signed-out viewers. Direct video links still use
 `useAdultVerification` and the protected-minor lock; hiding from feeds does
-not grant media access.
+not grant media access. The series strip and drawer subscribe to the same
+discoveries and mask thumbnails as soon as an age restriction is discovered,
+regardless of the hide preference.
 
 Search results and confirmed-collaboration listings also apply the preference.
 `VideoPage` omits hidden neighboring videos from its context feed and skips

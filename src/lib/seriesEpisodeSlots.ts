@@ -1,6 +1,5 @@
 // ABOUTME: Maps a series' authoritative episode list onto player videos with watched, playing, and New state
 
-import { contentWarningsRequireAge } from '@/lib/contentWarnings';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { getSeriesEpisodeCoordinates } from '@/lib/series';
 import { videoAddress } from '@/lib/videoAddress';
@@ -20,7 +19,6 @@ export function shouldMaskSeriesEpisodeThumbnail(
 ): boolean {
   if (!video) return false;
   if (video.ageRestricted === true) return true;
-  if (contentWarningsRequireAge(video.contentWarnings)) return true;
   if (video.contentWarnings && video.contentWarnings.length > 0) return true;
   if (discoveredAgeRestrictedIds && discoveredAgeRestrictedIds.size > 0) {
     if (discoveredAgeRestrictedIds.has(video.id) || discoveredAgeRestrictedIds.has(videoAddress(video))) {
