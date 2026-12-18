@@ -779,4 +779,130 @@ describe('ListDetailPage permissions', () => {
     expect(mockQuery).toHaveBeenCalled();
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
+
+  it('stays on the grid without autoplaying when post-mount revalidation fails on a warm cached coordinate link', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    mockFetchListVideos.mockResolvedValue([epA]);
+    // Post-mount relay lookup returns empty -> throws notFoundError while warm data remains in cache.
+    mockQuery.mockResolvedValue([]);
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000 },
+      },
+    });
+    queryClient.setQueryData(
+      ['list-detail', OWNER, 'list-1', getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] }).join(',')],
+      {
+        id: 'list-1',
+        name: 'Stale Series',
+        pubkey: OWNER,
+        createdAt: 100,
+        members: [{ type: 'a', value: `34236:${OWNER}:ep-a` }],
+        memberCount: 1,
+        videoCoordinates: [`34236:${OWNER}:ep-a`],
+        public: true,
+        sourceTags: [['d', 'list-1'], ['series', 'true']],
+      },
+    );
+
+    renderPage(OUTSIDER, {
+      initialPath: {
+        pathname: `/list/${OWNER}/list-1`,
+        search: '?play=0',
+        state: { seriesEpisodeCoordinate: `34236:${OWNER}:ep-a` },
+      },
+      queryClient,
+    });
+
+    await waitFor(() => expect(mockQuery).toHaveBeenCalled());
+    expect(await screen.findByText(`Ep 1:${epAId}`)).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('preserves episode identity from URL ?episode= query params without router state (new tab / copied link)', async () => {
+    const epAId = '1'.repeat(64);
+    const epBId = '2'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const epB = {
+      id: epBId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-b',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-b` },
+    };
+
+    // Case 1: Series was reordered [ep-b, ep-a]; opening copied ?play=0&episode=34236:OWNER:ep-a
+    // in a new tab (no location.state) must open ep-a at index 1, NOT ep-b at index 0.
+    const reorderedSeries: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 400,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Midnight Kitchen'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-b`],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epB, epA]);
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+    const reorderedView = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+      listEvent: reorderedSeries,
+    });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: epBId }), expect.objectContaining({ id: epAId })],
+      1,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+    reorderedView.unmount();
+    mockEnterFullscreen.mockClear();
+
+    // Case 2: Series was converted to an ordinary list; opening copied ?play=0&episode=...
+    // in a new tab (no location.state) must stay on the grid instead of falling back to index 0.
+    const convertedOrdinaryList: NostrEvent = {
+      ...reorderedSeries,
+      created_at: 500,
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Now Ordinary'],
+        ['a', `34236:${OWNER}:ep-b`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epB]);
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+      listEvent: convertedOrdinaryList,
+    });
+    expect(await screen.findByText(epBId)).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
 });

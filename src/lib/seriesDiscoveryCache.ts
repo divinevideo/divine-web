@@ -4,6 +4,8 @@ const deletedSeriesTimestamps = new Map<string, number>();
 const deletedSeriesEventKeys = new Set<string>();
 // Maps `${owner}:${newerEventId}` -> Set of `${owner}:${olderEventId}` superseded by it.
 const supersededSeriesEventKeys = new Map<string, Set<string>>();
+// Tracks hydrated relay event IDs observed per series coordinate so later refreshes query #e deletions for them too.
+const hydratedSeriesEventIdsByCoord = new Map<string, Set<string>>();
 
 function eventDeletionKey(ownerPubkey: string, eventId: string): string {
   return `${ownerPubkey.toLowerCase()}:${eventId}`;
@@ -21,6 +23,18 @@ export function markSeriesDeleted(
 
 export function getLocalSeriesDeletedAt(seriesCoordinate: string): number | undefined {
   return deletedSeriesTimestamps.get(seriesCoordinate);
+}
+
+export function recordHydratedSeriesEventId(seriesCoordinate: string, eventId: string): void {
+  if (!seriesCoordinate || !eventId) return;
+  const existing = hydratedSeriesEventIdsByCoord.get(seriesCoordinate) ?? new Set<string>();
+  existing.add(eventId);
+  hydratedSeriesEventIdsByCoord.set(seriesCoordinate, existing);
+}
+
+export function getKnownHydratedSeriesEventIds(seriesCoordinate: string): string[] {
+  const existing = hydratedSeriesEventIdsByCoord.get(seriesCoordinate);
+  return existing ? Array.from(existing) : [];
 }
 
 export function recordSeriesRevisionSupersedes(
@@ -69,4 +83,5 @@ export function resetDeletedSeriesForTests(): void {
   deletedSeriesTimestamps.clear();
   deletedSeriesEventKeys.clear();
   supersededSeriesEventKeys.clear();
+  hydratedSeriesEventIdsByCoord.clear();
 }

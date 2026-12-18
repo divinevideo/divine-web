@@ -22,14 +22,21 @@ import {
   SERIES_LIST_KIND,
 } from '@/lib/series';
 import {
+  getKnownHydratedSeriesEventIds,
   getLocalSeriesDeletedAt,
   isSeriesEventDeleted,
   markSeriesDeleted,
   markSeriesEventDeleted,
+  recordHydratedSeriesEventId,
   recordSeriesRevisionSupersedes,
 } from '@/lib/seriesDiscoveryCache';
 import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import { parseVideoEvents } from '@/lib/videoParser';
+import {
+  fetchVideoModerationStatus,
+  resolveModerationStatusSha256,
+  type VideoModerationStatus,
+} from '@/lib/videoVerification';
 import type { FunnelcakeListCard } from '@/types/funnelcake';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
@@ -45,6 +52,8 @@ export interface DiscoveredSeriesEpisodePreview {
   listIndex?: number;
   episodeCoordinate?: string;
   video?: ParsedVideoData;
+  /** Whether media-level moderation confirmed the preview thumbnail is safe to unmask. */
+  moderationVerified?: boolean;
   /** Whether the preview's raw thumbnail must be replaced by a neutral placeholder. */
   maskThumbnail?: boolean;
 }
@@ -155,6 +164,7 @@ export function buildDiscoveredSeriesItem(
   relayDeletedAt?: number,
   eventDeleted = false,
   hydratedEventId?: string,
+  moderationVerifiedByVideoId: ReadonlyMap<string, boolean> = new Map(),
 ): DiscoveredSeriesItem | null {
   const owner = card.pubkey.toLowerCase();
   const coordinate = buildSeriesCoordinate(owner, card.d_tag);
@@ -224,6 +234,7 @@ export function buildDiscoveredSeriesItem(
         listIndex: position.listIndex,
         episodeCoordinate,
         video,
+        moderationVerified: moderationVerifiedByVideoId.get(preview.id) === true,
       });
     }
 
@@ -238,6 +249,7 @@ export function buildDiscoveredSeriesItem(
         title: video?.title?.trim() || preview.title?.trim() || '',
         thumbnailUrl: video?.thumbnailUrl || preview.thumbnail || undefined,
         video,
+        moderationVerified: moderationVerifiedByVideoId.get(preview.id) === true,
       };
     });
   }
@@ -304,6 +316,7 @@ export function useSeriesDiscovery() {
       const hydratedByCoord = new Map<string, VideoList>();
       const hydratedEventIdByCoord = new Map<string, string>();
       const previewVideosById = new Map<string, ParsedVideoData>();
+      const moderationVerifiedByVideoId = new Map<string, boolean>();
       let deletedAtByCoord = new Map<string, number>();
       const deletedEventKeySet = new Set<string>();
 
@@ -312,7 +325,10 @@ export function useSeriesDiscovery() {
         const dTags = Array.from(new Set(validCards.map((c) => c.d_tag)));
         const allCoords = Array.from(seenCoords);
         const allEventIds = Array.from(
-          new Set(validCards.map((card) => card.event_id).filter((id): id is string => Boolean(id))),
+          new Set([
+            ...validCards.map((card) => card.event_id).filter((id): id is string => Boolean(id)),
+            ...allCoords.flatMap((coord) => getKnownHydratedSeriesEventIds(coord)),
+          ]),
         );
         const previewIds = Array.from(
           new Set(
@@ -410,8 +426,51 @@ export function useSeriesDiscovery() {
           }
         }
         if (videosResult.status === 'fulfilled') {
-          for (const video of parseVideoEvents(videosResult.value)) {
-            previewVideosById.set(video.id, video);
+          const parsedVideos = parseVideoEvents(videosResult.value);
+          const uniqueHashes = Array.from(
+            new Set(
+              parsedVideos
+                .filter((video) => video.ageRestricted !== true)
+                .map((video) => resolveModerationStatusSha256(video))
+                .filter((hash): hash is string => Boolean(hash)),
+            ),
+          );
+          const moderationStatusByHash = new Map<string, VideoModerationStatus | null>();
+          if (uniqueHashes.length > 0) {
+            const moderationSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+            const moderationResults = await Promise.all(
+              uniqueHashes.map(async (hash) => {
+                const status = await fetchVideoModerationStatus(hash, moderationSignal, {
+                  publicEndpointFallback: true,
+                });
+                return [hash, status] as const;
+              }),
+            );
+            for (const [hash, status] of moderationResults) {
+              moderationStatusByHash.set(hash, status);
+            }
+          }
+
+          for (const video of parsedVideos) {
+            if (video.ageRestricted === true) {
+              previewVideosById.set(video.id, video);
+              moderationVerifiedByVideoId.set(video.id, false);
+              continue;
+            }
+            const hash = resolveModerationStatusSha256(video);
+            const status = hash ? (moderationStatusByHash.get(hash) ?? null) : null;
+            if (status?.ageRestricted === true) {
+              previewVideosById.set(video.id, { ...video, ageRestricted: true });
+              moderationVerifiedByVideoId.set(video.id, false);
+            } else if (status && !status.blocked && !status.quarantined) {
+              previewVideosById.set(video.id, video);
+              moderationVerifiedByVideoId.set(video.id, true);
+            } else {
+              // Fail closed: keep thumbnail masked when moderation status cannot be confirmed
+              // or media is blocked/quarantined.
+              previewVideosById.set(video.id, video);
+              moderationVerifiedByVideoId.set(video.id, false);
+            }
           }
         }
       }
@@ -420,18 +479,36 @@ export function useSeriesDiscovery() {
       for (const card of validCards) {
         const owner = card.pubkey.toLowerCase();
         const coord = buildSeriesCoordinate(owner, card.d_tag);
+        const hydratedList = hydratedByCoord.get(coord);
         const hydratedEventId = hydratedEventIdByCoord.get(coord);
-        if (hydratedEventId && card.event_id && hydratedEventId !== card.event_id) {
+        if (hydratedEventId) {
+          recordHydratedSeriesEventId(coord, hydratedEventId);
+        }
+        // Only record that a hydrated revision supersedes the REST card's event_id when
+        // revision order is established (known REST timestamp strictly older, or lower event ID on tie).
+        const restUpdatedAt = parseUpdatedAt(card.updated_at);
+        if (
+          hydratedList
+          && hydratedEventId
+          && card.event_id
+          && hydratedEventId !== card.event_id
+          && restUpdatedAt > 0
+          && (
+            hydratedList.createdAt > restUpdatedAt
+            || (hydratedList.createdAt === restUpdatedAt && hydratedEventId < card.event_id)
+          )
+        ) {
           recordSeriesRevisionSupersedes(owner, hydratedEventId, card.event_id);
         }
         const eventDeleted = Boolean(card.event_id && deletedEventKeySet.has(`${owner}:${card.event_id}`));
         const item = buildDiscoveredSeriesItem(
           card,
-          hydratedByCoord.get(coord),
+          hydratedList,
           previewVideosById,
           deletedAtByCoord.get(coord),
           eventDeleted,
           hydratedEventId,
+          moderationVerifiedByVideoId,
         );
         if (item) {
           series.push(item);
@@ -479,10 +556,11 @@ export function useSeriesDiscovery() {
           ) {
             continue;
           }
-          // Mask thumbnails when metadata safety cannot be established (unhydrated REST preview),
+          // Mask thumbnails when metadata or media moderation safety cannot be established,
           // or when the episode is age-restricted, content-warned, or runtime-discovered as gated
           // (independently of the viewer's hideAgeRestricted preference).
           const maskThumbnail = !preview.video
+            || preview.moderationVerified !== true
             || discoveredAgeRestrictedIds.has(preview.videoId)
             || shouldMaskSeriesEpisodeThumbnail(preview.video, discoveredAgeRestrictedIds);
           filteredPreviews.push({

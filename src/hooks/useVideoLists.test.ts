@@ -247,6 +247,47 @@ describe('useVideoLists hooks', () => {
 
       expect(result.current.data?.map((list) => list.id)).toEqual(['matching-e']);
     });
+    it('excludes marked series from useVideosInLists membership counts (series-only and mixed)', async () => {
+      mockNostrQuery.mockResolvedValue([
+        listEvent({
+          id: '1'.repeat(64),
+          tags: [
+            ['d', 'my-series'],
+            ['title', 'My Series'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:vid-1`],
+          ],
+        }),
+        listEvent({
+          id: '2'.repeat(64),
+          tags: [
+            ['d', 'ordinary-list'],
+            ['title', 'Ordinary'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:vid-2`],
+          ],
+        }),
+        listEvent({
+          id: '3'.repeat(64),
+          tags: [
+            ['d', 'series-2'],
+            ['title', 'Series 2'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:vid-2`],
+          ],
+        }),
+      ]);
+      const { useVideosInLists } = await import('./useVideoLists');
+
+      // vid-1 is ONLY in a series -> 0 ordinary lists.
+      const seriesOnly = renderHook(() => useVideosInLists('vid-1'), { wrapper: createWrapper() });
+      await waitFor(() => expect(seriesOnly.result.current.isSuccess).toBe(true));
+      expect(seriesOnly.result.current.data).toEqual([]);
+
+      // vid-2 is in both a series and an ordinary list -> only ordinary list counted.
+      const mixed = renderHook(() => useVideosInLists('vid-2'), { wrapper: createWrapper() });
+      await waitFor(() => expect(mixed.result.current.isSuccess).toBe(true));
+      expect(mixed.result.current.data?.map((l) => l.id)).toEqual(['ordinary-list']);
+    });
   });
 
   describe('useCreateVideoList', () => {
@@ -673,6 +714,9 @@ describe('useVideoLists hooks', () => {
         sourceTags: [['d', 'lagging-coord'], ['series', 'true']],
       });
       expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      expect(mockPublishAsync).toHaveBeenCalledWith(expect.objectContaining({
+        expectedPubkey: TEST_PUBKEY,
+      }));
       resetDeletedSeriesForTests();
     });
   });

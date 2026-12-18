@@ -64,7 +64,18 @@ const BLOCKED = 'b'.repeat(64);
 const RECIPROCAL_BLOCKED = 'd'.repeat(64);
 const OTHER = 'c'.repeat(64);
 
-function makeVideoEvent(id: string, pubkey: string, dTag: string, title: string): NostrEvent {
+function makeVideoEvent(
+  id: string,
+  pubkey: string,
+  dTag: string,
+  title: string,
+  sha256?: string,
+): NostrEvent {
+  const imetaParts = [
+    `url https://media.divine.video/${dTag}.mp4`,
+    `image https://media.divine.video/${dTag}.jpg`,
+    ...(sha256 ? [`x ${sha256}`] : []),
+  ];
   return {
     id,
     pubkey,
@@ -75,7 +86,7 @@ function makeVideoEvent(id: string, pubkey: string, dTag: string, title: string)
     tags: [
       ['d', dTag],
       ['title', title],
-      ['imeta', `url https://media.divine.video/${dTag}.mp4`, `image https://media.divine.video/${dTag}.jpg`],
+      ['imeta', ...imetaParts],
     ],
   };
 }
@@ -481,32 +492,52 @@ describe('useSeriesDiscovery', () => {
     const ep1Id = '2'.repeat(64);
     const ep2Id = '3'.repeat(64);
     const ep3Id = '4'.repeat(64);
+    const ep1Sha = 'a'.repeat(64);
+    const ep2Sha = 'b'.repeat(64);
+    const ep3Sha = 'c'.repeat(64);
     mockDiscoveredAgeRestrictedIds = new Set([ep1Id, `${CREATOR}:34236:ep-2`]);
 
-    mockFetch.mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({
-        data: [
-          {
-            event_id: '1'.repeat(64),
-            kind: 30005,
-            pubkey: CREATOR,
-            d_tag: 'midnight-kitchen',
-            title: 'Midnight Kitchen',
-            description: '',
-            item_count: 3,
-            member_count: 0,
-            is_series: true,
-            updated_at: '2026-12-10T10:00:00Z',
-            previews: [
-              { id: ep1Id, pubkey: CREATOR, title: 'Ep 1', thumbnail: 'https://media.divine.video/1.jpg' },
-              { id: ep2Id, pubkey: CREATOR, title: 'Ep 2', thumbnail: 'https://media.divine.video/2.jpg' },
-              { id: ep3Id, pubkey: CREATOR, title: 'Ep 3', thumbnail: 'https://media.divine.video/3.jpg' },
+    mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v2/lists/discover')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              {
+                event_id: '1'.repeat(64),
+                kind: 30005,
+                pubkey: CREATOR,
+                d_tag: 'midnight-kitchen',
+                title: 'Midnight Kitchen',
+                description: '',
+                item_count: 3,
+                member_count: 0,
+                is_series: true,
+                updated_at: '2026-12-10T10:00:00Z',
+                previews: [
+                  { id: ep1Id, pubkey: CREATOR, title: 'Ep 1', thumbnail: 'https://media.divine.video/1.jpg' },
+                  { id: ep2Id, pubkey: CREATOR, title: 'Ep 2', thumbnail: 'https://media.divine.video/2.jpg' },
+                  { id: ep3Id, pubkey: CREATOR, title: 'Ep 3', thumbnail: 'https://media.divine.video/3.jpg' },
+                ],
+              },
             ],
-          },
-        ],
-        pagination: { has_more: false },
-      }),
+            pagination: { has_more: false },
+          }),
+        };
+      }
+      if (url.includes('/check-result/')) {
+        return {
+          ok: true,
+          json: async () => ({
+            moderated: true,
+            blocked: false,
+            quarantined: false,
+            age_restricted: false,
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
     });
 
     mockQuery
@@ -527,9 +558,9 @@ describe('useSeriesDiscovery', () => {
         ],
       }])
       .mockResolvedValueOnce([
-        makeVideoEvent(ep1Id, CREATOR, 'ep-1', 'Ep 1'),
-        makeVideoEvent(ep2Id, CREATOR, 'ep-2', 'Ep 2'),
-        makeVideoEvent(ep3Id, CREATOR, 'ep-3', 'Ep 3'),
+        makeVideoEvent(ep1Id, CREATOR, 'ep-1', 'Ep 1', ep1Sha),
+        makeVideoEvent(ep2Id, CREATOR, 'ep-2', 'Ep 2', ep2Sha),
+        makeVideoEvent(ep3Id, CREATOR, 'ep-3', 'Ep 3', ep3Sha),
       ])
       .mockResolvedValueOnce([]);
 
@@ -544,6 +575,128 @@ describe('useSeriesDiscovery', () => {
       { id: ep2Id, mask: true },
       { id: ep3Id, mask: false },
     ]);
+  });
+
+  it('verifies media-level moderation status before unmasking thumbnails and fails closed on restricted, blocked, failed, or unhashed media', async () => {
+    const restrictedId = '1'.repeat(64);
+    const blockedId = '2'.repeat(64);
+    const failedCheckId = '3'.repeat(64);
+    const noHashId = '4'.repeat(64);
+    const safeId = '5'.repeat(64);
+    const restrictedSha = 'a'.repeat(64);
+    const blockedSha = 'b'.repeat(64);
+    const failedSha = 'c'.repeat(64);
+    const safeSha = 'd'.repeat(64);
+
+    const seenAgeRestrictedFlags = new Map<string, boolean | undefined>();
+    mockShouldHideVideo.mockImplementation((video: { id?: string; ageRestricted?: boolean }) => {
+      if (video.id) {
+        seenAgeRestrictedFlags.set(video.id, video.ageRestricted);
+      }
+      return false;
+    });
+
+    mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v2/lists/discover')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [{
+              event_id: '9'.repeat(64),
+              kind: 30005,
+              pubkey: CREATOR,
+              d_tag: 'moderation-series',
+              title: 'Moderation Series',
+              description: '',
+              item_count: 5,
+              member_count: 0,
+              is_series: true,
+              updated_at: '2026-12-10T10:00:00Z',
+              previews: [
+                { id: restrictedId, pubkey: CREATOR, title: 'Age Gated', thumbnail: 'https://media.divine.video/1.jpg' },
+                { id: blockedId, pubkey: CREATOR, title: 'Blocked', thumbnail: 'https://media.divine.video/2.jpg' },
+                { id: failedCheckId, pubkey: CREATOR, title: 'Check Failed', thumbnail: 'https://media.divine.video/3.jpg' },
+                { id: noHashId, pubkey: CREATOR, title: 'No Hash', thumbnail: 'https://media.divine.video/4.jpg' },
+                { id: safeId, pubkey: CREATOR, title: 'Safe', thumbnail: 'https://media.divine.video/5.jpg' },
+              ],
+            }],
+            pagination: { has_more: false },
+          }),
+        };
+      }
+      if (url.endsWith(`/check-result/${restrictedSha}`)) {
+        return {
+          ok: true,
+          json: async () => ({ moderated: true, blocked: false, quarantined: false, age_restricted: true }),
+        };
+      }
+      if (url.endsWith(`/check-result/${blockedSha}`)) {
+        return {
+          ok: true,
+          json: async () => ({ moderated: true, blocked: true, quarantined: false, age_restricted: false }),
+        };
+      }
+      if (url.endsWith(`/check-result/${failedSha}`)) {
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
+      if (url.endsWith(`/check-result/${safeSha}`)) {
+        return {
+          ok: true,
+          json: async () => ({ moderated: true, blocked: false, quarantined: false, age_restricted: false }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: '9'.repeat(64),
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 200,
+        content: '',
+        sig: '8'.repeat(128),
+        tags: [
+          ['d', 'moderation-series'],
+          ['title', 'Moderation Series'],
+          ['series', 'true'],
+          ['a', `34236:${CREATOR}:ep-1`],
+          ['a', `34236:${CREATOR}:ep-2`],
+          ['a', `34236:${CREATOR}:ep-3`],
+          ['a', `34236:${CREATOR}:ep-4`],
+          ['a', `34236:${CREATOR}:ep-5`],
+        ],
+      }])
+      .mockResolvedValueOnce([
+        makeVideoEvent(restrictedId, CREATOR, 'ep-1', 'Age Gated', restrictedSha),
+        makeVideoEvent(blockedId, CREATOR, 'ep-2', 'Blocked', blockedSha),
+        makeVideoEvent(failedCheckId, CREATOR, 'ep-3', 'Check Failed', failedSha),
+        makeVideoEvent(noHashId, CREATOR, 'ep-4', 'No Hash'),
+        makeVideoEvent(safeId, CREATOR, 'ep-5', 'Safe', safeSha),
+      ])
+      .mockResolvedValueOnce([]);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(queryClient),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.series[0].previews.map((p) => ({
+      id: p.videoId,
+      mask: p.maskThumbnail,
+      ageRestricted: p.video?.ageRestricted ?? false,
+    }))).toEqual([
+      { id: restrictedId, mask: true, ageRestricted: true },
+      { id: blockedId, mask: true, ageRestricted: false },
+      { id: failedCheckId, mask: true, ageRestricted: false },
+      { id: noHashId, mask: true, ageRestricted: false },
+      { id: safeId, mask: false, ageRestricted: false },
+    ]);
+    // Media-level age restriction is enriched before `shouldHideVideo` runs so hide-age-restricted
+    // viewers also have the episode filtered out.
+    expect(seenAgeRestrictedFlags.get(restrictedId)).toBe(true);
   });
 
   it('suppresses event-ID-only deletions across subsequent relay failures while allowing a recreated revision', async () => {
@@ -659,7 +812,7 @@ describe('useSeriesDiscovery', () => {
               item_count: 1,
               member_count: 0,
               is_series: true,
-              updated_at: '2026-12-10T10:00:00Z',
+              updated_at: 200,
               previews: [],
             },
           ],
@@ -762,7 +915,7 @@ describe('useSeriesDiscovery', () => {
               item_count: 1,
               member_count: 0,
               is_series: true,
-              updated_at: '2026-12-10T10:00:00Z',
+              updated_at: 200,
               previews: [],
             },
           ],
@@ -784,7 +937,7 @@ describe('useSeriesDiscovery', () => {
               item_count: 1,
               member_count: 0,
               is_series: true,
-              updated_at: '2026-12-10T10:00:00Z',
+              updated_at: 200,
               previews: [],
             },
           ],
@@ -822,6 +975,161 @@ describe('useSeriesDiscovery', () => {
     expect(recreated.result.current.series.map((s) => ({ title: s.title, eventId: s.eventId }))).toEqual([
       { title: 'Brand New Recreation', eventId: recreatedEventId },
     ]);
+  });
+
+  it('queries #e deletions for previously hydrated event IDs and does not propagate deletions from an older lagging relay revision onto a newer REST recreation', async () => {
+    // Part A: REST card A (t=100) hydrates to newer B (t=200); next refresh sees a single-target
+    // deletion naming ONLY B -> queries #e including B and suppresses A online and offline.
+    const restA = 'a'.repeat(64);
+    const hydratedB = 'b'.repeat(64);
+    const makeAResponse = () => ({
+      ok: true,
+      json: async () => ({
+        data: [{
+          event_id: restA,
+          kind: 30005,
+          pubkey: CREATOR,
+          d_tag: 'single-target-del',
+          title: 'Rev A',
+          description: '',
+          item_count: 1,
+          member_count: 0,
+          is_series: true,
+          updated_at: 100,
+          previews: [],
+        }],
+        pagination: { has_more: false },
+      }),
+    });
+
+    mockFetch.mockResolvedValueOnce(makeAResponse());
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: hydratedB,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 200,
+        content: '',
+        sig: '9'.repeat(128),
+        tags: [['d', 'single-target-del'], ['title', 'Rev B'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+      }])
+      .mockResolvedValueOnce([]);
+
+    const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const pass1 = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc1) });
+    await waitFor(() => expect(pass1.result.current.isSuccess).toBe(true));
+    expect(pass1.result.current.series).toHaveLength(1);
+
+    // Refresh: relay returns no surviving 30005 and a single-target kind-5 naming ONLY `hydratedB`.
+    mockFetch.mockResolvedValueOnce(makeAResponse());
+    mockQuery
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{
+        id: '5'.repeat(64),
+        pubkey: CREATOR,
+        kind: 5,
+        created_at: 250,
+        content: '',
+        sig: '8'.repeat(128),
+        tags: [['e', hydratedB]],
+      }]);
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const pass2 = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc2) });
+    await waitFor(() => expect(pass2.result.current.isSuccess).toBe(true));
+    // Verify the deletion query included the previously hydrated ID `hydratedB`.
+    const lastDeletionFilters = mockQuery.mock.calls.at(-1)?.[0] as Array<{ '#e'?: string[] }>;
+    expect(lastDeletionFilters.some((f) => f['#e']?.includes(hydratedB))).toBe(true);
+    expect(pass2.result.current.series).toEqual([]);
+
+    // Subsequent offline outage still suppresses `restA`.
+    mockFetch.mockResolvedValueOnce(makeAResponse());
+    mockQuery.mockRejectedValueOnce(new Error('offline')).mockRejectedValueOnce(new Error('offline'));
+    const qc3 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const pass3 = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc3) });
+    await waitFor(() => expect(pass3.result.current.isSuccess).toBe(true));
+    expect(pass3.result.current.series).toEqual([]);
+
+    // Part B: REST recreation C (t=300) while lagging relay returns older B2 (t=200),
+    // then B2 is deleted -> C must NOT be marked deleted!
+    const restC = 'c'.repeat(64);
+    const laggingB2 = 'd'.repeat(64);
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: [{
+          event_id: restC,
+          kind: 30005,
+          pubkey: CREATOR,
+          d_tag: 'rest-ahead',
+          title: 'Recreation C',
+          description: '',
+          item_count: 1,
+          member_count: 0,
+          is_series: true,
+          updated_at: 300,
+          previews: [],
+        }],
+        pagination: { has_more: false },
+      }),
+    });
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: laggingB2,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 200,
+        content: '',
+        sig: '7'.repeat(128),
+        tags: [['d', 'rest-ahead'], ['title', 'Lagging B2'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+      }])
+      .mockResolvedValueOnce([]);
+    const qc4 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const pass4 = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc4) });
+    await waitFor(() => expect(pass4.result.current.isSuccess).toBe(true));
+
+    // Delete older laggingB2, relay now serves Recreation C -> C MUST remain visible!
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: [{
+          event_id: restC,
+          kind: 30005,
+          pubkey: CREATOR,
+          d_tag: 'rest-ahead',
+          title: 'Recreation C',
+          description: '',
+          item_count: 1,
+          member_count: 0,
+          is_series: true,
+          updated_at: 300,
+          previews: [],
+        }],
+        pagination: { has_more: false },
+      }),
+    });
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: restC,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 300,
+        content: '',
+        sig: '7'.repeat(128),
+        tags: [['d', 'rest-ahead'], ['title', 'Recreation C'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+      }])
+      .mockResolvedValueOnce([{
+        id: '6'.repeat(64),
+        pubkey: CREATOR,
+        kind: 5,
+        created_at: 250,
+        content: '',
+        sig: '8'.repeat(128),
+        tags: [['e', laggingB2]],
+      }]);
+    const qc5 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const pass5 = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc5) });
+    await waitFor(() => expect(pass5.result.current.isSuccess).toBe(true));
+    expect(pass5.result.current.series.map((s) => s.title)).toEqual(['Recreation C']);
   });
 
   it('allows circuit breaker recovery after the 30-second cooldown with pure read-only availability checks', () => {

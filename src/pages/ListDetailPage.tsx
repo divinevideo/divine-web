@@ -139,6 +139,8 @@ export default function ListDetailPage() {
     data: list,
     isLoading: listLoading,
     isFetching: listFetching,
+    isError: listError,
+    isPaused: listPaused,
     isFetchedAfterMount: listFetchedAfterMount,
     refetch: refetchList,
   } = useQuery({
@@ -284,13 +286,14 @@ export default function ListDetailPage() {
   // matching Divine Mobile's series chip link. Stay on the grid if the index is
   // malformed, out of range, or the requested episode is unavailable.
   const rawPlayIndex = searchParams.get('play');
-  const preferredEpisodeCoordinate = (
-    location.state as { seriesEpisodeCoordinate?: string } | null
-  )?.seriesEpisodeCoordinate;
+  const urlEpisodeCoordinate = searchParams.get('episode')?.trim() || undefined;
+  const preferredEpisodeCoordinate = urlEpisodeCoordinate
+    ?? (location.state as { seriesEpisodeCoordinate?: string } | null)?.seriesEpisodeCoordinate;
   const openedPlayParamRef = useRef<string | null>(null);
   const retriedStalePlayRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!rawPlayIndex || !/^\d+$/.test(rawPlayIndex)) {
+    const hasValidPlayIndex = Boolean(rawPlayIndex && /^\d+$/.test(rawPlayIndex));
+    if (!hasValidPlayIndex && !preferredEpisodeCoordinate) {
       openedPlayParamRef.current = null;
       retriedStalePlayRef.current = null;
       return;
@@ -299,12 +302,20 @@ export default function ListDetailPage() {
     if (!list || listFetching || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
       return;
     }
-    // Always confirm a coordinate-driven deep link against a post-mount relay fetch before
-    // autoplaying, so a warm cache cannot open a series that was converted or had the episode removed.
-    if (preferredEpisodeCoordinate && !listFetchedAfterMount && retriedStalePlayRef.current !== playRequestKey) {
-      retriedStalePlayRef.current = playRequestKey;
-      void refetchList();
-      return;
+    // Always confirm a coordinate-driven deep link against a successful post-mount relay fetch
+    // before autoplaying, so a warm cache cannot open a series that was converted, removed, or failed refresh.
+    if (preferredEpisodeCoordinate) {
+      if (!listFetchedAfterMount) {
+        if (retriedStalePlayRef.current !== playRequestKey) {
+          retriedStalePlayRef.current = playRequestKey;
+          void refetchList();
+        }
+        return;
+      }
+      if (listError || listPaused) {
+        openedPlayParamRef.current = playRequestKey;
+        return;
+      }
     }
     let resolvedIndex = -1;
     if (preferredEpisodeCoordinate) {
@@ -344,9 +355,11 @@ export default function ListDetailPage() {
     enterFullscreen,
     isSeries,
     list,
+    listError,
     listFetchedAfterMount,
     listFetching,
     listId,
+    listPaused,
     preferredEpisodeCoordinate,
     pubkey,
     rawPlayIndex,

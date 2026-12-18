@@ -100,8 +100,14 @@ describe('SeriesDiscoveryTab', () => {
 
     const ep1Link = screen.getByRole('link', { name: /Ep 1.*Garlic Toast.*Watched/i });
     const ep2Link = screen.getByRole('link', { name: /Ep 2.*Miso Ramen.*Next up/i });
-    expect(ep1Link).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen?play=0`);
-    expect(ep2Link).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen?play=1`);
+    expect(ep1Link).toHaveAttribute(
+      'href',
+      `/list/${CREATOR}/midnight-kitchen?play=0&episode=${encodeURIComponent(`34236:${CREATOR}:ep-1`)}`,
+    );
+    expect(ep2Link).toHaveAttribute(
+      'href',
+      `/list/${CREATOR}/midnight-kitchen?play=1&episode=${encodeURIComponent(`34236:${CREATOR}:ep-2`)}`,
+    );
     expect(ep2Link).toHaveAttribute('data-next-unwatched', 'true');
     expect(ep1Link).not.toHaveAttribute('data-next-unwatched', 'true');
   });

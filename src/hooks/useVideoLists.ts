@@ -255,7 +255,9 @@ export function useVideosInLists(videoId?: string, videoEventId?: string) {
 
       return deduplicateVideoLists(events);
     },
-    select: lists => videoId ? lists.filter(list => list.members.some(member => memberMatchesVideoId(member, videoId, videoEventId))) : [],
+    select: lists => videoId
+      ? lists.filter(list => !isSeriesList(list) && list.members.some(member => memberMatchesVideoId(member, videoId, videoEventId)))
+      : [],
     enabled: !!videoId,
     staleTime: 60000,
     gcTime: 300000,
@@ -450,7 +452,8 @@ export function useCreateVideoList() {
       await publishEvent({
         kind: 30005,
         content: '', // Empty for public lists
-        tags
+        tags,
+        expectedPubkey: user.pubkey,
       });
 
       // Return the created list data for optimistic update
@@ -543,7 +546,8 @@ export function useAddVideoToList() {
       await publishEvent({
         kind: 30005,
         content: '',
-        tags
+        tags,
+        expectedPubkey: user.pubkey,
       });
     },
     onSuccess: (_, variables) => {
@@ -604,7 +608,8 @@ export function useRemoveVideoFromList() {
       await publishEvent({
         kind: 30005,
         content: '',
-        tags
+        tags,
+        expectedPubkey: user.pubkey,
       });
     },
     onSuccess: (_, variables) => {
