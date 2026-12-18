@@ -1264,6 +1264,24 @@ verified badges remain visible. Both HTML entry surfaces preconnect to the canon
 REST API and media origins. HLS playback runtime code is imported only when a
 player needs an HLS source; MP4 playback and profile thumbnails do not load it.
 
+## Series Player
+
+A video names its series with a marked
+`["a", "30005:<creator>:<d-tag>", "", "series"]` tag, or Funnelcake's `series`
+field, and gets a series chip only once
+[`useSeriesLookup`](./src/hooks/useSeriesLookup.ts) confirms that the creator's
+kind `30005` list is a series holding it. That read is display-only: it takes
+what the relays answer in time, and a cached miss is revalidated once per
+episode. Opening a series puts a `FullscreenSeriesContext` (`series`,
+`seriesCoordinate`) on the fullscreen feed, which draws the episode strip and
+the all-episodes drawer. [`FullscreenFeedContext`](./src/contexts/FullscreenFeedContext.tsx)
+treats that context as part of the queue: a page that supplies videos without
+one clears the strip. The Notify bell edits the viewer's kind `30000`
+`d=notify` list. It reads the primary relay until EOSE and refuses to write
+when that read fails. Its replacement builds on the newest of that read and
+the list it last read or published, and is dated after the revision it
+replaces. The creator gets no bell on their own series.
+
 ## Unwatched Classics
 
 Discovery's Classics tab offers an optional “Unwatched videos only” switch in

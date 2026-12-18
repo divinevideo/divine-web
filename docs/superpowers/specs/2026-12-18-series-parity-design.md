@@ -59,7 +59,7 @@ Bring Divine Web to feature parity with Divine Mobile (`origin/main`) across all
   - Render `Ep N` overlay pill on each `VideoGrid` tile via an optional `episodeNumbers?: ReadonlyMap<string, number>` prop.
   - Support `?play=<zeroBasedListIndex>` (mobile deep-link format) in addition to `/play#<1-based>` so shared links open directly at the requested episode (staying on the grid if invalid/out-of-range/unavailable).
 - **Series fullscreen player (`FullscreenFeed` + `FullscreenFeedContext`)**:
-  - Extend `FullscreenFeedState` with optional `seriesContext?: FullscreenSeriesContext` (`series: VideoList`, `slots` mapping authoritative episode coordinates to resolved indices).
+  - Extend `FullscreenFeedState` with optional `seriesContext?: FullscreenSeriesContext` (`series: VideoList`, `seriesCoordinate: string`). The strip derives its episode slots from the series and the player queue (`buildSeriesEpisodeSlots`).
   - Render `SeriesEpisodeStrip` along the bottom of the fullscreen player: 44×72 episode tiles with `Ep N`, watched progress bar (full = watched, partial/active = playing with green border, empty = unwatched), "New" dot, an "All episodes" drawer trigger, and the `SeriesNotifyBell` tile at the end.
   - Render `SeriesEpisodesDrawer` listing every episode with thumbnail, title, `Ep N`, watched/playing/"New" badge, and click-to-jump.
   - Render `SeriesStartNudge` pill ("Jumping in at Ep N? Start from Ep 1") above the strip when eligible.
