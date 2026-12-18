@@ -240,7 +240,7 @@ export function ManageSeriesEpisodesDialog({
             <ScrollArea className="max-h-[55vh] pr-2">
               <ul className="space-y-2">
                 {draftEpisodes.map((entry, index) => {
-                  const displayNumber = index + 1;
+                  const displayNumber = reordered ? index + 1 : entry.episodeNumber;
                   const title = entry.video.title || entry.video.content || t('series.episodeTitleFallback', {
                     number: displayNumber,
                     defaultValue: 'Episode {{number}}',
