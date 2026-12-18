@@ -2271,6 +2271,13 @@ export class CashuWallet {
       // removed for that reason.
       if (this.paused) return;
       const outcome = await api.register(mint, walletPubkey);
+      // The same can happen while that request is on its way: a removal sent
+      // meanwhile reaches the server first and this registration lands after
+      // it. Take it back, or the address stays live with nothing left to ask.
+      if (outcome.status === 'registered' && this.paused) {
+        await api.unregister();
+        return;
+      }
       // Any other answer is the same for every mint.
       if (outcome.status !== 'mint-not-allowed') return;
     }

@@ -414,8 +414,12 @@ class FakeLightningServer implements LightningAddressApi {
     return this.registration;
   }
 
+  /** Called when a registration request leaves; the request waits for it. */
+  onRegister: () => void | Promise<void> = () => {};
+
   async register(mintUrl: string, walletPubkey: string): Promise<RegisterOutcome> {
     this.calls.push(`register ${mintUrl}`);
+    await this.onRegister();
     if (!this.enabled) return { status: 'unavailable' };
     if (!this.allowedMints.includes(mintUrl)) return { status: 'mint-not-allowed' };
     if (!this.hasUsername) return { status: 'no-username' };
@@ -3240,6 +3244,44 @@ describe('Lightning address', () => {
 
       expect(server.registration).toBeNull();
       expect(server.calls.some((call) => call.startsWith('register'))).toBe(false);
+    });
+
+    it('takes back a registration that lands after the account stopped being allowed to receive', async () => {
+      const server = new FakeLightningServer();
+      let mayNotReceive = false;
+      const s = setup({ lightningAddress: server, paused: () => mayNotReceive });
+      await s.wallet.load();
+
+      // The registration request is on its way when the account is marked and
+      // its registration removed. The removal reaches the server first.
+      let left = () => {};
+      const onItsWay = new Promise<void>((resolve) => { left = resolve; });
+      let arrive = () => {};
+      const held = new Promise<void>((resolve) => { arrive = resolve; });
+      server.onRegister = () => {
+        left();
+        return held;
+      };
+      const sync = s.wallet.syncLightningAddress();
+      await onItsWay;
+      mayNotReceive = true;
+      await server.unregister();
+      arrive();
+      await sync;
+
+      expect(server.registration).toBeNull();
+      expect(server.calls.filter((call) => call === 'unregister')).toHaveLength(2);
+    });
+
+    it('keeps a registration made while the account may receive', async () => {
+      const server = new FakeLightningServer();
+      const s = setup({ lightningAddress: server, paused: () => false });
+      await s.wallet.load();
+
+      await s.wallet.syncLightningAddress();
+
+      expect(server.registration).not.toBeNull();
+      expect(server.calls).not.toContain('unregister');
     });
 
     it('refreshes cached collection keys when another tab already reconciled a replacement wallet', async () => {
