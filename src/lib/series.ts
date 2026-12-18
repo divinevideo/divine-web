@@ -99,8 +99,7 @@ export function extractSeriesCoordinateFromTags(
 
 /** Whether the list carries the `["series", "true"]` marker. */
 export function isSeriesList(list: VideoList): boolean {
-  return Array.isArray(list.sourceTags)
-    && list.sourceTags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+  return list.sourceTags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
 }
 
 /**
