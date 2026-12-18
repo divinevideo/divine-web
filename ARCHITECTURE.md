@@ -1044,7 +1044,7 @@ locally published deletion requests remain usable. When it is available,
 IndexedDB stays authoritative and its per-kind TTL still turns an expired
 event into a cache miss.
 List creation, updates, and list-targeted deletions go through
-[`src/lib/publishListToPrimary.ts`](./src/lib/publishListToPrimary.ts).
+[`src/lib/publishToPrimary.ts`](./src/lib/publishToPrimary.ts).
 The hook signs once and requires acceptance from the canonical Divine primary
 before reporting success. Transient failures get at most three attempts, each
 with a fresh five-second deadline and delays of one then two seconds; explicit
@@ -1286,7 +1286,7 @@ one clears the strip. The Notify bell edits the viewer's kind `30000`
 when that read fails. The bell is unavailable if the viewer disables that relay. Its replacement builds on the newest of that read and
 the list it last read or published, and is dated after the revision it
 replaces. The signing account must match the viewer who initiated the update.
-The creator gets no bell on their own series.
+The creator gets no bell on their own series. Publishing a series episode requires primary relay acceptance before updating the series list.
 
 ## Unwatched Classics
 

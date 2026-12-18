@@ -217,7 +217,7 @@ export function useCreateSeries() {
       const id = generateSeriesId();
       const tags = buildNewSeriesTags({ id, name: trimmedName, description });
 
-      // useNostrPublish routes kind 30005 through publishListToPrimary and rejects
+      // useNostrPublish routes kind 30005 through publishToPrimary and rejects
       // if the primary relay does not accept the event.
       const published = await publishEvent({
         kind: SERIES_LIST_KIND,

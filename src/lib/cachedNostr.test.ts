@@ -4,7 +4,7 @@ import { NPool, type NostrFilter, type NostrRelayEVENT, type NostrRelayEOSE } fr
 import { matchFilters } from 'nostr-tools';
 import { buildEventRouter, buildReqRouter, type RoutingContext } from '@/lib/relayRouting';
 import { getRelayUrls, PROFILE_RELAYS } from '@/config/relays';
-import { publishListToPrimary } from '@/lib/publishListToPrimary';
+import { publishToPrimary } from '@/lib/publishToPrimary';
 
 const { mockEventCache } = vi.hoisted(() => ({
   mockEventCache: {
@@ -431,7 +431,7 @@ describe('createCachedNostr', () => {
     vi.useFakeTimers();
     try {
       const { nostr } = relayPool(routingContext, url => url !== routingContext.relayUrl);
-      const outcome = publishListToPrimary(nostr, listEvent).then(() => undefined, error => error);
+      const outcome = publishToPrimary(nostr, listEvent).then(() => undefined, error => error);
 
       await vi.advanceTimersByTimeAsync(3000);
 

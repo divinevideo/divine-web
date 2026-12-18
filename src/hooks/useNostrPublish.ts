@@ -4,7 +4,7 @@ import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import { useCurrentUser } from "./useCurrentUser";
 import { useAppContext } from '@/hooks/useAppContext';
 import { PRIMARY_RELAY } from '@/config/relays';
-import { isListPublication, publishListToPrimary } from '@/lib/publishListToPrimary';
+import { requiresPrimaryPublication, publishToPrimary } from '@/lib/publishToPrimary';
 import { debugLog } from '@/lib/debug';
 
 import type { NostrEvent } from "@nostrify/nostrify";
@@ -23,9 +23,9 @@ export function useNostrPublish(): UseMutationResult<NostrEvent> {
         if (t.expectedPubkey && user.pubkey !== t.expectedPubkey) {
           throw new Error('Account changed before publishing');
         }
-        const requiresPrimary = isListPublication(t);
+        const requiresPrimary = requiresPrimaryPublication(t);
         if (requiresPrimary && config.disabledPresetUrls?.includes(PRIMARY_RELAY.url)) {
-          throw new Error('Enable the Divine primary relay to save lists');
+          throw new Error('Enable the Divine primary relay to save lists or series episodes');
         }
         const tags = t.tags ?? [];
 
@@ -46,7 +46,7 @@ export function useNostrPublish(): UseMutationResult<NostrEvent> {
         }
 
         if (requiresPrimary) {
-          await publishListToPrimary(nostr, event);
+          await publishToPrimary(nostr, event);
           void nostr.event(event, { signal: AbortSignal.timeout(5000) })
             .catch(error => debugLog('[useNostrPublish] Backup replication failed:', error));
         } else {

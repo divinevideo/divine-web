@@ -16,11 +16,14 @@ import {
 
 const mockQuery = vi.fn();
 const mockPublish = vi.fn();
+const mockRelay = vi.fn();
+let useRelaySource = false;
 
 vi.mock('@nostrify/react', () => ({
   useNostr: () => ({
     nostr: {
       query: mockQuery,
+      ...(useRelaySource ? { relay: mockRelay } : {}),
     },
   }),
 }));
@@ -47,6 +50,7 @@ describe('useSeriesMutations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetSeriesMutationCacheForTests();
+    useRelaySource = false;
   });
 
   it('creates a series only after relay acceptance and rejects without caching on relay failure', async () => {
@@ -401,6 +405,40 @@ describe('useSeriesMutations', () => {
     expect(confirmed.cleanupFailed).toEqual([]);
     expect(mockPublish.mock.calls[2]?.[0].tags).toContainEqual(['d', 'real-old-series']);
     expect(mockPublish.mock.calls[2]?.[0].tags).not.toContainEqual(['a', `34236:${OWNER}:ep-1`]);
+  });
+
+  it('does not replace video tags from a primary read that closes before EOSE', async () => {
+    useRelaySource = true;
+    const targetSeries: VideoList = {
+      id: 'target-series', name: 'Target', pubkey: OWNER, createdAt: 100,
+      members: [], memberCount: 0, videoCoordinates: [], public: true,
+      sourceTags: [['d', 'target-series'], ['series', 'true']],
+    };
+    const video: NostrEvent = {
+      id: '2'.repeat(64), pubkey: OWNER, kind: 34236, created_at: 150,
+      content: 'Episode', sig: '3'.repeat(128), tags: [['d', 'ep-1']],
+    };
+    const list: NostrEvent = {
+      id: '4'.repeat(64), pubkey: OWNER, kind: 30005, created_at: 100,
+      content: '', sig: '5'.repeat(128), tags: targetSeries.sourceTags,
+    };
+    mockRelay.mockReturnValue({ req: async function* (filters: Array<{ kinds?: number[] }>) {
+      if (filters[0].kinds?.includes(34236)) {
+        yield ['EVENT', 'sub', video];
+        yield ['CLOSED', 'sub', 'disconnected'];
+      } else {
+        yield ['EVENT', 'sub', list];
+        yield ['EOSE', 'sub'];
+      }
+    } });
+    const { result } = renderHook(() => useAddPublishedVideosToSeries(), {
+      wrapper: createWrapper(new QueryClient()),
+    });
+    const outcome = await act(async () => result.current.mutateAsync({
+      targetSeries, videos: [{ id: video.id, pubkey: OWNER, vineId: 'ep-1' }],
+    }));
+    expect(outcome.failed.map((item) => item.coordinate)).toEqual([`34236:${OWNER}:ep-1`]);
+    expect(mockPublish).not.toHaveBeenCalled();
   });
 
   it('does not republish a video when the target series has been deleted since the picker opened', async () => {
