@@ -11,7 +11,10 @@ import {
 } from '@/components/ui/dialog';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
-import type { SeriesEpisodeSlot } from '@/lib/seriesEpisodeSlots';
+import {
+  shouldMaskSeriesEpisodeThumbnail,
+  type SeriesEpisodeSlot,
+} from '@/lib/seriesEpisodeSlots';
 import { cn } from '@/lib/utils';
 
 interface SeriesEpisodesDrawerProps {
@@ -19,6 +22,7 @@ interface SeriesEpisodesDrawerProps {
   onOpenChange: (open: boolean) => void;
   series: VideoList;
   slots: readonly SeriesEpisodeSlot[];
+  discoveredAgeRestrictedIds?: ReadonlySet<string>;
   onSelectEpisode: (playerIndex: number) => void;
 }
 
@@ -27,6 +31,7 @@ export function SeriesEpisodesDrawer({
   onOpenChange,
   series,
   slots,
+  discoveredAgeRestrictedIds,
   onSelectEpisode,
 }: SeriesEpisodesDrawerProps) {
   const { t } = useTranslation();
@@ -82,7 +87,7 @@ export function SeriesEpisodesDrawer({
                   )}
                 >
                   <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-muted">
-                    {slot.video?.thumbnailUrl ? (
+                    {slot.video?.thumbnailUrl && !shouldMaskSeriesEpisodeThumbnail(slot.video, discoveredAgeRestrictedIds) ? (
                       <img
                         src={slot.video.thumbnailUrl}
                         alt=""

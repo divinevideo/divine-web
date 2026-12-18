@@ -384,4 +384,61 @@ describe('SeriesEpisodeStrip', () => {
     fireEvent.click(screen.getByRole('button', { name: /Ep 3.*Chapter 3/i }));
     expect(onSelectEpisode).toHaveBeenCalledWith(2);
   });
+
+  it('masks thumbnails in both the strip and drawer for age-restricted, content-warned, and runtime-discovered gated episodes', () => {
+    const fourEpisodeSeries: VideoList = {
+      ...series,
+      members: [
+        ...series.members,
+        { type: 'a', value: `34236:${CREATOR}:ep-4` },
+      ],
+      memberCount: 4,
+      videoCoordinates: [
+        ...series.videoCoordinates,
+        `34236:${CREATOR}:ep-4`,
+      ],
+    };
+    const safeEp1 = makeVideo(1);
+    const ageRestrictedEp2: ParsedVideoData = { ...makeVideo(2), ageRestricted: true };
+    const contentWarnedEp3: ParsedVideoData = { ...makeVideo(3), contentWarnings: ['nudity'] };
+    const discoveredEp4 = makeVideo(4);
+    localStorage.setItem(
+      'discovered-age-restricted-video-ids',
+      JSON.stringify([`${CREATOR}:34236:ep-4`]),
+    );
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={fourEpisodeSeries}
+          seriesCoordinate={SERIES_COORD}
+          videos={[safeEp1, ageRestrictedEp2, contentWarnedEp3, discoveredEp4]}
+          currentIndex={0}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+
+    const stripEp1 = screen.getByRole('button', { name: /^Episode 1/ });
+    const stripEp2 = screen.getByRole('button', { name: /^Episode 2/ });
+    const stripEp3 = screen.getByRole('button', { name: /^Episode 3/ });
+    const stripEp4 = screen.getByRole('button', { name: /^Episode 4/ });
+
+    expect(stripEp1.querySelector('img')).toHaveAttribute('src', safeEp1.thumbnailUrl);
+    expect(stripEp2.querySelector('img')).toBeNull();
+    expect(stripEp3.querySelector('img')).toBeNull();
+    expect(stripEp4.querySelector('img')).toBeNull();
+
+    // Open all-episodes drawer and verify the same masking applies there too.
+    fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
+    const drawerEp1 = screen.getByRole('button', { name: /Ep 1.*Chapter 1/i });
+    const drawerEp2 = screen.getByRole('button', { name: /Ep 2.*Chapter 2/i });
+    const drawerEp3 = screen.getByRole('button', { name: /Ep 3.*Chapter 3/i });
+    const drawerEp4 = screen.getByRole('button', { name: /Ep 4.*Chapter 4/i });
+
+    expect(drawerEp1.querySelector('img')).toHaveAttribute('src', safeEp1.thumbnailUrl);
+    expect(drawerEp2.querySelector('img')).toBeNull();
+    expect(drawerEp3.querySelector('img')).toBeNull();
+    expect(drawerEp4.querySelector('img')).toBeNull();
+  });
 });

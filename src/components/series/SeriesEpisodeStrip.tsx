@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ListBullets } from '@phosphor-icons/react';
+import { FilmStrip, ListBullets } from '@phosphor-icons/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useWatchHistoryScope } from '@/hooks/useWatchHistoryScope';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
-import { buildSeriesEpisodeSlots } from '@/lib/seriesEpisodeSlots';
+import { buildSeriesEpisodeSlots, shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import {
   markSeriesStartNudgeShown,
   shouldOfferStartFromFirstEpisode,
@@ -19,6 +19,17 @@ import type { ParsedVideoData } from '@/types/video';
 import { SeriesEpisodesDrawer } from './SeriesEpisodesDrawer';
 import { SeriesNotifyBell } from './SeriesNotifyBell';
 import { SeriesStartNudge } from './SeriesStartNudge';
+
+const DISCOVERED_AGE_RESTRICTED_KEY = 'discovered-age-restricted-video-ids';
+
+function readDiscoveredAgeRestrictedIds(): Set<string> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(DISCOVERED_AGE_RESTRICTED_KEY) ?? '[]');
+    return new Set(Array.isArray(raw) ? raw.filter((id): id is string => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
 
 interface SeriesEpisodeStripProps {
   series: VideoList;
@@ -79,6 +90,7 @@ export function SeriesEpisodeStrip({
     });
   }, [currentIndex, scope, series, videos]);
 
+  const discoveredAgeRestrictedIds = readDiscoveredAgeRestrictedIds();
   const activeSlot = slots.find((slot) => slot.progress === 'playing');
   const [nudgeEpisode, setNudgeEpisode] = useState<number | null>(null);
   const nudgeDecidedRef = useRef<string | null>(null);
@@ -201,6 +213,9 @@ export function SeriesEpisodeStrip({
                 ? t('series.newBadge', { defaultValue: 'New' })
                 : null;
 
+            const showThumbnail = Boolean(slot.video?.thumbnailUrl)
+              && !shouldMaskSeriesEpisodeThumbnail(slot.video, discoveredAgeRestrictedIds);
+
             return (
               <li key={slot.number} className="shrink-0">
                 <button
@@ -219,14 +234,21 @@ export function SeriesEpisodeStrip({
                       : 'border-white/20 hover:border-white/60',
                   )}
                 >
-                  {slot.video?.thumbnailUrl && (
+                  {showThumbnail ? (
                     <img
-                      src={slot.video.thumbnailUrl}
+                      src={slot.video!.thumbnailUrl}
                       alt=""
                       loading="lazy"
                       decoding="async"
                       className="h-full w-full object-cover"
                     />
+                  ) : (
+                    <div
+                      className="flex h-full w-full items-center justify-center text-white/40"
+                      aria-hidden="true"
+                    >
+                      <FilmStrip className="h-4 w-4" />
+                    </div>
                   )}
                   <div className="absolute inset-0 bg-black/35" aria-hidden="true" />
                   {slot.isNew && (
@@ -276,6 +298,7 @@ export function SeriesEpisodeStrip({
         onOpenChange={setDrawerOpen}
         series={series}
         slots={slots}
+        discoveredAgeRestrictedIds={discoveredAgeRestrictedIds}
         onSelectEpisode={handleSelectEpisode}
       />
     </div>

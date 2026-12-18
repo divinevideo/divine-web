@@ -1,9 +1,34 @@
 // ABOUTME: Maps a series' authoritative episode list onto player videos with watched, playing, and New state
 
+import { contentWarningsRequireAge } from '@/lib/contentWarnings';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { getSeriesEpisodeCoordinates } from '@/lib/series';
 import { videoAddress } from '@/lib/videoAddress';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
+
+/**
+ * Whether an episode's raw `<img>` thumbnail must be masked with a neutral placeholder
+ * in the series strip and all-episodes drawer:
+ * - Age-restricted videos require authenticated media requests and must never leak
+ *   thumbnails to signed-out/unverified viewers (or render broken for verified adults).
+ * - Content-warned episodes (both 18+ age-requiring and self-labelled warnings) must
+ *   not leak uncovered thumbnails beside or over a gated player.
+ */
+export function shouldMaskSeriesEpisodeThumbnail(
+  video: Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'contentWarnings'> | undefined,
+  discoveredAgeRestrictedIds?: ReadonlySet<string>,
+): boolean {
+  if (!video) return false;
+  if (video.ageRestricted === true) return true;
+  if (contentWarningsRequireAge(video.contentWarnings)) return true;
+  if (video.contentWarnings && video.contentWarnings.length > 0) return true;
+  if (discoveredAgeRestrictedIds && discoveredAgeRestrictedIds.size > 0) {
+    if (discoveredAgeRestrictedIds.has(video.id) || discoveredAgeRestrictedIds.has(videoAddress(video))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export type SeriesEpisodeProgress = 'unwatched' | 'playing' | 'watched';
 
