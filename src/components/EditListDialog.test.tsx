@@ -52,7 +52,7 @@ describe('EditListDialog', () => {
     mockUpdateList.mockResolvedValue(undefined);
   });
 
-  it('does not offer collaborators, even on a list that already has them', () => {
+  it('offers no way to make a list collaborative, even one that already is', () => {
     render(
       <EditListDialog
         open
@@ -96,5 +96,55 @@ describe('EditListDialog', () => {
     const [saved] = mockUpdateList.mock.calls[0];
     expect(saved.isCollaborative).toBeFalsy();
     expect(saved.allowedCollaborators).toBeUndefined();
+  });
+
+  it('offers no way to remove collaborators from a list that has none', () => {
+    render(<EditListDialog open onClose={vi.fn()} list={buildList()} />);
+
+    expect(screen.queryByText('editListDialog.collaboratorsLabel')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'editListDialog.removeCollaboratorsButton' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('removes the collaborators of a list when the owner asks to', async () => {
+    render(
+      <EditListDialog
+        open
+        onClose={vi.fn()}
+        list={buildList({ isCollaborative: true, allowedCollaborators: [COLLABORATOR] })}
+      />,
+    );
+
+    expect(screen.getByText('editListDialog.collaboratorsHelp')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'editListDialog.removeCollaboratorsButton' }));
+    expect(screen.getByText('editListDialog.collaboratorsRemovedHelp')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /editListDialog\.saveButton/ }));
+
+    await waitFor(() => expect(mockUpdateList).toHaveBeenCalledTimes(1));
+    expect(mockUpdateList).toHaveBeenCalledWith(expect.objectContaining({
+      isCollaborative: false,
+      allowedCollaborators: [],
+    }));
+  });
+
+  it('keeps the collaborators when the owner changes their mind', async () => {
+    render(
+      <EditListDialog
+        open
+        onClose={vi.fn()}
+        list={buildList({ isCollaborative: true, allowedCollaborators: [COLLABORATOR] })}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'editListDialog.removeCollaboratorsButton' }));
+    fireEvent.click(screen.getByRole('button', { name: 'editListDialog.keepCollaboratorsButton' }));
+    fireEvent.click(screen.getByRole('button', { name: /editListDialog\.saveButton/ }));
+
+    await waitFor(() => expect(mockUpdateList).toHaveBeenCalledTimes(1));
+    expect(mockUpdateList).toHaveBeenCalledWith(expect.objectContaining({
+      isCollaborative: true,
+      allowedCollaborators: [COLLABORATOR],
+    }));
   });
 });

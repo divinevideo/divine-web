@@ -36,7 +36,13 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
   const [playOrder, setPlayOrder] = useState<PlayOrder>('chronological');
   const [tags, setTags] = useState<string[]>([]);
   const [currentTag, setCurrentTag] = useState('');
+  const [removeCollaborators, setRemoveCollaborators] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Creating collaborators is not offered, but an owner can still take away
+  // the access of the ones a list already names.
+  const hasCollaborators =
+    !!list.isCollaborative && (list.allowedCollaborators?.length ?? 0) > 0;
 
   // Reset form fields when list prop changes
   useEffect(() => {
@@ -47,6 +53,7 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
       setPlayOrder(list.playOrder || 'chronological');
       setTags(list.tags || []);
       setCurrentTag('');
+      setRemoveCollaborators(false);
     }
   }, [list]);
 
@@ -83,9 +90,9 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
         sourceTags: list.sourceTags,
         tags: tags.length > 0 ? tags : undefined,
         playOrder,
-        // Keep what the list already has: the dialog no longer offers collaborators.
-        isCollaborative: list.isCollaborative,
-        allowedCollaborators: list.allowedCollaborators,
+        // Keep what the list already has unless the owner removed them.
+        isCollaborative: removeCollaborators ? false : list.isCollaborative,
+        allowedCollaborators: removeCollaborators ? [] : list.allowedCollaborators,
         thumbnailEventId: list.thumbnailEventId,
       });
 
@@ -233,6 +240,31 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
               </div>
             )}
           </div>
+
+          {hasCollaborators && (
+            <div className="space-y-2">
+              <Label>{t('editListDialog.collaboratorsLabel')}</Label>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {removeCollaborators
+                    ? t('editListDialog.collaboratorsRemovedHelp')
+                    : t('editListDialog.collaboratorsHelp')}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRemoveCollaborators(!removeCollaborators)}
+                  disabled={isSaving}
+                  className="shrink-0"
+                >
+                  {removeCollaborators
+                    ? t('editListDialog.keepCollaboratorsButton')
+                    : t('editListDialog.removeCollaboratorsButton')}
+                </Button>
+              </div>
+            </div>
+          )}
 
           <div className="flex gap-2 pt-4 sticky bottom-0 bg-background">
             <Button
