@@ -316,3 +316,43 @@ export interface FunnelcakeRecommendationsResponse {
   next_cursor: string | null;
   fallback_applied: boolean;
 }
+
+export interface FunnelcakeListPreview {
+  id: string;
+  pubkey: string;
+  title?: string;
+  thumbnail?: string;
+}
+
+export interface FunnelcakeListCard {
+  event_id: string;
+  kind: number;
+  pubkey: string;
+  d_tag: string;
+  title?: string;
+  description?: string;
+  image?: string;
+  item_count: number;
+  member_count?: number;
+  is_series?: boolean;
+  video_count?: number;
+  loop_sum?: number;
+  thumbnails?: string[];
+  previews?: FunnelcakeListPreview[];
+  updated_at?: string | number;
+}
+
+export interface FunnelcakeListDiscoverOptions {
+  kind: 30000 | 30005;
+  series?: 'only' | 'exclude';
+  limit?: number;
+  cursor?: string;
+}
+
+export interface FunnelcakeListDiscoverResponse {
+  data: FunnelcakeListCard[];
+  pagination?: {
+    next_cursor?: string | null;
+    has_more?: boolean;
+  };
+}
