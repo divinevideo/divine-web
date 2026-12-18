@@ -6,6 +6,7 @@ import { SHORT_VIDEO_KIND, VIDEO_KINDS, type ParsedVideoData, type RepostMetadat
 import type { VideoMetadata, VideoEvent, ProofModeData, ProofModeLevel } from '@/types/video';
 import { getVideoStickerFields } from '@/lib/videoStickers';
 import { getContentWarningFields } from '@/lib/contentWarnings';
+import { extractSeriesCoordinateFromTags } from '@/lib/series';
 
 // Common video file extensions - used only as hints, not requirements
 const _VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov', '.gif', '.m3u8', '.mpd', '.avi', '.mkv', '.ogv', '.ogg'];
@@ -766,6 +767,7 @@ export function parseVideoEvents(events: NostrEvent[]): ParsedVideoData[] {
       isVineMigrated: isVineMigrated(event),
       textTrackRef: textTrack?.ref,
       textTrackLanguage: textTrack?.language,
+      seriesCoordinate: extractSeriesCoordinateFromTags(event.tags, event.pubkey),
       ...getVideoStickerFields(event.tags),
       ...getContentWarningFields(event.tags),
       reposts: [],

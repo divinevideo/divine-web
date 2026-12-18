@@ -177,6 +177,8 @@ export interface ParsedVideoData {
   // The video this one replies to, from its NIP-22 root tags: a
   // `kind:pubkey:d` address or an event id (absent when it is no video reply)
   replyRootRouteId?: string;
+  // Series list coordinate ("30005:<creator>:<d-tag>") when this video is an episode
+  seriesCoordinate?: string;
 
   // Original Nostr event for full source viewing
   originalEvent?: NostrEvent;

@@ -16,6 +16,7 @@ import {
   parseVideoEvent,
 } from '@/lib/videoParser';
 import { getContentWarningFields } from '@/lib/contentWarnings';
+import { extractSeriesCoordinateFromTags } from '@/lib/series';
 
 /**
  * Parse a video event into the ParsedVideoData shape used by list and pinned
@@ -50,6 +51,7 @@ export function parseVideoDataFromEvent(event: NostrEvent): ParsedVideoData | nu
     proofMode: getProofModeData(event),
     origin: getOriginPlatform(event),
     isVineMigrated: isVineMigrated(event),
+    seriesCoordinate: extractSeriesCoordinateFromTags(event.tags, event.pubkey),
     ...getContentWarningFields(event.tags),
     reposts: [],
   };
