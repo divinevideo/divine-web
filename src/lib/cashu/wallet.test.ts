@@ -1668,6 +1668,63 @@ describe('nutzaps', () => {
     expect(s.wallet.getSnapshot().total).toBe(100);
   });
 
+  it('locks no ecash and clears the pending op if paused or expired during the journal write', async () => {
+    // 1. Account restricted while the lock journal write is in flight.
+    let paused = false;
+    const pausedCase = sender({ paused: () => paused });
+    await pausedCase.wallet.load();
+    await fund(pausedCase, 100);
+    const origPausedUpdate = pausedCase.store.update.bind(pausedCase.store);
+    vi.spyOn(pausedCase.store, 'update').mockImplementation(async (change) => {
+      const next = await origPausedUpdate(change);
+      if (!paused && next.pendingOps.some((op) => op.kind === 'lock')) {
+        paused = true;
+      }
+      return next;
+    });
+    const origPausedSendLocked = pausedCase.mint.sendLocked.bind(pausedCase.mint);
+    let pausedSwapSubmitted = false;
+    vi.spyOn(pausedCase.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      pausedSwapSubmitted = true;
+      return origPausedSendLocked(m, p, a, l);
+    });
+    expect(await pausedCase.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => recipientInfo(),
+    })).toEqual({ status: 'failed', reason: 'paused' });
+    expect(pausedSwapSubmitted).toBe(false);
+    expect((await pausedCase.store.read()).pendingOps).toHaveLength(0);
+    expect(pausedCase.wallet.getSnapshot().total).toBe(100);
+
+    // 2. Routing expires while the lock journal write is in flight.
+    let clockMs = 1_765_500_000_000;
+    const expiredCase = sender({ now: () => clockMs });
+    await expiredCase.wallet.load();
+    await fund(expiredCase, 100);
+    const origExpiredUpdate = expiredCase.store.update.bind(expiredCase.store);
+    vi.spyOn(expiredCase.store, 'update').mockImplementation(async (change) => {
+      const next = await origExpiredUpdate(change);
+      if (clockMs < 1_765_500_010_000 && next.pendingOps.some((op) => op.kind === 'lock')) {
+        clockMs = 1_765_500_010_000;
+      }
+      return next;
+    });
+    const origExpiredSendLocked = expiredCase.mint.sendLocked.bind(expiredCase.mint);
+    let expiredSwapSubmitted = false;
+    vi.spyOn(expiredCase.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      expiredSwapSubmitted = true;
+      return origExpiredSendLocked(m, p, a, l);
+    });
+    const expiringInfo = { ...recipientInfo(), expiresAt: 1_765_500_010 };
+    expect(await expiredCase.wallet.sendNutzap(expiringInfo, 21, target, '', {
+      refreshRouting: async () => expiringInfo,
+    })).toEqual({ status: 'failed', reason: 'routing-expired' });
+    expect(expiredSwapSubmitted).toBe(false);
+    expect((await expiredCase.store.read()).pendingOps).toHaveLength(0);
+    expect(expiredCase.wallet.getSnapshot().total).toBe(100);
+  });
+
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {
     const s = sender();
     await s.wallet.load();

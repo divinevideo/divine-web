@@ -1742,16 +1742,39 @@ export class CashuWallet {
           amount,
           activeInfo.lockPubkey,
           async (outputs, spends) => {
+            const abortReason = (): 'paused' | 'routing-expired' | null => {
+              if (this.paused) return 'paused';
+              if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+                return 'routing-expired';
+              }
+              return null;
+            };
             // Asked again at the last point before anything is committed.
-            if (this.paused) throw new PreCommitAbort('paused');
-            if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
-              throw new PreCommitAbort('routing-expired');
-            }
+            const beforeRecord = abortReason();
+            if (beforeRecord) throw new PreCommitAbort(beforeRecord);
             try {
               await recordLock(outputs, spends);
             } catch (error) {
               const detail = error instanceof Error ? error.message : undefined;
               throw new PreCommitAbort('storage-error', detail);
+            }
+            // Recheck immediately after the async journal write so a restriction
+            // or routing expiry that landed during storage never dispatches a swap.
+            const afterRecord = abortReason();
+            if (afterRecord) {
+              try {
+                await this.update((next) => {
+                  forgetOperation(next, operationId);
+                });
+              } catch (error) {
+                if (afterRecord === 'paused') {
+                  console.warn('[cashu] Wallet housekeeping step failed', error);
+                  throw new PreCommitAbort('paused');
+                }
+                const detail = error instanceof Error ? error.message : undefined;
+                throw new PreCommitAbort('storage-error', detail);
+              }
+              throw new PreCommitAbort(afterRecord);
             }
           },
         );
