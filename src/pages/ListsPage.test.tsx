@@ -117,4 +117,40 @@ describe('ListsPage', () => {
 
     expect(screen.getByRole('dialog', { name: 'Create video list' })).toBeInTheDocument();
   });
+
+  it('excludes video series from ordinary video-list tabs', () => {
+    const owner = 'a'.repeat(64);
+    mockUseVideoLists.mockReturnValue({
+      data: [
+        {
+          id: 'my-series',
+          name: 'Hidden Series',
+          pubkey: owner,
+          createdAt: 200,
+          members: [{ type: 'a', value: `34236:${owner}:ep-1` }],
+          memberCount: 1,
+          videoCoordinates: [`34236:${owner}:ep-1`],
+          public: true,
+          sourceTags: [['d', 'my-series'], ['series', 'true']],
+        },
+        {
+          id: 'my-playlist',
+          name: 'Ordinary Playlist',
+          pubkey: owner,
+          createdAt: 100,
+          members: [],
+          memberCount: 0,
+          videoCoordinates: [],
+          public: true,
+          sourceTags: [['d', 'my-playlist']],
+        },
+      ],
+      isLoading: false,
+    });
+
+    renderPage();
+
+    expect(screen.getByText('Ordinary Playlist')).toBeInTheDocument();
+    expect(screen.queryByText('Hidden Series')).not.toBeInTheDocument();
+  });
 });

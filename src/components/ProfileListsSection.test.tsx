@@ -64,4 +64,36 @@ describe('ProfileListsSection', () => {
       `/profile/${nip19.npubEncode(OWNER)}/lists`,
     );
   });
+
+  it('excludes public series with episodes that belong to the profile Series shelf', () => {
+    mockUseVideoLists.mockReturnValue(listResult([
+      {
+        id: 'my-series',
+        name: 'Midnight Kitchen',
+        pubkey: OWNER,
+        createdAt: 50,
+        members: [{ type: 'a', value: `34236:${OWNER}:ep-1` }],
+        memberCount: 1,
+        videoCoordinates: [`34236:${OWNER}:ep-1`],
+        public: true,
+        sourceTags: [['d', 'my-series'], ['series', 'true']],
+      },
+      {
+        id: 'ordinary',
+        name: 'Ordinary playlist',
+        pubkey: OWNER,
+        createdAt: 20,
+        members: [],
+        memberCount: 0,
+        videoCoordinates: [],
+        public: true,
+        sourceTags: [['d', 'ordinary']],
+      },
+    ]));
+
+    render(<ProfileListsSection pubkey={OWNER} />, { wrapper: MemoryRouter });
+
+    expect(screen.getByText('Ordinary playlist')).toBeInTheDocument();
+    expect(screen.queryByText('Midnight Kitchen')).not.toBeInTheDocument();
+  });
 });

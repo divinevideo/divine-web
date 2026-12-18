@@ -28,6 +28,7 @@ import { useToast } from '@/hooks/useToast';
 import { buildListPath } from '@/lib/eventRouting';
 import { SHORT_VIDEO_KIND } from '@/types/video';
 import { memberMatchesCoordinate, memberMatchesVideoId } from '@/lib/parseVideoListFromEvent';
+import { isSeriesList } from '@/lib/series';
 
 interface AddToListDialogProps {
   videoId: string;
@@ -48,8 +49,10 @@ export function AddToListDialog({
   const { user } = useCurrentUser();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data: userLists, isLoading: listsLoading } = useVideoLists(user?.pubkey);
-  const { data: publicLists, isLoading: publicListsLoading } = useVideosInLists(videoId, videoEventId);
+  const { data: rawUserLists, isLoading: listsLoading } = useVideoLists(user?.pubkey);
+  const { data: rawPublicLists, isLoading: publicListsLoading } = useVideosInLists(videoId, videoEventId);
+  const userLists = rawUserLists?.filter((list) => !isSeriesList(list));
+  const publicLists = rawPublicLists?.filter((list) => !isSeriesList(list));
   const addToList = useAddVideoToList();
   const createList = useCreateVideoList();
 
