@@ -197,7 +197,7 @@ export function SeriesEpisodeStrip({
             const label = status ? `${episodeLabel}, ${status}` : episodeLabel;
 
             return (
-              <li key={slot.coordinate} className="shrink-0">
+              <li key={slot.number} className="shrink-0">
                 <button
                   type="button"
                   disabled={!playable}

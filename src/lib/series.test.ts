@@ -207,6 +207,23 @@ describe('getSeriesEpisodeNumber and filterSeriesEpisodes', () => {
     ]);
   });
 
+  it('lists a repeated episode once, where it first appears, numbering like the app', () => {
+    // The app keeps the repeat in its numbering (Ep 3 below is the second ep-1, so
+    // ep-2-b is Ep 4), and its grid plays each video once, at its first position.
+    const episodes = ['ep-1', 'ep-2', 'ep-1', 'ep-2-b'].map((dTag) => `34236:${CREATOR}:${dTag}`);
+    const list = videoList({ videoCoordinates: episodes });
+    const v1 = { id: 'v1', pubkey: CREATOR, vineId: 'ep-1' };
+    const v2 = { id: 'v2', pubkey: CREATOR, vineId: 'ep-2' };
+    const v4 = { id: 'v4', pubkey: CREATOR, vineId: 'ep-2-b' };
+
+    expect(filterSeriesEpisodes(list, [v4, v2, v1])).toEqual([
+      { video: v1, episodeNumber: 1, listIndex: 0, coordinate: episodes[0] },
+      { video: v2, episodeNumber: 2, listIndex: 1, coordinate: episodes[1] },
+      { video: v4, episodeNumber: 4, listIndex: 3, coordinate: episodes[3] },
+    ]);
+    expect(getSeriesEpisodeNumber(list, v4)).toMatchObject({ episodeNumber: 4, totalEpisodes: 4 });
+  });
+
   it('builds coordinates and deep-link play URLs', () => {
     expect(buildSeriesCoordinate(CREATOR.toUpperCase(), 'part-one')).toBe(`30005:${CREATOR}:part-one`);
     expect(buildSeriesPlayUrl(CREATOR, 'my series', { listIndex: 2 })).toBe(`/list/${CREATOR}/my%20series?play=2`);

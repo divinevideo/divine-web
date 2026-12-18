@@ -65,7 +65,7 @@ export function SeriesEpisodesDrawer({
 
               return (
                 <button
-                  key={slot.coordinate}
+                  key={slot.number}
                   type="button"
                   disabled={!playable}
                   onClick={() => {

@@ -262,6 +262,37 @@ describe('SeriesEpisodeStrip', () => {
     }
   });
 
+  it('renders a series that repeats an episode without colliding React keys', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const repeated = `34236:${CREATOR}:ep-1`;
+      render(
+        <I18nextProvider i18n={i18n}>
+          <SeriesEpisodeStrip
+            series={{
+              ...series,
+              members: [...series.members, { type: 'a', value: repeated }],
+              memberCount: 4,
+              videoCoordinates: [...series.videoCoordinates, repeated],
+            }}
+            seriesCoordinate={SERIES_COORD}
+            videos={[makeVideo(1), makeVideo(2), makeVideo(3)]}
+            currentIndex={1}
+            onSelectEpisode={vi.fn()}
+          />
+        </I18nextProvider>,
+      );
+      // Like the app, the repeat keeps its own place (Ep 4) in the strip and drawer.
+      expect(screen.getByRole('button', { name: /^Episode 4/ })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: /^Ep 4 / })).toBeInTheDocument();
+      const keyWarnings = consoleError.mock.calls.filter((call) => String(call[0]).includes('same key'));
+      expect(keyWarnings).toEqual([]);
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it('suppresses the Start from Ep 1 nudge when Episode 1 is in legacy watched history without a timestamp', () => {
     localStorage.setItem(
       'divine-watched-videos:viewer-1',

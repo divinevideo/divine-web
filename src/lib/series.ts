@@ -148,7 +148,9 @@ export function getSeriesEpisodeNumber(
 
 /**
  * Project loaded videos onto a series' authoritative episode order, omitting
- * non-episode items and preserving 1-based episode numbers across gaps.
+ * non-episode items and preserving 1-based episode numbers across gaps. A
+ * repeated episode is listed once, where it first appears; as in the app, the
+ * repeat still takes its place in the numbering.
  */
 export function filterSeriesEpisodes<T extends Pick<ParsedVideoData, 'id' | 'pubkey' | 'vineId'>>(
   list: VideoList,
@@ -166,6 +168,7 @@ export function filterSeriesEpisodes<T extends Pick<ParsedVideoData, 'id' | 'pub
 
   const prefix = `${SHORT_VIDEO_KIND}:${author}:`;
   const resolved: ResolvedSeriesEpisode<T>[] = [];
+  const listed = new Set<string>();
   let episodeNumber = 0;
 
   for (let listIndex = 0; listIndex < list.members.length; listIndex++) {
@@ -176,7 +179,8 @@ export function filterSeriesEpisodes<T extends Pick<ParsedVideoData, 'id' | 'pub
 
     episodeNumber += 1;
     const video = byCoordinate.get(coordinate);
-    if (!video) continue;
+    if (!video || listed.has(coordinate)) continue;
+    listed.add(coordinate);
 
     resolved.push({
       video,
