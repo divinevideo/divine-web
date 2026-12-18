@@ -1,7 +1,7 @@
 // ABOUTME: Component tests for the feed and fullscreen SeriesChip
 
 import { I18nextProvider } from 'react-i18next';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { nip19 } from 'nostr-tools';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -115,6 +115,27 @@ describe('SeriesChip', () => {
 
     const link = screen.getByRole('link', { name: /Midnight Kitchen · Ep 3 of 10/i });
     expect(link).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen?play=2`);
+  });
+
+  it('carries the exact episode across same-tab navigation if the series order changed', () => {
+    mockUseSeriesLookup.mockReturnValue({ data: {
+      series: { id: 'midnight-kitchen', name: 'Midnight Kitchen', pubkey: CREATOR },
+      episodeNumber: 2, totalEpisodes: 3, listIndex: 1,
+    } });
+    function LocationState() {
+      const location = useLocation();
+      return <p>{location.state?.seriesEpisodeCoordinate}</p>;
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <MemoryRouter>
+          <SeriesChip video={{ pubkey: CREATOR, vineId: 'ep-2', seriesCoordinate: SERIES_COORD }} />
+          <LocationState />
+        </MemoryRouter>
+      </I18nextProvider>,
+    );
+    fireEvent.click(screen.getByRole('link'));
+    expect(screen.getByText(`34236:${CREATOR}:ep-2`)).toBeInTheDocument();
   });
 
   it('hides the chip when already playing inside the same series', () => {

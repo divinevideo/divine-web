@@ -21,7 +21,7 @@ interface SmartLinkProps extends Omit<LinkProps, 'to'> {
  * On the apex domain, behaves identically to React Router's <Link>.
  */
 export const SmartLink = React.forwardRef<HTMLAnchorElement, SmartLinkProps>(
-  ({ to, ownerPubkey, children, ...props }, ref) => {
+  ({ to, ownerPubkey, children, state, ...props }, ref) => {
     const { href, isExternal } = getSubdomainAwareUrl(to, ownerPubkey);
 
     if (isExternal) {
@@ -33,7 +33,7 @@ export const SmartLink = React.forwardRef<HTMLAnchorElement, SmartLinkProps>(
     }
 
     return (
-      <Link ref={ref} to={href} {...props}>
+      <Link ref={ref} to={href} state={state} {...props}>
         {children}
       </Link>
     );
