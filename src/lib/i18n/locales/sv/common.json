@@ -1732,5 +1732,29 @@
   },
   "secretKeySearchWarning": {
     "message": "Det där ser ut som en hemlig nyckel, så vi sökte inte efter den. Ange den bara när du loggar in och dela den aldrig."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Avsn {{episode}} av {{total}}",
+    "episodeShort": "Avsn {{number}}",
+    "episodeCount_one": "{{count}} avsnitt",
+    "episodeCount_other": "{{count}} avsnitt",
+    "episodesInSeries": "Avsnitt i ordning",
+    "backToCreatorSeries": "Tillbaka till {{name}}s serier",
+    "allEpisodesAria": "Alla avsnitt",
+    "allShort": "Alla",
+    "episodeButtonAria": "Avsnitt {{number}}",
+    "episodeTitleFallback": "Avsnitt {{number}}",
+    "newBadge": "Nytt",
+    "nowPlaying": "Spelar",
+    "watched": "Sett",
+    "unavailable": "Ej tillgängligt",
+    "startNudgePrompt": "Hoppar in på Avsn {{episode}}?",
+    "startFromFirstButton": "Börja från Avsn 1",
+    "dismissNudgeAria": "Stäng",
+    "notifySubscribeAria": "Meddela mig när avsnitt {{episode}} släpps",
+    "notifySubscribedAria": "Sluta avisera om avsnitt {{episode}}",
+    "notifyErrorTitle": "Kunde inte uppdatera aviseringar",
+    "notifyErrorDescription": "Reläproblem kom i vägen. Försök igen?"
   }
 }

@@ -313,6 +313,7 @@ export function AppLayout() {
               autoAdvance={compilationRequest.play}
               onAutoAdvanceChange={handleCompilationAutoAdvanceChange}
               onVideoChange={handleCompilationVideoChange}
+              seriesContext={fullscreenState.seriesContext}
             />
             <RunOnMount onMount={markFullscreenShown} />
           </Suspense>

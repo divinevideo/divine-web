@@ -9,14 +9,27 @@ import ListDetailPage from './ListDetailPage';
 const OWNER = 'a'.repeat(64);
 const COLLABORATOR = 'b'.repeat(64);
 const OUTSIDER = 'c'.repeat(64);
-const { mockCurrentUser, mockDeleteVideoList, mockQuery, mockFetchListVideos } = vi.hoisted(() => ({
+const { mockCurrentUser, mockDeleteVideoList, mockQuery, mockFetchListVideos, mockEnterFullscreen } = vi.hoisted(() => ({
   mockCurrentUser: vi.fn(),
   mockDeleteVideoList: vi.fn(),
   mockQuery: vi.fn(),
   mockFetchListVideos: vi.fn(),
+  mockEnterFullscreen: vi.fn(),
 }));
 
 vi.mock('@/lib/listVideos', () => ({ fetchListVideos: mockFetchListVideos }));
+
+vi.mock('@/contexts/FullscreenFeedContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/FullscreenFeedContext')>()),
+  useFullscreenFeed: () => ({
+    state: { isOpen: false, requestId: 0, videos: [], startIndex: 0 },
+    enterFullscreen: mockEnterFullscreen,
+    exitFullscreen: vi.fn(),
+    requestFullscreen: vi.fn(),
+    setVideosForFullscreen: vi.fn(() => () => false),
+    updateVideos: vi.fn(),
+  }),
+}));
 
 // Play all: capture the list the page hands the compilation, and mute by event id.
 const { compilationVideoIds, mutedEventIds } = vi.hoisted(() => ({
@@ -41,7 +54,21 @@ vi.mock('@/hooks/useModeration', async (importOriginal) => ({
   }),
 }));
 vi.mock('@/components/VideoGrid', () => ({
-  VideoGrid: ({ videos }: { videos: Array<{ id: string }> }) => <div>{videos.map(video => <span key={video.id}>{video.id}</span>)}</div>,
+  VideoGrid: ({
+    videos,
+    episodeNumbers,
+  }: {
+    videos: Array<{ id: string }>;
+    episodeNumbers?: ReadonlyMap<string, number>;
+  }) => (
+    <div>
+      {videos.map(video => (
+        <span key={video.id}>
+          {episodeNumbers?.has(video.id) ? `Ep ${episodeNumbers.get(video.id)}:${video.id}` : video.id}
+        </span>
+      ))}
+    </div>
+  ),
 }));
 
 vi.mock('@nostrify/react', () => ({
@@ -124,11 +151,15 @@ function makeListEvent(): NostrEvent {
   };
 }
 
-function renderPage(currentUserPubkey: string) {
+function renderPage(
+  currentUserPubkey: string,
+  options: { initialPath?: string; listEvent?: NostrEvent } = {},
+) {
   mockCurrentUser.mockReturnValue({ pubkey: currentUserPubkey });
+  const eventToReturn = options.listEvent ?? makeListEvent();
   mockQuery.mockImplementation(async (filters: Array<{ kinds?: number[] }>) => {
     if (filters[0]?.kinds?.includes(30005)) {
-      return [makeListEvent()];
+      return [eventToReturn];
     }
 
     return [];
@@ -142,7 +173,7 @@ function renderPage(currentUserPubkey: string) {
 
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[`/list/${OWNER}/favorites`]}>
+      <MemoryRouter initialEntries={[options.initialPath ?? `/list/${OWNER}/favorites`]}>
         <Routes>
           <Route path="/list/:pubkey/:listId" element={<ListDetailPage />} />
         </Routes>
@@ -231,5 +262,112 @@ describe('ListDetailPage permissions', () => {
 
     await waitFor(() => expect(mockDeleteVideoList).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: 'confirm-delete' })).toBeInTheDocument();
+  });
+
+  it('shows only creator episodes in series mode, preserves numbering across gaps, and opens ?play= at the requested episode', async () => {
+    const seriesEvent: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Midnight Kitchen'],
+        ['series', 'true'],
+        ['playorder', 'manual'],
+        ['a', `34236:${OUTSIDER}:guest-clip`],
+        ['a', `34236:${OWNER}:ep-1`],
+        ['a', `34236:${OWNER}:ep-2`],
+        ['a', `34236:${OWNER}:ep-3`],
+      ],
+    };
+    mockQuery.mockResolvedValue([seriesEvent]);
+    mockFetchListVideos.mockResolvedValue([
+      {
+        id: 'guest-id',
+        pubkey: OUTSIDER,
+        kind: 34236,
+        vineId: 'guest-clip',
+        hashtags: [],
+        content: '',
+        ageRestricted: false,
+        listMember: { type: 'a', value: `34236:${OUTSIDER}:guest-clip` },
+      },
+      {
+        id: 'ep1-id',
+        pubkey: OWNER,
+        kind: 34236,
+        vineId: 'ep-1',
+        hashtags: [],
+        content: '',
+        ageRestricted: false,
+        listMember: { type: 'a', value: `34236:${OWNER}:ep-1` },
+      },
+      // ep-2 failed to load
+      {
+        id: 'ep3-id',
+        pubkey: OWNER,
+        kind: 34236,
+        vineId: 'ep-3',
+        hashtags: [],
+        content: '',
+        ageRestricted: false,
+        listMember: { type: 'a', value: `34236:${OWNER}:ep-3` },
+      },
+    ]);
+
+    renderPage(OUTSIDER, { initialPath: `/list/${OWNER}/list-1?play=3`, listEvent: seriesEvent });
+
+    expect(await screen.findByText('Ep 1:ep1-id')).toBeInTheDocument();
+    expect(screen.getByText('Ep 3:ep3-id')).toBeInTheDocument();
+    expect(screen.queryByText(/guest-id/)).not.toBeInTheDocument();
+
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'ep1-id' }),
+        expect.objectContaining({ id: 'ep3-id' }),
+      ]),
+      1,
+      expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+  });
+
+  it('stays on the grid when ?play= points to an unavailable or invalid episode index', async () => {
+    const seriesEvent: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Midnight Kitchen'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-1`],
+        ['a', `34236:${OWNER}:ep-2`],
+      ],
+    };
+    mockQuery.mockResolvedValue([seriesEvent]);
+    mockFetchListVideos.mockResolvedValue([
+      {
+        id: 'ep1-id',
+        pubkey: OWNER,
+        kind: 34236,
+        vineId: 'ep-1',
+        hashtags: [],
+        content: '',
+        ageRestricted: false,
+        listMember: { type: 'a', value: `34236:${OWNER}:ep-1` },
+      },
+    ]);
+
+    // Index 1 is ep-2 which is unavailable — must NOT silently play ep-1.
+    renderPage(OUTSIDER, { initialPath: `/list/${OWNER}/list-1?play=1`, listEvent: seriesEvent });
+    expect(await screen.findByText('Ep 1:ep1-id')).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
 });

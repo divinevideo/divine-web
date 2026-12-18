@@ -31,6 +31,7 @@ interface VideoGridProps {
   navigationContext?: VideoNavigationContext;
   navigationState?: Record<string, unknown>;
   navigationIndices?: ReadonlyMap<string, number>;
+  episodeNumbers?: ReadonlyMap<string, number>;
   onLoadMore?: () => void;
   isLoadingMore?: boolean;
   prioritizeFirstThumbnail?: boolean;
@@ -152,7 +153,7 @@ function VideoGridMedia({
   );
 }
 
-export function VideoGrid({ videos, loading = false, className, navigationContext, navigationState, navigationIndices, onLoadMore, isLoadingMore, prioritizeFirstThumbnail = false }: VideoGridProps) {
+export function VideoGrid({ videos, loading = false, className, navigationContext, navigationState, navigationIndices, episodeNumbers, onLoadMore, isLoadingMore, prioritizeFirstThumbnail = false }: VideoGridProps) {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
   const { isVerified: isAdultVerified, confirmAdult, isLoading: isCheckingAge, isProtectedMinor } = useAdultVerification();
@@ -316,8 +317,20 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
           viewStartCount: video.divineViewCount,
         });
 
+        const episodeNumber = episodeNumbers?.get(video.id);
+
         const tile = (
             <div className="aspect-square relative bg-muted" data-thumbnail-container="true">
+              {episodeNumber !== undefined && (
+                <div className="pointer-events-none absolute left-2 top-2 z-10">
+                  <Badge
+                    variant="secondary"
+                    className="border border-white/25 bg-black/80 text-xs font-bold text-white tabular-nums"
+                  >
+                    {t('series.episodeShort', { number: episodeNumber, defaultValue: 'Ep {{number}}' })}
+                  </Badge>
+                </div>
+              )}
               {/* Video Thumbnail or Actual Video */}
               {isAgeGated ? (
                 <AgeRestrictedMediaPlaceholder

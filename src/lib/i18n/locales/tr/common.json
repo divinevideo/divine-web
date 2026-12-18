@@ -1732,5 +1732,29 @@
   },
   "secretKeySearchWarning": {
     "message": "Bu bir gizli anahtara benziyor, bu yüzden aramadık. Onu yalnızca giriş yaparken gir ve asla kimseyle paylaşma."
+  },
+  "series": {
+    "label": "Seri",
+    "chipLabel": "{{name}} · Böl {{episode}} / {{total}}",
+    "episodeShort": "Böl {{number}}",
+    "episodeCount_one": "{{count}} bölüm",
+    "episodeCount_other": "{{count}} bölüm",
+    "episodesInSeries": "Sıralı bölümler",
+    "backToCreatorSeries": "{{name}} serilerine dön",
+    "allEpisodesAria": "Tüm bölümler",
+    "allShort": "Tümü",
+    "episodeButtonAria": "Bölüm {{number}}",
+    "episodeTitleFallback": "Bölüm {{number}}",
+    "newBadge": "Yeni",
+    "nowPlaying": "Oynatılıyor",
+    "watched": "İzlendi",
+    "unavailable": "Kullanılamıyor",
+    "startNudgePrompt": "Böl {{episode}} ile mi başlıyorsun?",
+    "startFromFirstButton": "Böl 1’den başla",
+    "dismissNudgeAria": "Kapat",
+    "notifySubscribeAria": "Bölüm {{episode}} çıktığında bana bildir",
+    "notifySubscribedAria": "Bölüm {{episode}} bildirimlerini kapat",
+    "notifyErrorTitle": "Bildirimler güncellenemedi",
+    "notifyErrorDescription": "Aktarıcı sorunu oluştu. Tekrar dene?"
   }
 }

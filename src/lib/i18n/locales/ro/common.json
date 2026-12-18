@@ -1741,5 +1741,29 @@
   },
   "secretKeySearchWarning": {
     "message": "Asta arată ca o cheie secretă, așa că n-am căutat-o. Introdu-o doar ca să te conectezi și nu o da nimănui."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Ep {{episode}} din {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episod",
+    "episodeCount_other": "{{count}} episoade",
+    "episodesInSeries": "Episoade în ordine",
+    "backToCreatorSeries": "Înapoi la seriile lui {{name}}",
+    "allEpisodesAria": "Toate episoadele",
+    "allShort": "Toate",
+    "episodeButtonAria": "Episodul {{number}}",
+    "episodeTitleFallback": "Episodul {{number}}",
+    "newBadge": "Nou",
+    "nowPlaying": "Redare",
+    "watched": "Vizionat",
+    "unavailable": "Indisponibil",
+    "startNudgePrompt": "Începi de la Ep {{episode}}?",
+    "startFromFirstButton": "Începe de la Ep 1",
+    "dismissNudgeAria": "Închide",
+    "notifySubscribeAria": "Anunță-mă când apare episodul {{episode}}",
+    "notifySubscribedAria": "Oprește notificările pentru episodul {{episode}}",
+    "notifyErrorTitle": "Nu s-au putut actualiza notificările",
+    "notifyErrorDescription": "A apărut o problemă cu releul. Încerci din nou?"
   }
 }

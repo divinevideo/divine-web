@@ -1732,5 +1732,29 @@
   },
   "secretKeySearchWarning": {
     "message": "Mukhang secret key iyan, kaya hindi namin ito hinanap. Ilagay lang ito para mag-sign in, at huwag itong ibahagi kahit kanino."
+  },
+  "series": {
+    "label": "Serye",
+    "chipLabel": "{{name}} · Ep {{episode}} ng {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episode",
+    "episodeCount_other": "{{count}} episodes",
+    "episodesInSeries": "Mga episode nang sunod-sunod",
+    "backToCreatorSeries": "Bumalik sa mga serye ni {{name}}",
+    "allEpisodesAria": "Lahat ng episode",
+    "allShort": "Lahat",
+    "episodeButtonAria": "Episode {{number}}",
+    "episodeTitleFallback": "Episode {{number}}",
+    "newBadge": "Bago",
+    "nowPlaying": "Nagpe-play",
+    "watched": "Napanood",
+    "unavailable": "Hindi available",
+    "startNudgePrompt": "Nagsisimula sa Ep {{episode}}?",
+    "startFromFirstButton": "Magsimula sa Ep 1",
+    "dismissNudgeAria": "Isara",
+    "notifySubscribeAria": "Abisuhan ako kapag lumabas ang Episode {{episode}}",
+    "notifySubscribedAria": "Ihinto ang abiso para sa Episode {{episode}}",
+    "notifyErrorTitle": "Hindi ma-update ang mga abiso",
+    "notifyErrorDescription": "Nagkaproblema sa relay. Subukan ulit?"
   }
 }

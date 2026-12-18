@@ -791,11 +791,11 @@
       "mastodon": "نیچے دیا گیا متن شامل toot پوسٹ کریں، پھر URL سے Post ID پیسٹ کریں۔",
       "telegram": "نیچے دیا گیا متن کسی عوامی چینل/گروپ میں بھیجیں، پھر پیغام کا پاتھ پیسٹ کریں (مثلاً channelname/123)۔",
       "bluesky": "نیچے دیا گیا متن Bluesky پر پوسٹ کریں، پھر پوسٹ URL سے record key (rkey) پیسٹ کریں۔",
-      "discord": "نیچے دیا گیا متن شامل پیغام پوسٹ کریں، پھر اس پر دایاں کلک کریں اور \u2066«Copy Message Link»\u2069 (پیغام کا لنک کاپی کریں) منتخب کریں۔ سرور کا دعوت نامہ یہ ثابت نہیں کر سکتا کہ اکاؤنٹ کس کا ہے۔ اپنا Discord صارف نام درج کریں — وہ جو آپ کے پروفائل پر ہے، آپ کا ڈسپلے نام نہیں۔"
+      "discord": "نیچے دیا گیا متن شامل پیغام پوسٹ کریں، پھر اس پر دایاں کلک کریں اور ⁦«Copy Message Link»⁩ (پیغام کا لنک کاپی کریں) منتخب کریں۔ سرور کا دعوت نامہ یہ ثابت نہیں کر سکتا کہ اکاؤنٹ کس کا ہے۔ اپنا Discord صارف نام درج کریں — وہ جو آپ کے پروفائل پر ہے، آپ کا ڈسپلے نام نہیں۔"
     },
     "toastErrorTitle": "خرابی",
     "toastEnterProof": "ثبوت کا URL یا ID درج کریں",
-    "toastInvalidDiscordLink": "Discord پیغام کا لنک پیسٹ کریں: اپنے پیغام پر دایاں کلک کریں اور \u2066«Copy Message Link»\u2069 (پیغام کا لنک کاپی کریں) منتخب کریں۔",
+    "toastInvalidDiscordLink": "Discord پیغام کا لنک پیسٹ کریں: اپنے پیغام پر دایاں کلک کریں اور ⁦«Copy Message Link»⁩ (پیغام کا لنک کاپی کریں) منتخب کریں۔",
     "discordUsernameLabel": "آپ کا Discord صارف نام",
     "discordUsernamePlaceholder": "yourusername",
     "youtubeChannelLabel": "آپ کا YouTube @ہینڈل یا چینل ID",
@@ -1732,5 +1732,29 @@
   },
   "secretKeySearchWarning": {
     "message": "یہ خفیہ کلید لگتی ہے، اس لیے ہم نے اسے تلاش نہیں کیا۔ اسے صرف سائن ان کرنے کے لیے درج کریں اور کبھی کسی کے ساتھ شیئر نہ کریں۔"
+  },
+  "series": {
+    "label": "سیریز",
+    "chipLabel": "{{name}} · قسط {{episode}} از {{total}}",
+    "episodeShort": "قسط {{number}}",
+    "episodeCount_one": "{{count}} قسط",
+    "episodeCount_other": "{{count}} اقساط",
+    "episodesInSeries": "ترتیب وار اقساط",
+    "backToCreatorSeries": "{{name}} کی سیریز پر واپس جائیں",
+    "allEpisodesAria": "تمام اقساط",
+    "allShort": "سب",
+    "episodeButtonAria": "قسط {{number}}",
+    "episodeTitleFallback": "قسط {{number}}",
+    "newBadge": "نیا",
+    "nowPlaying": "چل رہا ہے",
+    "watched": "دیکھا گیا",
+    "unavailable": "دستیاب نہیں",
+    "startNudgePrompt": "قسط {{episode}} سے شروع کر رہے ہیں؟",
+    "startFromFirstButton": "قسط 1 سے شروع کریں",
+    "dismissNudgeAria": "بند کریں",
+    "notifySubscribeAria": "قسط {{episode}} آنے پر مطلع کریں",
+    "notifySubscribedAria": "قسط {{episode}} کی اطلاعات بند کریں",
+    "notifyErrorTitle": "اطلاعات اپ ڈیٹ نہ ہو سکیں",
+    "notifyErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟"
   }
 }

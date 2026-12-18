@@ -1741,5 +1741,29 @@
   },
   "secretKeySearchWarning": {
     "message": "Sembra una chiave segreta, quindi non l'abbiamo cercata. Inseriscila solo per accedere e non condividerla mai."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Ep {{episode}} di {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episodio",
+    "episodeCount_other": "{{count}} episodi",
+    "episodesInSeries": "Episodi in ordine",
+    "backToCreatorSeries": "Torna alle serie di {{name}}",
+    "allEpisodesAria": "Tutti gli episodi",
+    "allShort": "Tutti",
+    "episodeButtonAria": "Episodio {{number}}",
+    "episodeTitleFallback": "Episodio {{number}}",
+    "newBadge": "Nuovo",
+    "nowPlaying": "In riproduzione",
+    "watched": "Visto",
+    "unavailable": "Non disponibile",
+    "startNudgePrompt": "Inizi dall’Ep {{episode}}?",
+    "startFromFirstButton": "Inizia dall’Ep 1",
+    "dismissNudgeAria": "Chiudi",
+    "notifySubscribeAria": "Avvisami quando esce l’episodio {{episode}}",
+    "notifySubscribedAria": "Disattiva avvisi per l’episodio {{episode}}",
+    "notifyErrorTitle": "Impossibile aggiornare le notifiche",
+    "notifyErrorDescription": "Problema con il relay. Riprovare?"
   }
 }

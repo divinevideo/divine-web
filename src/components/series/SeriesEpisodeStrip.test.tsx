@@ -1,0 +1,150 @@
+// ABOUTME: Component tests for the in-player SeriesEpisodeStrip, All Episodes drawer, Ep-1 nudge, and Notify bell
+
+import { I18nextProvider } from 'react-i18next';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { initializeI18nSync } from '@/lib/i18n';
+import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import type { ParsedVideoData } from '@/types/video';
+import { SeriesEpisodeStrip } from './SeriesEpisodeStrip';
+
+const mockToggleBell = vi.fn();
+const mockNotifyState = vi.fn();
+const mockOpenLoginDialog = vi.fn();
+
+vi.mock('@/hooks/useSeriesNotifyBell', () => ({
+  useSeriesNotifyBell: () => mockNotifyState(),
+}));
+
+vi.mock('@/hooks/useWatchHistoryScope', () => ({
+  useWatchHistoryScope: () => ({ scope: 'viewer-1', isPending: false }),
+}));
+
+vi.mock('@/contexts/LoginDialogContext', () => ({
+  useLoginDialog: () => ({ openLoginDialog: mockOpenLoginDialog }),
+}));
+
+vi.mock('@/hooks/useToast', () => ({
+  useToast: () => ({ toast: vi.fn() }),
+}));
+
+const i18n = initializeI18nSync({ languages: ['en'] })!;
+const CREATOR = 'a'.repeat(64);
+const SERIES_COORD = `30005:${CREATOR}:midnight-kitchen`;
+
+function makeVideo(ep: number, createdAt = ep * 100): ParsedVideoData {
+  return {
+    id: `event-${ep}`,
+    pubkey: CREATOR,
+    kind: 34236,
+    createdAt,
+    content: `Episode ${ep}`,
+    videoUrl: `https://media.divine.video/ep-${ep}.mp4`,
+    title: `Chapter ${ep}`,
+    thumbnailUrl: `https://media.divine.video/ep-${ep}.jpg`,
+    hashtags: [],
+    vineId: `ep-${ep}`,
+    isVineMigrated: false,
+    reposts: [],
+  };
+}
+
+const series: VideoList = {
+  id: 'midnight-kitchen',
+  name: 'Midnight Kitchen',
+  pubkey: CREATOR,
+  createdAt: 300,
+  members: [
+    { type: 'a', value: `34236:${CREATOR}:ep-1` },
+    { type: 'a', value: `34236:${CREATOR}:ep-2` },
+    { type: 'a', value: `34236:${CREATOR}:ep-3` },
+  ],
+  memberCount: 3,
+  videoCoordinates: [
+    `34236:${CREATOR}:ep-1`,
+    `34236:${CREATOR}:ep-2`,
+    `34236:${CREATOR}:ep-3`,
+  ],
+  public: true,
+  sourceTags: [['d', 'midnight-kitchen'], ['series', 'true']],
+};
+
+describe('SeriesEpisodeStrip', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    mockNotifyState.mockReturnValue({
+      status: 'ready',
+      isSubscribed: false,
+      isPending: false,
+      toggle: mockToggleBell,
+    });
+  });
+
+  it('renders episode tiles, lets viewers jump to another episode, and toggles the notify bell', () => {
+    const onSelectEpisode = vi.fn();
+    const videos = [makeVideo(1), makeVideo(2), makeVideo(3)];
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={videos}
+          currentIndex={0}
+          onSelectEpisode={onSelectEpisode}
+        />
+      </I18nextProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Episode 2/i }));
+    expect(onSelectEpisode).toHaveBeenCalledWith(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /Notify me when Episode 4 drops/i }));
+    expect(mockToggleBell).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the Start from Ep 1 nudge when landing mid-series with earlier episodes unwatched', () => {
+    const onSelectEpisode = vi.fn();
+    const videos = [makeVideo(1), makeVideo(2), makeVideo(3)];
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={videos}
+          currentIndex={2}
+          onSelectEpisode={onSelectEpisode}
+        />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByText(/Jumping in at Ep 3/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Start from Ep 1/i }));
+    expect(onSelectEpisode).toHaveBeenCalledWith(0);
+    expect(screen.queryByText(/Jumping in at Ep 3/i)).not.toBeInTheDocument();
+  });
+
+  it('opens the all-episodes drawer and jumps when an episode row is clicked', () => {
+    const onSelectEpisode = vi.fn();
+    const videos = [makeVideo(1), makeVideo(2), makeVideo(3)];
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={videos}
+          currentIndex={0}
+          onSelectEpisode={onSelectEpisode}
+        />
+      </I18nextProvider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /All episodes/i }));
+    expect(screen.getByText('Chapter 3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Ep 3.*Chapter 3/i }));
+    expect(onSelectEpisode).toHaveBeenCalledWith(2);
+  });
+});

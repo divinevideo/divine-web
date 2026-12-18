@@ -1741,5 +1741,29 @@
   },
   "secretKeySearchWarning": {
     "message": "Ça ressemble à une clé secrète, donc on ne l’a pas recherchée. Saisis-la uniquement pour te connecter, et ne la partage jamais."
+  },
+  "series": {
+    "label": "Série",
+    "chipLabel": "{{name}} · Ép {{episode}} sur {{total}}",
+    "episodeShort": "Ép {{number}}",
+    "episodeCount_one": "{{count}} épisode",
+    "episodeCount_other": "{{count}} épisodes",
+    "episodesInSeries": "Épisodes dans l’ordre",
+    "backToCreatorSeries": "Retour aux séries de {{name}}",
+    "allEpisodesAria": "Tous les épisodes",
+    "allShort": "Tous",
+    "episodeButtonAria": "Épisode {{number}}",
+    "episodeTitleFallback": "Épisode {{number}}",
+    "newBadge": "Nouveau",
+    "nowPlaying": "En cours",
+    "watched": "Vu",
+    "unavailable": "Indisponible",
+    "startNudgePrompt": "Vous arrivez à l’ép {{episode}} ?",
+    "startFromFirstButton": "Commencer à l’ép 1",
+    "dismissNudgeAria": "Fermer",
+    "notifySubscribeAria": "M’avertir quand l’épisode {{episode}} sort",
+    "notifySubscribedAria": "Arrêter les alertes pour l’épisode {{episode}}",
+    "notifyErrorTitle": "Impossible de mettre à jour les notifications",
+    "notifyErrorDescription": "Souci de relais. Réessayer ?"
   }
 }
