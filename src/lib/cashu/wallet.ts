@@ -2266,6 +2266,10 @@ export class CashuWallet {
       }
       if (!fresh.mints.includes(mint)) continue;
 
+      // The account may have lost the right to receive while the checks above
+      // were waiting. Registering now would put back an address that was just
+      // removed for that reason.
+      if (this.paused) return;
       const outcome = await api.register(mint, walletPubkey);
       // Any other answer is the same for every mint.
       if (outcome.status !== 'mint-not-allowed') return;

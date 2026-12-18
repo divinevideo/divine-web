@@ -3206,6 +3206,42 @@ describe('Lightning address', () => {
       expect(server.registration?.walletPubkey).toBe(newerKey);
     });
 
+    it('does not put a registration back when the account stops being allowed to receive mid-registration', async () => {
+      const relay = new FakeRelay();
+      const mint = new FakeMint();
+      const server = new FakeLightningServer();
+      let mayNotReceive = false;
+      const s = setup({ relay, mint, lightningAddress: server, paused: () => mayNotReceive });
+      await s.wallet.load();
+
+      // Hold the first registration at its mint check.
+      let reached = () => {};
+      const atCanReceive = new Promise<void>((resolve) => { reached = resolve; });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const canReceive = mint.canReceive.bind(mint);
+      let holdOnce = true;
+      mint.canReceive = async (url) => {
+        if (holdOnce) {
+          holdOnce = false;
+          reached();
+          await held;
+        }
+        return canReceive(url);
+      };
+      const sync = s.wallet.syncLightningAddress();
+      await atCanReceive;
+
+      // The account is marked, and its registration is removed, while that check waits.
+      mayNotReceive = true;
+      await server.unregister();
+      release();
+      await sync;
+
+      expect(server.registration).toBeNull();
+      expect(server.calls.some((call) => call.startsWith('register'))).toBe(false);
+    });
+
     it('refreshes cached collection keys when another tab already reconciled a replacement wallet', async () => {
       const relay = new FakeRelay();
       const mint = new FakeMint();
