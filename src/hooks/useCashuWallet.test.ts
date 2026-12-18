@@ -5,6 +5,7 @@ import { resetCashuWallets, useCashuWallet } from '@/hooks/useCashuWallet';
 
 const mocks = vi.hoisted(() => ({
   pubkey: 'aa'.repeat(32),
+  hosted: false,
   method: 'nsec' as string,
   signer: {},
   nostr: {},
@@ -23,7 +24,7 @@ const mocks = vi.hoisted(() => ({
   walletLoad: null as null | (() => Promise<void>),
   failWalletCode: false,
   enforcementEnabled: [] as boolean[],
-  walletDeps2: [] as Array<{ paused?: () => boolean; blockedSenders?: () => Promise<ReadonlySet<string>> }>,
+  walletDeps2: [] as Array<{ paused?: () => boolean; markedMinor?: () => boolean; blockedSenders?: () => Promise<ReadonlySet<string>> }>,
   loadBlockedSenders: vi.fn(async (_deps: { pubkey: string; relayUrl: string }) => new Set<string>(['11'.repeat(32)])),
 }));
 
@@ -35,7 +36,7 @@ vi.mock('@/config/wallet', () => ({
   isNutzapSendEnabled: () => false,
 }));
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: { pubkey: mocks.pubkey, method: mocks.method }, signer: mocks.signer }),
+  useCurrentUser: () => ({ user: { pubkey: mocks.pubkey, method: mocks.method }, signer: mocks.signer, isHostedAccount: mocks.hosted }),
 }));
 vi.mock('@/hooks/useProtectedMinorStatus', () => ({
   useProtectedMinorStatus: () => mocks.minor,
@@ -91,6 +92,7 @@ vi.mock('@/lib/cashu/walletStore', () => ({ createIndexedDbWalletStore: vi.fn() 
 beforeEach(() => {
   resetCashuWallets();
   mocks.pubkey = 'aa'.repeat(32);
+  mocks.hosted = false;
   mocks.method = 'nsec';
   mocks.lightningAddressApiUrl = null;
   mocks.walletDeps.length = 0;
@@ -404,6 +406,34 @@ describe('an account that may not send or receive', () => {
 
     expect(await opening).toBeNull();
     expect(deps.paused!()).toBe(true);
+  });
+
+  it('only retracts a late address registration for the marked hosted account', async () => {
+    mocks.hosted = true;
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    const [deps] = mocks.walletDeps2;
+
+    mocks.enforcement = 'enforced';
+    rerender();
+    expect(deps.paused!()).toBe(true);
+    expect(deps.markedMinor!()).toBe(false);
+
+    mocks.minor = { isKnown: true, state: 'protected' };
+    rerender();
+    expect(deps.markedMinor!()).toBe(true);
+
+    mocks.hosted = false;
+    rerender();
+    expect(deps.markedMinor!()).toBe(false);
+
+    mocks.hosted = true;
+    rerender();
+    expect(deps.markedMinor!()).toBe(true);
+
+    mocks.pubkey = 'bb'.repeat(32);
+    rerender();
+    expect(deps.markedMinor!()).toBe(false);
   });
 
   it('opens no wallet for a protected minor', async () => {

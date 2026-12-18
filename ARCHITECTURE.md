@@ -711,13 +711,13 @@ holds no Lightning or network code.
   registration must not be touched. The signed request must also match the
   marked account, and a mark lifted during signing cancels the removal. The
   wallet checks it is not paused before preparing and again after signing a
-  wallet checks it is not paused before preparing and again after signing a
-  registration request, then takes back a registration that landed after the
-  account was paused. Opening the wallet for code that waited on a standing
-  check verifies the same account and its known, unprotected verdict again. If the mark is lifted while a
-  removal is on its way, the wallet registers again if the same hosted account
-  is still current and allowed to receive, with a fresh sync after any sync
-  already running.
+  registration request, then takes back a registration that landed while the
+  same hosted account was marked. A lost response or another client's request
+  can still leave a registration until the next retraction. Opening the wallet
+  after a standing check verifies the same account and its known, unprotected
+  verdict again. If the mark is lifted while a removal is on its way, the
+  wallet registers again if the same hosted account is still current and
+  allowed to receive, with a fresh sync after any sync already running.
   It applies to the mark alone: a suspended or banned account keeps its
   registration, which the server refuses to resolve while the restriction
   lasts. It takes effect only when the account opens the web app; an account

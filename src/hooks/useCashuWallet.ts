@@ -37,20 +37,29 @@ interface WalletEntry {
   nostr: { current: AppNostr };
   /** Whether the account may not send or receive right now. The wallet asks before each such action. */
   paused: { current: boolean };
+  markedMinor: { current: boolean };
 }
 
 const entries = new Map<string, WalletEntry>();
 
-function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, isHosted: boolean): WalletEntry {
-  // One account is active at a time. Dropping the others keeps their decrypted wallet keys out of memory.
-  for (const other of entries.keys()) {
-    if (other !== pubkey) entries.delete(other);
+// One account is active at a time. Dropping the others keeps their decrypted wallet keys out of memory.
+function forgetInactiveWallets(pubkey?: string): void {
+  for (const [other, entry] of entries) {
+    if (other !== pubkey) {
+      entry.markedMinor.current = false;
+      entries.delete(other);
+    }
   }
+}
+
+function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, isHosted: boolean): WalletEntry {
+  forgetInactiveWallets(pubkey);
   let entry = entries.get(pubkey);
   if (!entry) {
     const signerRef = { current: signer };
     const nostrRef = { current: nostr };
     const pausedRef = { current: false };
+    const markedMinor = { current: false };
     const liveSigner: NostrSigner = {
       getPublicKey: () => signerRef.current.getPublicKey(),
       signEvent: (event) => signerRef.current.signEvent(event),
@@ -91,6 +100,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       lookupRelays: getRelayUrls(PROFILE_RELAYS),
       nutzapsEnabled: isNutzapSendEnabled(),
       paused: () => pausedRef.current,
+      markedMinor: () => markedMinor.current,
       blockedSenders: () => loadBlockedSenders({
         pubkey,
         readComplete: liveNostr.readComplete,
@@ -104,12 +114,13 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
         : undefined,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
-    entry = { wallet, signer: signerRef, nostr: nostrRef, paused: pausedRef };
+    entry = { wallet, signer: signerRef, nostr: nostrRef, paused: pausedRef, markedMinor };
     entries.set(pubkey, entry);
     wallet.catch(() => entries.delete(pubkey));
   }
   entry.signer.current = signer;
   entry.nostr.current = nostr;
+  entry.markedMinor.current = false;
   if (entry.paused.current) {
     entry.paused.current = false;
     // The account may receive again. A wallet that stayed open through the
@@ -121,7 +132,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
 
 /** Forget the cached wallet instances. Balances stay in IndexedDB. */
 export function resetCashuWallets(): void {
-  entries.clear();
+  forgetInactiveWallets();
 }
 
 const noSubscription = () => () => {};
@@ -207,10 +218,13 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if (!available || !pubkey || !signer) {
       // A wallet already open for this account stops sending and receiving at once.
       const open = pubkey ? entries.get(pubkey) : undefined;
-      if (open) open.paused.current = true;
+      if (open) {
+        open.paused.current = true;
+        open.markedMinor.current = isHostedAccount && isMinor;
+      }
       setLoaded(null);
       // Signed out, or not allowed a wallet: forget any wallet held for a previous account.
-      if (!pubkey) resetCashuWallets();
+      forgetInactiveWallets(pubkey);
       return;
     }
     let cancelled = false;
@@ -224,7 +238,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     return () => {
       cancelled = true;
     };
-  }, [available, pubkey, signer, nostr, isHostedAccount]);
+  }, [available, pubkey, signer, nostr, isHostedAccount, isMinor]);
 
   // When the person opens something that uses the wallet, bring the answer up
   // to date: a restriction placed, or lifted, while the tab sat open is then

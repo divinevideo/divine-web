@@ -3246,10 +3246,10 @@ describe('Lightning address', () => {
       expect(server.calls.some((call) => call.startsWith('register'))).toBe(false);
     });
 
-    it('takes back a registration that lands after the account stopped being allowed to receive', async () => {
+    it('takes back a registration that lands after the account was marked as a minor', async () => {
       const server = new FakeLightningServer();
       let mayNotReceive = false;
-      const s = setup({ lightningAddress: server, paused: () => mayNotReceive });
+      const s = setup({ lightningAddress: server, paused: () => mayNotReceive, markedMinor: () => mayNotReceive });
       await s.wallet.load();
 
       // The registration request is on its way when the account is marked and
@@ -3271,6 +3271,47 @@ describe('Lightning address', () => {
 
       expect(server.registration).toBeNull();
       expect(server.calls.filter((call) => call === 'unregister')).toHaveLength(2);
+    });
+
+    it('restores the address if the mark is lifted during a compensating removal', async () => {
+      const server = new FakeLightningServer();
+      let markedMinor = false;
+      const s = setup({ lightningAddress: server, paused: () => markedMinor, markedMinor: () => markedMinor });
+      await s.wallet.load();
+      server.onRegister = () => {
+        markedMinor = true;
+        server.onRegister = () => {};
+      };
+      let reached = () => {};
+      const removing = new Promise<void>((resolve) => { reached = resolve; });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const unregister = server.unregister.bind(server);
+      vi.spyOn(server, 'unregister').mockImplementationOnce(async () => {
+        reached();
+        await held;
+        return unregister();
+      });
+      const sync = s.wallet.syncLightningAddress();
+      await removing;
+      markedMinor = false;
+      release();
+      await sync;
+      await vi.waitFor(() => expect(server.registration).not.toBeNull());
+      expect(server.calls.filter((call) => call.startsWith('register'))).toHaveLength(2);
+    });
+
+    it('keeps a registration when receiving is paused for a reason other than the minor mark', async () => {
+      const server = new FakeLightningServer();
+      let paused = false;
+      const s = setup({ lightningAddress: server, paused: () => paused });
+      await s.wallet.load();
+      server.onRegister = () => { paused = true; };
+
+      await s.wallet.syncLightningAddress();
+
+      expect(server.registration).not.toBeNull();
+      expect(server.calls).not.toContain('unregister');
     });
 
     it('keeps a registration made while the account may receive', async () => {

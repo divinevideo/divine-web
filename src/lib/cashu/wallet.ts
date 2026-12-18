@@ -220,6 +220,8 @@ export interface CashuWalletDeps {
    * no deposit and pays nothing; what it holds stays where it is.
    */
   paused?: () => boolean;
+  /** True only for the current hosted account with a confirmed minor mark. */
+  markedMinor?: () => boolean;
   /**
    * The accounts this one has blocked or muted. Nutzaps from them are not collected
    * unasked; they stay claimable, and the person can collect them by hand.
@@ -2281,8 +2283,11 @@ export class CashuWallet {
       // The same can happen while that request is on its way: a removal sent
       // meanwhile reaches the server first and this registration lands after
       // it. Take it back, or the address stays live with nothing left to ask.
-      if (outcome.status === 'registered' && this.paused) {
-        await api.unregister(this.deps.pubkey, () => this.paused);
+      if (outcome.status === 'registered' && this.deps.markedMinor?.()) {
+        const removed = await api.unregister(this.deps.pubkey, () => this.deps.markedMinor?.() === true);
+        if (removed && !this.paused) {
+          void this.settle(() => this.syncLightningAddress({ afterCurrent: true }));
+        }
         return;
       }
       // Any other answer is the same for every mint.
