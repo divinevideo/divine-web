@@ -62,7 +62,7 @@ export interface LightningAddressApi {
    * Remove the account's registration, so its address stops resolving.
    * Resolves true when there was one. Quotes already handed out stay listed.
    */
-  unregister(): Promise<boolean>;
+  unregister(pubkey: string, stillWanted?: () => boolean): Promise<boolean>;
   /** One page of quotes the account has not reported yet, oldest first. */
   listQuotes(cursor?: string): Promise<{ quotes: LightningQuote[]; nextCursor: string | null }>;
   /** Tell the server these quotes need no more attention. At most 200 per call. */
@@ -116,12 +116,18 @@ export function createLightningAddressApi(options: {
   const { baseUrl, signer } = options;
   const fetchFn = options.fetch ?? ((input, init) => fetch(input, init));
 
-  async function request(method: string, path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
+  async function request(
+    method: string,
+    path: string,
+    body?: unknown,
+    guard?: { pubkey: string; stillWanted: () => boolean },
+  ): Promise<{ status: number; body: Record<string, unknown> }> {
     const url = `${baseUrl}${path}`;
     const serialized = body === undefined ? undefined : JSON.stringify(body);
     // The server checks the signature against the full URL and the exact body.
-    const authorization = await createNip98AuthHeader(signer, url, method, serialized);
+    const authorization = await createNip98AuthHeader(signer, url, method, serialized, guard?.pubkey);
     if (!authorization) throw new LightningAddressError('The request could not be signed');
+    if (guard && !guard.stillWanted()) throw new LightningAddressError('The request is no longer wanted');
 
     let response: Response;
     try {
@@ -174,8 +180,8 @@ export function createLightningAddressApi(options: {
       };
     },
 
-    async unregister() {
-      const { status, body } = await request('DELETE', '/api/lightning/wallet');
+    async unregister(pubkey, stillWanted = () => true) {
+      const { status, body } = await request('DELETE', '/api/lightning/wallet', undefined, { pubkey, stillWanted });
       if (status !== 200 || typeof body.removed !== 'boolean') {
         throw new LightningAddressError(`Registration could not be removed (${status})`);
       }

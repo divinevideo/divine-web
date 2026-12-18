@@ -30,6 +30,7 @@ async function sha256Hex(body: string): Promise<string> {
  * @param url - The full URL being requested
  * @param method - HTTP method (GET, POST, etc.)
  * @param body - Exact serialized request body, when present
+ * @param expectedPubkey - If supplied, require the signed event to belong to this account
  * @returns The full Authorization header value, or null on failure
  */
 export async function createNip98AuthHeader(
@@ -37,6 +38,7 @@ export async function createNip98AuthHeader(
   url: string,
   method: string = 'GET',
   body?: string,
+  expectedPubkey?: string,
 ): Promise<string | null> {
   try {
     const normalizedMethod = method.toUpperCase();
@@ -57,6 +59,9 @@ export async function createNip98AuthHeader(
       created_at: Math.floor(Date.now() / 1000),
     };
     const signedEvent = await signer.signEvent(template);
+    if (expectedPubkey !== undefined && signedEvent.pubkey !== expectedPubkey) {
+      throw new Error('Signer account changed');
+    }
     const encoded = btoa(JSON.stringify(signedEvent));
 
     debugLog(`[nip98Auth] Created auth header for ${normalizedMethod} ${normalizedUrl}`);

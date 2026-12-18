@@ -57,6 +57,7 @@ describe('useLightningAddressRetraction', () => {
 
     await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
     expect(mocks.created).toEqual([{ baseUrl: 'https://names.example', signer: mocks.signer }]);
+    expect(mocks.unregister).toHaveBeenCalledWith(PUBKEY, expect.any(Function));
   });
 
   it('leaves every other account alone', async () => {

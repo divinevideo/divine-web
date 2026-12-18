@@ -58,13 +58,14 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
         // The server takes the account from the signature. A signer for any
         // other account would remove that account's registration instead.
         if ((await signer.getPublicKey()) !== pubkey || cancelled) return;
-        const removed = await createLightningAddressApi({ baseUrl, signer }).unregister();
+        const removed = await createLightningAddressApi({ baseUrl, signer }).unregister(pubkey, () => !cancelled);
         if (cancelled && removed && finishedLate.current.pubkey === pubkey) {
           finishedLate.current.callback?.();
         }
       } catch (error) {
+        if (cancelled) return;
         console.warn('[cashu] Lightning address registration not removed yet', error);
-        if (!cancelled) timer = setTimeout(() => void attempt(), RETRY_MS);
+        timer = setTimeout(() => void attempt(), RETRY_MS);
       }
     };
     void attempt();
