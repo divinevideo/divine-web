@@ -1434,6 +1434,63 @@ describe('useSeriesDiscovery', () => {
     expect(load3.result.current.series.map((s) => s.title)).toEqual(['Recreated D']);
   });
 
+  it('preserves a newer REST summary when a surviving post-deletion relay revision exists behind REST', async () => {
+    const coord = `30005:${CREATOR}:recreated-ahead`;
+    const relayRev = '3'.repeat(64);
+    const restRev = '4'.repeat(64);
+
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        data: [{
+          event_id: restRev,
+          kind: 30005,
+          pubkey: CREATOR,
+          d_tag: 'recreated-ahead',
+          title: 'Newest REST Title',
+          description: '',
+          item_count: 2,
+          member_count: 0,
+          is_series: true,
+          updated_at: 400,
+          previews: [],
+        }],
+        pagination: { has_more: false },
+      }),
+    });
+    // Coordinate deleted at t=250, surviving relay recreation at t=300, REST even newer at t=400.
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: relayRev,
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 300,
+        content: '',
+        sig: '9'.repeat(128),
+        tags: [['d', 'recreated-ahead'], ['title', 'Relay Recreation'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+      }])
+      .mockResolvedValueOnce([{
+        id: '5'.repeat(64),
+        pubkey: CREATOR,
+        kind: 5,
+        created_at: 250,
+        content: '',
+        sig: '8'.repeat(128),
+        tags: [['a', coord], ['k', '30005']],
+      }]);
+
+    const { result } = renderHook(() => useSeriesDiscovery(), {
+      wrapper: createWrapper(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
+    });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.series).toHaveLength(1);
+    expect(result.current.series[0]).toMatchObject({
+      title: 'Newest REST Title',
+      eventId: restRev,
+      episodeCount: undefined,
+    });
+  });
+
   it('allows circuit breaker recovery after the 30-second cooldown with pure read-only availability checks', () => {
     vi.useFakeTimers();
     try {

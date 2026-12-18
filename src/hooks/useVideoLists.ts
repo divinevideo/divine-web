@@ -23,6 +23,7 @@ import { buildSeriesCoordinate, isSeriesList } from '@/lib/series';
 import {
   getLatestObservedSeriesRevision,
   getLocalSeriesDeletedAt,
+  isLatestObservedRevisionLiveSeries,
   isNewerSeriesRevision,
   isSeriesEventDeleted,
   markSeriesDeleted,
@@ -160,7 +161,31 @@ async function fetchListByOwner(
     throw new Error('List not found');
   }
 
-  const ownerList = parseVideoListFromEvent(ownerEvents[0]);
+  const coord = buildSeriesCoordinate(ownerPubkey, listId);
+  const matchingOwnerEvents = ownerEvents.filter((event) => {
+    if (event.kind !== 30005 || event.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) return false;
+    const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+    return dTag === listId;
+  });
+  for (const event of matchingOwnerEvents) {
+    const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+    recordObservedSeriesRevision(coord, ownerPubkey, event.id, event.created_at, markedSeries);
+  }
+  const ownerCandidates = matchingOwnerEvents.length > 0 ? matchingOwnerEvents : ownerEvents;
+  let ownerEvent = ownerCandidates[0];
+  for (let i = 1; i < ownerCandidates.length; i += 1) {
+    const candidate = ownerCandidates[i];
+    if (
+      isNewerSeriesRevision(
+        { eventId: candidate.id, createdAt: candidate.created_at },
+        { eventId: ownerEvent.id, createdAt: ownerEvent.created_at },
+      )
+    ) {
+      ownerEvent = candidate;
+    }
+  }
+
+  const ownerList = parseVideoListFromEvent(ownerEvent);
   if (!ownerList) {
     throw new Error('Invalid list format');
   }
@@ -169,6 +194,17 @@ async function fetchListByOwner(
   // to shadow the owner's series marker.
   if (isSeriesList(ownerList)) {
     return ownerList;
+  }
+
+  // Reject a lagging ordinary revision when this session already observed a newer live series
+  // at the owner's coordinate (while allowing a genuinely newer ordinary conversion).
+  const latestObservedOwner = getLatestObservedSeriesRevision(coord);
+  if (
+    latestObservedOwner
+    && isLatestObservedRevisionLiveSeries(coord, ownerPubkey)
+    && isNewerSeriesRevision(latestObservedOwner, { eventId: ownerEvent.id, createdAt: ownerEvent.created_at })
+  ) {
+    throw new Error('Cannot modify a series through generic lists');
   }
 
   if (!ownerList.isCollaborative || !ownerList.allowedCollaborators || ownerList.allowedCollaborators.length === 0) {
@@ -292,8 +328,51 @@ async function assertSignerCoordinateIsNotSeries(
     limit: 5,
   }], options);
   signal.throwIfAborted();
-  const existingList = deduplicateVideoLists(existingEvents ?? []).find((list) => list.id === listId);
+  const coord = buildSeriesCoordinate(signerPubkey, listId);
+  const matchingEvents = (existingEvents ?? []).filter((event) => {
+    if (event.kind !== 30005 || event.pubkey.toLowerCase() !== signerPubkey.toLowerCase()) return false;
+    const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+    return dTag === listId;
+  });
+  for (const event of matchingEvents) {
+    const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+    recordObservedSeriesRevision(coord, signerPubkey, event.id, event.created_at, markedSeries);
+  }
+  const latestObserved = getLatestObservedSeriesRevision(coord);
+  const observedLiveSeries = isLatestObservedRevisionLiveSeries(coord, signerPubkey);
+
+  if (matchingEvents.length === 0) {
+    if (observedLiveSeries) {
+      throw new Error('A series with this identifier already exists');
+    }
+    const existingList = deduplicateVideoLists(existingEvents ?? []).find((list) => list.id === listId);
+    if (existingList && isSeriesList(existingList)) {
+      throw new Error('A series with this identifier already exists');
+    }
+    return;
+  }
+
+  let winningEvent = matchingEvents[0];
+  for (let i = 1; i < matchingEvents.length; i += 1) {
+    const candidate = matchingEvents[i];
+    if (
+      isNewerSeriesRevision(
+        { eventId: candidate.id, createdAt: candidate.created_at },
+        { eventId: winningEvent.id, createdAt: winningEvent.created_at },
+      )
+    ) {
+      winningEvent = candidate;
+    }
+  }
+  const existingList = deduplicateVideoLists([winningEvent]).find((list) => list.id === listId);
   if (existingList && isSeriesList(existingList)) {
+    throw new Error('A series with this identifier already exists');
+  }
+  if (
+    observedLiveSeries
+    && latestObserved
+    && isNewerSeriesRevision(latestObserved, { eventId: winningEvent.id, createdAt: winningEvent.created_at })
+  ) {
     throw new Error('A series with this identifier already exists');
   }
 }
@@ -361,7 +440,8 @@ async function fetchAuthoritativeEditableSeries(
     if (event.kind === 30005 && event.pubkey.toLowerCase() === owner && event.id) {
       const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
       if (dTag === listId) {
-        recordObservedSeriesRevision(coordinate, owner, event.id, event.created_at);
+        const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+        recordObservedSeriesRevision(coordinate, owner, event.id, event.created_at, markedSeries);
       }
     }
   }
@@ -502,6 +582,7 @@ export function useCreateVideoList() {
           user.pubkey,
           publishedEvent.id,
           publishedEvent.created_at,
+          incomingMarksSeries,
         );
       }
 

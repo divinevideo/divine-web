@@ -1184,18 +1184,18 @@ describe('ListDetailPage permissions', () => {
     mockFetchListVideos.mockResolvedValue([epA]);
     const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
 
-    // Lagging predecessor B@200 -> must NOT autoplay!
+    // Lagging predecessor B@200 -> stripped as deleted (neither displayed nor autoplayed)!
     const laggingView = renderPage(OUTSIDER, {
       initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
       listEvent: laggingB,
     });
-    expect(await screen.findByText('Lagging Predecessor B')).toBeInTheDocument();
     await waitFor(() => {
       expect(mockQuery).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ requireComplete: true }),
       );
     });
+    expect(screen.queryByText('Lagging Predecessor B')).not.toBeInTheDocument();
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
     laggingView.unmount();
 
@@ -1205,5 +1205,78 @@ describe('ListDetailPage permissions', () => {
       listEvent: recreatedD,
     });
     await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+  });
+
+  it('rejects a lagging verification revision older than the latest observed revision and blocks warm index-only links after session deletion', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const coord = `30005:${OWNER}:list-1`;
+    const relayKey = getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] }).join(',');
+    const encodedEpA = encodeURIComponent(`34236:${OWNER}:ep-a`);
+
+    // Part A: session already observed live C@300 (where ep-a was removed); lagging verifier returns
+    // older B@200 still containing ep-a -> must NOT autoplay!
+    recordObservedSeriesRevision(coord, OWNER, 'c'.repeat(64), 300, true);
+    const olderB: NostrEvent = {
+      id: 'b'.repeat(64),
+      pubkey: OWNER,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Older B With Removed Ep'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([epA]);
+    const laggingView = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodedEpA}`,
+      listEvent: olderB,
+    });
+    expect(await screen.findByText('Older B With Removed Ep')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockQuery).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ requireComplete: true }),
+      );
+    });
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    laggingView.unmount();
+
+    // Part B: warm index-only link (?play=0, no ?episode=) after session event-ID deletion of C@300 ->
+    // must NOT autoplay from warm cache!
+    markSeriesEventDeleted(OWNER, 'c'.repeat(64));
+    mockQuery.mockReset();
+    mockQuery.mockResolvedValue([]);
+    const warmQc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    warmQc.setQueryData(['list-detail', OWNER, 'list-1', relayKey], {
+      id: 'list-1',
+      name: 'Deleted Warm Series',
+      pubkey: OWNER,
+      createdAt: 300,
+      members: [{ type: 'a', value: `34236:${OWNER}:ep-a` }],
+      memberCount: 1,
+      videoCoordinates: [`34236:${OWNER}:ep-a`],
+      public: true,
+      sourceTags: [['d', 'list-1'], ['series', 'true']],
+    });
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0`,
+      queryClient: warmQc,
+    });
+    await waitFor(() => expect(mockQuery).toHaveBeenCalled());
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
 });

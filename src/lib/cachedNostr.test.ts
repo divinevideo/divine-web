@@ -508,6 +508,46 @@ describe('createCachedNostr', () => {
     expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['lagging-del'] }])).toEqual([revD]);
   });
 
+  it('includes previously observed revision IDs in #e deletion lookups so a lagging predecessor discovers a winner deletion', async () => {
+    const owner = listEvent.pubkey;
+    const revB: NostrEvent = {
+      ...listEvent,
+      id: 'b'.repeat(64),
+      created_at: 200,
+      tags: [['d', 'lagging-e-lookup'], ['title', 'Old B'], ['series', 'true']],
+    };
+    const revC: NostrEvent = {
+      ...listEvent,
+      id: 'c'.repeat(64),
+      created_at: 300,
+      tags: [['d', 'lagging-e-lookup'], ['title', 'Winner C'], ['series', 'true']],
+    };
+    const deleteC = deletionEvent([['e', revC.id]], { created_at: 350 });
+
+    let relayListEvents: NostrEvent[] = [revC];
+    let relayDeletionEvents: NostrEvent[] = [];
+    const nostr = createCachedNostr({
+      query: async (filters) => {
+        if (filters.some((f) => f.kinds?.includes(30005))) return relayListEvents;
+        if (filters.some((f) => f.kinds?.includes(5))) {
+          const eIds = filters.flatMap((f) => f['#e'] ?? []);
+          return relayDeletionEvents.filter((del) => del.tags.some((t) => t[0] === 'e' && eIds.includes(t[1])));
+        }
+        return [];
+      },
+      event: async () => {},
+    });
+
+    // Read 1: observes live C@300 (no deletion yet).
+    expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['lagging-e-lookup'] }])).toEqual([revC]);
+
+    // Read 2: lagging relay serves B@200 while owner's #e deletion of C is available on relays ->
+    // #e lookup includes previously observed C, discovers deletion, and strips B!
+    relayListEvents = [revB];
+    relayDeletionEvents = [deleteC];
+    expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['lagging-e-lookup'] }])).toEqual([]);
+  });
+
   it('uses known local deletions when the remote deletion lookup returns partial results', async () => {
     const controller = new AbortController();
     const { nostr, base } = listClient([]);

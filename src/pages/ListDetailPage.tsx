@@ -21,7 +21,10 @@ import {
   isSeriesList,
 } from '@/lib/series';
 import {
+  getLatestObservedSeriesRevision,
   getLocalSeriesDeletedAt,
+  isNewerSeriesRevision,
+  isObservedSeriesSnapshotDeleted,
   isSeriesEventDeleted,
   recordObservedSeriesRevision,
 } from '@/lib/seriesDiscoveryCache';
@@ -160,7 +163,7 @@ export default function ListDetailPage() {
 
   // Fetch list details
   const {
-    data: list,
+    data: rawList,
     isLoading: listLoading,
     isFetching: listFetching,
     isFetchedAfterMount: listFetchedAfterMount,
@@ -185,11 +188,20 @@ export default function ListDetailPage() {
         relays: listLookupRelays,
       });
 
-      if (ownerEvents.length === 0) {
+      const coord = buildSeriesCoordinate(pubkey, listId);
+      const localDeletedAt = getLocalSeriesDeletedAt(coord);
+      const survivingOwnerEvents = ownerEvents.filter((event) => {
+        const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+        recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
+        if (isSeriesEventDeleted(event.pubkey, event.id)) return false;
+        return localDeletedAt === undefined || event.created_at > localDeletedAt;
+      });
+
+      if (survivingOwnerEvents.length === 0) {
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
-      const ownerEvent = latestEvent(ownerEvents);
+      const ownerEvent = latestEvent(survivingOwnerEvents);
       const ownerList = ownerEvent && parseVideoListFromEvent(ownerEvent);
       if (!ownerList) {
         throw new Error(t('listDetailPage.notFoundError'));
@@ -225,6 +237,27 @@ export default function ListDetailPage() {
     },
     enabled: !!pubkey && !!listId
   });
+
+  // Never render or autoplay a warm cached snapshot that is invalidated by session deletion evidence;
+  // revalidate once from relays in case a genuine newer recreation exists.
+  const isWarmListSessionDeleted = Boolean(
+    rawList
+    && pubkey
+    && listId
+    && isObservedSeriesSnapshotDeleted(buildSeriesCoordinate(pubkey, listId), pubkey, rawList.createdAt),
+  );
+  const retriedDeletedWarmListRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isWarmListSessionDeleted || !pubkey || !listId || listFetching || listFetchedAfterMount) {
+      return;
+    }
+    const key = `${pubkey}:${listId}:${rawList?.createdAt ?? ''}`;
+    if (retriedDeletedWarmListRef.current === key) return;
+    retriedDeletedWarmListRef.current = key;
+    void refetchList();
+  }, [isWarmListSessionDeleted, listFetchedAfterMount, listFetching, listId, pubkey, rawList?.createdAt, refetchList]);
+
+  const list = isWarmListSessionDeleted ? undefined : rawList;
 
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,
@@ -343,13 +376,27 @@ export default function ListDetailPage() {
       const coord = buildSeriesCoordinate(pubkey, listId);
       const localDeletedAt = getLocalSeriesDeletedAt(coord);
       const survivingOwnerEvents = ownerEvents.filter((event) => {
-        recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at);
+        const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+        recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
         if (isSeriesEventDeleted(event.pubkey, event.id)) return false;
         return localDeletedAt === undefined || event.created_at > localDeletedAt;
       });
       if (survivingOwnerEvents.length === 0) return null;
       const ownerEvent = latestEvent(survivingOwnerEvents);
-      const verifiedOwnerList = ownerEvent ? parseVideoListFromEvent(ownerEvent) : null;
+      if (!ownerEvent) return null;
+      // Reject a lagging relay revision older than the latest surviving revision already observed
+      // in this session (e.g. an older revision before an episode was removed) so it cannot
+      // overwrite the detail cache or autoplay a removed episode.
+      const latestObserved = getLatestObservedSeriesRevision(coord);
+      if (
+        latestObserved
+        && !isSeriesEventDeleted(pubkey, latestObserved.eventId)
+        && (localDeletedAt === undefined || latestObserved.createdAt > localDeletedAt)
+        && isNewerSeriesRevision(latestObserved, { eventId: ownerEvent.id, createdAt: ownerEvent.created_at })
+      ) {
+        return null;
+      }
+      const verifiedOwnerList = parseVideoListFromEvent(ownerEvent);
       if (verifiedOwnerList) {
         if (isSeriesList(verifiedOwnerList) || !verifiedOwnerList.isCollaborative) {
           queryClient.setQueryData(['list-detail', pubkey, listId, listLookupRelayKey], verifiedOwnerList);

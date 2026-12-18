@@ -71,6 +71,8 @@ export interface DiscoveredSeriesItem {
   updatedAt: number;
   previews: DiscoveredSeriesEpisodePreview[];
   hydratedList?: VideoList;
+  /** Timestamp (unix seconds) of the latest surviving relay revision observed for this series, even when REST is ahead of it. */
+  latestSurvivingCreatedAt?: number;
   /** Latest confirmed deletion timestamp (unix seconds) observed on relays, if any. */
   deletedAt?: number;
 }
@@ -173,10 +175,10 @@ function collectDeletionEvidence(
 
 function isDeletedWithoutNewerRevision(
   deletedAt: number | undefined,
-  hydratedList: VideoList | undefined,
+  survivingCreatedAt: number | undefined,
 ): boolean {
   if (deletedAt === undefined) return false;
-  if (hydratedList && hydratedList.createdAt > deletedAt) {
+  if (survivingCreatedAt !== undefined && survivingCreatedAt > deletedAt) {
     return false;
   }
   return true;
@@ -190,6 +192,7 @@ export function buildDiscoveredSeriesItem(
   eventDeleted = false,
   hydratedEventId?: string,
   moderationVerifiedByVideoId: ReadonlyMap<string, boolean> = new Map(),
+  latestSurvivingCreatedAt?: number,
 ): DiscoveredSeriesItem | null {
   const owner = card.pubkey.toLowerCase();
   const coordinate = buildSeriesCoordinate(owner, card.d_tag);
@@ -197,8 +200,9 @@ export function buildDiscoveredSeriesItem(
   const effectiveDeletedAt = relayDeletedAt !== undefined && localDeletedAt !== undefined
     ? Math.max(relayDeletedAt, localDeletedAt)
     : (relayDeletedAt ?? localDeletedAt);
+  const effectiveSurvivingCreatedAt = latestSurvivingCreatedAt ?? hydratedList?.createdAt;
 
-  if (isDeletedWithoutNewerRevision(effectiveDeletedAt, hydratedList)) {
+  if (isDeletedWithoutNewerRevision(effectiveDeletedAt, effectiveSurvivingCreatedAt)) {
     return null;
   }
 
@@ -291,6 +295,7 @@ export function buildDiscoveredSeriesItem(
     updatedAt: hydratedList?.createdAt ?? parseUpdatedAt(card.updated_at),
     previews,
     hydratedList,
+    latestSurvivingCreatedAt: effectiveSurvivingCreatedAt,
     deletedAt: effectiveDeletedAt,
   };
 }
@@ -506,13 +511,20 @@ export function useSeriesDiscovery() {
         const hydratedEventId = hydratedEventIdByCoord.get(coord);
         const restUpdatedAt = parseUpdatedAt(card.updated_at);
         if (card.event_id) {
-          recordObservedSeriesRevision(coord, owner, card.event_id, restUpdatedAt);
+          recordObservedSeriesRevision(coord, owner, card.event_id, restUpdatedAt, true);
         }
         if (hydratedList && hydratedEventId) {
-          recordObservedSeriesRevision(coord, owner, hydratedEventId, hydratedList.createdAt);
+          recordObservedSeriesRevision(
+            coord,
+            owner,
+            hydratedEventId,
+            hydratedList.createdAt,
+            isSeriesList(hydratedList),
+          );
         }
         // When REST is strictly newer than a lagging relay revision, retain REST's summary
-        // and omit unverified counts/autoplay targets until relay membership catches up.
+        // and omit unverified counts/autoplay targets until relay membership catches up,
+        // while preserving post-deletion proof from the surviving relay revision.
         const isRestAheadOfRelay = Boolean(
           hydratedList
           && hydratedEventId
@@ -533,6 +545,7 @@ export function useSeriesDiscovery() {
           eventDeleted,
           isRestAheadOfRelay ? undefined : hydratedEventId,
           moderationVerifiedByVideoId,
+          hydratedList?.createdAt,
         );
         if (item) {
           series.push(item);
@@ -557,7 +570,9 @@ export function useSeriesDiscovery() {
       for (const item of page.series) {
         if (seen.has(item.coordinate)) continue;
         const localDeletedAt = getLocalSeriesDeletedAt(item.coordinate);
-        if (isDeletedWithoutNewerRevision(localDeletedAt, item.hydratedList)) continue;
+        if (isDeletedWithoutNewerRevision(localDeletedAt, item.hydratedList?.createdAt ?? item.latestSurvivingCreatedAt)) {
+          continue;
+        }
         if (item.eventId && isSeriesEventDeleted(item.pubkey, item.eventId)) continue;
         if (feedBlocklist.has(item.pubkey.toLowerCase())) continue;
         if (checkContent({ pubkey: item.pubkey, text: `${item.title} ${item.description ?? ''}` }).shouldFilter) {

@@ -7,7 +7,7 @@ const supersededSeriesEventKeys = new Map<string, Set<string>>();
 // Tracks hydrated/observed event IDs per series coordinate so later refreshes query #e deletions for them too.
 const hydratedSeriesEventIdsByCoord = new Map<string, Set<string>>();
 // Tracks observed revision timestamps per series coordinate so deleting a winner suppresses intermediate predecessors too.
-const observedRevisionsByCoord = new Map<string, Map<string, { eventId: string; createdAt: number }>>();
+const observedRevisionsByCoord = new Map<string, Map<string, ObservedSeriesRevision>>();
 
 function eventDeletionKey(ownerPubkey: string, eventId: string): string {
   return `${ownerPubkey.toLowerCase()}:${eventId}`;
@@ -16,6 +16,7 @@ function eventDeletionKey(ownerPubkey: string, eventId: string): string {
 export interface ObservedSeriesRevision {
   eventId: string;
   createdAt: number;
+  isSeries?: boolean;
 }
 
 export function isNewerSeriesRevision(
@@ -38,6 +39,45 @@ export function getLatestObservedSeriesRevision(
     }
   }
   return latest;
+}
+
+export function isLatestObservedRevisionLiveSeries(
+  seriesCoordinate: string,
+  ownerPubkey: string,
+): boolean {
+  const latest = getLatestObservedSeriesRevision(seriesCoordinate);
+  if (!latest || latest.isSeries !== true) return false;
+  if (isSeriesEventDeleted(ownerPubkey, latest.eventId)) return false;
+  const localDeletedAt = getLocalSeriesDeletedAt(seriesCoordinate);
+  return localDeletedAt === undefined || latest.createdAt > localDeletedAt;
+}
+
+export function isObservedSeriesSnapshotDeleted(
+  seriesCoordinate: string,
+  ownerPubkey: string,
+  snapshotCreatedAt: number,
+  snapshotEventId?: string,
+): boolean {
+  const localDeletedAt = getLocalSeriesDeletedAt(seriesCoordinate);
+  if (localDeletedAt !== undefined && snapshotCreatedAt <= localDeletedAt) {
+    return true;
+  }
+  if (snapshotEventId && isSeriesEventDeleted(ownerPubkey, snapshotEventId)) {
+    return true;
+  }
+  const latestObserved = getLatestObservedSeriesRevision(seriesCoordinate);
+  if (latestObserved && isSeriesEventDeleted(ownerPubkey, latestObserved.eventId)) {
+    if (snapshotCreatedAt < latestObserved.createdAt) {
+      return true;
+    }
+    if (
+      snapshotCreatedAt === latestObserved.createdAt
+      && (!snapshotEventId || snapshotEventId >= latestObserved.eventId)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function markSeriesDeleted(
@@ -66,17 +106,23 @@ export function recordObservedSeriesRevision(
   ownerPubkey: string,
   eventId: string,
   createdAt: number,
+  isSeries?: boolean,
 ): void {
   if (!seriesCoordinate || !ownerPubkey || !eventId) return;
   recordHydratedSeriesEventId(seriesCoordinate, eventId);
   if (!Number.isFinite(createdAt) || createdAt <= 0) return;
 
   const revisions = observedRevisionsByCoord.get(seriesCoordinate)
-    ?? new Map<string, { eventId: string; createdAt: number }>();
-  const incoming = { eventId, createdAt };
+    ?? new Map<string, ObservedSeriesRevision>();
   const previous = revisions.get(eventId);
   if (!previous || createdAt > previous.createdAt) {
-    revisions.set(eventId, incoming);
+    revisions.set(eventId, {
+      eventId,
+      createdAt,
+      isSeries: isSeries ?? previous?.isSeries,
+    });
+  } else if (isSeries !== undefined && previous.isSeries === undefined) {
+    revisions.set(eventId, { ...previous, isSeries });
   }
   observedRevisionsByCoord.set(seriesCoordinate, revisions);
 

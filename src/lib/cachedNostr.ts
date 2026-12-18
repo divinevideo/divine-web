@@ -13,6 +13,7 @@ import {
   excludeDeletedListEvents,
 } from '@/lib/listEventDeletions';
 import {
+  getKnownHydratedSeriesEventIds,
   getLocalSeriesDeletedAt,
   isSeriesEventDeleted,
   markSeriesDeleted,
@@ -139,7 +140,8 @@ function recordSeriesDeletionEvidence(
     const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
     if (!dTag) continue;
     const owner = event.pubkey.toLowerCase();
-    recordObservedSeriesRevision(`30005:${owner}:${dTag}`, owner, event.id, event.created_at);
+    const isSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+    recordObservedSeriesRevision(`30005:${owner}:${dTag}`, owner, event.id, event.created_at, isSeries);
   }
   for (const event of deletionEvents) {
     if (event.kind !== 5 || !event.pubkey) continue;
@@ -204,6 +206,23 @@ export function createCachedNostr<T extends NostrClient>(
     let results = response;
     const deletionFilters = buildListDeletionFilters(results);
     if (deletionFilters.length > 0) {
+      // Also query #e deletions for previously observed revisions of returned kind-30005
+      // coordinates so a lagging predecessor read still discovers an owner's deletion of the winner.
+      const extraObservedIds = new Set<string>();
+      for (const event of results) {
+        if (event.kind !== 30005 || !event.pubkey) continue;
+        const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+        if (!dTag) continue;
+        for (const knownId of getKnownHydratedSeriesEventIds(`30005:${event.pubkey.toLowerCase()}:${dTag}`)) {
+          extraObservedIds.add(knownId);
+        }
+      }
+      if (extraObservedIds.size > 0) {
+        const eFilter = deletionFilters.find((filter) => Array.isArray(filter['#e']));
+        if (eFilter && Array.isArray(eFilter['#e'])) {
+          eFilter['#e'] = Array.from(new Set([...eFilter['#e'], ...extraObservedIds]));
+        }
+      }
       const [localDeletions, deletions] = await Promise.all([
         readLocalListDeletions(deletionFilters, opts?.signal),
         opts?.signal?.aborted ? [] : queryListPhase(baseNostr, deletionFilters, opts),

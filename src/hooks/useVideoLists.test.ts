@@ -809,6 +809,81 @@ describe('useVideoLists hooks', () => {
         }),
       ).rejects.toThrow('Series no longer exists or is no longer a series');
       expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 6: generic writes (create, owner add, owner remove) cannot overwrite a newer observed
+      // live series when relays return a lagging ordinary revision (t=200) or empty miss, while a
+      // genuinely newer ordinary conversion (t=400) succeeds!
+      const { useAddVideoToList, useRemoveVideoFromList } = await import('./useVideoLists');
+      const addHook = renderHook(() => useAddVideoToList(), { wrapper: createWrapper() });
+      const removeHook = renderHook(() => useRemoveVideoFromList(), { wrapper: createWrapper() });
+      const guardCoord = `30005:${TEST_PUBKEY}:guarded-series`;
+      recordObservedSeriesRevision(guardCoord, TEST_PUBKEY, '7'.repeat(64), 300, true);
+
+      const laggingOrdinary = listEvent({
+        id: '8'.repeat(64),
+        created_at: 200,
+        tags: [
+          ['d', 'guarded-series'],
+          ['title', 'Old Ordinary'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+      const newerConversion = listEvent({
+        id: '9'.repeat(64),
+        created_at: 400,
+        tags: [
+          ['d', 'guarded-series'],
+          ['title', 'Converted Ordinary'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+
+      // Create with lagging ordinary revision -> rejected
+      mockNostrQuery.mockResolvedValueOnce([laggingOrdinary]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'guarded-series',
+          name: 'Clobber',
+          videoCoordinates: [],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+      // Create with unexplained empty miss -> rejected
+      mockNostrQuery.mockResolvedValueOnce([]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'guarded-series',
+          name: 'Clobber',
+          videoCoordinates: [],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+      // Owner add with lagging ordinary revision -> rejected
+      mockNostrQuery.mockResolvedValueOnce([laggingOrdinary]);
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'guarded-series',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
+        }),
+      ).rejects.toThrow('Cannot modify a series through generic lists');
+      // Owner remove with lagging ordinary revision -> rejected
+      mockNostrQuery.mockResolvedValueOnce([laggingOrdinary]);
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'guarded-series',
+          ownerPubkey: TEST_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` },
+        }),
+      ).rejects.toThrow('Cannot modify a series through generic lists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Positive control: genuinely newer ordinary conversion (t=400 > t=300) succeeds!
+      mockNostrQuery.mockResolvedValueOnce([newerConversion]);
+      await addHook.result.current.mutateAsync({
+        listId: 'guarded-series',
+        ownerPubkey: TEST_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
       resetDeletedSeriesForTests();
     });
   });
