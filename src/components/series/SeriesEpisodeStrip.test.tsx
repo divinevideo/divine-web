@@ -12,6 +12,11 @@ const mockToggleBell = vi.fn();
 const mockNotifyState = vi.fn();
 const mockOpenLoginDialog = vi.fn();
 const mockWatchHistoryScope = vi.fn();
+const mockCurrentUser = vi.fn();
+
+vi.mock('@/hooks/useCurrentUser', () => ({
+  useCurrentUser: () => mockCurrentUser(),
+}));
 
 vi.mock('@/hooks/useSeriesNotifyBell', () => ({
   useSeriesNotifyBell: () => mockNotifyState(),
@@ -75,6 +80,7 @@ describe('SeriesEpisodeStrip', () => {
     localStorage.clear();
     vi.clearAllMocks();
     mockWatchHistoryScope.mockReturnValue({ scope: 'viewer-1', isPending: false });
+    mockCurrentUser.mockReturnValue({ user: { pubkey: 'viewer-1' } });
     mockNotifyState.mockReturnValue({
       status: 'ready',
       isSubscribed: false,
@@ -291,6 +297,25 @@ describe('SeriesEpisodeStrip', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  it('offers no notify bell to the creator of the series', () => {
+    mockCurrentUser.mockReturnValue({ user: { pubkey: CREATOR } });
+
+    render(
+      <I18nextProvider i18n={i18n}>
+        <SeriesEpisodeStrip
+          series={series}
+          seriesCoordinate={SERIES_COORD}
+          videos={[makeVideo(1), makeVideo(2), makeVideo(3)]}
+          currentIndex={0}
+          onSelectEpisode={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: /^Episode 1/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Notify me when Episode 4 drops/i })).not.toBeInTheDocument();
   });
 
   it('suppresses the Start from Ep 1 nudge when Episode 1 is in legacy watched history without a timestamp', () => {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ListBullets } from '@phosphor-icons/react';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useWatchHistoryScope } from '@/hooks/useWatchHistoryScope';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { buildSeriesEpisodeSlots } from '@/lib/seriesEpisodeSlots';
@@ -36,6 +37,10 @@ export function SeriesEpisodeStrip({
 }: SeriesEpisodeStripProps) {
   const { t } = useTranslation();
   const { scope, isPending: isScopePending } = useWatchHistoryScope();
+  const { user } = useCurrentUser();
+  // As in the app, the creator gets no bell on their own series: subscribing would
+  // publish a notify entry that never fires for its own author.
+  const isSeriesAuthor = user?.pubkey.toLowerCase() === series.pubkey.toLowerCase();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   // Snapshot watch timestamps and legacy watched membership as each video first appears in this
@@ -251,12 +256,14 @@ export function SeriesEpisodeStrip({
             );
           })}
 
-          <li className="shrink-0">
-            <SeriesNotifyBell
-              seriesCoordinate={seriesCoordinate}
-              nextEpisodeNumber={slots.length + 1}
-            />
-          </li>
+          {!isSeriesAuthor && (
+            <li className="shrink-0">
+              <SeriesNotifyBell
+                seriesCoordinate={seriesCoordinate}
+                nextEpisodeNumber={slots.length + 1}
+              />
+            </li>
+          )}
         </ul>
       </div>
 
