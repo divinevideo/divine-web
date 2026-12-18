@@ -457,6 +457,19 @@ describe('AppLayout', () => {
     expect(window.location.pathname).toBe('/u/alice');
     expect(window.location.hash).toBe('');
   });
+  it('drops a series episode deep link from the url when the viewer closes the player', async () => {
+    // `?play=<listIndex>` is the mobile series link. Left in place, Back to this
+    // history entry would reopen the player the viewer already closed.
+    const user = userEvent.setup();
+    renderLayout(`/list/${'a'.repeat(64)}/midnight-kitchen?play=2`);
+
+    await user.click(await screen.findByRole('button', { name: 'close fullscreen' }));
+
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe(`/list/${'a'.repeat(64)}/midnight-kitchen`);
+    expect(window.location.search).toBe('');
+  });
+
   it('dismisses a shown compilation after leaving its play route', async () => {
     const user = userEvent.setup();
     renderLayout('/u/alice/play#1');
