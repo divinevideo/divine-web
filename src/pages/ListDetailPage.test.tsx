@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 
+import { getEventLookupRelayUrls } from '@/config/relays';
+import { parseVideoListFromEvent } from '@/lib/parseVideoListFromEvent';
 import ListDetailPage from './ListDetailPage';
 
 const OWNER = 'a'.repeat(64);
@@ -422,6 +424,44 @@ describe('ListDetailPage permissions', () => {
     );
   });
 
+  it('opens a repeated episode at its later authoritative member index', async () => {
+    const coordinate = `34236:${OWNER}:ep-1`;
+    const seriesEvent: NostrEvent = {
+      id: '9'.repeat(64), pubkey: OWNER, kind: 30005, created_at: 200, content: '', sig: '8'.repeat(128),
+      tags: [['d', 'list-1'], ['title', 'Midnight Kitchen'], ['series', 'true'], ['a', coordinate], ['a', coordinate]],
+    };
+    mockFetchListVideos.mockResolvedValue([{
+      id: '1'.repeat(64), pubkey: OWNER, kind: 34236, vineId: 'ep-1', hashtags: [], content: '',
+      listMember: { type: 'a', value: coordinate },
+    }]);
+    renderPage(OUTSIDER, { initialPath: `/list/${OWNER}/list-1?play=1`, listEvent: seriesEvent });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ vineId: 'ep-1' })], 0, expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
+    );
+  });
+
+  it('does not reopen a numeric play link when the series revision updates during playback', async () => {
+    const coordinate = `34236:${OWNER}:ep-1`;
+    const seriesEvent: NostrEvent = {
+      id: '9'.repeat(64), pubkey: OWNER, kind: 30005, created_at: 200, content: '', sig: '8'.repeat(128),
+      tags: [['d', 'list-1'], ['title', 'Midnight Kitchen'], ['series', 'true'], ['a', coordinate]],
+    };
+    mockFetchListVideos.mockResolvedValue([{
+      id: '1'.repeat(64), pubkey: OWNER, kind: 34236, vineId: 'ep-1', hashtags: [], content: '',
+      listMember: { type: 'a', value: coordinate },
+    }]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderPage(OUTSIDER, { initialPath: `/list/${OWNER}/list-1?play=0`, listEvent: seriesEvent, queryClient });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    const updated = parseVideoListFromEvent({ ...seriesEvent, created_at: 300, tags: [
+      ...seriesEvent.tags.filter(tag => tag[0] !== 'title'), ['title', 'New title'],
+    ] });
+    act(() => { queryClient.setQueriesData({ queryKey: ['list-detail', OWNER, 'list-1'] }, updated); });
+    expect(await screen.findByRole('heading', { name: 'New title' })).toBeInTheDocument();
+    expect(mockEnterFullscreen).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps an owner-marked collaborative series from being shadowed by a newer unmarked participant revision', async () => {
     const ownerSeriesEvent: NostrEvent = {
       id: '9'.repeat(64),
@@ -513,7 +553,7 @@ describe('ListDetailPage permissions', () => {
       },
     });
     // Pre-populate stale 1-episode revision in the cache before navigation.
-    queryClient.setQueryData(['list-detail', OWNER, 'list-1', 'wss://relay.divine.video'], {
+    queryClient.setQueryData(['list-detail', OWNER, 'list-1', getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] }).join(',')], {
       id: 'list-1',
       name: 'Midnight Kitchen',
       pubkey: OWNER,

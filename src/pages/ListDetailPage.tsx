@@ -286,55 +286,26 @@ export default function ListDetailPage() {
       retriedStalePlayRef.current = null;
       return;
     }
-    if (!list || videosLoading || videos === undefined) {
-      return;
-    }
-    const playRequestKey = `${list.pubkey}:${list.id}:${list.createdAt}:${rawPlayIndex}`;
-    if (openedPlayParamRef.current === playRequestKey) {
+    const playRequestKey = JSON.stringify([pubkey, listId, rawPlayIndex]);
+    if (!list || listFetching || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
       return;
     }
     const requestedIndex = Number(rawPlayIndex);
-    const outOfRange = !Number.isSafeInteger(requestedIndex) || requestedIndex < 0 || requestedIndex >= list.members.length;
-    if (outOfRange) {
-      // If `list` came from a stale pre-mount cache, refresh once before giving up on a newer episode index.
-      if (!listFetchedAfterMount) {
-        const retryKey = `${pubkey ?? ''}:${listId ?? ''}:${rawPlayIndex}`;
-        if (listFetching) return;
-        if (retriedStalePlayRef.current !== retryKey) {
-          retriedStalePlayRef.current = retryKey;
-          void refetchList();
-          return;
-        }
-      }
-      openedPlayParamRef.current = playRequestKey;
-      return;
-    }
+    const targetMember = Number.isSafeInteger(requestedIndex) ? list.members[requestedIndex] : undefined;
     let resolvedIndex = -1;
-    if (isSeries) {
-      // For series, resolve strictly through authoritative owner 34236 episode entries so
-      // an earlier `e` reference to the same video cannot claim or suppress an episode's index.
-      const matchedEpisode = seriesEpisodes.find((entry) => entry.listIndex === requestedIndex);
+    if (targetMember && isSeries && targetMember.type === 'a') {
+      const matchedEpisode = seriesEpisodes.find(entry => entry.coordinate === targetMember.value);
       if (matchedEpisode) {
-        resolvedIndex = compilationVideos.findIndex((video) => (
-          video.id === matchedEpisode.video.id
-          || (Boolean(video.vineId) && `${video.kind}:${video.pubkey.toLowerCase()}:${video.vineId}` === matchedEpisode.coordinate)
-        ));
+        resolvedIndex = compilationVideos.findIndex(video => video.id === matchedEpisode.video.id);
       }
-    } else {
-      const targetMember = list.members[requestedIndex];
+    } else if (targetMember && !isSeries) {
       const targetMemberKey = videoListMemberKey(targetMember);
-      resolvedIndex = compilationVideos.findIndex(
-        (video) => videoListMemberKey(video.listMember) === targetMemberKey,
-      );
+      resolvedIndex = compilationVideos.findIndex(video => videoListMemberKey(video.listMember) === targetMemberKey);
     }
-    if (resolvedIndex < 0 && !listFetchedAfterMount) {
-      const retryKey = `${pubkey ?? ''}:${listId ?? ''}:${rawPlayIndex}`;
-      if (listFetching) return;
-      if (retriedStalePlayRef.current !== retryKey) {
-        retriedStalePlayRef.current = retryKey;
-        void refetchList();
-        return;
-      }
+    if (resolvedIndex < 0 && !listFetchedAfterMount && retriedStalePlayRef.current !== playRequestKey) {
+      retriedStalePlayRef.current = playRequestKey;
+      void refetchList();
+      return;
     }
     openedPlayParamRef.current = playRequestKey;
     if (resolvedIndex >= 0) {
