@@ -31,6 +31,7 @@ import {
   parseSeriesCoordinate,
 } from '@/lib/series';
 import { cn } from '@/lib/utils';
+import { readPendingSeriesAddition, writePendingSeriesAddition } from '@/lib/seriesPendingUpdates';
 import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
@@ -51,15 +52,14 @@ export function AddSeriesEpisodesDialog({
   const { nostr } = useNostr();
   const { toast } = useToast();
   const addPublished = useAddPublishedVideosToSeries();
-  const [selectedCoords, setSelectedCoords] = useState<string[]>([]);
+  const owner = series.pubkey.toLowerCase();
+  const targetSeriesCoord = buildSeriesCoordinate(owner, series.id);
+  const [selectedCoords, setSelectedCoords] = useState<string[]>(() => readPendingSeriesAddition(targetSeriesCoord)?.failedCoordinates ?? []);
   const [confirmMoveOpen, setConfirmMoveOpen] = useState(false);
   const [confirmDiscardPending, setConfirmDiscardPending] = useState(false);
-  const [pendingListUpdates, setPendingListUpdates] = useState<PendingSeriesListUpdates | null>(null);
-  const [pendingFailedCoords, setPendingFailedCoords] = useState<string[]>([]);
-
-  const owner = series.pubkey.toLowerCase();
+  const [pendingListUpdates, setPendingListUpdates] = useState<PendingSeriesListUpdates | null>(() => readPendingSeriesAddition(targetSeriesCoord)?.updates ?? null);
+  const [pendingFailedCoords, setPendingFailedCoords] = useState<string[]>(() => readPendingSeriesAddition(targetSeriesCoord)?.failedCoordinates ?? []);
   const discoveredAgeRestrictedIds = useDiscoveredAgeRestrictedIds();
-  const targetSeriesCoord = buildSeriesCoordinate(owner, series.id);
   const existingEpisodeCoords = useMemo(
     () => new Set(getSeriesEpisodeCoordinates(series)),
     [series],
@@ -132,7 +132,7 @@ export function AddSeriesEpisodesDialog({
     setConfirmMoveOpen(false);
     setConfirmDiscardPending(false);
     const wasRetry = Boolean(pendingListUpdates);
-    if (!pendingListUpdates && pickedVideos.length === 0) return;
+    if (addPublished.isPending || (!pendingListUpdates && pickedVideos.length === 0)) return;
 
     try {
       const outcome = await addPublished.mutateAsync(
@@ -148,7 +148,8 @@ export function AddSeriesEpisodesDialog({
             },
       );
 
-      if (outcome.succeeded.length > 0 && !outcome.targetAppendFailed) {
+      if (outcome.succeeded.length > 0 && !outcome.targetAppendFailed
+        && (!pendingListUpdates || pendingListUpdates.targetNeedsAppend)) {
         onEpisodesAdded?.(outcome.succeeded);
       }
 
@@ -159,9 +160,8 @@ export function AddSeriesEpisodesDialog({
       if (outcome.pendingListUpdates) {
         setPendingListUpdates(outcome.pendingListUpdates);
         setPendingFailedCoords(failedCoords);
-        if (failedCoords.length > 0) {
-          setSelectedCoords(failedCoords);
-        }
+        setSelectedCoords(failedCoords);
+        writePendingSeriesAddition(targetSeriesCoord, { updates: outcome.pendingListUpdates, failedCoordinates: failedCoords });
         toast({
           title: outcome.pendingListUpdates.targetNeedsAppend
             ? t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' })
@@ -180,6 +180,7 @@ export function AddSeriesEpisodesDialog({
 
       setPendingListUpdates(null);
       setPendingFailedCoords([]);
+      writePendingSeriesAddition(targetSeriesCoord, null);
 
       if (failedCoords.length > 0) {
         // Keep only the failed videos selected so the creator can retry cleanly.
@@ -262,6 +263,11 @@ export function AddSeriesEpisodesDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {pendingListUpdates && !confirmDiscardPending && (
+          <p role="alert" className="rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+            {t('series.attachErrorTitle', { defaultValue: 'Video is live, but series update failed' })}
+          </p>
+        )}
         {confirmDiscardPending ? (
           <div className="space-y-4 rounded-2xl border-2 border-brand-dark-green bg-muted/40 p-5">
             <div className="flex items-start gap-3">
@@ -281,8 +287,8 @@ export function AddSeriesEpisodesDialog({
               <Button type="button" variant="outline" onClick={() => setConfirmDiscardPending(false)}>
                 {t('series.keepEditing', { defaultValue: 'Keep editing' })}
               </Button>
-              <Button type="button" variant="destructive" onClick={requestClose}>
-                {t('series.discard', { defaultValue: 'Discard' })}
+              <Button type="button" variant="outline" onClick={requestClose}>
+                {t('series.finishWithoutAttachButton', { defaultValue: 'Done for now' })}
               </Button>
             </div>
           </div>
@@ -339,6 +345,7 @@ export function AddSeriesEpisodesDialog({
                     key={coord}
                     type="button"
                     aria-pressed={isSelected}
+                    disabled={addPublished.isPending || Boolean(pendingListUpdates)}
                     aria-label={title}
                     onClick={() => toggleCoordinate(coord)}
                     className={cn(
@@ -383,7 +390,7 @@ export function AddSeriesEpisodesDialog({
             <Button
               type="button"
               variant="sticker"
-              disabled={(!pendingListUpdates && selectedCoords.length === 0) || addPublished.isPending}
+              disabled={(!pendingListUpdates && pickedVideos.length === 0) || addPublished.isPending}
               onClick={handlePrimaryClick}
             >
               {addPublished.isPending && (

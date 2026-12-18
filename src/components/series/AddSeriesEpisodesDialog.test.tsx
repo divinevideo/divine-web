@@ -65,6 +65,7 @@ function makeVideoEvent(dTag: string, title: string, extraTags: string[][] = [])
 describe('AddSeriesEpisodesDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionStorage.clear();
     mockQuery.mockResolvedValue([
       makeVideoEvent('ep-1', 'Already In Series'),
       makeVideoEvent('ep-2', 'Standalone Clip'),
@@ -115,6 +116,38 @@ describe('AddSeriesEpisodesDialog', () => {
     // Partial failure keeps dialog open with only the failed video still selected.
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /Add 1 episode/i })).toBeInTheDocument();
+  });
+
+  it('offers unfinished old-series cleanup again after closing and reopening the picker', async () => {
+    const succeeded = [`34236:${OWNER}:ep-3`];
+    const priorCoordinate = `30005:${OWNER}:other-series`;
+    const pendingListUpdates = { succeeded, movedFromSeries: { [priorCoordinate]: succeeded }, targetNeedsAppend: false };
+    mockAddPublished
+      .mockResolvedValueOnce({ succeeded, failed: [], targetAppendFailed: false, cleanupFailed: [priorCoordinate], pendingListUpdates, updatedSeries: null })
+      .mockResolvedValueOnce({ succeeded, failed: [], targetAppendFailed: false, cleanupFailed: [], pendingListUpdates: null, updatedSeries: null });
+    const onClose = vi.fn();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const renderPicker = (series: VideoList) => render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <AddSeriesEpisodesDialog open onClose={onClose} series={series} />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+    const first = renderPicker(targetSeries);
+    fireEvent.click(await screen.findByRole('button', { name: 'From Another Series' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add 1 episode' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move and add' }));
+    await screen.findByRole('button', { name: 'Retry attaching' });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done for now' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    renderPicker({ ...targetSeries, videoCoordinates: [...targetSeries.videoCoordinates, ...succeeded] });
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry attaching' }));
+    await waitFor(() => expect(mockAddPublished).toHaveBeenCalledTimes(2));
+    expect(mockAddPublished.mock.calls[1][0]).toMatchObject({ videos: [], retryListUpdates: pendingListUpdates });
   });
 
   it('masks content-warned thumbnails in the published video picker', async () => {
