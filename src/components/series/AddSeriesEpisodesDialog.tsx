@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNostr } from '@nostrify/react';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { CircleNotch, FilmStrip, Warning } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import {
@@ -66,35 +66,42 @@ export function AddSeriesEpisodesDialog({
   );
   const baseEpisodeCount = existingEpisodeCoords.size;
 
-  const { data: candidateVideos = [], isLoading } = useQuery<ParsedVideoData[]>({
+  const pageSize = 100;
+  const { data, isLoading, isError, isFetchingNextPage, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery({
     queryKey: ['series-add-candidates', owner, series.id],
+    initialPageParam: undefined as number | undefined,
     queryFn: async (context) => {
       const signal = AbortSignal.any([context.signal, AbortSignal.timeout(8000)]);
       const events = await nostr.query(
         [{
           kinds: [SHORT_VIDEO_KIND],
           authors: [owner],
-          limit: 100,
+          limit: pageSize,
+          until: context.pageParam,
         }],
         { signal },
       );
-
-      const byCoordinate = new Map<string, ParsedVideoData>();
-      for (const event of events) {
-        const parsed = parseVideoDataFromEvent(event);
-        if (!parsed || !parsed.vineId || parsed.pubkey.toLowerCase() !== owner) continue;
-        const coord = `${SHORT_VIDEO_KIND}:${owner}:${parsed.vineId}`;
-        if (existingEpisodeCoords.has(coord)) continue;
-        const existing = byCoordinate.get(coord);
-        if (!existing || isNewerParsedVideo(parsed, existing)) {
-          byCoordinate.set(coord, parsed);
-        }
-      }
-
-      return Array.from(byCoordinate.values()).sort((a, b) => b.createdAt - a.createdAt);
+      const oldest = Math.min(...events.map((event) => event.created_at));
+      return {
+        videos: events.map(parseVideoDataFromEvent).filter((video): video is ParsedVideoData => Boolean(video)),
+        nextUntil: events.length >= pageSize && Number.isFinite(oldest) ? oldest - 1 : undefined,
+      };
     },
+    getNextPageParam: (lastPage) => lastPage.nextUntil,
     enabled: open,
   });
+
+  const candidateVideos = useMemo(() => {
+    const byCoordinate = new Map<string, ParsedVideoData>();
+    for (const video of data?.pages.flatMap((page) => page.videos) ?? []) {
+      if (!video.vineId || video.pubkey.toLowerCase() !== owner) continue;
+      const coord = `${SHORT_VIDEO_KIND}:${owner}:${video.vineId}`;
+      if (existingEpisodeCoords.has(coord)) continue;
+      const existing = byCoordinate.get(coord);
+      if (!existing || isNewerParsedVideo(video, existing)) byCoordinate.set(coord, video);
+    }
+    return Array.from(byCoordinate.values()).sort((a, b) => b.createdAt - a.createdAt);
+  }, [data, existingEpisodeCoords, owner]);
 
   const videoByCoord = useMemo(() => {
     const map = new Map<string, ParsedVideoData>();
@@ -323,7 +330,14 @@ export function AddSeriesEpisodesDialog({
               <Skeleton key={index} className="aspect-square rounded-xl" />
             ))}
           </div>
-        ) : candidateVideos.length === 0 ? (
+        ) : candidateVideos.length === 0 && isError ? (
+          <div className="space-y-3 rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+            <p>{t('profilePage.failedToLoadVideos')}</p>
+            <Button type="button" variant="outline" onClick={() => void (hasNextPage ? fetchNextPage() : refetch())}>
+              {t('series.tryAgain', { defaultValue: 'Try again' })}
+            </Button>
+          </div>
+        ) : candidateVideos.length === 0 && !hasNextPage ? (
           <div className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
             {t('series.noCandidateVideos', {
               defaultValue: 'All of your published videos are already in this series.',
@@ -382,6 +396,16 @@ export function AddSeriesEpisodesDialog({
           </ScrollArea>
         )}
 
+        {!confirmMoveOpen && !confirmDiscardPending && hasNextPage && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isFetchingNextPage || addPublished.isPending || Boolean(pendingListUpdates)}
+            onClick={() => void fetchNextPage()}
+          >
+            {isFetchingNextPage ? t('profilePage.loadingMore') : t('recentRestorations.more')}
+          </Button>
+        )}
         {!confirmMoveOpen && !confirmDiscardPending && (
           <DialogFooter className="gap-2">
             <Button type="button" variant="outline" onClick={requestClose} disabled={addPublished.isPending}>

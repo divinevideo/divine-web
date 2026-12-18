@@ -150,6 +150,27 @@ describe('AddSeriesEpisodesDialog', () => {
     expect(mockAddPublished.mock.calls[1][0]).toMatchObject({ videos: [], retryListUpdates: pendingListUpdates });
   });
 
+  it('can select older published videos even when the first page is already in the series', async () => {
+    const page = Array.from({ length: 100 }, (_, index) => ({
+      ...makeVideoEvent(`current-${index}`, `Current ${index}`), created_at: 200 - index,
+    }));
+    mockQuery.mockResolvedValueOnce(page).mockResolvedValueOnce([makeVideoEvent('older', 'Older episode')]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const series = { ...targetSeries, videoCoordinates: page.map((event) => `34236:${OWNER}:${event.tags[0][1]}`) };
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nextProvider i18n={i18n}>
+          <AddSeriesEpisodesDialog open onClose={vi.fn()} series={series} />
+        </I18nextProvider>
+      </QueryClientProvider>,
+    );
+    const loadMore = await screen.findByRole('button', { name: 'Load more' });
+    expect(screen.queryByText(/All of your published videos/)).not.toBeInTheDocument();
+    fireEvent.click(loadMore);
+    expect(await screen.findByRole('button', { name: 'Older episode' })).toBeInTheDocument();
+    expect(mockQuery.mock.calls[1][0][0]).toMatchObject({ until: 100 });
+  });
+
   it('masks content-warned thumbnails in the published video picker', async () => {
     mockQuery.mockResolvedValue([
       makeVideoEvent('safe', 'Safe', [['image', 'https://example.com/safe.jpg']]),
