@@ -1278,7 +1278,7 @@ the all-episodes drawer. [`FullscreenFeedContext`](./src/contexts/FullscreenFeed
 treats that context as part of the queue: a page that supplies videos without
 one clears the strip. The Notify bell edits the viewer's kind `30000`
 `d=notify` list. It reads the primary relay until EOSE and refuses to write
-when that read fails. Its replacement builds on the newest of that read and
+when that read fails. The bell is unavailable if the viewer disables that relay. Its replacement builds on the newest of that read and
 the list it last read or published, and is dated after the revision it
 replaces. The signing account must match the viewer who initiated the update.
 The creator gets no bell on their own series.

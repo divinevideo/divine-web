@@ -6,7 +6,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { PRIMARY_RELAY } from '@/config/relays';
-import { resetNotifyBellCacheForTests, useSeriesNotifyBell } from './useSeriesNotifyBell';
+import { notifyListQueryKey, resetNotifyBellCacheForTests, useSeriesNotifyBell } from './useSeriesNotifyBell';
 
 type RelayMessage = ['EVENT', string, NostrEvent] | ['EOSE', string] | ['CLOSED', string, string?];
 
@@ -324,13 +324,14 @@ describe('useSeriesNotifyBell', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
 
     await act(async () => {
-      await queryClient.refetchQueries({ queryKey: ['series-notify-list', OWNER] });
+      await queryClient.refetchQueries({ queryKey: notifyListQueryKey(OWNER) });
     });
 
     await act(async () => {
       await result.current.toggle();
     });
 
+    expect(mockReq).toHaveBeenCalledTimes(3);
     expect(mockPublish).toHaveBeenCalledWith({
       kind: 30000,
       expectedPubkey: OWNER,
