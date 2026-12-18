@@ -11,8 +11,8 @@ import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { compareNostrEventsByNewest } from '@/lib/nostrEvents';
 import { getLocalSeriesDeletedAt } from '@/lib/seriesDiscoveryCache';
+import { excludeDeletedListEvents } from '@/lib/listEventDeletions';
 import {
-  deduplicateVideoLists,
   parseVideoListFromEvent,
   type VideoList,
   type VideoListMember,
@@ -40,18 +40,19 @@ interface NostrQuerier {
 // Track the newest revision THIS session itself published per series coordinate so
 // read-after-write lag on relays never causes immediate follow-up appends, adds, or reorders
 // to fail or drop items. Never populated from unverified caller snapshots.
-const recentPublishedSeries = new Map<string, VideoList>();
+const recentPublishedSeries = new Map<string, NostrEvent>();
 
 export function resetSeriesMutationCacheForTests(): void {
   recentPublishedSeries.clear();
 }
 
-export function recordPublishedSeries(list: VideoList | null | undefined): void {
-  if (!list) return;
+export function recordPublishedSeries(event: NostrEvent): void {
+  const list = parseVideoListFromEvent(event);
+  if (!list || !isSeriesList(list)) return;
   const coord = buildSeriesCoordinate(list.pubkey, list.id);
   const existing = recentPublishedSeries.get(coord);
-  if (!existing || list.createdAt >= existing.createdAt) {
-    recentPublishedSeries.set(coord, list);
+  if (!existing || compareNostrEventsByNewest(event, existing) < 0) {
+    recentPublishedSeries.set(coord, event);
   }
 }
 
@@ -121,6 +122,7 @@ async function findLatestSeries(
   signal: AbortSignal,
 ): Promise<VideoList | null> {
   const coord = buildSeriesCoordinate(ownerPubkey, listId);
+  const recentLocal = recentPublishedSeries.get(coord);
   const filters: NostrFilter[] = [
     {
       kinds: [SERIES_LIST_KIND],
@@ -136,6 +138,9 @@ async function findLatestSeries(
     },
   ];
 
+  if (recentLocal) {
+    filters.push({ kinds: [5], authors: [ownerPubkey], '#e': [recentLocal.id] });
+  }
   const events = isRelaySource(nostr)
     ? await readUntilEose(nostr, PRIMARY_RELAY.url, filters, signal)
     : await (nostr as NostrQuerier).query(filters, { signal, requireComplete: true });
@@ -145,20 +150,14 @@ async function findLatestSeries(
     getLatestDeletionTimestamp(events, ownerPubkey, coord) ?? -Infinity,
     getLocalSeriesDeletedAt(coord) ?? -Infinity,
   );
-  const relayLists = deduplicateVideoLists(
-    events.filter((event) => event.kind === SERIES_LIST_KIND),
-  );
-  const relayLatest = relayLists[0];
-  const recentLocal = recentPublishedSeries.get(coord);
-
-  let latest: VideoList | null = null;
-  for (const candidate of [relayLatest, recentLocal]) {
-    if (!candidate) continue;
-    if (candidate.createdAt <= deletedAt) continue;
-    if (!latest || candidate.createdAt >= latest.createdAt) {
-      latest = candidate;
-    }
-  }
+  const candidates = events.filter((event) => event.kind === SERIES_LIST_KIND
+    && event.pubkey.toLowerCase() === ownerPubkey.toLowerCase()
+    && event.tags.some((tag) => tag[0] === 'd' && tag[1] === listId));
+  if (recentLocal) candidates.push(recentLocal);
+  const latestEvent = excludeDeletedListEvents(candidates, events)
+    .filter((event) => event.created_at > deletedAt)
+    .sort(compareNostrEventsByNewest)[0];
+  const latest = latestEvent ? parseVideoListFromEvent(latestEvent) : null;
 
   return latest && isSeriesList(latest) ? latest : null;
 }
@@ -229,7 +228,7 @@ export function useCreateSeries() {
       if (!parsed) {
         throw new Error('Failed to parse created series');
       }
-      recordPublishedSeries(parsed);
+      recordPublishedSeries(published);
       return parsed;
     },
     onSuccess: async (created) => {
@@ -283,7 +282,7 @@ export function useAppendEpisodesToSeries() {
       });
 
       const updated = parseVideoListFromEvent(published);
-      recordPublishedSeries(updated);
+      recordPublishedSeries(published);
       return updated;
     },
     onSuccess: async (updated, variables) => {
@@ -418,7 +417,7 @@ export function useAddPublishedVideosToSeries() {
               created_at: nextMonotonicTimestamp(latestTarget.createdAt),
             });
             updatedSeries = parseVideoListFromEvent(publishedTarget);
-            recordPublishedSeries(updatedSeries);
+            recordPublishedSeries(publishedTarget);
           } catch {
             targetAppendFailed = true;
           }
@@ -452,7 +451,7 @@ export function useAddPublishedVideosToSeries() {
                 created_at: nextMonotonicTimestamp(latestPrior.createdAt),
               });
               const updatedPrior = parseVideoListFromEvent(publishedPrior);
-              recordPublishedSeries(updatedPrior);
+              recordPublishedSeries(publishedPrior);
               if (updatedPrior) {
                 seedSeriesCaches(queryClient, updatedPrior);
               }
@@ -548,7 +547,7 @@ export function useSaveSeriesEpisodeOrder() {
       });
 
       const updated = parseVideoListFromEvent(published);
-      recordPublishedSeries(updated);
+      recordPublishedSeries(published);
       return updated;
     },
     onSuccess: async (updated, variables) => {

@@ -382,7 +382,7 @@ export function useCreateVideoList() {
       if (latestSeries) {
         const updated = parseVideoListFromEvent(published);
         if (!updated) throw new Error('Failed to parse updated series');
-        recordPublishedSeries(updated);
+        recordPublishedSeries(published);
         return updated;
       }
 

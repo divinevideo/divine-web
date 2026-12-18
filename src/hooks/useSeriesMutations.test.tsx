@@ -499,7 +499,7 @@ describe('useSeriesMutations', () => {
     expect(mockPublish).toHaveBeenCalledTimes(2);
   });
 
-  it('refuses to resurrect a deleted series or write from an unverified empty relay read', async () => {
+  it.each(['a', 'e'])('refuses to resurrect a series deleted by a %s tag', async (deletionTag) => {
     const queryClient = new QueryClient();
     const wrapper = createWrapper(queryClient);
 
@@ -523,7 +523,7 @@ describe('useSeriesMutations', () => {
       created_at: 200,
       content: '',
       sig: 'e'.repeat(128),
-      tags: [['a', `30005:${OWNER}:${created.id}`], ['k', '30005']],
+      tags: [[deletionTag, deletionTag === 'a' ? `30005:${OWNER}:${created.id}` : '1'.repeat(64)], ['k', '30005']],
     }]);
 
     const saveHook = renderHook(() => useSaveSeriesEpisodeOrder(), { wrapper });
