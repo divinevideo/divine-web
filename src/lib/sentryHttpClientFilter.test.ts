@@ -500,11 +500,11 @@ describe('shouldDropHandledServiceHttpClientEvent', () => {
       statusCode,
     });
 
-    it.each([401, 404, 429])('drops a refused removal (%s), which the app retries', (statusCode) => {
+    it.each([401, 429])('drops an expected refusal (%s), which the app retries', (statusCode) => {
       expect(shouldDropHandledServiceHttpClientEvent(removal(statusCode))).toBe(true);
     });
 
-    it.each([500, 503])('keeps a server error (%s)', (statusCode) => {
+    it.each([400, 403, 404, 405, 500, 503])('keeps %s, which would mean the removal is broken', (statusCode) => {
       expect(shouldDropHandledServiceHttpClientEvent(removal(statusCode))).toBe(false);
     });
 

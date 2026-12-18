@@ -377,16 +377,17 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
 
   // The app removes the Lightning address registration of an account marked
   // as a minor and tries again every two minutes until the name server takes
-  // it, so a refusal is handled. Reported, it would repeat for as long as the
-  // tab stays open, tied to that account. Server errors stay visible.
+  // it. Two refusals are expected and handled: 401 from a device whose clock
+  // is wrong, and 429. Reported, they would repeat for as long as the tab
+  // stays open, tied to that account. Any other answer stays visible: it
+  // would mean the removal is failing for everyone.
   const lightningOrigin = getLightningAddressApiUrl();
   if (
     lightningOrigin
     && parsedUrl.origin === lightningOrigin
     && normalizedPath === '/api/lightning/wallet'
     && toSafeString(event.request?.method)?.toUpperCase() === 'DELETE'
-    && statusCode >= 400
-    && statusCode < 500
+    && (statusCode === 401 || statusCode === 429)
   ) {
     return true;
   }
