@@ -489,6 +489,17 @@ describe('AppLayout', () => {
     expect(window.location.search).toBe('');
   });
 
+  it('dismisses a shown numeric list playback after leaving its history entry', async () => {
+    const user = userEvent.setup();
+    renderLayout(`/list/${'a'.repeat(64)}/midnight-kitchen?play=2`);
+    await screen.findByRole('button', { name: 'close fullscreen' });
+
+    await user.click(screen.getByRole('link', { name: 'go elsewhere' }));
+
+    expect(mockExitFullscreen).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole('button', { name: 'close fullscreen' })).not.toBeInTheDocument();
+  });
+
   it('dismisses a shown compilation after leaving its play route', async () => {
     const user = userEvent.setup();
     renderLayout('/u/alice/play#1');
