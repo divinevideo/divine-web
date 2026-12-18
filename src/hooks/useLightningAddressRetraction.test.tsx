@@ -165,6 +165,26 @@ describe('useLightningAddressRetraction', () => {
       await waitFor(() => expect(finishedLate).toHaveBeenCalledTimes(1));
     });
 
+    it('tells whoever is listening now, not whoever was listening when the removal started', async () => {
+      const release = heldRemoval(true);
+      const first = vi.fn();
+      const latest = vi.fn();
+      const { rerender } = renderHook(
+        ({ marked, listener }) => useLightningAddressRetraction(marked, listener),
+        { initialProps: { marked: true, listener: first } },
+      );
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
+
+      // The callback is replaced on a later render, as it is whenever the
+      // account's standing changes, and only then is the mark lifted.
+      rerender({ marked: true, listener: latest });
+      rerender({ marked: false, listener: latest });
+      release();
+
+      await waitFor(() => expect(latest).toHaveBeenCalledTimes(1));
+      expect(first).not.toHaveBeenCalled();
+    });
+
     it('says nothing when there was no registration to remove', async () => {
       const release = heldRemoval(false);
       const finishedLate = vi.fn();

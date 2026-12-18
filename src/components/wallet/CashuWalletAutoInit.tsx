@@ -24,7 +24,10 @@ export function CashuWalletAutoInit() {
   // into use when the restriction ends.
   const minor = useProtectedMinorStatus();
   useLightningAddressRetraction(minor.isKnown && minor.state === 'protected', () => {
-    // The mark was lifted while the removal was on its way: register again.
+    // A removal went through after it stopped being waited for, which is what
+    // happens when the mark is lifted mid-request. `openWallet` answers only
+    // for an account that may have a wallet now, so this registers again only
+    // where an address belongs.
     void openWallet().then((wallet) => wallet?.syncLightningAddress()).catch(() => undefined);
   });
   return null;

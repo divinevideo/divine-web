@@ -32,9 +32,11 @@ const RETRY_MS = 2 * 60_000;
  * reloaded or the hosted session is renewed; the request is harmless to
  * repeat.
  *
- * `onFinishedLate` is called when a removal completes after it stopped being
- * wanted, which can only happen when the mark is lifted while the request is
- * on its way. The caller then has the wallet register again.
+ * `onFinishedLate` is called when a removal that removed something completes
+ * after this stopped waiting for it: the mark was lifted while the request
+ * was on its way, or the session was renewed, the account changed, or the
+ * component unmounted. It does not say the account may receive again. The
+ * caller must check that itself before it has a wallet register.
  */
 export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLate?: () => void): void {
   const { user, signer, isHostedAccount } = useCurrentUser();
