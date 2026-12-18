@@ -10,7 +10,7 @@ import { seriesListQueryKey } from '@/hooks/useSeriesLookup';
 import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { compareNostrEventsByNewest } from '@/lib/nostrEvents';
-import { getLocalSeriesDeletedAt } from '@/lib/seriesDiscoveryCache';
+import { getLocalSeriesDeletedAt, isSeriesEventDeleted } from '@/lib/seriesDiscoveryCache';
 import { excludeDeletedListEvents } from '@/lib/listEventDeletions';
 import {
   parseVideoListFromEvent,
@@ -20,7 +20,6 @@ import {
 import {
   buildSeriesCoordinate,
   extractSeriesCoordinateFromTags,
-  getSeriesEpisodeCoordinates,
   isSeriesList,
   parseSeriesCoordinate,
   SERIES_LIST_KIND,
@@ -156,7 +155,7 @@ async function findLatestSeries(
     && event.tags.some((tag) => tag[0] === 'd' && tag[1] === listId));
   if (recentLocal) candidates.push(recentLocal);
   const latestEvent = excludeDeletedListEvents(candidates, events)
-    .filter((event) => event.created_at > deletedAt)
+    .filter((event) => event.created_at > deletedAt && !isSeriesEventDeleted(event.pubkey, event.id))
     .sort(compareNostrEventsByNewest)[0];
   const latest = latestEvent ? parseVideoListFromEvent(latestEvent) : null;
 
@@ -174,12 +173,12 @@ export async function fetchLatestSeries(
   return latest;
 }
 
-async function fetchNewestVideoRevision(
+async function findNewestVideoRevision(
   nostr: unknown,
   authorPubkey: string,
   dTag: string,
   signal: AbortSignal,
-): Promise<NostrEvent> {
+): Promise<NostrEvent | null> {
   const filters: NostrFilter[] = [{
     kinds: [SHORT_VIDEO_KIND],
     authors: [authorPubkey],
@@ -197,10 +196,18 @@ async function fetchNewestVideoRevision(
       && event.tags.some((tag) => tag[0] === 'd' && tag[1] === dTag)
     ))
     .sort(compareNostrEventsByNewest);
-  if (matching.length === 0) {
-    throw new Error('Video event not found on relays');
-  }
-  return matching[0];
+  return matching[0] ?? null;
+}
+
+async function fetchNewestVideoRevision(
+  nostr: unknown,
+  authorPubkey: string,
+  dTag: string,
+  signal: AbortSignal,
+): Promise<NostrEvent> {
+  const current = await findNewestVideoRevision(nostr, authorPubkey, dTag, signal);
+  if (!current) throw new Error('Video event not found on relays');
+  return current;
 }
 
 export function useCreateSeries() {
@@ -344,14 +351,13 @@ export function useAddPublishedVideosToSeries() {
       const movedFromSeries = new Map<string, Set<string>>();
 
       // Confirm the target still exists before changing any published video or resuming a repair.
-      const currentTarget = await fetchLatestSeries(nostr, owner, targetSeries.id, AbortSignal.timeout(8000));
+      await fetchLatestSeries(nostr, owner, targetSeries.id, AbortSignal.timeout(8000));
       if (retryListUpdates) {
         const episodePrefix = `${SHORT_VIDEO_KIND}:${owner}:`;
-        const targetMembers = new Set(getSeriesEpisodeCoordinates(currentTarget));
         for (const coord of retryListUpdates.succeeded) {
           if (!coord.startsWith(episodePrefix) || coord.length === episodePrefix.length) continue;
-          if (!retryListUpdates.targetNeedsAppend && !targetMembers.has(coord)) continue;
-          const current = await fetchNewestVideoRevision(nostr as NostrQuerier, owner, coord.slice(episodePrefix.length), AbortSignal.timeout(8000));
+          const current = await findNewestVideoRevision(nostr, owner, coord.slice(episodePrefix.length), AbortSignal.timeout(8000));
+          if (!current) continue;
           const confirmed = confirmedVideoRevisions[coord];
           const readLagging = confirmed && (current.created_at < confirmed.created_at
             || (current.created_at === confirmed.created_at && current.id > confirmed.id));
