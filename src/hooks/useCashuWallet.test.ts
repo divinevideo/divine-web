@@ -374,6 +374,38 @@ describe('an account that may not send or receive', () => {
     expect(deps.paused!()).toBe(true);
   });
 
+  it('does not reopen the previous account after it switches during a standing check', async () => {
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    let answer = (_state: 'clear') => {};
+    mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const opening = result.current.openWallet();
+
+    mocks.pubkey = 'bb'.repeat(32);
+    rerender();
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    answer('clear');
+
+    expect(await opening).toBeNull();
+  });
+
+  it('keeps the wallet paused when the minor verdict becomes unknown during a standing check', async () => {
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    const [deps] = mocks.walletDeps2;
+    let answer = (_state: 'clear') => {};
+    mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const opening = result.current.openWallet();
+
+    mocks.minor = { isKnown: false, state: 'unknown' };
+    rerender();
+    expect(deps.paused!()).toBe(true);
+    answer('clear');
+
+    expect(await opening).toBeNull();
+    expect(deps.paused!()).toBe(true);
+  });
+
   it('opens no wallet for a protected minor', async () => {
     mocks.minor = { isKnown: true, state: 'protected' };
     const { result } = renderHook(() => useCashuWallet());

@@ -714,7 +714,7 @@ holds no Lightning or network code.
   wallet checks it is not paused before preparing and again after signing a
   registration request, then takes back a registration that landed after the
   account was paused. Opening the wallet for code that waited on a standing
-  check looks at the mark again afterwards. If the mark is lifted while a
+  check verifies the same account and its known, unprotected verdict again. If the mark is lifted while a
   removal is on its way, the wallet registers again if the same hosted account
   is still current and allowed to receive, with a fresh sync after any sync
   already running.
