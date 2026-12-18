@@ -124,24 +124,23 @@ export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Update videos when more are loaded (called by VideoFeed/pages after fetchNextPage)
+  // Update videos when more are loaded (called by VideoFeed/pages after fetchNextPage).
+  // The series context travels with the videos: a page without one clears the strip
+  // that a series page left on the open fullscreen.
   const updateVideos = useCallback((videos: ParsedVideoData[], seriesContext?: FullscreenSeriesContext) => {
     feedVideosRef.current = videos;
-    if (seriesContext !== undefined) {
-      feedSeriesContextRef.current = seriesContext;
-    }
+    feedSeriesContextRef.current = seriesContext;
     // Also update state if fullscreen is open and the queue actually changed
     setState(prev => {
       if (!prev.isOpen) return prev;
-      const nextSeriesContext = seriesContext !== undefined ? seriesContext : prev.seriesContext;
       if (
         prev.videos.length === videos.length
         && prev.videos.every((item, index) => item === videos[index])
-        && prev.seriesContext === nextSeriesContext
+        && prev.seriesContext === seriesContext
       ) {
         return prev;
       }
-      return { ...prev, videos, seriesContext: nextSeriesContext };
+      return { ...prev, videos, seriesContext };
     });
   }, []);
 
