@@ -188,8 +188,21 @@ export interface WalletNostrClient {
 }
 
 export type SendNutzapInfo = NutzapInfo & {
+  createdAt?: number;
+  eventId?: string;
   expiresAt?: number;
 };
+
+/** NIP-01 replaceable-event order: newer createdAt wins; on ties, lexicographically lower eventId wins. */
+function isOlderNutzapInfo(
+  candidate: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
+  baseline: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
+): boolean {
+  if (baseline.createdAt === undefined || baseline.eventId === undefined) return false;
+  if (candidate.createdAt === undefined || candidate.eventId === undefined) return true;
+  if (candidate.createdAt !== baseline.createdAt) return candidate.createdAt < baseline.createdAt;
+  return candidate.eventId > baseline.eventId;
+}
 
 export interface SendNutzapOptions {
   /**
@@ -1683,7 +1696,7 @@ export class CashuWallet {
         } catch {
           return { status: 'failed', reason: 'routing-unavailable' };
         }
-        if (!refreshed) {
+        if (!refreshed || isOlderNutzapInfo(refreshed, info)) {
           return { status: 'failed', reason: 'routing-unavailable' };
         }
         activeInfo = refreshed;

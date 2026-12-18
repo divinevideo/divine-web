@@ -22,6 +22,10 @@ export interface NutzapInfoRelayClient extends Partial<RelaySource> {
 }
 
 export interface VerifiedNutzapInfo extends NutzapInfo {
+  /** Signed kind-10019 created_at timestamp (Unix seconds) for NIP-01 replaceable ordering. */
+  createdAt?: number;
+  /** Signed kind-10019 event ID for NIP-01 tie-breaking when timestamps match. */
+  eventId?: string;
   /** NIP-40 expiration timestamp (Unix seconds) when present on the signed kind-10019 event. */
   expiresAt?: number;
 }
@@ -78,6 +82,8 @@ export function verifyNutzapInfoEvent(
   const annotated: VerifiedNutzapInfo | null = parsed
     ? {
         ...parsed,
+        createdAt: event.created_at,
+        eventId: event.id,
         ...(expiresAt !== null ? { expiresAt } : {}),
       }
     : null;

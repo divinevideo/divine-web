@@ -1579,6 +1579,53 @@ describe('nutzaps', () => {
     expect(initialWriteFail.wallet.getSnapshot().total).toBe(100);
   });
 
+  it('refuses a lagging kind-10019 downgrade inside refreshRouting without locking ecash', async () => {
+    const rotatedKey = `02${v.WALLET_XONLY_EVEN}`;
+    const olderRevA = { ...recipientInfo(), createdAt: 1_765_500_100, eventId: '11'.repeat(32) };
+    const newerRevB = { ...recipientInfo(), lockPubkey: rotatedKey, createdAt: 1_765_500_200, eventId: '22'.repeat(32) };
+
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+    const sendLockedSpy = vi.spyOn(s.mint, 'sendLocked');
+
+    // Older createdAt from a lagging relay must abort before sendLocked.
+    expect(await s.wallet.sendNutzap(newerRevB, 21, target, 'Older ts', {
+      refreshRouting: async () => olderRevA,
+    })).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+
+    // Equal createdAt with a higher eventId loses under NIP-01 tie-breaking.
+    const tieWinner = { ...newerRevB, eventId: '11'.repeat(32) };
+    const tieLoser = { ...recipientInfo(), createdAt: newerRevB.createdAt, eventId: '99'.repeat(32) };
+    expect(await s.wallet.sendNutzap(tieWinner, 21, target, 'Tie downgrade', {
+      refreshRouting: async () => tieLoser,
+    })).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+
+    // Missing revision metadata against a versioned baseline fails closed.
+    expect(await s.wallet.sendNutzap(newerRevB, 21, target, 'Unversioned', {
+      refreshRouting: async () => recipientInfo(),
+    })).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+    expect(s.wallet.getSnapshot().total).toBe(100);
+    expect((await s.store.read()).pendingOps).toHaveLength(0);
+
+    // Forward rotation (newer createdAt or equal createdAt with lower eventId) still succeeds.
+    expect(await s.wallet.sendNutzap(olderRevA, 21, target, 'Forward ts', {
+      refreshRouting: async () => newerRevB,
+    })).toEqual({ status: 'paid', spent: 21 });
+    expect(sendLockedSpy).toHaveBeenLastCalledWith(
+      v.MINT_1,
+      expect.any(Array),
+      21,
+      rotatedKey,
+      expect.any(Function),
+    );
+    expect(await s.wallet.sendNutzap(tieLoser, 11, target, 'Forward tie', {
+      refreshRouting: async () => tieWinner,
+    })).toEqual({ status: 'paid', spent: 11 });
+  });
+
   it('locks no ecash when the account is restricted while routing is being refreshed', async () => {
     let paused = false;
     const s = sender({ paused: () => paused });

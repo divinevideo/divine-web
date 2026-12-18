@@ -39,6 +39,8 @@ describe('verifyNutzapInfoEvent', () => {
     if (result.valid) {
       expect(result.info?.mints[0].normalized).toBe(MINT_1);
       expect(result.info?.lockPubkey).toBe(`02${WALLET_XONLY_ODD}`);
+      expect(result.info?.createdAt).toBe(V9_NUTZAP_INFO.created_at);
+      expect(result.info?.eventId).toBe(V9_NUTZAP_INFO.id);
     }
   });
 
@@ -55,6 +57,8 @@ describe('verifyNutzapInfoEvent', () => {
       expiresAt: 1700000000,
       info: null,
       historicalInfo: expect.objectContaining({
+        createdAt: expired.created_at,
+        eventId: expired.id,
         expiresAt: 1700000000,
       }),
     });
