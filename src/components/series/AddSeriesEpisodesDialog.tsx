@@ -73,6 +73,7 @@ export function AddSeriesEpisodesDialog({
     initialPageParam: undefined as number | undefined,
     queryFn: async (context) => {
       const signal = AbortSignal.any([context.signal, AbortSignal.timeout(8000)]);
+      const queryOptions = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
       const events = await nostr.query(
         [{
           kinds: [SHORT_VIDEO_KIND],
@@ -80,7 +81,7 @@ export function AddSeriesEpisodesDialog({
           limit: pageSize,
           until: context.pageParam,
         }],
-        { signal, requireComplete: true } satisfies CachedNostrQueryOptions,
+        queryOptions,
       );
       const oldest = Math.min(...events.map((event) => event.created_at));
       return {
