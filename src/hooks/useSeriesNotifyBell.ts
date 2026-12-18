@@ -158,6 +158,10 @@ export function useSeriesNotifyBell(seriesCoordinate: string | undefined) {
           kind: NOTIFY_LIST_KIND,
           content: latestEvent?.content ?? '',
           tags,
+          // Replaceable revisions that share a second resolve by lowest id, so date this
+          // one after the revision it replaces (as the app does) or a quick on-then-off
+          // can keep the older state.
+          created_at: Math.max(Math.floor(Date.now() / 1000), (latestEvent?.created_at ?? 0) + 1),
         });
         lastPublishedNotifyEvents.set(ownerPubkey.toLowerCase(), created);
         return created;

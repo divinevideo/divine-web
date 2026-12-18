@@ -137,6 +137,7 @@ describe('useSeriesNotifyBell', () => {
     expect(mockPublish).toHaveBeenCalledWith({
       kind: 30000,
       content: '',
+      created_at: expect.any(Number),
       tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD]],
     });
     expect(result.current.isSubscribed).toBe(true);
@@ -196,6 +197,7 @@ describe('useSeriesNotifyBell', () => {
     expect(mockPublish).toHaveBeenNthCalledWith(2, {
       kind: 30000,
       content: '',
+      created_at: expect.any(Number),
       tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD], ['a', SERIES_COORD_2]],
     });
   });
@@ -234,8 +236,47 @@ describe('useSeriesNotifyBell', () => {
     expect(mockPublish).toHaveBeenCalledWith({
       kind: 30000,
       content: '',
+      created_at: expect.any(Number),
       tags: [['d', 'notify'], ['p', CREATOR], ['a', SERIES_COORD_2], ['a', SERIES_COORD]],
     });
+  });
+
+  it('dates each notify revision after the one it replaces, even within the same second', async () => {
+    // Replaceable events that share a created_at resolve by lowest id, so a quick
+    // on-then-off could leave relays (and our own merge) holding the older one.
+    const now = 1_800_000_000;
+    const dateNow = vi.spyOn(Date, 'now').mockReturnValue(now * 1000);
+    try {
+      mockReq.mockImplementation(() => streamMessages([['EOSE', 'sub']]));
+      mockPublish.mockImplementation(async (template: { tags: string[][]; created_at?: number }) => ({
+        id: String(mockPublish.mock.calls.length).repeat(64),
+        pubkey: OWNER,
+        kind: 30000,
+        created_at: template.created_at ?? now,
+        content: '',
+        sig: 'e'.repeat(128),
+        tags: template.tags,
+      }));
+
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { result } = renderHook(() => useSeriesNotifyBell(SERIES_COORD), {
+        wrapper: createWrapper(queryClient),
+      });
+      await waitFor(() => expect(result.current.status).toBe('ready'));
+
+      await act(async () => {
+        await result.current.toggle();
+      });
+      await act(async () => {
+        await result.current.toggle();
+      });
+
+      const [first, second] = mockPublish.mock.calls.map(([template]) => template as { created_at?: number });
+      expect(first.created_at).toBe(now);
+      expect(second.created_at).toBe(now + 1);
+    } finally {
+      dateNow.mockRestore();
+    }
   });
 
   it('reports unauthenticated when no user is signed in', () => {
