@@ -631,11 +631,12 @@ sets `VITE_CASHU_WALLET_ENABLED=true`. With the variable unset, the wallet
 engine, the Cashu library and the zap button are not in the production build,
 and no wallet code loads at startup: the wallet panel and the zap dialog are
 emitted as their own chunks, which nothing requests. Keep it that way. The
-account menu loads the panel with `lazy()`, the desktop sidebar's wallet entry
+account menu loads the panel with `lazy()` and, for a signed-in user, fetches
+its code once the page is idle. The desktop sidebar's wallet entry
 ([`src/components/SidebarWalletEntry.tsx`](./src/components/SidebarWalletEntry.tsx))
-fetches it on the first click, and video cards take their zap
-target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts), which
-holds no Lightning or network code.
+fetches it on the first click if that has not happened yet, and video cards
+take their zap target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts),
+which holds no Lightning or network code.
 
 | Build variable | Effect |
 |---|---|

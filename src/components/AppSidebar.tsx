@@ -484,7 +484,6 @@ export function AppSidebar({ className }: { className?: string }) {
 
         <LanguageMenu variant="sidebar" className="mt-4" />
 
-        {/* Auth Buttons - on subdomains, link to apex domain for login */}
         {/* Social media — visible on every page, not just About/ProofMode. */}
         <SocialLinks className="mt-6 px-4 flex-wrap gap-y-2" iconClassName="dark:invert" />
 

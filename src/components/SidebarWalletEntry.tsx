@@ -1,5 +1,5 @@
 // ABOUTME: The sidebar's wallet button, which opens the wallet panel
-// ABOUTME: The panel's code is fetched on the first click, so no page pays for it up front
+// ABOUTME: It fetches the panel's code on the first click, unless the account menu already prefetched it
 
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 
