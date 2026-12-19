@@ -1385,8 +1385,10 @@ core feeds onto the relay. A relay timeout without a matching episode is
 retryable. The hook is
 [`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). The edit dialog
 hides the image URL field when an episode is chosen
-(`getSeriesChosenCoverCoordinate`) and preserves existing cover tags on save;
-a first episode that merely stands in leaves the field in place. Every other list keeps drawing its `image` tag.
+(`getSeriesChosenCoverCoordinate`), keeps the `thumbnail` tag on save and
+drops any stale `image` tag, as the app does; a first episode that merely
+stands in leaves the field in place. Every other list keeps drawing its
+`image` tag.
 
 ## Unwatched Classics
 

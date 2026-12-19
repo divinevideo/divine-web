@@ -86,7 +86,9 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
         id: list.id,
         name,
         description: description || undefined,
-        image: hasChosenCover ? list.image : imageUrl || undefined,
+        // A chosen cover replaces any image, as in the app, which publishes no
+        // `image` once an episode is chosen: saving drops a stale one.
+        image: hasChosenCover ? undefined : imageUrl || undefined,
         videoCoordinates: [],
         members: list.members,
         sourceTags: list.sourceTags,
