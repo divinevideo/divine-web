@@ -252,8 +252,8 @@ export interface CashuWalletDeps {
    * True once the app has let go of this wallet and will open another when
    * one is needed: the account signed out, or another signed in. Nothing
    * tells a released wallet any more whether the account may receive, so it
-   * registers no Lightning address and cannot commit a new automatic wallet
-   * creation. Work already under way otherwise finishes.
+   * registers no Lightning address and cannot start saving an automatically
+   * created wallet. A write already submitted may finish.
    */
   released?: () => boolean;
   /**

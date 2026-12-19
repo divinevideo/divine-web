@@ -647,6 +647,29 @@ describe('an account that may not send or receive', () => {
       expect(deps.released!()).toBe(false);
     });
 
+    it('releases a hosted wallet when manual sign-in resolves before standing is known', async () => {
+      mocks.hosted = true;
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const [hosted] = mocks.walletDeps2;
+      const pubkey = mocks.pubkey;
+
+      mocks.pubkey = undefined;
+      mocks.hosted = false;
+      mocks.authPending = true;
+      rerender();
+      expect(hosted.released?.()).toBe(false);
+
+      mocks.pubkey = pubkey;
+      mocks.authPending = false;
+      mocks.enforcement = 'unknown';
+      rerender();
+
+      expect(result.current.wallet).toBeNull();
+      expect(hosted.released?.()).toBe(true);
+      expect(mocks.walletDeps).toHaveLength(1);
+    });
+
     it('is paused, having been kept, when the renewed session says the account is a minor', async () => {
       mocks.hosted = true;
       const { result, rerender } = renderHook(() => useCashuWallet());

@@ -808,8 +808,9 @@ holds no Lightning or network code.
   available without opening a wallet or initiating a standing check of its
   own. Switching between a manual and hosted login replaces the wallet
   instance so it uses the current login's wallet creation policy. A hosted
-  session renewal for the same key keeps its wallet. A released
-  instance cannot commit an automatic wallet creation. When Lightning is
+  session renewal for the same key keeps its wallet. A released instance
+  cannot start saving an automatically created wallet. A wallet write already
+  submitted may finish. When Lightning is
   configured, changing whether the signer prompts replaces the wallet
   instance so background work cannot invoke the prompting signer. Resuming
   a paused hosted wallet queues a fresh registration sync after any sync already running,
