@@ -448,7 +448,8 @@ describe('AppSidebar', () => {
       expect(await screen.findByText('synthetic wallet panel')).toBeVisible();
     });
 
-    it("does not load the panel's code until it is asked for", () => {
+    // Whether its code is fetched before then is SidebarWalletEntry.test's to check.
+    it('does not render the panel until it is asked for', () => {
       vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
       shell.user = { pubkey: 'a'.repeat(64) };
       renderSidebar();

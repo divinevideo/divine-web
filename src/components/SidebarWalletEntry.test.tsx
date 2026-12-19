@@ -19,14 +19,18 @@ const panelCode = {
   fails: false,
   /** The panel throws while rendering, as on wallet data it does not expect. */
   crashes: false,
+  /** How many times the panel's module has been asked for. */
+  fetches: 0,
 };
 
 // The panel's code arrives only when a test says so, as a slow or failed chunk download would.
 function holdPanelCode() {
   panelCode.fails = false;
   panelCode.crashes = false;
+  panelCode.fetches = 0;
   panelCode.gate = new Promise<void>((resolve) => { panelCode.arrive = resolve; });
   vi.doMock('@/components/WalletModal', async () => {
+    panelCode.fetches += 1;
     await panelCode.gate;
     if (panelCode.fails) {
       throw new TypeError('Failed to fetch dynamically imported module: https://synthetic.example/assets/WalletModal-abc123.js');
@@ -66,6 +70,15 @@ describe('SidebarWalletEntry', { timeout: 30_000 }, () => {
   // would also strip the shared setup's mocks, such as indexedDB.open, of their implementations.
   afterEach(() => {
     if (vi.isMockFunction(console.error)) vi.mocked(console.error).mockRestore();
+  });
+
+  it("fetches the panel's code only when it is asked for", async () => {
+    const entry = await renderEntry();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(panelCode.fetches).toBe(0);
+
+    fireEvent.click(entry);
+    await waitFor(() => expect(panelCode.fetches).toBe(1), SLOW);
   });
 
   it('says the panel is loading, then opens it once its code arrives', async () => {
