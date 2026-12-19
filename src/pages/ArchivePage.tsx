@@ -185,7 +185,7 @@ export function ArchivePage() {
           </CardHeader>
           <CardContent className="space-y-6">
             <p className="text-center text-lg text-muted-foreground">
-              Jump straight into the Classics feed to browse 125 million restored Vines, or read
+              Jump straight into the Classics feed to watch the most popular restored Vines, or read
               more about how Divine keeps new loops human-made.
             </p>
             <div className="flex flex-wrap gap-4 justify-center">

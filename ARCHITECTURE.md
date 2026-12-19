@@ -157,10 +157,11 @@ the completed restoration of 125 million classic Vines preserved by ArchiveTeam 
 the Internet Archive. The legacy `/discovery/classics/restored` feed remains behind
 `VITE_POPULAR_RESTORATIONS_ENABLED` for direct bookmarks, but the hourly "Popular
 restorations" links in the sidebar and Classics tab have been removed now that
-importing has stopped. When enabled, the page scrolls through 24-entry pages from
-Funnelcake's `/api/videos/recent-restorations` endpoint. Following pages pin the
-same batch across an hourly refresh, and Funnelcake applies current public
-visibility.
+importing has stopped. The archive publisher ranks the last completed import hour
+by original Vine loops and keeps up to 1,000 clips. When enabled, the page scrolls
+through 24-entry pages from Funnelcake's `/api/videos/recent-restorations`
+endpoint. Following pages pin the same batch across an hourly refresh, and
+Funnelcake applies current public visibility.
 Opening a clip carries the batch and originating history-entry key into the
 video page, which reuses the filtered list and loads following pages in rank
 order. Copied playback links reload the pinned batch. Restorations keyboard
