@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND } from '@/types/video';
-import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import { parseVideoListFromEvent, type VideoList } from '@/lib/parseVideoListFromEvent';
 import { buildEventRouter, buildReqRouter } from '@/lib/relayRouting';
 import { getRelayUrls, PROFILE_RELAYS } from '@/config/relays';
 
@@ -1819,6 +1819,50 @@ describe('useVideoLists hooks', () => {
       ).rejects.toThrow('A list with this identifier already exists');
       expect(mockPublishAsync).not.toHaveBeenCalled();
       resetDeletedSeriesForTests();
+    });
+
+    it('updates list detail caches after revoking collaborators so a subsequent edit cannot restore them', async () => {
+      const queryClient = new QueryClient();
+      const { useCreateVideoList } = await import('./useVideoLists');
+      const initialEvent = listEvent({
+        id: '1'.repeat(64),
+        created_at: 100,
+        tags: [['d', 'my-list'], ['title', 'Cool list'], ['collaborative', 'true'], ['collaborator', OTHER_PUBKEY]],
+      });
+      const list = parseVideoListFromEvent(initialEvent)!;
+      let latestPublishedEvent = initialEvent;
+      mockNostrQuery.mockImplementation(async (filters: Array<{ kinds?: number[] }>) => {
+        if (filters.some((f) => f.kinds?.includes(5))) return [];
+        return [latestPublishedEvent];
+      });
+      mockPublishAsync.mockImplementation(async (event: { kind: number; content: string; tags: string[][] }) => {
+        latestPublishedEvent = listEvent({
+          id: `${mockPublishAsync.mock.calls.length + 1}`.repeat(64),
+          created_at: latestPublishedEvent.created_at + 10,
+          tags: event.tags,
+        });
+        return latestPublishedEvent;
+      });
+      const detailKey = ['list-detail', TEST_PUBKEY, list.id, 'relay-a'];
+      const backupDetailKey = ['list-detail', TEST_PUBKEY, list.id, 'relay-b'];
+      const otherOwnerKey = ['list-detail', OTHER_PUBKEY, list.id, 'relay-a'];
+      queryClient.setQueryData(detailKey, list);
+      queryClient.setQueryData(backupDetailKey, list);
+      queryClient.setQueryData(otherOwnerKey, { ...list, pubkey: OTHER_PUBKEY });
+      const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper(queryClient) });
+
+      await result.current.mutateAsync({ ...list, mode: 'edit', isCollaborative: false, allowedCollaborators: [] });
+
+      const updated = queryClient.getQueryData<VideoList>(detailKey)!;
+      expect(updated).toMatchObject({ isCollaborative: false, allowedCollaborators: [] });
+      expect(queryClient.getQueryData(backupDetailKey)).toEqual(updated);
+      expect(queryClient.getQueryData(otherOwnerKey)).toMatchObject({ isCollaborative: true });
+
+      await result.current.mutateAsync({ ...updated, mode: 'edit', name: 'Renamed' });
+      for (const [event] of mockPublishAsync.mock.calls) {
+        expect(event.tags.filter((tag: string[]) => ['collaborative', 'collaborator'].includes(tag[0]))).toEqual([]);
+      }
+      expect(mockPublishAsync).toHaveBeenCalledTimes(2);
     });
   });
 

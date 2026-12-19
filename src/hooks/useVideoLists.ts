@@ -972,10 +972,13 @@ export function useCreateVideoList() {
         playOrder,
       }, listMembers, tags);
     },
-    onSuccess: (newList) => {
+    onSuccess: async (newList) => {
       // Optimistically add the new list to the cache immediately
       // This ensures the UI updates even if the gateway cache is stale
       if (newList && user) {
+        const detailQuery = { queryKey: ['list-detail', newList.pubkey, newList.id] };
+        await queryClient.cancelQueries(detailQuery);
+        queryClient.setQueriesData<VideoList>(detailQuery, newList);
         queryClient.setQueryData<VideoList[]>(
           ['video-lists', user.pubkey],
           (oldLists) => {

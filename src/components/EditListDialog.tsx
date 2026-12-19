@@ -16,7 +16,6 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { CircleNotch as Loader2, FloppyDisk as Save, X } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
 
@@ -36,10 +35,15 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [playOrder, setPlayOrder] = useState<PlayOrder>('chronological');
-  const [isCollaborative, setIsCollaborative] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [currentTag, setCurrentTag] = useState('');
+  const [removeCollaborators, setRemoveCollaborators] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Creating collaborators is not offered, but an owner can still take away
+  // the access of the ones a list already names.
+  const hasCollaborators =
+    !!list.isCollaborative && (list.allowedCollaborators?.length ?? 0) > 0;
 
   // Reset form fields when list prop changes
   useEffect(() => {
@@ -48,9 +52,9 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
       setDescription(list.description || '');
       setImageUrl(list.image || '');
       setPlayOrder(list.playOrder || 'chronological');
-      setIsCollaborative(list.isCollaborative || false);
       setTags(list.tags || []);
       setCurrentTag('');
+      setRemoveCollaborators(false);
     }
   }, [list]);
 
@@ -77,7 +81,6 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
 
     setIsSaving(true);
     try {
-      const collaborativeChanged = isCollaborative !== Boolean(list.isCollaborative);
       const authorizingOwner = list.authorizingOwner;
       await updateList.mutateAsync({
         mode: 'edit',
@@ -90,10 +93,9 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
         sourceTags: list.sourceTags,
         tags: tags.length > 0 ? tags : undefined,
         playOrder,
-        // Only send isCollaborative when the user explicitly toggled it; always preserve the
-        // reconciled winning owner's allowedCollaborators on metadata edits.
-        isCollaborative: collaborativeChanged ? isCollaborative : undefined,
-        allowedCollaborators: undefined,
+        // Keep what the list already has unless the owner removed them.
+        isCollaborative: removeCollaborators ? false : list.isCollaborative,
+        allowedCollaborators: removeCollaborators ? [] : list.allowedCollaborators,
         thumbnailEventId: list.thumbnailEventId,
         relays: lookupRelays,
         editBase: {
@@ -252,20 +254,30 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
             )}
           </div>
 
-          <div className="flex items-center justify-between space-x-2 pt-2">
-            <div className="space-y-0.5">
-              <Label htmlFor="edit-collaborative">{t('editListDialog.collaborativeLabel')}</Label>
-              <p className="text-xs text-muted-foreground">
-                {t('editListDialog.collaborativeHelp')}
-              </p>
+          {hasCollaborators && (
+            <div className="space-y-2">
+              <Label>{t('editListDialog.collaboratorsLabel')}</Label>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {removeCollaborators
+                    ? t('editListDialog.collaboratorsRemovedHelp')
+                    : t('editListDialog.collaboratorsHelp')}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRemoveCollaborators(!removeCollaborators)}
+                  disabled={isSaving}
+                  className="shrink-0"
+                >
+                  {removeCollaborators
+                    ? t('editListDialog.keepCollaboratorsButton')
+                    : t('editListDialog.removeCollaboratorsButton')}
+                </Button>
+              </div>
             </div>
-            <Switch
-              id="edit-collaborative"
-              checked={isCollaborative}
-              onCheckedChange={setIsCollaborative}
-              disabled={isSaving}
-            />
-          </div>
+          )}
 
           <div className="flex gap-2 pt-4 sticky bottom-0 bg-background">
             <Button
