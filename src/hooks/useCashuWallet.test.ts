@@ -482,7 +482,7 @@ describe('an account that may not send or receive', () => {
     expect(deps.paused!()).toBe(true);
     answer('clear');
 
-    expect(await opening).toBeNull();
+    expect(await opening).toBe('account-changed');
     expect(deps.paused!()).toBe(true);
   });
 
@@ -508,7 +508,7 @@ describe('an account that may not send or receive', () => {
     }
     answer('clear');
 
-    await expect(opening).resolves.toBeNull();
+    await expect(opening).resolves.toBe('account-changed');
     if (change === 'a minor mark') {
       expect(previous.paused?.()).toBe(true);
     } else {
@@ -529,7 +529,7 @@ describe('an account that may not send or receive', () => {
     await waitFor(() => expect(result.current.wallet).not.toBeNull());
     answer('clear');
 
-    expect(await opening).toBeNull();
+    expect(await opening).toBe('account-changed');
   });
 
   it('does not reopen the wallet for a signer that was replaced during a standing check', async () => {
@@ -545,7 +545,7 @@ describe('an account that may not send or receive', () => {
     rerender();
     answer('clear');
 
-    expect(await opening).toBeNull();
+    expect(await opening).toBe('account-changed');
   });
 
   it('keeps the wallet paused when the minor verdict becomes unknown during a standing check', async () => {
@@ -561,7 +561,7 @@ describe('an account that may not send or receive', () => {
     expect(deps.paused!()).toBe(true);
     answer('clear');
 
-    expect(await opening).toBeNull();
+    expect(await opening).toBe('account-changed');
     expect(deps.paused!()).toBe(true);
   });
 

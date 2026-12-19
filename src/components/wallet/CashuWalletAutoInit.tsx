@@ -17,7 +17,7 @@ export function CashuWalletAutoInit() {
   // `openWallet` answers only for an account that may have a wallet, so this
   // puts a record back only where one belongs.
   useNutzapRetraction(restricted, () => {
-    void openWallet().then((wallet) => wallet?.resume()).catch(() => undefined);
+    void openWallet().then((wallet) => wallet === 'account-changed' ? undefined : wallet?.resume()).catch(() => undefined);
   });
   // Only the mark, not every restriction: the name server already refuses to
   // resolve a suspended or banned account, and their registration comes back

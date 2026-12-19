@@ -180,10 +180,10 @@ export interface UseCashuWalletResult {
   confirmStanding: () => Promise<AccountStanding>;
   /**
    * The account's wallet as it is now, loaded, or null when the account may
-   * not use one or it cannot be opened. For code that has waited on something
-   * since it last rendered, where `wallet` may be out of date.
+   * not use one or it cannot be opened. `account-changed` means the original
+   * account context became stale while opening the wallet.
    */
-  openWallet: () => Promise<CashuWallet | null>;
+  openWallet: () => Promise<CashuWallet | null | 'account-changed'>;
   recoverLightningAddress: (pubkey: string) => void;
   wallet: CashuWallet | null;
   snapshot: WalletSnapshot;
@@ -278,17 +278,21 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if (active && enabled) void confirm().catch(() => undefined);
   }, [active, enabled, confirm]);
 
-  const openWallet = useCallback(async (): Promise<CashuWallet | null> => {
+  const openWallet = useCallback(async (): Promise<CashuWallet | null | 'account-changed'> => {
     if (!pubkey || !signer) return null;
+    const account = currentAccount.current;
+    if (!account || account.pubkey !== pubkey || account.signer !== signer) return 'account-changed';
     // Asked here too, so a wallet is never opened for an account that may not have one.
-    if ((await confirmStanding()) !== 'allowed') return null;
-    const latest = currentAccount.current;
-    if (!latest || latest.pubkey !== pubkey || latest.signer !== signer || !latest.minorKnown || latest.isMinor) return null;
+    const standing = await confirmStanding();
+    if (currentAccount.current !== account) return 'account-changed';
+    if (standing !== 'allowed') return null;
+    if (!account.minorKnown || account.isMinor) return 'account-changed';
     try {
       const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, {
         isHosted: isHostedAccount,
         promptsOnUse,
       }).wallet;
+      if (currentAccount.current !== account) return 'account-changed';
       // Wait only for a first load, and not for long. A wallet already found
       // absent or unreadable is not looked for again here (that is several
       // relay reads), and a zap paid some other way must not sit behind a
@@ -300,8 +304,9 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
         });
         await Promise.race([loading, new Promise((resolve) => setTimeout(resolve, OPEN_WALLET_WAIT_MS))]);
       }
-      return instance;
+      return currentAccount.current === account ? instance : 'account-changed';
     } catch (error) {
+      if (currentAccount.current !== account) return 'account-changed';
       console.warn('[cashu] Wallet could not be opened', error);
       return null;
     }

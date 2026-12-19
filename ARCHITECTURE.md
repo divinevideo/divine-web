@@ -811,6 +811,9 @@ holds no Lightning or network code.
   work cannot invoke the prompting signer. Resuming a paused hosted
   wallet queues a fresh registration sync after any sync already running,
   in case the removal finished while the wallet was paused.
+  If the account context changes while a zap is opening the wallet, the zap
+  stops before falling back to an outside wallet without checking earlier
+  nutzap payments.
   Sentry drops expected 401 and 429 responses and omits breadcrumbs for the
   removal request and its error report. Development builds with the
   Lightning API configured also disable Sentry Replay to prevent the
