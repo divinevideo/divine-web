@@ -1225,11 +1225,21 @@ export default function ListDetailPage() {
                             <DropdownMenuItem
                               onClick={async () => {
                                 try {
+                                  const authorizingOwner = (list as VideoList & { authorizingOwner?: VideoList }).authorizingOwner;
                                   await removeVideo.mutateAsync({
                                     listId: list.id,
                                     ownerPubkey: listOwnerPubkey || list.pubkey,
                                     videoMember: video.listMember,
                                     relays: listLookupRelays,
+                                    editBase: {
+                                      ownerCreatedAt: authorizingOwner?.createdAt ?? list.createdAt,
+                                      ownerEventId: authorizingOwner?.eventId ?? list.eventId,
+                                      contentCreatedAt: list.createdAt,
+                                      contentEventId: list.eventId,
+                                      contentPubkey: list.pubkey,
+                                      isCollaborative: Boolean(list.isCollaborative),
+                                      allowedCollaborators: list.allowedCollaborators,
+                                    },
                                   });
                                   toast({
                                     title: t('listDetailPage.videoRemovedTitle'),

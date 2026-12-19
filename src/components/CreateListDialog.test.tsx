@@ -31,6 +31,15 @@ vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({ user: { pubkey: 'a'.repeat(64) } }),
 }));
 
+vi.mock('@/hooks/useAppContext', () => ({
+  useAppContext: () => ({
+    config: {
+      relayUrl: 'wss://relay.divine.video',
+      relayUrls: ['wss://relay.divine.video'],
+    },
+  }),
+}));
+
 vi.mock('@/hooks/useToast', () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
