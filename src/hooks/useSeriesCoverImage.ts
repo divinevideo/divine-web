@@ -8,7 +8,7 @@ import { useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreferenc
 import { useAppContext } from '@/hooks/useAppContext';
 import { fetchSeriesCoverEpisode, getSeriesCoverImageUrl } from '@/lib/seriesCover';
 
-export function seriesCoverQueryKey(apiUrl: string, coordinate: string) {
+function seriesCoverQueryKey(apiUrl: string, coordinate: string) {
   return ['series-cover', apiUrl, coordinate] as const;
 }
 
