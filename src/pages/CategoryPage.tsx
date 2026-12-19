@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { SmartLink } from '@/components/SmartLink';
-import { ArrowLeft, GridFour as Grid3X3, List, Rss } from '@phosphor-icons/react';
+import { ArrowLeft, ChartLineUp, GridFour as Grid3X3, List, Rss } from '@phosphor-icons/react';
 import { useHead, useSeoMeta } from '@unhead/react';
 import { feedUrls } from '@/lib/feedUrls';
 import { VideoFeed } from '@/components/VideoFeed';
@@ -24,7 +24,7 @@ type ViewMode = 'feed' | 'grid';
 // sort=trending for category feeds. The API itself defaults to recent.
 const CATEGORY_SORT_MODES = EXTENDED_SORT_MODES.map(mode =>
   mode.value === undefined
-    ? { ...mode, label: 'Trending', description: 'Trending videos in this category' }
+    ? { ...mode, label: 'Trending', description: 'Trending videos in this category', icon: ChartLineUp }
     : mode
 );
 
