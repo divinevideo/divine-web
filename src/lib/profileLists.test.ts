@@ -97,7 +97,7 @@ describe('profile list presentation', () => {
     expect(toDiscoverableVideoList(plain)).not.toHaveProperty('coverCoordinate');
   });
 
-  it('gives a series with no image and no chosen cover its first episode as cover', () => {
+  it('gives a series with no chosen cover its first episode as cover, holding its image behind it', () => {
     const first = `34236:${OWNER}:one`;
     const series: VideoList = {
       ...videoList,
@@ -107,6 +107,8 @@ describe('profile list presentation', () => {
     };
 
     expect(toDiscoverableSeries(series).coverCoordinate).toBe(first);
-    expect(toDiscoverableSeries({ ...series, image: 'https://media.divine.video/cover.jpg' })).not.toHaveProperty('coverCoordinate');
+    const image = 'https://media.divine.video/cover.jpg';
+    expect(toDiscoverableSeries({ ...series, image })).toMatchObject({ coverCoordinate: first, coverListImage: image });
+    expect(toDiscoverableSeries({ ...series, image, thumbnailEventId: first }).coverListImage).toBeUndefined();
   });
 });

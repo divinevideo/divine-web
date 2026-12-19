@@ -12,6 +12,7 @@ import {
   filterSeriesEpisodes,
   getSeriesChosenCoverCoordinate,
   getSeriesCoverCoordinate,
+  getSeriesCoverListImage,
   getSeriesEpisodeCoordinates,
   getSeriesEpisodeNumber,
   isSeriesList,
@@ -336,15 +337,21 @@ describe('getSeriesCoverCoordinate', () => {
     }))).toBe(episodes[0]);
   });
 
-  it('keeps a series\' image over the first episode, but not over a chosen cover', () => {
+  it('gives a series with an image a cover episode too, as the app does', () => {
     const image = 'https://media.divine.video/cover.jpg';
-    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: episodes, image }))).toBeNull();
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: episodes, image }))).toBe(episodes[0]);
     expect(getSeriesCoverCoordinate(videoList({
       videoCoordinates: episodes,
       image,
       thumbnailEventId: `34236:${CREATOR}:removed`,
-    }))).toBeNull();
+    }))).toBe(episodes[0]);
     expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: episodes, image, thumbnailEventId: episodes[1] }))).toBe(episodes[1]);
+  });
+
+  it('keeps a series\' own image for its cover only while no episode is chosen', () => {
+    const image = 'https://media.divine.video/cover.jpg';
+    expect(getSeriesCoverListImage(videoList({ videoCoordinates: episodes, image }))).toBe(image);
+    expect(getSeriesCoverListImage(videoList({ videoCoordinates: episodes, image, thumbnailEventId: episodes[1] }))).toBeUndefined();
   });
 
   it('has no cover episode for a series with no episodes of its own', () => {

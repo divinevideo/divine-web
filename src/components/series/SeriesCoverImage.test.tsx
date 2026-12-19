@@ -1,4 +1,4 @@
-// ABOUTME: Tests chosen covers, content warnings, age restrictions and image failures
+// ABOUTME: Tests chosen covers, the series' own image held behind its episode, content warnings, age restrictions and image failures
 
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -54,13 +54,13 @@ async function coverLoaded() {
   });
 }
 
-function renderCover() {
+function renderCover(listImage?: string) {
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
   return render(
-    <SeriesCoverImage coordinate={COVER} fallback={<span>no cover</span>} />,
+    <SeriesCoverImage coordinate={COVER} listImage={listImage} fallback={<span>no cover</span>} />,
     { wrapper },
   );
 }
@@ -104,6 +104,28 @@ describe('SeriesCoverImage', () => {
     mockFetchSeriesCoverEpisode.mockResolvedValue(found);
     renderCover();
 
+    await coverLoaded();
+    expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+  });
+
+  it('draws the series\' own image once its episode clears, and holds it back while it loads or is covered', async () => {
+    const image = 'https://media.divine.video/series.jpg';
+    mockFetchSeriesCoverEpisode.mockResolvedValue(episode());
+    const cleared = renderCover(image);
+    expect(screen.getByText('no cover')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('series-cover-image')).toHaveAttribute('src', image));
+    cleared.unmount();
+
+    mockFetchSeriesCoverEpisode.mockResolvedValue(episode({ contentWarnings: ['nudity'] }));
+    renderCover(image);
+    await coverLoaded();
+    expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+    expect(screen.getByText('no cover')).toBeInTheDocument();
+  });
+
+  it('holds back the series\' own image when its episode cannot be found', async () => {
+    mockFetchSeriesCoverEpisode.mockResolvedValue(null);
+    renderCover('https://media.divine.video/series.jpg');
     await coverLoaded();
     expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
   });

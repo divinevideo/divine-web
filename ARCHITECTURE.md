@@ -1368,15 +1368,18 @@ publishes no `image` for it. `getSeriesCoverCoordinate` in
 [`series.ts`](./src/lib/series.ts) accepts only such an address as a choice,
 and [`SeriesCoverImage`](./src/components/series/SeriesCoverImage.tsx) draws
 the cover from that episode on list cards and the series page, ahead of any
-`image` tag. A series with neither a chosen cover nor an `image` tag draws its
-first episode the same way; one with an `image` tag and no chosen cover keeps
-that image. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
+`image` tag. A series without a chosen cover draws its first episode the same
+way. If it has an `image` tag, that image is drawn in place of the episode's
+thumbnail (`getSeriesCoverListImage`), but as in the app only once the episode
+is found and not covered, since a creator's image may show it.
+[`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
 from Funnelcake, falling back to the relay on lookup misses or outages. A
 permanently removed or denied episode has no cover. It shows no thumbnail for an
 episode that is age-restricted or carries a content warning, the same rule as
 the episode strip. An episode read from the relay must also receive a public
 media moderation result for its recognized Divine video blob before its cover
-can be drawn. A missing hash, an invalid result, or restricted or
+can be drawn, even one with no thumbnail, since it can clear the series' own
+image. A missing hash, an invalid result, or restricted or
 removed media leaves the fallback in place; a moderation check that fails or
 times out fails the lookup, so it is retried and not remembered as a series
 without a cover. A cover lookup reads the shared circuit breaker but never

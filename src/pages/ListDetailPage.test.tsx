@@ -628,7 +628,7 @@ describe('ListDetailPage cover', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
-    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(chosen);
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(chosen, undefined);
     expect(coverImages(container)).toContain(EPISODE_THUMBNAIL);
     expect(coverImages(container)).not.toContain(STALE_IMAGE);
   });
@@ -644,14 +644,17 @@ describe('ListDetailPage cover', () => {
     expect(coverImages(container)).not.toContain(STALE_IMAGE);
   });
 
-  it('keeps the list image when the chosen episode left the series or the list is not a series', async () => {
+  it('holds a series\' own image behind its first episode when the chosen one left, and draws a plain list\'s image', async () => {
+    mockUseSeriesCoverImage.mockImplementation((_coordinate: string, listImage?: string) => listImage);
     const left = renderPage(OUTSIDER, {
       initialPath: `/list/${OWNER}/list-1`,
       listEvent: seriesEvent([['series', 'true'], ['thumbnail', `34236:${OWNER}:removed`]]),
     });
     expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(`34236:${OWNER}:ep-1`, STALE_IMAGE);
     expect(coverImages(left.container)).toContain(STALE_IMAGE);
     left.unmount();
+    mockUseSeriesCoverImage.mockClear();
 
     const plain = renderPage(OUTSIDER, {
       initialPath: `/list/${OWNER}/list-1`,
@@ -671,7 +674,19 @@ describe('ListDetailPage cover', () => {
     });
 
     expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
-    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(`34236:${OWNER}:ep-1`);
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(`34236:${OWNER}:ep-1`, undefined);
     expect(coverImages(container)).toContain('https://media.divine.video/ep-1.jpg');
+  });
+
+  it('holds back a series\' own image while its first episode is covered or missing', async () => {
+    mockUseSeriesCoverImage.mockReturnValue(undefined);
+    const { container } = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1`,
+      listEvent: seriesEvent([['series', 'true']]),
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(`34236:${OWNER}:ep-1`, STALE_IMAGE);
+    expect(coverImages(container)).not.toContain(STALE_IMAGE);
   });
 });

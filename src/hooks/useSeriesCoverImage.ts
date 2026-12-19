@@ -13,11 +13,12 @@ function seriesCoverQueryKey(apiUrl: string, coordinate: string) {
 }
 
 /**
- * The thumbnail of the episode at `coordinate`, the one a series' cover is drawn from.
- * Undefined while it loads, when the episode cannot be found, and when the
- * episode's warnings or age restriction keep its thumbnail covered.
+ * The image a series' cover draws: the series' own `listImage` if it has one,
+ * else the thumbnail of the episode at `coordinate`. Undefined while that
+ * episode loads, when it cannot be found, and when its warnings or age
+ * restriction keep it covered.
  */
-export function useSeriesCoverImage(coordinate: string): string | undefined {
+export function useSeriesCoverImage(coordinate: string, listImage?: string): string | undefined {
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const apiUrl = getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl();
@@ -30,5 +31,5 @@ export function useSeriesCoverImage(coordinate: string): string | undefined {
     gcTime: 300000,
   });
 
-  return getSeriesCoverImageUrl(episode, discoveredAgeRestrictedIds);
+  return getSeriesCoverImageUrl(episode, discoveredAgeRestrictedIds, listImage);
 }

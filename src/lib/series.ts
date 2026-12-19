@@ -126,15 +126,24 @@ export function getSeriesEpisodeCoordinates(list: VideoList): string[] {
  * episodes can be chosen: a chosen episode that left the series, an event id,
  * or another creator's video is no choice at all.
  *
- * A chosen cover replaces the list's `image`. The first episode only stands in
- * for a series that has no `image`, which keeps the cover such a series
- * already shows. A list that is not a series has no episode cover.
+ * A chosen cover replaces the list's `image`. Without a choice the series
+ * still has a cover episode, the first, even when it has an `image`: as in the
+ * app, that image is held back until the episode is available and not covered,
+ * since a creator's image may show it (see `getSeriesCoverListImage`). A list
+ * that is not a series has no episode cover.
  */
 export function getSeriesCoverCoordinate(list: VideoList): string | null {
   if (!isSeriesList(list)) return null;
-  const chosen = getSeriesChosenCoverCoordinate(list);
-  if (chosen) return chosen;
-  return list.image ? null : getSeriesEpisodeCoordinates(list)[0] ?? null;
+  return getSeriesChosenCoverCoordinate(list) ?? getSeriesEpisodeCoordinates(list)[0] ?? null;
+}
+
+/**
+ * The list's own `image` as a series cover draws it: drawn in place of the
+ * cover episode's thumbnail once that episode clears, and dropped when an
+ * episode was chosen, which replaces it.
+ */
+export function getSeriesCoverListImage(list: VideoList): string | undefined {
+  return getSeriesChosenCoverCoordinate(list) ? undefined : list.image;
 }
 
 /**
