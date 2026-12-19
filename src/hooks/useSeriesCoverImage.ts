@@ -1,4 +1,4 @@
-// ABOUTME: Resolves a series' chosen cover episode into the thumbnail to draw, or none when it is covered
+// ABOUTME: Resolves a series' cover episode into the thumbnail to draw, or none when it is covered
 
 import { useNostr } from '@nostrify/react';
 import { useQuery } from '@tanstack/react-query';
@@ -13,7 +13,7 @@ export function seriesCoverQueryKey(apiUrl: string, coordinate: string) {
 }
 
 /**
- * The thumbnail of the episode at `coordinate`, the series' chosen cover.
+ * The thumbnail of the episode at `coordinate`, the one a series' cover is drawn from.
  * Undefined while it loads, when the episode cannot be found, and when the
  * episode's warnings or age restriction keep its thumbnail covered.
  */

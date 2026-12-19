@@ -1,11 +1,11 @@
-// ABOUTME: Draws a series' chosen cover from its episode, with that episode's content warnings applied
+// ABOUTME: Draws a series' cover from its chosen or first episode, with that episode's content warnings applied
 // ABOUTME: Shows the fallback while the episode loads, when it is covered, and when the image fails
 
 import { useState, type ReactNode } from 'react';
 import { useSeriesCoverImage } from '@/hooks/useSeriesCoverImage';
 
 interface SeriesCoverImageProps {
-  /** The chosen episode's address, from `getSeriesCoverCoordinate`. */
+  /** The cover episode's address, from `getSeriesCoverCoordinate`. */
   coordinate: string;
   alt?: string;
   className?: string;

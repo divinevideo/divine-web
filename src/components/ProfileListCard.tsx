@@ -36,7 +36,7 @@ export function ProfileListCard({ list }: ProfileListCardProps) {
         <div className="flex min-h-32">
           <div className="flex w-28 shrink-0 items-center justify-center bg-brand-light-green/60 dark:bg-brand-dark-green/70">
             {list.coverCoordinate ? (
-              // A chosen cover wins over `image`: it follows the episode's content warnings.
+              // A cover drawn from an episode follows that episode's content warnings; `image` is not drawn with it.
               <SeriesCoverImage
                 coordinate={list.coverCoordinate}
                 className="h-full w-full object-cover"

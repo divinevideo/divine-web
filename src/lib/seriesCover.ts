@@ -1,4 +1,4 @@
-// ABOUTME: Loads the episode a creator chose as a series' cover and decides whether its thumbnail may be shown
+// ABOUTME: Loads the episode a series' cover is drawn from and decides whether its thumbnail may be shown
 // ABOUTME: The cover is drawn from the episode, so it carries that episode's content warnings and age restriction
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
@@ -64,7 +64,7 @@ export async function fetchSeriesCoverEpisode(
 }
 
 /**
- * The image to draw for a series' chosen cover, or undefined to draw none.
+ * The image to draw for a series' cover episode, or undefined to draw none.
  *
  * The same rule as the series strip and drawer: an episode that is
  * age-restricted or carries any content warning shows no thumbnail, and

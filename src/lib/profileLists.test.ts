@@ -96,4 +96,17 @@ describe('profile list presentation', () => {
     const plain: VideoList = { ...videoList, thumbnailEventId: '34236:owner:one' };
     expect(toDiscoverableVideoList(plain)).not.toHaveProperty('coverCoordinate');
   });
+
+  it('gives a series with no image and no chosen cover its first episode as cover', () => {
+    const first = `34236:${OWNER}:one`;
+    const series: VideoList = {
+      ...videoList,
+      members: [{ type: 'a', value: first }, { type: 'a', value: `34236:${OWNER}:two` }],
+      videoCoordinates: [first, `34236:${OWNER}:two`],
+      sourceTags: [['d', 'favorites'], ['series', 'true']],
+    };
+
+    expect(toDiscoverableSeries(series).coverCoordinate).toBe(first);
+    expect(toDiscoverableSeries({ ...series, image: 'https://media.divine.video/cover.jpg' })).not.toHaveProperty('coverCoordinate');
+  });
 });

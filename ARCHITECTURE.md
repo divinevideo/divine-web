@@ -1365,16 +1365,19 @@ The creator gets no bell on their own series.
 A creator's chosen cover is the series list's `thumbnail` tag holding one of
 the series' own episode addresses (`34236:<creator>:<d-tag>`); the app
 publishes no `image` for it. `getSeriesCoverCoordinate` in
-[`series.ts`](./src/lib/series.ts) accepts only such an address, and
-[`SeriesCoverImage`](./src/components/series/SeriesCoverImage.tsx) draws the
-cover from that episode on list cards and the series page, ahead of any
-`image` tag. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
+[`series.ts`](./src/lib/series.ts) accepts only such an address as a choice,
+and [`SeriesCoverImage`](./src/components/series/SeriesCoverImage.tsx) draws
+the cover from that episode on list cards and the series page, ahead of any
+`image` tag. A series with neither a chosen cover nor an `image` tag draws its
+first episode the same way; one with an `image` tag and no chosen cover keeps
+that image. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
 from Funnelcake, falling back to the relay, and shows no thumbnail for an
 episode that is age-restricted or carries a content warning, the same rule as
-the episode strip. Only Funnelcake reports its own age restriction; for an episode
-read from the relay the cover is merely requested without the auth header
-restricted media on Divine's host needs, as on the series page. The hook is
-[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). Every other list keeps drawing its `image` tag.
+the episode strip. Only Funnelcake reports its own age restriction; for an
+episode read from the relay the cover is merely requested without the auth
+header restricted media on Divine's host needs, as on the series page. The
+hook is [`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). Every
+other list keeps drawing its `image` tag.
 
 ## Unwatched Classics
 

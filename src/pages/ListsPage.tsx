@@ -53,7 +53,7 @@ function ListCard({ list }: { list: VideoListModel }) {
             )}
           </div>
           {coverCoordinate ? (
-            // A chosen cover wins over `image`: it follows the episode's content warnings.
+            // A cover drawn from an episode follows that episode's content warnings; `image` is not drawn with it.
             <SeriesCoverImage
               coordinate={coverCoordinate}
               alt={list.name}

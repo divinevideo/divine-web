@@ -13,7 +13,7 @@ export interface DiscoverableList {
   name: string;
   description?: string;
   image?: string;
-  /** A series' chosen cover episode (`34236:<owner>:<d>`); it replaces `image`. */
+  /** The episode a series' cover is drawn from (`34236:<owner>:<d>`); `image` is not drawn with it. */
   coverCoordinate?: string;
   ownerPubkey: string;
   createdAt: number;

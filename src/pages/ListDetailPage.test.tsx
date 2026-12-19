@@ -661,4 +661,17 @@ describe('ListDetailPage cover', () => {
     expect(coverImages(plain.container)).toContain(STALE_IMAGE);
     expect(mockUseSeriesCoverImage).not.toHaveBeenCalled();
   });
+
+  it('draws the first episode as the cover of a series with no chosen cover and no image', async () => {
+    mockUseSeriesCoverImage.mockReturnValue('https://media.divine.video/ep-1.jpg');
+    const event = seriesEvent([['series', 'true']]);
+    const { container } = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1`,
+      listEvent: { ...event, tags: event.tags.filter((tag) => tag[0] !== 'image') },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(`34236:${OWNER}:ep-1`);
+    expect(coverImages(container)).toContain('https://media.divine.video/ep-1.jpg');
+  });
 });
