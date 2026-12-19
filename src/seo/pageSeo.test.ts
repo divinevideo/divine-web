@@ -38,10 +38,10 @@ function pngSize(file: string): { width: number; height: number } {
 }
 
 describe('PAGE_SEO', () => {
-  it('lists 30 unique paths', () => {
+  it('lists 31 unique paths', () => {
     const paths = PAGE_SEO.map((row) => row.path);
-    expect(paths).toHaveLength(30);
-    expect(new Set(paths).size).toBe(30);
+    expect(paths).toHaveLength(31);
+    expect(new Set(paths).size).toBe(31);
   });
 
   it('keeps descriptions between 1 and 200 characters', () => {
@@ -161,7 +161,7 @@ describe('resolvePageSeo', () => {
     } finally {
       vi.unstubAllEnvs();
     }
-    expect(heads).toHaveLength(30);
+    expect(heads).toHaveLength(31);
     PAGE_SEO.forEach((row, index) => {
       const head = heads[index];
       if (typeof row.title !== 'string') {

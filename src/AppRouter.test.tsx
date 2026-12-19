@@ -59,6 +59,10 @@ vi.mock('./pages/PrivacyPage', () => ({
   default: () => <div>Privacy destination</div>,
 }));
 
+vi.mock('./pages/ArchivePage', () => ({
+  default: () => <h1>Vine archive</h1>,
+}));
+
 vi.mock('./pages/VideoPage', () => {
   return {
     default: function VideoPage() {
@@ -175,6 +179,15 @@ describe('AppRouter', () => {
     expect(window.location.pathname).toBe('/v/legacy12345');
     expect(window.location.search).toBe('?source=search&q=loops');
     expect(window.location.hash).toBe('#comments');
+  });
+
+  it('routes the public archive page at /archive', async () => {
+    window.history.pushState({}, '', '/archive');
+
+    renderRouter();
+
+    expect(await screen.findByRole('heading', { name: 'Vine archive' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/archive');
   });
 
   it('returns a disabled restorations deep link to Classics', async () => {

@@ -135,7 +135,7 @@ function OriginalVineDetails({ video }: { video: ParsedVideoData }) {
       </p>
 
       <p className="text-muted-foreground">
-        Before Vine shut down in 2017, ArchiveTeam and the Internet Archive preserved millions of Vines. This content is part of that recovery effort.
+        Before Vine shut down in 2017, ArchiveTeam and the Internet Archive preserved millions of Vines. Divine has restored 125 million of them, and this video is part of that archive.
       </p>
 
       {typeof video.loopCount === 'number' && video.loopCount > 0 && (
@@ -144,8 +144,8 @@ function OriginalVineDetails({ video }: { video: ParsedVideoData }) {
         </p>
       )}
 
-      <ExternalTextLink
-        href="https://divine.video/dmca"
+      <InternalTextLink
+        href="/archive"
         label="Learn more about the Vine archive preservation"
       />
     </div>

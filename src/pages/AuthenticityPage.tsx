@@ -45,7 +45,7 @@ export function AuthenticityPage() {
           </p>
           <p>
             When Twitter shut down Vine, millions of moments of human creativity were nearly lost forever.
-            <strong> That's why we restored them.</strong>
+            <strong> That's why we restored 125 million Vines.</strong>
           </p>
           <div className="bg-brand-dark-green p-6 rounded-lg border border-brand-green">
             <p className="text-xl font-semibold text-brand-green">
@@ -98,12 +98,17 @@ export function AuthenticityPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-muted-foreground">
-              We've partnered with ArchiveTeam to restore and preserve original Vine content.
+              We've partnered with ArchiveTeam and the Internet Archive to restore 125 million original Vines.
               These aren't just old videos—they're cultural artifacts of authentic human creativity
               from before the AI era.
             </p>
             <p className="font-semibold text-primary">
               Every restored Vine is a piece of genuine human expression, preserved for future generations.
+            </p>
+            <p className="text-sm text-muted-foreground mt-2">
+              <Link to="/archive" className="text-primary hover:underline font-semibold">
+                Read about the 125 million Vine archive →
+              </Link>
             </p>
           </CardContent>
         </Card>
@@ -296,7 +301,7 @@ export function AuthenticityPage() {
               We're searching for authenticity by:
             </p>
             <ul className="space-y-2 list-disc list-inside text-brand-light-green">
-              <li>Restoring and preserving original Vine content from the pre-AI era</li>
+              <li>Restoring and preserving 125 million original Vines from the pre-AI era</li>
               <li>Using Proofmode to cryptographically verify new content is camera-captured</li>
               <li>Building on decentralized Nostr so no corporation can kill creative communities</li>
               <li>Celebrating human imperfection and genuine moments over polished AI-generated content</li>

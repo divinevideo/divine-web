@@ -143,23 +143,23 @@ export function FAQPage() {
                 </div>
               </FAQQuestion>
 
-              <FAQQuestion value="classic-vines" question="How many archived videos have been imported?">
+              <FAQQuestion value="classic-vines" question="How many archived videos have been restored?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    So far, we've successfully imported from the Internet Archive:
+                    We've finished our archive import run and restored <strong>125 million classic Vines</strong>{' '}
+                    from the preservation work of ArchiveTeam and the Internet Archive. Read more on{' '}
+                    <Link to="/archive" className="text-primary hover:underline">
+                      the Vine archive page
+                    </Link>
+                    .
                   </p>
-                  <ul className="list-disc list-inside space-y-1 ml-4">
-                    <li><strong>Hundreds of thousands of archived videos</strong></li>
-                    <li><strong>98,572 restored Vine accounts</strong></li>
-                  </ul>
 
                   <p className="font-semibold mt-4">
-                    Not all old videos are recovered yet
+                    Why isn't every single Vine ever made in the archive?
                   </p>
                   <p>
-                    The recovery effort is ongoing. Many more videos likely exist in various archives,
-                    including the Common Crawl dataset (the same data AI companies use for training).
-                    However, working through Common Crawl has been beyond the scope of this project so far.
+                    ArchiveTeam and the Internet Archive rescued a huge share of Vine before the 2017 shutdown,
+                    but not every video ever posted was reachable before the servers went dark.
                   </p>
 
                   <p className="font-semibold mt-4">

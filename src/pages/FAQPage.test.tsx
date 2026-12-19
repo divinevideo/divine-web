@@ -98,4 +98,21 @@ describe('FAQPage', () => {
       screen.getByText(/your own follower count stays the same/i),
     ).toBeInTheDocument();
   });
+
+  it('reports 125 million restored classic Vines and links to /archive', () => {
+    render(
+      <MemoryRouter>
+        <FAQPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /how many archived videos have been restored\?/i,
+      }),
+    );
+
+    expect(screen.getByText(/125 million classic Vines/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /the Vine archive page/i })).toHaveAttribute('href', '/archive');
+  });
 });

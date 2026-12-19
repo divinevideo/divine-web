@@ -152,12 +152,15 @@ the same feed as `/`, including the creator profile on a subdomain. Older
 The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
-The Classics tab, sidebar Popular restorations link, and sidebar recovered-Vines
-count link to `/discovery/classics/restored`. The archive publisher
-ranks the last completed import hour by original Vine loops and keeps up to
-1,000 clips. The page scrolls through 24-entry pages from Funnelcake's
-`/api/videos/recent-restorations` endpoint. Following pages pin the same batch
-across an hourly refresh, and Funnelcake applies current public visibility.
+The sidebar recovered-Vines count links to `/archive`, a dedicated page documenting
+the completed restoration of 125 million classic Vines preserved by ArchiveTeam and
+the Internet Archive. The legacy `/discovery/classics/restored` feed remains behind
+`VITE_POPULAR_RESTORATIONS_ENABLED` for direct bookmarks, but the hourly "Popular
+restorations" links in the sidebar and Classics tab have been removed now that
+importing has stopped. When enabled, the page scrolls through 24-entry pages from
+Funnelcake's `/api/videos/recent-restorations` endpoint. Following pages pin the
+same batch across an hourly refresh, and Funnelcake applies current public
+visibility.
 Opening a clip carries the batch and originating history-entry key into the
 video page, which reuses the filtered list and loads following pages in rank
 order. Copied playback links reload the pinned batch. Restorations keyboard
