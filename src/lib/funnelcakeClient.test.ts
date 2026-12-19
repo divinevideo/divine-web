@@ -532,6 +532,22 @@ describe('funnelcakeClient', () => {
       expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
     });
 
+    it('can distinguish a permanently removed video from an ordinary lookup miss', async () => {
+      const gone = () => new Response('Gone', { status: 410 });
+      vi.mocked(global.fetch).mockResolvedValueOnce(gone());
+      await expect(fetchVideoById(API_URL, 'removed')).resolves.toBeNull();
+
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+      vi.mocked(global.fetch).mockResolvedValueOnce(gone());
+      await expect(fetchVideoById(API_URL, 'removed', undefined, undefined, {
+        missIsHealthy: true,
+        throwOnGone: true,
+      })).rejects.toMatchObject({ statusCode: 410 });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+      expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
+    });
+
     it.each(['.', '..'])('skips the direct API path for the identifier %s', async (identifier) => {
       await expect(fetchVideoById(API_URL, identifier)).resolves.toBeNull();
       expect(global.fetch).not.toHaveBeenCalled();

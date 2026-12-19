@@ -136,7 +136,7 @@ async function funnelcakeRequest<T>(
 
     // Don't double-record if it's already a FunnelcakeApiError
     if (err instanceof FunnelcakeApiError) {
-      if (options.missIsHealthy && err.statusCode === 404) {
+      if (options.missIsHealthy && (err.statusCode === 404 || err.statusCode === 410)) {
         // The backend answered: it does not have this. That is not an outage.
         recordFunnelcakeSuccess(apiUrl);
       } else {
@@ -844,8 +844,10 @@ export async function fetchVideoById(
   options?: {
     throwOnError?: boolean;
     verifyArchiveMedia?: boolean;
+    /** Distinguish permanent removal (HTTP 410) from a lookup miss. */
+    throwOnGone?: boolean;
     /**
-     * Count a 404 as an answer from a healthy backend, not toward the circuit
+     * Count a 404 or 410 as an answer from a healthy backend, not toward the circuit
      * breaker. For lookups of videos that may well not be indexed, fired
      * several at once.
      */
@@ -949,6 +951,7 @@ export async function fetchVideoById(
       }
       if (err instanceof FunnelcakeApiError && err.statusCode === 410) {
         debugLog(`[FunnelcakeClient] Video permanently removed (410): ${identifier}`);
+        if (options?.throwOnGone) throw err;
         return null;
       }
       if (options?.throwOnError && err instanceof FunnelcakeApiError && err.isInvalidJson) {
@@ -994,7 +997,8 @@ export async function fetchVideoById(
     debugLog(`[FunnelcakeClient] Video not found: ${identifier}`);
     return null;
   } catch (err) {
-    if (isAbortRequestError(err) || options?.throwOnError) {
+    if (isAbortRequestError(err) || options?.throwOnError
+      || (options?.throwOnGone && err instanceof FunnelcakeApiError && err.statusCode === 410)) {
       throw err;
     }
 

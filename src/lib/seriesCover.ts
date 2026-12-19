@@ -2,7 +2,7 @@
 // ABOUTME: The cover is drawn from the episode, so it carries that episode's content warnings and age restriction
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
-import { fetchVideoById } from '@/lib/funnelcakeClient';
+import { fetchVideoById, FunnelcakeApiError } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { transformFunnelcakeVideo } from '@/lib/funnelcakeTransform';
 import { sanitizeImageUrl } from '@/lib/imageUtils';
@@ -52,9 +52,17 @@ export async function fetchSeriesCoverEpisode(
   if (isFunnelcakeAvailable(apiUrl)) {
     // Several cards ask at once, and an episode Funnelcake has not indexed is
     // an ordinary answer: it must not open the circuit breaker for the app.
-    const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal, { missIsHealthy: true });
-    const video = raw ? transformFunnelcakeVideo(raw) : null;
-    if (isCoverEpisode(video, pubkey, address.dTag)) return video;
+    try {
+      const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal, {
+        missIsHealthy: true,
+        throwOnGone: true,
+      });
+      const video = raw ? transformFunnelcakeVideo(raw) : null;
+      if (isCoverEpisode(video, pubkey, address.dTag)) return video;
+    } catch (error) {
+      if (error instanceof FunnelcakeApiError && error.statusCode === 410) return null;
+      throw error;
+    }
   }
 
   // The relay's deadline starts here, so a slow Funnelcake cannot use it up.

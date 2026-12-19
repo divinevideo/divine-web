@@ -1369,7 +1369,8 @@ publishes no `image` for it. `getSeriesCoverCoordinate` in
 [`SeriesCoverImage`](./src/components/series/SeriesCoverImage.tsx) draws the
 cover from that episode on list cards and the series page, ahead of any
 `image` tag. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
-from Funnelcake, falling back to the relay, and shows no thumbnail for an
+from Funnelcake, falling back to the relay on lookup misses or outages. A
+permanently removed episode (HTTP 410) has no cover. It shows no thumbnail for an
 episode that is age-restricted or carries a content warning, the same rule as
 the episode strip. Only Funnelcake reports its own age restriction; for an episode
 read from the relay the cover is merely requested without the auth header

@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
+import { FunnelcakeApiError } from '@/lib/funnelcakeClient';
 import { fetchSeriesCoverEpisode, getSeriesCoverImageUrl } from './seriesCover';
 
 const { mockFetchVideoById, mockIsFunnelcakeAvailable, mockFetchListVideos } = vi.hoisted(() => ({
@@ -69,7 +70,7 @@ describe('fetchSeriesCoverEpisode', () => {
 
     const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
 
-    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true });
+    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true, throwOnGone: true });
     expect(episode).toMatchObject({ pubkey: CREATOR, vineId: 'episode-2', ageRestricted: true });
     expect(mockFetchListVideos).not.toHaveBeenCalled();
   });
@@ -107,7 +108,7 @@ describe('fetchSeriesCoverEpisode', () => {
 
     await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
 
-    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true });
+    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true, throwOnGone: true });
   });
 
   it('starts the relay\'s deadline only once Funnelcake has answered', async () => {
@@ -135,6 +136,14 @@ describe('fetchSeriesCoverEpisode', () => {
     mockFetchVideoById.mockRejectedValue(new DOMException('Aborted', 'AbortError'));
 
     await expect(fetchSeriesCoverEpisode(API, nostr, COVER, controller.signal)).rejects.toThrow('Aborted');
+    expect(mockFetchListVideos).not.toHaveBeenCalled();
+  });
+
+  it('keeps a permanently removed cover hidden even when a relay still has the episode', async () => {
+    mockFetchVideoById.mockRejectedValue(new FunnelcakeApiError('Gone', 410));
+    mockFetchListVideos.mockResolvedValue([video()]);
+
+    await expect(fetchSeriesCoverEpisode(API, nostr, COVER, signal)).resolves.toBeNull();
     expect(mockFetchListVideos).not.toHaveBeenCalled();
   });
 
