@@ -34,7 +34,8 @@ type AppNostr = Pick<WalletNostrClient, 'query' | 'event'> & RelaySource;
 interface WalletEntry {
   wallet: Promise<CashuWallet>;
   /** The signer is rebuilt when a hosted session renews; the wallet always uses the latest. */
-  signer: { current: NostrSigner; promptsOnUse: boolean };
+  signer: { current: NostrSigner };
+  promptsOnUse: boolean;
   nostr: { current: AppNostr };
   /** Whether the account may not send or receive right now. The wallet asks before each such action. */
   paused: { current: boolean };
@@ -63,9 +64,14 @@ function getWalletEntry(
   { isHosted, promptsOnUse }: { isHosted: boolean; promptsOnUse: boolean },
 ): WalletEntry {
   forgetInactiveWallets(pubkey);
+  const lightningAddressApiUrl = getLightningAddressApiUrl();
   let entry = entries.get(pubkey);
+  if (lightningAddressApiUrl && entry && entry.promptsOnUse !== promptsOnUse) {
+    forgetInactiveWallets();
+    entry = undefined;
+  }
   if (!entry) {
-    const signerRef = { current: signer, promptsOnUse };
+    const signerRef = { current: signer };
     const nostrRef = { current: nostr };
     const pausedRef = { current: false };
     const releasedRef = { current: false };
@@ -81,7 +87,6 @@ function getWalletEntry(
       query: (filters, options) => nostrRef.current.query(filters, options),
       event: (event, options) => nostrRef.current.event(event, options),
     };
-    const lightningAddressApiUrl = getLightningAddressApiUrl();
     const wallet = Promise.all([
       import('@/lib/cashu/wallet'),
       import('@/lib/cashu/mint'),
@@ -120,33 +125,25 @@ function getWalletEntry(
       // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
       locks: navigator.locks ?? null,
       lightningAddress: lightningAddressApiUrl
-        ? createLightningAddressApi({
-          baseUrl: lightningAddressApiUrl,
-          signer: {
-            getPublicKey: liveSigner.getPublicKey,
-            signEvent: (event) => {
-              if (signerRef.promptsOnUse) throw new Error('Lightning sync requires a non-prompting signer');
-              return liveSigner.signEvent(event);
-            },
-          },
-        })
+        ? createLightningAddressApi({ baseUrl: lightningAddressApiUrl, signer: liveSigner })
         : undefined,
-      lightningSyncAllowed: () => !signerRef.promptsOnUse,
+      lightningSyncAllowed: () => !promptsOnUse && !releasedRef.current,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
-    entry = { wallet, signer: signerRef, nostr: nostrRef, paused: pausedRef, released: releasedRef };
+    entry = { wallet, signer: signerRef, promptsOnUse, nostr: nostrRef, paused: pausedRef, released: releasedRef };
     entries.set(pubkey, entry);
-    wallet.catch(() => entries.delete(pubkey));
+    wallet.catch(() => {
+      if (entries.get(pubkey)?.wallet === wallet) entries.delete(pubkey);
+    });
   }
   entry.signer.current = signer;
-  entry.signer.promptsOnUse = promptsOnUse;
   entry.nostr.current = nostr;
   if (entry.paused.current) {
     entry.paused.current = false;
     // The account may receive again. A wallet that stayed open through the
     // restriction is already loaded, so it is told to put its receive record back.
     void entry.wallet.then((open) => open.resume()).catch(() => undefined);
-    if (isHosted && getLightningAddressApiUrl()) {
+    if (isHosted && lightningAddressApiUrl) {
       void entry.wallet.then((open) => open.syncLightningAddress({ afterCurrent: true })).catch(() => undefined);
     }
   }
@@ -234,8 +231,10 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     return state === 'clear' ? 'allowed' : state === 'enforced' ? 'restricted' : 'unknown';
   }, [enabled, minor.isKnown, isMinor, confirm]);
 
-  const [loaded, setLoaded] = useState<{ pubkey: string; wallet: CashuWallet } | null>(null);
-  const wallet = available && loaded?.pubkey === pubkey ? loaded?.wallet ?? null : null;
+  const [loaded, setLoaded] = useState<{ pubkey: string; promptsOnUse: boolean; wallet: CashuWallet } | null>(null);
+  const wallet = available && loaded && loaded.pubkey === pubkey && loaded.promptsOnUse === promptsOnUse
+    ? loaded.wallet
+    : null;
 
   useEffect(() => {
     if (!available || !pubkey || !signer) {
@@ -254,7 +253,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     let cancelled = false;
     getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, { isHosted: isHostedAccount, promptsOnUse }).wallet
       .then((instance) => {
-        if (!cancelled) setLoaded({ pubkey, wallet: instance });
+        if (!cancelled) setLoaded({ pubkey, promptsOnUse, wallet: instance });
       })
       .catch((error) => {
         console.warn('[cashu] Wallet code failed to load', error);

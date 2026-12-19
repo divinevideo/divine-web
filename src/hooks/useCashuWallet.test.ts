@@ -1,5 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NostrSigner } from '@nostrify/nostrify';
 
 import { resetCashuWallets, useCashuWallet } from '@/hooks/useCashuWallet';
 import { onLightningRegistrationSettled } from '@/lib/cashu/lightningRegistrationSignal';
@@ -27,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   failWalletCode: false,
   enforcementEnabled: [] as boolean[],
   walletDeps2: [] as Array<{
+    signer?: NostrSigner;
     paused?: () => boolean;
     released?: () => boolean;
     lightningSyncAllowed?: () => boolean;
@@ -108,6 +110,7 @@ beforeEach(() => {
   mocks.hosted = false;
   mocks.authPending = false;
   mocks.method = 'nsec';
+  mocks.signer = {};
   mocks.lightningAddressApiUrl = null;
   mocks.walletDeps.length = 0;
   mocks.createLightningAddressApi.mockClear();
@@ -229,9 +232,11 @@ describe('Lightning address', () => {
     expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
   });
 
-  it('updates Lightning sync permission when the same account falls back to an extension', async () => {
+  it('keeps an in-flight Lightning sync from switching to a prompting signer', async () => {
     mocks.hosted = true;
     mocks.lightningAddressApiUrl = 'https://names.example';
+    const hostedDecrypt = vi.fn(async () => 'wallet');
+    mocks.signer = { nip44: { decrypt: hostedDecrypt } };
     const { result, rerender } = renderHook(() => useCashuWallet({ autoLoad: true }));
     await waitFor(() => expect(mocks.syncLightningAddress).toHaveBeenCalledTimes(1));
     const wallet = result.current.wallet;
@@ -240,10 +245,18 @@ describe('Lightning address', () => {
 
     mocks.hosted = false;
     mocks.method = 'extension';
+    const extensionDecrypt = vi.fn(async () => 'wallet');
+    mocks.signer = { nip44: { decrypt: extensionDecrypt } };
     rerender();
 
-    expect(result.current.wallet).toBe(wallet);
+    expect(result.current.wallet).toBeNull();
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    expect(result.current.wallet).not.toBe(wallet);
+    expect(deps.released?.()).toBe(true);
     expect(deps.lightningSyncAllowed?.()).toBe(false);
+    await deps.signer?.nip44?.decrypt(mocks.pubkey!, 'ciphertext');
+    expect(hostedDecrypt).toHaveBeenCalledTimes(1);
+    expect(extensionDecrypt).not.toHaveBeenCalled();
   });
 
   it.each([

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   pubkey: 'aa'.repeat(32) as string | null,
   method: 'nsec' as string,
   hosted: true,
+  authPending: false,
   signerPubkey: 'aa'.repeat(32),
   signer: null as { getPublicKey: () => Promise<string> } | null,
   apiUrl: 'https://names.example' as string | null,
@@ -24,6 +25,7 @@ vi.mock('@/hooks/useCurrentUser', () => ({
     user: mocks.pubkey ? { pubkey: mocks.pubkey, method: mocks.method } : undefined,
     signer: mocks.signer,
     isHostedAccount: mocks.hosted,
+    isAuthPending: mocks.authPending,
   }),
 }));
 vi.mock('@/lib/cashu/lightningAddress', () => ({
@@ -40,6 +42,7 @@ beforeEach(() => {
   mocks.pubkey = PUBKEY;
   mocks.method = 'nsec';
   mocks.hosted = true;
+  mocks.authPending = false;
   mocks.signerPubkey = PUBKEY;
   mocks.signer = { getPublicKey: async () => mocks.signerPubkey };
   mocks.apiUrl = 'https://names.example';
@@ -399,6 +402,30 @@ describe('useLightningAddressRetraction', () => {
       await settle();
 
       expect(finishedLate).not.toHaveBeenCalled();
+    });
+
+    it.each([true, false])('recovers after renewal only for the same hosted account (%s)', async (sameAccount) => {
+      const release = heldRemoval(true);
+      const recover = vi.fn();
+      const { rerender } = renderHook(({ marked }) => useLightningAddressRetraction(marked, recover), { initialProps: { marked: true } });
+      await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
+
+      rerender({ marked: false });
+      mocks.pubkey = null;
+      mocks.signer = null;
+      mocks.hosted = false;
+      mocks.authPending = true;
+      rerender({ marked: false });
+      release();
+      await settle();
+      expect(recover).not.toHaveBeenCalled();
+
+      mocks.pubkey = sameAccount ? PUBKEY : 'bb'.repeat(32);
+      mocks.hosted = true;
+      mocks.authPending = false;
+      mocks.signer = { getPublicKey: async () => mocks.pubkey! };
+      rerender({ marked: false });
+      expect(recover).toHaveBeenCalledTimes(sameAccount ? 1 : 0);
     });
 
     it('says nothing for a removal that finishes while the account is still marked', async () => {

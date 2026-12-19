@@ -48,13 +48,20 @@ const RETRY_MS = 2 * 60_000;
  * current. The caller must confirm that the account may receive again.
  */
 export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLate?: () => void): void {
-  const { user, signer, isHostedAccount } = useCurrentUser();
+  const { user, signer, isHostedAccount, isAuthPending } = useCurrentUser();
   const pubkey = user?.pubkey;
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
   const baseUrl = getLightningAddressApiUrl();
   const recoveryPubkey = isHostedAccount && !markedMinor && !promptsOnUse ? pubkey : undefined;
-  const finishedLate = useRef({ pubkey: recoveryPubkey, callback: onFinishedLate });
-  finishedLate.current = { pubkey: recoveryPubkey, callback: onFinishedLate };
+  const finishedLate = useRef({ pubkey: recoveryPubkey, callback: onFinishedLate, isAuthPending });
+  finishedLate.current = { pubkey: recoveryPubkey, callback: onFinishedLate, isAuthPending };
+  const pendingRecovery = useRef<string>();
+  useEffect(() => {
+    if (isAuthPending) return;
+    const pendingPubkey = pendingRecovery.current;
+    pendingRecovery.current = undefined;
+    if (pendingPubkey && pendingPubkey === recoveryPubkey) finishedLate.current.callback?.();
+  }, [isAuthPending, recoveryPubkey]);
 
   // Counts registration requests that ended for the current account. Each one
   // runs the removal below again; for an unmarked account that does nothing.
@@ -70,7 +77,9 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const recoverIfEligible = () => {
-      if (finishedLate.current.pubkey === pubkey) finishedLate.current.callback?.();
+      const recovery = finishedLate.current;
+      if (recovery.pubkey === pubkey) recovery.callback?.();
+      else if (recovery.isAuthPending) pendingRecovery.current = pubkey;
     };
 
     const attempt = async () => {

@@ -9,6 +9,7 @@ const privateFragment = 'synthetic-fragment';
 const privateUser = 'synthetic-user';
 const pagePath = `/profile/${privatePath}?q=${privateQuery}#${privateFragment}`;
 const resourceUrl = `https://${privateHost}${pagePath}`;
+const removalUrl = 'https://names.example/api/lightning/wallet';
 
 afterAll(async () => {
   await Sentry.close(1_000);
@@ -24,6 +25,8 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
   vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.invalid/1');
   vi.stubEnv('VITE_SENTRY_ENVIRONMENT', 'production');
+  vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+  vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', 'https://names.example');
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   window.history.replaceState(null, '', pagePath);
   initializeSentry();
@@ -52,6 +55,11 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
         span_id: 'c'.repeat(16), trace_id: 'a'.repeat(32),
         parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
         data: { 'url.full': resourceUrl, 'http.response.status_code': 200 },
+      }, {
+        op: 'http.client', description: `DELETE ${removalUrl}`,
+        span_id: 'd'.repeat(16), trace_id: 'a'.repeat(32),
+        parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
+        data: { 'url.full': removalUrl, 'http.request.method': 'DELETE', 'http.response.status_code': 503 },
       }],
     });
   });
@@ -83,7 +91,7 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(sent).toHaveLength(3);
   expect(sent.map(request => request.referrerPolicy)).toEqual(Array(3).fill('no-referrer'));
   const performance = sent.map(request => request.body).join('\n');
-  for (const value of [privateHost, privatePath, privateQuery, privateFragment, privateUser]) {
+  for (const value of [privateHost, privatePath, privateQuery, privateFragment, privateUser, removalUrl, 'DELETE']) {
     expect(performance).not.toContain(value);
   }
   expect(performance).toContain('"transaction":"/profile/:npub"');

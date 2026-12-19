@@ -732,10 +732,12 @@ holds no Lightning or network code.
   registration until the hook next runs. If the mark is lifted while a
   removal is on its way, the wallet registers again after a successful or
   unanswered removal if the same hosted account is still current and allowed
-  to receive. Queued Lightning sync rechecks that the signer can sign
-  without prompting. Resuming a paused hosted wallet also queues a fresh
-  registration sync after any sync already
-  running, in case the removal finished while the wallet was paused.
+  to receive. A removal that finishes during sign-in resolution waits for
+  the same account to return. When Lightning is configured, changing
+  whether the signer prompts replaces the wallet instance so background
+  work cannot invoke the prompting signer. Resuming a paused hosted
+  wallet queues a fresh registration sync after any sync already running,
+  in case the removal finished while the wallet was paused.
   Sentry drops expected 401 and 429 responses and omits removal breadcrumbs.
   Unexpected removal responses retain the HTTP diagnostic without account
   identifiers or session context.
