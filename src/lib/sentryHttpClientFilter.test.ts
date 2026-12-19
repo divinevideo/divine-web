@@ -4,6 +4,7 @@ import {
   shouldDropHandledKeyExportHttpClientEvent,
   shouldDropHandledServiceHttpClientEvent,
   shouldDropKeyExportBreadcrumb,
+  shouldDropLightningAddressRemovalBreadcrumb,
   shouldDropKeyExportReplayEvent,
   shouldDropFunnelcakeHttpClientEvent,
   shouldDropHandledMediaHttpClientEvent,
@@ -36,6 +37,51 @@ describe('shouldDropHandledKeyExportHttpClientEvent', () => {
     });
 
     expect(shouldDropHandledKeyExportHttpClientEvent(event)).toBe(false);
+  });
+});
+
+describe('shouldDropLightningAddressRemovalBreadcrumb', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+    vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', 'https://names.divine.video');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const request = (method: string, url = 'https://names.divine.video/api/lightning/wallet') => ({
+    category: 'fetch',
+    type: 'http',
+    data: { method, url, status_code: 200 },
+  });
+
+  // Only an account marked as a minor ever sends it, so the breadcrumb alone
+  // says who the session belongs to, on every later event from that tab.
+  it.each(['DELETE', 'delete'])('drops the removal request (%s), whatever its answer', (method) => {
+    expect(shouldDropLightningAddressRemovalBreadcrumb(request(method))).toBe(true);
+  });
+
+  it('drops it when recorded as an xhr', () => {
+    expect(shouldDropLightningAddressRemovalBreadcrumb({ ...request('DELETE'), category: 'xhr' })).toBe(true);
+  });
+
+  it.each(['PUT', 'GET'])('keeps the %s every wallet sends to the same route', (method) => {
+    expect(shouldDropLightningAddressRemovalBreadcrumb(request(method))).toBe(false);
+  });
+
+  it('keeps a DELETE to another route or another server', () => {
+    expect(shouldDropLightningAddressRemovalBreadcrumb(
+      request('DELETE', 'https://names.divine.video/api/lightning/quotes'),
+    )).toBe(false);
+    expect(shouldDropLightningAddressRemovalBreadcrumb(
+      request('DELETE', 'https://names.example/api/lightning/wallet'),
+    )).toBe(false);
+  });
+
+  it('keeps everything when no Lightning address server is configured', () => {
+    vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', '');
+    expect(shouldDropLightningAddressRemovalBreadcrumb(request('DELETE'))).toBe(false);
   });
 });
 

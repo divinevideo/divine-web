@@ -12,6 +12,7 @@ import {
   shouldDropHandledKeyExportHttpClientEvent,
   shouldDropHandledServiceHttpClientEvent,
   shouldDropKeyExportBreadcrumb,
+  shouldDropLightningAddressRemovalBreadcrumb,
   shouldDropKeyExportReplayEvent,
   shouldDropFunnelcakeHttpClientEvent,
   shouldDropHandledMediaHttpClientEvent,
@@ -295,6 +296,7 @@ export function initializeSentry() {
 
     beforeBreadcrumb(breadcrumb) {
       if (shouldDropKeyExportBreadcrumb(breadcrumb)) return null;
+      if (shouldDropLightningAddressRemovalBreadcrumb(breadcrumb)) return null;
       const data = breadcrumb.data ? { ...breadcrumb.data } : undefined;
       if (data) {
         for (const key of ['url', 'from', 'to']) {

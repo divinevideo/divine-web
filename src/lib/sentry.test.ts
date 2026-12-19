@@ -55,6 +55,25 @@ describe('initializeSentry', () => {
     sentryMocks.captureException.mockClear();
   });
 
+  it('records no breadcrumb for the removal of a Lightning address registration', () => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+    vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', 'https://names.divine.video');
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    initializeSentry();
+
+    const { beforeBreadcrumb } = sentryMocks.init.mock.calls[0][0];
+    const request = (method: string) => ({
+      category: 'fetch',
+      type: 'http',
+      data: { method, url: 'https://names.divine.video/api/lightning/wallet', status_code: 200 },
+    });
+    expect(beforeBreadcrumb(request('DELETE'))).toBeNull();
+    expect(beforeBreadcrumb(request('PUT'))).toMatchObject({ category: 'fetch' });
+  });
+
   it('drops the browser pageContext error while keeping other missing feature errors', () => {
     vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
     vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');

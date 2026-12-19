@@ -383,12 +383,8 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
   // would mean the removal is failing for everyone. A server that refused
   // every signed request would still show through the registration request
   // (PUT on the same route), which is not dropped.
-  const lightningOrigin = getLightningAddressApiUrl();
   if (
-    lightningOrigin
-    && parsedUrl.origin === lightningOrigin
-    && normalizedPath === '/api/lightning/wallet'
-    && toSafeString(event.request?.method)?.toUpperCase() === 'DELETE'
+    isLightningAddressRemoval(parsedUrl, toSafeString(event.request?.method))
     && (statusCode === 401 || statusCode === 429)
   ) {
     return true;
@@ -431,6 +427,32 @@ export function shouldDropHandledKeyExportHttpClientEvent(event: SentryEventLike
     || statusCode === 403
     || statusCode === 404
     || statusCode === 429;
+}
+
+/** The request that removes an account's Lightning address registration. */
+function isLightningAddressRemoval(url: URL, method: string | null): boolean {
+  const lightningOrigin = getLightningAddressApiUrl();
+  return !!lightningOrigin
+    && url.origin === lightningOrigin
+    && normalizePathname(url.pathname) === '/api/lightning/wallet'
+    && method?.toUpperCase() === 'DELETE';
+}
+
+/**
+ * Only an account marked as a minor sends the removal, so a breadcrumb for it
+ * says whose session this is on every later event from the tab, each of which
+ * carries the account. Dropped whatever the answer was.
+ */
+export function shouldDropLightningAddressRemovalBreadcrumb(breadcrumb: BreadcrumbLike): boolean {
+  const requestUrl = toSafeString(breadcrumb.data?.url);
+  if (!requestUrl) return false;
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(requestUrl);
+  } catch {
+    return false;
+  }
+  return isLightningAddressRemoval(parsedUrl, toSafeString(breadcrumb.data?.method));
 }
 
 export function shouldDropKeyExportBreadcrumb(breadcrumb: BreadcrumbLike): boolean {
