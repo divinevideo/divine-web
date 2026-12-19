@@ -16,6 +16,12 @@ import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 const RELAY_TIMEOUT_MS = 6000;
 const MODERATION_TIMEOUT_MS = 5000;
 
+// A cover is decoration on a list card, and several cards ask at once. Its
+// lookups read the shared Funnelcake circuit breaker but never write to it, so
+// neither a slow answer nor an episode Funnelcake has not indexed can push the
+// app's feeds onto the relay.
+const COVER_LOOKUP_OPTIONS = { healthReadOnly: true, throwOnGone: true, throwOnError: true } as const;
+
 type NostrQuerier = {
   query: (filters: NostrFilter[], options: { signal: AbortSignal }) => Promise<NostrEvent[]>;
 };
@@ -50,14 +56,8 @@ export async function fetchSeriesCoverEpisode(
   const pubkey = address.pubkey.toLowerCase();
 
   if (isFunnelcakeAvailable(apiUrl)) {
-    // Several cards ask at once, and an episode Funnelcake has not indexed is
-    // an ordinary answer: it must not open the circuit breaker for the app.
     try {
-      const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal, {
-        missIsHealthy: true,
-        throwOnGone: true,
-        throwOnError: true,
-      });
+      const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal, COVER_LOOKUP_OPTIONS);
       const video = raw ? transformFunnelcakeVideo(raw) : null;
       if (isCoverEpisode(video, pubkey, address.dTag)) return video;
     } catch (error) {
@@ -78,17 +78,27 @@ export async function fetchSeriesCoverEpisode(
     relaySignal.throwIfAborted();
     return null;
   }
-  if (!getSeriesCoverImageUrl(video)) return video;
+  return await isRelayCoverPublic(video, signal) ? video : null;
+}
 
+/**
+ * Whether a relay-sourced episode's cover may be drawn: the moderation service
+ * must call its video blob public. An episode with no cover to draw needs no
+ * check. A blob that cannot be identified, or a malformed answer, is a settled
+ * no. A failed or timed-out check throws instead, so the lookup is retried and
+ * not remembered as a series without a cover.
+ */
+async function isRelayCoverPublic(video: ParsedVideoData, signal: AbortSignal): Promise<boolean> {
+  if (!getSeriesCoverImageUrl(video)) return true;
   const hash = divineMediaHash(video.videoUrl);
-  if (!hash) return null;
+  if (!hash) return false;
   try {
     const moderationSignal = AbortSignal.any([signal, AbortSignal.timeout(MODERATION_TIMEOUT_MS)]);
     const decision = await checkArchiveMedia(hash, url => fetch(url, { signal: moderationSignal }));
-    return decision === 'public' ? video : null;
-  } catch {
-    signal.throwIfAborted();
-    return null;
+    return decision === 'public';
+  } catch (error) {
+    if (error instanceof ArchiveLookupRejectedError) return false;
+    throw error;
   }
 }
 

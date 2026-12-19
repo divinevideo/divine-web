@@ -513,23 +513,28 @@ describe('funnelcakeClient', () => {
       );
     });
 
-    it('counts a 404 toward the circuit breaker unless the caller says a miss is an answer', async () => {
-      const notFound = () => new Response('not found', { status: 404, statusText: 'Not Found' });
-
-      vi.mocked(global.fetch).mockResolvedValueOnce(notFound());
+    it('counts a 404 toward the circuit breaker', async () => {
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('not found', { status: 404, statusText: 'Not Found' }));
       await expect(fetchVideoById(API_URL, 'missing')).resolves.toBeNull();
       expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+    });
 
+    it.each([
+      ['an answer', () => Promise.resolve(Response.json({}))],
+      ['a miss (404)', () => Promise.resolve(new Response('not found', { status: 404 }))],
+      ['a denial (403)', () => Promise.resolve(new Response('Denied', { status: 403 }))],
+      ['a server error (503)', () => Promise.resolve(new Response('down', { status: 503 }))],
+      ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
+    ])('leaves the circuit breaker alone on %s when the caller only reads it', async (_name, respond) => {
       vi.mocked(recordFunnelcakeFailure).mockClear();
       vi.mocked(recordFunnelcakeSuccess).mockClear();
-      vi.mocked(global.fetch).mockResolvedValueOnce(notFound());
-      await expect(fetchVideoById(API_URL, 'missing', undefined, undefined, { missIsHealthy: true })).resolves.toBeNull();
-      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
-      expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
+      vi.mocked(global.fetch).mockImplementationOnce(respond);
 
-      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('down', { status: 503, statusText: 'Unavailable' }));
-      await expect(fetchVideoById(API_URL, 'missing', undefined, undefined, { missIsHealthy: true })).resolves.toBeNull();
-      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      await expect(fetchVideoById(API_URL, 'episode', undefined, undefined, { healthReadOnly: true })).resolves.toBeNull();
+
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
     });
 
     it('can distinguish a permanently removed video from an ordinary lookup miss', async () => {
@@ -537,25 +542,17 @@ describe('funnelcakeClient', () => {
       vi.mocked(global.fetch).mockResolvedValueOnce(gone());
       await expect(fetchVideoById(API_URL, 'removed')).resolves.toBeNull();
 
-      vi.mocked(recordFunnelcakeFailure).mockClear();
-      vi.mocked(recordFunnelcakeSuccess).mockClear();
       vi.mocked(global.fetch).mockResolvedValueOnce(gone());
       await expect(fetchVideoById(API_URL, 'removed', undefined, undefined, {
-        missIsHealthy: true,
         throwOnGone: true,
       })).rejects.toMatchObject({ statusCode: 410 });
-      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
-      expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
     });
 
-    it.each([401, 403, 451])('does not count a definitive denial (%s) as a backend outage for cover lookups', async (status) => {
+    it.each([401, 403, 451])('reports a definitive denial (%s) to a caller that asks for errors', async (status) => {
       vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Denied', { status }));
       await expect(fetchVideoById(API_URL, 'denied', undefined, undefined, {
-        missIsHealthy: true,
         throwOnError: true,
       })).rejects.toMatchObject({ statusCode: status });
-      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
-      expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
     });
 
     it.each(['.', '..'])('skips the direct API path for the identifier %s', async (identifier) => {

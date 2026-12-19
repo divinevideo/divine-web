@@ -82,7 +82,7 @@ describe('fetchSeriesCoverEpisode', () => {
 
     const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
 
-    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true, throwOnGone: true, throwOnError: true });
+    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { healthReadOnly: true, throwOnGone: true, throwOnError: true });
     expect(episode).toMatchObject({ pubkey: CREATOR, vineId: 'episode-2', ageRestricted: true });
     expect(mockFetchListVideos).not.toHaveBeenCalled();
   });
@@ -147,24 +147,35 @@ describe('fetchSeriesCoverEpisode', () => {
     expect(getSeriesCoverImageUrl(episode)).toBeUndefined();
   });
 
-  it('keeps a relay cover hidden when no moderation result can be established', async () => {
+  it('keeps a relay cover hidden when its blob cannot be identified or the answer is malformed', async () => {
     mockIsFunnelcakeAvailable.mockReturnValue(false);
     mockFetchListVideos.mockResolvedValue([video()]);
-    vi.mocked(fetch).mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
-    expect(getSeriesCoverImageUrl(await fetchSeriesCoverEpisode(API, nostr, COVER, signal))).toBeUndefined();
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('not json'));
+    expect(await fetchSeriesCoverEpisode(API, nostr, COVER, signal)).toBeNull();
 
     mockFetchListVideos.mockResolvedValue([video({ videoUrl: 'https://example.com/video.mp4' })]);
     vi.mocked(fetch).mockClear();
-    expect(getSeriesCoverImageUrl(await fetchSeriesCoverEpisode(API, nostr, COVER, signal))).toBeUndefined();
+    expect(await fetchSeriesCoverEpisode(API, nostr, COVER, signal)).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('lets Funnelcake keep its own time budget and counts a miss as an answer', async () => {
+  it('fails, so it is retried, when the moderation check itself fails', async () => {
+    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockFetchListVideos.mockResolvedValue([video()]);
+
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
+    await expect(fetchSeriesCoverEpisode(API, nostr, COVER, signal)).rejects.toThrow('Archive media lookup unavailable');
+
+    vi.mocked(fetch).mockRejectedValueOnce(new DOMException('timed out', 'TimeoutError'));
+    await expect(fetchSeriesCoverEpisode(API, nostr, COVER, signal)).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
+
+  it('lets Funnelcake keep its own time budget and leaves the circuit breaker alone', async () => {
     mockFetchVideoById.mockResolvedValue(null);
 
     await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
 
-    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true, throwOnGone: true, throwOnError: true });
+    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { healthReadOnly: true, throwOnGone: true, throwOnError: true });
   });
 
   it('starts the relay\'s deadline only once Funnelcake has answered', async () => {

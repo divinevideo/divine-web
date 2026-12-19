@@ -74,7 +74,7 @@ async function funnelcakeRequest<T>(
   params: Record<string, string | number | boolean | undefined> = {},
   signal?: AbortSignal,
   timeoutMs: number = API_CONFIG.funnelcake.timeout,
-  options: { missIsHealthy?: boolean } = {},
+  options: { healthReadOnly?: boolean } = {},
 ): Promise<T> {
   const url = buildUrl(apiUrl, endpoint, params);
 
@@ -114,7 +114,7 @@ async function funnelcakeRequest<T>(
       }
       throw jsonErr;
     }
-    recordFunnelcakeSuccess(apiUrl);
+    if (!options.healthReadOnly) recordFunnelcakeSuccess(apiUrl);
 
     debugLog(`[FunnelcakeClient] Response OK:`, {
       endpoint,
@@ -140,17 +140,12 @@ async function funnelcakeRequest<T>(
 
     // Don't double-record if it's already a FunnelcakeApiError
     if (err instanceof FunnelcakeApiError) {
-      if (options.missIsHealthy && isDefinitiveLookupFailure(err.statusCode)) {
-        // A definitive lookup response is evidence that the backend is answering.
-        recordFunnelcakeSuccess(apiUrl);
-      } else {
-        recordFunnelcakeFailure(apiUrl, err.message);
-      }
+      if (!options.healthReadOnly) recordFunnelcakeFailure(apiUrl, err.message);
       throw err;
     }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
-    recordFunnelcakeFailure(apiUrl, message);
+    if (!options.healthReadOnly) recordFunnelcakeFailure(apiUrl, message);
 
     debugError(`[FunnelcakeClient] Request failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
@@ -851,11 +846,11 @@ export async function fetchVideoById(
     /** Distinguish permanent removal (HTTP 410) from a lookup miss. */
     throwOnGone?: boolean;
     /**
-     * Count definitive client responses (including 404, 410 and access denials)
-     * as answers from a healthy backend. Timeouts, rate limits and server errors
-     * still count toward the circuit breaker.
+     * Leave the shared circuit breaker as it is: neither this lookup's answer
+     * nor its failure is recorded. For optional surfaces that must not move
+     * the core feeds between REST and the relay.
      */
-    missIsHealthy?: boolean;
+    healthReadOnly?: boolean;
   },
 ): Promise<FunnelcakeVideoRaw | null> {
   debugLog(`[FunnelcakeClient] fetchVideoById: ${identifier}, pubkey: ${pubkey || 'none'}`);
@@ -872,7 +867,7 @@ export async function fetchVideoById(
           {},
           signal,
           15000,
-          { missIsHealthy: options?.missIsHealthy },
+          { healthReadOnly: options?.healthReadOnly },
         );
 
       if (
