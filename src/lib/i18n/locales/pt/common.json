@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Os mais populares pelas reproduções originais do Vine. O histórico fica neste navegador.",
     "noUnwatchedClassics": "Nenhum clássico não visto neste lote",
     "findingUnwatchedClassics": "Buscando mais clássicos que você ainda não viu…",
-    "unwatchedClassicsEnd": "Você está em dia. Desative Apenas não vistos para rever os clássicos."
+    "unwatchedClassicsEnd": "Você está em dia. Desative Apenas não vistos para rever os clássicos.",
+    "series": "Séries"
   },
   "categories": {
     "beauty": "Beleza",
@@ -283,8 +284,6 @@
     "tagsLabel": "Tags (pra descoberta)",
     "tagsPlaceholder": "comédia, engraçado, animais...",
     "addTagButton": "Adicionar",
-    "collaborativeLabel": "Lista colaborativa",
-    "collaborativeHelp": "Permite que outras pessoas adicionem vídeos a esta lista",
     "cancelButton": "Cancelar",
     "creatingButton": "Criando...",
     "createButton": "Criar lista",
@@ -316,8 +315,11 @@
     "tagsLabel": "Tags (pra descoberta)",
     "tagsPlaceholder": "comédia, engraçado, animais...",
     "addTagButton": "Adicionar",
-    "collaborativeLabel": "Lista colaborativa",
-    "collaborativeHelp": "Permite que outras pessoas adicionem vídeos a esta lista",
+    "collaboratorsLabel": "Colaboradores",
+    "collaboratorsHelp": "As pessoas que você adicionou como colaboradores ainda podem alterar os vídeos desta lista.",
+    "removeCollaboratorsButton": "Remover colaboradores",
+    "collaboratorsRemovedHelp": "Os colaboradores perdem o acesso quando você salvar.",
+    "keepCollaboratorsButton": "Manter",
     "cancelButton": "Cancelar",
     "savingButton": "Salvando...",
     "saveButton": "Salvar alterações",
@@ -1763,6 +1765,18 @@
     "dismissNudgeAria": "Dispensar",
     "notifySubscribeAria": "Avise-me quando sair o episódio {{episode}}",
     "notifyErrorTitle": "Não foi possível atualizar as notificações",
-    "notifyErrorDescription": "Problema no relay. Tentar de novo?"
+    "notifyErrorDescription": "Problema no relay. Tentar de novo?",
+    "discoveryLoadingAria": "Carregando séries",
+    "discoveryErrorTitle": "Não foi possível carregar as séries.",
+    "discoveryErrorDescription": "Algo atrapalhou. Tentar de novo?",
+    "discoveryEmptyTitle": "Nenhuma série ainda.",
+    "discoveryEmptyDescription": "Histórias em episódios aparecerão aqui.",
+    "tryAgain": "Tentar de novo",
+    "loadMore": "Carregar mais séries",
+    "loadingMore": "Carregando…",
+    "shelfHeading": "Séries",
+    "seeAll": "Ver tudo",
+    "shelfProgress": "Ep {{watched}} de {{total}}",
+    "nextUp": "A seguir"
   }
 }

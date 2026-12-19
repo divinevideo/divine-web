@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useVideoLists, useAddVideoToList, useCreateVideoList, useVideosInLists } from '@/hooks/useVideoLists';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useAppContext } from '@/hooks/useAppContext';
+import { getEventLookupRelayUrls } from '@/config/relays';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Dialog,
@@ -28,6 +30,7 @@ import { useToast } from '@/hooks/useToast';
 import { buildListPath } from '@/lib/eventRouting';
 import { SHORT_VIDEO_KIND } from '@/types/video';
 import { memberMatchesCoordinate, memberMatchesVideoId } from '@/lib/parseVideoListFromEvent';
+import { isSeriesList } from '@/lib/series';
 
 interface AddToListDialogProps {
   videoId: string;
@@ -46,10 +49,20 @@ export function AddToListDialog({
 }: AddToListDialogProps) {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  const listLookupRelays = getEventLookupRelayUrls({
+    configuredRelayUrls: [
+      ...(config.relayUrls || [config.relayUrl]),
+      ...(config.customRelayUrls ?? []),
+    ],
+    disabledRelayUrls: config.disabledPresetUrls,
+  });
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { data: userLists, isLoading: listsLoading } = useVideoLists(user?.pubkey);
-  const { data: publicLists, isLoading: publicListsLoading } = useVideosInLists(videoId, videoEventId);
+  const { data: rawUserLists, isLoading: listsLoading } = useVideoLists(user?.pubkey);
+  const { data: rawPublicLists, isLoading: publicListsLoading } = useVideosInLists(videoId, videoEventId);
+  const userLists = rawUserLists?.filter((list) => !isSeriesList(list));
+  const publicLists = rawPublicLists?.filter((list) => !isSeriesList(list));
   const addToList = useAddVideoToList();
   const createList = useCreateVideoList();
 
@@ -71,6 +84,16 @@ export function AddToListDialog({
           ownerPubkey: list.pubkey,
           videoCoordinate,
           videoEventId,
+          relays: listLookupRelays,
+          editBase: {
+            ownerCreatedAt: list.createdAt,
+            ownerEventId: list.eventId,
+            contentCreatedAt: list.createdAt,
+            contentEventId: list.eventId,
+            contentPubkey: list.pubkey,
+            isCollaborative: Boolean(list.isCollaborative),
+            allowedCollaborators: list.allowedCollaborators,
+          },
         }),
       );
 
@@ -103,10 +126,12 @@ export function AddToListDialog({
       const listId = newListName.toLowerCase().replace(/\s+/g, '-');
 
       await createList.mutateAsync({
+        mode: 'create',
         id: listId,
         name: newListName,
         description: newListDescription || undefined,
-        videoCoordinates: [videoCoordinate]
+        videoCoordinates: [videoCoordinate],
+        relays: listLookupRelays,
       });
 
       toast({

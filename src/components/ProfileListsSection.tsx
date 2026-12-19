@@ -8,11 +8,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { usePeopleLists } from '@/hooks/usePeopleLists';
 import { useVideoLists } from '@/hooks/useVideoLists';
 import { mergeProfileLists } from '@/lib/profileLists';
+import { isSeriesList } from '@/lib/series';
 
 export function ProfileListsSection({ pubkey }: { pubkey: string }) {
   const peopleQuery = usePeopleLists(pubkey);
   const videoQuery = useVideoLists(pubkey);
-  const lists = mergeProfileLists(peopleQuery.data ?? [], videoQuery.data ?? []);
+  const nonSeriesVideoLists = (videoQuery.data ?? []).filter((list) => !isSeriesList(list));
+  const lists = mergeProfileLists(peopleQuery.data ?? [], nonSeriesVideoLists);
   const isLoading = peopleQuery.isLoading || videoQuery.isLoading;
 
   if (isLoading && lists.length === 0) {

@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Orijinal Vine döngü sayısına göre en popülerler. İzleme geçmişi bu tarayıcıda kalır.",
     "noUnwatchedClassics": "Bu grupta izlenmemiş klasik yok",
     "findingUnwatchedClassics": "Henüz izlemediğin daha fazla klasik aranıyor…",
-    "unwatchedClassicsEnd": "Hepsini gördün. Klasikleri tekrar izlemek için Yalnızca izlenmemişler seçeneğini kapat."
+    "unwatchedClassicsEnd": "Hepsini gördün. Klasikleri tekrar izlemek için Yalnızca izlenmemişler seçeneğini kapat.",
+    "series": "Seriler"
   },
   "categories": {
     "beauty": "Guzellik",
@@ -283,8 +284,6 @@
     "tagsLabel": "Etiketler (keşif için)",
     "tagsPlaceholder": "komedi, komik, hayvanlar...",
     "addTagButton": "Ekle",
-    "collaborativeLabel": "Ortak Liste",
-    "collaborativeHelp": "Başkalarının da bu listeye video eklemesine izin ver",
     "cancelButton": "İptal",
     "creatingButton": "Oluşturuluyor...",
     "createButton": "Liste Oluştur",
@@ -316,8 +315,11 @@
     "tagsLabel": "Etiketler (keşif için)",
     "tagsPlaceholder": "komedi, komik, hayvanlar...",
     "addTagButton": "Ekle",
-    "collaborativeLabel": "Ortak Liste",
-    "collaborativeHelp": "Başkalarının da bu listeye video eklemesine izin ver",
+    "collaboratorsLabel": "Ortak çalışanlar",
+    "collaboratorsHelp": "Ortak çalışan olarak eklediğin kişiler bu listedeki videoları hâlâ değiştirebilir.",
+    "removeCollaboratorsButton": "Ortak çalışanları kaldır",
+    "collaboratorsRemovedHelp": "Kaydettiğinde ortak çalışanların erişimi kalkar.",
+    "keepCollaboratorsButton": "Kalsınlar",
     "cancelButton": "İptal",
     "savingButton": "Kaydediliyor...",
     "saveButton": "Değişiklikleri Kaydet",
@@ -1754,6 +1756,18 @@
     "dismissNudgeAria": "Kapat",
     "notifySubscribeAria": "Bölüm {{episode}} çıktığında bana bildir",
     "notifyErrorTitle": "Bildirimler güncellenemedi",
-    "notifyErrorDescription": "Aktarıcı sorunu oluştu. Tekrar dene?"
+    "notifyErrorDescription": "Aktarıcı sorunu oluştu. Tekrar dene?",
+    "discoveryLoadingAria": "Seriler yükleniyor",
+    "discoveryErrorTitle": "Seriler yüklenemedi.",
+    "discoveryErrorDescription": "Bir sorun oluştu. Tekrar dene?",
+    "discoveryEmptyTitle": "Henüz seri yok.",
+    "discoveryEmptyDescription": "Bölümler halinde anlatılan hikayeler burada görünür.",
+    "tryAgain": "Tekrar dene",
+    "loadMore": "Daha fazla seri yükle",
+    "loadingMore": "Yükleniyor…",
+    "shelfHeading": "Seriler",
+    "seeAll": "Tümünü gör",
+    "shelfProgress": "Böl {{watched}} / {{total}}",
+    "nextUp": "Sıradaki"
   }
 }

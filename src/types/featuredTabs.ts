@@ -45,4 +45,4 @@ export interface FeaturedTabVideosResponseRaw {
   };
 }
 
-export type DiscoveryTabName = 'foryou' | 'classics' | 'hot' | 'hashtags';
+export type DiscoveryTabName = 'foryou' | 'classics' | 'hot' | 'hashtags' | 'series';

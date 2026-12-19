@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Vine کے اصل لوپس کے لحاظ سے مقبول ترین۔ دیکھنے کی سرگزشت اسی براؤزر میں رہتی ہے۔",
     "noUnwatchedClassics": "اس بیچ میں کوئی ان دیکھی کلاسک ویڈیو نہیں",
     "findingUnwatchedClassics": "مزید کلاسک ویڈیوز تلاش کر رہے ہیں جو آپ نے ابھی نہیں دیکھیں…",
-    "unwatchedClassicsEnd": "آپ سب دیکھ چکے ہیں۔ کلاسک ویڈیوز دوبارہ دیکھنے کے لیے صرف ان دیکھی بند کریں۔"
+    "unwatchedClassicsEnd": "آپ سب دیکھ چکے ہیں۔ کلاسک ویڈیوز دوبارہ دیکھنے کے لیے صرف ان دیکھی بند کریں۔",
+    "series": "سیریز"
   },
   "categories": {
     "music": "موسیقی",
@@ -283,8 +284,6 @@
     "tagsLabel": "ٹیگز (تلاش کے لیے)",
     "tagsPlaceholder": "کامیڈی، مزاحیہ، جانور...",
     "addTagButton": "شامل کریں",
-    "collaborativeLabel": "مشترکہ فہرست",
-    "collaborativeHelp": "دوسروں کو بھی اس فہرست میں ویڈیوز شامل کرنے دیں",
     "cancelButton": "منسوخ",
     "creatingButton": "بن رہی ہے...",
     "createButton": "فہرست بنائیں",
@@ -316,8 +315,11 @@
     "tagsLabel": "ٹیگز (تلاش کے لیے)",
     "tagsPlaceholder": "کامیڈی، مزاحیہ، جانور...",
     "addTagButton": "شامل کریں",
-    "collaborativeLabel": "مشترکہ فہرست",
-    "collaborativeHelp": "دوسروں کو بھی اس فہرست میں ویڈیوز شامل کرنے دیں",
+    "collaboratorsLabel": "معاونین",
+    "collaboratorsHelp": "جن لوگوں کو آپ نے معاون کے طور پر شامل کیا تھا وہ اب بھی اس فہرست کی ویڈیوز بدل سکتے ہیں۔",
+    "removeCollaboratorsButton": "معاونین ہٹائیں",
+    "collaboratorsRemovedHelp": "محفوظ کرنے پر معاونین کی رسائی ختم ہو جائے گی۔",
+    "keepCollaboratorsButton": "رہنے دیں",
     "cancelButton": "منسوخ",
     "savingButton": "محفوظ ہو رہی ہے...",
     "saveButton": "تبدیلیاں محفوظ کریں",
@@ -791,11 +793,11 @@
       "mastodon": "نیچے دیا گیا متن شامل toot پوسٹ کریں، پھر URL سے Post ID پیسٹ کریں۔",
       "telegram": "نیچے دیا گیا متن کسی عوامی چینل/گروپ میں بھیجیں، پھر پیغام کا پاتھ پیسٹ کریں (مثلاً channelname/123)۔",
       "bluesky": "نیچے دیا گیا متن Bluesky پر پوسٹ کریں، پھر پوسٹ URL سے record key (rkey) پیسٹ کریں۔",
-      "discord": "نیچے دیا گیا متن شامل پیغام پوسٹ کریں، پھر اس پر دایاں کلک کریں اور \u2066«Copy Message Link»\u2069 (پیغام کا لنک کاپی کریں) منتخب کریں۔ سرور کا دعوت نامہ یہ ثابت نہیں کر سکتا کہ اکاؤنٹ کس کا ہے۔ اپنا Discord صارف نام درج کریں — وہ جو آپ کے پروفائل پر ہے، آپ کا ڈسپلے نام نہیں۔"
+      "discord": "نیچے دیا گیا متن شامل پیغام پوسٹ کریں، پھر اس پر دایاں کلک کریں اور ⁦«Copy Message Link»⁩ (پیغام کا لنک کاپی کریں) منتخب کریں۔ سرور کا دعوت نامہ یہ ثابت نہیں کر سکتا کہ اکاؤنٹ کس کا ہے۔ اپنا Discord صارف نام درج کریں — وہ جو آپ کے پروفائل پر ہے، آپ کا ڈسپلے نام نہیں۔"
     },
     "toastErrorTitle": "خرابی",
     "toastEnterProof": "ثبوت کا URL یا ID درج کریں",
-    "toastInvalidDiscordLink": "Discord پیغام کا لنک پیسٹ کریں: اپنے پیغام پر دایاں کلک کریں اور \u2066«Copy Message Link»\u2069 (پیغام کا لنک کاپی کریں) منتخب کریں۔",
+    "toastInvalidDiscordLink": "Discord پیغام کا لنک پیسٹ کریں: اپنے پیغام پر دایاں کلک کریں اور ⁦«Copy Message Link»⁩ (پیغام کا لنک کاپی کریں) منتخب کریں۔",
     "discordUsernameLabel": "آپ کا Discord صارف نام",
     "discordUsernamePlaceholder": "yourusername",
     "youtubeChannelLabel": "آپ کا YouTube @ہینڈل یا چینل ID",
@@ -1754,6 +1756,18 @@
     "dismissNudgeAria": "بند کریں",
     "notifySubscribeAria": "قسط {{episode}} آنے پر مطلع کریں",
     "notifyErrorTitle": "اطلاعات اپ ڈیٹ نہ ہو سکیں",
-    "notifyErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟"
+    "notifyErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟",
+    "discoveryLoadingAria": "سیریز لوڈ ہو رہی ہیں",
+    "discoveryErrorTitle": "سیریز لوڈ نہ ہو سکیں۔",
+    "discoveryErrorDescription": "کچھ گڑبڑ ہو گئی۔ دوبارہ کوشش کریں؟",
+    "discoveryEmptyTitle": "ابھی کوئی سیریز نہیں۔",
+    "discoveryEmptyDescription": "ایک ایک لوپ میں سنائی گئی کہانیاں یہاں نظر آئیں گی۔",
+    "tryAgain": "دوبارہ کوشش کریں",
+    "loadMore": "مزید سیریز لوڈ کریں",
+    "loadingMore": "لوڈ ہو رہا ہے…",
+    "shelfHeading": "سیریز",
+    "seeAll": "سب دیکھیں",
+    "shelfProgress": "قسط {{watched}} از {{total}}",
+    "nextUp": "اگلا"
   }
 }

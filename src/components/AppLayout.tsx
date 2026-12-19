@@ -109,7 +109,8 @@ export function AppLayout() {
       locationKey: location.key,
       pathname: location.pathname,
       playPath: isCompilationPlayPath(location.pathname),
-      numericListPlay: location.pathname.startsWith('/list/') && /^\d+$/.test(searchParams.get('play') ?? ''),
+      numericListPlay: location.pathname.startsWith('/list/')
+        && (/^\d+$/.test(searchParams.get('play') ?? '') || Boolean(searchParams.get('episode'))),
       exactEventId: Boolean(
         compilationRequest.exactEventId
         || searchParams.has('event')
@@ -179,7 +180,10 @@ export function AppLayout() {
     }
 
     const currentRequest = parseCompilationPlaybackParams(liveParams);
-    const hasNumericPlayParam = /^\d+$/.test(liveParams.get('play') ?? '') || /^\d+$/.test(searchParams.get('play') ?? '');
+    const hasNumericPlayParam = /^\d+$/.test(liveParams.get('play') ?? '')
+      || /^\d+$/.test(searchParams.get('play') ?? '')
+      || Boolean(liveParams.get('episode'))
+      || Boolean(searchParams.get('episode'));
     if (!currentRequest.play && !parseCompilationPlaybackParams(searchParams).play && !hasNumericPlayParam) {
       return;
     }

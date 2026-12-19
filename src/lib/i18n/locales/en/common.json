@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Most popular by original Vine loops. Watch history stays in this browser.",
     "noUnwatchedClassics": "No unwatched classics in this batch",
     "findingUnwatchedClassics": "Looking for more classics you haven't watched yet…",
-    "unwatchedClassicsEnd": "You're caught up. Turn off the unwatched filter to revisit the classics."
+    "unwatchedClassicsEnd": "You're caught up. Turn off the unwatched filter to revisit the classics.",
+    "series": "Series"
   },
   "categories": {
     "music": "Music",
@@ -283,8 +284,6 @@
     "tagsLabel": "Tags (for discovery)",
     "tagsPlaceholder": "comedy, funny, animals...",
     "addTagButton": "Add",
-    "collaborativeLabel": "Collaborative List",
-    "collaborativeHelp": "Allow others to add videos to this list",
     "cancelButton": "Cancel",
     "creatingButton": "Creating...",
     "createButton": "Create List",
@@ -316,8 +315,11 @@
     "tagsLabel": "Tags (for discovery)",
     "tagsPlaceholder": "comedy, funny, animals...",
     "addTagButton": "Add",
-    "collaborativeLabel": "Collaborative List",
-    "collaborativeHelp": "Allow others to add videos to this list",
+    "collaboratorsLabel": "Collaborators",
+    "collaboratorsHelp": "People you added as collaborators can still change the videos in this list.",
+    "removeCollaboratorsButton": "Remove collaborators",
+    "collaboratorsRemovedHelp": "Collaborators lose access when you save.",
+    "keepCollaboratorsButton": "Keep them",
     "cancelButton": "Cancel",
     "savingButton": "Saving...",
     "saveButton": "Save Changes",
@@ -1754,6 +1756,18 @@
     "dismissNudgeAria": "Dismiss",
     "notifySubscribeAria": "Notify me when Episode {{episode}} drops",
     "notifyErrorTitle": "Could not update notifications",
-    "notifyErrorDescription": "Relay trouble got in the way. Try again?"
+    "notifyErrorDescription": "Relay trouble got in the way. Try again?",
+    "discoveryLoadingAria": "Loading series",
+    "discoveryErrorTitle": "Series did not load.",
+    "discoveryErrorDescription": "Something got in the way. Try again?",
+    "discoveryEmptyTitle": "No series yet.",
+    "discoveryEmptyDescription": "Stories told one loop at a time will show up here.",
+    "tryAgain": "Try again",
+    "loadMore": "Load more series",
+    "loadingMore": "Loading more…",
+    "shelfHeading": "Series",
+    "seeAll": "See all",
+    "shelfProgress": "Ep {{watched}} of {{total}}",
+    "nextUp": "Next up"
   }
 }

@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Paling popular mengikut gelung asal Vine. Sejarah tontonan kekal dalam pelayar ini.",
     "noUnwatchedClassics": "Tiada video klasik yang belum ditonton dalam kumpulan ini",
     "findingUnwatchedClassics": "Mencari lebih banyak video klasik yang belum anda tonton…",
-    "unwatchedClassicsEnd": "Anda sudah melihat semuanya. Matikan Yang belum ditonton sahaja untuk menonton semula video klasik."
+    "unwatchedClassicsEnd": "Anda sudah melihat semuanya. Matikan Yang belum ditonton sahaja untuk menonton semula video klasik.",
+    "series": "Siri"
   },
   "categories": {
     "music": "Muzik",
@@ -283,8 +284,6 @@
     "tagsLabel": "Tag (untuk penemuan)",
     "tagsPlaceholder": "komedi, lucu, haiwan...",
     "addTagButton": "Tambah",
-    "collaborativeLabel": "Senarai Kolaboratif",
-    "collaborativeHelp": "Benarkan orang lain menambah video ke senarai ini",
     "cancelButton": "Batal",
     "creatingButton": "Mencipta...",
     "createButton": "Cipta Senarai",
@@ -316,8 +315,11 @@
     "tagsLabel": "Tag (untuk penemuan)",
     "tagsPlaceholder": "komedi, lucu, haiwan...",
     "addTagButton": "Tambah",
-    "collaborativeLabel": "Senarai Kolaboratif",
-    "collaborativeHelp": "Benarkan orang lain menambah video ke senarai ini",
+    "collaboratorsLabel": "Kolaborator",
+    "collaboratorsHelp": "Orang yang anda tambah sebagai kolaborator masih boleh menukar video dalam senarai ini.",
+    "removeCollaboratorsButton": "Buang kolaborator",
+    "collaboratorsRemovedHelp": "Kolaborator hilang akses apabila anda simpan.",
+    "keepCollaboratorsButton": "Kekalkan",
     "cancelButton": "Batal",
     "savingButton": "Menyimpan...",
     "saveButton": "Simpan Perubahan",
@@ -1754,6 +1756,18 @@
     "dismissNudgeAria": "Tutup",
     "notifySubscribeAria": "Maklumkan saya apabila Episod {{episode}} keluar",
     "notifyErrorTitle": "Tidak dapat mengemas kini pemberitahuan",
-    "notifyErrorDescription": "Masalah geganti berlaku. Cuba lagi?"
+    "notifyErrorDescription": "Masalah geganti berlaku. Cuba lagi?",
+    "discoveryLoadingAria": "Memuatkan siri",
+    "discoveryErrorTitle": "Siri tidak dapat dimuatkan.",
+    "discoveryErrorDescription": "Sesuatu telah menghalang. Cuba lagi?",
+    "discoveryEmptyTitle": "Belum ada siri lagi.",
+    "discoveryEmptyDescription": "Cerita yang diceritakan satu gelung demi satu gelung akan muncul di sini.",
+    "tryAgain": "Cuba lagi",
+    "loadMore": "Muatkan lagi siri",
+    "loadingMore": "Memuatkan…",
+    "shelfHeading": "Siri",
+    "seeAll": "Lihat semua",
+    "shelfProgress": "Ep {{watched}} daripada {{total}}",
+    "nextUp": "Seterusnya"
   }
 }

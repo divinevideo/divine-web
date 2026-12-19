@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "De populairste op basis van oorspronkelijke Vine-loops. Je kijkgeschiedenis blijft in deze browser.",
     "noUnwatchedClassics": "Geen ongeziene klassiekers in deze selectie",
     "findingUnwatchedClassics": "Op zoek naar meer klassiekers die je nog niet hebt gezien…",
-    "unwatchedClassicsEnd": "Je bent bij. Schakel Alleen ongezien uit om klassiekers opnieuw te bekijken."
+    "unwatchedClassicsEnd": "Je bent bij. Schakel Alleen ongezien uit om klassiekers opnieuw te bekijken.",
+    "series": "Series"
   },
   "categories": {
     "beauty": "Beauty",
@@ -283,8 +284,6 @@
     "tagsLabel": "Tags (voor ontdekken)",
     "tagsPlaceholder": "comedy, grappig, dieren...",
     "addTagButton": "Toevoegen",
-    "collaborativeLabel": "Samenwerkingslijst",
-    "collaborativeHelp": "Sta anderen toe om video's aan deze lijst toe te voegen",
     "cancelButton": "Annuleren",
     "creatingButton": "Bezig met aanmaken...",
     "createButton": "Lijst maken",
@@ -316,8 +315,11 @@
     "tagsLabel": "Tags (voor ontdekken)",
     "tagsPlaceholder": "comedy, grappig, dieren...",
     "addTagButton": "Toevoegen",
-    "collaborativeLabel": "Samenwerkingslijst",
-    "collaborativeHelp": "Sta anderen toe om video's aan deze lijst toe te voegen",
+    "collaboratorsLabel": "Medewerkers",
+    "collaboratorsHelp": "Mensen die je als medewerker hebt toegevoegd, kunnen de video's in deze lijst nog steeds wijzigen.",
+    "removeCollaboratorsButton": "Medewerkers verwijderen",
+    "collaboratorsRemovedHelp": "Medewerkers verliezen hun toegang zodra je opslaat.",
+    "keepCollaboratorsButton": "Behouden",
     "cancelButton": "Annuleren",
     "savingButton": "Opslaan...",
     "saveButton": "Wijzigingen opslaan",
@@ -1754,6 +1756,18 @@
     "dismissNudgeAria": "Sluiten",
     "notifySubscribeAria": "Seintje geven als aflevering {{episode}} verschijnt",
     "notifyErrorTitle": "Kon meldingen niet bijwerken",
-    "notifyErrorDescription": "Relay-probleem. Opnieuw proberen?"
+    "notifyErrorDescription": "Relay-probleem. Opnieuw proberen?",
+    "discoveryLoadingAria": "Series laden",
+    "discoveryErrorTitle": "Series konden niet worden geladen.",
+    "discoveryErrorDescription": "Er ging iets mis. Opnieuw proberen?",
+    "discoveryEmptyTitle": "Nog geen series.",
+    "discoveryEmptyDescription": "Verhalen in afleveringen verschijnen hier.",
+    "tryAgain": "Opnieuw proberen",
+    "loadMore": "Meer series laden",
+    "loadingMore": "Laden…",
+    "shelfHeading": "Series",
+    "seeAll": "Alles bekijken",
+    "shelfProgress": "Afl {{watched}} van {{total}}",
+    "nextUp": "Hierna"
   }
 }

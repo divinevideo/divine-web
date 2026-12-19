@@ -30,8 +30,7 @@ export function getFunnelcakeStatus(apiUrl: string): FunnelcakeHealthStatus {
 }
 
 /**
- * Check if Funnelcake API is available (circuit is closed)
- * Returns false if circuit is open (too many failures)
+ * Check if Funnelcake API is available (circuit is closed or cooldown has elapsed).
  */
 export function isFunnelcakeAvailable(apiUrl: string): boolean {
   const status = getFunnelcakeStatus(apiUrl);
@@ -43,8 +42,9 @@ export function isFunnelcakeAvailable(apiUrl: string): boolean {
       debugLog(`[FunnelcakeHealth] Circuit open for ${apiUrl}, waiting ${Math.round((CIRCUIT_BREAKER_RESET_MS - timeSinceLastCheck) / 1000)}s for retry`);
       return false;
     }
-    // Enough time has passed, allow one retry
+    // Enough time has passed, allow retry after cooldown
     debugLog(`[FunnelcakeHealth] Circuit half-open for ${apiUrl}, allowing retry`);
+    return true;
   }
 
   return status.available;

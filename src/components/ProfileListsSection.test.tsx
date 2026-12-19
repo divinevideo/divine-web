@@ -64,4 +64,48 @@ describe('ProfileListsSection', () => {
       `/profile/${nip19.npubEncode(OWNER)}/lists`,
     );
   });
+
+  it('excludes all marked series (with or without episodes) from the ordinary profile lists shelf', () => {
+    mockUseVideoLists.mockReturnValue(listResult([
+      {
+        id: 'my-series',
+        name: 'Midnight Kitchen',
+        pubkey: OWNER,
+        createdAt: 50,
+        members: [{ type: 'a', value: `34236:${OWNER}:ep-1` }],
+        memberCount: 1,
+        videoCoordinates: [`34236:${OWNER}:ep-1`],
+        public: true,
+        sourceTags: [['d', 'my-series'], ['series', 'true']],
+      },
+      {
+        id: 'empty-series',
+        name: 'Upcoming Series',
+        pubkey: OWNER,
+        createdAt: 40,
+        members: [],
+        memberCount: 0,
+        videoCoordinates: [],
+        public: true,
+        sourceTags: [['d', 'empty-series'], ['series', 'true']],
+      },
+      {
+        id: 'ordinary',
+        name: 'Ordinary playlist',
+        pubkey: OWNER,
+        createdAt: 20,
+        members: [],
+        memberCount: 0,
+        videoCoordinates: [],
+        public: true,
+        sourceTags: [['d', 'ordinary']],
+      },
+    ]));
+
+    render(<ProfileListsSection pubkey={OWNER} />, { wrapper: MemoryRouter });
+
+    expect(screen.getByText('Ordinary playlist')).toBeInTheDocument();
+    expect(screen.queryByText('Midnight Kitchen')).not.toBeInTheDocument();
+    expect(screen.queryByText('Upcoming Series')).not.toBeInTheDocument();
+  });
 });

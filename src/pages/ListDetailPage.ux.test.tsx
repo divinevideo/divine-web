@@ -35,7 +35,20 @@ vi.mock('@nostrify/react', () => ({
 }));
 
 vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({
+    setQueryData: vi.fn(),
+    invalidateQueries: vi.fn(),
+  }),
   useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
+    if (queryKey[0] === 'list-detail-coordinate-verify') {
+      return {
+        data: null,
+        isFetching: false,
+        isError: false,
+        isPaused: false,
+        isFetchedAfterMount: false,
+      };
+    }
     if (queryKey[0] === 'list-detail') {
       return {
         data: {

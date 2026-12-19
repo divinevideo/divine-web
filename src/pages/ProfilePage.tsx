@@ -42,6 +42,7 @@ import {
 import { useFollowListSafetyCheck } from '@/hooks/useFollowListSafetyCheck';
 import { PinnedVideosSection } from '@/components/PinnedVideosSection';
 import { ProfileListsSection } from '@/components/ProfileListsSection';
+import { ProfileSeriesShelf } from '@/components/series/ProfileSeriesShelf';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { toast } from '@/hooks/useToast';
 import { debugLog } from '@/lib/debug';
@@ -485,6 +486,9 @@ export function ProfilePage({ pubkeyOverride, initialMetadata }: { pubkeyOverrid
 
         {/* Pinned Videos */}
         <PinnedVideosSection pubkey={pubkey} isOwnProfile={isOwnProfile} />
+
+        {/* Public Series */}
+        <ProfileSeriesShelf pubkey={pubkey} />
 
         {/* Public Lists */}
         <ProfileListsSection pubkey={pubkey} />

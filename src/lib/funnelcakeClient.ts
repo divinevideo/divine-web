@@ -14,6 +14,8 @@ import type {
   FunnelcakeHashtag,
   FunnelcakeViner,
   FunnelcakeCategory,
+  FunnelcakeListDiscoverOptions,
+  FunnelcakeListDiscoverResponse,
 } from '@/types/funnelcake';
 import type { RawNotificationsApiResponse } from '@/types/notification';
 import { transformNotificationsResponse } from '@/lib/notificationTransform';
@@ -1711,4 +1713,32 @@ export async function fetchUserCollabs(
     options.signal,
   );
   return asVideoArray(raw);
+}
+
+/**
+ * Discover public NIP-51 lists (people lists kind 30000 or video lists kind 30005),
+ * optionally filtering kind-30005 results to only series (`series=only`) or excluding
+ * series (`series=exclude`).
+ */
+export async function discoverPublicLists(
+  apiUrl: string,
+  options: FunnelcakeListDiscoverOptions,
+  signal?: AbortSignal,
+): Promise<FunnelcakeListDiscoverResponse> {
+  const raw = await funnelcakeRequest<Partial<FunnelcakeListDiscoverResponse>>(
+    apiUrl,
+    '/api/v2/lists/discover',
+    {
+      kind: options.kind,
+      series: options.kind === 30005 ? options.series : undefined,
+      limit: options.limit ?? 20,
+      cursor: options.cursor,
+    },
+    signal,
+  );
+
+  return {
+    data: Array.isArray(raw?.data) ? raw.data : [],
+    pagination: raw?.pagination,
+  };
 }

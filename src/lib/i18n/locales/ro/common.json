@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Cele mai populare după redările originale de pe Vine. Istoricul rămâne în acest browser.",
     "noUnwatchedClassics": "Niciun clasic nevăzut în acest lot",
     "findingUnwatchedClassics": "Căutăm mai multe clasice pe care nu le-ai văzut încă…",
-    "unwatchedClassicsEnd": "Ești la zi. Dezactivează Doar nevăzute pentru a revedea clasicele."
+    "unwatchedClassicsEnd": "Ești la zi. Dezactivează Doar nevăzute pentru a revedea clasicele.",
+    "series": "Serii"
   },
   "categories": {
     "beauty": "Frumusete",
@@ -283,8 +284,6 @@
     "tagsLabel": "Etichete (pentru descoperire)",
     "tagsPlaceholder": "comedie, haios, animale...",
     "addTagButton": "Adaugă",
-    "collaborativeLabel": "Listă colaborativă",
-    "collaborativeHelp": "Permite altora să adauge videoclipuri pe lista asta",
     "cancelButton": "Anulează",
     "creatingButton": "Se creează...",
     "createButton": "Creează lista",
@@ -316,8 +315,11 @@
     "tagsLabel": "Etichete (pentru descoperire)",
     "tagsPlaceholder": "comedie, haios, animale...",
     "addTagButton": "Adaugă",
-    "collaborativeLabel": "Listă colaborativă",
-    "collaborativeHelp": "Permite altora să adauge videoclipuri pe lista asta",
+    "collaboratorsLabel": "Colaboratori",
+    "collaboratorsHelp": "Persoanele pe care le-ai adăugat drept colaboratori pot modifica în continuare videoclipurile din această listă.",
+    "removeCollaboratorsButton": "Elimină colaboratorii",
+    "collaboratorsRemovedHelp": "Colaboratorii pierd accesul când salvezi.",
+    "keepCollaboratorsButton": "Păstrează-i",
     "cancelButton": "Anulează",
     "savingButton": "Se salvează...",
     "saveButton": "Salvează modificările",
@@ -1764,6 +1766,18 @@
     "dismissNudgeAria": "Închide",
     "notifySubscribeAria": "Anunță-mă când apare episodul {{episode}}",
     "notifyErrorTitle": "Nu s-au putut actualiza notificările",
-    "notifyErrorDescription": "A apărut o problemă cu releul. Încerci din nou?"
+    "notifyErrorDescription": "A apărut o problemă cu releul. Încerci din nou?",
+    "discoveryLoadingAria": "Se încarcă seriile",
+    "discoveryErrorTitle": "Seriile nu s-au încărcat.",
+    "discoveryErrorDescription": "Ceva nu a mers. Încerci din nou?",
+    "discoveryEmptyTitle": "Încă nu există serii.",
+    "discoveryEmptyDescription": "Poveștile pe episoade vor apărea aici.",
+    "tryAgain": "Încearcă din nou",
+    "loadMore": "Încarcă mai multe serii",
+    "loadingMore": "Se încarcă…",
+    "shelfHeading": "Serii",
+    "seeAll": "Vezi tot",
+    "shelfProgress": "Ep {{watched}} din {{total}}",
+    "nextUp": "Următorul"
   }
 }

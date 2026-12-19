@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Les plus populaires selon les boucles Vine originales. L’historique reste dans ce navigateur.",
     "noUnwatchedClassics": "Aucun classique non vu dans ce lot",
     "findingUnwatchedClassics": "Recherche d’autres classiques que tu n’as pas encore vus…",
-    "unwatchedClassicsEnd": "Tu es à jour. Désactive Non vus uniquement pour revoir les classiques."
+    "unwatchedClassicsEnd": "Tu es à jour. Désactive Non vus uniquement pour revoir les classiques.",
+    "series": "Séries"
   },
   "categories": {
     "beauty": "Beaute",
@@ -283,8 +284,6 @@
     "tagsLabel": "Tags (pour la découverte)",
     "tagsPlaceholder": "comédie, drôle, animaux...",
     "addTagButton": "Ajouter",
-    "collaborativeLabel": "Liste collaborative",
-    "collaborativeHelp": "Permets à d'autres d'ajouter des vidéos à cette liste",
     "cancelButton": "Annuler",
     "creatingButton": "Création...",
     "createButton": "Créer la liste",
@@ -316,8 +315,11 @@
     "tagsLabel": "Tags (pour la découverte)",
     "tagsPlaceholder": "comédie, drôle, animaux...",
     "addTagButton": "Ajouter",
-    "collaborativeLabel": "Liste collaborative",
-    "collaborativeHelp": "Permets à d'autres d'ajouter des vidéos à cette liste",
+    "collaboratorsLabel": "Collaborateurs",
+    "collaboratorsHelp": "Les personnes que tu as ajoutées comme collaborateurs peuvent toujours modifier les vidéos de cette liste.",
+    "removeCollaboratorsButton": "Retirer les collaborateurs",
+    "collaboratorsRemovedHelp": "Les collaborateurs perdent leur accès quand tu enregistres.",
+    "keepCollaboratorsButton": "Les garder",
     "cancelButton": "Annuler",
     "savingButton": "Enregistrement...",
     "saveButton": "Enregistrer",
@@ -1763,6 +1765,18 @@
     "dismissNudgeAria": "Fermer",
     "notifySubscribeAria": "M’avertir quand l’épisode {{episode}} sort",
     "notifyErrorTitle": "Impossible de mettre à jour les notifications",
-    "notifyErrorDescription": "Souci de relais. Réessayer ?"
+    "notifyErrorDescription": "Souci de relais. Réessayer ?",
+    "discoveryLoadingAria": "Chargement des séries",
+    "discoveryErrorTitle": "Les séries n’ont pas chargé.",
+    "discoveryErrorDescription": "Un souci est survenu. Réessayer ?",
+    "discoveryEmptyTitle": "Pas encore de séries.",
+    "discoveryEmptyDescription": "Les histoires en épisodes apparaîtront ici.",
+    "tryAgain": "Réessayer",
+    "loadMore": "Charger plus de séries",
+    "loadingMore": "Chargement…",
+    "shelfHeading": "Séries",
+    "seeAll": "Tout voir",
+    "shelfProgress": "Ép {{watched}} sur {{total}}",
+    "nextUp": "À suivre"
   }
 }

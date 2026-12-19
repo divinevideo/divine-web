@@ -23,6 +23,7 @@ import { CreatePeopleListDialog } from '@/components/CreatePeopleListDialog';
 import { formatDistanceToNow } from '@/lib/dateFormat';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import type { VideoList as VideoListModel } from '@/lib/parseVideoListFromEvent';
+import { isSeriesList } from '@/lib/series';
 
 function ListCard({ list }: { list: VideoListModel }) {
   const { t } = useTranslation();
@@ -132,12 +133,15 @@ function CreateListMenu({
 export default function ListsPage() {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
-  const { data: userLists, isLoading: userListsLoading } = useVideoLists(user?.pubkey);
-  const { data: trendingLists, isLoading: trendingLoading } = useTrendingVideoLists();
+  const { data: rawUserLists, isLoading: userListsLoading } = useVideoLists(user?.pubkey);
+  const { data: rawTrendingLists, isLoading: trendingLoading } = useTrendingVideoLists();
   const [showCreateVideoDialog, setShowCreateVideoDialog] = useState(false);
   const [showCreatePeopleDialog, setShowCreatePeopleDialog] = useState(false);
   const { data: followedPubkeys } = useFollowList();
-  const { data: followedUsersLists, isLoading: discoverLoading } = useFollowedUsersLists(followedPubkeys);
+  const { data: rawFollowedUsersLists, isLoading: discoverLoading } = useFollowedUsersLists(followedPubkeys);
+  const userLists = rawUserLists?.filter((list) => !isSeriesList(list));
+  const trendingLists = rawTrendingLists?.filter((list) => !isSeriesList(list));
+  const followedUsersLists = rawFollowedUsersLists?.filter((list) => !isSeriesList(list));
 
   return (
     <div className="container max-w-6xl mx-auto px-4 py-8">

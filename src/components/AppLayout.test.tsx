@@ -564,4 +564,15 @@ describe('AppLayout', () => {
     expect(window.location.search).toBe('?source=search&q=loops&play=compilation&event=video-2');
   });
 
+  it('clears both play and episode query params when closing fullscreen on a series deep link', async () => {
+    const user = userEvent.setup();
+    const owner = 'a'.repeat(64);
+    const coord = encodeURIComponent(`34236:${owner}:ep-1`);
+    renderLayout(`/list/${owner}/my-series?play=0&episode=${coord}`);
+
+    await user.click(await screen.findByRole('button', { name: 'close fullscreen' }));
+    expect(window.location.pathname).toBe(`/list/${owner}/my-series`);
+    expect(window.location.search).toBe('');
+  });
+
 });

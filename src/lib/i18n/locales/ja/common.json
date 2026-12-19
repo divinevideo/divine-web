@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Vine当時のループ数が多い順。視聴履歴はこのブラウザに保存されます。",
     "noUnwatchedClassics": "この一覧に未視聴のクラシックはありません",
     "findingUnwatchedClassics": "まだ見ていないクラシックを探しています…",
-    "unwatchedClassicsEnd": "すべてチェック済み。「未視聴のみ」をオフにすると、クラシックをもう一度楽しめます。"
+    "unwatchedClassicsEnd": "すべてチェック済み。「未視聴のみ」をオフにすると、クラシックをもう一度楽しめます。",
+    "series": "シリーズ"
   },
   "categories": {
     "beauty": "美容",
@@ -283,8 +284,6 @@
     "tagsLabel": "タグ（発見用）",
     "tagsPlaceholder": "コメディ、おもしろ、動物...",
     "addTagButton": "追加",
-    "collaborativeLabel": "共同編集リスト",
-    "collaborativeHelp": "他のユーザーがこのリストに動画を追加できるようにします",
     "cancelButton": "キャンセル",
     "creatingButton": "作成中...",
     "createButton": "リストを作成",
@@ -316,8 +315,11 @@
     "tagsLabel": "タグ（発見用）",
     "tagsPlaceholder": "コメディ、おもしろ、動物...",
     "addTagButton": "追加",
-    "collaborativeLabel": "共同編集リスト",
-    "collaborativeHelp": "他のユーザーがこのリストに動画を追加できるようにします",
+    "collaboratorsLabel": "コラボレーター",
+    "collaboratorsHelp": "コラボレーターとして追加した人は、このリストの動画を引き続き変更できます。",
+    "removeCollaboratorsButton": "コラボレーターを削除",
+    "collaboratorsRemovedHelp": "保存するとコラボレーターはアクセスできなくなります。",
+    "keepCollaboratorsButton": "残す",
     "cancelButton": "キャンセル",
     "savingButton": "保存中...",
     "saveButton": "変更を保存",
@@ -1754,6 +1756,18 @@
     "dismissNudgeAria": "閉じる",
     "notifySubscribeAria": "第{{episode}}話が公開されたら通知する",
     "notifyErrorTitle": "通知を更新できませんでした",
-    "notifyErrorDescription": "リレーへの接続で問題が発生しました。もう一度試しますか？"
+    "notifyErrorDescription": "リレーへの接続で問題が発生しました。もう一度試しますか？",
+    "discoveryLoadingAria": "シリーズを読み込み中",
+    "discoveryErrorTitle": "シリーズを読み込めませんでした。",
+    "discoveryErrorDescription": "問題が発生しました。もう一度試しますか？",
+    "discoveryEmptyTitle": "まだシリーズがありません。",
+    "discoveryEmptyDescription": "連続エピソードのストーリーがここに表示されます。",
+    "tryAgain": "もう一度試す",
+    "loadMore": "もっとシリーズを見る",
+    "loadingMore": "読み込み中…",
+    "shelfHeading": "シリーズ",
+    "seeAll": "すべて見る",
+    "shelfProgress": "第{{watched}}話 / 全{{total}}話",
+    "nextUp": "次へ"
   }
 }

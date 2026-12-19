@@ -251,6 +251,23 @@ describe('getSeriesEpisodeNumber and filterSeriesEpisodes', () => {
   it('builds coordinates and deep-link play URLs', () => {
     expect(buildSeriesCoordinate(CREATOR.toUpperCase(), 'part-one')).toBe(`30005:${CREATOR}:part-one`);
     expect(buildSeriesPlayUrl(CREATOR, 'my series', { listIndex: 2 })).toBe(`/list/${CREATOR}/my%20series?play=2`);
+    expect(
+      buildSeriesPlayUrl(CREATOR, 'my-series', {
+        listIndex: 2,
+        episodeCoordinate: `34236:${CREATOR}:ep-3`,
+      }),
+    ).toBe(`/list/${CREATOR}/my-series?play=2&episode=${encodeURIComponent(`34236:${CREATOR}:ep-3`)}`);
+    expect(
+      buildSeriesPlayUrl(CREATOR, 'my-series', {
+        episodeCoordinate: `34236:${CREATOR}:ep-3`,
+      }),
+    ).toBe(`/list/${CREATOR}/my-series?episode=${encodeURIComponent(`34236:${CREATOR}:ep-3`)}`);
+    expect(
+      buildSeriesPlayUrl(CREATOR, 'my-series', {
+        listIndex: 0,
+        episodeCoordinate: `34236:${CREATOR}:ep-trailing `,
+      }),
+    ).toBe(`/list/${CREATOR}/my-series?play=0&episode=34236%3A${CREATOR}%3Aep-trailing+`);
     expect(buildSeriesPlayUrl(CREATOR, 'my-series')).toBe(`/list/${CREATOR}/my-series/play`);
   });
 });

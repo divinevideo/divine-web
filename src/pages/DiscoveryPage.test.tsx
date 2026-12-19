@@ -52,6 +52,10 @@ const {
   mockUseFeaturedTabArgs: [] as Array<{ apiUrl?: string } | undefined>,
 }));
 
+vi.mock('@/components/series/SeriesDiscoveryTab', () => ({
+  SeriesDiscoveryTab: () => <div data-testid="series-discovery-tab" />,
+}));
+
 vi.mock('@/hooks/useSubdomainNavigate', () => ({
   useSubdomainNavigate: () => mockNavigate,
 }));
@@ -296,7 +300,7 @@ describe('DiscoveryPage', () => {
     );
 
     expect(screen.queryByTestId('video-feed-featured')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('data-state'))).toHaveLength(3);
+    expect(screen.getAllByRole('tab').map((tab) => tab.getAttribute('data-state'))).toHaveLength(4);
   });
 
   it('uses the same Funnelcake host for featured config that feeds use for featured videos', () => {
@@ -337,6 +341,7 @@ describe('DiscoveryPage', () => {
       'Clasico',
       `${FEATURED_GLYPH}DestacadoSkate week`,
       'Popular',
+      'Series',
       'Etiquetas',
     ]);
   });
@@ -365,6 +370,7 @@ describe('DiscoveryPage', () => {
       'Clasico',
       `${FEATURED_GLYPH}Destacado`,
       'Popular',
+      'Series',
       'Etiquetas',
     ]);
   });
@@ -711,6 +717,7 @@ describe('DiscoveryPage', () => {
       'Clasico',
       'Destacado: Skate week',
       'Popular',
+      'Series',
       'Etiquetas',
     ]);
   });
@@ -890,5 +897,17 @@ describe('DiscoveryPage', () => {
     );
 
     expect(await screen.findByTestId('hashtag-explorer')).toBeInTheDocument();
+  });
+
+  it('lazily renders SeriesDiscoveryTab when the series tab is active', async () => {
+    render(
+      <MemoryRouter initialEntries={['/discovery/series']}>
+        <Routes>
+          <Route path="/discovery/:tab" element={<DiscoveryPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId('series-discovery-tab')).toBeInTheDocument();
   });
 });

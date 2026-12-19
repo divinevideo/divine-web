@@ -82,7 +82,8 @@
     "unwatchedClassicsHint": "Vine 원본 반복 재생 수가 많은 순입니다. 시청 기록은 이 브라우저에 저장됩니다.",
     "noUnwatchedClassics": "이 목록에 시청하지 않은 클래식이 없어요",
     "findingUnwatchedClassics": "아직 보지 않은 클래식을 더 찾고 있어요…",
-    "unwatchedClassicsEnd": "모두 확인했어요. 클래식을 다시 보려면 시청하지 않은 영상만을 끄세요."
+    "unwatchedClassicsEnd": "모두 확인했어요. 클래식을 다시 보려면 시청하지 않은 영상만을 끄세요.",
+    "series": "시리즈"
   },
   "categories": {
     "beauty": "뷰티",
@@ -283,8 +284,6 @@
     "tagsLabel": "태그 (탐색용)",
     "tagsPlaceholder": "코미디, 웃긴, 동물...",
     "addTagButton": "추가",
-    "collaborativeLabel": "공동 리스트",
-    "collaborativeHelp": "다른 사람도 이 리스트에 비디오를 추가할 수 있게 허용",
     "cancelButton": "취소",
     "creatingButton": "만드는 중...",
     "createButton": "리스트 만들기",
@@ -316,8 +315,11 @@
     "tagsLabel": "태그 (탐색용)",
     "tagsPlaceholder": "코미디, 웃긴, 동물...",
     "addTagButton": "추가",
-    "collaborativeLabel": "공동 리스트",
-    "collaborativeHelp": "다른 사람도 이 리스트에 비디오를 추가할 수 있게 허용",
+    "collaboratorsLabel": "공동 작업자",
+    "collaboratorsHelp": "공동 작업자로 추가한 사람은 이 목록의 동영상을 계속 변경할 수 있어요.",
+    "removeCollaboratorsButton": "공동 작업자 삭제",
+    "collaboratorsRemovedHelp": "저장하면 공동 작업자의 접근 권한이 사라져요.",
+    "keepCollaboratorsButton": "유지하기",
     "cancelButton": "취소",
     "savingButton": "저장 중...",
     "saveButton": "변경사항 저장",
@@ -1754,6 +1756,18 @@
     "dismissNudgeAria": "닫기",
     "notifySubscribeAria": "{{episode}}화가 올라오면 알림 받기",
     "notifyErrorTitle": "알림을 업데이트하지 못했습니다",
-    "notifyErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?"
+    "notifyErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?",
+    "discoveryLoadingAria": "시리즈 불러오는 중",
+    "discoveryErrorTitle": "시리즈를 불러오지 못했습니다.",
+    "discoveryErrorDescription": "문제가 발생했습니다. 다시 시도할까요?",
+    "discoveryEmptyTitle": "아직 시리즈가 없습니다.",
+    "discoveryEmptyDescription": "에피소드로 이어지는 이야기가 여기에 표시됩니다.",
+    "tryAgain": "다시 시도",
+    "loadMore": "시리즈 더 보기",
+    "loadingMore": "불러오는 중…",
+    "shelfHeading": "시리즈",
+    "seeAll": "모두 보기",
+    "shelfProgress": "{{watched}}화 / {{total}}화",
+    "nextUp": "다음"
   }
 }
