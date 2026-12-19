@@ -17,10 +17,12 @@ import { parseVideoListFromEvent, videoListMemberKey, type PlayOrder, type Video
 import {
   buildSeriesCoordinate,
   filterSeriesEpisodes,
+  getSeriesCoverCoordinate,
   getSeriesEpisodeCoordinates,
   isSeriesList,
 } from '@/lib/series';
 import { EditListDialog } from '@/components/EditListDialog';
+import { SeriesCoverImage } from '@/components/series/SeriesCoverImage';
 import { DeleteListDialog } from '@/components/DeleteListDialog';
 import { VideoGrid } from '@/components/VideoGrid';
 import { AgeRestrictedPreferenceCard } from '@/components/AgeRestrictedPreferenceCard';
@@ -209,6 +211,7 @@ export default function ListDetailPage() {
   }, user?.pubkey);
 
   const isSeries = Boolean(list && isSeriesList(list));
+  const coverCoordinate = list ? getSeriesCoverCoordinate(list) : null;
 
   // Fetch videos in the list
   const { data: videos, isLoading: videosLoading } = useQuery({
@@ -483,7 +486,13 @@ export default function ListDetailPage() {
             </div>
 
             <div className="flex items-start gap-3 lg:flex-col lg:items-end">
-              {list.image && (
+              {coverCoordinate ? (
+                // A chosen cover wins over `image`: it follows the episode's content warnings.
+                <SeriesCoverImage
+                  coordinate={coverCoordinate}
+                  className="h-24 w-24 rounded-[22px] border-2 border-brand-dark-green object-cover sm:h-32 sm:w-32"
+                />
+              ) : list.image && (
                 <img
                   src={list.image}
                   alt=""

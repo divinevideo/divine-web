@@ -10,6 +10,11 @@ const mockUseVideoLists = vi.fn();
 const mockUseTrendingVideoLists = vi.fn();
 const mockUseFollowedUsersLists = vi.fn();
 const mockUseFollowList = vi.fn();
+const mockUseSeriesCoverImage = vi.fn();
+
+vi.mock('@/hooks/useSeriesCoverImage', () => ({
+  useSeriesCoverImage: (coordinate: string) => mockUseSeriesCoverImage(coordinate),
+}));
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
@@ -116,5 +121,32 @@ describe('ListsPage', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Video list/ })[1]);
 
     expect(screen.getByRole('dialog', { name: 'Create video list' })).toBeInTheDocument();
+  });
+
+  it('draws a series\' chosen cover from its episode instead of a stale image', () => {
+    const owner = 'a'.repeat(64);
+    const chosen = `34236:${owner}:ep-2`;
+    mockUseSeriesCoverImage.mockReturnValue('https://media.divine.video/ep-2.jpg');
+    mockUseVideoLists.mockReturnValue({
+      isLoading: false,
+      data: [{
+        id: 'midnight-kitchen',
+        name: 'Midnight Kitchen',
+        image: 'https://media.divine.video/stale.jpg',
+        pubkey: owner,
+        createdAt: 100,
+        members: [{ type: 'a', value: chosen }],
+        memberCount: 1,
+        videoCoordinates: [chosen],
+        public: true,
+        thumbnailEventId: chosen,
+        sourceTags: [['d', 'midnight-kitchen'], ['series', 'true'], ['thumbnail', chosen], ['a', chosen]],
+      }],
+    });
+
+    renderPage();
+
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(chosen);
+    expect(screen.getByRole('img', { name: 'Midnight Kitchen' })).toHaveAttribute('src', 'https://media.divine.video/ep-2.jpg');
   });
 });

@@ -1362,6 +1362,17 @@ the list it last read or published, and is dated after the revision it
 replaces. The signing account must match the viewer who initiated the update.
 The creator gets no bell on their own series.
 
+A creator's chosen cover is the series list's `thumbnail` tag holding one of
+the series' own episode addresses (`34236:<creator>:<d-tag>`); the app
+publishes no `image` for it. `getSeriesCoverCoordinate` in
+[`series.ts`](./src/lib/series.ts) accepts only such an address, and
+[`SeriesCoverImage`](./src/components/series/SeriesCoverImage.tsx) draws the
+cover from that episode on list cards and the series page, ahead of any
+`image` tag. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
+from Funnelcake, falling back to the relay, and shows no thumbnail for an
+episode that is age-restricted or carries a content warning, the same rule as
+the episode strip. Every other list keeps drawing its `image` tag.
+
 ## Unwatched Classics
 
 Discovery's Classics tab offers an optional “Unwatched videos only” switch in
