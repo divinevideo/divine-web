@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Dat lijkt op een geheime sleutel, dus we hebben er niet op gezocht. Vul hem alleen in om in te loggen en deel hem nooit."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Afl {{episode}} van {{total}}",
+    "episodeShort": "Afl {{number}}",
+    "episodeCount_one": "{{count}} aflevering",
+    "episodeCount_other": "{{count}} afleveringen",
+    "episodesInSeries": "Afleveringen op volgorde",
+    "backToCreatorSeries": "Terug naar series van {{name}}",
+    "allEpisodesAria": "Alle afleveringen",
+    "allShort": "Alle",
+    "episodeButtonAria": "Aflevering {{number}}",
+    "episodeTitleFallback": "Aflevering {{number}}",
+    "newBadge": "Nieuw",
+    "nowPlaying": "Speelt af",
+    "watched": "Bekeken",
+    "unavailable": "Niet beschikbaar",
+    "startNudgePrompt": "Instappen bij Afl {{episode}}?",
+    "startFromFirstButton": "Start bij Afl 1",
+    "dismissNudgeAria": "Sluiten",
+    "notifySubscribeAria": "Seintje geven als aflevering {{episode}} verschijnt",
+    "notifyErrorTitle": "Kon meldingen niet bijwerken",
+    "notifyErrorDescription": "Relay-probleem. Opnieuw proberen?"
   }
 }

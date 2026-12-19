@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "这看起来像私钥，所以我们没有搜索。私钥只在登录时输入，千万不要分享给任何人。"
+  },
+  "series": {
+    "label": "系列",
+    "chipLabel": "{{name}} · 第{{episode}}集 / 共{{total}}集",
+    "episodeShort": "第{{number}}集",
+    "episodeCount_one": "{{count}} 集",
+    "episodeCount_other": "{{count}} 集",
+    "episodesInSeries": "按顺序观看剧集",
+    "backToCreatorSeries": "返回 {{name}} 的系列",
+    "allEpisodesAria": "全部剧集",
+    "allShort": "全部",
+    "episodeButtonAria": "第{{number}}集",
+    "episodeTitleFallback": "第{{number}}集",
+    "newBadge": "新",
+    "nowPlaying": "正在播放",
+    "watched": "已观看",
+    "unavailable": "暂不可用",
+    "startNudgePrompt": "从第{{episode}}集开始看？",
+    "startFromFirstButton": "从第1集开始",
+    "dismissNudgeAria": "关闭",
+    "notifySubscribeAria": "第{{episode}}集发布时通知我",
+    "notifyErrorTitle": "无法更新通知",
+    "notifyErrorDescription": "中继连接出现问题，重试一下？"
   }
 }

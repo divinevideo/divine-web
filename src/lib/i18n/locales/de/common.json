@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Das sieht nach einem geheimen Schlüssel aus, deshalb haben wir nicht danach gesucht. Gib ihn nur zum Anmelden ein und teile ihn mit niemandem."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Ep {{episode}} von {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} Folge",
+    "episodeCount_other": "{{count}} Folgen",
+    "episodesInSeries": "Folgen der Reihe nach",
+    "backToCreatorSeries": "Zurück zu den Serien von {{name}}",
+    "allEpisodesAria": "Alle Folgen",
+    "allShort": "Alle",
+    "episodeButtonAria": "Folge {{number}}",
+    "episodeTitleFallback": "Folge {{number}}",
+    "newBadge": "Neu",
+    "nowPlaying": "Läuft",
+    "watched": "Gesehen",
+    "unavailable": "Nicht verfügbar",
+    "startNudgePrompt": "Einstieg bei Ep {{episode}}?",
+    "startFromFirstButton": "Bei Ep 1 starten",
+    "dismissNudgeAria": "Schließen",
+    "notifySubscribeAria": "Benachrichtigen, wenn Folge {{episode}} erscheint",
+    "notifyErrorTitle": "Benachrichtigungen konnten nicht aktualisiert werden",
+    "notifyErrorDescription": "Relay-Problem. Noch einmal versuchen?"
   }
 }

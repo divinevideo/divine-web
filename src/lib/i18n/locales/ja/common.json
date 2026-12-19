@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "秘密鍵のようなので、検索しませんでした。秘密鍵はサインインのときだけ入力し、誰にも共有しないでください。"
+  },
+  "series": {
+    "label": "シリーズ",
+    "chipLabel": "{{name}} · 第{{episode}}話 / 全{{total}}話",
+    "episodeShort": "第{{number}}話",
+    "episodeCount_one": "{{count}}話",
+    "episodeCount_other": "{{count}}話",
+    "episodesInSeries": "エピソード一覧",
+    "backToCreatorSeries": "{{name}}のシリーズに戻る",
+    "allEpisodesAria": "すべてのエピソード",
+    "allShort": "一覧",
+    "episodeButtonAria": "第{{number}}話",
+    "episodeTitleFallback": "第{{number}}話",
+    "newBadge": "新着",
+    "nowPlaying": "再生中",
+    "watched": "視聴済み",
+    "unavailable": "利用できません",
+    "startNudgePrompt": "第{{episode}}話から見ていますか？",
+    "startFromFirstButton": "第1話から見る",
+    "dismissNudgeAria": "閉じる",
+    "notifySubscribeAria": "第{{episode}}話が公開されたら通知する",
+    "notifyErrorTitle": "通知を更新できませんでした",
+    "notifyErrorDescription": "リレーへの接続で問題が発生しました。もう一度試しますか？"
   }
 }

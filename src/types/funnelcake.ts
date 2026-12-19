@@ -71,6 +71,7 @@ export interface FunnelcakeVideoRaw {
 
   // Nostr event tags from detail responses and list responses that include compact tags.
   tags?: string[][];
+  series?: string; // Full kind-30005 series coordinate when the video is a series episode
   event_json?: string | Record<string, unknown>; // Full Nostr event payload when provided by detail APIs
   proof?: FunnelcakeProofSummary; // Compact ProofMode summary for list/feed endpoints
 }

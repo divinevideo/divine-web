@@ -231,12 +231,16 @@ people sets use separate owner-aware detail routes: `/list/:pubkey/:listId`
 for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
 apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
-creator's series, the kind `30005` lists they tagged `["series", "true"]`. The
+creator's series, the kind `30005` lists they tagged `["series", "true"]`.
+Opening a series at `/list/:pubkey/:listId` shows only its creator's own
+episodes, numbered in list order. Series hydration resolves only the creator's
+kind `34236` address members. `?play=<listIndex>`, the mobile app's series-chip
+link, opens the player at that list member. The
 iOS association file does not claim `/series/*` yet: installed apps without a
 series route would open those links on an error screen, so the claim waits for
 an app release that handles them. Kind `30000`
 is not uniformly a people set: reserved system lists such as mute, block, DM-contact,
-hidden, and deny lists also use kind `30000` events. Their normalized d-tags
+hidden, deny, and the series notify (`d=notify`) lists also use kind `30000` events. Their normalized d-tags
 are rejected by
 [`parsePeopleListFromEvent`](./src/lib/parsePeopleListFromEvent.ts), so the
 route builders in [`src/lib/eventRouting.ts`](./src/lib/eventRouting.ts) leave
@@ -1112,7 +1116,9 @@ videos while retaining original navigation indices. The age-gate
 controls, feed restore button, and moderation settings share this local
 preference, including for signed-out viewers. Direct video links still use
 `useAdultVerification` and the protected-minor lock; hiding from feeds does
-not grant media access.
+not grant media access. The series strip and drawer subscribe to the same
+discoveries and mask thumbnails as soon as an age restriction is discovered,
+regardless of the hide preference.
 
 Search results and confirmed-collaboration listings also apply the preference.
 `VideoPage` omits hidden neighboring videos from its context feed and skips
@@ -1261,6 +1267,26 @@ verified badges remain visible. Both HTML entry surfaces preconnect to the canon
 REST API and media origins. HLS playback runtime code is imported only when a
 player needs an HLS source; MP4 playback and profile thumbnails do not load it.
 
+## Series Player
+
+A video names its series with a marked
+`["a", "30005:<creator>:<d-tag>", "", "series"]` tag, or Funnelcake's `series`
+field, and gets a series chip only once
+[`useSeriesLookup`](./src/hooks/useSeriesLookup.ts) confirms that the creator's
+kind `30005` list is a series holding it. Same-second list revisions are
+resolved by lowest event ID. That read is display-only: it takes
+what the relays answer in time, and a cached miss is revalidated once per
+episode. Opening a series puts a `FullscreenSeriesContext` (`series`,
+`seriesCoordinate`) on the fullscreen feed, which draws the episode strip and
+the all-episodes drawer. [`FullscreenFeedContext`](./src/contexts/FullscreenFeedContext.tsx)
+treats that context as part of the queue: a page that supplies videos without
+one clears the strip. The Notify bell edits the viewer's kind `30000`
+`d=notify` list. It reads the primary relay until EOSE and refuses to write
+when that read fails. The bell is unavailable if the viewer disables that relay. Its replacement builds on the newest of that read and
+the list it last read or published, and is dated after the revision it
+replaces. The signing account must match the viewer who initiated the update.
+The creator gets no bell on their own series.
+
 ## Unwatched Classics
 
 Discovery's Classics tab offers an optional “Unwatched videos only” switch in
@@ -1268,7 +1294,9 @@ the page header alongside Human Made. Filter hints sit below the controls, so
 enabling Human Made keeps both switches in place. The unwatched filter applies
 to the existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
 most recently watched logical video identities per account (or signed-out
-browser) in localStorage. Watch detection is approximate: playback qualifies
+browser) in localStorage, and alongside them the time each was watched
+(`divine-watched-timestamps:<scope>`, same cap), which the series player reads
+to mark episodes published since the viewer's last visit as New. Watch detection is approximate: playback qualifies
 once whole seconds actually played reach 75% of the video's duration, so a play
 that stops just past 75%, or a clip shorter than one second, can go unrecorded.
 It is independent of analytics consent or successful view-event publication. Storage

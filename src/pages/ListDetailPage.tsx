@@ -1,17 +1,25 @@
 // ABOUTME: Page component for viewing individual video lists
 // ABOUTME: Shows list details, videos in the list, and allows editing for list owners
 
-import { useMemo, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNostr } from '@nostrify/react';
 import { useQuery } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
+import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useRemoveVideoFromList, useDeleteVideoList } from '@/hooks/useVideoLists';
-import { parseVideoListFromEvent, type PlayOrder, type VideoList } from '@/lib/parseVideoListFromEvent';
+import { latestEvent } from '@/lib/nostrEvents';
+import { parseVideoListFromEvent, videoListMemberKey, type PlayOrder, type VideoList } from '@/lib/parseVideoListFromEvent';
+import {
+  buildSeriesCoordinate,
+  filterSeriesEpisodes,
+  getSeriesEpisodeCoordinates,
+  isSeriesList,
+} from '@/lib/series';
 import { EditListDialog } from '@/components/EditListDialog';
 import { DeleteListDialog } from '@/components/DeleteListDialog';
 import { VideoGrid } from '@/components/VideoGrid';
@@ -24,7 +32,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { ArrowLeft, List, VideoCamera as Video, Clock, PencilSimple as Edit, ShareNetwork as Share2, Users, Shuffle, ArrowsDownUp as ArrowUpDown, DotsThreeVertical as MoreVertical, Trash as Trash2, Play } from '@phosphor-icons/react';
+import { ArrowLeft, FilmStrip, List, VideoCamera as Video, Clock, PencilSimple as Edit, ShareNetwork as Share2, Users, Shuffle, ArrowsDownUp as ArrowUpDown, DotsThreeVertical as MoreVertical, Trash as Trash2, Play } from '@phosphor-icons/react';
 import { genUserName } from '@/lib/genUserName';
 import { formatDistanceToNow } from '@/lib/dateFormat';
 import { useToast } from '@/hooks/useToast';
@@ -80,7 +88,9 @@ export default function ListDetailPage() {
   const { t } = useTranslation();
   const { pubkey, listId } = useParams<{ pubkey: string; listId: string }>();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const navigate = useSubdomainNavigate();
+  const { enterFullscreen } = useFullscreenFeed();
   const { nostr } = useNostr();
   const { config } = useAppContext();
   const listLookupRelays = getEventLookupRelayUrls({
@@ -125,7 +135,13 @@ export default function ListDetailPage() {
   };
 
   // Fetch list details
-  const { data: list, isLoading: listLoading } = useQuery({
+  const {
+    data: list,
+    isLoading: listLoading,
+    isFetching: listFetching,
+    isFetchedAfterMount: listFetchedAfterMount,
+    refetch: refetchList,
+  } = useQuery({
     queryKey: ['list-detail', pubkey, listId, listLookupRelayKey],
     queryFn: async (context) => {
       if (!pubkey || !listId) throw new Error(t('listDetailPage.invalidParamsError'));
@@ -149,12 +165,18 @@ export default function ListDetailPage() {
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
-      const ownerList = parseVideoListFromEvent(ownerEvents[0]);
+      const ownerEvent = latestEvent(ownerEvents);
+      const ownerList = ownerEvent && parseVideoListFromEvent(ownerEvent);
       if (!ownerList) {
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
-      if (!ownerList.isCollaborative || !ownerList.allowedCollaborators || ownerList.allowedCollaborators.length === 0) {
+      if (
+        isSeriesList(ownerList) ||
+        !ownerList.isCollaborative ||
+        !ownerList.allowedCollaborators ||
+        ownerList.allowedCollaborators.length === 0
+      ) {
         return ownerList;
       }
 
@@ -186,9 +208,11 @@ export default function ListDetailPage() {
     allowedCollaborators: list?.allowedCollaborators,
   }, user?.pubkey);
 
+  const isSeries = Boolean(list && isSeriesList(list));
+
   // Fetch videos in the list
   const { data: videos, isLoading: videosLoading } = useQuery({
-    queryKey: ['list-videos', pubkey, listId, list?.members],
+    queryKey: ['list-videos', pubkey, listId, list?.members, isSeries],
     queryFn: async (context) => {
       if (!list) return [];
 
@@ -197,14 +221,35 @@ export default function ListDetailPage() {
         AbortSignal.timeout(10000)
       ]);
 
+      if (isSeries) {
+        const coordinates = new Set(getSeriesEpisodeCoordinates(list));
+        const members = list.members.filter(member => member.type === 'a' && coordinates.has(member.value));
+        return fetchListVideos(nostr, members, signal);
+      }
       return fetchListVideos(nostr, list.members, signal);
     },
     enabled: !!list
   });
 
+  const seriesEpisodes = useMemo(
+    () => (isSeries && list && videos ? filterSeriesEpisodes(list, videos) : []),
+    [isSeries, list, videos],
+  );
+  const displayVideos = useMemo(
+    () => (isSeries ? seriesEpisodes.map((entry) => entry.video) : (videos ?? [])),
+    [isSeries, seriesEpisodes, videos],
+  );
+  // The series' own size, as the chip ("Ep 2 of 5") and the drawer count it, not just
+  // the episodes that loaded: the grid numbers its tiles across the gaps.
+  const seriesEpisodeCount = isSeries && list ? getSeriesEpisodeCoordinates(list).length : 0;
+  const episodeNumbers = useMemo(
+    () => (isSeries ? new Map(seriesEpisodes.map((entry) => [entry.video.id, entry.episodeNumber])) : undefined),
+    [isSeries, seriesEpisodes],
+  );
+
   const visibleVideos = useMemo(
-    () => videos?.filter(video => !shouldHideVideo(video)) ?? [],
-    [shouldHideVideo, videos],
+    () => displayVideos.filter(video => !shouldHideVideo(video)),
+    [displayVideos, shouldHideVideo],
   );
   // The grid shows every member, but Play all skips what the viewer muted, as
   // VideoFeed's compilation does.
@@ -213,9 +258,18 @@ export default function ListDetailPage() {
       pubkey: video.pubkey,
       eventId: video.id,
       hashtags: video.hashtags,
-      text: video.content,
+      text: [video.title, video.content].filter(Boolean).join('\n'),
     }).shouldFilter),
     [checkContent, visibleVideos],
+  );
+  const seriesContext = useMemo(
+    () => (isSeries && list
+      ? {
+          series: list,
+          seriesCoordinate: buildSeriesCoordinate(listOwnerPubkey || list.pubkey, list.id),
+        }
+      : undefined),
+    [isSeries, list, listOwnerPubkey],
   );
   const compilationUrl = compilationVideos.length > 0
     ? buildCompilationPlaybackUrl(`${location.pathname}${location.search}`, { start: 0 })
@@ -223,8 +277,64 @@ export default function ListDetailPage() {
   useCompilationFullscreen({
     videos: compilationVideos,
     enabled: Boolean(list),
+    seriesContext,
   });
-  const navigationIndices = new Map(videos?.map((video, index) => [video.id, index]));
+
+  // Support deep-linking directly to a 0-based list member index (`?play=2`),
+  // matching Divine Mobile's series chip link. Stay on the grid if the index is
+  // malformed, out of range, or the requested episode is unavailable.
+  const rawPlayIndex = searchParams.get('play');
+  const openedPlayParamRef = useRef<string | null>(null);
+  const retriedStalePlayRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!rawPlayIndex || !/^\d+$/.test(rawPlayIndex)) {
+      openedPlayParamRef.current = null;
+      retriedStalePlayRef.current = null;
+      return;
+    }
+    const playRequestKey = JSON.stringify([pubkey, listId, rawPlayIndex]);
+    if (!list || listFetching || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
+      return;
+    }
+    const requestedIndex = Number(rawPlayIndex);
+    const targetMember = Number.isSafeInteger(requestedIndex) ? list.members[requestedIndex] : undefined;
+    let resolvedIndex = -1;
+    if (targetMember && isSeries && targetMember.type === 'a') {
+      const matchedEpisode = seriesEpisodes.find(entry => entry.coordinate === targetMember.value);
+      if (matchedEpisode) {
+        resolvedIndex = compilationVideos.findIndex(video => video.id === matchedEpisode.video.id);
+      }
+    } else if (targetMember && !isSeries) {
+      const targetMemberKey = videoListMemberKey(targetMember);
+      resolvedIndex = compilationVideos.findIndex(video => videoListMemberKey(video.listMember) === targetMemberKey);
+    }
+    if (resolvedIndex < 0 && !listFetchedAfterMount && retriedStalePlayRef.current !== playRequestKey) {
+      retriedStalePlayRef.current = playRequestKey;
+      void refetchList();
+      return;
+    }
+    openedPlayParamRef.current = playRequestKey;
+    if (resolvedIndex >= 0) {
+      enterFullscreen([...compilationVideos], resolvedIndex, seriesContext);
+    }
+  }, [
+    compilationVideos,
+    enterFullscreen,
+    isSeries,
+    list,
+    listFetchedAfterMount,
+    listFetching,
+    listId,
+    pubkey,
+    rawPlayIndex,
+    refetchList,
+    seriesContext,
+    seriesEpisodes,
+    videos,
+    videosLoading,
+  ]);
+
+  const navigationIndices = new Map(displayVideos.map((video, index) => [video.id, index]));
 
   // Fetch author info
   const author = useAuthor(pubkey || '');
@@ -297,19 +407,30 @@ export default function ListDetailPage() {
     <div className="container mx-auto max-w-6xl px-4 py-8">
       <div className="space-y-8">
         <Link
-          to={`${creatorProfilePath}/lists`}
+          to={isSeries ? `/series/${pubkey || list.pubkey}` : `${creatorProfilePath}/lists`}
           className="inline-flex items-center gap-2 text-sm font-semibold text-foreground hover:text-primary hover:underline"
         >
           <ArrowLeft className="h-4 w-4" />
-          {t('listDetailPage.backToCreatorLists', { name: authorName })}
+          {isSeries
+            ? t('series.backToCreatorSeries', { name: authorName, defaultValue: 'Back to {{name}}\'s series' })
+            : t('listDetailPage.backToCreatorLists', { name: authorName })}
         </Link>
 
-        <Card variant="brand" accent="violet" className="overflow-hidden">
+        <Card variant="brand" accent={isSeries ? 'orange' : 'violet'} className="overflow-hidden">
           <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto]">
             <div className="min-w-0">
               <div className="mb-3 flex items-center gap-2 text-sm font-bold text-primary">
-                <List className="h-5 w-5" aria-hidden="true" />
-                <span>{t('listDetailPage.videoList')}</span>
+                {isSeries ? (
+                  <>
+                    <FilmStrip className="h-5 w-5" aria-hidden="true" />
+                    <span>{t('series.label', { defaultValue: 'Series' })}</span>
+                  </>
+                ) : (
+                  <>
+                    <List className="h-5 w-5" aria-hidden="true" />
+                    <span>{t('listDetailPage.videoList')}</span>
+                  </>
+                )}
               </div>
               <h1 className="font-display text-3xl font-extrabold tracking-tight text-brand-dark-green dark:text-brand-off-white sm:text-4xl">
                 {displayListName}
@@ -409,13 +530,19 @@ export default function ListDetailPage() {
               <Skeleton key={i} className="aspect-square rounded" />
             ))}
           </div>
-        ) : videos && videos.length > 0 ? (
+        ) : displayVideos.length > 0 ? (
           <section aria-labelledby="list-videos-heading" className="space-y-4">
             <div>
               <h2 id="list-videos-heading" className="font-display text-2xl font-extrabold text-brand-dark-green dark:text-brand-off-white">
-                {t('listDetailPage.videoCount', { count: visibleVideos.length })}
+                {isSeries
+                  ? t('series.episodeCount', { count: seriesEpisodeCount, defaultValue: '{{count}} episodes' })
+                  : t('listDetailPage.videoCount', { count: visibleVideos.length })}
               </h2>
-              <p className="text-sm text-muted-foreground">{t('listDetailPage.videosInList')}</p>
+              <p className="text-sm text-muted-foreground">
+                {isSeries
+                  ? t('series.episodesInSeries', { defaultValue: 'Episodes in order' })
+                  : t('listDetailPage.videosInList')}
+              </p>
             </div>
 
             {visibleVideos.length === 0 ? <AgeRestrictedPreferenceCard /> : permissions.canEditContent ? (
@@ -426,6 +553,7 @@ export default function ListDetailPage() {
                       <VideoGrid
                         videos={[video]}
                         navigationIndices={navigationIndices}
+                        episodeNumbers={episodeNumbers}
                         navigationContext={{
                           source: 'video-list',
                           pubkey: listOwnerPubkey || list.pubkey,
@@ -479,7 +607,8 @@ export default function ListDetailPage() {
               </div>
             ) : (
               <VideoGrid
-                videos={videos}
+                videos={displayVideos}
+                episodeNumbers={episodeNumbers}
                 navigationContext={{
                   source: 'video-list',
                   pubkey: listOwnerPubkey || list.pubkey,

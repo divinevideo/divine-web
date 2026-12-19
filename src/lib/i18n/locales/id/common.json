@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Itu terlihat seperti kunci rahasia, jadi kami tidak mencarinya. Masukkan hanya untuk masuk, dan jangan pernah membagikannya."
+  },
+  "series": {
+    "label": "Seri",
+    "chipLabel": "{{name}} · Ep {{episode}} dari {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episode",
+    "episodeCount_other": "{{count}} episode",
+    "episodesInSeries": "Episode berurutan",
+    "backToCreatorSeries": "Kembali ke seri {{name}}",
+    "allEpisodesAria": "Semua episode",
+    "allShort": "Semua",
+    "episodeButtonAria": "Episode {{number}}",
+    "episodeTitleFallback": "Episode {{number}}",
+    "newBadge": "Baru",
+    "nowPlaying": "Diputar",
+    "watched": "Ditonton",
+    "unavailable": "Tidak tersedia",
+    "startNudgePrompt": "Langsung ke Ep {{episode}}?",
+    "startFromFirstButton": "Mulai dari Ep 1",
+    "dismissNudgeAria": "Tutup",
+    "notifySubscribeAria": "Beri tahu saya saat Episode {{episode}} tayang",
+    "notifyErrorTitle": "Tidak dapat memperbarui notifikasi",
+    "notifyErrorDescription": "Relay bermasalah. Coba lagi?"
   }
 }

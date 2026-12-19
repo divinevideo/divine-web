@@ -15,6 +15,7 @@ import { VideoCommentsModal } from '@/components/VideoCommentsModal';
 import { VideoReactionsModal } from '@/components/VideoReactionsModal';
 import { NoteContent } from '@/components/NoteContent';
 import { AddToListDialog } from '@/components/AddToListDialog';
+import { SeriesChip } from '@/components/series/SeriesChip';
 import { ReportContentDialog } from '@/components/ReportContentDialog';
 import { DeleteVideoDialog } from '@/components/DeleteVideoDialog';
 import { ViewSourceDialog } from '@/components/ViewSourceDialog';
@@ -69,6 +70,8 @@ interface FullscreenVideoItemProps {
   repostCount: number;
   commentCount: number;
   viewCount?: number;
+  activeSeriesCoordinate?: string;
+  hasSeriesStrip?: boolean;
 }
 
 // The age gate unmounts once the viewer is verified, which brings the player in.
@@ -96,6 +99,8 @@ export function FullscreenVideoItem({
   commentCount,
   viewCount = 0,
   trafficSource,
+  activeSeriesCoordinate,
+  hasSeriesStrip = false,
 }: FullscreenVideoItemProps) {
   const { t } = useTranslation();
   const { isVerified: isAdultVerified } = useAdultVerification();
@@ -407,7 +412,13 @@ export function FullscreenVideoItem({
         </Button>
 
         {/* Bottom overlay - author info and actions */}
-        <div className="absolute bottom-0 left-0 right-0 pb-safe-offset-8" onClick={(e) => e.stopPropagation()}>
+        <div
+          className={cn(
+            'absolute bottom-0 left-0 right-0',
+            hasSeriesStrip ? 'pb-[calc(112px+env(safe-area-inset-bottom))]' : 'pb-safe-offset-8',
+          )}
+          onClick={(e) => e.stopPropagation()}
+        >
           <div className="flex items-end justify-between px-safe-offset-4">
             {/* Left side - Author info */}
             <div className="flex-1 max-w-[70%]">
@@ -431,6 +442,17 @@ export function FullscreenVideoItem({
                   )}
                 </div>
               </SmartLink>
+
+              {/* Series chip when video belongs to a series outside the current series player */}
+              {video.seriesCoordinate && (
+                <div className="mb-2 pointer-events-auto">
+                  <SeriesChip
+                    video={video}
+                    activeSeriesCoordinate={activeSeriesCoordinate}
+                    variant="overlay"
+                  />
+                </div>
+              )}
 
               {/* Title/Description with NoteContent parsing */}
               {(video.title || video.content) && (

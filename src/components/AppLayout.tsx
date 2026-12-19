@@ -91,6 +91,7 @@ export function AppLayout() {
     locationKey: string;
     pathname: string;
     playPath: boolean;
+    numericListPlay: boolean;
     exactEventId: boolean;
   } | null>(null);
   const fullscreenShownRef = useRef<number | null>(null);
@@ -108,6 +109,7 @@ export function AppLayout() {
       locationKey: location.key,
       pathname: location.pathname,
       playPath: isCompilationPlayPath(location.pathname),
+      numericListPlay: location.pathname.startsWith('/list/') && /^\d+$/.test(searchParams.get('play') ?? ''),
       exactEventId: Boolean(
         compilationRequest.exactEventId
         || searchParams.has('event')
@@ -129,6 +131,7 @@ export function AppLayout() {
     && fullscreenOrigin?.requestId === requestId
     && fullscreenOrigin.locationKey !== location.key
     && (fullscreenShownRef.current !== requestId
+      || fullscreenOrigin.numericListPlay
       || (fullscreenOrigin.playPath && !isCompilationPlayPath(location.pathname)));
   const markFullscreenShown = useCallback(() => {
     fullscreenShownRef.current = requestId;
@@ -176,7 +179,8 @@ export function AppLayout() {
     }
 
     const currentRequest = parseCompilationPlaybackParams(liveParams);
-    if (!currentRequest.play && !parseCompilationPlaybackParams(searchParams).play) {
+    const hasNumericPlayParam = /^\d+$/.test(liveParams.get('play') ?? '') || /^\d+$/.test(searchParams.get('play') ?? '');
+    if (!currentRequest.play && !parseCompilationPlaybackParams(searchParams).play && !hasNumericPlayParam) {
       return;
     }
 
@@ -313,6 +317,7 @@ export function AppLayout() {
               autoAdvance={compilationRequest.play}
               onAutoAdvanceChange={handleCompilationAutoAdvanceChange}
               onVideoChange={handleCompilationVideoChange}
+              seriesContext={fullscreenState.seriesContext}
             />
             <RunOnMount onMount={markFullscreenShown} />
           </Suspense>

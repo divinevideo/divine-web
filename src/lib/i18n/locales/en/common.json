@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "That looks like a secret key, so we didn't search for it. Only ever enter it to sign in, and never share it."
+  },
+  "series": {
+    "label": "Series",
+    "chipLabel": "{{name}} · Ep {{episode}} of {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episode",
+    "episodeCount_other": "{{count}} episodes",
+    "episodesInSeries": "Episodes in order",
+    "backToCreatorSeries": "Back to {{name}}’s series",
+    "allEpisodesAria": "All episodes",
+    "allShort": "All",
+    "episodeButtonAria": "Episode {{number}}",
+    "episodeTitleFallback": "Episode {{number}}",
+    "newBadge": "New",
+    "nowPlaying": "Playing",
+    "watched": "Watched",
+    "unavailable": "Unavailable",
+    "startNudgePrompt": "Jumping in at Ep {{episode}}?",
+    "startFromFirstButton": "Start from Ep 1",
+    "dismissNudgeAria": "Dismiss",
+    "notifySubscribeAria": "Notify me when Episode {{episode}} drops",
+    "notifyErrorTitle": "Could not update notifications",
+    "notifyErrorDescription": "Relay trouble got in the way. Try again?"
   }
 }

@@ -13,6 +13,7 @@ import type { NIP50Filter } from '@/types/nostr';
 import { parseVideoEvent, getVineId, getThumbnailUrl, getLoopCount, getOriginalVineTimestamp, getProofModeData, getOriginalLikeCount, getOriginalRepostCount, getOriginalCommentCount, getOriginPlatform, isVineMigrated, getLatestRepostTime, validateVideoEvent, getTextTrackRef } from '@/lib/videoParser';
 import { debugLog, debugError, debugWarn, verboseLog } from '@/lib/debug';
 import { getVideoStickerFields } from '@/lib/videoStickers';
+import { extractSeriesCoordinateFromTags } from '@/lib/series';
 import { getContentWarningFields } from '@/lib/contentWarnings';
 import { videoAddress } from '@/lib/videoAddress';
 import type { SortMode } from '@/types/nostr';
@@ -148,6 +149,7 @@ async function parseVideoEvents(
       isVineMigrated: isVineMigrated(event),
       textTrackRef: textTrack?.ref,
       textTrackLanguage: textTrack?.language,
+      seriesCoordinate: extractSeriesCoordinateFromTags(event.tags, event.pubkey),
       ...getVideoStickerFields(event.tags),
       ...getContentWarningFields(event.tags),
       reposts: [], // Initialize empty reposts array
@@ -256,6 +258,7 @@ async function parseVideoEvents(
         isVineMigrated: isVineMigrated(originalVideo),
         textTrackRef: repostTextTrack?.ref,
         textTrackLanguage: repostTextTrack?.language,
+        seriesCoordinate: extractSeriesCoordinateFromTags(originalVideo.tags, originalVideo.pubkey),
         ...getVideoStickerFields(originalVideo.tags),
         ...getContentWarningFields(originalVideo.tags),
         reposts: [],

@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Trông giống khóa bí mật nên chúng tôi không tìm kiếm. Chỉ nhập khóa này khi đăng nhập và đừng bao giờ chia sẻ nó."
+  },
+  "series": {
+    "label": "Loạt video",
+    "chipLabel": "{{name}} · Tập {{episode}} / {{total}}",
+    "episodeShort": "Tập {{number}}",
+    "episodeCount_one": "{{count}} tập",
+    "episodeCount_other": "{{count}} tập",
+    "episodesInSeries": "Các tập theo thứ tự",
+    "backToCreatorSeries": "Quay lại loạt video của {{name}}",
+    "allEpisodesAria": "Tất cả các tập",
+    "allShort": "Tất cả",
+    "episodeButtonAria": "Tập {{number}}",
+    "episodeTitleFallback": "Tập {{number}}",
+    "newBadge": "Mới",
+    "nowPlaying": "Đang phát",
+    "watched": "Đã xem",
+    "unavailable": "Không khả dụng",
+    "startNudgePrompt": "Bắt đầu từ Tập {{episode}}?",
+    "startFromFirstButton": "Xem từ Tập 1",
+    "dismissNudgeAria": "Đóng",
+    "notifySubscribeAria": "Báo cho tôi khi có Tập {{episode}}",
+    "notifyErrorTitle": "Không thể cập nhật thông báo",
+    "notifyErrorDescription": "Relay đang gặp trục trặc. Thử lại nhé?"
   }
 }

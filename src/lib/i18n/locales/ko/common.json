@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "비밀키로 보여서 검색하지 않았어요. 비밀키는 로그인할 때만 입력하고 절대 다른 사람과 공유하지 마세요."
+  },
+  "series": {
+    "label": "시리즈",
+    "chipLabel": "{{name}} · {{episode}}화 / {{total}}화",
+    "episodeShort": "{{number}}화",
+    "episodeCount_one": "에피소드 {{count}}개",
+    "episodeCount_other": "에피소드 {{count}}개",
+    "episodesInSeries": "순서대로 보기",
+    "backToCreatorSeries": "{{name}}의 시리즈로 돌아가기",
+    "allEpisodesAria": "전체 에피소드",
+    "allShort": "전체",
+    "episodeButtonAria": "{{number}}화",
+    "episodeTitleFallback": "{{number}}화",
+    "newBadge": "신규",
+    "nowPlaying": "재생 중",
+    "watched": "시청함",
+    "unavailable": "사용 불가",
+    "startNudgePrompt": "{{episode}}화부터 보고 계신가요?",
+    "startFromFirstButton": "1화부터 보기",
+    "dismissNudgeAria": "닫기",
+    "notifySubscribeAria": "{{episode}}화가 올라오면 알림 받기",
+    "notifyErrorTitle": "알림을 업데이트하지 못했습니다",
+    "notifyErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?"
   }
 }

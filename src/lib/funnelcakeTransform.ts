@@ -11,6 +11,7 @@ import { extractHashtagsFromTags } from '@/lib/hashtag';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
 import { getContentWarningFields } from '@/lib/contentWarnings';
+import { extractSeriesCoordinateFromTags, parseSeriesCoordinate } from '@/lib/series';
 import { parseArchivedLoopCount } from '@/lib/archivedLoopCounts.mjs';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -229,6 +230,9 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     textTrackContent: raw.text_track_content,
 
     // Clickable stickers and the video a reply answers, from the event's tags
+    seriesCoordinate:
+      parseSeriesCoordinate(raw.series, pubkey)?.coordinate
+      ?? extractSeriesCoordinateFromTags(fullEvent?.tags ?? raw.tags, pubkey),
     ...getVideoStickerFields(fullEvent?.tags),
     ...getContentWarningFields(fullEvent?.tags),
 

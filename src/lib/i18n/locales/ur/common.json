@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "یہ خفیہ کلید لگتی ہے، اس لیے ہم نے اسے تلاش نہیں کیا۔ اسے صرف سائن ان کرنے کے لیے درج کریں اور کبھی کسی کے ساتھ شیئر نہ کریں۔"
+  },
+  "series": {
+    "label": "سیریز",
+    "chipLabel": "{{name}} · قسط {{episode}} از {{total}}",
+    "episodeShort": "قسط {{number}}",
+    "episodeCount_one": "{{count}} قسط",
+    "episodeCount_other": "{{count}} اقساط",
+    "episodesInSeries": "ترتیب وار اقساط",
+    "backToCreatorSeries": "{{name}} کی سیریز پر واپس جائیں",
+    "allEpisodesAria": "تمام اقساط",
+    "allShort": "سب",
+    "episodeButtonAria": "قسط {{number}}",
+    "episodeTitleFallback": "قسط {{number}}",
+    "newBadge": "نیا",
+    "nowPlaying": "چل رہا ہے",
+    "watched": "دیکھا گیا",
+    "unavailable": "دستیاب نہیں",
+    "startNudgePrompt": "قسط {{episode}} سے شروع کر رہے ہیں؟",
+    "startFromFirstButton": "قسط 1 سے شروع کریں",
+    "dismissNudgeAria": "بند کریں",
+    "notifySubscribeAria": "قسط {{episode}} آنے پر مطلع کریں",
+    "notifyErrorTitle": "اطلاعات اپ ڈیٹ نہ ہو سکیں",
+    "notifyErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟"
   }
 }

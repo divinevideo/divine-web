@@ -84,6 +84,11 @@ vi.mock('@/components/DeleteVideoDialog', () => ({ DeleteVideoDialog: () => null
 vi.mock('@/components/ViewSourceDialog', () => ({ ViewSourceDialog: () => null }));
 vi.mock('@/components/InlineBadges', () => ({ InlineBadges: () => null }));
 vi.mock('@/components/VideoVerificationBadgeRow', () => ({ VideoVerificationBadgeRow: () => null }));
+vi.mock('@/components/series/SeriesChip', () => ({
+  SeriesChip: ({ activeSeriesCoordinate }: { activeSeriesCoordinate?: string }) => (
+    <span data-testid="series-chip" data-active-series={activeSeriesCoordinate ?? ''} />
+  ),
+}));
 vi.mock('@/components/SmartLink', () => ({
   SmartLink: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }));
@@ -177,6 +182,44 @@ describe('FullscreenVideoItem warming while covered', () => {
 
     expect(screen.queryByTestId('vp-video-1')).not.toBeInTheDocument();
     expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(next.videoUrl, expect.anything());
+  });
+});
+
+describe('FullscreenVideoItem series player', () => {
+  const SERIES = `30005:${'f'.repeat(64)}:midnight-kitchen`;
+  const renderEpisode = (extra: { activeSeriesCoordinate?: string; hasSeriesStrip?: boolean }) => render(
+    <FullscreenVideoItem
+      video={{ ...video, vineId: 'ep-1', seriesCoordinate: SERIES }}
+      isActive
+      playbackId="fs:video-1"
+      onBack={vi.fn()}
+      onLike={vi.fn()}
+      onRepost={vi.fn()}
+      onShare={vi.fn()}
+      onDownload={vi.fn()}
+      isLiked={false}
+      isReposted={false}
+      likeCount={0}
+      repostCount={0}
+      commentCount={0}
+      {...extra}
+    />,
+  );
+
+  it('shows the series chip and tells it which series is already playing', () => {
+    renderEpisode({ activeSeriesCoordinate: SERIES, hasSeriesStrip: true });
+    expect(screen.getByTestId('series-chip')).toHaveAttribute('data-active-series', SERIES);
+  });
+
+  it('lifts the author info and actions above the episode strip only when the strip is shown', () => {
+    const { unmount } = renderEpisode({ hasSeriesStrip: true });
+    expect(screen.getByTestId('series-chip').closest('.absolute.bottom-0')?.className)
+      .toContain('pb-[calc(112px+env(safe-area-inset-bottom))]');
+    unmount();
+
+    renderEpisode({});
+    expect(screen.getByTestId('series-chip').closest('.absolute.bottom-0')?.className)
+      .toContain('pb-safe-offset-8');
   });
 });
 

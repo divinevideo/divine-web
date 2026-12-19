@@ -1751,5 +1751,30 @@
   },
   "secretKeySearchWarning": {
     "message": "To wygląda na klucz prywatny, więc go nie wyszukaliśmy. Wpisuj go tylko przy logowaniu i nigdy nikomu go nie udostępniaj."
+  },
+  "series": {
+    "label": "Seria",
+    "chipLabel": "{{name}} · Odc {{episode}} z {{total}}",
+    "episodeShort": "Odc {{number}}",
+    "episodeCount_one": "{{count}} odcinek",
+    "episodeCount_few": "{{count}} odcinki",
+    "episodeCount_many": "{{count}} odcinków",
+    "episodeCount_other": "{{count}} odcinka",
+    "episodesInSeries": "Odcinki po kolei",
+    "backToCreatorSeries": "Wróć do serii użytkownika {{name}}",
+    "allEpisodesAria": "Wszystkie odcinki",
+    "allShort": "Wszystkie",
+    "episodeButtonAria": "Odcinek {{number}}",
+    "episodeTitleFallback": "Odcinek {{number}}",
+    "newBadge": "Nowy",
+    "nowPlaying": "Odtwarzane",
+    "watched": "Obejrzane",
+    "unavailable": "Niedostępny",
+    "startNudgePrompt": "Zaczynasz od Odc {{episode}}?",
+    "startFromFirstButton": "Zacznij od Odc 1",
+    "dismissNudgeAria": "Zamknij",
+    "notifySubscribeAria": "Powiadom mnie, gdy pojawi się odcinek {{episode}}",
+    "notifyErrorTitle": "Nie udało się zaktualizować powiadomień",
+    "notifyErrorDescription": "Problem z przekaźnikiem. Spróbować ponownie?"
   }
 }

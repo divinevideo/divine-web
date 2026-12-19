@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Play, Repeat, Share, SkipBack, SkipForward } from '@phosphor-icons/react';
 import { FullscreenVideoItem } from '@/components/FullscreenVideoItem';
+import { SeriesEpisodeStrip } from '@/components/series/SeriesEpisodeStrip';
+import type { FullscreenSeriesContext } from '@/contexts/FullscreenFeedContext';
 import { useVideoPlayback } from '@/hooks/useVideoPlayback';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
 import { useDeferredVideoMetrics } from '@/hooks/useDeferredVideoMetrics';
@@ -37,6 +39,7 @@ interface FullscreenFeedProps {
   autoAdvance?: boolean;
   onAutoAdvanceChange?: (enabled: boolean, activeIndex?: number, activeVideoId?: string) => void;
   onVideoChange?: (videoId: string, index: number) => void;
+  seriesContext?: FullscreenSeriesContext;
 }
 
 const FULLSCREEN_RENDER_WINDOW = 1;
@@ -52,6 +55,8 @@ function FullscreenVideoWithMetrics({
   onEnded,
   onPlaybackReady,
   loopPlayback = true,
+  activeSeriesCoordinate,
+  hasSeriesStrip = false,
 }: {
   video: ParsedVideoData;
   index: number;
@@ -62,6 +67,8 @@ function FullscreenVideoWithMetrics({
   onEnded?: () => void;
   onPlaybackReady?: () => void;
   loopPlayback?: boolean;
+  activeSeriesCoordinate?: string;
+  hasSeriesStrip?: boolean;
 }) {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
@@ -206,6 +213,8 @@ function FullscreenVideoWithMetrics({
       onPlaybackReady={onPlaybackReady}
       loopPlayback={loopPlayback}
       playbackId={getFullscreenPlaybackId(video.id)}
+      activeSeriesCoordinate={activeSeriesCoordinate}
+      hasSeriesStrip={hasSeriesStrip}
     />
   );
 }
@@ -245,6 +254,7 @@ export function FullscreenFeed({
   autoAdvance = false,
   onAutoAdvanceChange,
   onVideoChange,
+  seriesContext,
 }: FullscreenFeedProps) {
   const { t } = useTranslation();
   const { share: shareDirect } = useShare();
@@ -630,6 +640,8 @@ export function FullscreenFeed({
               onEnded={handleAdvance}
               onPlaybackReady={() => handleClipReady(video.id)}
               loopPlayback={!isAutoAdvance}
+              activeSeriesCoordinate={seriesContext?.seriesCoordinate}
+              hasSeriesStrip={Boolean(seriesContext)}
             />
           ) : (
             <div
@@ -640,6 +652,15 @@ export function FullscreenFeed({
           )
         ))}
       </div>
+      {seriesContext && (
+        <SeriesEpisodeStrip
+          series={seriesContext.series}
+          seriesCoordinate={seriesContext.seriesCoordinate}
+          videos={videos}
+          currentIndex={currentIndex}
+          onSelectEpisode={jumpToIndex}
+        />
+      )}
     </div>
   );
 

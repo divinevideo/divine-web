@@ -332,6 +332,24 @@ describe('i18n locale resources', () => {
     }
   });
 
+  it('has an episode-count form for every count a series can reach', () => {
+    // `series.episodeCount` is a short label, so it sits outside the whole-sentence
+    // prefixes above (id rightly matches english, and es/fr/it/pt only select
+    // "many" past a million). pl and ro select few/many for everyday counts,
+    // though, and fall back to english without those forms.
+    for (const [locale, namespaces] of Object.entries(resources)) {
+      const rules = new Intl.PluralRules(locale);
+      const series = getByPath(namespaces.common, 'series') as Record<string, unknown> | undefined;
+      const missing = new Set<string>();
+      for (let count = 0; count <= 500; count += 1) {
+        const key = `episodeCount_${rules.select(count)}`;
+        if (typeof series?.[key] !== 'string') missing.add(`series.${key}`);
+      }
+
+      expect([...missing], `${locale}.common would fall back to english for:\n${[...missing].join('\n')}`).toEqual([]);
+    }
+  });
+
   it('covers every reachable plural category for whole-sentence keys', () => {
     // A missing category is not a missing key: i18next resolves the suffix from
     // Intl.PluralRules, finds nothing, and falls back to English. pl selects

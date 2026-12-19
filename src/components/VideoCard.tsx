@@ -14,6 +14,7 @@ import { ThumbnailPlayer } from '@/components/ThumbnailPlayer';
 import { NoteContent } from '@/components/NoteContent';
 import { InlineNostrText } from '@/components/InlineNostrText';
 import { VideoVerificationBadgeRow } from '@/components/VideoVerificationBadgeRow';
+import { SeriesChip } from '@/components/series/SeriesChip';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useMuteItem } from '@/hooks/useModeration';
@@ -943,6 +944,9 @@ export function VideoCard({
             "flex-1 overflow-hidden",
             isHorizontal ? "space-y-1" : "p-4 space-y-2"
           )}>
+            {video.seriesCoordinate && (
+              <SeriesChip video={video} />
+            )}
             {video.title && (
               <h3 className={cn("font-semibold line-clamp-2 break-words", isHorizontal ? "text-sm" : "text-lg")}>
                 <InlineNostrText text={video.title} textLinkTo={`/video/${video.id}`} textLinkOwnerPubkey={video.pubkey} textLinkClassName="hover:underline" />

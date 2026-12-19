@@ -1733,5 +1733,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Itu kelihatan seperti kunci rahsia, jadi kami tidak mencarinya. Masukkannya hanya untuk log masuk, dan jangan sesekali kongsikannya."
+  },
+  "series": {
+    "label": "Siri",
+    "chipLabel": "{{name}} · Ep {{episode}} daripada {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episod",
+    "episodeCount_other": "{{count}} episod",
+    "episodesInSeries": "Episod mengikut susunan",
+    "backToCreatorSeries": "Kembali ke siri {{name}}",
+    "allEpisodesAria": "Semua episod",
+    "allShort": "Semua",
+    "episodeButtonAria": "Episod {{number}}",
+    "episodeTitleFallback": "Episod {{number}}",
+    "newBadge": "Baharu",
+    "nowPlaying": "Sedang dimainkan",
+    "watched": "Sudah ditonton",
+    "unavailable": "Tidak tersedia",
+    "startNudgePrompt": "Mula di Ep {{episode}}?",
+    "startFromFirstButton": "Mula dari Ep 1",
+    "dismissNudgeAria": "Tutup",
+    "notifySubscribeAria": "Maklumkan saya apabila Episod {{episode}} keluar",
+    "notifyErrorTitle": "Tidak dapat mengemas kini pemberitahuan",
+    "notifyErrorDescription": "Masalah geganti berlaku. Cuba lagi?"
   }
 }
