@@ -23,7 +23,13 @@ import {
   handleDiscoveryOgTags,
   handleApexOgTags,
 } from './crawlerHandlers.js';
-import { decodeRouteId, isAddressableVideoRouteId, transformVideoApiResponse, videoPageCanonicalUrl } from './videoMetadata.js';
+import {
+  addressableVideoLookup,
+  decodeRouteId,
+  matchesVideoLookup,
+  transformVideoApiResponse,
+  videoPageCanonicalUrl,
+} from './videoMetadata.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 import { compactVideoForHydration, normalizeFeedResponse } from './feedHydration.js';
 import { loadPreburnedIconicClassics, PREBURNED_ICONIC_CLASSICS_PATH } from './iconicClassics.js';
@@ -1145,7 +1151,15 @@ async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
   }
   console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
   const dTag = result.event.tags?.find(tag => tag[0] === 'd')?.[1];
-  return { status: 'ok', meta, dTag, archive: isArchiveClip(result), hash: archiveMediaHash(result, meta.videoUrl) };
+  return {
+    status: 'ok',
+    meta,
+    dTag,
+    pubkey: result.event.pubkey,
+    kind: result.event.kind,
+    archive: isArchiveClip(result),
+    hash: archiveMediaHash(result, meta.videoUrl),
+  };
 }
 
 function fetchArchiveModeration(url) {
@@ -1164,20 +1178,28 @@ async function fetchVideoMetadataWithStatus(
   funnelcakeTarget = getFunnelcakeOriginForApiHost(),
   { isLegacyAlias = false, verifyExactEvent = isLegacyAlias, requireArchiveMedia = false } = {},
 ) {
-  if (isAddressableVideoRouteId(videoId)) return { status: 'not_found' };
+  // An naddr1, nevent1, note1 or kind:pubkey:d route is looked up by its d tag
+  // or event ID, and kept only when the event is the one the route names.
+  const lookup = addressableVideoLookup(videoId);
+  if (lookup && (isLegacyAlias || !lookup.lookupId)) return { status: 'not_found' };
+  const lookupId = lookup ? encodeURIComponent(lookup.lookupId) : videoId;
   try {
-    const primary = await fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget);
+    const primary = await fetchSingleVideoMetadataWithStatus(lookupId, funnelcakeTarget);
     if (primary.status !== 'ok') {
       return primary;
     }
+    if (lookup && !matchesVideoLookup(lookup, { ...primary, id: primary.meta.id })) {
+      console.log('Funnelcake returned a different video than the route names:', videoId);
+      return { status: 'not_found' };
+    }
 
     // A matching d tag identifies an ordinary direct embed, not an origin alias.
-    const ordinaryEmbed = !isLegacyAlias && primary.dTag === decodeRouteId(videoId);
+    const ordinaryEmbed = !isLegacyAlias && primary.dTag === decodeRouteId(lookupId);
     if (!primary.archive && (!verifyExactEvent || ordinaryEmbed)) return primary;
     const meta = primary.meta;
     if (!meta.id) return { status: 'error' };
     let exactHash;
-    if (meta.id.toLowerCase() !== decodeRouteId(videoId).toLowerCase()) {
+    if (meta.id.toLowerCase() !== decodeRouteId(lookupId).toLowerCase()) {
       const exact = await fetchSingleVideoMetadataWithStatus(encodeURIComponent(meta.id), funnelcakeTarget);
       if (exact.status !== 'ok') return exact;
       if (exact.meta.id !== meta.id) return { status: 'error' };

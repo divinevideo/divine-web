@@ -1,6 +1,7 @@
 // ABOUTME: Dispatches requests through the real Fastly entry point with stubbed runtime modules.
 // ABOUTME: Pins the host-dependent cache headers divine-router relies on (issue #811).
 import { gunzipSync } from 'node:zlib';
+import { nip19 } from 'nostr-tools';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { extractStaticAssetsFromHtml, getStaticAssetCacheKey } from './staticContent.js';
 
@@ -985,6 +986,204 @@ describe('pre-burned iconic classics on edge feed routes', () => {
       expect(first).not.toContain('Staging curated classic');
       expect(second).toBe(first);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
+describe('author-named video links', () => {
+  const author = 'a'.repeat(64);
+  const otherAuthor = 'b'.repeat(64);
+  const eventId = 'e'.repeat(64);
+  const dTag = 'c'.repeat(64);
+  const discordbot = { 'User-Agent': 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)' };
+
+  function videoPayload({ id = eventId, pubkey = author, d = dTag } = {}) {
+    return {
+      event: {
+        id, pubkey, kind: 34236, created_at: 1_700_000_000,
+        content: '',
+        tags: [
+          ['d', d],
+          ['title', 'Red algae'],
+          ['imeta', 'url https://media.example/algae.mp4', 'm video/mp4', 'image https://media.example/algae.jpg', 'dim 1080x1920'],
+        ],
+      },
+      stats: {},
+    };
+  }
+
+  function mockFunnelcake(apiId, payload) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => (
+      String(url).endsWith(`/api/videos/${apiId}`)
+        ? Response.json(payload)
+        : new Response('not found', { status: 404 })
+    ));
+  }
+
+  async function crawlerHtml(path) {
+    const response = await dispatch(path, 'divine.video', discordbot);
+    expect(response.status).toBe(200);
+    return response.text();
+  }
+
+  it('previews an naddr link with the cover of the video it names', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    try {
+      const html = await crawlerHtml(`/video/${naddr}`);
+
+      expect(html).toContain('property="og:title" content="Red algae"');
+      expect(html).toContain('property="og:image" content="https://media.example/algae.jpg"');
+      expect(html).toContain(`property="og:url" content="https://divine.video/video/${naddr}"`);
+      expect(html).toContain('property="og:video" content="https://media.example/algae.mp4"');
+      expect(html).toContain(`name="twitter:player" content="https://divine.video/embed/${naddr}"`);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`/api/videos/${dTag}$`)), expect.anything());
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('keeps the generic preview when the d tag belongs to another author', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, videoPayload({ pubkey: otherAuthor }));
+    try {
+      const html = await crawlerHtml(`/video/${naddr}`);
+
+      expect(html).toContain('property="og:title" content="Video on Divine"');
+      expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+      expect(html).not.toContain('https://media.example/algae');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('previews an nevent link by its event ID', async () => {
+    const nevent = nip19.neventEncode({ id: eventId, kind: 34236, author });
+    const fetchSpy = mockFunnelcake(eventId, videoPayload());
+    try {
+      const html = await crawlerHtml(`/video/${nevent}`);
+
+      expect(html).toContain('property="og:image" content="https://media.example/algae.jpg"');
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`/api/videos/${eventId}$`)), expect.anything());
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('keeps the generic preview when an nevent ID only matches a d tag', async () => {
+    const nevent = nip19.neventEncode({ id: eventId });
+    const fetchSpy = mockFunnelcake(eventId, videoPayload({ id: 'f'.repeat(64), d: eventId }));
+    try {
+      const html = await crawlerHtml(`/video/${nevent}`);
+
+      expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+      expect(html).not.toContain('https://media.example/algae');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('withholds age-restricted media on an naddr preview, page and embed', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, { ...videoPayload(), age_restricted: true });
+    try {
+      const html = await crawlerHtml(`/video/${naddr}`);
+      expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+      expect(html).not.toContain('https://media.example/algae');
+
+      const page = await dispatch(`/video/${naddr}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' });
+      expect(await page.text()).not.toContain('https://media.example/algae');
+
+      const embed = await dispatch(`/embed/${naddr}`, 'divine.video');
+      expect(embed.status).toBe(404);
+      expect(embed.headers.get('Cache-Control')).toBe('no-store');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it.each(['SAFE', 'PERMANENT_BAN'])('checks the exact archive event and %s blob decision for an naddr', async action => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const hash = 'f'.repeat(64);
+    const payload = videoPayload();
+    payload.event.tags.push(['platform', 'vine']);
+    payload.stats.sha256 = hash;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (String(url).endsWith(`/api/videos/${dTag}`)) return Response.json(payload);
+      if (String(url).endsWith(`/api/videos/${eventId}`)) return Response.json(payload);
+      if (String(url).endsWith(`/check-result/${hash}`)) {
+        return Response.json({
+          sha256: hash, moderated: true, action, status: action.toLowerCase(),
+          blocked: action === 'PERMANENT_BAN', age_restricted: false, quarantined: false, needs_review: false,
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    try {
+      const html = await crawlerHtml(`/video/${naddr}`);
+      expect(html.includes('https://media.example/algae.jpg')).toBe(action === 'SAFE');
+      expect(html.includes('https://media.example/algae.mp4')).toBe(action === 'SAFE');
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining(`/api/videos/${eventId}`), expect.anything());
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining(`/check-result/${hash}`), expect.anything());
+
+      const embed = await dispatch(`/embed/${naddr}`, 'divine.video');
+      expect(embed.status).toBe(action === 'SAFE' ? 200 : 404);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('looks up a raw coordinate by its percent-encoded d tag', async () => {
+    const fetchSpy = mockFunnelcake('folder%2Fclip', videoPayload({ d: 'folder/clip' }));
+    try {
+      const html = await crawlerHtml(`/video/34236:${author}:folder%2Fclip`);
+
+      expect(html).toContain('property="og:image" content="https://media.example/algae.jpg"');
+      expect(fetchSpy).toHaveBeenCalledWith(expect.stringMatching(/\/api\/videos\/folder%2Fclip$/), expect.anything());
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('keeps the generic preview for an naddr under the legacy /v/ route', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    try {
+      const html = await crawlerHtml(`/v/${naddr}`);
+
+      expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+      expect(fetchSpy).not.toHaveBeenCalledWith(expect.stringContaining('/api/videos/'), expect.anything());
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('serves browsers the edge-rendered page for an naddr link', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    try {
+      const response = await dispatch(`/video/${naddr}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' });
+      const html = await response.text();
+
+      expect(response.status).toBe(200);
+      expect(html).toContain('property="og:image" content="https://media.example/algae.jpg"');
+      expect(html).toContain(`rel="canonical" href="https://divine.video/video/${naddr}"`);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('plays an naddr link in the twitter:player embed', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    try {
+      const response = await dispatch(`/embed/${naddr}`, 'divine.video');
+
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('https://media.example/algae.mp4');
     } finally {
       fetchSpy.mockRestore();
     }
