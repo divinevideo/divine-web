@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { initializeI18n } from '@/lib/i18n';
 
@@ -55,6 +55,13 @@ describe('SidebarWalletEntry', { timeout: 30_000 }, () => {
     await initializeI18n({ force: true, languages: ['en-US'] });
   });
 
+  // Here, not at the end of a test: a failed assertion would skip that line and leave
+  // console.error silenced for every later test in the file. Only this spy: restoreAllMocks
+  // would also strip the shared setup's mocks, such as indexedDB.open, of their implementations.
+  afterEach(() => {
+    if (vi.isMockFunction(console.error)) vi.mocked(console.error).mockRestore();
+  });
+
   it('says the panel is loading, then opens it once its code arrives', async () => {
     fireEvent.click(await renderEntry());
     expect(await screen.findByText('Loading…', undefined, SLOW)).toBeVisible();
@@ -83,7 +90,7 @@ describe('SidebarWalletEntry', { timeout: 30_000 }, () => {
   });
 
   it('offers a reload when the code cannot be fetched, and keeps the button', async () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     fireEvent.click(await renderEntry());
     await screen.findByText('Loading…', undefined, SLOW);
 
@@ -93,6 +100,5 @@ describe('SidebarWalletEntry', { timeout: 30_000 }, () => {
     expect(await screen.findByText("This didn't load.", undefined, SLOW)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Reload page' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Wallet', hidden: true })).toHaveClass('synthetic-class');
-    consoleError.mockRestore();
   });
 });
