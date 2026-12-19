@@ -105,6 +105,7 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
               about: profile.about,
               nip05: profile.nip05,
               lud16: profile.lud16,
+              lud06: profile.lud06 || undefined,
               website: profile.website,
             };
             debugLog(`[useAuthor] REST got profile for ${pubkey}`);

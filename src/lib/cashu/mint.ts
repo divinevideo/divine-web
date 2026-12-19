@@ -684,9 +684,179 @@ export function createMintOps(load: () => Promise<CashuLib> = loadCashuLib): Min
 
     async verifyDleq(mintUrl, proofs) {
       if (proofs.length === 0) return false;
-      const { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
+      let { lib, wallet } = await connect(mintUrl, { anyKeyset: true });
+      // A caller may give up on ecash for good when this says false, so false
+      // must mean a bad signature. The library counts keys it could not get as
+      // a failed check, so they are loaded here first: a keyset the mint added
+      // since this wallet connected is looked for again, and a fetch that fails
+      // throws. A keyset the mint does not list is left to fail the check.
+      const keysets = [...new Set(proofs.map((proof) => proof.id))];
+      if (!keysets.every((id) => wallet.keyChain.hasKeyset(id))) {
+        ({ lib, wallet } = await connect(mintUrl, { anyKeyset: true, refresh: true }));
+      }
+      for (const id of keysets) {
+        if (wallet.keyChain.hasKeyset(id)) await wallet.keyChain.ensureKeysetKeys(id);
+      }
       const result = await wallet.verifyMintSignatures(toLib(lib, proofs), { require: true });
       return result.invalid.length === 0 && result.valid.length === proofs.length;
     },
   };
+}
+interface VerifiedSatKeyset {
+  id: string;
+  keys: Record<string, string>;
+}
+
+const OBSERVER_KEYSET_CACHE_LIMIT = 128;
+const OBSERVER_DLEQ_TIMEOUT_MS = 8_000;
+const OBSERVER_INVENTORY_TTL_MS = 60_000;
+const OBSERVER_INVENTORY_REFRESH_COOLDOWN_MS = 5_000;
+
+const observerSatKeysetCache = new Map<string, VerifiedSatKeyset>();
+const observerMintInventoryCache = new Map<
+  string,
+  { fetchedAt: number; expiresAt: number; unitsByKeysetId: Map<string, string> }
+>();
+
+function rememberBounded<V>(cache: Map<string, V>, key: string, value: V): void {
+  if (cache.size >= OBSERVER_KEYSET_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, value);
+}
+
+export function resetObserverKeysetCache(): void {
+  observerSatKeysetCache.clear();
+  observerMintInventoryCache.clear();
+}
+
+async function fetchJsonNoRedirect(url: string, signal?: AbortSignal): Promise<unknown> {
+  const timeout = AbortSignal.timeout(OBSERVER_DLEQ_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const response = await fetch(url, {
+    redirect: 'error',
+    signal: combinedSignal,
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new MintUnreachableError(`Mint observer fetch failed (${response.status})`);
+  }
+  return response.json();
+}
+
+async function loadObserverMintInventory(
+  mintUrl: string,
+  signal?: AbortSignal,
+  forceRefresh = false,
+): Promise<{ unitsByKeysetId: Map<string, string>; canRefresh: boolean }> {
+  const now = Date.now();
+  const cached = observerMintInventoryCache.get(mintUrl);
+  if (!forceRefresh && cached && now < cached.expiresAt) {
+    return {
+      unitsByKeysetId: cached.unitsByKeysetId,
+      canRefresh: now - cached.fetchedAt >= OBSERVER_INVENTORY_REFRESH_COOLDOWN_MS,
+    };
+  }
+  const payload = await fetchJsonNoRedirect(`${mintUrl}/v1/keysets`, signal) as {
+    keysets?: Array<{ id?: unknown; unit?: unknown }>;
+  };
+  const unitsByKeysetId = new Map<string, string>();
+  if (Array.isArray(payload?.keysets)) {
+    for (const item of payload.keysets) {
+      if (typeof item?.id === 'string' && typeof item?.unit === 'string') {
+        unitsByKeysetId.set(item.id, item.unit);
+      }
+    }
+  }
+  const fetchedAt = Date.now();
+  rememberBounded(observerMintInventoryCache, mintUrl, {
+    fetchedAt,
+    expiresAt: fetchedAt + OBSERVER_INVENTORY_TTL_MS,
+    unitsByKeysetId,
+  });
+  return { unitsByKeysetId, canRefresh: false };
+}
+
+async function loadVerifiedObserverSatKeyset(
+  mintUrl: string,
+  keysetId: string,
+  signal?: AbortSignal,
+): Promise<VerifiedSatKeyset | null> {
+  if (!isSupportedKeysetId(keysetId)) return null;
+
+  const cacheKey = `${mintUrl}\0${keysetId}`;
+  const cached = observerSatKeysetCache.get(cacheKey);
+  if (cached) return cached;
+
+  let inventory = await loadObserverMintInventory(mintUrl, signal);
+  if (!inventory.unitsByKeysetId.has(keysetId) && inventory.canRefresh) {
+    // Refresh once on a warm cache miss after the cooldown in case the mint rotated keysets.
+    inventory = await loadObserverMintInventory(mintUrl, signal, true);
+  }
+  if (inventory.unitsByKeysetId.get(keysetId) !== WALLET_UNIT) {
+    return null;
+  }
+
+  const keysPayload = await fetchJsonNoRedirect(
+    `${mintUrl}/v1/keys/${encodeURIComponent(keysetId)}`,
+    signal,
+  ) as { keysets?: Array<{ id?: unknown; unit?: unknown; keys?: unknown }> };
+
+  const matched = Array.isArray(keysPayload?.keysets)
+    ? keysPayload.keysets.find((entry) => entry?.id === keysetId && entry?.unit === WALLET_UNIT)
+    : undefined;
+  if (!matched || !matched.keys || typeof matched.keys !== 'object' || Array.isArray(matched.keys)) {
+    return null;
+  }
+
+  const keys: Record<string, string> = {};
+  for (const [amount, pubkey] of Object.entries(matched.keys as Record<string, unknown>)) {
+    if (typeof pubkey === 'string') keys[amount] = pubkey;
+  }
+  if (Object.keys(keys).length === 0) return null;
+
+  const verified: VerifiedSatKeyset = { id: keysetId, keys };
+  rememberBounded(observerSatKeysetCache, cacheKey, verified);
+  return verified;
+}
+
+/**
+ * Observer-side NUT-12 DLEQ verification for displaying third-party kind 9321 nutzaps.
+ * Enforces redirect blocking (`redirect: 'error'`) and sat-unit keyset verification.
+ */
+export async function verifyObserverDleq(
+  mintUrl: string,
+  proofs: WireProof[],
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (proofs.length === 0) return false;
+  signal?.throwIfAborted();
+
+  const lib = await loadCashuLib();
+  const keysetsById = new Map<string, VerifiedSatKeyset>();
+
+  for (const proof of proofs) {
+    signal?.throwIfAborted();
+    if (!isSupportedKeysetId(proof.id) || typeof proof.dleq?.r !== 'string') return false;
+    if (!keysetsById.has(proof.id)) {
+      const keyset = await loadVerifiedObserverSatKeyset(mintUrl, proof.id, signal);
+      if (!keyset) return false;
+      keysetsById.set(proof.id, keyset);
+    }
+  }
+
+  const libProofs = toLib(lib, proofs);
+  for (const proof of libProofs) {
+    const keyset = keysetsById.get(proof.id);
+    if (!keyset) return false;
+    try {
+      if (!lib.hasValidDleq(proof, { id: keyset.id, keys: keyset.keys }, { require: true })) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }

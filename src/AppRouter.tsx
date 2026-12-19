@@ -54,6 +54,7 @@ const EventPage = lazy(() => import("./pages/EventPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
 const OpenSourcePage = lazy(() => import("./pages/OpenSourcePage"));
 const ProofModePage = lazy(() => import("./pages/ProofModePage"));
+const ArchivePage = lazy(() => import("./pages/ArchivePage"));
 const AuthenticityPage = lazy(() => import("./pages/AuthenticityPage"));
 const DMCAPage = lazy(() => import("./pages/DMCAPage"));
 const HumanCreatedPage = lazy(() => import("./pages/HumanCreatedPage"));
@@ -243,6 +244,7 @@ export function AppRouter() {
       <SentryRoutes>
         {/* Marketing/informational pages - no app layout */}
         {/* /about redirects to about.divine.video via _redirects (301) */}
+        <Route path="/archive" element={<ArchivePage />} />
         <Route path="/authenticity" element={<AuthenticityPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/privacy-policy" element={<RedirectKeepingQuery to="/privacy" />} />

@@ -28,13 +28,14 @@ function mintLabel(mint: string): string {
 export function CashuWalletSection() {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const { available, wallet, snapshot, load } = useCashuWallet();
+  const { available, restricted, checkFailed, confirmStanding, wallet, snapshot, load } = useCashuWallet({ active: true });
   const [mintUrl, setMintUrl] = useState(() => getDefaultCashuMints()[0] ?? '');
   const [isAddingMint, setIsAddingMint] = useState(false);
   const [depositAmount, setDepositAmount] = useState<string>(String(DEFAULT_DEPOSIT_SATS));
   const [isCreatingDeposit, setIsCreatingDeposit] = useState(false);
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [copied, setCopied] = useState(false);
+  const [isCollectingHeld, setIsCollectingHeld] = useState(false);
 
   const deposit = snapshot.deposits[snapshot.deposits.length - 1];
   const depositQuote = deposit?.quote;
@@ -90,6 +91,30 @@ export function CashuWalletSection() {
     };
   }, [depositRequest]);
 
+  if (restricted) {
+    return (
+      <section className="space-y-4 px-4" data-testid="cashu-wallet-paused">
+        <div>
+          <h3 className="font-medium">{t('walletModal.divineWallet')}</h3>
+          <p className="text-sm text-muted-foreground">{t('walletModal.walletPaused')}</p>
+        </div>
+      </section>
+    );
+  }
+  if (checkFailed) {
+    // Not a restriction: the account's standing could not be checked. Say so, and let the person try again.
+    return (
+      <section className="space-y-4 px-4" data-testid="cashu-wallet-check-failed">
+        <div>
+          <h3 className="font-medium">{t('walletModal.divineWallet')}</h3>
+          <p className="text-sm text-muted-foreground">{t('walletModal.walletCheckFailed')}</p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void confirmStanding()}>
+          {t('walletModal.retry')}
+        </Button>
+      </section>
+    );
+  }
   if (!available) return null;
 
   const handleAddMint = async () => {
@@ -123,6 +148,20 @@ export function CashuWalletSection() {
       });
     } finally {
       setIsCreatingDeposit(false);
+    }
+  };
+
+  // Nutzaps from blocked or muted accounts are never collected unasked. This is the asking.
+  const handleCollectHeld = async () => {
+    if (!wallet) return;
+    setIsCollectingHeld(true);
+    try {
+      if ((await confirmStanding()) !== 'allowed') return;
+      await wallet.claimNutzaps({ includeBlocked: true });
+    } catch {
+      toast({ description: t('walletModal.walletError'), variant: 'destructive' });
+    } finally {
+      setIsCollectingHeld(false);
     }
   };
 
@@ -208,6 +247,17 @@ export function CashuWalletSection() {
               ))}
             </ul>
           </div>
+
+          {snapshot.heldNutzaps.count > 0 && (
+            <div className="space-y-2 rounded-lg border p-3" data-testid="cashu-wallet-held-nutzaps">
+              <p className="text-xs text-muted-foreground">
+                {t('walletModal.blockedNutzapsNote', { amount: snapshot.heldNutzaps.total.toLocaleString() })}
+              </p>
+              <Button variant="outline" size="sm" onClick={handleCollectHeld} disabled={isCollectingHeld}>
+                {t('walletModal.collectBlockedNutzaps')}
+              </Button>
+            </div>
+          )}
 
           {deposit ? (
             <div className="space-y-3">

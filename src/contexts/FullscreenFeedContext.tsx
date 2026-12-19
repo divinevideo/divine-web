@@ -2,27 +2,39 @@
 // ABOUTME: Allows VideoFeed and BottomNav to coordinate fullscreen mode
 
 import { createContext, useContext, useState, ReactNode, useCallback, useMemo, useRef } from 'react';
+import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import type { ParsedVideoData } from '@/types/video';
+
+export interface FullscreenSeriesContext {
+  series: VideoList;
+  seriesCoordinate: string;
+}
 
 interface FullscreenFeedState {
   isOpen: boolean;
   requestId: number;
   videos: ParsedVideoData[];
   startIndex: number;
+  seriesContext?: FullscreenSeriesContext;
 }
 
 interface FullscreenFeedContextType {
   state: FullscreenFeedState;
-  enterFullscreen: (videos: ParsedVideoData[], startIndex: number) => void;
+  enterFullscreen: (videos: ParsedVideoData[], startIndex: number, seriesContext?: FullscreenSeriesContext) => void;
   exitFullscreen: (requestId: number) => void;
   // For BottomNav to trigger fullscreen on current feed
   requestFullscreen: () => void;
-  setVideosForFullscreen: (videos: ParsedVideoData[], onLoadMore?: () => void, hasMore?: boolean) => void;
+  setVideosForFullscreen: (
+    videos: ParsedVideoData[],
+    onLoadMore?: () => void,
+    hasMore?: boolean,
+    seriesContext?: FullscreenSeriesContext,
+  ) => () => boolean;
   // For load more functionality
   onLoadMore?: () => void;
   hasMore?: boolean;
   // Update videos when more are loaded
-  updateVideos: (videos: ParsedVideoData[]) => void;
+  updateVideos: (videos: ParsedVideoData[], seriesContext?: FullscreenSeriesContext) => void;
 }
 
 const FullscreenFeedContext = createContext<FullscreenFeedContextType | undefined>(undefined);
@@ -37,7 +49,7 @@ const NOOP_FULLSCREEN_FEED: FullscreenFeedContextType = {
   enterFullscreen: () => {},
   exitFullscreen: () => {},
   requestFullscreen: () => {},
-  setVideosForFullscreen: () => {},
+  setVideosForFullscreen: () => () => false,
   onLoadMore: undefined,
   hasMore: false,
   updateVideos: () => {},
@@ -53,15 +65,22 @@ export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
 
   // Store current feed videos in a ref so registering feeds does not re-render consumers
   const feedVideosRef = useRef<ParsedVideoData[]>([]);
+  const feedSeriesContextRef = useRef<FullscreenSeriesContext | undefined>(undefined);
+  const registrationRef = useRef<symbol>();
   const onLoadMoreRef = useRef<(() => void) | undefined>();
   const [hasMore, setHasMore] = useState<boolean>(false);
 
-  const enterFullscreen = useCallback((videos: ParsedVideoData[], startIndex: number) => {
+  const enterFullscreen = useCallback((
+    videos: ParsedVideoData[],
+    startIndex: number,
+    seriesContext?: FullscreenSeriesContext,
+  ) => {
     setState(previous => ({
       isOpen: true,
       requestId: previous.requestId + 1,
       videos,
       startIndex,
+      seriesContext,
     }));
   }, []);
 
@@ -74,27 +93,54 @@ export function FullscreenFeedProvider({ children }: { children: ReactNode }) {
   // Called by BottomNav to request fullscreen mode
   const requestFullscreen = useCallback(() => {
     if (feedVideosRef.current.length > 0) {
-      enterFullscreen(feedVideosRef.current, 0);
+      enterFullscreen(feedVideosRef.current, 0, feedSeriesContextRef.current);
     }
   }, [enterFullscreen]);
 
   // Called by VideoFeed/pages to register their videos
-  const setVideosForFullscreen = useCallback((videos: ParsedVideoData[], onLoadMore?: () => void, hasMoreVideos?: boolean) => {
+  const setVideosForFullscreen = useCallback((
+    videos: ParsedVideoData[],
+    onLoadMore?: () => void,
+    hasMoreVideos?: boolean,
+    seriesContext?: FullscreenSeriesContext,
+  ) => {
+    const registration = Symbol();
+    registrationRef.current = registration;
     feedVideosRef.current = videos;
+    feedSeriesContextRef.current = seriesContext;
     onLoadMoreRef.current = onLoadMore;
     const nextHasMore = hasMoreVideos ?? false;
     setHasMore(prev => (prev === nextHasMore ? prev : nextHasMore));
+
+    // A child feed can register before the outgoing parent grid is disabled.
+    return () => {
+      if (registrationRef.current !== registration) return false;
+      registrationRef.current = undefined;
+      feedVideosRef.current = [];
+      feedSeriesContextRef.current = undefined;
+      onLoadMoreRef.current = undefined;
+      setHasMore(false);
+      return true;
+    };
   }, []);
 
-  // Update videos when more are loaded (called by VideoFeed/pages after fetchNextPage)
-  const updateVideos = useCallback((videos: ParsedVideoData[]) => {
+  // Update videos when more are loaded (called by VideoFeed/pages after fetchNextPage).
+  // The series context travels with the videos: a page without one clears the strip
+  // that a series page left on the open fullscreen.
+  const updateVideos = useCallback((videos: ParsedVideoData[], seriesContext?: FullscreenSeriesContext) => {
     feedVideosRef.current = videos;
-    // Also update state if fullscreen is open
+    feedSeriesContextRef.current = seriesContext;
+    // Also update state if fullscreen is open and the queue actually changed
     setState(prev => {
-      if (prev.isOpen) {
-        return { ...prev, videos };
+      if (!prev.isOpen) return prev;
+      if (
+        prev.videos.length === videos.length
+        && prev.videos.every((item, index) => item === videos[index])
+        && prev.seriesContext === seriesContext
+      ) {
+        return prev;
       }
-      return prev;
+      return { ...prev, videos, seriesContext };
     });
   }, []);
 

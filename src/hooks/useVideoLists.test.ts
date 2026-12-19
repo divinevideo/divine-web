@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND } from '@/types/video';
-import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import { parseVideoListFromEvent, type VideoList } from '@/lib/parseVideoListFromEvent';
 import { buildEventRouter, buildReqRouter } from '@/lib/relayRouting';
 import { getRelayUrls, PROFILE_RELAYS } from '@/config/relays';
 
@@ -455,6 +455,34 @@ describe('useVideoLists hooks', () => {
       const cached = queryClient.getQueryData<VideoList[]>(['video-lists', TEST_PUBKEY]);
       expect(cached?.[0]?.id).toBe('cache-list');
       expect(cached?.some((l) => l.id === 'cache-list')).toBe(true);
+    });
+
+    it('updates list detail caches after revoking collaborators so a subsequent edit cannot restore them', async () => {
+      const queryClient = new QueryClient();
+      const { useCreateVideoList } = await import('./useVideoLists');
+      const list = parseVideoListFromEvent(listEvent({
+        tags: [['d', 'my-list'], ['title', 'Cool list'], ['collaborative', 'true'], ['collaborator', OTHER_PUBKEY]],
+      }))!;
+      const detailKey = ['list-detail', TEST_PUBKEY, list.id, 'relay-a'];
+      const backupDetailKey = ['list-detail', TEST_PUBKEY, list.id, 'relay-b'];
+      const otherOwnerKey = ['list-detail', OTHER_PUBKEY, list.id, 'relay-a'];
+      queryClient.setQueryData(detailKey, list);
+      queryClient.setQueryData(backupDetailKey, list);
+      queryClient.setQueryData(otherOwnerKey, { ...list, pubkey: OTHER_PUBKEY });
+      const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper(queryClient) });
+
+      await result.current.mutateAsync({ ...list, isCollaborative: false, allowedCollaborators: [] });
+
+      const updated = queryClient.getQueryData<VideoList>(detailKey)!;
+      expect(updated).toMatchObject({ isCollaborative: false, allowedCollaborators: [] });
+      expect(queryClient.getQueryData(backupDetailKey)).toEqual(updated);
+      expect(queryClient.getQueryData(otherOwnerKey)).toMatchObject({ isCollaborative: true });
+
+      await result.current.mutateAsync({ ...updated, name: 'Renamed' });
+      for (const [event] of mockPublishAsync.mock.calls) {
+        expect(event.tags.filter((tag: string[]) => ['collaborative', 'collaborator'].includes(tag[0]))).toEqual([]);
+      }
+      expect(mockPublishAsync).toHaveBeenCalledTimes(2);
     });
   });
 

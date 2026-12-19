@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { markVideoWatched, readWatchedVideos } from '@/lib/watchHistory';
+import { markVideoWatched, readWatchedTimestamp, readWatchedTimestamps, readWatchedVideos } from '@/lib/watchHistory';
 
 const video = { id: 'original', pubkey: 'a'.repeat(64), kind: 34236, vineId: 'classic' };
 
@@ -38,5 +38,15 @@ describe('browser watch history', () => {
     expect(history.size).toBe(10000);
     expect(history.has('video-0')).toBe(true);
     expect(history.has('video-1')).toBe(false);
+  });
+
+  it('records and reads per-account watched timestamps safely', () => {
+    markVideoWatched(video, 'viewer', 1_700_000_000_000);
+    expect(readWatchedTimestamp(video, 'viewer')).toBe(1_700_000_000_000);
+    expect(readWatchedTimestamp(video, 'other')).toBeNull();
+    expect(readWatchedTimestamps('viewer').get(`${video.pubkey}:34236:classic`)).toBe(1_700_000_000_000);
+
+    localStorage.setItem('divine-watched-timestamps:viewer', '{bad-json');
+    expect(readWatchedTimestamps('viewer').size).toBe(0);
   });
 });

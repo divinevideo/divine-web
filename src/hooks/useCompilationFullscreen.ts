@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
+import { useFullscreenFeed, type FullscreenSeriesContext } from '@/contexts/FullscreenFeedContext';
 import {
   getCompilationStartIndex,
   needsMoreVideosForCompilationStart,
@@ -15,6 +15,7 @@ interface UseCompilationFullscreenOptions {
   isFetchingNextPage?: boolean;
   pageProgress?: number;
   enabled?: boolean;
+  seriesContext?: FullscreenSeriesContext;
 }
 
 export function useCompilationFullscreen({
@@ -24,6 +25,7 @@ export function useCompilationFullscreen({
   isFetchingNextPage = false,
   pageProgress = videos.length,
   enabled = true,
+  seriesContext,
 }: UseCompilationFullscreenOptions) {
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -34,27 +36,44 @@ export function useCompilationFullscreen({
     }),
     [location.hash, location.pathname, searchParams]
   );
-  const { setVideosForFullscreen, updateVideos, enterFullscreen } = useFullscreenFeed();
+  const {
+    state: fullscreenState,
+    setVideosForFullscreen,
+    updateVideos,
+    enterFullscreen,
+    exitFullscreen,
+  } = useFullscreenFeed();
   const hasOpenedRef = useRef(false);
+  const releaseFeedRef = useRef<() => boolean>();
   const fetchedAtProgressRef = useRef<number | null>(null);
   const fetchNextPageRef = useRef(fetchNextPage);
   fetchNextPageRef.current = fetchNextPage;
+  const fullscreenStateRef = useRef(fullscreenState);
+  fullscreenStateRef.current = fullscreenState;
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || videos.length === 0) {
+      const released = releaseFeedRef.current?.();
+      releaseFeedRef.current = undefined;
+      if (released) {
+        const live = fullscreenStateRef.current;
+        if (live.isOpen) {
+          exitFullscreen(live.requestId);
+        }
+      }
       return;
     }
 
-    setVideosForFullscreen([...videos], fetchNextPage, hasNextPage);
-  }, [enabled, fetchNextPage, hasNextPage, setVideosForFullscreen, videos]);
+    releaseFeedRef.current = setVideosForFullscreen([...videos], fetchNextPage, hasNextPage, seriesContext);
+  }, [enabled, exitFullscreen, fetchNextPage, hasNextPage, seriesContext, setVideosForFullscreen, videos]);
 
   useEffect(() => {
-    if (!enabled) {
+    if (!enabled || videos.length === 0) {
       return;
     }
 
-    updateVideos([...videos]);
-  }, [enabled, updateVideos, videos]);
+    updateVideos([...videos], seriesContext);
+  }, [enabled, seriesContext, updateVideos, videos]);
 
   useEffect(() => {
     if (!enabled || !request.play) {
@@ -74,7 +93,7 @@ export function useCompilationFullscreen({
     }
 
     const startIndex = getCompilationStartIndex(request, videos);
-    enterFullscreen([...videos], Math.max(startIndex, 0));
+    enterFullscreen([...videos], Math.max(startIndex, 0), seriesContext);
     hasOpenedRef.current = true;
-  }, [enabled, enterFullscreen, hasNextPage, isFetchingNextPage, pageProgress, request, videos]);
+  }, [enabled, enterFullscreen, hasNextPage, isFetchingNextPage, pageProgress, request, seriesContext, videos]);
 }

@@ -9,6 +9,7 @@ import { LazyOverlay } from '@/components/LazyOverlay';
 import { Button } from '@/components/ui/button';
 import { isCashuWalletEnabled } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useAccountEnforcement } from '@/hooks/useAccountEnforcement';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
 import { cn } from '@/lib/utils';
@@ -29,12 +30,19 @@ function EnabledZapButton({ target, className }: ZapButtonProps) {
   const { t } = useTranslation();
   const { user } = useCurrentUser();
   const minor = useProtectedMinorStatus();
+  // Reads the account's standing and never asks for it: there is a button on
+  // every card, and asking signs a request. The app root asks, and so does the zap itself.
+  const enforcement = useAccountEnforcement({ enabled: false });
   const [open, setOpen] = useState(false);
   const [everOpened, setEverOpened] = useState(false);
 
   // Hidden for signed-out viewers, on your own content, and (failing closed) for protected minors.
   if (!user || user.pubkey === target.pubkey) return null;
   if (!minor.isKnown || minor.state === 'protected') return null;
+  // Hidden for an account known to be suspended, banned or closed. While that is
+  // not known the button stays: the zap itself is refused until it is, with a
+  // message, and hiding here would close an open dialog on one failed check.
+  if (enforcement.state === 'enforced') return null;
 
   return (
     <>

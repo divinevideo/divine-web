@@ -145,62 +145,31 @@ describe('AppSidebar', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/delete-account');
   });
 
-  it('shows the recovered Vines total as text when restorations are disabled', () => {
-    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'false');
-    render(
-      <MemoryRouter>
-        <AppSidebar />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByText(RECOVERED_VINES_LABEL)).toBeVisible();
-    expect(screen.queryByRole('link', { name: RECOVERED_VINES_LABEL })).not.toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Restauraciones populares' })).not.toBeInTheDocument();
-  });
-
-  it.each(['Restauraciones populares', RECOVERED_VINES_LABEL])(
-    'opens the restorations feed from %s without expanding About Divine',
-    (label) => {
-      vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
+  it.each(['false', 'true'])(
+    'links the recovered Vines total to /archive and hides the retired Popular restorations link (flag=%s)',
+    (flagValue) => {
+      vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', flagValue);
       render(
         <MemoryRouter initialEntries={['/discovery/classics']}>
           <AppSidebar />
           <Routes>
             <Route path="/discovery/classics" element={<h1>Classics feed</h1>} />
-            <Route path="/discovery/classics/restored" element={<h1>Restorations feed</h1>} />
+            <Route path="/archive" element={<h1>Vine archive</h1>} />
           </Routes>
         </MemoryRouter>,
       );
 
-      const restorations = screen.getByRole('link', { name: 'Restauraciones populares' });
-      const discover = screen.getByRole('button', { name: 'Descubrir' });
-      expect(restorations).not.toHaveAttribute('aria-current');
-      expect(discover).toHaveClass('bg-primary');
+      expect(screen.queryByRole('link', { name: 'Restauraciones populares' })).not.toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole('link', { name: label }));
+      const recoveredLink = screen.getByRole('link', { name: RECOVERED_VINES_LABEL });
+      expect(recoveredLink).toHaveAttribute('href', '/archive');
 
-      expect(screen.getByRole('heading', { name: 'Restorations feed' })).toBeVisible();
-      expect(restorations).toHaveAttribute('aria-current', 'page');
-      expect(discover).not.toHaveClass('bg-primary');
+      fireEvent.click(recoveredLink);
+
+      expect(screen.getByRole('heading', { name: 'Vine archive' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Acerca de Divine' })).toHaveAttribute('aria-expanded', 'false');
     },
   );
-
-  it.each([
-    '/discovery/classics/restored/',
-    '/discovery/Classics/Restored',
-    '/discovery/classics/restored//',
-  ])('marks restorations current on a direct visit to %s', (path) => {
-    vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', 'true');
-    render(
-      <MemoryRouter initialEntries={[path]}>
-        <AppSidebar />
-      </MemoryRouter>,
-    );
-
-    expect(screen.getByRole('link', { name: 'Restauraciones populares' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: 'Descubrir' })).not.toHaveClass('bg-primary');
-  });
 
   it('does not show a zero archive total', () => {
     // Funnelcake answers 200 with vine_videos: 0 when its count query fails,

@@ -25,11 +25,16 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { ZAP_PRESET_AMOUNTS } from '@/config/wallet';
+import { useAuthor } from '@/hooks/useAuthor';
+import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
 import { useCashuWallet } from '@/hooks/useCashuWallet';
 import { useToast } from '@/hooks/useToast';
-import { useZaps } from '@/hooks/useZaps';
+import { useVideoZaps } from '@/hooks/useVideoZaps';
+import { useZaps, type IssuedZapInvoice } from '@/hooks/useZaps';
 import { useWallet } from '@/hooks/useWallet';
 import { useIsMobile } from '@/hooks/useIsMobile';
+import { resolveDisplayName } from '@/lib/resolveDisplayName';
+import type { VerifiedZapEntry } from '@/lib/zaps/verifyVideoZaps';
 import type { ZapTarget } from '@/lib/zaps/zapTarget';
 import QRCode from 'qrcode';
 
@@ -43,8 +48,12 @@ const PRESET_ICONS = [Sparkle, Heart, Zap, Star, Rocket];
 const presetAmounts = ZAP_PRESET_AMOUNTS.map((amount, index) => ({ amount, icon: PRESET_ICONS[index] ?? Zap }));
 const DEFAULT_AMOUNT = 100;
 
+function formatSatAmount(sats: number, locale?: string): string {
+  return new Intl.NumberFormat(locale || undefined, { maximumFractionDigits: 3 }).format(sats);
+}
+
 interface ZapContentProps {
-  invoice: string | null;
+  issuedInvoice: IssuedZapInvoice | null;
   amount: number | string;
   comment: string;
   isZapping: boolean;
@@ -53,19 +62,51 @@ interface ZapContentProps {
   hasWebLN: boolean;
   walletBalance: number | null;
   canReceive: boolean;
+  canRetryEligibility: boolean;
+  retryEligibility: () => void;
   isResolvingRecipient: boolean;
+  recentZaps: VerifiedZapEntry[];
+  lightningTotalSats: number;
+  cashuTotalSats: number;
+  hasMoreZaps: boolean;
+  isFetchingZaps: boolean;
+  isLoadMoreZapsError: boolean;
+  onLoadMoreZaps: () => void;
   handleZap: () => void;
   handleCopy: () => void;
   openInWallet: () => void;
   setAmount: (amount: number | string) => void;
   setComment: (comment: string) => void;
   inputRef: React.RefObject<HTMLInputElement>;
-  zap: (amount: number, comment: string) => void;
+  payInvoiceWithWebLN: () => void;
+}
+
+function RecentZapRow({ entry, locale }: { entry: VerifiedZapEntry; locale?: string }) {
+  const { t } = useTranslation();
+  const attributedPubkey = entry.attributionVerified && entry.senderPubkey ? entry.senderPubkey : undefined;
+  const author = useAuthor(attributedPubkey);
+  const displayName = attributedPubkey
+    ? resolveDisplayName(author.data?.metadata, attributedPubkey)
+    : t('zapDialog.cashuNutzapLabel');
+
+  return (
+    <li className="flex items-start justify-between gap-2 text-xs">
+      <div className="min-w-0 flex-1">
+        <span className="font-medium text-foreground truncate block">{displayName}</span>
+        {entry.attributionVerified && entry.comment && (
+          <p className="text-muted-foreground break-words line-clamp-2">{entry.comment}</p>
+        )}
+      </div>
+      <span className="shrink-0 font-medium text-foreground">
+        {t('zapDialog.satsAmount', { amount: formatSatAmount(entry.amountSats, locale) })}
+      </span>
+    </li>
+  );
 }
 
 // Moved ZapContent outside of ZapDialog to prevent re-renders causing focus loss
 const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
-  invoice,
+  issuedInvoice,
   amount,
   comment,
   isZapping,
@@ -74,28 +115,33 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
   hasWebLN,
   walletBalance,
   canReceive,
+  canRetryEligibility,
+  retryEligibility,
   isResolvingRecipient,
+  recentZaps,
+  lightningTotalSats,
+  cashuTotalSats,
+  hasMoreZaps,
+  isFetchingZaps,
+  isLoadMoreZapsError,
+  onLoadMoreZaps,
   handleZap,
   handleCopy,
   openInWallet,
   setAmount,
   setComment,
   inputRef,
-  zap,
+  payInvoiceWithWebLN,
 }, ref) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n?.resolvedLanguage || i18n?.language;
   return (
   <div ref={ref}>
-    {!isResolvingRecipient && !canReceive ? (
-      <div className="px-4 py-8 text-center space-y-2" data-testid="zap-cannot-receive">
-        <p className="font-medium">{t('zapDialog.cannotReceiveTitle')}</p>
-        <p className="text-sm text-muted-foreground">{t('zapDialog.cannotReceiveDescription')}</p>
-      </div>
-    ) : invoice ? (
+    {issuedInvoice ? (
       <div className="flex flex-col h-full min-h-0">
         {/* Payment amount display */}
         <div className="text-center pt-4">
-          <div className="text-2xl font-bold">{t('zapDialog.satsAmount', { amount })}</div>
+          <div className="text-2xl font-bold">{t('zapDialog.satsAmount', { amount: formatSatAmount(issuedInvoice.amount, locale) })}</div>
         </div>
 
         <Separator className="my-4" />
@@ -124,7 +170,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             <div className="flex gap-2 min-w-0">
               <Input
                 id="invoice"
-                value={invoice}
+                value={issuedInvoice.bolt11}
                 readOnly
                 className="font-mono text-xs min-w-0 flex-1 overflow-hidden text-ellipsis"
                 onClick={(e) => e.currentTarget.select()}
@@ -148,10 +194,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
           <div className="space-y-3 mt-4">
             {hasWebLN && (
               <Button
-                onClick={() => {
-                  const finalAmount = typeof amount === 'string' ? parseInt(amount, 10) : amount;
-                  zap(finalAmount, comment);
-                }}
+                onClick={payInvoiceWithWebLN}
                 disabled={isZapping}
                 className="w-full"
                 size="lg"
@@ -177,12 +220,25 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
           </div>
         </div>
       </div>
+    ) : !isResolvingRecipient && !canReceive ? (
+      <div className="px-4 py-8 text-center space-y-2" data-testid="zap-cannot-receive">
+        <p className="font-medium">{t('zapDialog.cannotReceiveTitle')}</p>
+        <p className="text-sm text-muted-foreground">{t('zapDialog.cannotReceiveDescription')}</p>
+        {canRetryEligibility && (
+          <div className="pt-2">
+            <Button variant="outline" size="sm" onClick={retryEligibility}>
+              {t('walletModal.retry')}
+            </Button>
+          </div>
+        )}
+      </div>
     ) : (
       <>
         <div className="grid gap-3 px-4 py-4 w-full overflow-hidden">
           <ToggleGroup
             type="single"
             value={String(amount)}
+            disabled={isZapping}
             onValueChange={(value) => {
               if (value) {
                 setAmount(parseInt(value, 10));
@@ -194,6 +250,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
               <ToggleGroupItem
                 key={presetAmount}
                 value={String(presetAmount)}
+                disabled={isZapping}
                 className="flex flex-col h-auto min-w-0 text-xs px-1 py-2"
               >
                 <Icon className="h-4 w-4 mb-1" />
@@ -212,6 +269,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             type="number"
             placeholder={t('zapDialog.customAmountPlaceholder')}
             value={amount}
+            disabled={isZapping}
             onChange={(e) => setAmount(e.target.value)}
             className="w-full text-sm"
           />
@@ -219,6 +277,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
             id="custom-comment"
             placeholder={t('zapDialog.commentPlaceholder')}
             value={comment}
+            disabled={isZapping}
             onChange={(e) => setComment(e.target.value)}
             className="w-full resize-none text-sm"
             rows={2}
@@ -227,7 +286,7 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
         <div className="px-4 pb-4 space-y-2">
           {walletBalance !== null && (
             <p className="text-xs text-muted-foreground text-center" data-testid="zap-wallet-balance">
-              {t('zapDialog.walletBalance', { amount: walletBalance.toLocaleString() })}
+              {t('zapDialog.walletBalance', { amount: formatSatAmount(walletBalance, locale) })}
             </p>
           )}
           <Button onClick={handleZap} className="w-full" disabled={isZapping || isResolvingRecipient} size="default">
@@ -243,6 +302,48 @@ const ZapContent = forwardRef<HTMLDivElement, ZapContentProps>(({
         </div>
       </>
     )}
+    {!issuedInvoice && (recentZaps.length > 0 || hasMoreZaps || isLoadMoreZapsError) && (
+      <div className="px-4 pb-4 space-y-2" data-testid="zap-recent-list">
+        <Separator />
+        {recentZaps.length > 0 && (
+          <>
+            {lightningTotalSats > 0 && (
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
+                <Zap className="h-3.5 w-3.5" />
+                <span>{t('zapDialog.recentZapsSummary', { total: formatSatAmount(lightningTotalSats, locale) })}</span>
+              </div>
+            )}
+            {cashuTotalSats > 0 && (
+              <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground pt-1">
+                <Zap className="h-3.5 w-3.5" />
+                <span>{t('zapDialog.cashuProofsSummary', { total: formatSatAmount(cashuTotalSats, locale) })}</span>
+              </div>
+            )}
+            {recentZaps.some((entry) => !entry.attributionVerified) && (
+              <p className="text-xs text-muted-foreground">
+                {t('zapDialog.cashuProofsNote')}
+              </p>
+            )}
+            <ul className="space-y-2 max-h-36 overflow-y-auto pr-1">
+              {recentZaps.map((entry) => (
+                <RecentZapRow key={entry.id} entry={entry} locale={locale} />
+              ))}
+            </ul>
+          </>
+        )}
+        {(hasMoreZaps || isLoadMoreZapsError) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="w-full text-xs"
+            onClick={onLoadMoreZaps}
+            disabled={isFetchingZaps}
+          >
+            {t('zapDialog.loadMoreZaps')}
+          </Button>
+        )}
+      </div>
+    )}
   </div>
   );
 });
@@ -254,9 +355,25 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   const setOpen = onOpenChange;
   const { toast } = useToast();
   const { webln, hasWebLN, detectWebLN } = useWallet();
-  const { load: loadWallet, available: walletAvailable } = useCashuWallet();
-  const { zap, isZapping, invoice, setInvoice, canReceive, isResolvingRecipient, walletBalance } =
-    useZaps(target, webln, () => setOpen(false));
+  const { load: loadWallet, available: walletAvailable } = useCashuWallet({ active: open });
+  const {
+    zap,
+    payInvoiceWithWebLN,
+    isZapping,
+    issuedInvoice,
+    invoice,
+    resetInvoice,
+    canReceive,
+    canRetryEligibility,
+    retryEligibility,
+    isResolvingRecipient,
+    walletBalance,
+  } = useZaps(target, webln, () => setOpen(false), { enabled: open });
+  const videoZaps = useVideoZaps(target, { enabled: open && Boolean(target.event) });
+  const recentZapSenders = videoZaps.entries
+    .filter((entry) => entry.attributionVerified && entry.senderPubkey)
+    .map((entry) => entry.senderPubkey!);
+  useBatchedAuthors(open ? recentZapSenders : []);
   const [amount, setAmount] = useState<number | string>(DEFAULT_AMOUNT);
   const [comment, setComment] = useState<string>('');
   const [copied, setCopied] = useState(false);
@@ -336,10 +453,10 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
 
   useEffect(() => {
     setAmount(DEFAULT_AMOUNT);
-    setInvoice(null);
+    resetInvoice();
     setCopied(false);
     setQrCodeUrl('');
-  }, [open, setInvoice]);
+  }, [open, resetInvoice]);
 
   const handleZap = () => {
     const finalAmount = typeof amount === 'string' ? parseInt(amount, 10) : amount;
@@ -347,7 +464,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
   };
 
   const contentProps = {
-    invoice,
+    issuedInvoice,
     amount,
     comment,
     isZapping,
@@ -356,14 +473,23 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
     hasWebLN,
     walletBalance,
     canReceive,
+    canRetryEligibility,
+    retryEligibility,
     isResolvingRecipient,
+    recentZaps: videoZaps.entries,
+    lightningTotalSats: videoZaps.lightningTotalSats,
+    cashuTotalSats: videoZaps.cashuTotalSats,
+    hasMoreZaps: videoZaps.hasMore,
+    isFetchingZaps: videoZaps.isFetching,
+    isLoadMoreZapsError: videoZaps.isLoadMoreError,
+    onLoadMoreZaps: videoZaps.loadMore,
     handleZap,
     handleCopy,
     openInWallet,
     setAmount,
     setComment,
     inputRef,
-    zap,
+    payInvoiceWithWebLN,
   };
 
   if (isMobile) {
@@ -374,7 +500,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
         onOpenChange={(newOpen) => {
           // Reset invoice when closing
           if (!newOpen) {
-            setInvoice(null);
+            resetInvoice();
             setQrCodeUrl('');
           }
           setOpen(newOpen);
@@ -401,7 +527,7 @@ export function ZapDialog({ target, open, onOpenChange }: ZapDialogProps) {
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setInvoice(null);
+                  resetInvoice();
                   setQrCodeUrl('');
                 }}
                 className="absolute left-4 top-4 flex items-center gap-2"

@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 
-import { buildZapRequest, fetchZapInvoice, invoiceAmountMsat } from './zapRequest';
+import {
+  buildZapRequest,
+  fetchZapInvoice,
+  invoiceAmountMsat,
+  resolveZapProviderInfo,
+  resolveZapReceiptAuthorizer,
+} from './zapRequest';
 import { zapTargetFromVideo } from './zapTarget';
 
 const CREATOR = 'aa'.repeat(32);
@@ -97,5 +103,108 @@ describe('fetchZapInvoice', () => {
   it('reports an HTTP failure', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 502 })));
     await expect(fetchZapInvoice('https://pay.example.com/cb', 1000, zapRequest)).rejects.toThrow('HTTP 502');
+  });
+});
+
+describe('resolveZapProviderInfo', () => {
+  const PROVIDER_PUBKEY = 'dd'.repeat(32);
+  const LNURL = 'lnurl1dp68gurn8ghj7urp0yhx27rpd4cxcefwvdhk6tmvde6hymp0v9kxjcm9tudx4e';
+
+  it.each([LNURL, LNURL.toUpperCase()])('resolves a bech32 Lightning address in either case', async (lud06) => {
+    const callback = 'https://pay.example.com/cb';
+    const fetch = vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: PROVIDER_PUBKEY,
+      callback,
+    })));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(resolveZapProviderInfo({ lud06 })).resolves.toEqual({
+      callback,
+      nostrPubkey: PROVIDER_PUBKEY,
+    });
+    expect(fetch).toHaveBeenCalledWith('https://pay.example.com/lnurl/alice', expect.any(Object));
+  });
+
+  it.each([`LNURL${LNURL.slice(5)}`, `${LNURL.slice(0, -1)}q`])('rejects malformed bech32 before fetching', async (lud06) => {
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(resolveZapProviderInfo({ lud06 })).resolves.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('resolves callback and nostrPubkey from lud16', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: PROVIDER_PUBKEY.toUpperCase(),
+      callback: 'https://pay.example.com/lnurlp/alice/callback',
+    }))));
+
+    const info = await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' });
+    expect(info).toEqual({
+      callback: 'https://pay.example.com/lnurlp/alice/callback',
+      nostrPubkey: PROVIDER_PUBKEY,
+    });
+  });
+
+  it('resolveZapReceiptAuthorizer keeps nostrPubkey verifiable even after allowsNostr is disabled', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: false,
+      nostrPubkey: PROVIDER_PUBKEY.toUpperCase(),
+    }))));
+
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
+    expect(await resolveZapReceiptAuthorizer({ lud16: 'alice@pay.example.com' })).toBe(PROVIDER_PUBKEY);
+  });
+
+  it('keeps temporary LNURL errors separate from a provider without a receipt key', async () => {
+    const address = { lud16: 'alice@pay.example.com' };
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    vi.stubGlobal('fetch', fetch);
+
+    await expect(resolveZapReceiptAuthorizer(address)).rejects.toThrow('HTTP 503');
+    await expect(resolveZapReceiptAuthorizer(address)).rejects.toThrow('Failed to fetch');
+    await expect(resolveZapReceiptAuthorizer(address)).resolves.toBeNull();
+    await expect(resolveZapProviderInfo(address)).resolves.toBeNull();
+  });
+
+  it('rejects 64-char hex nostrPubkey values that are not valid BIP-340 secp256k1 points', async () => {
+    const offCurveHex = 'ff'.repeat(32);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: offCurveHex,
+      callback: 'https://pay.example.com/lnurlp/alice/callback',
+    }))));
+
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
+    expect(await resolveZapReceiptAuthorizer({ lud16: 'alice@pay.example.com' })).toBeNull();
+  });
+
+  it('rejects providers without allowsNostr, invalid nostrPubkey, or non-https callback', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: false,
+      nostrPubkey: PROVIDER_PUBKEY,
+      callback: 'https://pay.example.com/cb',
+    }))));
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: 'not-hex',
+      callback: 'https://pay.example.com/cb',
+    }))));
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      allowsNostr: true,
+      nostrPubkey: PROVIDER_PUBKEY,
+      callback: 'http://pay.example.com/cb',
+    }))));
+    expect(await resolveZapProviderInfo({ lud16: 'alice@pay.example.com' })).toBeNull();
   });
 });

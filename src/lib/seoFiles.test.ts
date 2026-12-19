@@ -66,6 +66,7 @@ describe('public robots.txt', () => {
     '/faq',
     '/services',
     '/support',
+    '/archive',
     '/authenticity',
     '/human-created',
     '/proofmode',

@@ -843,6 +843,7 @@ describe('SearchPage', () => {
     expect(mockEnterFullscreen).toHaveBeenCalledWith(
       [expect.objectContaining({ id: 'video-1' })],
       0,
+      undefined, // no series context: search results are not a series
     );
   });
 

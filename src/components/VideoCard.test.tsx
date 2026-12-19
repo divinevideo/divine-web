@@ -41,6 +41,10 @@ const authorMocks = vi.hoisted(() => ({
   useNip05Validation: vi.fn(),
 }));
 
+vi.mock('@/hooks/useAccountEnforcement', () => ({
+  useAccountEnforcement: () => ({ state: 'clear', failed: false, confirm: vi.fn(async () => 'clear') }),
+}));
+
 vi.mock('@/components/ui/card', () => ({
   Card: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => (
     <div {...props}>{children}</div>
@@ -247,6 +251,12 @@ vi.mock('@/components/ViewSourceDialog', () => ({
   },
 }));
 
+vi.mock('@/components/series/SeriesChip', () => ({
+  SeriesChip: ({ activeSeriesCoordinate }: { activeSeriesCoordinate?: string }) => (
+    <span data-testid="series-chip" data-active-series={activeSeriesCoordinate ?? ''} />
+  ),
+}));
+
 vi.mock('@/components/VideoVerificationBadgeRow', () => ({
   VideoVerificationBadgeRow: () => <div>Badges</div>,
 }));
@@ -315,6 +325,10 @@ vi.mock('@/hooks/useCurrentUser', () => ({
 
 vi.mock('@/hooks/useAdultVerification', () => ({
   useAdultVerification: () => authMocks.useAdultVerification(),
+}));
+
+vi.mock('@/hooks/useProtectedMinorStatus', () => ({
+  useProtectedMinorStatus: () => ({ isKnown: true, state: 'not_protected' }),
 }));
 
 vi.mock('@/hooks/useVideoPlayback', () => ({
@@ -511,6 +525,29 @@ describe('VideoCard', () => {
       state: 'invalid',
       nip05: undefined,
     });
+  });
+
+  it('keeps the series player link available when viewing a standalone episode opened from its list', () => {
+    const creator = 'f'.repeat(64);
+    const episode = { ...baseVideo, seriesCoordinate: `30005:${creator}:midnight-kitchen` } as ParsedVideoData;
+
+    const { unmount } = render(<VideoCard video={episode} />);
+    expect(screen.getByTestId('series-chip')).toHaveAttribute('data-active-series', '');
+    unmount();
+
+    render(<VideoCard
+      video={episode}
+      navigationContext={{ source: 'video-list', pubkey: creator, listId: 'midnight-kitchen' }}
+    />);
+    expect(screen.getByTestId('series-chip')).toHaveAttribute(
+      'data-active-series',
+      '',
+    );
+  });
+
+  it('shows no series chip on a video that belongs to no series', () => {
+    render(<VideoCard video={baseVideo} />);
+    expect(screen.queryByTestId('series-chip')).not.toBeInTheDocument();
   });
 
   it('renders the thumbnail as a real link to the video page in thumbnail mode', () => {
@@ -1075,6 +1112,31 @@ describe('VideoCard', () => {
 
     it('keeps the zap flow out of the code a card loads with', () => {
       expect(zapFlowLoadedWithCard).toBe(false);
+    });
+
+    it('keeps ZapButton reachable even when the loaded profile shows no Lightning address', () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'true');
+      authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+
+      try {
+        // The feed's profile is not authoritative, so the Zap entry point stays
+        // reachable for live routing checks and history.
+        const { rerender } = render(<VideoCard video={baseVideo} />);
+        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+
+        // Remains reachable when nutzap send is disabled so verified history stays viewable.
+        vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'false');
+        rerender(<VideoCard video={baseVideo} />);
+        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+
+        // Still hidden completely when the wallet feature flag is off.
+        vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'false');
+        rerender(<VideoCard video={baseVideo} />);
+        expect(screen.queryByTestId('zap-button')).not.toBeInTheDocument();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it('asks for every dialog chunk to be fetched once the page is idle', async () => {

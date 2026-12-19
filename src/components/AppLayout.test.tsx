@@ -7,6 +7,7 @@ import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/Fullscreen
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { AppLayout } from './AppLayout';
 import type { ParsedVideoData } from '@/types/video';
+import type { VideoList } from '@/lib/parseVideoListFromEvent';
 
 const mockExitFullscreen = vi.fn();
 const mockOnLoadMore = vi.fn();
@@ -64,7 +65,8 @@ interface MockFullscreenFeedProps {
   videos: ParsedVideoData[];
   onClose: () => void;
   onVideoChange?: (videoId: string, index: number) => void;
-  onAutoAdvanceChange?: (enabled: boolean, index: number) => void;
+  onAutoAdvanceChange?: (enabled: boolean, index: number, videoId?: string) => void;
+  seriesContext?: { seriesCoordinate: string };
 }
 
 vi.mock('@/components/FullscreenFeed', () => ({
@@ -80,7 +82,7 @@ vi.mock('@/components/FullscreenFeed', () => ({
   },
 }));
 
-function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChange }: MockFullscreenFeedProps) {
+function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChange, seriesContext }: MockFullscreenFeedProps) {
   const lastReportedVideoIdRef = useRef<string>();
 
   useEffect(() => {
@@ -94,9 +96,12 @@ function MockFullscreenFeed({ videos, onClose, onVideoChange, onAutoAdvanceChang
   }, [onVideoChange, videos]);
 
   return (
-    <div>
-      <button type="button" onClick={() => onAutoAdvanceChange?.(false, 0)}>
+    <div data-testid="mock-fullscreen-feed" data-series={seriesContext?.seriesCoordinate ?? ''}>
+      <button type="button" onClick={() => onAutoAdvanceChange?.(false, 0, 'video-1')}>
         disable autoplay
+      </button>
+      <button type="button" onClick={() => onAutoAdvanceChange?.(true, 1, 'video-2')}>
+        enable autoplay on video 2
       </button>
       <button type="button" onClick={onClose}>
         close fullscreen
@@ -399,6 +404,21 @@ describe('AppLayout', () => {
     expect(window.location.search).toBe('?q=x&play=compilation&video=video-2');
   });
 
+  it('updates the exact-event param as compilation advances so reopening resumes on the current clip', async () => {
+    const user = userEvent.setup();
+    const replaceStateSpy = vi.fn(originalReplaceState.bind(window.history));
+    window.history.replaceState = replaceStateSpy;
+
+    renderLayout('/v/legacy123?source=search&q=classic&play=compilation&event=video-1');
+    const reportVideo2Button = await screen.findByRole('button', { name: 'report video 2' });
+    replaceStateSpy.mockClear();
+
+    await user.click(reportVideo2Button);
+
+    expect(replaceStateSpy).toHaveBeenCalledTimes(1);
+    expect(window.location.search).toBe('?source=search&q=classic&play=compilation&event=video-2');
+  });
+
   it('clears compilation playback params when fullscreen closes', async () => {
     const user = userEvent.setup();
     const replaceStateSpy = vi.fn(originalReplaceState.bind(window.history));
@@ -439,6 +459,47 @@ describe('AppLayout', () => {
     expect(window.location.pathname).toBe('/u/alice');
     expect(window.location.hash).toBe('');
   });
+  it('hands the open series to the fullscreen feed so it can show the episode strip', async () => {
+    const seriesCoordinate = `30005:${'a'.repeat(64)}:midnight-kitchen`;
+    vi.mocked(useFullscreenFeed).mockReturnValue({
+      ...vi.mocked(useFullscreenFeed)(),
+      state: {
+        isOpen: true,
+        requestId: 1,
+        videos: mockVideos,
+        startIndex: 0,
+        seriesContext: { series: { id: 'midnight-kitchen' } as VideoList, seriesCoordinate },
+      },
+    });
+    renderLayout(`/list/${'a'.repeat(64)}/midnight-kitchen?play=2`);
+
+    expect(await screen.findByTestId('mock-fullscreen-feed')).toHaveAttribute('data-series', seriesCoordinate);
+  });
+
+  it('drops a series episode deep link from the url when the viewer closes the player', async () => {
+    // `?play=<listIndex>` is the mobile series link. Left in place, Back to this
+    // history entry would reopen the player the viewer already closed.
+    const user = userEvent.setup();
+    renderLayout(`/list/${'a'.repeat(64)}/midnight-kitchen?play=2`);
+
+    await user.click(await screen.findByRole('button', { name: 'close fullscreen' }));
+
+    expect(mockExitFullscreen).toHaveBeenCalledTimes(1);
+    expect(window.location.pathname).toBe(`/list/${'a'.repeat(64)}/midnight-kitchen`);
+    expect(window.location.search).toBe('');
+  });
+
+  it('dismisses a shown numeric list playback after leaving its history entry', async () => {
+    const user = userEvent.setup();
+    renderLayout(`/list/${'a'.repeat(64)}/midnight-kitchen?play=2`);
+    await screen.findByRole('button', { name: 'close fullscreen' });
+
+    await user.click(screen.getByRole('link', { name: 'go elsewhere' }));
+
+    expect(mockExitFullscreen).toHaveBeenCalledWith(1);
+    expect(screen.queryByRole('button', { name: 'close fullscreen' })).not.toBeInTheDocument();
+  });
+
   it('dismisses a shown compilation after leaving its play route', async () => {
     const user = userEvent.setup();
     renderLayout('/u/alice/play#1');
@@ -460,6 +521,47 @@ describe('AppLayout', () => {
     expect(window.location.pathname).toBe('/search');
     expect(window.location.search).toBe('?q=loops');
     expect(window.location.hash).toBe('');
+  });
+
+  it('restores play=compilation and exact event on /v/ when autoplay is toggled off and back on at a later clip', async () => {
+    const user = userEvent.setup();
+    renderLayout('/v/legacy12345?source=search&q=loops&play=compilation&event=video-2');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    expect(window.location.pathname).toBe('/v/legacy12345');
+    expect(window.location.search).toBe('?source=search&q=loops');
+
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(window.location.pathname).toBe('/v/legacy12345');
+    expect(window.location.search).toBe('?source=search&q=loops&play=compilation&event=video-2');
+  });
+
+  it('preserves the #event: exact-event anchor on /play routes when autoplay is toggled off and back on', async () => {
+    const user = userEvent.setup();
+    renderLayout('/search/play?q=loops#event:video-1');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    expect(window.location.pathname).toBe('/search');
+    expect(window.location.search).toBe('?q=loops');
+    expect(window.location.hash).toBe('');
+
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(window.location.pathname).toBe('/search/play');
+    expect(window.location.search).toBe('?q=loops');
+    expect(window.location.hash).toBe('#event:video-2');
+  });
+
+  it('preserves the exact-event query param on /video/ routes when autoplay is toggled off and back on', async () => {
+    const user = userEvent.setup();
+    renderLayout('/video/abc123?source=search&q=loops&play=compilation&event=video-1');
+
+    await user.click(await screen.findByRole('button', { name: 'disable autoplay' }));
+    expect(window.location.pathname).toBe('/video/abc123');
+    expect(window.location.search).toBe('?source=search&q=loops');
+
+    await user.click(screen.getByRole('button', { name: 'enable autoplay on video 2' }));
+    expect(window.location.pathname).toBe('/video/abc123');
+    expect(window.location.search).toBe('?source=search&q=loops&play=compilation&event=video-2');
   });
 
 });

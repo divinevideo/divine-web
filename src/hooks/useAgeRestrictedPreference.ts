@@ -66,17 +66,21 @@ function subscribeDiscoveries(onChange: () => void): () => void {
   };
 }
 
-export function useAgeRestrictedPreference() {
-  const { hideAgeRestricted, setHideAgeRestricted } = useAgeRestrictedHideChoice();
-  const subscribe = useCallback((listener: () => void) => hideAgeRestricted ? subscribeDiscoveries(listener) : () => {}, [hideAgeRestricted]);
-  const getSnapshot = useCallback(() => hideAgeRestricted ? readDiscoverySnapshot() : EMPTY_SNAPSHOT, [hideAgeRestricted]);
+export function useDiscoveredAgeRestrictedIds(enabled = true): ReadonlySet<string> {
+  const subscribe = useCallback((listener: () => void) => enabled ? subscribeDiscoveries(listener) : () => {}, [enabled]);
+  const getSnapshot = useCallback(() => enabled ? readDiscoverySnapshot() : EMPTY_SNAPSHOT, [enabled]);
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, () => EMPTY_SNAPSHOT);
-  const discoveredIds = useMemo(() => {
+  return useMemo(() => {
     try {
       const value: unknown = JSON.parse(snapshot);
       return new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []);
     } catch { return new Set<string>(); }
   }, [snapshot]);
+}
+
+export function useAgeRestrictedPreference() {
+  const { hideAgeRestricted, setHideAgeRestricted } = useAgeRestrictedHideChoice();
+  const discoveredIds = useDiscoveredAgeRestrictedIds(hideAgeRestricted);
   const shouldHideVideo = useMemo(() => hideAgeRestricted
     ? (video: AgeRestrictedVideo) => video.ageRestricted === true || contentWarningsRequireAge(video.contentWarnings) || discoveredIds.has(discoveryKey(video)) || discoveredIds.has(video.id)
     : NEVER_HIDE, [hideAgeRestricted, discoveredIds]);

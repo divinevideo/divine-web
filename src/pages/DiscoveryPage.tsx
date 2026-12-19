@@ -5,17 +5,14 @@
 import { type ComponentProps, type ComponentType, lazy, Suspense, useContext, useEffect, useMemo, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { isPopularRestorationsEnabled } from '@/config/feed';
 import { PagePerformanceContext } from '@/contexts/PagePerformanceContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { VideoFeed } from '@/components/VideoFeed';
 import { DiscoverySeo } from '@/components/DiscoverySeo';
 import { VerifiedOnlyToggle } from '@/components/VerifiedOnlyToggle';
 import { ClassicVinersRow } from '@/components/ClassicVinersRow';
-import { SmartLink } from '@/components/SmartLink';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import { buttonVariants } from '@/components/ui/button-variants';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Star, Hash, Flame, Sparkle as Sparkles } from '@phosphor-icons/react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
@@ -408,11 +405,6 @@ export function DiscoveryPage() {
           <DiscoveryTabContent value="classics" activeTab={activeTab} className="mt-0 space-y-6">
             {/* Classic Viners horizontal row */}
             <ClassicVinersRow />
-            {isPopularRestorationsEnabled() && (
-              <SmartLink to="/discovery/classics/restored" className={buttonVariants({ variant: 'outline' })}>
-                {t('recentRestorations.title')}
-              </SmartLink>
-            )}
 
             <VideoFeed
               feedType="classics"

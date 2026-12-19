@@ -86,6 +86,12 @@ const OPERATION_GRACE_SECONDS = 3 * 60;
  * record is still kept, and the nutzap delivered if the mint ever answers.
  */
 const NUTZAP_HOLD_SECONDS = 60 * 60;
+/**
+ * How long a receive record this browser published may go unserved by the
+ * relay before that is read as "withdrawn" and not as "not served yet". The
+ * relay serves an accepted event a few minutes late, never this late.
+ */
+const NUTZAP_INFO_UNSERVED_SECONDS = 10 * 60;
 /** Failed attempts at one mint after which the rest of what is waiting on it is left for the next pass. */
 const FAILURES_PER_MINT = 2;
 
@@ -181,6 +187,32 @@ export interface WalletNostrClient {
   event: (event: NostrEvent, options?: { signal?: AbortSignal; relays?: string[] }) => Promise<unknown>;
 }
 
+export type SendNutzapInfo = NutzapInfo & {
+  createdAt?: number;
+  eventId?: string;
+  expiresAt?: number;
+};
+
+/** NIP-01 replaceable-event order: newer createdAt wins; on ties, lexicographically lower eventId wins. */
+function isOlderNutzapInfo(
+  candidate: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
+  baseline: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
+): boolean {
+  if (baseline.createdAt === undefined || baseline.eventId === undefined) return false;
+  if (candidate.createdAt === undefined || candidate.eventId === undefined) return true;
+  if (candidate.createdAt !== baseline.createdAt) return candidate.createdAt < baseline.createdAt;
+  return candidate.eventId > baseline.eventId;
+}
+
+export interface SendNutzapOptions {
+  /**
+   * Re-fetch and verify recipient kind-10019 routing after acquiring the
+   * wallet lock and resolving earlier pending sends, before committing
+   * `sendLocked`. Returning null or throwing aborts cleanly without locking.
+   */
+  refreshRouting?: () => Promise<SendNutzapInfo | null>;
+}
+
 export interface CashuWalletDeps {
   pubkey: string;
   signer: NostrSigner;
@@ -206,6 +238,21 @@ export interface CashuWalletDeps {
    * never be delivered.
    */
   nutzapsEnabled?: boolean;
+  /**
+   * True while the account may neither send nor receive: it is a marked
+   * minor, suspended, banned or closed, or that could not be checked. Asked at
+   * the start of each such action, since the answer changes while a wallet is
+   * open. A paused wallet publishes no receive record, collects nothing, takes
+   * no deposit and pays nothing; what it holds stays where it is.
+   */
+  paused?: () => boolean;
+  /**
+   * The accounts this one has blocked or muted. Nutzaps from them are not collected
+   * unasked; they stay claimable, and the person can collect them by hand.
+   * Must throw when the list cannot be established: a list that failed to load
+   * is not an empty one, and that pass then collects nothing unasked.
+   */
+  blockedSenders?: () => Promise<ReadonlySet<string>>;
   /**
    * The browser's Web Locks, which take wallet operations one at a time across
    * tabs. `null` says the browser has none: the wallet is then unavailable,
@@ -245,6 +292,11 @@ export interface WalletSnapshot {
   deposits: PendingDeposit[];
   /** Nutzaps whose ecash is locked to the recipient but not yet delivered to a relay. */
   undeliveredNutzaps: number;
+  /**
+   * Nutzaps from accounts this one has blocked or muted that the last collection left
+   * alone, as a count and their sats. Collected only when the person asks.
+   */
+  heldNutzaps: { count: number; total: number };
 }
 
 export type PayStatus = 'paid' | 'failed' | 'unknown';
@@ -257,9 +309,14 @@ export interface PayResult {
   status: PayStatus;
   reason?:
     | 'not-ready'
+    /** The account may not send or receive right now. */
+    | 'paused'
     | 'insufficient-balance'
     | 'mint-rejected'
     | 'no-shared-mint'
+    | 'routing-unavailable'
+    | 'routing-expired'
+    | 'storage-error'
     | 'amount-mismatch'
     | 'mint-without-dleq'
     | 'payment-pending'
@@ -315,6 +372,9 @@ export class CashuWallet {
   /** Whether the last look for a wallet elsewhere got an answer from every relay it had to ask. */
   private confirmedNoWalletElsewhere = false;
   private syncBlocked = false;
+  /** What the last collection left alone because its sender is blocked or muted. Not stored: re-evaluated per pass. */
+  private heldNutzapsById = new Map<string, number>();
+  private heldNutzaps = { count: 0, total: 0 };
   private queue: Promise<unknown> = Promise.resolve();
   private loading: Promise<void> | null = null;
   private lightningSync: Promise<number> | null = null;
@@ -337,6 +397,11 @@ export class CashuWallet {
   };
 
   getSnapshot = (): WalletSnapshot => this.snapshot;
+
+  /** Whether the account is barred from sending and receiving right now. */
+  private get paused(): boolean {
+    return this.deps.paused?.() ?? false;
+  }
 
   private now(): number {
     return Math.floor((this.deps.now?.() ?? Date.now()) / 1000);
@@ -363,12 +428,38 @@ export class CashuWallet {
       // Counts nutzaps whose locking request has not been settled yet, too.
       undeliveredNutzaps: state.outbox.length + state.pendingNutzaps.length +
         state.pendingOps.filter((pending) => pending.kind === 'lock').length,
+      heldNutzaps: this.heldNutzaps,
     };
+  }
+
+  private refreshHeldSummary(): boolean {
+    let total = 0;
+    for (const amount of this.heldNutzapsById.values()) total += amount;
+    const nextHeld = { count: this.heldNutzapsById.size, total };
+    if (nextHeld.count === this.heldNutzaps.count && nextHeld.total === this.heldNutzaps.total) {
+      return false;
+    }
+    this.heldNutzaps = nextHeld;
+    return true;
+  }
+
+  private pruneRedeemedHeld(redeemedNutzaps: readonly string[]): void {
+    if (this.heldNutzapsById.size === 0 || redeemedNutzaps.length === 0) return;
+    const redeemed = new Set(redeemedNutzaps);
+    let removed = false;
+    for (const id of Array.from(this.heldNutzapsById.keys())) {
+      if (redeemed.has(id)) {
+        this.heldNutzapsById.delete(id);
+        removed = true;
+      }
+    }
+    if (removed) this.refreshHeldSummary();
   }
 
   /** Publish a snapshot, from the given state or the last one read. */
   private emit(state: WalletState = this.lastState): void {
     this.lastState = state;
+    this.pruneRedeemedHeld(state.redeemedNutzaps);
     this.snapshot = this.buildSnapshot(state);
     for (const listener of this.listeners) listener();
   }
@@ -706,13 +797,18 @@ export class CashuWallet {
 
   /** Publish 10019 when it is missing or no longer matches the wallet. */
   private async ensureNutzapInfo(): Promise<void> {
-    if (!this.privkey || !this.deps.nutzapsEnabled) return;
+    if (!this.privkey || !this.deps.nutzapsEnabled || this.paused) return;
     const state = (await this.readState());
     if (state.mints.length === 0) return;
     const pubkeyXOnly = walletPubkeyXOnly(this.privkey);
 
-    const remote = newestOf(await this.readOwn([KIND_NUTZAP_INFO], 2));
-    const local = state.nutzapInfoEvent;
+    // A record withdrawn while the account could not receive is not put back
+    // as it was: nothing dated at or before the withdrawal counts as published,
+    // whether this browser kept it or a relay still serves it.
+    const withdrawnAt = state.nutzapRetraction?.created_at ?? -Infinity;
+    const standing = (event: NostrEvent | undefined) => (event && event.created_at > withdrawnAt ? event : undefined);
+    const remote = standing(newestOf(await this.readOwn([KIND_NUTZAP_INFO], 2)));
+    const local = standing(state.nutzapInfoEvent);
     const newest = newerOf(remote, local);
     const current = newest ? parseNutzapInfo(newest, this.deps.mintUrlOptions) : null;
     const sameKey = current?.lockPubkey.slice(2) === pubkeyXOnly;
@@ -738,13 +834,24 @@ export class CashuWallet {
     }
     if (mints.size === 0 && !sameKey) return;
 
-    if (!changed && newest) {
+    // The relay serves no record and ours is not new: it was withdrawn somewhere
+    // this browser has no note of (another device, or the mobile app). Sending
+    // the same event again would be ignored, so a fresh one is signed below.
+    // Done once: if the fresh one goes unserved as well, the relay is not serving
+    // this account's record at all, and signing more of them would help nobody.
+    const withdrawnElsewhere = !remote && !!local &&
+      this.now() - local.created_at > NUTZAP_INFO_UNSERVED_SECONDS &&
+      state.nutzapInfoReissued !== local.id;
+
+    if (!changed && newest && !withdrawnElsewhere) {
       if (newest.id !== remote?.id) {
         // Ours is right but the relay does not serve it yet: send the same event again, unsigned work.
         await this.deps.nostr.event(newest, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
-      } else if (local?.id !== newest.id) {
+      } else if (local?.id !== newest.id || state.nutzapInfoReissued) {
+        // The relay serves the current record, so whatever was reissued has been taken.
         await this.update((next) => {
           next.nutzapInfoEvent = newest;
+          delete next.nutzapInfoReissued;
         });
       }
       return;
@@ -754,17 +861,38 @@ export class CashuWallet {
       kind: KIND_NUTZAP_INFO,
       content: '',
       tags: buildNutzapInfoTags({ relays: Array.from(relays), mints: Array.from(mints.values()), pubkeyXOnly }),
-      created_at: Math.max(this.now(), (newest?.created_at ?? 0) + 1),
+      // Later than the withdrawal too, or a relay that deletes by address would refuse it.
+      created_at: Math.max(this.now(), (newest?.created_at ?? 0) + 1, withdrawnAt + 1),
     });
+    if (this.paused) return;
     await this.update((next) => {
       next.nutzapInfoEvent = event;
+      if (withdrawnElsewhere) next.nutzapInfoReissued = event.id;
+      else delete next.nutzapInfoReissued;
     });
     await this.deps.nostr.event(event, { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] });
+    // The relay holds the new record, so the withdrawal has done its work.
+    await this.update((next) => {
+      if (next.nutzapRetraction && next.nutzapRetraction.created_at < event.created_at) delete next.nutzapRetraction;
+    });
+  }
+
+  /**
+   * Called when the account may send and receive again after a pause, for a
+   * wallet that stayed loaded through it: puts the receive record back.
+   * Nothing else needs doing; the other paths ask `paused` each time they run.
+   */
+  resume(): Promise<void> {
+    return this.exclusive(async () => {
+      if (this.status !== 'ready') return;
+      await this.settle(() => this.ensureNutzapInfo());
+    });
   }
 
   /** Add a mint to the wallet, creating the wallet with it if there is none yet. */
   addMint(input: string): Promise<void> {
     return this.exclusive(async () => {
+      if (this.paused) throw new Error('Wallet is paused');
       const mint = normalizeMintUrl(input, this.deps.mintUrlOptions);
       // Fails for an unreachable mint, one without a supported sat keyset, or one that cannot restore ecash.
       await this.deps.mint.describe(mint);
@@ -1166,6 +1294,7 @@ export class CashuWallet {
   /** Ask a mint for a Lightning invoice that funds the wallet. */
   startDeposit(amount: number, mint?: string): Promise<PendingDeposit> {
     return this.exclusive(async () => {
+      if (this.paused) throw new Error('Wallet is paused');
       const target = mint ?? (await this.readState()).mints[0];
       if (this.status !== 'ready' || !target) throw new Error('Wallet is not ready');
       if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Invalid amount');
@@ -1319,6 +1448,7 @@ export class CashuWallet {
    */
   payInvoice(invoice: string, options: { maxAmount?: number } = {}): Promise<PayResult> {
     return this.exclusive(async () => {
+      if (this.paused) return { status: 'failed', reason: 'paused' };
       if (this.status !== 'ready') return { status: 'failed', reason: 'not-ready' };
 
       const state = (await this.readState());
@@ -1365,10 +1495,15 @@ export class CashuWallet {
 
         // Record the proofs as committed before the request leaves the browser.
         const sending = split.send;
-        await this.setProofs(mint, split.keep, (next) => {
-          forgetOperation(next, operationId);
-          next.pendingMelts.push({ mint, quote, proofs: sending, createdAt: this.now() });
-        });
+        try {
+          await this.setProofs(mint, split.keep, (next) => {
+            forgetOperation(next, operationId);
+            next.pendingMelts.push({ mint, quote, proofs: sending, createdAt: this.now() });
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : undefined;
+          return { status: 'failed', reason: 'storage-error', message };
+        }
 
         let result;
         try {
@@ -1573,21 +1708,52 @@ export class CashuWallet {
   }
 
   /** Send ecash locked to the recipient's wallet key and announce it with a 9321 event. */
-  sendNutzap(info: NutzapInfo, amount: number, target: NutzapTarget, comment: string): Promise<PayResult> {
+  sendNutzap(
+    info: SendNutzapInfo,
+    amount: number,
+    target: NutzapTarget,
+    comment: string,
+    options?: SendNutzapOptions,
+  ): Promise<PayResult> {
     return this.exclusive(async () => {
+      if (this.paused) return { status: 'failed', reason: 'paused' };
       if (!this.deps.nutzapsEnabled || this.status !== 'ready') return { status: 'failed', reason: 'not-ready' };
 
-      const state = (await this.readState());
-      const shared = findSharedMint(info, state.mints);
-      if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
-      const mint = shared.normalized;
+      const state = await this.readState();
 
       // First, an earlier nutzap to the same target whose fate is still open:
       // it must not be doubled.
       const earlier = await this.earlierNutzapTo(target, state);
       if (earlier) return earlier;
 
-      const held = (await this.readState()).proofs[mint] ?? [];
+      // Revalidate recipient kind-10019 routing inside the wallet lock and after
+      // any pending-send recovery so expired, rotated, or withdrawn routing is
+      // never used for `sendLocked`.
+      let activeInfo: SendNutzapInfo = info;
+      if (options?.refreshRouting) {
+        let refreshed: SendNutzapInfo | null = null;
+        try {
+          refreshed = await options.refreshRouting();
+        } catch {
+          return { status: 'failed', reason: 'routing-unavailable' };
+        }
+        if (!refreshed || isOlderNutzapInfo(refreshed, info)) {
+          return { status: 'failed', reason: 'routing-unavailable' };
+        }
+        activeInfo = refreshed;
+      }
+      // The account may have been restricted while routing was being fetched.
+      if (this.paused) return { status: 'failed', reason: 'paused' };
+      if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+        return { status: 'failed', reason: 'routing-expired' };
+      }
+
+      const currentState = await this.readState();
+      const shared = findSharedMint(activeInfo, currentState.mints);
+      if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
+      const mint = shared.normalized;
+
+      const held = currentState.proofs[mint] ?? [];
       if (sumProofs(held) <= amount) return { status: 'failed', reason: 'insufficient-balance' };
       // NIP-61 requires a DLEQ on every nutzap proof. Ecash held without one is
       // taken as a sign the mint does not give them, so no funds are locked there.
@@ -1598,18 +1764,70 @@ export class CashuWallet {
         mintUrl: shared.url,
         target,
         comment,
-        relays: Array.from(new Set([...info.relays, this.deps.relayUrl])),
+        relays: Array.from(new Set([...activeInfo.relays, this.deps.relayUrl])),
       };
+      const recordLock = this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap });
+      class PreCommitAbort extends Error {
+        constructor(
+          readonly reason: 'paused' | 'routing-expired' | 'storage-error',
+          readonly detail?: string,
+        ) {
+          super(detail ?? reason);
+        }
+      }
       let split;
       try {
         split = await this.deps.mint.sendLocked(
           mint,
           held,
           amount,
-          info.lockPubkey,
-          this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap }),
+          activeInfo.lockPubkey,
+          async (outputs, spends) => {
+            const abortReason = (): 'paused' | 'routing-expired' | null => {
+              if (this.paused) return 'paused';
+              if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+                return 'routing-expired';
+              }
+              return null;
+            };
+            // Asked again at the last point before anything is committed.
+            const beforeRecord = abortReason();
+            if (beforeRecord) throw new PreCommitAbort(beforeRecord);
+            try {
+              await recordLock(outputs, spends);
+            } catch (error) {
+              const detail = error instanceof Error ? error.message : undefined;
+              throw new PreCommitAbort('storage-error', detail);
+            }
+            // Recheck immediately after the async journal write so a restriction
+            // or routing expiry that landed during storage never dispatches a swap.
+            const afterRecord = abortReason();
+            if (afterRecord) {
+              try {
+                await this.update((next) => {
+                  forgetOperation(next, operationId);
+                  recordSettledLockOp(next, { id: operationId, status: 'unsigned' });
+                });
+              } catch (error) {
+                if (afterRecord === 'paused') {
+                  console.warn('[cashu] Wallet housekeeping step failed', error);
+                  throw new PreCommitAbort('paused');
+                }
+                const detail = error instanceof Error ? error.message : undefined;
+                throw new PreCommitAbort('storage-error', detail);
+              }
+              throw new PreCommitAbort(afterRecord);
+            }
+          },
         );
       } catch (error) {
+        if (error instanceof PreCommitAbort) {
+          return {
+            status: 'failed',
+            reason: error.reason,
+            ...(error.detail ? { message: error.detail } : {}),
+          };
+        }
         const message = error instanceof Error ? error.message : undefined;
         const settled = await this.settleFailedRequest(operationId, error);
         if (settled.status === 'unchanged') {
@@ -1703,18 +1921,30 @@ export class CashuWallet {
   }
 
   /** Every nutzap addressed to us that the relay will give, newest first, a page at a time. */
-  private async readNutzaps(): Promise<NostrEvent[]> {
+  private async readNutzaps(): Promise<{ events: NostrEvent[]; complete: boolean }> {
     const byId = new Map<string, NostrEvent>();
     let until: number | undefined;
     let pagesWithNothingNew = 0;
+    let skippedSaturatedSecond = false;
+    let complete = false;
     for (let page = 0; page < NUTZAP_MAX_PAGES; page++) {
-      const events = await this.deps.nostr.query(
-        [{ kinds: [KIND_NUTZAP], '#p': [this.deps.pubkey], limit: NUTZAP_PAGE_SIZE, ...(until ? { until } : {}) }],
-        { signal: AbortSignal.timeout(RELAY_TIMEOUT_MS), relays: [this.deps.relayUrl] },
-      );
+      let events: NostrEvent[];
+      try {
+        events = await this.deps.nostr.readComplete(
+          [{ kinds: [KIND_NUTZAP], '#p': [this.deps.pubkey], limit: NUTZAP_PAGE_SIZE, ...(until ? { until } : {}) }],
+          this.deps.relayUrl,
+          AbortSignal.timeout(RELAY_TIMEOUT_MS),
+        );
+      } catch (error) {
+        console.warn('[cashu] Nutzap read did not complete', error);
+        break;
+      }
       const added = events.filter((event) => !byId.has(event.id));
       added.forEach((event) => byId.set(event.id, event));
-      if (events.length < NUTZAP_PAGE_SIZE) break;
+      if (events.length < NUTZAP_PAGE_SIZE) {
+        complete = !skippedSaturatedSecond;
+        break;
+      }
       // `until` is inclusive, so events sharing the oldest second are asked for again, not skipped.
       const oldest = Math.min(...events.map((event) => event.created_at));
       // A page with nothing new means that second alone fills a page. Step past
@@ -1722,18 +1952,45 @@ export class CashuWallet {
       // can. Nothing new twice running means the relay is not paging at all.
       pagesWithNothingNew = added.length === 0 ? pagesWithNothingNew + 1 : 0;
       if (pagesWithNothingNew > 1) break;
-      until = added.length === 0 ? oldest - 1 : oldest;
+      if (added.length === 0) {
+        skippedSaturatedSecond = true;
+        until = oldest - 1;
+      } else {
+        until = oldest;
+      }
     }
-    return [...byId.values()];
+    return { events: [...byId.values()], complete };
   }
 
-  /** Swap nutzaps addressed to us into the wallet. Resolves with the sats collected. */
-  claimNutzaps(): Promise<number> {
+  /**
+   * Swap nutzaps addressed to us into the wallet. Resolves with the sats collected.
+   *
+   * Nutzaps from accounts this one has blocked or muted are left alone: not collected,
+   * not marked, so they stay claimable. `includeBlocked` collects them too,
+   * and is for when the person asks to.
+   */
+  claimNutzaps(options: { includeBlocked?: boolean } = {}): Promise<number> {
     return this.exclusive(async () => {
-      if (!this.deps.nutzapsEnabled || this.status !== 'ready' || !this.privkey) return 0;
+      if (this.paused || !this.deps.nutzapsEnabled || this.status !== 'ready' || !this.privkey) return 0;
       // The current key, then any key of ours a newer wallet replaced.
       const keys = [this.privkey, ...this.retiredPrivkeys];
-      const events = await this.readNutzaps();
+
+      // Whose nutzaps to leave alone. If that cannot be found out, nothing new
+      // is collected unasked this pass: collecting would pay in a nutzap the
+      // person may have blocked the sender of. The list is read even when the
+      // person has asked to collect everything, to know what is still waiting
+      // from blocked senders afterwards.
+      const collectAll = !!options.includeBlocked;
+      let blocked: ReadonlySet<string> | null = new Set();
+      if (this.deps.blockedSenders) {
+        blocked = await this.deps.blockedSenders().catch((error) => {
+          console.warn('[cashu] Block list not read', error);
+          return null;
+        });
+      }
+      const { events, complete: readCompleted } = await this.readNutzaps();
+      const observedHeld = new Map<string, number>();
+      const seenEventIds = new Set<string>();
 
       let collected = 0;
       // A collection whose answer was lost comes first: asking again would
@@ -1756,21 +2013,53 @@ export class CashuWallet {
       }
 
       for (const event of events) {
+        seenEventIds.add(event.id);
         const state = (await this.readState());
         if (state.redeemedNutzaps.includes(event.id)) continue;
-        // Still waiting to hear what an earlier attempt came to.
-        if (state.pendingOps.some((pending) => pending.nutzapId === event.id)) continue;
         const nutzap = parseNutzap(event, this.deps.mintUrlOptions);
         const privkey = nutzap && keys.find((key) => isRedeemableNutzap(nutzap, {
           pubkey: this.deps.pubkey,
           mints: Array.from(new Set([...state.mints, ...(this.retiredMintsByKey.get(key) ?? [])])),
           walletPubkeyXOnly: walletPubkeyXOnly(key),
         }));
-        if (!nutzap || !privkey || down(nutzap.mint)) continue;
+        if (!nutzap || !privkey) continue;
+
+        // A nutzap is "held" while it is from a blocked or muted sender and has not been
+        // collected: left alone on purpose, or asked for by hand and not through
+        // yet. With the list unread, a nutzap asked for by hand that did not come
+        // through counts too, so the panel never says nothing is waiting when something is.
+        const fromBlocked = blocked === null ? collectAll : blocked.has(event.pubkey.toLowerCase());
+        const hold = () => {
+          if (!fromBlocked) return;
+          observedHeld.set(event.id, sumProofs(nutzap.proofs));
+        };
+
+        // Still waiting to hear what an earlier attempt came to.
+        if (state.pendingOps.some((pending) => pending.nutzapId === event.id)) {
+          hold();
+          continue;
+        }
+        if (!collectAll) {
+          if (blocked === null) continue;
+          if (fromBlocked) {
+            hold();
+            continue;
+          }
+        }
+        if (down(nutzap.mint)) {
+          hold();
+          continue;
+        }
 
         const operationId = crypto.randomUUID();
         try {
-          if (!(await this.deps.mint.verifyDleq(nutzap.mint, nutzap.proofs))) continue;
+          // One that fails this check can never be collected; remember it so it is never counted as waiting again.
+          if (!(await this.deps.mint.verifyDleq(nutzap.mint, nutzap.proofs))) {
+            await this.update((next) => {
+              next.redeemedNutzaps = remember(next.redeemedNutzaps, [event.id]);
+            });
+            continue;
+          }
           const proofs = await this.deps.mint.receive(
             nutzap.mint,
             nutzap.proofs,
@@ -1792,7 +2081,30 @@ export class CashuWallet {
             await this.update((next) => {
               next.redeemedNutzaps = remember(next.redeemedNutzaps, [event.id]);
             });
+          } else {
+            hold();
           }
+        }
+      }
+      // An unasked pass that could not read the block/mute list says nothing about what is held.
+      // Complete scans replace the held map; partial scans preserve unseen entries while
+      // incorporating newly observed holds and clearing events that were redeemed, invalid, or unblocked.
+      if (blocked !== null || collectAll) {
+        if (readCompleted) {
+          this.heldNutzapsById = observedHeld;
+        } else {
+          const redeemed = new Set((await this.readState()).redeemedNutzaps);
+          for (const id of Array.from(this.heldNutzapsById.keys())) {
+            if (seenEventIds.has(id) || redeemed.has(id)) {
+              this.heldNutzapsById.delete(id);
+            }
+          }
+          for (const [id, amount] of observedHeld) {
+            this.heldNutzapsById.set(id, amount);
+          }
+        }
+        if (this.refreshHeldSummary()) {
+          this.emit();
         }
       }
       if (collected > 0) this.syncInBackground();
@@ -1812,6 +2124,7 @@ export class CashuWallet {
    * server's list and the next run resumes after them.
    */
   syncLightningAddress(): Promise<number> {
+    if (this.paused) return Promise.resolve(0);
     this.lightningSync ??= this.runLightningSync().finally(() => {
       this.lightningSync = null;
     });

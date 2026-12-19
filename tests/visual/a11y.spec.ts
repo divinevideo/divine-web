@@ -6,6 +6,7 @@ const ROUTES = [
   '/',
   '/discovery',
   '/search',
+  '/archive',
   '/merch',
   '/family',
   '/age-review',
@@ -29,8 +30,17 @@ for (const scheme of COLOR_SCHEMES) {
     test(`a11y (${scheme}): ${route} has no WCAG 2.1 A/AA violations`, async ({ page }) => {
       test.setTimeout(60_000); // discovery + search do a fair bit of fetching
       await page.emulateMedia({ colorScheme: scheme });
+      if (route === '/archive') {
+        await page.route('**/api/stats', (statsRoute) => statsRoute.fulfill({
+          json: { total_events: 150_000_000, total_videos: 125_500_000, vine_videos: 124_552_504 },
+        }));
+      }
       await page.goto(route, { waitUntil: 'domcontentloaded' });
       await expect(page.locator('body')).toBeVisible();
+      if (route === '/archive') {
+        await expect(page.getByRole('heading', { name: '125 Million Vines, Restored' })).toBeVisible();
+        await expect(page.getByText(/classic Vines currently indexed in the Divine archive/)).toBeVisible();
+      }
       // Without this the dark run silently degrades into a second light run the
       // moment the default theme stops following the system preference, and the
       // suite would report dark-mode coverage it no longer has.

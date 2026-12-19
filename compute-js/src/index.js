@@ -2,6 +2,7 @@
 // ABOUTME: Handles www redirects, external redirects, NIP-05 from KV, subdomain profiles, dynamic OG tags, and SPA fallback
 
 /// <reference types="@fastly/js-compute" />
+import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../../src/lib/archiveMedia.ts';
 import { env } from 'fastly:env';
 import { KVStore } from 'fastly:kv-store';
 import { SecretStore } from 'fastly:secret-store';
@@ -22,7 +23,13 @@ import {
   handleDiscoveryOgTags,
   handleApexOgTags,
 } from './crawlerHandlers.js';
-import { isAddressableVideoRouteId, transformVideoApiResponse } from './videoMetadata.js';
+import {
+  addressableVideoLookup,
+  decodeRouteId,
+  matchesVideoLookup,
+  transformVideoApiResponse,
+  videoPageCanonicalUrl,
+} from './videoMetadata.js';
 import { resolveCachedVideoPage } from './videoPageCache.js';
 import { compactVideoForHydration, normalizeFeedResponse } from './feedHydration.js';
 import { loadPreburnedIconicClassics, PREBURNED_ICONIC_CLASSICS_PATH } from './iconicClassics.js';
@@ -223,12 +230,14 @@ async function routeRequest(event) {
     if (videoId) {
       let videoMeta = null;
       try {
-        videoMeta = await fetchVideoMetadata(videoId);
+        videoMeta = await fetchVideoMetadata(videoId, undefined, {
+          verifyExactEvent: !/^[0-9a-f]{64}$/i.test(decodeRouteId(videoId)),
+        });
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
       }
-      if (!videoMeta?.videoUrl) {
-        return new Response('Video not found', { status: 404 });
+      if (!videoMeta?.videoUrl || videoMeta.age_restricted) {
+        return new Response('Video not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
       }
       const html = renderEmbedPage({
         videoUrl: videoMeta.videoUrl,
@@ -248,49 +257,37 @@ async function routeRequest(event) {
     }
   }
 
-  // 5. Handle video pages — serve full edge-templated HTML (with VideoObject JSON-LD)
-  // for browsers and search engines; keep compact OG player cards for social unfurlers.
-  let attemptedEdgeVideoPage = false;
-  if ((!isSocialMediaCrawler(request) || isSearchEngine) && url.pathname.startsWith('/video/')) {
-    const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
-    if (videoId) {
-      attemptedEdgeVideoPage = true;
-      console.log('Handling video page, id:', videoId);
-      try {
-        const videoPageResponse = await handleVideoPage(event, request, videoId, url, funnelcakeTarget);
-        if (videoPageResponse) {
-          return videoPageResponse;
-        }
-      } catch (err) {
-        console.error('Video page handler error:', err.message, err.stack);
+  // Serve full video pages to browsers and search crawlers, except browser
+  // contextual feed links (?source=...) where the SPA reconciles source-feed
+  // moderation and viewer filters before rendering media.
+  const isCrawler = isSocialMediaCrawler(request);
+  const isContextualFeedBrowserRequest = !isCrawler && Boolean(url.searchParams.get('source'));
+  const useVideoPageTemplate = (!isCrawler && !isContextualFeedBrowserRequest) || isSearchEngine;
+  const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
+  const isLegacyAlias = url.pathname.startsWith('/v/');
+  const videoPageAssets = videoId && useVideoPageTemplate ? await getStaticAssets() : null;
+  if (videoId && videoPageAssets) {
+    console.log('Handling video page, id:', videoId);
+    try {
+      const videoPageResponse = await handleVideoPage(event, request, {
+        videoId, isLegacyAlias, staticAssets: videoPageAssets, funnelcakeTarget,
+      });
+      if (videoPageResponse) {
+        return videoPageResponse;
       }
+    } catch (err) {
+      console.error('Video page handler error:', err.message, err.stack);
     }
     console.log('Video page fallthrough to SPA handler');
   }
 
   // 6. Handle dynamic OG meta tags for crawler requests
-  if (isSocialMediaCrawler(request) && !serveSearchFeed) {
-    if (url.pathname.startsWith('/video/') && !attemptedEdgeVideoPage) {
+  if (isCrawler && !serveSearchFeed) {
+    if (videoId && (!useVideoPageTemplate || isLegacyAlias)) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
-      const videoId = url.pathname.split('/video/')[1]?.split('?')[0];
-      console.log('Video ID:', videoId);
-      if (videoId) {
-        const ogResponse = await handleVideoOgTags(request, videoId, url, funnelcakeTarget);
-        if (ogResponse) {
-          return ogResponse;
-        }
-      }
-      console.log('Falling through to SPA handler');
-    }
-
-    if (url.pathname.startsWith('/v/')) {
-      console.log('Handling legacy Vine vanity URL for crawler, path:', url.pathname);
-      const legacyId = url.pathname.split('/v/')[1]?.split('?')[0];
-      if (legacyId) {
-        const ogResponse = await handleVideoOgTags(request, legacyId, url, funnelcakeTarget);
-        if (ogResponse) {
-          return ogResponse;
-        }
+      const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
+      if (ogResponse) {
+        return ogResponse;
       }
       console.log('Falling through to SPA handler');
     }
@@ -1134,29 +1131,100 @@ function isSocialMediaCrawler(request) {
 }
 
 /**
+ * Fetch a single `/api/videos/{id}` payload without following archive alias verification.
+ */
+async function fetchSingleVideoMetadataWithStatus(videoId, funnelcakeTarget) {
+  const response = await fetchFromFunnelcake(funnelcakeTarget, `/api/videos/${videoId}`);
+  if (response.status === 404 || response.status === 410) {
+    console.log('Funnelcake API returned not found:', response.status);
+    return { status: 'not_found' };
+  }
+  if (!response.ok) {
+    console.log('Funnelcake API returned:', response.status);
+    return { status: 'error' };
+  }
+
+  const result = await response.json();
+  const meta = transformVideoApiResponse(result, { defaultOgImage: DEFAULT_OG_IMAGE });
+  if (!meta) {
+    return { status: 'error' };
+  }
+  console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
+  const dTag = result.event.tags?.find(tag => tag[0] === 'd')?.[1];
+  return {
+    status: 'ok',
+    meta,
+    dTag,
+    pubkey: result.event.pubkey,
+    kind: result.event.kind,
+    archive: isArchiveClip(result),
+    hash: archiveMediaHash(result, meta.videoUrl),
+  };
+}
+
+function fetchArchiveModeration(url) {
+  return fetch(url, { backend: 'archive-moderation' });
+}
+
+/**
  * Fetch video metadata from Funnelcake API with explicit status so callers can
  * distinguish definite 404/410 removals from transient upstream errors.
+ * When `verifyExactEvent` is set and an archive alias resolves to a different
+ * event ID, also checks `/api/videos/{eventId}` so edge HTML/previews match the
+ * resolved event's moderation and removal state.
  */
-async function fetchVideoMetadataWithStatus(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost()) {
-  if (isAddressableVideoRouteId(videoId)) return { status: 'not_found' };
+async function fetchVideoMetadataWithStatus(
+  videoId,
+  funnelcakeTarget = getFunnelcakeOriginForApiHost(),
+  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias, requireArchiveMedia = false } = {},
+) {
+  // An naddr1, nevent1, note1 or kind:pubkey:d route is looked up by its d tag
+  // or event ID, and kept only when the event is the one the route names.
+  const lookup = addressableVideoLookup(videoId);
+  if (lookup && (isLegacyAlias || !lookup.lookupId)) return { status: 'not_found' };
+  const lookupId = lookup ? encodeURIComponent(lookup.lookupId) : videoId;
   try {
-    const response = await fetchFromFunnelcake(funnelcakeTarget, `/api/videos/${videoId}`);
-    if (response.status === 404 || response.status === 410) {
-      console.log('Funnelcake API returned not found:', response.status);
+    const primary = await fetchSingleVideoMetadataWithStatus(lookupId, funnelcakeTarget);
+    if (primary.status !== 'ok') {
+      return primary;
+    }
+    if (lookup && !matchesVideoLookup(lookup, { ...primary, id: primary.meta.id })) {
+      console.log('Funnelcake returned a different video than the route names:', videoId);
       return { status: 'not_found' };
     }
-    if (!response.ok) {
-      console.log('Funnelcake API returned:', response.status);
-      return { status: 'error' };
-    }
 
-    const result = await response.json();
-    const meta = transformVideoApiResponse(result, { defaultOgImage: DEFAULT_OG_IMAGE });
-    if (!meta) {
-      return { status: 'error' };
+    // A matching d tag identifies an ordinary direct embed, not an origin alias.
+    const ordinaryEmbed = !isLegacyAlias && primary.dTag === decodeRouteId(lookupId);
+    if (!primary.archive && (!verifyExactEvent || ordinaryEmbed)) return primary;
+    const meta = primary.meta;
+    if (!meta.id) return { status: 'error' };
+    let exactHash;
+    if (meta.id.toLowerCase() !== decodeRouteId(lookupId).toLowerCase()) {
+      const exact = await fetchSingleVideoMetadataWithStatus(encodeURIComponent(meta.id), funnelcakeTarget);
+      if (exact.status !== 'ok') return exact;
+      if (exact.meta.id !== meta.id) return { status: 'error' };
+      meta.age_restricted ||= exact.meta.age_restricted;
+      meta.has_content_warning ||= exact.meta.has_content_warning;
+      exactHash = exact.hash;
+      if ((isLegacyAlias || primary.archive) && !meta.age_restricted && exact.hash !== primary.hash) {
+        return { status: 'error' };
+      }
     }
-    console.log('Fetched video metadata - title:', meta.title, 'videoUrl:', meta.videoUrl);
-    return { status: 'ok', meta };
+    if ((isLegacyAlias || primary.archive) && meta.age_restricted) {
+      // The age label already omits media, but a blocked blob removes the page, as on the app's /v/ route.
+      if (await isArchiveMediaBlocked([primary.hash, exactHash], fetchArchiveModeration)) {
+        return { status: 'not_found' };
+      }
+    } else if (isLegacyAlias || primary.archive) {
+      if (meta.videoUrl || meta.thumbnail !== DEFAULT_OG_IMAGE) {
+        const decision = await checkArchiveMedia(primary.hash, fetchArchiveModeration);
+        if (decision === 'blocked') return { status: 'not_found' };
+        meta.age_restricted = decision === 'age';
+      } else if (requireArchiveMedia) {
+        return { status: 'error' };
+      }
+    }
+    return primary;
   } catch (err) {
     console.error('Failed to fetch video metadata:', err.message);
     return { status: 'error' };
@@ -1166,8 +1234,8 @@ async function fetchVideoMetadataWithStatus(videoId, funnelcakeTarget = getFunne
 /**
  * Fetch video metadata from Funnelcake API using Fastly backend
  */
-async function fetchVideoMetadata(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost()) {
-  const result = await fetchVideoMetadataWithStatus(videoId, funnelcakeTarget);
+async function fetchVideoMetadata(videoId, funnelcakeTarget = getFunnelcakeOriginForApiHost(), options) {
+  const result = await fetchVideoMetadataWithStatus(videoId, funnelcakeTarget, options);
   return result.status === 'ok' ? result.meta : null;
 }
 
@@ -1207,24 +1275,30 @@ async function fetchCategoriesMetadata(funnelcakeTarget = getFunnelcakeOriginFor
  * Handle video page requests for social media crawlers
  * Injects dynamic OG meta tags with video-specific content
  */
-async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
+async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget) {
   try {
     // Fetch video metadata from Funnelcake
     let videoMeta = null;
     try {
-      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget);
+      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { isLegacyAlias });
     } catch (e) {
       console.error('Failed to fetch video metadata:', e.message);
     }
 
-    // Default meta values if video not found
+    // Default meta values if video not found; suppress clip media on age-restricted videos
+    const isAgeRestricted = videoMeta?.age_restricted === true;
     const title = videoMeta?.title || 'Video on Divine';
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
-    const thumbnail = videoMeta?.thumbnail || DEFAULT_OG_IMAGE;
+    const thumbnail = isAgeRestricted ? DEFAULT_OG_IMAGE : (videoMeta?.thumbnail || DEFAULT_OG_IMAGE);
     const authorName = videoMeta?.authorName || '';
-    const pageUrl = `https://divine.video/video/${videoId}`;
+    const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
+    // The archive page itself needs no alternate, however its ID is spelled.
+    const isOwnArchivePage = isLegacyAlias && decodeRouteId(videoId) === videoMeta?.originExternalId;
+    const archiveUrl = videoMeta?.originExternalId && !isOwnArchivePage
+      ? videoPageCanonicalUrl(encodeURIComponent(videoMeta.originExternalId), true)
+      : null;
 
-    const hasPlayableVideo = Boolean(videoMeta?.videoUrl);
+    const hasPlayableVideo = !isAgeRestricted && Boolean(videoMeta?.videoUrl);
     const videoBlock = hasPlayableVideo ? {
       url: videoMeta.videoUrl,
       type: videoMeta.videoMime || 'video/mp4',
@@ -1242,13 +1316,13 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
       ogType: 'video.other',
       twitterCard: hasPlayableVideo ? 'player' : 'summary_large_image',
       twitterCreator: authorName,
-      imageWidth: videoMeta?.imageWidth || 1200,
-      imageHeight: videoMeta?.imageHeight || 630,
+      imageWidth: isAgeRestricted ? 1200 : (videoMeta?.imageWidth || 1200),
+      imageHeight: isAgeRestricted ? 630 : (videoMeta?.imageHeight || 630),
       video: videoBlock,
-      alternate: videoMeta?.originExternalId ? [{
+      alternate: archiveUrl ? [{
         rel: 'alternate',
         type: 'text/html',
-        href: `https://divine.video/v/${videoMeta.originExternalId}`,
+        href: archiveUrl,
         title: 'Legacy Vine URL',
       }] : undefined,
     });
@@ -1273,15 +1347,16 @@ async function handleVideoOgTags(request, videoId, url, funnelcakeTarget) {
  * Handle video page requests — serve full edge-templated HTML for all visitors.
  * Falls back to SPA shell on error.
  */
-async function handleVideoPage(event, request, videoId, url, funnelcakeTarget) {
-  const staticAssets = await getStaticAssets();
-  if (!staticAssets) return null;
-
+function handleVideoPage(event, request, { videoId, isLegacyAlias, staticAssets, funnelcakeTarget }) {
   return resolveCachedVideoPage({
     videoId,
+    isLegacyAlias,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
-    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget),
+    fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, {
+      isLegacyAlias,
+      requireArchiveMedia: true,
+    }),
     renderVideoPage,
     createHeaders: createEdgeTemplateHeaders,
     createResponse: (html, headers) => compressHtmlResponse(html, request, headers),

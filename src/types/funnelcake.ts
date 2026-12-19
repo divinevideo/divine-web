@@ -1,6 +1,8 @@
 // ABOUTME: TypeScript types for Funnelcake REST API responses
 // ABOUTME: Defines interfaces for video data, search results, and API responses
 
+import type { NostrEvent } from '@nostrify/nostrify';
+
 export interface FunnelcakeProofChecks {
   proofmode_present?: boolean | null;
   proofmode_parse_ok?: boolean | null;
@@ -71,6 +73,7 @@ export interface FunnelcakeVideoRaw {
 
   // Nostr event tags from detail responses and list responses that include compact tags.
   tags?: string[][];
+  series?: string; // Full kind-30005 series coordinate when the video is a series episode
   event_json?: string | Record<string, unknown>; // Full Nostr event payload when provided by detail APIs
   proof?: FunnelcakeProofSummary; // Compact ProofMode summary for list/feed endpoints
 }
@@ -255,6 +258,7 @@ export interface FunnelcakeHealthStatus {
  */
 export interface FunnelcakeUserResponse {
   pubkey: string;
+  has_nutzap_info?: boolean;
   profile: {
     name?: string;
     display_name?: string;
@@ -263,6 +267,7 @@ export interface FunnelcakeUserResponse {
     about?: string;
     nip05?: string;
     lud16?: string;
+    lud06?: string;
     website?: string;
   } | null;
   social: {
@@ -287,6 +292,7 @@ export interface FunnelcakeUserResponse {
  */
 export interface FunnelcakeProfile {
   pubkey: string;
+  has_nutzap_info?: boolean;
   name?: string;
   display_name?: string;
   picture?: string;
@@ -294,6 +300,7 @@ export interface FunnelcakeProfile {
   about?: string;
   nip05?: string;
   lud16?: string;
+  lud06?: string;
   website?: string;
   video_count?: number;
   follower_count?: number;
@@ -315,3 +322,21 @@ export interface FunnelcakeRecommendationsResponse {
   next_cursor: string | null;
   fallback_applied: boolean;
 }
+
+export type FunnelcakeNutzapInfoResult =
+  | { status: 'found'; event: NostrEvent }
+  | { status: 'not_found' }
+  | { status: 'unavailable' };
+
+export interface FunnelcakeVideoZapsResponse {
+  data: NostrEvent[];
+  pagination: {
+    next_cursor: string | null;
+    has_more: boolean;
+  };
+}
+
+export type FunnelcakeVideoZapsResult =
+  | ({ status: 'ok' } & FunnelcakeVideoZapsResponse)
+  | { status: 'not_found' }
+  | { status: 'unavailable' };

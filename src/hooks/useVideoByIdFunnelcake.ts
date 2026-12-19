@@ -3,9 +3,10 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArchiveLookupRejectedError } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
-import { transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
+import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
 import { getFunnelcakeUrl } from '@/config/relays';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
@@ -37,10 +38,31 @@ interface UseVideoByIdOptions {
   currentIndex?: number; // Optional global index from feed context for neighbor windowing
   enabled?: boolean;
   isVideoVisible?: (video: ParsedVideoData) => boolean;
+  /** Keep contextual neighbor videos even when the target video was resolved via single-video fallback. */
+  preserveContextVideos?: boolean;
+  /** Propagate transient lookup errors instead of collapsing them into null, so callers can distinguish definitive 404/410 removal. */
+  distinguishNotFound?: boolean;
+}
+
+type SingleVideoLookupResult =
+  | { status: 'matched'; video: ParsedVideoData; wasRemoved?: false }
+  | { status: 'other'; video: ParsedVideoData; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
+  | { status: 'not_found'; wasRemoved?: true };
+
+// Repeating a lookup cannot improve a rejected archive answer or a malformed request.
+function isDeterministicLookupError(error: unknown) {
+  return error instanceof ArchiveLookupRejectedError
+    || (typeof error === 'object' && error !== null && 'statusCode' in error && error.statusCode === 400);
 }
 
 interface UseVideoByIdResult {
   video: ParsedVideoData | null;
+  /** Exact-target result of the direct `/api/videos/{id}` lookup, independent of context feeds. */
+  directVideo: ParsedVideoData | null;
+  /** Non-target valid video returned by `/api/videos/{id}` (e.g., a newer revision at the same address). */
+  directRevision: ParsedVideoData | null;
+  /** Verified exact-event moderation preserved when a later refresh returns a different revision. */
+  directPreservedRestrictions: ParsedVideoData | null;
   videos: ParsedVideoData[] | null;  // Neighboring videos for navigation
   featuredNavigationState: FeaturedNavigationState;
   featuredTab: ResolvedFeaturedTab | null;
@@ -50,6 +72,14 @@ interface UseVideoByIdResult {
   isFetchingNextPage: boolean;
   fetchNextPage: () => Promise<ParsedVideoData[] | null>;
   isLoading: boolean;
+  /** The direct single-video lookup is in flight or paused offline, so `video` may be a cached copy. */
+  isLookupPending: boolean;
+  /** True only before the first strict single-video lookup resolves or fails (false during background refetches). */
+  isInitialLookupPending: boolean;
+  isLookupFailed: boolean;
+  retryLookup?: () => void;
+  /** True only when the direct single-video lookup succeeded with a definitive not-found (not a transient error). */
+  isDefinitiveNotFound: boolean;
   error: Error | null;
 }
 
@@ -108,13 +138,17 @@ interface VideoNavigationPage {
  */
 function flattenUniqueVideos(pages?: VideoNavigationPage[]): NavigationVideo[] | null {
   if (!pages) return null;
-  const seen = new Set<string>();
+  const indexByKey = new Map<string, number>();
   const videos: NavigationVideo[] = [];
   for (const page of pages) {
     for (const video of page.videos) {
       const key = videoAddress(video);
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const existingIndex = indexByKey.get(key);
+      if (existingIndex !== undefined) {
+        videos[existingIndex] = mergeDuplicateRestrictions(videos[existingIndex], video);
+        continue;
+      }
+      indexByKey.set(key, videos.length);
       videos.push(video);
     }
   }
@@ -218,7 +252,7 @@ async function fetchVisiblePagePastBlocked(
  * The single video lookup is faster than WebSocket queries.
  */
 export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoByIdResult {
-  const { videoId, author, routeTarget, pubkey, hashtag, query, featuredTabId, sortMode = 'relevance', currentIndex, enabled = true, isVideoVisible } = options;
+  const { videoId, author, routeTarget, pubkey, hashtag, query, featuredTabId, sortMode = 'relevance', currentIndex, enabled = true, isVideoVisible, preserveContextVideos = false, distinguishNotFound = false } = options;
   const isTarget = (video: ParsedVideoData) => routeTarget
     ? matchesVideoTarget(video, routeTarget)
     : matchesVideoRoute(video, videoId, author);
@@ -445,41 +479,115 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     contextError = featuredVideosError as Error | null;
   }
   const shouldLookupSingleVideo = enabled && !!videoId && (
-    !contextVideo
+    distinguishNotFound || !contextVideo
   );
+
+  // The author is part of the key so an author-held lookup never reuses a
+  // bare lookup's cached answer, which can be another account's video.
+  // Separate strict (`distinguishNotFound`) cache entries from ordinary lookups so
+  // a transient error collapsed to `null` by an ordinary route never masquerades
+  // as a definitive removal on an archive route sharing the same QueryClient.
+  const singleVideoQueryKey = useMemo(() => [
+    ...(routeTarget
+      ? ['funnelcake-video', videoId, funnelcakeUrl, routeTarget]
+      : author
+      ? ['funnelcake-video', videoId, funnelcakeUrl, author]
+      : ['funnelcake-video', videoId, funnelcakeUrl]),
+    ...(distinguishNotFound ? ['strict'] : []),
+  ] as const, [author, distinguishNotFound, funnelcakeUrl, routeTarget, videoId]);
 
   // Direct video links are addressable Nostr events. Feed/profile navigation is
   // filtered, but the detail fallback intentionally stays unfiltered.
   const singleVideoQuery = useQuery({
-    // The author is part of the key so an author-held lookup never reuses a
-    // bare lookup's cached answer, which can be another account's video.
-    queryKey: routeTarget
-      ? ['funnelcake-video', videoId, funnelcakeUrl, routeTarget]
-      : author
-      ? ['funnelcake-video', videoId, funnelcakeUrl, author]
-      : ['funnelcake-video', videoId, funnelcakeUrl],
-    queryFn: async ({ signal }) => {
+    queryKey: singleVideoQueryKey,
+    queryFn: async ({ signal }): Promise<SingleVideoLookupResult> => {
       debugLog(`[useVideoByIdFunnelcake] Fetching single video ${videoId}${author ? ` by ${author}` : ''}`);
       // With an author named, no pubkey goes to fetchVideoById: its own
       // author-list step matches a d tag from any account, and
       // fetchAuthorVideoByDTag below scans that list holding the author.
-      const raw = await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
+      // With distinguishNotFound set, also omit pubkey so removal and
+      // revalidation decisions rely strictly on `/api/videos/{id}` rather than
+      // stale profile-feed rows.
+      const raw = distinguishNotFound
+        ? await fetchVideoById(funnelcakeUrl, videoId, undefined, signal, {
+          throwOnError: true,
+          ...(routeTarget?.eventId && { verifyArchiveMedia: true }),
+        })
+        : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
 
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
-      if (!author) return !routeTarget || (video && isTarget(video)) ? video : null;
-      if (video && isTarget(video)) return video;
+      if (distinguishNotFound && raw && !video) {
+        throw new ArchiveLookupRejectedError('Video lookup returned an unusable payload');
+      }
+      if (!author) {
+        if (!video) return { status: 'not_found', wasRemoved: true };
+        if (!routeTarget || isTarget(video)) return { status: 'matched', video };
+        const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
+        const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
+        const preservedRestrictions = previous?.status === 'matched'
+          ? previous.video
+          : previous?.status === 'other'
+            ? previous.preservedRestrictions
+            : undefined;
+        return { status: 'other', video, wasRemoved, preservedRestrictions };
+      }
+      if (video && isTarget(video)) return { status: 'matched', video };
       // `/api/videos/{d}` found nothing, or answered with another account's
       // video for a shared d tag.
-      return fetchAuthorVideoByDTag(funnelcakeUrl, author, videoId, signal, isTarget);
+      const authorVideo = await fetchAuthorVideoByDTag(funnelcakeUrl, author, videoId, signal, isTarget);
+      return authorVideo ? { status: 'matched', video: authorVideo } : { status: 'not_found', wasRemoved: true };
     },
     // Fall back to a direct lookup when the narrowed context window misses the target.
     enabled: shouldLookupSingleVideo,
+    // Transient failures retry in the background before the error control shows.
+    // Invalid archive data cannot improve by repeating the same lookup.
+    ...(distinguishNotFound && {
+      retry: (failureCount: number, error: unknown) => failureCount < 3 && !isDeterministicLookupError(error),
+    }),
     staleTime: 300000,
     gcTime: 900000,
   });
 
-  const video = contextVideo || singleVideoQuery.data || null;
-  const videos = contextVideo ? contextVideos : null;
+  const lookupError = singleVideoQuery.error;
+  const canRetryLookup = lookupError && !isDeterministicLookupError(lookupError);
+  const directVideo = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
+  const directRevision = singleVideoQuery.data?.status === 'other' ? singleVideoQuery.data.video : null;
+  const directPreservedRestrictions = singleVideoQuery.data?.status === 'other'
+    ? (singleVideoQuery.data.preservedRestrictions ?? null)
+    : null;
+  const directModerationSources = useMemo(
+    () => [directVideo, directRevision, directPreservedRestrictions].filter((v): v is ParsedVideoData => v !== null),
+    [directPreservedRestrictions, directRevision, directVideo],
+  );
+  const video = useMemo(() => {
+    if (contextVideo) {
+      let merged = contextVideo;
+      for (const source of directModerationSources) {
+        if (merged.id === source.id || videoAddress(merged) === videoAddress(source)) {
+          merged = mergeDuplicateRestrictions(merged, source);
+        }
+      }
+      return merged;
+    }
+    return directVideo;
+  }, [contextVideo, directModerationSources, directVideo]);
+  const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
+  const videos = useMemo(() => {
+    if (!baseVideos || directModerationSources.length === 0) return baseVideos;
+    let changed = false;
+    const merged = baseVideos.map((item) => {
+      let next = item;
+      const itemKey = videoAddress(item);
+      for (const source of directModerationSources) {
+        if (next.id === source.id || itemKey === videoAddress(source)) {
+          next = mergeDuplicateRestrictions(next, source);
+        }
+      }
+      if (next !== item) changed = true;
+      return next;
+    });
+    return changed ? merged : baseVideos;
+  }, [baseVideos, directModerationSources]);
   const featuredPagesLoaded = featuredVideosData?.pages.length ?? 0;
   const featuredNavigationState: FeaturedNavigationState = (() => {
     if (!featuredTabId) return 'not-featured';
@@ -526,6 +634,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
   return {
     video,
+    directVideo,
+    directRevision,
+    directPreservedRestrictions,
     videos,
     featuredNavigationState,
     featuredTab: featuredTabState.tab,
@@ -553,6 +664,22 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       return fetchVisiblePagePastBlocked(fetchNextFeaturedPage, featuredVideos, blockedPubkeys, isVideoVisible);
     },
     isLoading,
+    isLookupPending: singleVideoQuery.fetchStatus !== 'idle',
+    isInitialLookupPending: Boolean(
+      enabled
+      && distinguishNotFound
+      && singleVideoQuery.isPending
+    ),
+    isLookupFailed: Boolean(
+      enabled && distinguishNotFound && !singleVideoQuery.isPending
+      && !directVideo && !directPreservedRestrictions && !singleVideoQuery.data?.wasRemoved
+    ),
+    retryLookup: canRetryLookup ? () => { void singleVideoQuery.refetch(); } : undefined,
+    isDefinitiveNotFound: Boolean(
+      enabled
+      && distinguishNotFound
+      && (singleVideoQuery.data?.status === 'not_found' || singleVideoQuery.data?.wasRemoved)
+    ),
     error,
   };
 }

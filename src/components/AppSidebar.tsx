@@ -1,8 +1,8 @@
 // ABOUTME: TikTok-style left sidebar navigation for desktop
 // ABOUTME: Shows main nav, login/signup, expandable Divine links section
 
-import { Link, useLocation, useMatch } from 'react-router-dom';
-import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle, ArrowCounterClockwise } from '@phosphor-icons/react';
+import { Link, useLocation } from 'react-router-dom';
+import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCategories } from '@/hooks/useCategories';
@@ -30,7 +30,6 @@ import { getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
 import { getSupportDmConversationPath } from '@/lib/dmAccessPolicy';
 import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/mobileStoreLinks';
 import { SmartLink } from '@/components/SmartLink';
-import { isPopularRestorationsEnabled } from '@/config/feed';
 
 type NavItemProps = {
   icon: React.ReactNode;
@@ -98,9 +97,6 @@ export function AppSidebar({ className }: { className?: string }) {
   // zero means the total is unknown. Show nothing rather than "0 Vines recovered".
   const vineVideos = platformStats?.vine_videos;
   const classicVinesRecovered = vineVideos ? vineVideos.toLocaleString() : undefined;
-  const restorationsEnabled = isPopularRestorationsEnabled();
-  const restorationsPath = '/discovery/classics/restored';
-  const restorationsMatch = useMatch(restorationsPath);
 
   // Prerendered routes are served from a directory (dist/services/index.html),
   // and Cloudflare Pages 308-redirects /services to /services/. Match the
@@ -108,9 +104,8 @@ export function AppSidebar({ className }: { className?: string }) {
   // an in-app navigation does.
   const isActive = (path: string) =>
     location.pathname === path || location.pathname === `${path}/`;
-  const isRestorationsActive = restorationsEnabled && !!restorationsMatch;
   const isDiscoveryActive = () =>
-    (location.pathname === '/discovery' || location.pathname.startsWith('/discovery/')) && !isRestorationsActive;
+    location.pathname === '/discovery' || location.pathname.startsWith('/discovery/');
   const isPopularActive = () => location.pathname === '/popular';
   const isMessagesActive = () =>
     location.pathname === '/messages' || location.pathname.startsWith('/messages/');
@@ -211,15 +206,6 @@ export function AppSidebar({ className }: { className?: string }) {
             onClick={() => navigate('/discovery')}
             isActive={isDiscoveryActive()}
           />
-
-          {restorationsEnabled && (
-            <NavItem
-              to={restorationsPath}
-              label={t('recentRestorations.title')}
-              icon={<ArrowCounterClockwise className="h-[18px] w-[18px]" weight={isRestorationsActive ? 'fill' : 'bold'} />}
-              isActive={isRestorationsActive}
-            />
-          )}
 
           <NavItem
             icon={<TrendUp className="h-[18px] w-[18px]" weight={isPopularActive() ? 'fill' : 'bold'} />}
@@ -473,18 +459,12 @@ export function AppSidebar({ className }: { className?: string }) {
             </button>
           </CollapsibleTrigger>
           {classicVinesRecovered && (
-            restorationsEnabled ? (
-              <SmartLink
-                to={restorationsPath}
-                className="block rounded-sm py-2 text-[11px] font-normal text-muted-foreground underline decoration-muted-foreground/60 underline-offset-4 transition-colors hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {t('footer.vinesRecovered', { count: classicVinesRecovered })}
-              </SmartLink>
-            ) : (
-              <div className="text-[11px] font-normal text-muted-foreground">
-                {t('footer.vinesRecovered', { count: classicVinesRecovered })}
-              </div>
-            )
+            <SmartLink
+              to="/archive"
+              className="block rounded-sm py-2 text-[11px] font-normal text-muted-foreground underline decoration-muted-foreground/60 underline-offset-4 transition-colors hover:text-foreground hover:decoration-current focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t('footer.vinesRecovered', { count: classicVinesRecovered })}
+            </SmartLink>
           )}
           <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 py-2 text-[12px] font-normal text-foreground">

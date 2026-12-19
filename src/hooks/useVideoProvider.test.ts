@@ -203,6 +203,8 @@ describe('useVideoProvider', () => {
       feedType: 'category',
       apiUrl: 'https://api.divine.video',
       category: 'dance',
+      // No sort chosen: the Funnelcake hook then requests Trending for categories.
+      sortMode: undefined,
       enabled: true,
     }));
     expect(mockUseInfiniteVideos).toHaveBeenCalledWith(expect.objectContaining({

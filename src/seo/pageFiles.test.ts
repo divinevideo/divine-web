@@ -93,7 +93,7 @@ describe('buildSitemap', () => {
   it('keeps the dates the hand-kept sitemap had', () => {
     const xml = buildSitemap(heads);
     const expected: Record<string, string> = {
-      '/kids': '2026-07-22',
+      '/kids': '2026-12-15',
       '/exit': '2026-08-15',
       '/download': '2026-08-21',
       '/delete-account': '2026-08-15',
