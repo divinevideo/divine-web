@@ -260,8 +260,10 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     if (!available || !pubkey || !signer) {
       // A wallet already open for this account stops sending and receiving at once.
       const open = pubkey ? entries.get(pubkey) : undefined;
-      if (open && open.isHosted !== isHostedAccount) forgetInactiveWallets();
-      else if (open) open.paused.current = true;
+      if (open) {
+        open.paused.current = true;
+        if (open.isHosted !== isHostedAccount) forgetInactiveWallets();
+      }
       setLoaded(null);
       // Signed out, or not allowed a wallet: forget any wallet held for a
       // previous account. Not while the sign-in is still being looked up,

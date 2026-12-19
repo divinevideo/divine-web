@@ -647,26 +647,31 @@ describe('an account that may not send or receive', () => {
       expect(deps.released!()).toBe(false);
     });
 
-    it('releases a hosted wallet when manual sign-in resolves before standing is known', async () => {
-      mocks.hosted = true;
+    it.each([
+      { from: 'hosted', to: 'manual', wasHosted: true, isHosted: false },
+      { from: 'manual', to: 'hosted', wasHosted: false, isHosted: true },
+    ])('pauses and releases the previous wallet when $from to $to sign-in resolves before standing', async ({ wasHosted, isHosted }) => {
+      mocks.hosted = wasHosted;
       const { result, rerender } = renderHook(() => useCashuWallet());
       await waitFor(() => expect(result.current.wallet).not.toBeNull());
-      const [hosted] = mocks.walletDeps2;
+      const [previous] = mocks.walletDeps2;
       const pubkey = mocks.pubkey;
 
       mocks.pubkey = undefined;
       mocks.hosted = false;
       mocks.authPending = true;
       rerender();
-      expect(hosted.released?.()).toBe(false);
+      expect(previous.released?.()).toBe(false);
 
       mocks.pubkey = pubkey;
+      mocks.hosted = isHosted;
       mocks.authPending = false;
       mocks.enforcement = 'unknown';
       rerender();
 
       expect(result.current.wallet).toBeNull();
-      expect(hosted.released?.()).toBe(true);
+      expect(previous.paused?.()).toBe(true);
+      expect(previous.released?.()).toBe(true);
       expect(mocks.walletDeps).toHaveLength(1);
     });
 
