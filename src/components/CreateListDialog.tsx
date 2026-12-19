@@ -21,6 +21,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CircleNotch as Loader2, List, X } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { useAppContext } from '@/hooks/useAppContext';
+import { getEventLookupRelayUrls } from '@/config/relays';
 import { slugifyListName } from '@/lib/listFormUtils';
 
 interface CreateListDialogProps {
@@ -33,6 +35,14 @@ export function CreateListDialog({ open, onClose }: CreateListDialogProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useCurrentUser();
+  const { config } = useAppContext();
+  const listLookupRelays = getEventLookupRelayUrls({
+    configuredRelayUrls: [
+      ...(config.relayUrls || [config.relayUrl]),
+      ...(config.customRelayUrls ?? []),
+    ],
+    disabledRelayUrls: config.disabledPresetUrls,
+  });
   const createList = useCreateVideoList();
 
   const [name, setName] = useState('');
@@ -86,6 +96,7 @@ export function CreateListDialog({ open, onClose }: CreateListDialogProps) {
         videoCoordinates: [], // Start with empty list
         tags: tags.length > 0 ? tags : undefined,
         playOrder,
+        relays: listLookupRelays,
       });
 
       toast({
