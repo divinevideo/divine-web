@@ -99,4 +99,27 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(performance).toContain('"inp":{"value":45,"unit":"millisecond"}');
   expect(performance).toContain('"http.response.status_code":200');
   expect(performance).toContain('"content.outcome":"ready"');
+
+  const earlierId = Sentry.captureMessage('Earlier browser diagnostic');
+  const removalId = Sentry.captureEvent({
+    type: undefined,
+    message: 'HTTP Client Error with status code: 503',
+    request: { url: removalUrl, method: 'DELETE' },
+    contexts: { response: { status_code: 503 } },
+  });
+  expect(await Sentry.flush(1_000)).toBe(true);
+  const laterId = Sentry.captureMessage('Later browser diagnostic');
+  expect(await Sentry.flush(1_000)).toBe(true);
+
+  const bodies = fetch.mock.calls.map(([, options]) => {
+    const body = options?.body;
+    return body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body);
+  });
+  const removal = bodies.find((body) => body.startsWith(`{"event_id":"${removalId}"`));
+  const later = bodies.find((body) => body.startsWith(`{"event_id":"${laterId}"`));
+  expect(removal).toContain(removalUrl);
+  expect(removal).toContain('"status_code":503');
+  expect(later).toContain('Later browser diagnostic');
+  expect(later).toContain(earlierId);
+  expect(later).not.toContain(removalId);
 });

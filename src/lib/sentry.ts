@@ -251,6 +251,7 @@ export function initializeSentry() {
   }
   const sendPerformance = isDev || ['divine.video', 'www.divine.video'].includes(window.location.hostname);
 
+  const lightningRemovalReports = new WeakSet<object>();
   Sentry.init({
     dsn,
     transport: options => makeSentryPerformanceTransport(options, sendPerformance),
@@ -295,9 +296,10 @@ export function initializeSentry() {
       Sentry.captureConsoleIntegration({ levels: ['error', 'warn'] }),
     ],
 
-    beforeBreadcrumb(breadcrumb) {
+    beforeBreadcrumb(breadcrumb, hint) {
       if (shouldDropKeyExportBreadcrumb(breadcrumb)) return null;
       if (shouldDropLightningAddressRemovalBreadcrumb(breadcrumb)) return null;
+      if (breadcrumb.category === 'sentry.event' && lightningRemovalReports.has(hint?.event)) return null;
       const data = breadcrumb.data ? { ...breadcrumb.data } : undefined;
       if (data) {
         for (const key of ['url', 'from', 'to']) {
@@ -394,19 +396,21 @@ export function initializeSentry() {
       const removal = getLightningAddressRemovalHttpClientDetails(event);
       if (removal) {
         const { request, statusCode } = removal;
-        return {
+        const report = {
           type: event.type,
           event_id: event.event_id,
           timestamp: event.timestamp,
           environment: event.environment,
           release: event.release,
           platform: event.platform,
-          level: 'error',
+          level: 'error' as const,
           message: statusCode === null ? 'Lightning address removal failed' : `HTTP Client Error with status code: ${statusCode}`,
           request,
           contexts: statusCode === null ? undefined : { response: { status_code: statusCode } },
           fingerprint: getHttpClientEventFingerprint(event) ?? undefined,
         };
+        lightningRemovalReports.add(report);
+        return report;
       }
 
       if (shouldDropHandledMediaHttpClientEvent(event)) {

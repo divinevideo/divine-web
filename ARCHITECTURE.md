@@ -738,7 +738,8 @@ holds no Lightning or network code.
   work cannot invoke the prompting signer. Resuming a paused hosted
   wallet queues a fresh registration sync after any sync already running,
   in case the removal finished while the wallet was paused.
-  Sentry drops expected 401 and 429 responses and omits removal breadcrumbs.
+  Sentry drops expected 401 and 429 responses and omits breadcrumbs for the
+  removal request and its error report.
   Unexpected removal responses retain the HTTP diagnostic without account
   identifiers or session context.
   The hook is mounted only where the wallet is switched on
