@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { SmartLink } from '@/components/SmartLink';
-import { ArrowLeft, GridFour as Grid3X3, List, Rss } from '@phosphor-icons/react';
+import { ArrowLeft, ChartLineUp, GridFour as Grid3X3, List, Rss } from '@phosphor-icons/react';
 import { useHead, useSeoMeta } from '@unhead/react';
 import { feedUrls } from '@/lib/feedUrls';
 import { VideoFeed } from '@/components/VideoFeed';
@@ -15,10 +15,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import { useFeedSort } from '@/hooks/useFeedSort';
 import type { SortMode } from '@/types/nostr';
-import { EXTENDED_SORT_MODES as SORT_MODES } from '@/lib/constants/sortModes';
+import { EXTENDED_SORT_MODES } from '@/lib/constants/sortModes';
 import { getCategoryConfig } from '@/lib/constants/categories';
 
 type ViewMode = 'feed' | 'grid';
+
+// With no sort chosen, getFetchOptions in useInfiniteVideosFunnelcake sends
+// sort=trending for category feeds. The API itself defaults to recent.
+const CATEGORY_SORT_MODES = EXTENDED_SORT_MODES.map(mode =>
+  mode.value === undefined
+    ? { ...mode, label: 'Trending', description: 'Trending videos in this category', icon: ChartLineUp }
+    : mode
+);
 
 export function CategoryPage() {
   const { t } = useTranslation();
@@ -26,7 +34,7 @@ export function CategoryPage() {
   const categoryName = name || '';
   const config = getCategoryConfig(categoryName);
   const [viewMode, setViewMode] = useState<ViewMode>('feed');
-  const [sortMode, setSortMode] = useFeedSort(SORT_MODES, 'classic');
+  const [sortMode, setSortMode] = useFeedSort(CATEGORY_SORT_MODES);
 
   const displayName = config?.label || categoryName;
   const emoji = config?.emoji || '';
@@ -148,7 +156,7 @@ export function CategoryPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {SORT_MODES.map(mode => (
+                  {CATEGORY_SORT_MODES.map(mode => (
                     <SelectItem key={mode.value || 'recent'} value={mode.value || 'recent'}>
                       <div className="flex items-center gap-2">
                         <mode.icon className="h-4 w-4" />
