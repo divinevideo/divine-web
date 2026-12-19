@@ -283,8 +283,6 @@
     "tagsLabel": "タグ（発見用）",
     "tagsPlaceholder": "コメディ、おもしろ、動物...",
     "addTagButton": "追加",
-    "collaborativeLabel": "共同編集リスト",
-    "collaborativeHelp": "他のユーザーがこのリストに動画を追加できるようにします",
     "cancelButton": "キャンセル",
     "creatingButton": "作成中...",
     "createButton": "リストを作成",
@@ -316,8 +314,11 @@
     "tagsLabel": "タグ（発見用）",
     "tagsPlaceholder": "コメディ、おもしろ、動物...",
     "addTagButton": "追加",
-    "collaborativeLabel": "共同編集リスト",
-    "collaborativeHelp": "他のユーザーがこのリストに動画を追加できるようにします",
+    "collaboratorsLabel": "コラボレーター",
+    "collaboratorsHelp": "コラボレーターとして追加した人は、このリストの動画を引き続き変更できます。",
+    "removeCollaboratorsButton": "コラボレーターを削除",
+    "collaboratorsRemovedHelp": "保存するとコラボレーターはアクセスできなくなります。",
+    "keepCollaboratorsButton": "残す",
     "cancelButton": "キャンセル",
     "savingButton": "保存中...",
     "saveButton": "変更を保存",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWCでの支払いに失敗しました",
     "weblnFailedTitle": "WebLNでの支払いに失敗しました",
     "railFailedDescription": "{{error}}。別の支払い方法を試します。",
-    "failedTitle": "Zapに失敗しました"
+    "weblnRetryFailedDescription": "ブラウザウォレットで支払えませんでした。下のインボイスをスキャンまたはコピーして支払ってください。",
+    "walletStorageFailedTitle": "ウォレットを保存できませんでした。",
+    "walletStorageFailedDescription": "サトシを送る前にブラウザの保存に失敗しました。空き容量を増やすか、もう一度お試しください。",
+    "failedTitle": "Zapに失敗しました",
+    "recentZapsSummary": "最近のZap · {{total}} sats",
+    "loadMoreZaps": "さらにZapを読み込む",
+    "cashuNutzapLabel": "Cashu Nutzap",
+    "cashuProofsNote": "Cashuプルーフはクリエイターのウォレット向けに検証されます。",
+    "cashuProofsSummary": "クリエイターのウォレット向けCashu証明 · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "ウォレット設定",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "秘密鍵のようなので、検索しませんでした。秘密鍵はサインインのときだけ入力し、誰にも共有しないでください。"
+  },
+  "series": {
+    "label": "シリーズ",
+    "chipLabel": "{{name}} · 第{{episode}}話 / 全{{total}}話",
+    "episodeShort": "第{{number}}話",
+    "episodeCount_one": "{{count}}話",
+    "episodeCount_other": "{{count}}話",
+    "episodesInSeries": "エピソード一覧",
+    "backToCreatorSeries": "{{name}}のシリーズに戻る",
+    "allEpisodesAria": "すべてのエピソード",
+    "allShort": "一覧",
+    "episodeButtonAria": "第{{number}}話",
+    "episodeTitleFallback": "第{{number}}話",
+    "newBadge": "新着",
+    "nowPlaying": "再生中",
+    "watched": "視聴済み",
+    "unavailable": "利用できません",
+    "startNudgePrompt": "第{{episode}}話から見ていますか？",
+    "startFromFirstButton": "第1話から見る",
+    "dismissNudgeAria": "閉じる",
+    "notifySubscribeAria": "第{{episode}}話が公開されたら通知する",
+    "notifyErrorTitle": "通知を更新できませんでした",
+    "notifyErrorDescription": "リレーへの接続で問題が発生しました。もう一度試しますか？"
   }
 }

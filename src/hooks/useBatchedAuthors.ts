@@ -96,6 +96,7 @@ export function useBatchedAuthors(pubkeys: string[]) {
                 about: user.profile?.about,
                 nip05: user.profile?.nip05,
                 lud16: user.profile?.lud16,
+                lud06: user.profile?.lud06 || undefined,
                 website: user.profile?.website,
               };
 

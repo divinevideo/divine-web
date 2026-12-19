@@ -283,8 +283,6 @@
     "tagsLabel": "Tags (pour la découverte)",
     "tagsPlaceholder": "comédie, drôle, animaux...",
     "addTagButton": "Ajouter",
-    "collaborativeLabel": "Liste collaborative",
-    "collaborativeHelp": "Permets à d'autres d'ajouter des vidéos à cette liste",
     "cancelButton": "Annuler",
     "creatingButton": "Création...",
     "createButton": "Créer la liste",
@@ -316,8 +314,11 @@
     "tagsLabel": "Tags (pour la découverte)",
     "tagsPlaceholder": "comédie, drôle, animaux...",
     "addTagButton": "Ajouter",
-    "collaborativeLabel": "Liste collaborative",
-    "collaborativeHelp": "Permets à d'autres d'ajouter des vidéos à cette liste",
+    "collaboratorsLabel": "Collaborateurs",
+    "collaboratorsHelp": "Les personnes que tu as ajoutées comme collaborateurs peuvent toujours modifier les vidéos de cette liste.",
+    "removeCollaboratorsButton": "Retirer les collaborateurs",
+    "collaboratorsRemovedHelp": "Les collaborateurs perdent leur accès quand tu enregistres.",
+    "keepCollaboratorsButton": "Les garder",
     "cancelButton": "Annuler",
     "savingButton": "Enregistrement...",
     "saveButton": "Enregistrer",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "Échec du paiement NWC",
     "weblnFailedTitle": "Échec du paiement WebLN",
     "railFailedDescription": "{{error}}. On essaie un autre moyen de paiement.",
-    "failedTitle": "Échec du zap"
+    "weblnRetryFailedDescription": "Votre portefeuille de navigateur n'a pas payé. Scannez ou copiez la facture ci-dessous pour payer.",
+    "walletStorageFailedTitle": "Impossible d'enregistrer le portefeuille.",
+    "walletStorageFailedDescription": "Le stockage du navigateur a échoué avant l'envoi de sats. Libérez de l'espace ou réessayez.",
+    "failedTitle": "Échec du zap",
+    "recentZapsSummary": "Zaps récents · {{total}} sats",
+    "loadMoreZaps": "Charger plus de zaps",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Les preuves Cashu sont vérifiées pour le portefeuille du créateur.",
+    "cashuProofsSummary": "Preuves Cashu pour le portefeuille du créateur · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Paramètres du portefeuille",
@@ -1741,5 +1750,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Ça ressemble à une clé secrète, donc on ne l’a pas recherchée. Saisis-la uniquement pour te connecter, et ne la partage jamais."
+  },
+  "series": {
+    "label": "Série",
+    "chipLabel": "{{name}} · Ép {{episode}} sur {{total}}",
+    "episodeShort": "Ép {{number}}",
+    "episodeCount_one": "{{count}} épisode",
+    "episodeCount_other": "{{count}} épisodes",
+    "episodesInSeries": "Épisodes dans l’ordre",
+    "backToCreatorSeries": "Retour aux séries de {{name}}",
+    "allEpisodesAria": "Tous les épisodes",
+    "allShort": "Tous",
+    "episodeButtonAria": "Épisode {{number}}",
+    "episodeTitleFallback": "Épisode {{number}}",
+    "newBadge": "Nouveau",
+    "nowPlaying": "En cours",
+    "watched": "Vu",
+    "unavailable": "Indisponible",
+    "startNudgePrompt": "Vous arrivez à l’ép {{episode}} ?",
+    "startFromFirstButton": "Commencer à l’ép 1",
+    "dismissNudgeAria": "Fermer",
+    "notifySubscribeAria": "M’avertir quand l’épisode {{episode}} sort",
+    "notifyErrorTitle": "Impossible de mettre à jour les notifications",
+    "notifyErrorDescription": "Souci de relais. Réessayer ?"
   }
 }

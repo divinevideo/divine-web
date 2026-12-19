@@ -283,8 +283,6 @@
     "tagsLabel": "Thẻ (để khám phá)",
     "tagsPlaceholder": "hài kịch, vui nhộn, động vật...",
     "addTagButton": "Thêm",
-    "collaborativeLabel": "Danh sách cộng tác",
-    "collaborativeHelp": "Cho phép người khác thêm video vào danh sách này",
     "cancelButton": "Hủy",
     "creatingButton": "Đang tạo...",
     "createButton": "Tạo danh sách",
@@ -316,8 +314,11 @@
     "tagsLabel": "Thẻ (để khám phá)",
     "tagsPlaceholder": "hài kịch, vui nhộn, động vật...",
     "addTagButton": "Thêm",
-    "collaborativeLabel": "Danh sách cộng tác",
-    "collaborativeHelp": "Cho phép người khác thêm video vào danh sách này",
+    "collaboratorsLabel": "Cộng tác viên",
+    "collaboratorsHelp": "Những người bạn đã thêm làm cộng tác viên vẫn có thể thay đổi video trong danh sách này.",
+    "removeCollaboratorsButton": "Xóa cộng tác viên",
+    "collaboratorsRemovedHelp": "Cộng tác viên sẽ mất quyền truy cập khi bạn lưu.",
+    "keepCollaboratorsButton": "Giữ lại",
     "cancelButton": "Hủy",
     "savingButton": "Đang lưu...",
     "saveButton": "Lưu thay đổi",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "Thanh toán NWC thất bại",
     "weblnFailedTitle": "Thanh toán WebLN thất bại",
     "railFailedDescription": "{{error}}. Đang thử cách thanh toán khác.",
-    "failedTitle": "Zap thất bại"
+    "weblnRetryFailedDescription": "Ví trình duyệt chưa thanh toán. Quét hoặc sao chép hóa đơn bên dưới để trả.",
+    "walletStorageFailedTitle": "Không thể lưu ví.",
+    "walletStorageFailedDescription": "Bộ nhớ trình duyệt bị lỗi trước khi gửi sat nào. Giải phóng dung lượng hoặc thử lại.",
+    "failedTitle": "Zap thất bại",
+    "recentZapsSummary": "Zap gần đây · {{total}} sats",
+    "loadMoreZaps": "Tải thêm zap",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Bằng chứng Cashu được xác minh cho ví của nhà sáng tạo.",
+    "cashuProofsSummary": "Bằng chứng Cashu cho ví của người sáng tạo · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Cài đặt ví",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Trông giống khóa bí mật nên chúng tôi không tìm kiếm. Chỉ nhập khóa này khi đăng nhập và đừng bao giờ chia sẻ nó."
+  },
+  "series": {
+    "label": "Loạt video",
+    "chipLabel": "{{name}} · Tập {{episode}} / {{total}}",
+    "episodeShort": "Tập {{number}}",
+    "episodeCount_one": "{{count}} tập",
+    "episodeCount_other": "{{count}} tập",
+    "episodesInSeries": "Các tập theo thứ tự",
+    "backToCreatorSeries": "Quay lại loạt video của {{name}}",
+    "allEpisodesAria": "Tất cả các tập",
+    "allShort": "Tất cả",
+    "episodeButtonAria": "Tập {{number}}",
+    "episodeTitleFallback": "Tập {{number}}",
+    "newBadge": "Mới",
+    "nowPlaying": "Đang phát",
+    "watched": "Đã xem",
+    "unavailable": "Không khả dụng",
+    "startNudgePrompt": "Bắt đầu từ Tập {{episode}}?",
+    "startFromFirstButton": "Xem từ Tập 1",
+    "dismissNudgeAria": "Đóng",
+    "notifySubscribeAria": "Báo cho tôi khi có Tập {{episode}}",
+    "notifyErrorTitle": "Không thể cập nhật thông báo",
+    "notifyErrorDescription": "Relay đang gặp trục trặc. Thử lại nhé?"
   }
 }

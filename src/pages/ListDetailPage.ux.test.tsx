@@ -51,6 +51,7 @@ vi.mock('@tanstack/react-query', () => ({
           memberCount: 2,
           public: true,
           playOrder: 'chronological',
+          sourceTags: [['d', 'favorites']],
         },
         isLoading: false,
       };

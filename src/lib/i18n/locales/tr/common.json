@@ -283,8 +283,6 @@
     "tagsLabel": "Etiketler (keşif için)",
     "tagsPlaceholder": "komedi, komik, hayvanlar...",
     "addTagButton": "Ekle",
-    "collaborativeLabel": "Ortak Liste",
-    "collaborativeHelp": "Başkalarının da bu listeye video eklemesine izin ver",
     "cancelButton": "İptal",
     "creatingButton": "Oluşturuluyor...",
     "createButton": "Liste Oluştur",
@@ -316,8 +314,11 @@
     "tagsLabel": "Etiketler (keşif için)",
     "tagsPlaceholder": "komedi, komik, hayvanlar...",
     "addTagButton": "Ekle",
-    "collaborativeLabel": "Ortak Liste",
-    "collaborativeHelp": "Başkalarının da bu listeye video eklemesine izin ver",
+    "collaboratorsLabel": "Ortak çalışanlar",
+    "collaboratorsHelp": "Ortak çalışan olarak eklediğin kişiler bu listedeki videoları hâlâ değiştirebilir.",
+    "removeCollaboratorsButton": "Ortak çalışanları kaldır",
+    "collaboratorsRemovedHelp": "Kaydettiğinde ortak çalışanların erişimi kalkar.",
+    "keepCollaboratorsButton": "Kalsınlar",
     "cancelButton": "İptal",
     "savingButton": "Kaydediliyor...",
     "saveButton": "Değişiklikleri Kaydet",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWC ödemesi başarısız oldu",
     "weblnFailedTitle": "WebLN ödemesi başarısız oldu",
     "railFailedDescription": "{{error}}. Başka bir ödeme yolu deniyoruz.",
-    "failedTitle": "Zap başarısız oldu"
+    "weblnRetryFailedDescription": "Tarayıcı cüzdanın ödemeyi yapmadı. Ödemek için aşağıdaki faturayı tara veya kopyala.",
+    "walletStorageFailedTitle": "Cüzdan kaydedilemedi.",
+    "walletStorageFailedDescription": "Hiç sat gönderilmeden önce tarayıcı depolaması başarısız oldu. Yer aç veya tekrar dene.",
+    "failedTitle": "Zap başarısız oldu",
+    "recentZapsSummary": "Son zapler · {{total}} sats",
+    "loadMoreZaps": "Daha fazla zap yükle",
+    "cashuNutzapLabel": "Cashu nutzap",
+    "cashuProofsNote": "Cashu kanıtları üreticinin cüzdanı için doğrulanır.",
+    "cashuProofsSummary": "İçerik üreticisinin cüzdanı için Cashu kanıtları · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Cüzdan Ayarları",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Bu bir gizli anahtara benziyor, bu yüzden aramadık. Onu yalnızca giriş yaparken gir ve asla kimseyle paylaşma."
+  },
+  "series": {
+    "label": "Seri",
+    "chipLabel": "{{name}} · Böl {{episode}} / {{total}}",
+    "episodeShort": "Böl {{number}}",
+    "episodeCount_one": "{{count}} bölüm",
+    "episodeCount_other": "{{count}} bölüm",
+    "episodesInSeries": "Sıralı bölümler",
+    "backToCreatorSeries": "{{name}} serilerine dön",
+    "allEpisodesAria": "Tüm bölümler",
+    "allShort": "Tümü",
+    "episodeButtonAria": "Bölüm {{number}}",
+    "episodeTitleFallback": "Bölüm {{number}}",
+    "newBadge": "Yeni",
+    "nowPlaying": "Oynatılıyor",
+    "watched": "İzlendi",
+    "unavailable": "Kullanılamıyor",
+    "startNudgePrompt": "Böl {{episode}} ile mi başlıyorsun?",
+    "startFromFirstButton": "Böl 1’den başla",
+    "dismissNudgeAria": "Kapat",
+    "notifySubscribeAria": "Bölüm {{episode}} çıktığında bana bildir",
+    "notifyErrorTitle": "Bildirimler güncellenemedi",
+    "notifyErrorDescription": "Aktarıcı sorunu oluştu. Tekrar dene?"
   }
 }

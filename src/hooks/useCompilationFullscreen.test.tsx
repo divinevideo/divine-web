@@ -29,5 +29,5 @@ it('finds the requested clip past a page that adds no visible videos', () => {
   expect(fullscreen.enterFullscreen).not.toHaveBeenCalled();
 
   rerender({ videos: [first, target], hasNextPage: false, fetchNextPage, pageProgress: 3 });
-  expect(fullscreen.enterFullscreen).toHaveBeenCalledWith([first, target], 1);
+  expect(fullscreen.enterFullscreen).toHaveBeenCalledWith([first, target], 1, undefined);
 });

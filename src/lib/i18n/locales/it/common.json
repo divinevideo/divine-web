@@ -283,8 +283,6 @@
     "tagsLabel": "Tag (per la scoperta)",
     "tagsPlaceholder": "comicità, divertente, animali...",
     "addTagButton": "Aggiungi",
-    "collaborativeLabel": "Lista collaborativa",
-    "collaborativeHelp": "Permetti ad altri di aggiungere video a questa lista",
     "cancelButton": "Annulla",
     "creatingButton": "Creazione...",
     "createButton": "Crea lista",
@@ -316,8 +314,11 @@
     "tagsLabel": "Tag (per la scoperta)",
     "tagsPlaceholder": "comicità, divertente, animali...",
     "addTagButton": "Aggiungi",
-    "collaborativeLabel": "Lista collaborativa",
-    "collaborativeHelp": "Permetti ad altri di aggiungere video a questa lista",
+    "collaboratorsLabel": "Collaboratori",
+    "collaboratorsHelp": "Le persone che hai aggiunto come collaboratori possono ancora modificare i video di questa lista.",
+    "removeCollaboratorsButton": "Rimuovi collaboratori",
+    "collaboratorsRemovedHelp": "I collaboratori perdono l'accesso quando salvi.",
+    "keepCollaboratorsButton": "Mantienili",
     "cancelButton": "Annulla",
     "savingButton": "Salvataggio...",
     "saveButton": "Salva modifiche",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "Pagamento NWC non riuscito",
     "weblnFailedTitle": "Pagamento WebLN non riuscito",
     "railFailedDescription": "{{error}}. Proviamo un altro modo di pagare.",
-    "failedTitle": "Zap non riuscito"
+    "weblnRetryFailedDescription": "Il portafoglio del browser non ha pagato. Scansiona o copia la fattura qui sotto per pagare.",
+    "walletStorageFailedTitle": "Impossibile salvare il portafoglio.",
+    "walletStorageFailedDescription": "L'archiviazione del browser non è riuscita prima dell'invio dei sat. Libera spazio o riprova.",
+    "failedTitle": "Zap non riuscito",
+    "recentZapsSummary": "Zap recenti · {{total}} sats",
+    "loadMoreZaps": "Carica altri zap",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Le prove Cashu sono verificate per il wallet del creator.",
+    "cashuProofsSummary": "Prove Cashu per il portafoglio del creatore · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Impostazioni wallet",
@@ -1741,5 +1750,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Sembra una chiave segreta, quindi non l'abbiamo cercata. Inseriscila solo per accedere e non condividerla mai."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Ep {{episode}} di {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episodio",
+    "episodeCount_other": "{{count}} episodi",
+    "episodesInSeries": "Episodi in ordine",
+    "backToCreatorSeries": "Torna alle serie di {{name}}",
+    "allEpisodesAria": "Tutti gli episodi",
+    "allShort": "Tutti",
+    "episodeButtonAria": "Episodio {{number}}",
+    "episodeTitleFallback": "Episodio {{number}}",
+    "newBadge": "Nuovo",
+    "nowPlaying": "In riproduzione",
+    "watched": "Visto",
+    "unavailable": "Non disponibile",
+    "startNudgePrompt": "Inizi dall’Ep {{episode}}?",
+    "startFromFirstButton": "Inizia dall’Ep 1",
+    "dismissNudgeAria": "Chiudi",
+    "notifySubscribeAria": "Avvisami quando esce l’episodio {{episode}}",
+    "notifyErrorTitle": "Impossibile aggiornare le notifiche",
+    "notifyErrorDescription": "Problema con il relay. Riprovare?"
   }
 }

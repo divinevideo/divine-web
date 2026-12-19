@@ -1,10 +1,12 @@
 // ABOUTME: NIP-57 zap requests and LNURL invoices for a video or profile target
 // ABOUTME: Works from profile metadata alone, so it does not need the creator's raw kind 0 event
 
+import { bech32 } from '@scure/base';
 import { decode as decodeBolt11 } from 'light-bolt11-decoder';
-import { nip57, type Event, type EventTemplate } from 'nostr-tools';
+import type { EventTemplate } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 
+import { isValidXOnlyPubkey } from '@/lib/cashu/keys';
 import { zapTargetCoordinate, type ZapTarget } from '@/lib/zaps/zapTarget';
 
 export interface LightningAddress {
@@ -12,20 +14,136 @@ export interface LightningAddress {
   lud06?: string;
 }
 
-/**
- * The creator's zap callback URL, or null when they cannot receive NIP-57 zaps.
- *
- * `nip57.getZapEndpoint` only reads `content`, so profile metadata from the
- * REST API is enough.
- */
-export async function resolveZapEndpoint(address: LightningAddress): Promise<string | null> {
-  if (!address.lud16 && !address.lud06) return null;
-  const metadata = { content: JSON.stringify({ lud16: address.lud16, lud06: address.lud06 }) };
+export interface ZapProviderInfo {
+  callback: string;
+  nostrPubkey: string;
+}
+
+function decodeLnurlBech32(lud06: string): string | null {
   try {
-    return await nip57.getZapEndpoint(metadata as Event);
+    const { prefix, words } = bech32.decode(lud06, 2048);
+    if (prefix !== 'lnurl') return null;
+    return new TextDecoder('utf-8', { fatal: true }).decode(bech32.fromWords(words));
   } catch {
     return null;
   }
+}
+
+function resolveLnurlPayUrl(address: LightningAddress): string | null {
+  const lud16 = address.lud16?.trim();
+  if (lud16) {
+    const parts = lud16.split('@');
+    if (parts.length === 2 && parts[0] && parts[1] && !parts[0].includes('/') && !parts[1].includes('/')) {
+      try {
+        const url = new URL(`/.well-known/lnurlp/${encodeURIComponent(parts[0])}`, `https://${parts[1]}`);
+        if (url.protocol === 'https:') return url.toString();
+      } catch {
+        // Fall through to lud06 if present.
+      }
+    }
+  }
+
+  const lud06 = address.lud06?.trim();
+  if (lud06) {
+    const decoded = decodeLnurlBech32(lud06);
+    if (decoded) {
+      try {
+        const url = new URL(decoded);
+        if (url.protocol === 'https:') return url.toString();
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  return null;
+}
+
+const LNURL_TIMEOUT_MS = 8000;
+
+interface LnurlPayMetadata {
+  allowsNostr?: unknown;
+  nostrPubkey?: unknown;
+  callback?: unknown;
+}
+
+async function fetchLnurlPayMetadata(
+  address: LightningAddress,
+  signal?: AbortSignal,
+): Promise<LnurlPayMetadata | null> {
+  const lnurl = resolveLnurlPayUrl(address);
+  if (!lnurl) return null;
+
+  const timeoutSignal = AbortSignal.timeout(LNURL_TIMEOUT_MS);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+
+  const response = await fetch(lnurl, {
+    signal: combinedSignal,
+    headers: { Accept: 'application/json' },
+  });
+  if (response.status >= 500 || response.status === 408 || response.status === 429) {
+    throw new Error(`LNURL provider unavailable (HTTP ${response.status})`);
+  }
+  if (!response.ok) return null;
+  return await response.json() as LnurlPayMetadata;
+}
+
+/**
+ * Resolve the creator's NIP-57 LNURL-pay callback URL and authorized receipt
+ * signing key (`nostrPubkey`), or null when they cannot receive NIP-57 zaps.
+ */
+export async function resolveZapProviderInfo(
+  address: LightningAddress,
+  signal?: AbortSignal,
+): Promise<ZapProviderInfo | null> {
+  const body = await fetchLnurlPayMetadata(address, signal).catch(() => {
+    signal?.throwIfAborted();
+    return null;
+  });
+  if (body?.allowsNostr !== true) return null;
+  if (typeof body.callback !== 'string' || typeof body.nostrPubkey !== 'string') return null;
+
+  const nostrPubkey = body.nostrPubkey.trim().toLowerCase();
+  if (!isValidXOnlyPubkey(nostrPubkey)) return null;
+
+  let callbackUrl: URL;
+  try {
+    callbackUrl = new URL(body.callback);
+  } catch {
+    return null;
+  }
+  if (callbackUrl.protocol !== 'https:') return null;
+
+  return {
+    callback: callbackUrl.toString(),
+    nostrPubkey,
+  };
+}
+
+/**
+ * Resolve the creator's LNURL `nostrPubkey` for verifying historical NIP-57
+ * receipts even when the endpoint no longer accepts new zaps (`allowsNostr`
+ * disabled or callback removed).
+ */
+export async function resolveZapReceiptAuthorizer(
+  address: LightningAddress,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const body = await fetchLnurlPayMetadata(address, signal);
+  if (typeof body?.nostrPubkey !== 'string') return null;
+  const nostrPubkey = body.nostrPubkey.trim().toLowerCase();
+  return isValidXOnlyPubkey(nostrPubkey) ? nostrPubkey : null;
+}
+
+/**
+ * The creator's zap callback URL, or null when they cannot receive NIP-57 zaps.
+ */
+export async function resolveZapEndpoint(
+  address: LightningAddress,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const info = await resolveZapProviderInfo(address, signal);
+  return info?.callback ?? null;
 }
 
 export function buildZapRequest(params: {

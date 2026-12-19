@@ -143,23 +143,23 @@ export function FAQPage() {
                 </div>
               </FAQQuestion>
 
-              <FAQQuestion value="classic-vines" question="How many archived videos have been imported?">
+              <FAQQuestion value="classic-vines" question="How many archived videos have been restored?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    So far, we've successfully imported from the Internet Archive:
+                    We've finished our archive import run and restored <strong>125 million classic Vines</strong>{' '}
+                    from the preservation work of ArchiveTeam and the Internet Archive. Read more on{' '}
+                    <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
+                      the Vine archive page
+                    </Link>
+                    .
                   </p>
-                  <ul className="list-disc list-inside space-y-1 ml-4">
-                    <li><strong>Hundreds of thousands of archived videos</strong></li>
-                    <li><strong>98,572 restored Vine accounts</strong></li>
-                  </ul>
 
                   <p className="font-semibold mt-4">
-                    Not all old videos are recovered yet
+                    Why isn't every single Vine ever made in the archive?
                   </p>
                   <p>
-                    The recovery effort is ongoing. Many more videos likely exist in various archives,
-                    including the Common Crawl dataset (the same data AI companies use for training).
-                    However, working through Common Crawl has been beyond the scope of this project so far.
+                    ArchiveTeam and the Internet Archive rescued a huge share of Vine before the 2017 shutdown,
+                    but not every video ever posted was reachable before the servers went dark.
                   </p>
 
                   <p className="font-semibold mt-4">
@@ -242,19 +242,21 @@ export function FAQPage() {
               <FAQQuestion value="missing-vine" question="Where is a specific video I'm looking for?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    We're actively working to load more archived videos into the system, but unfortunately
-                    the archive team was only able to save a small percentage of videos that existed on
-                    the original Vine platform.
+                    We've finished importing our preserved Vine archive—restoring 125 million classic Vines—but
+                    unfortunately volunteer archivists could only save what was reachable before Vine shut down.
                   </p>
                   <p>
                     <strong>Many videos are lost to history.</strong> Some may only exist on Twitter's
-                    servers but are no longer publicly accessible. When Twitter shut down Vine in 2017,
+                    servers and are no longer publicly accessible. When Twitter shut down Vine in 2017,
                     not all content was archived, and much of it disappeared permanently.
                   </p>
                   <p>
-                    If you're looking for a specific video that isn't on Divine, it's possible it was never
-                    archived or has been lost. However, we continue to search for and import recovered
-                    videos as new archives are discovered.
+                    If you're looking for a specific video that isn't on Divine, it was likely never
+                    preserved in the public archives. You can read more on{' '}
+                    <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
+                      the Vine archive page
+                    </Link>
+                    .
                   </p>
                 </div>
               </FAQQuestion>

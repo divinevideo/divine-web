@@ -11,6 +11,17 @@ export function isHex64(value: unknown): value is string {
   return typeof value === 'string' && HEX_64.test(value);
 }
 
+/** Whether `value` is a canonical 64-char lowercase hex BIP-340 x-only public key on secp256k1. */
+export function isValidXOnlyPubkey(value: unknown): value is string {
+  if (!isHex64(value)) return false;
+  try {
+    schnorr.utils.lift_x(BigInt(`0x${value}`));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The 33-byte compressed key to put in a NUT-11 `data` field.
  *
@@ -22,12 +33,7 @@ export function isHex64(value: unknown): value is string {
 export function normalizeLockPubkey(input: string): string {
   const value = input.trim().toLowerCase();
   const compressed = HEX_64.test(value) ? `02${value}` : value;
-  if (!COMPRESSED.test(compressed)) {
-    throw new Error('Invalid P2PK public key');
-  }
-  try {
-    schnorr.utils.lift_x(BigInt(`0x${compressed.slice(2)}`));
-  } catch {
+  if (!COMPRESSED.test(compressed) || !isValidXOnlyPubkey(compressed.slice(2))) {
     throw new Error('Invalid P2PK public key');
   }
   return compressed;

@@ -283,8 +283,6 @@
     "tagsLabel": "Taggar (för upptäckt)",
     "tagsPlaceholder": "humor, roligt, djur...",
     "addTagButton": "Lägg till",
-    "collaborativeLabel": "Samarbetslista",
-    "collaborativeHelp": "Låt andra lägga till videor i den här listan",
     "cancelButton": "Avbryt",
     "creatingButton": "Skapar...",
     "createButton": "Skapa lista",
@@ -316,8 +314,11 @@
     "tagsLabel": "Taggar (för upptäckt)",
     "tagsPlaceholder": "humor, roligt, djur...",
     "addTagButton": "Lägg till",
-    "collaborativeLabel": "Samarbetslista",
-    "collaborativeHelp": "Låt andra lägga till videor i den här listan",
+    "collaboratorsLabel": "Medarbetare",
+    "collaboratorsHelp": "Personer du har lagt till som medarbetare kan fortfarande ändra videorna i den här listan.",
+    "removeCollaboratorsButton": "Ta bort medarbetare",
+    "collaboratorsRemovedHelp": "Medarbetarna förlorar åtkomsten när du sparar.",
+    "keepCollaboratorsButton": "Behåll dem",
     "cancelButton": "Avbryt",
     "savingButton": "Sparar...",
     "saveButton": "Spara ändringar",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWC-betalningen misslyckades",
     "weblnFailedTitle": "WebLN-betalningen misslyckades",
     "railFailedDescription": "{{error}}. Vi provar ett annat sätt att betala.",
-    "failedTitle": "Zappen misslyckades"
+    "weblnRetryFailedDescription": "Din webbläsarplånbok betalade inte. Skanna eller kopiera fakturan nedan för att betala.",
+    "walletStorageFailedTitle": "Plånboken kunde inte spara.",
+    "walletStorageFailedDescription": "Webbläsarens lagring misslyckades innan några sats skickades. Frigör utrymme eller försök igen.",
+    "failedTitle": "Zappen misslyckades",
+    "recentZapsSummary": "Senaste zaps · {{total}} sats",
+    "loadMoreZaps": "Ladda fler zaps",
+    "cashuNutzapLabel": "Cashu-nutzap",
+    "cashuProofsNote": "Cashu-bevis verifieras för skaparens plånbok.",
+    "cashuProofsSummary": "Cashu-bevis för skaparens plånbok · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Plånboksinställningar",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Det där ser ut som en hemlig nyckel, så vi sökte inte efter den. Ange den bara när du loggar in och dela den aldrig."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Avsn {{episode}} av {{total}}",
+    "episodeShort": "Avsn {{number}}",
+    "episodeCount_one": "{{count}} avsnitt",
+    "episodeCount_other": "{{count}} avsnitt",
+    "episodesInSeries": "Avsnitt i ordning",
+    "backToCreatorSeries": "Tillbaka till {{name}}s serier",
+    "allEpisodesAria": "Alla avsnitt",
+    "allShort": "Alla",
+    "episodeButtonAria": "Avsnitt {{number}}",
+    "episodeTitleFallback": "Avsnitt {{number}}",
+    "newBadge": "Nytt",
+    "nowPlaying": "Spelar",
+    "watched": "Sett",
+    "unavailable": "Ej tillgängligt",
+    "startNudgePrompt": "Hoppar in på Avsn {{episode}}?",
+    "startFromFirstButton": "Börja från Avsn 1",
+    "dismissNudgeAria": "Stäng",
+    "notifySubscribeAria": "Meddela mig när avsnitt {{episode}} släpps",
+    "notifyErrorTitle": "Kunde inte uppdatera aviseringar",
+    "notifyErrorDescription": "Reläproblem kom i vägen. Försök igen?"
   }
 }

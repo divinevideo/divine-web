@@ -283,8 +283,6 @@
     "tagsLabel": "Tag (untuk penemuan)",
     "tagsPlaceholder": "komedi, lucu, haiwan...",
     "addTagButton": "Tambah",
-    "collaborativeLabel": "Senarai Kolaboratif",
-    "collaborativeHelp": "Benarkan orang lain menambah video ke senarai ini",
     "cancelButton": "Batal",
     "creatingButton": "Mencipta...",
     "createButton": "Cipta Senarai",
@@ -316,8 +314,11 @@
     "tagsLabel": "Tag (untuk penemuan)",
     "tagsPlaceholder": "komedi, lucu, haiwan...",
     "addTagButton": "Tambah",
-    "collaborativeLabel": "Senarai Kolaboratif",
-    "collaborativeHelp": "Benarkan orang lain menambah video ke senarai ini",
+    "collaboratorsLabel": "Kolaborator",
+    "collaboratorsHelp": "Orang yang anda tambah sebagai kolaborator masih boleh menukar video dalam senarai ini.",
+    "removeCollaboratorsButton": "Buang kolaborator",
+    "collaboratorsRemovedHelp": "Kolaborator hilang akses apabila anda simpan.",
+    "keepCollaboratorsButton": "Kekalkan",
     "cancelButton": "Batal",
     "savingButton": "Menyimpan...",
     "saveButton": "Simpan Perubahan",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "Pembayaran NWC gagal",
     "weblnFailedTitle": "Pembayaran WebLN gagal",
     "railFailedDescription": "{{error}}. Mencuba cara bayaran lain.",
-    "failedTitle": "Zap gagal"
+    "weblnRetryFailedDescription": "Dompet pelayar anda tidak membayarnya. Imbas atau salin invois di bawah untuk membayar.",
+    "walletStorageFailedTitle": "Dompet tidak dapat disimpan.",
+    "walletStorageFailedDescription": "Storan pelayar gagal sebelum sebarang sat dihantar. Kosongkan ruang atau cuba lagi.",
+    "failedTitle": "Zap gagal",
+    "recentZapsSummary": "Zap terkini · {{total}} sats",
+    "loadMoreZaps": "Muat lagi zap",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Bukti Cashu disahkan untuk dompet pencipta.",
+    "cashuProofsSummary": "Bukti Cashu untuk dompet pencipta · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Tetapan Dompet",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Itu kelihatan seperti kunci rahsia, jadi kami tidak mencarinya. Masukkannya hanya untuk log masuk, dan jangan sesekali kongsikannya."
+  },
+  "series": {
+    "label": "Siri",
+    "chipLabel": "{{name}} · Ep {{episode}} daripada {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episod",
+    "episodeCount_other": "{{count}} episod",
+    "episodesInSeries": "Episod mengikut susunan",
+    "backToCreatorSeries": "Kembali ke siri {{name}}",
+    "allEpisodesAria": "Semua episod",
+    "allShort": "Semua",
+    "episodeButtonAria": "Episod {{number}}",
+    "episodeTitleFallback": "Episod {{number}}",
+    "newBadge": "Baharu",
+    "nowPlaying": "Sedang dimainkan",
+    "watched": "Sudah ditonton",
+    "unavailable": "Tidak tersedia",
+    "startNudgePrompt": "Mula di Ep {{episode}}?",
+    "startFromFirstButton": "Mula dari Ep 1",
+    "dismissNudgeAria": "Tutup",
+    "notifySubscribeAria": "Maklumkan saya apabila Episod {{episode}} keluar",
+    "notifyErrorTitle": "Tidak dapat mengemas kini pemberitahuan",
+    "notifyErrorDescription": "Masalah geganti berlaku. Cuba lagi?"
   }
 }

@@ -24,6 +24,7 @@ const RESERVED_LIST_DTAGS = new Set([
   'denylist',
   'deny-list',
   'deny list',
+  'notify',
 ]);
 
 export interface PeopleList {

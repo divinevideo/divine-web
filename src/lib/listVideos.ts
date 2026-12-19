@@ -8,7 +8,7 @@ import {
 } from '@/lib/parseVideoListFromEvent';
 import { parseVideoDataFromEvent } from '@/lib/parsedVideoData';
 import { isNewerParsedVideo } from '@/lib/parsedVideoSelection';
-import { parseVideoCoordinate, videoCoordinateKey } from '@/lib/videoCoordinates';
+import { parseVideoCoordinate } from '@/lib/videoCoordinates';
 
 export interface ListVideoData extends ParsedVideoData {
   listMember: VideoListMember;
@@ -28,7 +28,7 @@ function chunk<T>(items: T[], size: number): T[][] {
 function coordinateKey(member: VideoListMember): string | null {
   if (member.type !== 'a') return null;
   const coordinate = parseVideoCoordinate(member.value, LIST_VIDEO_KINDS);
-  return coordinate ? videoCoordinateKey(coordinate) : null;
+  return coordinate ? `${coordinate.kind}:${coordinate.pubkey.toLowerCase()}:${coordinate.dTag}` : null;
 }
 
 function buildListVideoFilters(members: VideoListMember[]): NostrFilter[] {
@@ -88,7 +88,7 @@ export async function fetchListVideos(
     eventMap.set(event.id, video);
     if (!video.vineId) continue;
 
-    const key = videoCoordinateKey({ pubkey: event.pubkey, dTag: video.vineId });
+    const key = `${event.kind}:${event.pubkey.toLowerCase()}:${video.vineId}`;
     const existing = coordinateMap.get(key);
     if (!existing || isNewerParsedVideo(video, existing)) {
       coordinateMap.set(key, video);

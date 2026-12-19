@@ -53,6 +53,10 @@ export function AppFooter() {
                   Our Mission
                 </SmartLink>
                 <span>•</span>
+                <SmartLink to="/archive" className="hover:text-brand-off-white transition-colors">
+                  Vine Archive
+                </SmartLink>
+                <span>•</span>
                 <a href="https://about.divine.video/news/" className="hover:text-brand-off-white transition-colors">
                   News
                 </a>

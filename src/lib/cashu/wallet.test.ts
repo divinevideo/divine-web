@@ -1288,6 +1288,32 @@ describe('paying an invoice', () => {
     expect(s.wallet.getSnapshot()).toMatchObject({ total: 88, pendingTotal: 0 });
   });
 
+  it('returns storage-error and dispatches no melt when the pre-melt journal write fails', async () => {
+    const s = setup();
+    await s.wallet.load();
+    await fund(s, 100);
+    await idle(s.wallet);
+
+    const origUpdate = s.store.update.bind(s.store);
+    vi.spyOn(s.store, 'update').mockImplementation(async (change) => {
+      const probe = structuredClone(await s.store.read());
+      change(probe);
+      if (probe.pendingMelts.length > 0) {
+        throw new Error('pre-melt storage write failed');
+      }
+      return origUpdate(change);
+    });
+    const meltSpy = vi.spyOn(s.mint, 'melt');
+
+    expect(await s.wallet.payInvoice('lnbc:10')).toEqual({
+      status: 'failed',
+      reason: 'storage-error',
+      message: 'pre-melt storage write failed',
+    });
+    expect(meltSpy).not.toHaveBeenCalled();
+    expect((await s.store.read()).pendingMelts).toHaveLength(0);
+  });
+
   it('fails before anything is committed when the balance is too small', async () => {
     const s = setup();
     await s.wallet.load();
@@ -1476,6 +1502,293 @@ describe('nutzaps', () => {
     expect(proof.amount).toBe(21);
     expect(proof.dleq).toEqual({ e: 'aa', s: 'bb', r: 'cc' });
     expect(lockedXOnlyKey(proof.secret)).toBe(v.WALLET_XONLY_ODD);
+  });
+
+  it('revalidates routing after acquiring the wallet lock, aborting on withdrawal or expiry and using rotated keys', async () => {
+    let releaseLock!: () => void;
+    let notifyLockWaiting: (() => void) | null = null;
+    let lockHeld = false;
+    const locks = {
+      request: async <T>(_name: string, fn: () => Promise<T>): Promise<T> => {
+        if (lockHeld) {
+          await new Promise<void>((resolve) => {
+            releaseLock = resolve;
+            notifyLockWaiting?.();
+          });
+        }
+        return fn();
+      },
+    } as unknown as Pick<LockManager, 'request'>;
+    const s = sender({ locks });
+    await s.wallet.load();
+    await fund(s, 100);
+
+    // 1. Routing withdrawn while waiting on the wallet lock: never call sendLocked.
+    lockHeld = true;
+    const lockWaiting = new Promise<void>((resolve) => {
+      notifyLockWaiting = resolve;
+    });
+    const sendLockedSpy = vi.spyOn(s.mint, 'sendLocked');
+    const withdrawnSend = s.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => null,
+    });
+    await lockWaiting;
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+    releaseLock();
+    expect(await withdrawnSend).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+
+    // 2. Routing already expired at commit boundary: aborts before writing the journal.
+    lockHeld = false;
+    const timed = sender({ now: () => 2_000_000 });
+    await timed.wallet.load();
+    await fund(timed, 100);
+    const expiredSendLockedSpy = vi.spyOn(timed.mint, 'sendLocked');
+    const expiredSend = await timed.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => ({ ...recipientInfo(), expiresAt: 1500 }),
+    });
+    expect(expiredSend).toEqual({ status: 'failed', reason: 'routing-expired' });
+    expect(expiredSendLockedSpy).not.toHaveBeenCalled();
+    expect(timed.wallet.getSnapshot().total).toBe(100);
+    expect((await timed.store.read()).pendingOps).toHaveLength(0);
+
+    // 3. Routing rotated while waiting on the wallet lock: locks to the rotated key.
+    const rotatedKey = `02${v.WALLET_XONLY_EVEN}`;
+    const rotatedSend = await s.wallet.sendNutzap(recipientInfo(), 21, target, 'Rotated', {
+      refreshRouting: async () => ({ ...recipientInfo(), lockPubkey: rotatedKey }),
+    });
+    expect(rotatedSend).toEqual({ status: 'paid', spent: 21 });
+    expect(sendLockedSpy).toHaveBeenCalledWith(
+      v.MINT_1,
+      expect.any(Array),
+      21,
+      rotatedKey,
+      expect.any(Function),
+    );
+
+    // 4. Initial journal write failure during sendNutzap classifies as storage-error,
+    // skips the swap, and leaves pendingOps empty and balance intact.
+    const initialWriteFail = sender();
+    await initialWriteFail.wallet.load();
+    await fund(initialWriteFail, 100);
+    const origInitialWrite = initialWriteFail.store.update.bind(initialWriteFail.store);
+    vi.spyOn(initialWriteFail.store, 'update').mockImplementation(async (change) => {
+      const probe = structuredClone(await initialWriteFail.store.read());
+      change(probe);
+      if (probe.pendingOps.some((op) => op.kind === 'lock')) {
+        throw new Error('indexeddb quota exceeded');
+      }
+      return origInitialWrite(change);
+    });
+    const origInitialSendLocked = initialWriteFail.mint.sendLocked.bind(initialWriteFail.mint);
+    let initialFailSwapSubmitted = false;
+    vi.spyOn(initialWriteFail.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      initialFailSwapSubmitted = true;
+      return origInitialSendLocked(m, p, a, l);
+    });
+    const initialFailResult = await initialWriteFail.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => recipientInfo(),
+    });
+    expect(initialFailResult).toEqual({
+      status: 'failed',
+      reason: 'storage-error',
+      message: 'indexeddb quota exceeded',
+    });
+    expect(initialFailSwapSubmitted).toBe(false);
+    expect((await initialWriteFail.store.read()).pendingOps).toHaveLength(0);
+    expect(initialWriteFail.wallet.getSnapshot().total).toBe(100);
+  });
+
+  it('refuses a lagging kind-10019 downgrade inside refreshRouting without locking ecash', async () => {
+    const rotatedKey = `02${v.WALLET_XONLY_EVEN}`;
+    const olderRevA = { ...recipientInfo(), createdAt: 1_765_500_100, eventId: '11'.repeat(32) };
+    const newerRevB = { ...recipientInfo(), lockPubkey: rotatedKey, createdAt: 1_765_500_200, eventId: '22'.repeat(32) };
+
+    const s = sender();
+    await s.wallet.load();
+    await fund(s, 100);
+    const sendLockedSpy = vi.spyOn(s.mint, 'sendLocked');
+
+    // Older createdAt from a lagging relay must abort before sendLocked.
+    expect(await s.wallet.sendNutzap(newerRevB, 21, target, 'Older ts', {
+      refreshRouting: async () => olderRevA,
+    })).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+
+    // Equal createdAt with a higher eventId loses under NIP-01 tie-breaking.
+    const tieWinner = { ...newerRevB, eventId: '11'.repeat(32) };
+    const tieLoser = { ...recipientInfo(), createdAt: newerRevB.createdAt, eventId: '99'.repeat(32) };
+    expect(await s.wallet.sendNutzap(tieWinner, 21, target, 'Tie downgrade', {
+      refreshRouting: async () => tieLoser,
+    })).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+
+    // Missing revision metadata against a versioned baseline fails closed.
+    expect(await s.wallet.sendNutzap(newerRevB, 21, target, 'Unversioned', {
+      refreshRouting: async () => recipientInfo(),
+    })).toEqual({ status: 'failed', reason: 'routing-unavailable' });
+
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+    expect(s.wallet.getSnapshot().total).toBe(100);
+    expect((await s.store.read()).pendingOps).toHaveLength(0);
+
+    // Forward rotation (newer createdAt or equal createdAt with lower eventId) still succeeds.
+    expect(await s.wallet.sendNutzap(olderRevA, 21, target, 'Forward ts', {
+      refreshRouting: async () => newerRevB,
+    })).toEqual({ status: 'paid', spent: 21 });
+    expect(sendLockedSpy).toHaveBeenLastCalledWith(
+      v.MINT_1,
+      expect.any(Array),
+      21,
+      rotatedKey,
+      expect.any(Function),
+    );
+    expect(await s.wallet.sendNutzap(tieLoser, 11, target, 'Forward tie', {
+      refreshRouting: async () => tieWinner,
+    })).toEqual({ status: 'paid', spent: 11 });
+  });
+
+  it('locks no ecash when the account is restricted while routing is being refreshed', async () => {
+    let paused = false;
+    const s = sender({ paused: () => paused });
+    await s.wallet.load();
+    await fund(s, 100);
+    const sendLockedSpy = vi.spyOn(s.mint, 'sendLocked');
+
+    const result = await s.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => {
+        paused = true;
+        return recipientInfo();
+      },
+    });
+
+    expect(result).toEqual({ status: 'failed', reason: 'paused' });
+    expect(sendLockedSpy).not.toHaveBeenCalled();
+    expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(0);
+    expect((await s.store.read()).pendingOps).toHaveLength(0);
+    expect(s.wallet.getSnapshot().total).toBe(100);
+  });
+
+  it('locks no ecash when the account is restricted while the swap is being prepared', async () => {
+    let paused = false;
+    const s = sender({ paused: () => paused });
+    await s.wallet.load();
+    await fund(s, 100);
+    const original = s.mint.sendLocked.bind(s.mint);
+    vi.spyOn(s.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      paused = true;
+      return original(m, p, a, l, beforeSend);
+    });
+
+    const result = await s.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => recipientInfo(),
+    });
+
+    expect(result).toEqual({ status: 'failed', reason: 'paused' });
+    expect(s.relay.ofKind(KIND_NUTZAP)).toHaveLength(0);
+    expect((await s.store.read()).pendingOps).toHaveLength(0);
+    expect(s.wallet.getSnapshot().total).toBe(100);
+  });
+
+  it('locks no ecash and clears the pending op if paused or expired during the journal write', async () => {
+    // 1. Account restricted while the lock journal write is in flight.
+    let paused = false;
+    const pausedCase = sender({ paused: () => paused });
+    await pausedCase.wallet.load();
+    await fund(pausedCase, 100);
+    const origPausedUpdate = pausedCase.store.update.bind(pausedCase.store);
+    vi.spyOn(pausedCase.store, 'update').mockImplementation(async (change) => {
+      const next = await origPausedUpdate(change);
+      if (!paused && next.pendingOps.some((op) => op.kind === 'lock')) {
+        paused = true;
+      }
+      return next;
+    });
+    const origPausedSendLocked = pausedCase.mint.sendLocked.bind(pausedCase.mint);
+    let pausedSwapSubmitted = false;
+    vi.spyOn(pausedCase.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      pausedSwapSubmitted = true;
+      return origPausedSendLocked(m, p, a, l);
+    });
+    expect(await pausedCase.wallet.sendNutzap(recipientInfo(), 21, target, '', {
+      refreshRouting: async () => recipientInfo(),
+    })).toEqual({ status: 'failed', reason: 'paused' });
+    expect(pausedSwapSubmitted).toBe(false);
+    expect((await pausedCase.store.read()).pendingOps).toHaveLength(0);
+    expect(pausedCase.wallet.getSnapshot().total).toBe(100);
+
+    // 2. Routing expires while the lock journal write is in flight.
+    let clockMs = 1_765_500_000_000;
+    const expiredCase = sender({ now: () => clockMs });
+    await expiredCase.wallet.load();
+    await fund(expiredCase, 100);
+    const origExpiredUpdate = expiredCase.store.update.bind(expiredCase.store);
+    vi.spyOn(expiredCase.store, 'update').mockImplementation(async (change) => {
+      const next = await origExpiredUpdate(change);
+      if (clockMs < 1_765_500_010_000 && next.pendingOps.some((op) => op.kind === 'lock')) {
+        clockMs = 1_765_500_010_000;
+      }
+      return next;
+    });
+    const origExpiredSendLocked = expiredCase.mint.sendLocked.bind(expiredCase.mint);
+    let expiredSwapSubmitted = false;
+    vi.spyOn(expiredCase.mint, 'sendLocked').mockImplementationOnce(async (m, p, a, l, beforeSend) => {
+      await beforeSend?.({ keep: [], send: [] }, []);
+      expiredSwapSubmitted = true;
+      return origExpiredSendLocked(m, p, a, l);
+    });
+    const expiringInfo = { ...recipientInfo(), expiresAt: 1_765_500_010 };
+    expect(await expiredCase.wallet.sendNutzap(expiringInfo, 21, target, '', {
+      refreshRouting: async () => expiringInfo,
+    })).toEqual({ status: 'failed', reason: 'routing-expired' });
+    expect(expiredSwapSubmitted).toBe(false);
+    const expiredState = await expiredCase.store.read();
+    expect(expiredState.pendingOps).toHaveLength(0);
+    expect(expiredState.settledLockOps).toContainEqual(
+      expect.objectContaining({ status: 'unsigned' }),
+    );
+    expect(expiredCase.wallet.getSnapshot().total).toBe(100);
+
+    // 3. A concurrent settleEarlierNutzap that saw the lock journal before
+    // cleanup reads the recorded 'unsigned' outcome instead of reporting pending.
+    let releaseCleanup!: () => void;
+    let notifyObserved!: () => void;
+    const observedJournal = new Promise<void>((resolve) => {
+      notifyObserved = resolve;
+    });
+    const cleanupGate = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    let concurrentClockMs = 1_765_500_000_000;
+    const concurrentCase = sender({ now: () => concurrentClockMs });
+    await concurrentCase.wallet.load();
+    await fund(concurrentCase, 100);
+    const origConcurrentUpdate = concurrentCase.store.update.bind(concurrentCase.store);
+    let sawLockWrite = false;
+    vi.spyOn(concurrentCase.store, 'update').mockImplementation(async (change) => {
+      if (!sawLockWrite) {
+        const next = await origConcurrentUpdate(change);
+        if (next.pendingOps.some((op) => op.kind === 'lock')) {
+          sawLockWrite = true;
+          concurrentClockMs = 1_765_500_010_000;
+          notifyObserved();
+          await cleanupGate;
+        }
+        return next;
+      }
+      return origConcurrentUpdate(change);
+    });
+    const concurrentSend = concurrentCase.wallet.sendNutzap(expiringInfo, 21, target, '', {
+      refreshRouting: async () => expiringInfo,
+    });
+    await observedJournal;
+    const concurrentSettle = concurrentCase.wallet.settleEarlierNutzap(target);
+    // Let settleEarlierNutzap read the store with pendingOps before releasing cleanup.
+    await Promise.resolve();
+    await Promise.resolve();
+    releaseCleanup();
+    expect(await concurrentSend).toEqual({ status: 'failed', reason: 'routing-expired' });
+    expect(await concurrentSettle).toBeNull();
   });
 
   it('keeps an undelivered nutzap queued and delivers it on the next load', async () => {

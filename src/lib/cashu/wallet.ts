@@ -188,6 +188,32 @@ export interface WalletNostrClient {
   event: (event: NostrEvent, options?: { signal?: AbortSignal; relays?: string[] }) => Promise<unknown>;
 }
 
+export type SendNutzapInfo = NutzapInfo & {
+  createdAt?: number;
+  eventId?: string;
+  expiresAt?: number;
+};
+
+/** NIP-01 replaceable-event order: newer createdAt wins; on ties, lexicographically lower eventId wins. */
+function isOlderNutzapInfo(
+  candidate: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
+  baseline: Pick<SendNutzapInfo, 'createdAt' | 'eventId'>,
+): boolean {
+  if (baseline.createdAt === undefined || baseline.eventId === undefined) return false;
+  if (candidate.createdAt === undefined || candidate.eventId === undefined) return true;
+  if (candidate.createdAt !== baseline.createdAt) return candidate.createdAt < baseline.createdAt;
+  return candidate.eventId > baseline.eventId;
+}
+
+export interface SendNutzapOptions {
+  /**
+   * Re-fetch and verify recipient kind-10019 routing after acquiring the
+   * wallet lock and resolving earlier pending sends, before committing
+   * `sendLocked`. Returning null or throwing aborts cleanly without locking.
+   */
+  refreshRouting?: () => Promise<SendNutzapInfo | null>;
+}
+
 export interface CashuWalletDeps {
   pubkey: string;
   signer: NostrSigner;
@@ -305,6 +331,9 @@ export interface PayResult {
     | 'insufficient-balance'
     | 'mint-rejected'
     | 'no-shared-mint'
+    | 'routing-unavailable'
+    | 'routing-expired'
+    | 'storage-error'
     | 'amount-mismatch'
     | 'mint-without-dleq'
     | 'payment-pending'
@@ -1483,10 +1512,15 @@ export class CashuWallet {
 
         // Record the proofs as committed before the request leaves the browser.
         const sending = split.send;
-        await this.setProofs(mint, split.keep, (next) => {
-          forgetOperation(next, operationId);
-          next.pendingMelts.push({ mint, quote, proofs: sending, createdAt: this.now() });
-        });
+        try {
+          await this.setProofs(mint, split.keep, (next) => {
+            forgetOperation(next, operationId);
+            next.pendingMelts.push({ mint, quote, proofs: sending, createdAt: this.now() });
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : undefined;
+          return { status: 'failed', reason: 'storage-error', message };
+        }
 
         let result;
         try {
@@ -1691,22 +1725,52 @@ export class CashuWallet {
   }
 
   /** Send ecash locked to the recipient's wallet key and announce it with a 9321 event. */
-  sendNutzap(info: NutzapInfo, amount: number, target: NutzapTarget, comment: string): Promise<PayResult> {
+  sendNutzap(
+    info: SendNutzapInfo,
+    amount: number,
+    target: NutzapTarget,
+    comment: string,
+    options?: SendNutzapOptions,
+  ): Promise<PayResult> {
     return this.exclusive(async () => {
       if (this.paused) return { status: 'failed', reason: 'paused' };
       if (!this.deps.nutzapsEnabled || this.status !== 'ready') return { status: 'failed', reason: 'not-ready' };
 
-      const state = (await this.readState());
-      const shared = findSharedMint(info, state.mints);
-      if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
-      const mint = shared.normalized;
+      const state = await this.readState();
 
       // First, an earlier nutzap to the same target whose fate is still open:
       // it must not be doubled.
       const earlier = await this.earlierNutzapTo(target, state);
       if (earlier) return earlier;
 
-      const held = (await this.readState()).proofs[mint] ?? [];
+      // Revalidate recipient kind-10019 routing inside the wallet lock and after
+      // any pending-send recovery so expired, rotated, or withdrawn routing is
+      // never used for `sendLocked`.
+      let activeInfo: SendNutzapInfo = info;
+      if (options?.refreshRouting) {
+        let refreshed: SendNutzapInfo | null = null;
+        try {
+          refreshed = await options.refreshRouting();
+        } catch {
+          return { status: 'failed', reason: 'routing-unavailable' };
+        }
+        if (!refreshed || isOlderNutzapInfo(refreshed, info)) {
+          return { status: 'failed', reason: 'routing-unavailable' };
+        }
+        activeInfo = refreshed;
+      }
+      // The account may have been restricted while routing was being fetched.
+      if (this.paused) return { status: 'failed', reason: 'paused' };
+      if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+        return { status: 'failed', reason: 'routing-expired' };
+      }
+
+      const currentState = await this.readState();
+      const shared = findSharedMint(activeInfo, currentState.mints);
+      if (!shared) return { status: 'failed', reason: 'no-shared-mint' };
+      const mint = shared.normalized;
+
+      const held = currentState.proofs[mint] ?? [];
       if (sumProofs(held) <= amount) return { status: 'failed', reason: 'insufficient-balance' };
       // NIP-61 requires a DLEQ on every nutzap proof. Ecash held without one is
       // taken as a sign the mint does not give them, so no funds are locked there.
@@ -1717,18 +1781,70 @@ export class CashuWallet {
         mintUrl: shared.url,
         target,
         comment,
-        relays: Array.from(new Set([...info.relays, this.deps.relayUrl])),
+        relays: Array.from(new Set([...activeInfo.relays, this.deps.relayUrl])),
       };
+      const recordLock = this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap });
+      class PreCommitAbort extends Error {
+        constructor(
+          readonly reason: 'paused' | 'routing-expired' | 'storage-error',
+          readonly detail?: string,
+        ) {
+          super(detail ?? reason);
+        }
+      }
       let split;
       try {
         split = await this.deps.mint.sendLocked(
           mint,
           held,
           amount,
-          info.lockPubkey,
-          this.recordOperation({ id: operationId, kind: 'lock', mint, nutzap }),
+          activeInfo.lockPubkey,
+          async (outputs, spends) => {
+            const abortReason = (): 'paused' | 'routing-expired' | null => {
+              if (this.paused) return 'paused';
+              if (activeInfo.expiresAt !== undefined && this.now() >= activeInfo.expiresAt) {
+                return 'routing-expired';
+              }
+              return null;
+            };
+            // Asked again at the last point before anything is committed.
+            const beforeRecord = abortReason();
+            if (beforeRecord) throw new PreCommitAbort(beforeRecord);
+            try {
+              await recordLock(outputs, spends);
+            } catch (error) {
+              const detail = error instanceof Error ? error.message : undefined;
+              throw new PreCommitAbort('storage-error', detail);
+            }
+            // Recheck immediately after the async journal write so a restriction
+            // or routing expiry that landed during storage never dispatches a swap.
+            const afterRecord = abortReason();
+            if (afterRecord) {
+              try {
+                await this.update((next) => {
+                  forgetOperation(next, operationId);
+                  recordSettledLockOp(next, { id: operationId, status: 'unsigned' });
+                });
+              } catch (error) {
+                if (afterRecord === 'paused') {
+                  console.warn('[cashu] Wallet housekeeping step failed', error);
+                  throw new PreCommitAbort('paused');
+                }
+                const detail = error instanceof Error ? error.message : undefined;
+                throw new PreCommitAbort('storage-error', detail);
+              }
+              throw new PreCommitAbort(afterRecord);
+            }
+          },
         );
       } catch (error) {
+        if (error instanceof PreCommitAbort) {
+          return {
+            status: 'failed',
+            reason: error.reason,
+            ...(error.detail ? { message: error.detail } : {}),
+          };
+        }
         const message = error instanceof Error ? error.message : undefined;
         const settled = await this.settleFailedRequest(operationId, error);
         if (settled.status === 'unchanged') {

@@ -283,8 +283,6 @@
     "tagsLabel": "Tags (voor ontdekken)",
     "tagsPlaceholder": "comedy, grappig, dieren...",
     "addTagButton": "Toevoegen",
-    "collaborativeLabel": "Samenwerkingslijst",
-    "collaborativeHelp": "Sta anderen toe om video's aan deze lijst toe te voegen",
     "cancelButton": "Annuleren",
     "creatingButton": "Bezig met aanmaken...",
     "createButton": "Lijst maken",
@@ -316,8 +314,11 @@
     "tagsLabel": "Tags (voor ontdekken)",
     "tagsPlaceholder": "comedy, grappig, dieren...",
     "addTagButton": "Toevoegen",
-    "collaborativeLabel": "Samenwerkingslijst",
-    "collaborativeHelp": "Sta anderen toe om video's aan deze lijst toe te voegen",
+    "collaboratorsLabel": "Medewerkers",
+    "collaboratorsHelp": "Mensen die je als medewerker hebt toegevoegd, kunnen de video's in deze lijst nog steeds wijzigen.",
+    "removeCollaboratorsButton": "Medewerkers verwijderen",
+    "collaboratorsRemovedHelp": "Medewerkers verliezen hun toegang zodra je opslaat.",
+    "keepCollaboratorsButton": "Behouden",
     "cancelButton": "Annuleren",
     "savingButton": "Opslaan...",
     "saveButton": "Wijzigingen opslaan",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWC-betaling mislukt",
     "weblnFailedTitle": "WebLN-betaling mislukt",
     "railFailedDescription": "{{error}}. We proberen een andere manier van betalen.",
-    "failedTitle": "Zap mislukt"
+    "weblnRetryFailedDescription": "Je browserwallet heeft niet betaald. Scan of kopieer de factuur hieronder om te betalen.",
+    "walletStorageFailedTitle": "Wallet kon niet opslaan.",
+    "walletStorageFailedDescription": "Browseropslag mislukte voordat er sats werden verzonden. Maak ruimte vrij of probeer opnieuw.",
+    "failedTitle": "Zap mislukt",
+    "recentZapsSummary": "Recente zaps · {{total}} sats",
+    "loadMoreZaps": "Meer zaps laden",
+    "cashuNutzapLabel": "Cashu-nutzap",
+    "cashuProofsNote": "Cashu-bewijzen worden geverifieerd voor de wallet van de maker.",
+    "cashuProofsSummary": "Cashu-bewijzen voor de wallet van de maker · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Wallet-instellingen",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Dat lijkt op een geheime sleutel, dus we hebben er niet op gezocht. Vul hem alleen in om in te loggen en deel hem nooit."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Afl {{episode}} van {{total}}",
+    "episodeShort": "Afl {{number}}",
+    "episodeCount_one": "{{count}} aflevering",
+    "episodeCount_other": "{{count}} afleveringen",
+    "episodesInSeries": "Afleveringen op volgorde",
+    "backToCreatorSeries": "Terug naar series van {{name}}",
+    "allEpisodesAria": "Alle afleveringen",
+    "allShort": "Alle",
+    "episodeButtonAria": "Aflevering {{number}}",
+    "episodeTitleFallback": "Aflevering {{number}}",
+    "newBadge": "Nieuw",
+    "nowPlaying": "Speelt af",
+    "watched": "Bekeken",
+    "unavailable": "Niet beschikbaar",
+    "startNudgePrompt": "Instappen bij Afl {{episode}}?",
+    "startFromFirstButton": "Start bij Afl 1",
+    "dismissNudgeAria": "Sluiten",
+    "notifySubscribeAria": "Seintje geven als aflevering {{episode}} verschijnt",
+    "notifyErrorTitle": "Kon meldingen niet bijwerken",
+    "notifyErrorDescription": "Relay-probleem. Opnieuw proberen?"
   }
 }

@@ -44,9 +44,14 @@ export const PAGE_SEO: readonly PageSeoRow[] = [
     description: 'Browse popular Vines from the latest hourly restoration batch, ranked by their original Vine loops.',
   },
   {
+    path: '/archive',
+    title: 'The Vine Archive on Divine — 125 Million Vines Restored',
+    description: 'Divine restored 125 million classic Vines preserved by ArchiveTeam and the Internet Archive, giving pre-AI human creativity a permanent home on the open web.',
+  },
+  {
     path: '/authenticity',
     title: { key: 'hero.title', ns: 'authenticity' },
-    description: "In a world of AI-generated content, Divine is a home for real human creativity. We brought back the Vine archive, and we're keeping it human.",
+    description: "In a world of AI-generated content, Divine is a home for real human creativity. We restored 125 million classic Vines, and we're keeping it human.",
   },
   {
     path: '/privacy',
@@ -160,11 +165,11 @@ export const PAGE_SEO: readonly PageSeoRow[] = [
   },
   {
     path: '/kids',
-    // source: existing (formerly src/lib/serverSocialMeta.ts; the old Fastly copy lacked the Greenlight clause the page has)
+    // source: existing (formerly src/lib/serverSocialMeta.ts); description updated for the 16+ account policy of 2026-12-15
     title: 'Kids on Divine — How accounts work for under-16s',
-    description: 'How Divine handles accounts for people under 16 — the rules, the reasoning, Divine Greenlight for teens 13-15, and what families can do together regardless of age.',
+    description: 'How Divine handles accounts for people under 16 — the 16+ rule, the reasoning, what families can do together, and what happens to existing Divine Greenlight accounts.',
     imageAlt: 'Divine — how accounts work for kids and families',
-    lastModified: '2026-07-22',
+    lastModified: '2026-12-15',
   },
   {
     path: '/download',

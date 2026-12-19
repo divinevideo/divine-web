@@ -283,8 +283,6 @@
     "tagsLabel": "ٹیگز (تلاش کے لیے)",
     "tagsPlaceholder": "کامیڈی، مزاحیہ، جانور...",
     "addTagButton": "شامل کریں",
-    "collaborativeLabel": "مشترکہ فہرست",
-    "collaborativeHelp": "دوسروں کو بھی اس فہرست میں ویڈیوز شامل کرنے دیں",
     "cancelButton": "منسوخ",
     "creatingButton": "بن رہی ہے...",
     "createButton": "فہرست بنائیں",
@@ -316,8 +314,11 @@
     "tagsLabel": "ٹیگز (تلاش کے لیے)",
     "tagsPlaceholder": "کامیڈی، مزاحیہ، جانور...",
     "addTagButton": "شامل کریں",
-    "collaborativeLabel": "مشترکہ فہرست",
-    "collaborativeHelp": "دوسروں کو بھی اس فہرست میں ویڈیوز شامل کرنے دیں",
+    "collaboratorsLabel": "معاونین",
+    "collaboratorsHelp": "جن لوگوں کو آپ نے معاون کے طور پر شامل کیا تھا وہ اب بھی اس فہرست کی ویڈیوز بدل سکتے ہیں۔",
+    "removeCollaboratorsButton": "معاونین ہٹائیں",
+    "collaboratorsRemovedHelp": "محفوظ کرنے پر معاونین کی رسائی ختم ہو جائے گی۔",
+    "keepCollaboratorsButton": "رہنے دیں",
     "cancelButton": "منسوخ",
     "savingButton": "محفوظ ہو رہی ہے...",
     "saveButton": "تبدیلیاں محفوظ کریں",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWC ادائیگی ناکام ہو گئی",
     "weblnFailedTitle": "WebLN ادائیگی ناکام ہو گئی",
     "railFailedDescription": "{{error}}۔ ادائیگی کا دوسرا طریقہ آزما رہے ہیں۔",
-    "failedTitle": "Zap ناکام ہو گیا"
+    "weblnRetryFailedDescription": "آپ کے براؤزر والیٹ نے ادائیگی نہیں کی۔ ادائیگی کے لیے نیچے دی گئی انوائس اسکین یا کاپی کریں۔",
+    "walletStorageFailedTitle": "والیٹ محفوظ نہیں ہو سکا۔",
+    "walletStorageFailedDescription": "کسی بھی سیٹ کے بھیجے جانے سے پہلے براؤزر اسٹوریج ناکام ہو گیا۔ جگہ خالی کریں یا دوبارہ کوشش کریں۔",
+    "failedTitle": "Zap ناکام ہو گیا",
+    "recentZapsSummary": "حالیہ زیپس · {{total}} سیٹس",
+    "loadMoreZaps": "مزید زیپس لوڈ کریں",
+    "cashuNutzapLabel": "Cashu نٹ زیپ",
+    "cashuProofsNote": "Cashu ثبوت تخلیق کار کے والیٹ کے لیے تصدیق کیے جاتے ہیں۔",
+    "cashuProofsSummary": "تخلیق کار کے والیٹ کے لیے Cashu ثبوت · {{total}} سیٹس"
   },
   "walletModal": {
     "walletSettings": "والٹ ترتیبات",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "یہ خفیہ کلید لگتی ہے، اس لیے ہم نے اسے تلاش نہیں کیا۔ اسے صرف سائن ان کرنے کے لیے درج کریں اور کبھی کسی کے ساتھ شیئر نہ کریں۔"
+  },
+  "series": {
+    "label": "سیریز",
+    "chipLabel": "{{name}} · قسط {{episode}} از {{total}}",
+    "episodeShort": "قسط {{number}}",
+    "episodeCount_one": "{{count}} قسط",
+    "episodeCount_other": "{{count}} اقساط",
+    "episodesInSeries": "ترتیب وار اقساط",
+    "backToCreatorSeries": "{{name}} کی سیریز پر واپس جائیں",
+    "allEpisodesAria": "تمام اقساط",
+    "allShort": "سب",
+    "episodeButtonAria": "قسط {{number}}",
+    "episodeTitleFallback": "قسط {{number}}",
+    "newBadge": "نیا",
+    "nowPlaying": "چل رہا ہے",
+    "watched": "دیکھا گیا",
+    "unavailable": "دستیاب نہیں",
+    "startNudgePrompt": "قسط {{episode}} سے شروع کر رہے ہیں؟",
+    "startFromFirstButton": "قسط 1 سے شروع کریں",
+    "dismissNudgeAria": "بند کریں",
+    "notifySubscribeAria": "قسط {{episode}} آنے پر مطلع کریں",
+    "notifyErrorTitle": "اطلاعات اپ ڈیٹ نہ ہو سکیں",
+    "notifyErrorDescription": "ریلے میں مسئلہ آیا۔ دوبارہ کوشش کریں؟"
   }
 }

@@ -129,6 +129,8 @@ describe('isReservedListDTag', () => {
       'denylist',
       'deny-list',
       'deny list',
+      'notify',
+      'Notify',
     ];
 
     reservedDTags.forEach((dTag) => expect(isReservedListDTag(` ${dTag} `)).toBe(true));

@@ -152,12 +152,16 @@ the same feed as `/`, including the creator profile on a subdomain. Older
 The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
-The Classics tab, sidebar Popular restorations link, and sidebar recovered-Vines
-count link to `/discovery/classics/restored`. The archive publisher
-ranks the last completed import hour by original Vine loops and keeps up to
-1,000 clips. The page scrolls through 24-entry pages from Funnelcake's
-`/api/videos/recent-restorations` endpoint. Following pages pin the same batch
-across an hourly refresh, and Funnelcake applies current public visibility.
+The sidebar recovered-Vines count links to `/archive`, a dedicated page documenting
+the completed restoration of 125 million classic Vines preserved by ArchiveTeam and
+the Internet Archive. The legacy `/discovery/classics/restored` feed remains behind
+`VITE_POPULAR_RESTORATIONS_ENABLED` for direct bookmarks, but the hourly "Popular
+restorations" links in the sidebar and Classics tab have been removed now that
+importing has stopped. The archive publisher ranks the last completed import hour
+by original Vine loops and keeps up to 1,000 clips. When enabled, the page scrolls
+through 24-entry pages from Funnelcake's `/api/videos/recent-restorations`
+endpoint. Following pages pin the same batch across an hourly refresh, and
+Funnelcake applies current public visibility.
 Opening a clip carries the batch and originating history-entry key into the
 video page, which reuses the filtered list and loads following pages in rank
 order. Copied playback links reload the pinned batch. Restorations keyboard
@@ -231,12 +235,16 @@ people sets use separate owner-aware detail routes: `/list/:pubkey/:listId`
 for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
 apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
-creator's series, the kind `30005` lists they tagged `["series", "true"]`. The
+creator's series, the kind `30005` lists they tagged `["series", "true"]`.
+Opening a series at `/list/:pubkey/:listId` shows only its creator's own
+episodes, numbered in list order. Series hydration resolves only the creator's
+kind `34236` address members. `?play=<listIndex>`, the mobile app's series-chip
+link, opens the player at that list member. The
 iOS association file does not claim `/series/*` yet: installed apps without a
 series route would open those links on an error screen, so the claim waits for
 an app release that handles them. Kind `30000`
 is not uniformly a people set: reserved system lists such as mute, block, DM-contact,
-hidden, and deny lists also use kind `30000` events. Their normalized d-tags
+hidden, deny, and the series notify (`d=notify`) lists also use kind `30000` events. Their normalized d-tags
 are rejected by
 [`parsePeopleListFromEvent`](./src/lib/parsePeopleListFromEvent.ts), so the
 route builders in [`src/lib/eventRouting.ts`](./src/lib/eventRouting.ts) leave
@@ -269,11 +277,18 @@ by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
 resolves by event id or `d` tag. The mobile app accepts the same coordinate as
-a `/video/:id` route id. Both edges (Fastly `compute-js` and the Cloudflare
-function) skip their per-video metadata lookup for coordinate and NIP-19 routes, because
-`/api/videos/{id}` would read the whole coordinate as one `d` tag, and the
-Cloudflare function also omits its oEmbed link. They fall back to generic
-metadata: the shell's, or for crawlers on Fastly its "Video on Divine" card.
+a `/video/:id` route id. The Cloudflare function skips its per-video metadata
+lookup for coordinate and NIP-19 routes, because `/api/videos/{id}` would read
+the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to
+the shell's generic metadata. The Fastly edge (`compute-js`) resolves these
+routes with `addressableVideoLookup`: it asks `/api/videos/{id}` for the
+`d` tag of a kind 34235 or 34236 address, or for an `nevent` or `note` event ID, and keeps the answer
+only when the event carries the `d` tag, the author and, except for a raw kind
+34236 coordinate, the kind the address names, or the exact event ID and any
+author or kind hint the `nevent` carries. It does not
+scan the author's videos as `VideoPage` does, so when another account's video
+answers for the `d` tag, crawlers get the "Video on Divine" card and browsers
+the SPA shell. Fastly keeps generic metadata for these routes under `/v/`.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves
@@ -643,6 +658,24 @@ holds no Lightning or network code.
   wallet panel or a zap dialog opens, so signing in raises no approval prompts.
 - [`src/hooks/useZaps.ts`](./src/hooks/useZaps.ts) pays a zap by the first of:
   nutzap, Divine wallet, Nostr Wallet Connect, WebLN, then a QR invoice. It
+  reads the recipient's kind-10019 nutzap info from Funnelcake REST
+  (`GET /api/users/{pubkey}/events/10019`, `no-store`) via
+  [`src/lib/zaps/nutzapInfo.ts`](./src/lib/zaps/nutzapInfo.ts), verifying the
+  event signature and author pubkey first (treating an authentically signed
+  expired or empty winner, or Funnelcake `404 Event not found`/`403`, as
+  terminal without falling back to an older relay revision) and falling back to
+  an EOSE-complete primary relay WebSocket read (`readUntilEose`) when REST is
+  unavailable. `useZaps` keeps its send lookup out of the observer cache,
+  resolves live LNURL zap eligibility (`allowsNostr` + `https:` `callback` +
+  BIP-340 `nostrPubkey`) and sat mint support on kind 10019 before enabling the
+  send form, and revalidates kind 10019 inside the wallet lock (after settling
+  any earlier pending send, before committing `sendLocked`) so replaced,
+  withdrawn, or expired routing is never used. `useAuthor` and
+  `useBatchedAuthors` propagate `profile.lud06` from Funnelcake profile/bulk
+  responses; `VideoCard` keeps `ZapButton` mounted whenever the wallet feature
+  flag is on because Funnelcake's `has_nutzap_info: false` is non-authoritative
+  and keeping `ZapButton` mounted preserves both verified zap history and any
+  open `ZapDialog` holding an issued invoice. It
   moves to the next only after a definite failure: for the Divine wallet, one
   the mint confirms; for Nostr Wallet Connect, a failure before the request
   was sent or a NIP-47 error code with which a wallet declines to attempt the
@@ -652,6 +685,44 @@ holds no Lightning or network code.
   is decoded and refused unless it is for exactly the amount asked
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
   wallet is given that amount as a ceiling.
+- [`src/hooks/useVideoZaps.ts`](./src/hooks/useVideoZaps.ts) and
+  [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
+  keyset-paginated raw kind-9321 and kind-9735 receipts from
+  `GET /api/videos/{id}/zaps` (preserving authoritative `403` and
+  `Video not found` `404` denials on both initial and cursor loads, preserving
+  loaded REST pages across transient refresh outages, and falling back to
+  EOSE-complete WebSocket reads on initial REST unavailability) when the lazy
+  `ZapDialog` opens on a video. Historical `e`-tag revisions are confirmed via
+  single-ID relay lookup with `GET /api/event/{id}` fallback.
+  Observer verification remains fail-closed under NIP-57 Appendix F and NIP-61
+  D11 (never counting receipts without authenticated creator routing).
+  Funnelcake's `GET /api/users/{pubkey}/events/10019` returns `404 Event not found`
+  once a creator's kind `10019` is deleted or NIP-40 expired, so Cashu receipts
+  fail closed after Funnelcake hides routing; if a relay fallback returns an
+  authentically signed NIP-40 expired kind `10019`, send routing treats it as
+  terminal `null` while observer verification checks `created_at < expiresAt`.
+  For Lightning, LNURL `nostrPubkey` (validated as a BIP-340 secp256k1 point)
+  is read via `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false.
+  Specifically, NIP-57 receipts require signer authorization against the
+  recipient's LNURL `nostrPubkey` (8-second timeout), valid outer and embedded
+  kind-9734 signatures carrying identical single-recipient/single-video targets,
+  mandatory BOLT11 `description_hash` and `payment_hash` checks, and exact
+  amount matching; NIP-61 nutzaps require a valid signature, unambiguous target
+  match, recipient kind-10019 mint and unconditional single-key P2PK lock match
+  (with no duplicate NUT-11 tags), per-proof secret deduplication, and observer
+  NUT-12 DLEQ verification (`verifyObserverDleq`, caching verified `sat`
+  keysets and refreshing `/v1/keysets` once on a warm miss, at most every
+  5 seconds per mint) enforcing
+  `redirect: 'error'` and an 8-second per-mint budget strictly on default mints
+  and the viewer's own wallet mints. Because NUT-12 DLEQ establishes mint
+  issuance to the creator's wallet rather than exclusive sender or video
+  attribution, public `9321` display rows omit unverified sender/comment
+  attribution, display a neutral Cashu nutzap label, and keep wallet-verified
+  Cashu totals (`cashuTotalSats`) labeled separately from video-attributed
+  Lightning zap totals (`lightningTotalSats`). The dynamic `@/lib/cashu/mint`
+  import stays build-time gated on `isCashuWalletEnabled()`, so a flag-off
+  build drops it from the zap dialog's chunk. The build still emits the `mint`
+  and `cashu-ts` chunks for the wallet's own lazy import.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
   is the client for the name server's Lightning address API (5 endpoints:
   `GET`/`PUT`/`DELETE /api/lightning/wallet`, `GET /api/lightning/quotes`,
@@ -976,10 +1047,18 @@ the first time inside that window each create a wallet; the newer one wins on
 the relay, and the other device keeps its replaced key so nutzaps already
 locked to it can still be collected.
 
-The wallet calls hosts outside `*.divine.video`: the HTTPS API of each mint the
-user adds, and the creator's LNURL-pay service when zapping over Lightning.
-Kinds 17375, 7375, 10019 and 9321 are read from the relay over WebSocket
-because the REST API does not serve them.
+The wallet calls hosts outside `*.divine.video`: the HTTPS API of the default
+mints and of each mint the user adds, and the creator's LNURL-pay service. The
+zap dialog contacts that service when it opens, to check that the creator
+accepts NIP-57 zaps, and again to zap over Lightning; zap history contacts it
+to verify Lightning receipts. Kinds 17375 and 7375, and the nutzaps addressed to the user (kind
+9321 by `#p`), are read from the relay over WebSocket because the REST API does
+not serve them. A creator's kind 10019 and a video's zap receipts come from
+REST first, as described above. Those zap reads, and the `GET /api/event/{id}`
+fallback that confirms older video revisions, neither read nor write the
+shared Funnelcake circuit breaker: they try REST even while it is open, so a
+slow zap route cannot send the feeds to the relay and a feed outage cannot
+skip a REST visibility denial.
 
 ### Browser performance monitoring
 
@@ -1167,7 +1246,9 @@ videos while retaining original navigation indices. The age-gate
 controls, feed restore button, and moderation settings share this local
 preference, including for signed-out viewers. Direct video links still use
 `useAdultVerification` and the protected-minor lock; hiding from feeds does
-not grant media access.
+not grant media access. The series strip and drawer subscribe to the same
+discoveries and mask thumbnails as soon as an age restriction is discovered,
+regardless of the hide preference.
 
 Search results and confirmed-collaboration listings also apply the preference.
 `VideoPage` omits hidden neighboring videos from its context feed and skips
@@ -1316,6 +1397,26 @@ verified badges remain visible. Both HTML entry surfaces preconnect to the canon
 REST API and media origins. HLS playback runtime code is imported only when a
 player needs an HLS source; MP4 playback and profile thumbnails do not load it.
 
+## Series Player
+
+A video names its series with a marked
+`["a", "30005:<creator>:<d-tag>", "", "series"]` tag, or Funnelcake's `series`
+field, and gets a series chip only once
+[`useSeriesLookup`](./src/hooks/useSeriesLookup.ts) confirms that the creator's
+kind `30005` list is a series holding it. Same-second list revisions are
+resolved by lowest event ID. That read is display-only: it takes
+what the relays answer in time, and a cached miss is revalidated once per
+episode. Opening a series puts a `FullscreenSeriesContext` (`series`,
+`seriesCoordinate`) on the fullscreen feed, which draws the episode strip and
+the all-episodes drawer. [`FullscreenFeedContext`](./src/contexts/FullscreenFeedContext.tsx)
+treats that context as part of the queue: a page that supplies videos without
+one clears the strip. The Notify bell edits the viewer's kind `30000`
+`d=notify` list. It reads the primary relay until EOSE and refuses to write
+when that read fails. The bell is unavailable if the viewer disables that relay. Its replacement builds on the newest of that read and
+the list it last read or published, and is dated after the revision it
+replaces. The signing account must match the viewer who initiated the update.
+The creator gets no bell on their own series.
+
 ## Unwatched Classics
 
 Discovery's Classics tab offers an optional “Unwatched videos only” switch in
@@ -1323,7 +1424,9 @@ the page header alongside Human Made. Filter hints sit below the controls, so
 enabling Human Made keeps both switches in place. The unwatched filter applies
 to the existing feed ranked by original Vine loops. `watchHistory` stores the 10,000
 most recently watched logical video identities per account (or signed-out
-browser) in localStorage. Watch detection is approximate: playback qualifies
+browser) in localStorage, and alongside them the time each was watched
+(`divine-watched-timestamps:<scope>`, same cap), which the series player reads
+to mark episodes published since the viewer's last visit as New. Watch detection is approximate: playback qualifies
 once whole seconds actually played reach 75% of the video's duration, so a play
 that stops just past 75%, or a clip shorter than one second, can go unrecorded.
 It is independent of analytics consent or successful view-event publication. Storage

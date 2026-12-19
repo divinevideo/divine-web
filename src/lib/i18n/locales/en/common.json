@@ -283,8 +283,6 @@
     "tagsLabel": "Tags (for discovery)",
     "tagsPlaceholder": "comedy, funny, animals...",
     "addTagButton": "Add",
-    "collaborativeLabel": "Collaborative List",
-    "collaborativeHelp": "Allow others to add videos to this list",
     "cancelButton": "Cancel",
     "creatingButton": "Creating...",
     "createButton": "Create List",
@@ -316,8 +314,11 @@
     "tagsLabel": "Tags (for discovery)",
     "tagsPlaceholder": "comedy, funny, animals...",
     "addTagButton": "Add",
-    "collaborativeLabel": "Collaborative List",
-    "collaborativeHelp": "Allow others to add videos to this list",
+    "collaboratorsLabel": "Collaborators",
+    "collaboratorsHelp": "People you added as collaborators can still change the videos in this list.",
+    "removeCollaboratorsButton": "Remove collaborators",
+    "collaboratorsRemovedHelp": "Collaborators lose access when you save.",
+    "keepCollaboratorsButton": "Keep them",
     "cancelButton": "Cancel",
     "savingButton": "Saving...",
     "saveButton": "Save Changes",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWC payment failed",
     "weblnFailedTitle": "WebLN payment failed",
     "railFailedDescription": "{{error}}. Trying another way to pay.",
-    "failedTitle": "Zap failed"
+    "weblnRetryFailedDescription": "Your browser wallet didn't pay it. Scan or copy the invoice below to pay.",
+    "walletStorageFailedTitle": "Wallet couldn't save.",
+    "walletStorageFailedDescription": "Browser storage failed before any sats were sent. Free up space or try again.",
+    "failedTitle": "Zap failed",
+    "recentZapsSummary": "Recent zaps · {{total}} sats",
+    "loadMoreZaps": "Load more zaps",
+    "cashuNutzapLabel": "Cashu nutzap",
+    "cashuProofsNote": "Cashu proofs are verified for the creator's wallet.",
+    "cashuProofsSummary": "Cashu proofs for creator's wallet · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Wallet Settings",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "That looks like a secret key, so we didn't search for it. Only ever enter it to sign in, and never share it."
+  },
+  "series": {
+    "label": "Series",
+    "chipLabel": "{{name}} · Ep {{episode}} of {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episode",
+    "episodeCount_other": "{{count}} episodes",
+    "episodesInSeries": "Episodes in order",
+    "backToCreatorSeries": "Back to {{name}}’s series",
+    "allEpisodesAria": "All episodes",
+    "allShort": "All",
+    "episodeButtonAria": "Episode {{number}}",
+    "episodeTitleFallback": "Episode {{number}}",
+    "newBadge": "New",
+    "nowPlaying": "Playing",
+    "watched": "Watched",
+    "unavailable": "Unavailable",
+    "startNudgePrompt": "Jumping in at Ep {{episode}}?",
+    "startFromFirstButton": "Start from Ep 1",
+    "dismissNudgeAria": "Dismiss",
+    "notifySubscribeAria": "Notify me when Episode {{episode}} drops",
+    "notifyErrorTitle": "Could not update notifications",
+    "notifyErrorDescription": "Relay trouble got in the way. Try again?"
   }
 }

@@ -283,8 +283,6 @@
     "tagsLabel": "标签（方便别人发现）",
     "tagsPlaceholder": "喜剧、搞笑、动物…",
     "addTagButton": "添加",
-    "collaborativeLabel": "协作片单",
-    "collaborativeHelp": "允许别人往这个片单里加视频",
     "cancelButton": "取消",
     "creatingButton": "创建中…",
     "createButton": "创建片单",
@@ -316,8 +314,11 @@
     "tagsLabel": "标签（方便别人发现）",
     "tagsPlaceholder": "喜剧、搞笑、动物…",
     "addTagButton": "添加",
-    "collaborativeLabel": "协作片单",
-    "collaborativeHelp": "允许别人往这个片单里加视频",
+    "collaboratorsLabel": "协作者",
+    "collaboratorsHelp": "你添加的协作者仍然可以更改此列表中的视频。",
+    "removeCollaboratorsButton": "移除协作者",
+    "collaboratorsRemovedHelp": "保存后，协作者将失去访问权限。",
+    "keepCollaboratorsButton": "保留",
     "cancelButton": "取消",
     "savingButton": "保存中…",
     "saveButton": "保存修改",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWC 支付失败",
     "weblnFailedTitle": "WebLN 支付失败",
     "railFailedDescription": "{{error}}。正在尝试其他支付方式。",
-    "failedTitle": "Zap 失败"
+    "weblnRetryFailedDescription": "浏览器钱包未完成支付。扫描或复制下方发票即可付款。",
+    "walletStorageFailedTitle": "无法保存钱包。",
+    "walletStorageFailedDescription": "在发送任何聪之前浏览器存储失败。请释放空间或重试。",
+    "failedTitle": "Zap 失败",
+    "recentZapsSummary": "最近的 Zap · {{total}} sats",
+    "loadMoreZaps": "加载更多 Zap",
+    "cashuNutzapLabel": "Cashu Nutzap",
+    "cashuProofsNote": "Cashu 凭证已按创作者钱包验证。",
+    "cashuProofsSummary": "创作者钱包的 Cashu 证明 · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "钱包设置",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "这看起来像私钥，所以我们没有搜索。私钥只在登录时输入，千万不要分享给任何人。"
+  },
+  "series": {
+    "label": "系列",
+    "chipLabel": "{{name}} · 第{{episode}}集 / 共{{total}}集",
+    "episodeShort": "第{{number}}集",
+    "episodeCount_one": "{{count}} 集",
+    "episodeCount_other": "{{count}} 集",
+    "episodesInSeries": "按顺序观看剧集",
+    "backToCreatorSeries": "返回 {{name}} 的系列",
+    "allEpisodesAria": "全部剧集",
+    "allShort": "全部",
+    "episodeButtonAria": "第{{number}}集",
+    "episodeTitleFallback": "第{{number}}集",
+    "newBadge": "新",
+    "nowPlaying": "正在播放",
+    "watched": "已观看",
+    "unavailable": "暂不可用",
+    "startNudgePrompt": "从第{{episode}}集开始看？",
+    "startFromFirstButton": "从第1集开始",
+    "dismissNudgeAria": "关闭",
+    "notifySubscribeAria": "第{{episode}}集发布时通知我",
+    "notifyErrorTitle": "无法更新通知",
+    "notifyErrorDescription": "中继连接出现问题，重试一下？"
   }
 }

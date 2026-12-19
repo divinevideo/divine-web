@@ -283,8 +283,6 @@
     "tagsLabel": "Etiquetas (para descubrimiento)",
     "tagsPlaceholder": "comedia, divertido, animales...",
     "addTagButton": "Añadir",
-    "collaborativeLabel": "Lista colaborativa",
-    "collaborativeHelp": "Permite que otros añadan videos a esta lista",
     "cancelButton": "Cancelar",
     "creatingButton": "Creando...",
     "createButton": "Crear lista",
@@ -316,8 +314,11 @@
     "tagsLabel": "Etiquetas (para descubrimiento)",
     "tagsPlaceholder": "comedia, divertido, animales...",
     "addTagButton": "Añadir",
-    "collaborativeLabel": "Lista colaborativa",
-    "collaborativeHelp": "Permite que otros añadan videos a esta lista",
+    "collaboratorsLabel": "Colaboradores",
+    "collaboratorsHelp": "Las personas que agregaste como colaboradores todavía pueden cambiar los videos de esta lista.",
+    "removeCollaboratorsButton": "Quitar colaboradores",
+    "collaboratorsRemovedHelp": "Los colaboradores pierden el acceso cuando guardes.",
+    "keepCollaboratorsButton": "Mantenerlos",
     "cancelButton": "Cancelar",
     "savingButton": "Guardando...",
     "saveButton": "Guardar cambios",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "Falló el pago con NWC",
     "weblnFailedTitle": "Falló el pago con WebLN",
     "railFailedDescription": "{{error}}. Probando otra forma de pago.",
-    "failedTitle": "Falló el zap"
+    "weblnRetryFailedDescription": "Tu cartera del navegador no la pagó. Escanea o copia la factura de abajo para pagar.",
+    "walletStorageFailedTitle": "No se pudo guardar la cartera.",
+    "walletStorageFailedDescription": "Falló el almacenamiento del navegador antes de enviar sats. Libera espacio o inténtalo de nuevo.",
+    "failedTitle": "Falló el zap",
+    "recentZapsSummary": "Zaps recientes · {{total}} sats",
+    "loadMoreZaps": "Cargar más zaps",
+    "cashuNutzapLabel": "Nutzap de Cashu",
+    "cashuProofsNote": "Las pruebas de Cashu se verifican para la cartera del creador.",
+    "cashuProofsSummary": "Pruebas Cashu para la cartera del creador · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Ajustes de cartera",
@@ -1741,5 +1750,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Eso parece una clave secreta, así que no la buscamos. Úsala solo para iniciar sesión y nunca la compartas."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Ep {{episode}} de {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} episodio",
+    "episodeCount_other": "{{count}} episodios",
+    "episodesInSeries": "Episodios en orden",
+    "backToCreatorSeries": "Volver a las series de {{name}}",
+    "allEpisodesAria": "Todos los episodios",
+    "allShort": "Todos",
+    "episodeButtonAria": "Episodio {{number}}",
+    "episodeTitleFallback": "Episodio {{number}}",
+    "newBadge": "Nuevo",
+    "nowPlaying": "Reproduciendo",
+    "watched": "Visto",
+    "unavailable": "No disponible",
+    "startNudgePrompt": "¿Empezando en el Ep {{episode}}?",
+    "startFromFirstButton": "Empezar desde el Ep 1",
+    "dismissNudgeAria": "Cerrar",
+    "notifySubscribeAria": "Avisarme cuando salga el episodio {{episode}}",
+    "notifyErrorTitle": "No se pudieron actualizar las notificaciones",
+    "notifyErrorDescription": "Hubo un problema con el relay. ¿Intentar de nuevo?"
   }
 }

@@ -409,6 +409,44 @@ describe('useInfiniteVideosFunnelcake', () => {
     expect(result.current.hasNextPage).toBe(true);
   });
 
+  it('requests Trending for a category feed with no sort chosen', async () => {
+    mockFetchVideos.mockResolvedValueOnce({
+      videos: [{}],
+      has_more: false,
+      next_cursor: undefined,
+    });
+    mockTransformToVideoPage.mockReturnValueOnce({
+      videos: [{ id: 'video-1', pubkey: 'p1', kind: 34236, createdAt: 101, vineId: 'd-1' }],
+      nextCursor: undefined,
+      hasMore: false,
+    });
+
+    const { result } = renderHook(
+      () => useInfiniteVideosFunnelcake({
+        feedType: 'category',
+        category: 'comedy',
+        pageSize: 12,
+      }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockFetchVideos).toHaveBeenCalledTimes(1);
+    expect(mockFetchVideos).toHaveBeenCalledWith(
+      'https://api.divine.video',
+      expect.objectContaining({
+        category: 'comedy',
+        sort: 'trending',
+        limit: 12,
+      })
+    );
+    expect(mockFetchVideos.mock.calls[0][1]).not.toHaveProperty('classic');
+    expect(mockFetchVideos.mock.calls[0][1]).not.toHaveProperty('platform');
+  });
+
   it('stops v2 cursor pagination when a cursor page transforms to zero videos', async () => {
     mockFetchVideosV2.mockResolvedValueOnce({
       videos: [{}],

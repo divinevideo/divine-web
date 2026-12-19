@@ -283,8 +283,6 @@
     "tagsLabel": "태그 (탐색용)",
     "tagsPlaceholder": "코미디, 웃긴, 동물...",
     "addTagButton": "추가",
-    "collaborativeLabel": "공동 리스트",
-    "collaborativeHelp": "다른 사람도 이 리스트에 비디오를 추가할 수 있게 허용",
     "cancelButton": "취소",
     "creatingButton": "만드는 중...",
     "createButton": "리스트 만들기",
@@ -316,8 +314,11 @@
     "tagsLabel": "태그 (탐색용)",
     "tagsPlaceholder": "코미디, 웃긴, 동물...",
     "addTagButton": "추가",
-    "collaborativeLabel": "공동 리스트",
-    "collaborativeHelp": "다른 사람도 이 리스트에 비디오를 추가할 수 있게 허용",
+    "collaboratorsLabel": "공동 작업자",
+    "collaboratorsHelp": "공동 작업자로 추가한 사람은 이 목록의 동영상을 계속 변경할 수 있어요.",
+    "removeCollaboratorsButton": "공동 작업자 삭제",
+    "collaboratorsRemovedHelp": "저장하면 공동 작업자의 접근 권한이 사라져요.",
+    "keepCollaboratorsButton": "유지하기",
     "cancelButton": "취소",
     "savingButton": "저장 중...",
     "saveButton": "변경사항 저장",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWC 결제 실패",
     "weblnFailedTitle": "WebLN 결제 실패",
     "railFailedDescription": "{{error}}. 다른 결제 방법을 시도합니다.",
-    "failedTitle": "Zap 실패"
+    "weblnRetryFailedDescription": "브라우저 지갑에서 결제하지 못했습니다. 아래 인보이스를 스캔하거나 복사해 결제하세요.",
+    "walletStorageFailedTitle": "지갑을 저장할 수 없습니다.",
+    "walletStorageFailedDescription": "사토시를 보내기 전에 브라우저 저장에 실패했습니다. 공간을 확보하거나 다시 시도하세요.",
+    "failedTitle": "Zap 실패",
+    "recentZapsSummary": "최근 Zap · {{total}} sats",
+    "loadMoreZaps": "Zap 더 보기",
+    "cashuNutzapLabel": "Cashu Nutzap",
+    "cashuProofsNote": "Cashu 증명은 크리에이터의 지갑을 기준으로 검증됩니다.",
+    "cashuProofsSummary": "크리에이터 지갑용 Cashu 증명 · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "지갑 설정",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "비밀키로 보여서 검색하지 않았어요. 비밀키는 로그인할 때만 입력하고 절대 다른 사람과 공유하지 마세요."
+  },
+  "series": {
+    "label": "시리즈",
+    "chipLabel": "{{name}} · {{episode}}화 / {{total}}화",
+    "episodeShort": "{{number}}화",
+    "episodeCount_one": "에피소드 {{count}}개",
+    "episodeCount_other": "에피소드 {{count}}개",
+    "episodesInSeries": "순서대로 보기",
+    "backToCreatorSeries": "{{name}}의 시리즈로 돌아가기",
+    "allEpisodesAria": "전체 에피소드",
+    "allShort": "전체",
+    "episodeButtonAria": "{{number}}화",
+    "episodeTitleFallback": "{{number}}화",
+    "newBadge": "신규",
+    "nowPlaying": "재생 중",
+    "watched": "시청함",
+    "unavailable": "사용 불가",
+    "startNudgePrompt": "{{episode}}화부터 보고 계신가요?",
+    "startFromFirstButton": "1화부터 보기",
+    "dismissNudgeAria": "닫기",
+    "notifySubscribeAria": "{{episode}}화가 올라오면 알림 받기",
+    "notifyErrorTitle": "알림을 업데이트하지 못했습니다",
+    "notifyErrorDescription": "릴레이 문제가 발생했습니다. 다시 시도할까요?"
   }
 }

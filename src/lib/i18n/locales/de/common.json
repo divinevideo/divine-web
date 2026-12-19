@@ -283,8 +283,6 @@
     "tagsLabel": "Tags (für Discovery)",
     "tagsPlaceholder": "Comedy, lustig, Tiere...",
     "addTagButton": "Hinzufügen",
-    "collaborativeLabel": "Gemeinsame Liste",
-    "collaborativeHelp": "Anderen erlauben, Videos zu dieser Liste hinzuzufügen",
     "cancelButton": "Abbrechen",
     "creatingButton": "Wird erstellt...",
     "createButton": "Liste erstellen",
@@ -316,8 +314,11 @@
     "tagsLabel": "Tags (für Discovery)",
     "tagsPlaceholder": "Comedy, lustig, Tiere...",
     "addTagButton": "Hinzufügen",
-    "collaborativeLabel": "Gemeinsame Liste",
-    "collaborativeHelp": "Anderen erlauben, Videos zu dieser Liste hinzuzufügen",
+    "collaboratorsLabel": "Mitwirkende",
+    "collaboratorsHelp": "Personen, die du als Mitwirkende hinzugefügt hast, können die Videos in dieser Liste weiterhin ändern.",
+    "removeCollaboratorsButton": "Mitwirkende entfernen",
+    "collaboratorsRemovedHelp": "Mitwirkende verlieren den Zugriff, sobald du speicherst.",
+    "keepCollaboratorsButton": "Behalten",
     "cancelButton": "Abbrechen",
     "savingButton": "Wird gespeichert...",
     "saveButton": "Änderungen speichern",
@@ -367,7 +368,15 @@
     "nwcFailedTitle": "NWC-Zahlung fehlgeschlagen",
     "weblnFailedTitle": "WebLN-Zahlung fehlgeschlagen",
     "railFailedDescription": "{{error}}. Wir versuchen einen anderen Zahlungsweg.",
-    "failedTitle": "Zap fehlgeschlagen"
+    "weblnRetryFailedDescription": "Deine Browser-Wallet hat nicht gezahlt. Scanne oder kopiere die Rechnung unten zum Bezahlen.",
+    "walletStorageFailedTitle": "Wallet konnte nicht speichern.",
+    "walletStorageFailedDescription": "Der Browser-Speicher schlug fehl, bevor Sats gesendet wurden. Gib Speicher frei oder versuche es erneut.",
+    "failedTitle": "Zap fehlgeschlagen",
+    "recentZapsSummary": "Letzte Zaps · {{total}} Sats",
+    "loadMoreZaps": "Weitere Zaps laden",
+    "cashuNutzapLabel": "Cashu-Nutzap",
+    "cashuProofsNote": "Cashu-Nachweise werden für die Wallet des Creators geprüft.",
+    "cashuProofsSummary": "Cashu-Nachweise für die Wallet des Creators · {{total}} Sats"
   },
   "walletModal": {
     "walletSettings": "Wallet-Einstellungen",
@@ -1732,5 +1741,28 @@
   },
   "secretKeySearchWarning": {
     "message": "Das sieht nach einem geheimen Schlüssel aus, deshalb haben wir nicht danach gesucht. Gib ihn nur zum Anmelden ein und teile ihn mit niemandem."
+  },
+  "series": {
+    "label": "Serie",
+    "chipLabel": "{{name}} · Ep {{episode}} von {{total}}",
+    "episodeShort": "Ep {{number}}",
+    "episodeCount_one": "{{count}} Folge",
+    "episodeCount_other": "{{count}} Folgen",
+    "episodesInSeries": "Folgen der Reihe nach",
+    "backToCreatorSeries": "Zurück zu den Serien von {{name}}",
+    "allEpisodesAria": "Alle Folgen",
+    "allShort": "Alle",
+    "episodeButtonAria": "Folge {{number}}",
+    "episodeTitleFallback": "Folge {{number}}",
+    "newBadge": "Neu",
+    "nowPlaying": "Läuft",
+    "watched": "Gesehen",
+    "unavailable": "Nicht verfügbar",
+    "startNudgePrompt": "Einstieg bei Ep {{episode}}?",
+    "startFromFirstButton": "Bei Ep 1 starten",
+    "dismissNudgeAria": "Schließen",
+    "notifySubscribeAria": "Benachrichtigen, wenn Folge {{episode}} erscheint",
+    "notifyErrorTitle": "Benachrichtigungen konnten nicht aktualisiert werden",
+    "notifyErrorDescription": "Relay-Problem. Noch einmal versuchen?"
   }
 }

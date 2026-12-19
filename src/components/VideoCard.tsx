@@ -14,6 +14,7 @@ import { ThumbnailPlayer } from '@/components/ThumbnailPlayer';
 import { NoteContent } from '@/components/NoteContent';
 import { InlineNostrText } from '@/components/InlineNostrText';
 import { VideoVerificationBadgeRow } from '@/components/VideoVerificationBadgeRow';
+import { SeriesChip } from '@/components/series/SeriesChip';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useMuteItem } from '@/hooks/useModeration';
@@ -33,7 +34,6 @@ import { formatDistanceToNow } from '@/lib/dateFormat';
 import type { ParsedVideoData } from '@/types/video';
 import { SHORT_VIDEO_KIND, supportsDivineVideoInteractions } from '@/types/video';
 import { ZapButton } from '@/components/ZapButton';
-import { isNutzapSendEnabled } from '@/config/wallet';
 import { zapTargetFromVideo } from '@/lib/zaps/zapTarget';
 import type { NostrMetadata } from '@nostrify/nostrify';
 import { cn } from '@/lib/utils';
@@ -943,6 +943,9 @@ export function VideoCard({
             "flex-1 overflow-hidden",
             isHorizontal ? "space-y-1" : "p-4 space-y-2"
           )}>
+            {video.seriesCoordinate && (
+              <SeriesChip video={video} />
+            )}
             {video.title && (
               <h3 className={cn("font-semibold line-clamp-2 break-words", isHorizontal ? "text-sm" : "text-lg")}>
                 <InlineNostrText text={video.title} textLinkTo={`/video/${video.id}`} textLinkOwnerPubkey={video.pubkey} textLinkClassName="hover:underline" />
@@ -1092,11 +1095,15 @@ export function VideoCard({
             {commentCount > 0 && <span className="text-xs">{formatCount(commentCount)}</span>}
           </Button>
 
-          {/* Shown when the creator can be paid: a Lightning address in the profile the
-              feed already loaded, or (with nutzaps on) a wallet checked when the dialog opens. */}
-          {(rawMetadata?.lud16 || rawMetadata?.lud06 || isNutzapSendEnabled()) && (
-            <ZapButton target={zapTargetFromVideo(video)} className={cn(!isHorizontal && 'px-2')} />
-          )}
+          {/* Keep ZapButton mounted and reachable whenever zaps are enabled:
+              Funnelcake's has_nutzap_info hint cannot authoritatively establish
+              absence (it also returns false on stats read failure), and keeping
+              ZapButton mounted preserves both verified zap history and any open
+              ZapDialog holding an issued invoice. */}
+          <ZapButton
+            target={zapTargetFromVideo(video)}
+            className={cn(!isHorizontal && 'px-2')}
+          />
           </>}
 
           <Button

@@ -198,7 +198,7 @@ describe('DiscoveryPage', () => {
     expect(screen.getByTestId('video-feed-classics')).not.toHaveAttribute('data-watch-history-scope');
   });
 
-  it.each(['', 'true'])('shows the restorations link only when explicitly enabled (%s)', (enabled) => {
+  it.each(['', 'true'])('does not show the retired restorations link in Classics (%s)', (enabled) => {
     vi.stubEnv('VITE_POPULAR_RESTORATIONS_ENABLED', enabled);
     try {
       render(
@@ -209,12 +209,7 @@ describe('DiscoveryPage', () => {
         </MemoryRouter>,
       );
 
-      const link = screen.queryByRole('link', { name: 'Restauraciones populares' });
-      if (enabled === 'true') {
-        expect(link).toHaveAttribute('href', '/discovery/classics/restored');
-      } else {
-        expect(link).toBeNull();
-      }
+      expect(screen.queryByRole('link', { name: 'Restauraciones populares' })).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }
