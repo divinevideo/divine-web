@@ -95,7 +95,7 @@ async function queryListSources(
       relayFilters.forEach(filter => primaryFilters.add(filter));
     } else {
       const recovery = relayFilters.every(filter => filter.authors?.length &&
-        filter.kinds?.every(kind => LIST_KINDS.includes(kind)));
+        filter.kinds?.every(kind => LIST_KINDS.includes(kind) || kind === 5));
       const query = recovery ? queryListPhase : queryWithCallerDeadline;
       requests.push(query(client, relayFilters, { ...opts, signal, relays: [url] }));
     }
@@ -243,24 +243,51 @@ export function createCachedNostr<T extends NostrClient>(
     const response = isListRead ? await queryListSources(baseNostr, filters, opts, options.getReadRoutes) : await baseNostr.query(filters, opts);
     let results = response;
     const deletionFilters = buildListDeletionFilters(results);
+    // Also query #a and #e deletions for any owner-scoped kind-30005 filter whose coordinate
+    // already has previously observed revisions, even when the relay returned no surviving list
+    // (e.g. a deleted collaborator revision already removed by the relay).
+    const knownCoordAuthors = new Set<string>();
+    const knownCoords = new Set<string>();
+    const extraObservedIds = new Set<string>();
+    for (const event of results) {
+      if (event.kind !== 30005 || !event.pubkey) continue;
+      const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+      if (!dTag) continue;
+      for (const knownId of getKnownHydratedSeriesEventIds(`30005:${event.pubkey.toLowerCase()}:${dTag}`)) {
+        extraObservedIds.add(knownId);
+      }
+    }
+    if (isListRead) {
+      for (const filter of filters) {
+        if (!filter.kinds?.includes(30005) || !filter.authors?.length || !filter['#d']?.length) continue;
+        for (const author of filter.authors) {
+          for (const dTag of filter['#d']) {
+            const coord = `30005:${author.toLowerCase()}:${dTag}`;
+            const knownIds = getKnownHydratedSeriesEventIds(coord);
+            if (knownIds.length === 0) continue;
+            knownCoordAuthors.add(author);
+            knownCoords.add(coord);
+            for (const knownId of knownIds) {
+              extraObservedIds.add(knownId);
+            }
+          }
+        }
+      }
+    }
+    if (extraObservedIds.size > 0) {
+      const eFilter = deletionFilters.find((filter) => Array.isArray(filter['#e']));
+      if (eFilter && Array.isArray(eFilter['#e'])) {
+        eFilter['#e'] = Array.from(new Set([...eFilter['#e'], ...extraObservedIds]));
+        if (knownCoordAuthors.size > 0 && Array.isArray(eFilter.authors)) {
+          eFilter.authors = Array.from(new Set([...eFilter.authors, ...knownCoordAuthors]));
+        }
+      } else if (knownCoordAuthors.size > 0) {
+        const authors = Array.from(knownCoordAuthors);
+        deletionFilters.push({ kinds: [5], authors, '#a': Array.from(knownCoords) });
+        deletionFilters.push({ kinds: [5], authors, '#e': Array.from(extraObservedIds) });
+      }
+    }
     if (deletionFilters.length > 0) {
-      // Also query #e deletions for previously observed revisions of returned kind-30005
-      // coordinates so a lagging predecessor read still discovers an owner's deletion of the winner.
-      const extraObservedIds = new Set<string>();
-      for (const event of results) {
-        if (event.kind !== 30005 || !event.pubkey) continue;
-        const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
-        if (!dTag) continue;
-        for (const knownId of getKnownHydratedSeriesEventIds(`30005:${event.pubkey.toLowerCase()}:${dTag}`)) {
-          extraObservedIds.add(knownId);
-        }
-      }
-      if (extraObservedIds.size > 0) {
-        const eFilter = deletionFilters.find((filter) => Array.isArray(filter['#e']));
-        if (eFilter && Array.isArray(eFilter['#e'])) {
-          eFilter['#e'] = Array.from(new Set([...eFilter['#e'], ...extraObservedIds]));
-        }
-      }
       const [localDeletions, deletions] = await Promise.all([
         readLocalListDeletions(deletionFilters, opts?.signal),
         opts?.signal?.aborted ? [] : queryStrictDeletions(baseNostr, deletionFilters, opts, options.getReadRoutes),

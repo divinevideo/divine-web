@@ -157,8 +157,12 @@ function selectSurvivingCollaborativeContent(
   listId: string,
   signerList?: VideoList | null,
 ): VideoList {
-  const candidates: VideoList[] = [ownerList, ...collaboratorCandidates];
-  if (signerList) {
+  // Never promote a collaborator's own same-identifier marked series as content of an ordinary list.
+  const candidates: VideoList[] = [
+    ownerList,
+    ...collaboratorCandidates.filter((candidate) => !isSeriesList(candidate)),
+  ];
+  if (signerList && !isSeriesList(signerList)) {
     candidates.push(signerList);
   }
   const surviving = candidates.filter((candidate) => (
@@ -373,6 +377,7 @@ async function fetchListByOwner(
     .map(parseVideoListFromEvent)
     .filter((list): list is VideoList => (
       list !== null
+      && !isSeriesList(list)
       && list.pubkey.toLowerCase() !== ownerLower
       && allowedCollaborators.has(list.pubkey.toLowerCase())
     ));
@@ -863,6 +868,9 @@ export function useAddVideoToList() {
         listId,
         signerList,
       );
+      if (isSeriesList(currentList)) {
+        throw new Error('Cannot add videos to a series through generic lists');
+      }
 
       const incomingMember = memberFromCoordinate(videoCoordinate);
       const incomingVideoId = videoCoordinate.split(':').at(-1) ?? '';
@@ -954,6 +962,9 @@ export function useRemoveVideoFromList() {
         listId,
         signerList,
       );
+      if (isSeriesList(currentList)) {
+        throw new Error('Cannot remove videos from a series through generic lists');
+      }
 
       const updatedMembers = currentList.members
         .filter(member => videoListMemberKey(member) !== videoListMemberKey(videoMember));

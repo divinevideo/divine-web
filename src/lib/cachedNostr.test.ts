@@ -22,7 +22,11 @@ vi.mock('./debug', () => ({
 }));
 
 import { createCachedNostr } from './cachedNostr';
-import { resetDeletedSeriesForTests } from './seriesDiscoveryCache';
+import {
+  getLocalSeriesDeletedAt,
+  isSeriesEventDeleted,
+  resetDeletedSeriesForTests,
+} from './seriesDiscoveryCache';
 
 const contactEvent: NostrEvent = {
   id: 'a'.repeat(64),
@@ -614,6 +618,70 @@ describe('createCachedNostr', () => {
     await expect(
       nostrCloseDeletion.query([{ kinds: [30005], authors: [listEvent.pubkey], '#d': ['closed-test'] }], strictOpts),
     ).rejects.toThrow('Relay ended the read before sending all stored events');
+  });
+
+  it('queries deletions for previously observed revisions even when an owner-scoped kind-30005 read returns empty', async () => {
+    const owner = listEvent.pubkey;
+    const rev300: NostrEvent = {
+      ...listEvent,
+      id: '3'.repeat(64),
+      created_at: 300,
+      tags: [['d', 'removed-by-relay'], ['title', 'Edit 300']],
+    };
+    const delete300 = deletionEvent([['e', rev300.id], ['a', `30005:${owner}:removed-by-relay`]], { created_at: 400 });
+
+    let relayLists: NostrEvent[] = [rev300];
+    let relayDeletions: NostrEvent[] = [];
+    const nostr = createCachedNostr({
+      query: async (filters) => {
+        if (filters.some((f) => f.kinds?.includes(30005))) return relayLists;
+        if (filters.some((f) => f.kinds?.includes(5))) return relayDeletions;
+        return [];
+      },
+      event: async () => {},
+    });
+
+    // Read 1 observes rev300.
+    expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['removed-by-relay'] }])).toEqual([rev300]);
+
+    // Read 2: relay already removed rev300 (returns []), but holds its kind-5 deletion ->
+    // cachedNostr still runs the targeted deletion read and records both event & coordinate deletions!
+    relayLists = [];
+    relayDeletions = [delete300];
+    expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['removed-by-relay'] }])).toEqual([]);
+    expect(isSeriesEventDeleted(owner, rev300.id)).toBe(true);
+    expect(getLocalSeriesDeletedAt(`30005:${owner}:removed-by-relay`)).toBe(400);
+  });
+
+  it('applies the 1.5s backup cap to mixed owner-scoped kind-30005 and kind-5 queries', async () => {
+    vi.useFakeTimers();
+    try {
+      const backup = getRelayUrls(PROFILE_RELAYS).find((url) => url !== routingContext.relayUrl)!;
+      const slowBackupDelays = new Map<string, number>([[backup, 1700]]);
+      const { nostr } = relayPool(
+        routingContext,
+        () => true,
+        new Set<string>(),
+        slowBackupDelays,
+      );
+      await nostr.event(listEvent);
+
+      const opts = { signal: new AbortController().signal, requireComplete: true };
+      const outcome = nostr.query(
+        [
+          { kinds: [30005], authors: [listEvent.pubkey], '#d': ['saved-list'], limit: 5 },
+          { kinds: [5], authors: [listEvent.pubkey], '#a': [`30005:${listEvent.pubkey}:saved-list`], limit: 20 },
+        ],
+        opts,
+      ).then(() => undefined, (err) => err);
+
+      await vi.advanceTimersByTimeAsync(1550);
+      expect(await outcome).toEqual(expect.objectContaining({ name: 'AbortError' }));
+      await nostr.close();
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
   });
 
   it('uses known local deletions when the remote deletion lookup returns partial results', async () => {

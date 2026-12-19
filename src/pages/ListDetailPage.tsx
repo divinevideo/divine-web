@@ -221,6 +221,11 @@ export default function ListDetailPage() {
       if (!ownerList) {
         throw new Error(t('listDetailPage.notFoundError'));
       }
+      // Retain owner evidence immediately before participant lookup so a failed participant read
+      // never loses a newer owner conversion or revision.
+      if (routeKey) {
+        setDisplayOwnerSnapshot({ key: routeKey, list: ownerList });
+      }
 
       if (
         isSeriesList(ownerList) ||
@@ -228,9 +233,6 @@ export default function ListDetailPage() {
         !ownerList.allowedCollaborators ||
         ownerList.allowedCollaborators.length === 0
       ) {
-        if (routeKey) {
-          setDisplayOwnerSnapshot({ key: routeKey, list: ownerList });
-        }
         return ownerList;
       }
 
@@ -283,9 +285,10 @@ export default function ListDetailPage() {
           candidate !== null
           && candidate.pubkey.toLowerCase() !== ownerLower
           && allowedCollaborators.has(candidate.pubkey.toLowerCase())
+          && !isSeriesList(candidate)
         ));
       const latestList = [authoritativeOwnerList, ...collaboratorCandidates]
-        .sort((a, b) => b.createdAt - a.createdAt)[0];
+        .reduce((winner, candidate) => (isNewerListSnapshot(candidate, winner) ? candidate : winner));
 
       if (latestList !== authoritativeOwnerList) {
         return {
@@ -438,32 +441,45 @@ export default function ListDetailPage() {
       )
       ? activeVerifiedOwnerList
       : undefined;
-    if (!liveVerified) {
-      return liveRaw;
-    }
-    if (!liveRaw) {
-      return liveVerified;
-    }
-
     const ownerLower = pubkey?.toLowerCase();
-    const rawDisplayOwner = displayOwnerSnapshot?.key === routeKey
-      ? displayOwnerSnapshot.list
-      : (ownerLower && liveRaw.pubkey.toLowerCase() === ownerLower ? liveRaw : undefined);
-    const liveDisplayOwner = rawDisplayOwner
+    const snapshotOwner = displayOwnerSnapshot?.key === routeKey ? displayOwnerSnapshot.list : undefined;
+    const liveRawOwner = ownerLower && liveRaw?.pubkey.toLowerCase() === ownerLower ? liveRaw : undefined;
+    const liveSnapshotOwner = snapshotOwner
       && coord
       && pubkey
       && !isObservedSeriesSnapshotDeleted(
         coord,
         pubkey,
-        rawDisplayOwner.createdAt,
-        rawDisplayOwner.eventId,
+        snapshotOwner.createdAt,
+        snapshotOwner.eventId,
       )
-      ? rawDisplayOwner
+      ? snapshotOwner
       : undefined;
+    const liveRawDisplayOwner = liveRawOwner
+      && coord
+      && pubkey
+      && !isObservedSeriesSnapshotDeleted(
+        coord,
+        pubkey,
+        liveRawOwner.createdAt,
+        liveRawOwner.eventId,
+      )
+      ? liveRawOwner
+      : undefined;
+    const liveDisplayOwner = liveSnapshotOwner && liveRawDisplayOwner
+      ? (isNewerListSnapshot(liveRawDisplayOwner, liveSnapshotOwner) ? liveRawDisplayOwner : liveSnapshotOwner)
+      : (liveRawDisplayOwner ?? liveSnapshotOwner);
 
-    const winningOwner = liveDisplayOwner && isNewerListSnapshot(liveDisplayOwner, liveVerified)
-      ? liveDisplayOwner
-      : liveVerified;
+    const winningOwner = liveDisplayOwner && liveVerified
+      ? (isNewerListSnapshot(liveDisplayOwner, liveVerified) ? liveDisplayOwner : liveVerified)
+      : (liveDisplayOwner ?? liveVerified);
+
+    if (!liveRaw) {
+      return winningOwner;
+    }
+    if (!winningOwner) {
+      return liveRaw;
+    }
 
     if (isSeriesList(winningOwner) || !winningOwner.isCollaborative) {
       return winningOwner;
@@ -474,7 +490,11 @@ export default function ListDetailPage() {
     const allowedCollaborators = new Set(
       (winningOwner.allowedCollaborators ?? []).map((pk) => pk.toLowerCase()),
     );
-    if (!allowedCollaborators.has(liveRaw.pubkey.toLowerCase())) {
+    if (
+      !allowedCollaborators.has(liveRaw.pubkey.toLowerCase())
+      || isSeriesList(liveRaw)
+      || !isNewerListSnapshot(liveRaw, winningOwner)
+    ) {
       return winningOwner;
     }
     return {
@@ -558,7 +578,9 @@ export default function ListDetailPage() {
     : null;
   useCompilationFullscreen({
     videos: compilationVideos,
-    enabled: Boolean(list),
+    // Coordinate deep links take sole control of autoplay so compilation handlers on /play or
+    // legacy ?play=compilation cannot bypass failed verification or double-open fullscreen.
+    enabled: Boolean(list) && !preferredEpisodeCoordinate,
     seriesContext,
   });
 
@@ -581,8 +603,23 @@ export default function ListDetailPage() {
     }
     // Always confirm a coordinate-driven deep link against a complete post-mount owner + deletion
     // relay read before autoplaying, and require the displayed revision to match the strictly
-    // verified owner snapshot (never autoplaying an unverified display-only revision).
+    // verified owner snapshot (never autoplaying an unverified display-only revision or a revision
+    // superseded by a newer observed owner conversion/deletion).
     if (preferredEpisodeCoordinate) {
+      const coord = pubkey && listId ? buildSeriesCoordinate(pubkey, listId) : undefined;
+      const latestObserved = coord ? getLatestObservedSeriesRevision(coord) : undefined;
+      const verifiedSupersededByObserved = Boolean(
+        verifiedCoordinateList
+        && latestObserved
+        && (
+          latestObserved.createdAt > verifiedCoordinateList.createdAt
+          || (
+            latestObserved.createdAt === verifiedCoordinateList.createdAt
+            && verifiedCoordinateList.eventId
+            && latestObserved.eventId < verifiedCoordinateList.eventId
+          )
+        ),
+      );
       if (
         coordinateVerifyError
         || coordinateVerifyPaused
@@ -590,6 +627,7 @@ export default function ListDetailPage() {
         || !isSeriesList(verifiedCoordinateList)
         || !isSeriesList(list)
         || !isSameListSnapshot(list, verifiedCoordinateList)
+        || verifiedSupersededByObserved
       ) {
         openedPlayParamRef.current = playRequestKey;
         return;

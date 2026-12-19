@@ -10,6 +10,13 @@ import type { VideoList } from '@/lib/parseVideoListFromEvent';
 import { buildEventRouter, buildReqRouter } from '@/lib/relayRouting';
 import { getRelayUrls, PROFILE_RELAYS } from '@/config/relays';
 
+vi.mock('@/lib/eventCache', () => ({
+  eventCache: {
+    query: vi.fn().mockResolvedValue([]),
+    event: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+
 const mockNostrQuery = vi.fn();
 vi.mock('@nostrify/react', () => ({
   useNostr: () => ({
@@ -1249,6 +1256,114 @@ describe('useVideoLists hooks', () => {
         .filter((t) => t[0] === 'a')
         .map((t) => t[1]);
       expect(removedAfterDel).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+      ]);
+
+      // Case 13 (through real createCachedNostr): relay already removed signer's edit 300 (returns []
+      // on final signer read) while holding its kind-5 deletion, AND another allowed collaborator owns
+      // a marked series at t=250 with the same d-tag -> neither deletedOnly nor the collaborator's
+      // marked series is ever promoted or published!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const { createCachedNostr } = await import('@/lib/cachedNostr');
+      const thirdCollab = 'd'.repeat(64);
+      const owner200WithTwoCollabs = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'collab-cached-del'],
+          ['title', 'Shared'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['collaborator', thirdCollab],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`],
+        ],
+      });
+      const thirdCollabSeries250 = listEvent({
+        id: '4'.repeat(64),
+        pubkey: thirdCollab,
+        created_at: 250,
+        tags: [
+          ['d', 'collab-cached-del'],
+          ['title', 'Other Creator Series'],
+          ['series', 'true'],
+          ['a', `${SHORT_VIDEO_KIND}:${thirdCollab}:foreign-ep`],
+        ],
+      });
+      const signerEdit300CachedId = '5'.repeat(64);
+      const signerEdit300Cached = listEvent({
+        id: signerEdit300CachedId,
+        pubkey: TEST_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'collab-cached-del'],
+          ['title', 'Shared'],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:deletedOnly`],
+        ],
+      });
+      const signerDelEvent = {
+        id: '6'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        kind: 5,
+        created_at: 350,
+        content: '',
+        sig: '9'.repeat(128),
+        tags: [['e', signerEdit300CachedId]],
+      };
+      let signerQueryCount = 0;
+      const cachedClient = createCachedNostr({
+        query: async (
+          filters,
+          _opts?: { signal?: AbortSignal; relays?: string[]; requireComplete?: boolean },
+        ) => {
+          if (filters.some((f) => f.kinds?.includes(5))) {
+            return [signerDelEvent];
+          }
+          const authors = filters[0]?.authors ?? [];
+          if (authors.length === 1 && authors[0] === OTHER_PUBKEY) {
+            return [owner200WithTwoCollabs];
+          }
+          if (authors.length > 1) {
+            return [owner200WithTwoCollabs, thirdCollabSeries250, signerEdit300Cached];
+          }
+          if (authors.length === 1 && authors[0] === TEST_PUBKEY) {
+            signerQueryCount += 1;
+            // Relay has already removed the deleted signer edit -> returns []!
+            return [];
+          }
+          return [];
+        },
+        event: async () => {},
+      });
+      mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+      await addHook.result.current.mutateAsync({
+        listId: 'collab-cached-del',
+        ownerPubkey: OTHER_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      });
+      expect(signerQueryCount).toBe(1);
+      const cachedAddTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(cachedAddTags.some((t) => t[0] === 'series')).toBe(false);
+      expect(cachedAddTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      ]);
+
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      await removeHook.result.current.mutateAsync({
+        listId: 'collab-cached-del',
+        ownerPubkey: OTHER_PUBKEY,
+        videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+      });
+      const cachedRemoveTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(cachedRemoveTags.some((t) => t[0] === 'series')).toBe(false);
+      expect(cachedRemoveTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
         `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
       ]);
       resetDeletedSeriesForTests();

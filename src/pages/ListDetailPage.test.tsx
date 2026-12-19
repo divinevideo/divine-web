@@ -39,14 +39,22 @@ vi.mock('@/contexts/FullscreenFeedContext', async (importOriginal) => ({
 }));
 
 // Play all: capture the list the page hands the compilation, and mute by event id.
-const { compilationVideoIds, mutedEventIds } = vi.hoisted(() => ({
+const { compilationVideoIds, compilationEnabled, mutedEventIds } = vi.hoisted(() => ({
   compilationVideoIds: { value: [] as string[] },
+  compilationEnabled: { value: undefined as boolean | undefined },
   mutedEventIds: new Set<string>(),
 }));
 
 vi.mock('@/hooks/useCompilationFullscreen', () => ({
-  useCompilationFullscreen: ({ videos }: { videos: Array<{ id: string }> }) => {
+  useCompilationFullscreen: ({
+    videos,
+    enabled,
+  }: {
+    videos: Array<{ id: string }>;
+    enabled?: boolean;
+  }) => {
     compilationVideoIds.value = videos.map(video => video.id);
+    compilationEnabled.value = enabled;
   },
 }));
 
@@ -1904,6 +1912,204 @@ describe('ListDetailPage permissions', () => {
 
     expect(await screen.findByText('Collaborator 800')).toBeInTheDocument();
     expect(screen.queryByText('Old Series 600')).not.toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('does not let an older collaborator (t=800) displace a newer verified collaborative owner revision (t=900)', async () => {
+    const epAId = '1'.repeat(64);
+    const epBId = '2'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const epB = {
+      id: epBId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-b',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-b` },
+    };
+    const displayOwner100: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: OWNER,
+      created_at: 100,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner Collab 100'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const collaborator800: NostrEvent = {
+      id: 'b'.repeat(64),
+      pubkey: COLLABORATOR,
+      created_at: 800,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Stale Collaborator 800'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const verifiedOwner900: NostrEvent = {
+      id: 'c'.repeat(64),
+      pubkey: OWNER,
+      created_at: 900,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Verified Owner 900'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['a', `34236:${OWNER}:ep-a`],
+        ['a', `34236:${OWNER}:ep-b`],
+      ],
+    };
+
+    mockFetchListVideos.mockImplementation(async (_nostr: unknown, members: Array<{ value: string }>) => {
+      return members.map((member) => (member.value.endsWith(':ep-b') ? epB : epA));
+    });
+    mockQuery.mockImplementation((filters: Array<{ authors?: string[] }>, options?: { requireComplete?: boolean }) => {
+      if (options?.requireComplete) {
+        return Promise.resolve([verifiedOwner900]);
+      }
+      if (filters[0]?.authors?.includes(COLLABORATOR)) {
+        return Promise.resolve([displayOwner100, collaborator800]);
+      }
+      return Promise.resolve([displayOwner100]);
+    });
+
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodeURIComponent(`34236:${OWNER}:ep-a`)}`,
+    });
+
+    expect(await screen.findByText('Verified Owner 900')).toBeInTheDocument();
+    expect(await screen.findByText(epBId)).toBeInTheDocument();
+    expect(screen.queryByText('Stale Collaborator 800')).not.toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('retains a newer owner conversion (t=700) and suppresses autoplay when participant lookup fails', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const verifiedSeries600: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Verified Series 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const ownerConversion700: NostrEvent = {
+      id: 'b'.repeat(64),
+      pubkey: OWNER,
+      created_at: 700,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner Conversion 700'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+
+    mockFetchListVideos.mockResolvedValue([epA]);
+    mockQuery.mockImplementation((filters: Array<{ authors?: string[] }>, options?: { requireComplete?: boolean }) => {
+      if (options?.requireComplete) {
+        return Promise.resolve([verifiedSeries600]);
+      }
+      if (filters[0]?.authors?.includes(COLLABORATOR)) {
+        return Promise.reject(new Error('participant relay timeout'));
+      }
+      return Promise.resolve([ownerConversion700]);
+    });
+
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodeURIComponent(`34236:${OWNER}:ep-a`)}`,
+    });
+
+    expect(await screen.findByText('Owner Conversion 700')).toBeInTheDocument();
+    expect(screen.queryByText('Verified Series 600')).not.toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
+
+  it('disables useCompilationFullscreen on coordinate episode links so /play or play=compilation cannot bypass verification', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const seriesEvent: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Series 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+
+    mockFetchListVideos.mockResolvedValue([epA]);
+    mockQuery.mockImplementation((_filters: unknown, options?: { requireComplete?: boolean }) => (
+      options?.requireComplete
+        ? Promise.reject(new Error('strict read failed'))
+        : Promise.resolve([seriesEvent])
+    ));
+
+    compilationEnabled.value = undefined;
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=compilation&episode=${encodeURIComponent(`34236:${OWNER}:ep-a`)}`,
+    });
+
+    expect(await screen.findByText('Series 600')).toBeInTheDocument();
+    expect(await screen.findByText(`Ep 1:${epAId}`)).toBeInTheDocument();
+    expect(compilationEnabled.value).toBe(false);
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
 });
