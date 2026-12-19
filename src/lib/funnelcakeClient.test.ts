@@ -596,6 +596,23 @@ describe('funnelcakeClient', () => {
       expect(transformFunnelcakeVideo(raw)?.hasYearInReviewTag).toBe(expected);
     });
 
+    it.each(['image', 'thumb'])('keeps an episode thumbnail from a standalone %s tag', async (tag) => {
+      const thumbnail = 'https://media.example/episode.jpg';
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id: 'c'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [
+            ['d', 'episode'],
+            ['imeta', 'url https://media.example/episode.mp4', 'm video/mp4'],
+            [tag, thumbnail],
+          ],
+        },
+        stats: {},
+      }));
+
+      await expect(fetchVideoById(API_URL, 'episode')).resolves.toMatchObject({ thumbnail });
+    });
+
     it('allows the route lookup to use the mobile-parity timeout', async () => {
       const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
       const videoId = 'ab0b34b53e29564eda8943385844de3dd164cd883d469675c14689a8e8772188';

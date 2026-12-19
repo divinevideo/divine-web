@@ -923,7 +923,7 @@ export async function fetchVideoById(
           d_tag: getTag('d') || '',
           title: getTag('title'),
           content: event.content,
-          thumbnail: metadata?.thumbnailUrl,
+          thumbnail: metadata ? metadata.thumbnailUrl || getTag('image') || getTag('thumb') : undefined,
           video_url: metadata?.url ?? '',
           hls_url: !verifyMedia || metadata?.hlsUrl === metadata?.url || divineMediaHash(metadata?.hlsUrl) === mediaHash
             ? metadata?.hlsUrl : undefined,
