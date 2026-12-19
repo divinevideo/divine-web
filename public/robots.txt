@@ -89,6 +89,8 @@ Allow: /services$
 Allow: /services/$
 Allow: /support$
 Allow: /support/$
+Allow: /archive$
+Allow: /archive/$
 Allow: /authenticity$
 Allow: /authenticity/$
 Allow: /human-created$
@@ -197,6 +199,8 @@ Allow: /services$
 Allow: /services/$
 Allow: /support$
 Allow: /support/$
+Allow: /archive$
+Allow: /archive/$
 Allow: /authenticity$
 Allow: /authenticity/$
 Allow: /human-created$

@@ -19,15 +19,29 @@ const BRAND_TITLE = (() => {
 })();
 
 // Read from the script so the fixture cannot drift from the route table.
+const SCRIPT_SOURCE = readFileSync(SCRIPT, 'utf8');
+
 const SYNTHETIC_NPUB = (() => {
-  const source = readFileSync(SCRIPT, 'utf8');
-  const match = source.match(/^SYNTHETIC_NPUB="([^"]+)"/m);
+  const match = SCRIPT_SOURCE.match(/^SYNTHETIC_NPUB="([^"]+)"/m);
 
   if (!match) {
     throw new Error(`Could not read SYNTHETIC_NPUB from ${SCRIPT}`);
   }
 
   return match[1];
+})();
+
+const SINGLE_CRAWLER_CHECK_COUNT = (() => {
+  const routesBlock = SCRIPT_SOURCE.match(/^ROUTES=\(\n([\s\S]*?)\n\)/m);
+  const tableBlock = SCRIPT_SOURCE.match(/^TABLE_ROUTES=\(\n([\s\S]*?)\n\)/m);
+
+  if (!routesBlock || !tableBlock) {
+    throw new Error(`Could not read ROUTES / TABLE_ROUTES from ${SCRIPT}`);
+  }
+
+  const routeEntries = [...routesBlock[1].matchAll(/^\s*"([^"]+)"/gm)];
+  const tableRoutes = [...tableBlock[1].matchAll(/"([^"]+)"/g)];
+  return routeEntries.length + tableRoutes.length;
 })();
 
 /** Body that satisfies every assertion the script makes, for every route. */
@@ -199,7 +213,7 @@ describe('verify-og-tags.sh network resilience', () => {
     const { output, status } = await runAudit(fixture.baseUrl);
 
     expect(output).toContain('og:title is generic brand fallback (no per-route handler fired)');
-    expect(output).toContain('FAILED: 1 of 43 checks did not pass');
+    expect(output).toContain(`FAILED: 1 of ${SINGLE_CRAWLER_CHECK_COUNT} checks did not pass`);
     expect(status).toBe(1);
   }, 60_000);
 
@@ -221,7 +235,7 @@ describe('verify-og-tags.sh network resilience', () => {
 
     expect(output).not.toContain('000000');
     expect(output).toMatch(/network error.*curl exit \d+/);
-    expect(output).toContain('FAILED: 1 of 43 checks did not pass');
+    expect(output).toContain(`FAILED: 1 of ${SINGLE_CRAWLER_CHECK_COUNT} checks did not pass`);
     expect(status).toBe(1);
   }, 60_000);
 

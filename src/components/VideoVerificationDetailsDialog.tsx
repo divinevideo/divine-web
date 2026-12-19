@@ -27,7 +27,7 @@ import {
 import { fetchVideoById } from '@/lib/funnelcakeClient';
 import { getProofModeData } from '@/lib/videoParser';
 import type { ParsedVideoData } from '@/types/video';
-import { Link } from 'react-router-dom';
+import { SmartLink } from '@/components/SmartLink';
 
 interface VideoVerificationDetailsDialogProps {
   video: ParsedVideoData;
@@ -135,7 +135,7 @@ function OriginalVineDetails({ video }: { video: ParsedVideoData }) {
       </p>
 
       <p className="text-muted-foreground">
-        Before Vine shut down in 2017, ArchiveTeam and the Internet Archive preserved millions of Vines. This content is part of that recovery effort.
+        Before Vine shut down in 2017, ArchiveTeam and the Internet Archive preserved millions of Vines. Divine has restored 125 million of them, and this video is part of that archive.
       </p>
 
       {typeof video.loopCount === 'number' && video.loopCount > 0 && (
@@ -144,8 +144,8 @@ function OriginalVineDetails({ video }: { video: ParsedVideoData }) {
         </p>
       )}
 
-      <ExternalTextLink
-        href="https://divine.video/dmca"
+      <InternalTextLink
+        href="/archive"
         label="Learn more about the Vine archive preservation"
       />
     </div>
@@ -316,9 +316,12 @@ function ExternalTextLink({ href, label }: { href: string; label: string }) {
 
 function InternalTextLink({ href, label }: { href: string; label: string }) {
   return (
-    <Link to={href} className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
+    <SmartLink
+      to={href}
+      className="inline-flex items-center gap-1 text-sm font-medium text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80"
+    >
       <ExternalLink className="h-4 w-4" />
       <span>{label}</span>
-    </Link>
+    </SmartLink>
   );
 }

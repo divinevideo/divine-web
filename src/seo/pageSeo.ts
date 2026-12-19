@@ -44,9 +44,14 @@ export const PAGE_SEO: readonly PageSeoRow[] = [
     description: 'Browse popular Vines from the latest hourly restoration batch, ranked by their original Vine loops.',
   },
   {
+    path: '/archive',
+    title: 'The Vine Archive on Divine — 125 Million Vines Restored',
+    description: 'Divine restored 125 million classic Vines preserved by ArchiveTeam and the Internet Archive, giving pre-AI human creativity a permanent home on the open web.',
+  },
+  {
     path: '/authenticity',
     title: { key: 'hero.title', ns: 'authenticity' },
-    description: "In a world of AI-generated content, Divine is a home for real human creativity. We brought back the Vine archive, and we're keeping it human.",
+    description: "In a world of AI-generated content, Divine is a home for real human creativity. We restored 125 million classic Vines, and we're keeping it human.",
   },
   {
     path: '/privacy',

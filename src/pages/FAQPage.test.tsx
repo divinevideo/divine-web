@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -97,5 +99,46 @@ describe('FAQPage', () => {
     expect(
       screen.getByText(/your own follower count stays the same/i),
     ).toBeInTheDocument();
+  });
+
+  it('reports 125 million restored classic Vines and completed archive imports in both SPA and prerendered FAQ', () => {
+    render(
+      <MemoryRouter>
+        <FAQPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /how many archived videos have been restored\?/i,
+      }),
+    );
+
+    expect(screen.getByText(/125 million classic Vines/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /the Vine archive page/i })).toHaveAttribute('href', '/archive');
+
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /where is a specific video i'm looking for\?/i,
+      }),
+    );
+
+    expect(screen.getByText(/finished importing our preserved Vine archive/i)).toBeInTheDocument();
+    expect(screen.queryByText(/actively working to load more archived videos/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/continue to search for and import recovered videos/i)).not.toBeInTheDocument();
+
+    const prerenderedFaq = readFileSync(
+      join(process.cwd(), 'scripts/prerender-content/faq-content.html'),
+      'utf8',
+    );
+    expect(prerenderedFaq).toContain('125 million classic Vines');
+    const staticFaq = new DOMParser().parseFromString(prerenderedFaq, 'text/html');
+    for (const topic of ['classic-vines', 'missing-vine']) {
+      expect(staticFaq.querySelector(`#${topic} a.text-foreground.underline[href="/archive"]`)).not.toBeNull();
+    }
+    expect(prerenderedFaq).not.toMatch(/Hundreds of thousands of archived videos/i);
+    expect(prerenderedFaq).not.toContain('98,572');
+    expect(prerenderedFaq).not.toMatch(/recovery effort is ongoing/i);
+    expect(prerenderedFaq).not.toMatch(/actively working to load more archived videos/i);
   });
 });
