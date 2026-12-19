@@ -98,7 +98,7 @@ export function AuthenticityPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-muted-foreground">
-              Drawn from the preservation work of ArchiveTeam and the Internet Archive, we've restored 125 million original Vines.
+              Drawing on the preservation work of ArchiveTeam and the Internet Archive, we've restored 125 million original Vines.
               These aren't just old videos—they're cultural artifacts of authentic human creativity
               from before the AI era.
             </p>
