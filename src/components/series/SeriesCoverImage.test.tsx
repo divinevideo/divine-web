@@ -1,4 +1,4 @@
-// ABOUTME: Tests that a series' chosen cover is drawn from its episode and stays covered when the episode is
+// ABOUTME: Tests chosen covers, content warnings, age restrictions and image failures
 
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

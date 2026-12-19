@@ -141,7 +141,7 @@ async function funnelcakeRequest<T>(
     // Don't double-record if it's already a FunnelcakeApiError
     if (err instanceof FunnelcakeApiError) {
       if (options.missIsHealthy && isDefinitiveLookupFailure(err.statusCode)) {
-        // The backend answered: it does not have this. That is not an outage.
+        // A definitive lookup response is evidence that the backend is answering.
         recordFunnelcakeSuccess(apiUrl);
       } else {
         recordFunnelcakeFailure(apiUrl, err.message);
