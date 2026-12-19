@@ -1371,13 +1371,22 @@ the cover from that episode on list cards and the series page, ahead of any
 `image` tag. A series with neither a chosen cover nor an `image` tag draws its
 first episode the same way; one with an `image` tag and no chosen cover keeps
 that image. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
-from Funnelcake, falling back to the relay, and shows no thumbnail for an
+from Funnelcake, falling back to the relay on lookup misses or outages. A
+permanently removed or denied episode has no cover. It shows no thumbnail for an
 episode that is age-restricted or carries a content warning, the same rule as
-the episode strip. Only Funnelcake reports its own age restriction; for an
-episode read from the relay the cover is merely requested without the auth
-header restricted media on Divine's host needs, as on the series page. The
-hook is [`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). Every
-other list keeps drawing its `image` tag.
+the episode strip. An episode read from the relay must also receive a public
+media moderation result for its recognized Divine video blob before its cover
+can be drawn. A missing hash, an invalid result, or restricted or
+removed media leaves the fallback in place; a moderation check that fails or
+times out fails the lookup, so it is retried and not remembered as a series
+without a cover. A cover lookup reads the shared circuit breaker but never
+writes to it, like the featured tabs, so a card's decoration cannot push the
+core feeds onto the relay. A relay timeout without a matching episode is
+retryable. The hook is
+[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). The edit dialog
+hides the image URL field when an episode is chosen
+(`getSeriesChosenCoverCoordinate`) and preserves existing cover tags on save;
+a first episode that merely stands in leaves the field in place. Every other list keeps drawing its `image` tag.
 
 ## Unwatched Classics
 
