@@ -49,14 +49,17 @@ function navItemClassName(isActive?: boolean) {
 }
 
 /**
- * Whether someone is signed in, keeping the last answer while a sign-in is being looked up.
- * A hosted session reports nobody while it renews; without this, whatever the sidebar shows
- * only to a signed-in user would be torn down and rebuilt, closing a panel opened from it.
+ * The account the wallet entry is for: the signed-in account, held while a hosted session
+ * renews. `useCurrentUser` reports nobody for that round trip, and without the hold the entry
+ * and a panel opened from it would be torn down and rebuilt. Any other change goes through at
+ * once, a sign-in still being looked up included, so a panel opened for one account is never
+ * carried into the next.
  */
-function useSettledSignedIn(signedIn: boolean, isAuthPending: boolean): boolean {
-  const [settled, setSettled] = useState(signedIn);
-  if (!isAuthPending && settled !== signedIn) setSettled(signedIn);
-  return settled;
+function useWalletAccount(pubkey: string | undefined, isRenewingSession: boolean): string | undefined {
+  const [account, setAccount] = useState(pubkey);
+  const renewing = isRenewingSession && !pubkey;
+  if (!renewing && account !== pubkey) setAccount(pubkey);
+  return account;
 }
 
 function NavItem({ icon, label, onClick, isActive, to }: NavItemProps) {
@@ -99,8 +102,8 @@ export function AppSidebar({ className }: { className?: string }) {
   const { t } = useTranslation();
   const subdomainUser = getSubdomainUser();
   const { displayTheme, setTheme } = useTheme();
-  const { user, isAuthPending } = useCurrentUser();
-  const showWallet = useSettledSignedIn(Boolean(user), isAuthPending) && isCashuWalletEnabled();
+  const { user, isRenewingSession } = useCurrentUser();
+  const walletAccount = useWalletAccount(user?.pubkey, isRenewingSession);
   const { canUseDirectMessages } = useDmCapability();
   const { data: unreadCount } = useUnreadNotificationCount();
   const { data: unreadDmCount } = useUnreadDmCount();
@@ -348,8 +351,10 @@ export function AppSidebar({ className }: { className?: string }) {
             />
           )}
 
-          {showWallet && (
-            <SidebarWalletEntry className={navItemClassName()}>
+          {walletAccount && isCashuWalletEnabled() && (
+            // Keyed by account: switching accounts rebuilds the entry, and discards what an open
+            // panel held for the previous one.
+            <SidebarWalletEntry key={walletAccount} className={navItemClassName()}>
               <span className="transition-transform duration-150 group-hover:scale-105">
                 <Wallet className="h-[18px] w-[18px]" weight="bold" />
               </span>

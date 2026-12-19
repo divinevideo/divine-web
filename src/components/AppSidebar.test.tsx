@@ -21,6 +21,7 @@ const { mockNavigate, mockSetTheme, mockCategories, shell, mockStats, walletPane
   shell: {
     user: null as { pubkey: string } | null,
     isAuthPending: false,
+    isRenewingSession: false,
     canUseDirectMessages: false,
   },
 }));
@@ -38,7 +39,11 @@ vi.mock('@/hooks/useTheme', () => ({
 }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: shell.user, isAuthPending: shell.isAuthPending }),
+  useCurrentUser: () => ({
+    user: shell.user,
+    isAuthPending: shell.isAuthPending,
+    isRenewingSession: shell.isRenewingSession,
+  }),
 }));
 
 vi.mock('@/hooks/useNotifications', () => ({
@@ -106,6 +111,7 @@ describe('AppSidebar', () => {
     mockCategories.length = 0;
     shell.user = null;
     shell.isAuthPending = false;
+    shell.isRenewingSession = false;
     shell.canUseDirectMessages = false;
     walletPanel.renders = 0;
   });
@@ -420,6 +426,7 @@ describe('AppSidebar', () => {
 
       shell.user = null;
       shell.isAuthPending = true;
+      shell.isRenewingSession = true;
       rerender();
 
       expect(screen.getByTestId('login-area')).toBe(account);
@@ -482,13 +489,51 @@ describe('AppSidebar', () => {
 
       shell.user = null;
       shell.isAuthPending = true;
+      shell.isRenewingSession = true;
       rerender();
       expect(screen.getByText('synthetic wallet panel')).toBeVisible();
 
       shell.isAuthPending = false;
+      shell.isRenewingSession = false;
       rerender();
       await waitFor(() => expect(screen.queryByText('synthetic wallet panel')).not.toBeInTheDocument());
       expect(screen.queryByRole('button', { name: walletName, hidden: true })).not.toBeInTheDocument();
+    });
+
+    // What the panel holds, such as a half-typed wallet connection, belongs to the account it
+    // was opened for.
+    it('closes an open panel when another account is signing in', async () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      shell.user = { pubkey: 'a'.repeat(64) };
+      const { rerender } = renderSidebar();
+      fireEvent.click(screen.getByRole('button', { name: walletName }));
+      expect(await screen.findByText('synthetic wallet panel')).toBeVisible();
+
+      // A hosted sign-in for another account, still being looked up: pending, but not a renewal.
+      shell.user = null;
+      shell.isAuthPending = true;
+      rerender();
+      await waitFor(() => expect(screen.queryByText('synthetic wallet panel')).not.toBeInTheDocument());
+
+      shell.user = { pubkey: 'b'.repeat(64) };
+      shell.isAuthPending = false;
+      rerender();
+      expect(screen.getByRole('button', { name: walletName })).toBeVisible();
+      expect(screen.queryByText('synthetic wallet panel')).not.toBeInTheDocument();
+    });
+
+    it('closes an open panel when the account menu switches to another account', async () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      shell.user = { pubkey: 'a'.repeat(64) };
+      const { rerender } = renderSidebar();
+      fireEvent.click(screen.getByRole('button', { name: walletName }));
+      expect(await screen.findByText('synthetic wallet panel')).toBeVisible();
+
+      shell.user = { pubkey: 'b'.repeat(64) };
+      rerender();
+
+      await waitFor(() => expect(screen.queryByText('synthetic wallet panel')).not.toBeInTheDocument());
+      expect(screen.getByRole('button', { name: walletName })).toBeVisible();
     });
   });
 
