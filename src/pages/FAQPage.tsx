@@ -148,7 +148,7 @@ export function FAQPage() {
                   <p>
                     We've finished our archive import run and restored <strong>125 million classic Vines</strong>{' '}
                     from the preservation work of ArchiveTeam and the Internet Archive. Read more on{' '}
-                    <Link to="/archive" className="text-primary hover:underline">
+                    <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                       the Vine archive page
                     </Link>
                     .
@@ -242,19 +242,21 @@ export function FAQPage() {
               <FAQQuestion value="missing-vine" question="Where is a specific video I'm looking for?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    We're actively working to load more archived videos into the system, but unfortunately
-                    the archive team was only able to save a small percentage of videos that existed on
-                    the original Vine platform.
+                    We've finished importing our preserved Vine archive—restoring 125 million classic Vines—but
+                    unfortunately volunteer archivists could only save what was reachable before Vine shut down.
                   </p>
                   <p>
                     <strong>Many videos are lost to history.</strong> Some may only exist on Twitter's
-                    servers but are no longer publicly accessible. When Twitter shut down Vine in 2017,
+                    servers and are no longer publicly accessible. When Twitter shut down Vine in 2017,
                     not all content was archived, and much of it disappeared permanently.
                   </p>
                   <p>
-                    If you're looking for a specific video that isn't on Divine, it's possible it was never
-                    archived or has been lost. However, we continue to search for and import recovered
-                    videos as new archives are discovered.
+                    If you're looking for a specific video that isn't on Divine, it was likely never
+                    preserved in the public archives. You can read more on{' '}
+                    <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
+                      the Vine archive page
+                    </Link>
+                    .
                   </p>
                 </div>
               </FAQQuestion>

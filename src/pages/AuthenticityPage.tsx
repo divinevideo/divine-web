@@ -98,7 +98,7 @@ export function AuthenticityPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-muted-foreground">
-              We've partnered with ArchiveTeam and the Internet Archive to restore 125 million original Vines.
+              Drawn from the preservation work of ArchiveTeam and the Internet Archive, we've restored 125 million original Vines.
               These aren't just old videos—they're cultural artifacts of authentic human creativity
               from before the AI era.
             </p>
@@ -106,7 +106,7 @@ export function AuthenticityPage() {
               Every restored Vine is a piece of genuine human expression, preserved for future generations.
             </p>
             <p className="text-sm text-muted-foreground mt-2">
-              <Link to="/archive" className="text-primary hover:underline font-semibold">
+              <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-semibold">
                 Read about the 125 million Vine archive →
               </Link>
             </p>

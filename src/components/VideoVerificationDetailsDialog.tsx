@@ -27,7 +27,7 @@ import {
 import { fetchVideoById } from '@/lib/funnelcakeClient';
 import { getProofModeData } from '@/lib/videoParser';
 import type { ParsedVideoData } from '@/types/video';
-import { Link } from 'react-router-dom';
+import { SmartLink } from '@/components/SmartLink';
 
 interface VideoVerificationDetailsDialogProps {
   video: ParsedVideoData;
@@ -316,9 +316,12 @@ function ExternalTextLink({ href, label }: { href: string; label: string }) {
 
 function InternalTextLink({ href, label }: { href: string; label: string }) {
   return (
-    <Link to={href} className="inline-flex items-center gap-1 text-sm text-primary hover:underline">
+    <SmartLink
+      to={href}
+      className="inline-flex items-center gap-1 text-sm font-medium text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80"
+    >
       <ExternalLink className="h-4 w-4" />
       <span>{label}</span>
-    </Link>
+    </SmartLink>
   );
 }

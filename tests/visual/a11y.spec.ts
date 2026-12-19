@@ -6,6 +6,7 @@ const ROUTES = [
   '/',
   '/discovery',
   '/search',
+  '/archive',
   '/merch',
   '/family',
   '/age-review',

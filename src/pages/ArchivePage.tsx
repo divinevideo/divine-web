@@ -30,7 +30,7 @@ export function ArchivePage() {
 
         <div className="text-center space-y-4 py-8">
           <div className="flex justify-center">
-            <Archive className="h-16 w-16 text-primary" />
+            <Archive className="h-12 w-12 text-brand-dark-green dark:text-brand-green" />
           </div>
           <h1 className="font-display text-4xl sm:text-5xl font-extrabold leading-tight">
             125 Million Vines, Restored
@@ -40,7 +40,7 @@ export function ArchivePage() {
             from 2013 to 2017 a permanent home on the open web.
           </p>
           {formattedCount && (
-            <p className="text-sm font-medium text-primary">
+            <p className="text-sm font-medium text-brand-dark-green dark:text-brand-green">
               {formattedCount} classic Vines currently indexed in the Divine archive
             </p>
           )}
@@ -61,7 +61,7 @@ export function ArchivePage() {
                 href="https://wiki.archiveteam.org/index.php/Vine"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary hover:underline font-medium"
+                className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium"
               >
                 ArchiveTeam
               </a>{' '}
@@ -70,7 +70,7 @@ export function ArchivePage() {
                 href="https://archive.org"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary hover:underline font-medium"
+                className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium"
               >
                 Internet Archive
               </a>{' '}
@@ -83,13 +83,36 @@ export function ArchivePage() {
                 href="https://nostr.org"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-primary hover:underline font-medium"
+                className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium"
               >
                 Nostr
               </a>{' '}
               protocol, this cultural history lives on decentralized infrastructure rather than
               inside a single company&apos;s walled garden.
             </p>
+            <p>
+              We built Divine to bring back what people loved about Vine and give creators control
+              over their work and their audience.
+            </p>
+            <figure className="space-y-2 border-l-2 border-brand-green pl-4">
+              <blockquote className="font-medium">
+                <p>
+                  “By bringing back Vine on a decentralized network, they are finally correcting
+                  every mistake.”
+                </p>
+              </blockquote>
+              <figcaption className="text-sm text-foreground">
+                Jack Dorsey,{' '}
+                <a
+                  href="https://about.divine.video/blog/divine-launches-in-app-stores/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium"
+                >
+                  Divine’s launch release
+                </a>
+              </figcaption>
+            </figure>
             <div className="bg-brand-dark-green p-6 rounded-lg border border-brand-green">
               <p className="text-base sm:text-lg font-medium text-brand-off-white">
                 Divine is an independent open-source project with no affiliation to X (formerly
@@ -113,9 +136,9 @@ export function ArchivePage() {
                 and creator attribution wherever the archive captured them.
               </p>
               <p>
-                Every archived video carries a Classic Vine badge, and original creators appear with
-                Classic Viner profiles so you can tell pre-AI archive history from new camera-first
-                loops recorded today.
+                Every archived video carries an Archived badge, and unclaimed original creator
+                profiles show Classic Viner until the creator reclaims their account—making it easy
+                to tell pre-AI archive history from new camera-first loops recorded today.
               </p>
             </CardContent>
           </Card>
@@ -136,11 +159,17 @@ export function ArchivePage() {
               <p>
                 Original creators who want to reclaim a restored profile or request removal of their
                 archived videos can reach us through{' '}
-                <Link to="/support" className="text-primary hover:underline font-medium">
+                <Link
+                  to="/support"
+                  className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium"
+                >
                   Support
                 </Link>{' '}
                 or review our{' '}
-                <Link to="/dmca" className="text-primary hover:underline font-medium">
+                <Link
+                  to="/dmca"
+                  className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium"
+                >
                   DMCA &amp; copyright page
                 </Link>
                 .

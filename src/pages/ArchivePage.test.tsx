@@ -41,6 +41,21 @@ describe('ArchivePage', () => {
     expect(screen.getByRole('link', { name: /DMCA/i })).toHaveAttribute('href', '/dmca');
   });
 
+  it('attributes Jack Dorsey’s quote and links to the Divine launch release', () => {
+    render(
+      <MemoryRouter>
+        <ArchivePage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/By bringing back Vine on a decentralized network, they are finally correcting every mistake\./)).toBeVisible();
+    expect(screen.getByText(/Jack Dorsey/)).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Divine’s launch release' })).toHaveAttribute(
+      'href',
+      'https://about.divine.video/blog/divine-launches-in-app-stores/',
+    );
+  });
+
   it('shows the live indexed archive total when platform stats are positive and hides zero', () => {
     mockStats.current = { total_events: 0, total_videos: 0, vine_videos: 124552504 };
     const { rerender } = render(
