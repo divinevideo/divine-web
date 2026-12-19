@@ -9,12 +9,19 @@ const mocks = vi.hoisted(() => ({
   retraction: [] as Array<{ restricted: boolean; onFinishedLate?: () => void }>,
   resume: vi.fn(async () => {}),
   openWallet: vi.fn(),
+  minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
+  addressRetraction: [] as Array<{ markedMinor: boolean; onFinishedLate?: (pubkey: string) => void }>,
+  recoverLightningAddress: vi.fn(),
 }));
 
 vi.mock('@/hooks/useCashuWallet', () => ({
   useCashuWallet: (options?: { autoLoad?: boolean; active?: boolean }) => {
     mocks.walletOptions.push(options);
-    return { restricted: mocks.restricted, openWallet: mocks.openWallet };
+    return {
+      restricted: mocks.restricted,
+      openWallet: mocks.openWallet,
+      recoverLightningAddress: mocks.recoverLightningAddress,
+    };
   },
 }));
 vi.mock('@/hooks/useNutzapRetraction', () => ({
@@ -23,12 +30,22 @@ vi.mock('@/hooks/useNutzapRetraction', () => ({
   },
 }));
 
+vi.mock('@/hooks/useProtectedMinorStatus', () => ({ useProtectedMinorStatus: () => mocks.minor }));
+vi.mock('@/hooks/useLightningAddressRetraction', () => ({
+  useLightningAddressRetraction: (markedMinor: boolean, onFinishedLate?: (pubkey: string) => void) => {
+    mocks.addressRetraction.push({ markedMinor, onFinishedLate });
+  },
+}));
+
 beforeEach(() => {
+  mocks.minor = { isKnown: true, state: 'not_protected' };
+  mocks.addressRetraction.length = 0;
   mocks.restricted = false;
   mocks.walletOptions.length = 0;
   mocks.retraction.length = 0;
   mocks.resume.mockClear();
   mocks.openWallet.mockReset();
+  mocks.recoverLightningAddress.mockClear();
   mocks.openWallet.mockResolvedValue({ resume: mocks.resume });
 });
 
@@ -57,5 +74,31 @@ describe('CashuWalletAutoInit', () => {
     mocks.retraction[0].onFinishedLate!();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(mocks.resume).not.toHaveBeenCalled();
+  });
+
+  it('removes the Lightning address registration of an account marked as a minor', () => {
+    mocks.minor = { isKnown: true, state: 'protected' };
+    render(<CashuWalletAutoInit />);
+    expect(mocks.addressRetraction.map((call) => call.markedMinor)).toEqual([true]);
+  });
+
+  it('queues recovery for the account whose removal finished late', () => {
+    render(<CashuWalletAutoInit />);
+    const pubkey = 'a'.repeat(64);
+    mocks.addressRetraction[0].onFinishedLate!(pubkey);
+    expect(mocks.recoverLightningAddress).toHaveBeenCalledWith(pubkey);
+    expect(mocks.openWallet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is not marked', { isKnown: true, state: 'not_protected' }, false],
+    ['has a mark that could not be checked', { isKnown: false, state: 'unknown' }, false],
+    ['has a mark that is not confirmed', { isKnown: false, state: 'protected' }, false],
+    ['is restricted for another reason', { isKnown: true, state: 'not_protected' }, true],
+  ])('keeps the registration of an account that %s', (_label, minor, restricted) => {
+    mocks.minor = minor;
+    mocks.restricted = restricted;
+    render(<CashuWalletAutoInit />);
+    expect(mocks.addressRetraction.map((call) => call.markedMinor)).toEqual([false]);
   });
 });

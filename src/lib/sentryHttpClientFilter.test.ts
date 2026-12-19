@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getHttpClientEventFingerprint,
   shouldDropHandledKeyExportHttpClientEvent,
   shouldDropHandledServiceHttpClientEvent,
   shouldDropKeyExportBreadcrumb,
+  shouldDropLightningAddressRemovalBreadcrumb,
   shouldDropKeyExportReplayEvent,
   shouldDropFunnelcakeHttpClientEvent,
   shouldDropHandledMediaHttpClientEvent,
@@ -36,6 +37,51 @@ describe('shouldDropHandledKeyExportHttpClientEvent', () => {
     });
 
     expect(shouldDropHandledKeyExportHttpClientEvent(event)).toBe(false);
+  });
+});
+
+describe('shouldDropLightningAddressRemovalBreadcrumb', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+    vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', 'https://names.divine.video');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const request = (method: string, url = 'https://names.divine.video/api/lightning/wallet') => ({
+    category: 'fetch',
+    type: 'http',
+    data: { method, url, status_code: 200 },
+  });
+
+  // Only an account marked as a minor ever sends it, so the breadcrumb alone
+  // says who the session belongs to, on every later event from that tab.
+  it.each(['DELETE', 'delete'])('drops the removal request (%s), whatever its answer', (method) => {
+    expect(shouldDropLightningAddressRemovalBreadcrumb(request(method))).toBe(true);
+  });
+
+  it('drops it when recorded as an xhr', () => {
+    expect(shouldDropLightningAddressRemovalBreadcrumb({ ...request('DELETE'), category: 'xhr' })).toBe(true);
+  });
+
+  it.each(['PUT', 'GET'])('keeps the %s every wallet sends to the same route', (method) => {
+    expect(shouldDropLightningAddressRemovalBreadcrumb(request(method))).toBe(false);
+  });
+
+  it('keeps a DELETE to another route or another server', () => {
+    expect(shouldDropLightningAddressRemovalBreadcrumb(
+      request('DELETE', 'https://names.divine.video/api/lightning/quotes'),
+    )).toBe(false);
+    expect(shouldDropLightningAddressRemovalBreadcrumb(
+      request('DELETE', 'https://names.example/api/lightning/wallet'),
+    )).toBe(false);
+  });
+
+  it('keeps everything when no Lightning address server is configured', () => {
+    vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', '');
+    expect(shouldDropLightningAddressRemovalBreadcrumb(request('DELETE'))).toBe(false);
   });
 });
 
@@ -484,6 +530,53 @@ describe('shouldDropFunnelcakeHttpClientEvent', () => {
 });
 
 describe('shouldDropHandledServiceHttpClientEvent', () => {
+  describe('removing a Lightning address registration', () => {
+    beforeEach(() => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', 'https://names.divine.video');
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const removal = (statusCode: number, method = 'DELETE') => createHttpClientEvent({
+      url: 'https://names.divine.video/api/lightning/wallet',
+      method,
+      statusCode,
+    });
+
+    it.each([401, 429])('drops an expected refusal (%s), which the app retries', (statusCode) => {
+      expect(shouldDropHandledServiceHttpClientEvent(removal(statusCode))).toBe(true);
+    });
+
+    it.each([400, 403, 404, 405, 500, 503])('keeps %s, which would mean the removal is broken', (statusCode) => {
+      expect(shouldDropHandledServiceHttpClientEvent(removal(statusCode))).toBe(false);
+    });
+
+    it('keeps a refused registration', () => {
+      expect(shouldDropHandledServiceHttpClientEvent(removal(401, 'PUT'))).toBe(false);
+    });
+
+    it('keeps a refused removal on any other route of the server', () => {
+      const event = createHttpClientEvent({
+        url: 'https://names.divine.video/api/lightning/quotes',
+        method: 'DELETE',
+        statusCode: 401,
+      });
+      expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+    });
+
+    it('keeps one sent to any other server', () => {
+      const event = createHttpClientEvent({
+        url: 'https://names.example/api/lightning/wallet',
+        method: 'DELETE',
+        statusCode: 401,
+      });
+      expect(shouldDropHandledServiceHttpClientEvent(event)).toBe(false);
+    });
+  });
+
   it('drops 401 on login /api/user/account session check', () => {
     const event = createHttpClientEvent({
       url: 'https://login.divine.video/api/user/account',
