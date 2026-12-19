@@ -145,8 +145,46 @@ function toVideoListSnapshot(
 
 interface ResolvedOwnerListResult {
   list: VideoList;
+  ownerList: VideoList;
+  collaboratorCandidates: VideoList[];
   ownerCreatedAt: number;
   ownerEventId?: string;
+}
+
+function selectSurvivingCollaborativeContent(
+  ownerList: VideoList,
+  collaboratorCandidates: readonly VideoList[],
+  listId: string,
+  signerList?: VideoList | null,
+): VideoList {
+  const candidates: VideoList[] = [ownerList, ...collaboratorCandidates];
+  if (signerList) {
+    candidates.push(signerList);
+  }
+  const surviving = candidates.filter((candidate) => (
+    !isObservedSeriesSnapshotDeleted(
+      buildSeriesCoordinate(candidate.pubkey, listId),
+      candidate.pubkey,
+      candidate.createdAt,
+      candidate.eventId,
+    )
+  ));
+  if (surviving.length === 0) {
+    throw new Error('List not found');
+  }
+  const winner = surviving.sort((a, b) => {
+    if (b.createdAt !== a.createdAt) return b.createdAt - a.createdAt;
+    if (a.eventId && b.eventId) return a.eventId < b.eventId ? -1 : a.eventId > b.eventId ? 1 : 0;
+    return 0;
+  })[0];
+  if (winner !== ownerList) {
+    return {
+      ...winner,
+      isCollaborative: ownerList.isCollaborative,
+      allowedCollaborators: ownerList.allowedCollaborators,
+    };
+  }
+  return ownerList;
 }
 
 async function fetchListByOwner(
@@ -200,7 +238,13 @@ async function fetchListByOwner(
   // Series are always owner-curated; never allow a newer collaborative participant revision
   // to shadow the owner's series marker.
   if (isSeriesList(ownerList)) {
-    return { list: ownerList, ownerCreatedAt: ownerEvent.created_at, ownerEventId: ownerEvent.id };
+    return {
+      list: ownerList,
+      ownerList,
+      collaboratorCandidates: [],
+      ownerCreatedAt: ownerEvent.created_at,
+      ownerEventId: ownerEvent.id,
+    };
   }
 
   // Reject a lagging ordinary revision when this session already observed a newer live series
@@ -215,7 +259,13 @@ async function fetchListByOwner(
   }
 
   if (!ownerList.isCollaborative || !ownerList.allowedCollaborators || ownerList.allowedCollaborators.length === 0) {
-    return { list: ownerList, ownerCreatedAt: ownerEvent.created_at, ownerEventId: ownerEvent.id };
+    return {
+      list: ownerList,
+      ownerList,
+      collaboratorCandidates: [],
+      ownerCreatedAt: ownerEvent.created_at,
+      ownerEventId: ownerEvent.id,
+    };
   }
 
   const participantPubkeys = Array.from(new Set([ownerPubkey, ...ownerList.allowedCollaborators]));
@@ -264,6 +314,8 @@ async function fetchListByOwner(
   if (isSeriesList(authoritativeOwnerList)) {
     return {
       list: authoritativeOwnerList,
+      ownerList: authoritativeOwnerList,
+      collaboratorCandidates: [],
       ownerCreatedAt: authoritativeOwnerEvent.created_at,
       ownerEventId: authoritativeOwnerEvent.id,
     };
@@ -286,6 +338,8 @@ async function fetchListByOwner(
   ) {
     return {
       list: authoritativeOwnerList,
+      ownerList: authoritativeOwnerList,
+      collaboratorCandidates: [],
       ownerCreatedAt: authoritativeOwnerEvent.created_at,
       ownerEventId: authoritativeOwnerEvent.id,
     };
@@ -322,18 +376,15 @@ async function fetchListByOwner(
       && list.pubkey.toLowerCase() !== ownerLower
       && allowedCollaborators.has(list.pubkey.toLowerCase())
     ));
-  const latestList = [authoritativeOwnerList, ...collaboratorCandidates]
-    .sort((a, b) => b.createdAt - a.createdAt)[0];
-
-  const resolvedList = latestList !== authoritativeOwnerList
-    ? {
-        ...latestList,
-        isCollaborative: authoritativeOwnerList.isCollaborative,
-        allowedCollaborators: authoritativeOwnerList.allowedCollaborators,
-      }
-    : authoritativeOwnerList;
+  const resolvedList = selectSurvivingCollaborativeContent(
+    authoritativeOwnerList,
+    collaboratorCandidates,
+    listId,
+  );
   return {
     list: resolvedList,
+    ownerList: authoritativeOwnerList,
+    collaboratorCandidates,
     ownerCreatedAt: authoritativeOwnerEvent.created_at,
     ownerEventId: authoritativeOwnerEvent.id,
   };
@@ -785,29 +836,12 @@ export function useAddVideoToList() {
       if (!permissions.canEditContent) {
         throw new Error('You do not have permission to edit this list');
       }
+      let signerList: VideoList | null = null;
       if (user.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) {
         // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
         // address; verify the signer does not own a series at that coordinate and reconcile if the
-        // signer read returned a newer collaborative revision so collaborator changes are not lost.
-        const signerList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
-        if (
-          signerList
-          && (
-            signerList.createdAt > currentList.createdAt
-            || (
-              signerList.createdAt === currentList.createdAt
-              && signerList.eventId
-              && currentList.eventId
-              && signerList.eventId < currentList.eventId
-            )
-          )
-        ) {
-          currentList = {
-            ...signerList,
-            isCollaborative: currentList.isCollaborative,
-            allowedCollaborators: currentList.allowedCollaborators,
-          };
-        }
+        // signer read returned a newer collaborative revision (or learned a deletion of an earlier edit).
+        signerList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
       }
       const ownerCoord = buildSeriesCoordinate(ownerPubkey, listId);
       if (
@@ -821,6 +855,14 @@ export function useAddVideoToList() {
       ) {
         throw new Error('Cannot add videos to a series through generic lists');
       }
+      // Recompute the winning content from all surviving candidates after the final signer read
+      // so a collaborator revision deleted during that read is never republished.
+      currentList = selectSurvivingCollaborativeContent(
+        ownerResult.ownerList,
+        ownerResult.collaboratorCandidates,
+        listId,
+        signerList,
+      );
 
       const incomingMember = memberFromCoordinate(videoCoordinate);
       const incomingVideoId = videoCoordinate.split(':').at(-1) ?? '';
@@ -885,29 +927,12 @@ export function useRemoveVideoFromList() {
       if (!permissions.canEditContent) {
         throw new Error('You do not have permission to edit this list');
       }
+      let signerList: VideoList | null = null;
       if (user.pubkey.toLowerCase() !== ownerPubkey.toLowerCase()) {
         // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
         // address; verify the signer does not own a series at that coordinate and reconcile if the
-        // signer read returned a newer collaborative revision so collaborator changes are not lost.
-        const signerList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
-        if (
-          signerList
-          && (
-            signerList.createdAt > currentList.createdAt
-            || (
-              signerList.createdAt === currentList.createdAt
-              && signerList.eventId
-              && currentList.eventId
-              && signerList.eventId < currentList.eventId
-            )
-          )
-        ) {
-          currentList = {
-            ...signerList,
-            isCollaborative: currentList.isCollaborative,
-            allowedCollaborators: currentList.allowedCollaborators,
-          };
-        }
+        // signer read returned a newer collaborative revision (or learned a deletion of an earlier edit).
+        signerList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
       }
       const ownerCoord = buildSeriesCoordinate(ownerPubkey, listId);
       if (
@@ -921,6 +946,14 @@ export function useRemoveVideoFromList() {
       ) {
         throw new Error('Cannot remove videos from a series through generic lists');
       }
+      // Recompute the winning content from all surviving candidates after the final signer read
+      // so a collaborator revision deleted during that read is never republished.
+      currentList = selectSurvivingCollaborativeContent(
+        ownerResult.ownerList,
+        ownerResult.collaboratorCandidates,
+        listId,
+        signerList,
+      );
 
       const updatedMembers = currentList.members
         .filter(member => videoListMemberKey(member) !== videoListMemberKey(videoMember));

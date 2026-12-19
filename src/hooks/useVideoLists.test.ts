@@ -1176,6 +1176,81 @@ describe('useVideoLists hooks', () => {
         }),
       ).rejects.toThrow('List not found');
       expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 12: signer's earlier collaborator revision (t=300, containing deletedOnly) is deleted
+      // by event ID or address during the final signer read -> both add and remove recompute from
+      // surviving owner revision (t=200, [one, two]) and NEVER republish deletedOnly!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const collabOwner200 = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'collab-del-edit'],
+          ['title', 'Shared'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`],
+        ],
+      });
+      const signerEdit300Id = '2'.repeat(64);
+      const signerEdit300 = listEvent({
+        id: signerEdit300Id,
+        pubkey: TEST_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'collab-del-edit'],
+          ['title', 'Shared'],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:deletedOnly`],
+        ],
+      });
+
+      // Add with signer event-ID deletion learned during signer read
+      mockNostrQuery
+        .mockResolvedValueOnce([collabOwner200])
+        .mockResolvedValueOnce([collabOwner200, signerEdit300])
+        .mockImplementationOnce(async () => {
+          markSeriesEventDeleted(TEST_PUBKEY, signerEdit300Id);
+          return [];
+        });
+      await addHook.result.current.mutateAsync({
+        listId: 'collab-del-edit',
+        ownerPubkey: OTHER_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      });
+      const addedAfterDel = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags
+        .filter((t) => t[0] === 'a')
+        .map((t) => t[1]);
+      expect(addedAfterDel).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      ]);
+
+      // Remove with signer address deletion learned during signer read
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      mockNostrQuery
+        .mockResolvedValueOnce([collabOwner200])
+        .mockResolvedValueOnce([collabOwner200, signerEdit300])
+        .mockImplementationOnce(async () => {
+          markSeriesDeleted(`30005:${TEST_PUBKEY}:collab-del-edit`, 400);
+          return [];
+        });
+      await removeHook.result.current.mutateAsync({
+        listId: 'collab-del-edit',
+        ownerPubkey: OTHER_PUBKEY,
+        videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+      });
+      const removedAfterDel = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags
+        .filter((t) => t[0] === 'a')
+        .map((t) => t[1]);
+      expect(removedAfterDel).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+      ]);
       resetDeletedSeriesForTests();
     });
   });

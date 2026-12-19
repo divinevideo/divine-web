@@ -1725,4 +1725,185 @@ describe('ListDetailPage permissions', () => {
     expect(screen.getByText('Verified Owner 600')).toBeInTheDocument();
     expect(screen.queryByText('Stale Display 200')).not.toBeInTheDocument();
   });
+
+  it('waits for pending display conversion even when videos resolve first and never autoplays unverified display-only episodes', async () => {
+    const epAId = '1'.repeat(64);
+    const epBId = '2'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const epB = {
+      id: epBId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-b',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-b` },
+    };
+    const verifiedSeries600: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Verified 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const conversion700: NostrEvent = {
+      id: 'b'.repeat(64),
+      pubkey: OWNER,
+      created_at: 700,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner Conversion 700'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const unverifiedSeries700WithEpB: NostrEvent = {
+      id: 'c'.repeat(64),
+      pubkey: OWNER,
+      created_at: 700,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Unverified Display 700'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+        ['a', `34236:${OWNER}:ep-b`],
+      ],
+    };
+
+    // Case 1: videos resolve immediately while display read is still pending with conversion 700 ->
+    // must wait for display read and NOT open fullscreen on old verified 600!
+    mockFetchListVideos.mockResolvedValue([epA]);
+    let resolveDisplay!: (events: NostrEvent[]) => void;
+    const displayPromise = new Promise<NostrEvent[]>((resolve) => {
+      resolveDisplay = resolve;
+    });
+    mockQuery.mockImplementation((_filters: unknown, options?: { requireComplete?: boolean }) => (
+      options?.requireComplete ? Promise.resolve([verifiedSeries600]) : displayPromise
+    ));
+
+    const view1 = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodeURIComponent(`34236:${OWNER}:ep-a`)}`,
+    });
+    expect(await screen.findByText(`Ep 1:${epAId}`)).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    await act(async () => {
+      resolveDisplay([conversion700]);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Owner Conversion 700')).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    view1.unmount();
+
+    // Case 2: unverified display-only series 700 has ep-b absent from verified 600 -> must NOT autoplay ep-b!
+    resetDeletedSeriesForTests();
+    mockFetchListVideos.mockResolvedValue([epA, epB]);
+    mockQuery.mockImplementation((_filters: unknown, options?: { requireComplete?: boolean }) => (
+      Promise.resolve(options?.requireComplete ? [verifiedSeries600] : [unverifiedSeries700WithEpB])
+    ));
+
+    const view2 = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=1&episode=${encodeURIComponent(`34236:${OWNER}:ep-b`)}`,
+    });
+    expect(await screen.findByText('Unverified Display 700')).toBeInTheDocument();
+    expect(await screen.findByText(`Ep 2:${epBId}`)).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    view2.unmount();
+  });
+
+  it('preserves owner conversion to ordinary collaborative list (t=700) when allowed collaborator edits at t=800 over an older verified series (t=600)', async () => {
+    const epAId = '1'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const verifiedSeries600: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Old Series 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const ownerCollabConversion700: NostrEvent = {
+      id: 'b'.repeat(64),
+      pubkey: OWNER,
+      created_at: 700,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner Collab 700'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const collaboratorEdit800: NostrEvent = {
+      id: 'c'.repeat(64),
+      pubkey: COLLABORATOR,
+      created_at: 800,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Collaborator 800'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+
+    mockFetchListVideos.mockResolvedValue([epA]);
+    mockQuery.mockImplementation((filters: Array<{ authors?: string[] }>, options?: { requireComplete?: boolean }) => {
+      if (options?.requireComplete) {
+        return Promise.resolve([verifiedSeries600]);
+      }
+      if (filters[0]?.authors?.includes(COLLABORATOR)) {
+        return Promise.resolve([ownerCollabConversion700, collaboratorEdit800]);
+      }
+      return Promise.resolve([ownerCollabConversion700]);
+    });
+
+    renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0&episode=${encodeURIComponent(`34236:${OWNER}:ep-a`)}`,
+    });
+
+    expect(await screen.findByText('Collaborator 800')).toBeInTheDocument();
+    expect(screen.queryByText('Old Series 600')).not.toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+  });
 });

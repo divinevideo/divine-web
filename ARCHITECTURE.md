@@ -1015,8 +1015,12 @@ The provider shares its routing function with the cached client. Each selected
 relay receives one list request, and addressable versions are merged using
 NSet. The canonical primary and configured author-less discovery sources keep
 the caller's full deadline (normally five seconds), so slow primary responses
-are not cut off by the backup budget. Owner-scoped backup recovery and targeted
-deletion phases are capped separately at 1.5 seconds. A stalled primary can
+are not cut off by the backup budget. Owner-scoped backup recovery and
+display-read deletion phases are capped separately at 1.5 seconds. Strict
+(`requireComplete`) list and deletion reads require positive `EOSE` per relay
+via `readUntilEose` (rejecting early `CLOSED` or dropped streams), with
+strict primary list and deletion reads keeping the caller's full deadline and
+strict backup reads keeping the 1.5-second cap. A stalled primary can
 therefore hold a display read to the caller's deadline; completeness of its
 answer takes priority over the earlier 1.5-second display cap.
 The optional local deletion lookup is also capped at 1.5 seconds and reacts
