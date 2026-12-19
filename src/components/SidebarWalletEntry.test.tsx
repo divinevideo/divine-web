@@ -89,6 +89,15 @@ describe('SidebarWalletEntry', { timeout: 30_000 }, () => {
     expect(await screen.findByText('synthetic wallet panel', undefined, SLOW)).toBeVisible();
   });
 
+  it('hands keyboard focus back to the wallet button when the loading notice is dismissed', async () => {
+    const entry = await renderEntry();
+    entry.focus();
+    fireEvent.click(entry);
+    fireEvent.keyDown(await screen.findByRole('dialog', undefined, SLOW), { key: 'Escape' });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Wallet', hidden: true })).toHaveFocus(), SLOW);
+  });
+
   it('does not reload the page when the code fails after the loading notice was dismissed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { reloadAfterModuleLoadFailure } = await import('@/lib/moduleLoadRecovery');

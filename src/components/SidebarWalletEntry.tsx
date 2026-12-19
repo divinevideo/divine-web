@@ -1,7 +1,7 @@
 // ABOUTME: The sidebar's wallet button, which opens the wallet panel
 // ABOUTME: The panel's code is fetched on the first click, so no page pays for it up front
 
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { LazyOverlay } from '@/components/LazyOverlay';
@@ -25,10 +25,25 @@ export function SidebarWalletEntry({ className, children }: SidebarWalletEntryPr
   // catch a download that fails later, which would reload the page under someone who has
   // moved on to something else.
   const [requested, setRequested] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  // The notice is a dialog with no trigger to hand focus back to, and the button clicked to open
+  // it has been swapped for another, so a keyboard user would be left on the page body.
+  const refocusOnReturn = useRef(false);
+
+  useEffect(() => {
+    if (requested || !refocusOnReturn.current) return;
+    refocusOnReturn.current = false;
+    button.current?.focus();
+  }, [requested]);
+
+  const dismissNotice = () => {
+    refocusOnReturn.current = true;
+    setRequested(false);
+  };
 
   if (!requested) {
     return (
-      <button type="button" className={className} onClick={() => setRequested(true)}>
+      <button ref={button} type="button" className={className} onClick={() => setRequested(true)}>
         {children}
       </button>
     );
@@ -39,7 +54,7 @@ export function SidebarWalletEntry({ className, children }: SidebarWalletEntryPr
       <button type="button" className={className} aria-busy={busy}>
         {children}
       </button>
-      <LazyOverlay onClose={() => setRequested(false)}>
+      <LazyOverlay onClose={dismissNotice}>
         <WalletPanelLoadState />
       </LazyOverlay>
     </>
