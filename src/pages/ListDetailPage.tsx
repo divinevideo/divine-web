@@ -181,6 +181,7 @@ export default function ListDetailPage() {
     data: rawList,
     isLoading: listLoading,
     isFetching: listFetching,
+    isError: listError,
     isFetchedAfterMount: listFetchedAfterMount,
     dataUpdatedAt: listDataUpdatedAt,
     errorUpdatedAt: listErrorUpdatedAt,
@@ -275,48 +276,17 @@ export default function ListDetailPage() {
         return winningEvent && parseVideoListFromEvent(winningEvent);
       };
 
-      // Re-resolve the owner's winning revision across BOTH reads so a participant revision
-      // can never displace a newer owner-authored marked series, revoked collaboration,
-      // or an owner deletion learned during the participant read.
+      // Re-resolve the owner's winning revision across owner and participant reads so a
+      // participant revision can never displace a newer owner-authored marked series, revoked
+      // collaboration, or owner deletion, and keep querying newly authorized collaborators
+      // discovered in follow-up owner revisions within the existing deadline.
+      const MAX_COLLABORATOR_EXPANSION_ROUNDS = 5;
+      const queriedParticipantSet = new Set(participantPubkeys.map((pk) => pk.toLowerCase()));
       let allParticipantEvents = participantEvents;
       let authoritativeOwnerList = reconcileOwnerEvents(allParticipantEvents);
-      if (!authoritativeOwnerList) {
-        if (routeKey) {
-          setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
-        }
-        throw new Error(t('listDetailPage.notFoundError'));
-      }
-      if (routeKey) {
-        setDisplayOwnerSnapshot({ key: routeKey, list: authoritativeOwnerList });
-      }
-      if (
-        isSeriesList(authoritativeOwnerList)
-        || !authoritativeOwnerList.isCollaborative
-        || !authoritativeOwnerList.allowedCollaborators
-        || authoritativeOwnerList.allowedCollaborators.length === 0
-      ) {
-        return authoritativeOwnerList;
-      }
+      let expansionRounds = 0;
 
-      // If a newer owner revision authorized collaborators absent from the first participant
-      // query, query those newly added collaborators (plus the owner for deletion reconciliation)
-      // before finalizing the displayed/playable revision.
-      const queriedParticipantSet = new Set(participantPubkeys.map((pk) => pk.toLowerCase()));
-      const missingCollaborators = authoritativeOwnerList.allowedCollaborators.filter(
-        (pk) => !queriedParticipantSet.has(pk.toLowerCase()),
-      );
-      if (missingCollaborators.length > 0) {
-        const extraEvents = await nostr.query([{
-          kinds: [30005],
-          authors: Array.from(new Set([pubkey, ...missingCollaborators])),
-          '#d': [listId],
-          limit: 50,
-        }], {
-          signal,
-          relays: listLookupRelays,
-        });
-        allParticipantEvents = [...participantEvents, ...extraEvents];
-        authoritativeOwnerList = reconcileOwnerEvents(allParticipantEvents);
+      while (true) {
         if (!authoritativeOwnerList) {
           if (routeKey) {
             setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
@@ -334,6 +304,32 @@ export default function ListDetailPage() {
         ) {
           return authoritativeOwnerList;
         }
+
+        const missingCollaborators = authoritativeOwnerList.allowedCollaborators.filter(
+          (pk) => !queriedParticipantSet.has(pk.toLowerCase()),
+        );
+        if (missingCollaborators.length === 0) {
+          break;
+        }
+        if (expansionRounds >= MAX_COLLABORATOR_EXPANSION_ROUNDS) {
+          throw new Error('Could not reconcile list collaborators');
+        }
+        expansionRounds += 1;
+        for (const pk of missingCollaborators) {
+          queriedParticipantSet.add(pk.toLowerCase());
+        }
+        const extraEvents = await nostr.query([{
+          kinds: [30005],
+          authors: Array.from(new Set([pubkey, ...missingCollaborators])),
+          '#d': [listId],
+          limit: 50,
+        }], {
+          signal,
+          relays: listLookupRelays,
+        });
+        signal.throwIfAborted();
+        allParticipantEvents = [...allParticipantEvents, ...extraEvents];
+        authoritativeOwnerList = reconcileOwnerEvents(allParticipantEvents);
       }
 
       const allowedCollaborators = new Set(
@@ -697,24 +693,25 @@ export default function ListDetailPage() {
     : null;
   const [settledCompilationRouteKey, setSettledCompilationRouteKey] = useState<string | null>(null);
   useEffect(() => {
-    if (!routeKey || !list) {
+    if (!routeKey || !list || listError) {
       setSettledCompilationRouteKey((prev) => (prev === routeKey ? null : prev));
       return;
     }
     if (!listFetching) {
       setSettledCompilationRouteKey(routeKey);
     }
-  }, [list, listFetching, routeKey]);
+  }, [list, listError, listFetching, routeKey]);
 
   useCompilationFullscreen({
     videos: compilationVideos,
-    // Defer initial compilation playback until the list query (including participant and
-    // deletion reconciliation) has settled so a provisional owner snapshot cannot autoplay an
-    // obsolete or deleted clip before participant resolution finishes. Once settled on this
-    // route, keep fullscreen enabled across background refetches unless the list disappears.
-    // Coordinate deep links take sole control of autoplay so compilation handlers on /play or
-    // legacy ?play=compilation cannot bypass failed verification or double-open fullscreen.
+    // Defer initial compilation playback until the list query (including multi-round
+    // collaborator and deletion reconciliation) has succeeded without error so a provisional
+    // owner snapshot cannot autoplay an obsolete, deleted, or unreconciled clip. Once settled
+    // on this route, keep fullscreen enabled across background refetches unless the list
+    // disappears or errors. Coordinate deep links take sole control of autoplay so compilation
+    // handlers on /play or legacy ?play=compilation cannot bypass failed verification.
     enabled: Boolean(list)
+      && !listError
       && !preferredEpisodeCoordinate
       && (!listFetching || settledCompilationRouteKey === routeKey),
     seriesContext,
@@ -734,7 +731,7 @@ export default function ListDetailPage() {
     // so a pending owner conversion or newer revision is reconciled before fullscreen opens.
     const waitingForList = listFetching
       || (preferredEpisodeCoordinate ? (coordinateVerifyFetching || !coordinateVerifyFetchedAfterMount) : false);
-    if (!list || waitingForList || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
+    if (!list || (!preferredEpisodeCoordinate && listError) || waitingForList || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
       return;
     }
     // Always confirm a coordinate-driven deep link against a complete post-mount owner + deletion
@@ -823,6 +820,7 @@ export default function ListDetailPage() {
     enterFullscreen,
     isSeries,
     list,
+    listError,
     listFetchedAfterMount,
     listFetching,
     listId,

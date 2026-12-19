@@ -456,4 +456,90 @@ describe('ListDetailPage compilation playback reconciliation', () => {
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
     view.unmount();
   });
+
+  it.each([
+    ['/list/' + OWNER + '/list-1/play'],
+    ['/list/' + OWNER + '/list-1?play=compilation'],
+  ])('recursively queries newly authorized collaborators across multiple owner expansions (100 -> 150 -> 175 -> C@200) on %s and opens once with C queue', async (initialPath) => {
+    const collabB = 'd'.repeat(64);
+    const collabC = 'e'.repeat(64);
+    const owner150AddsB: NostrEvent = {
+      id: '3'.repeat(64),
+      pubkey: OWNER,
+      created_at: 150,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner 150 Added B'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['collaborator', collabB],
+        ['a', `34236:${OWNER}:old-clip`],
+      ],
+    };
+    const owner175AddsC: NostrEvent = {
+      id: '4'.repeat(64),
+      pubkey: OWNER,
+      created_at: 175,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner 175 Added C'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['collaborator', collabB],
+        ['collaborator', collabC],
+        ['a', `34236:${OWNER}:old-clip`],
+      ],
+    };
+    const collabCEdit200: NostrEvent = {
+      id: '6'.repeat(64),
+      pubkey: collabC,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Collaborator C Queue 200'],
+        ['a', `34236:${OWNER}:new-clip`],
+      ],
+    };
+
+    const cachedClient = createCachedNostr({
+      query: async (filters: NostrFilter[], _opts?: CachedNostrQueryOptions) => {
+        if (filters.some((f) => f.kinds?.includes(5))) {
+          return [];
+        }
+        const authors = filters[0]?.authors ?? [];
+        if (authors.includes(collabC)) {
+          return [collabCEdit200];
+        }
+        if (authors.includes(collabB)) {
+          return [owner175AddsC];
+        }
+        if (authors.includes(COLLABORATOR)) {
+          return [owner150AddsB];
+        }
+        return [owner100];
+      },
+      event: async () => {},
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    const view = renderCompilationPage(initialPath);
+
+    expect(await screen.findByText('Collaborator C Queue 200')).toBeInTheDocument();
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: newClipId })],
+      0,
+      undefined,
+    );
+    view.unmount();
+  });
 });

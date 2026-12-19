@@ -1457,6 +1457,100 @@ describe('useVideoLists hooks', () => {
         }),
       ).rejects.toThrow(/List not found|deleted/i);
       expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 15: Owner revision 150 adds a second collaborator during the participant read, and
+      // the owner's address deletion becomes available during that follow-up read -> BOTH add
+      // and remove include the owner in the follow-up read, learn the deletion, and abort!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const extraCollabPubkey = 'd'.repeat(64);
+      const lateDelCoord = `30005:${OTHER_PUBKEY}:owner-followup-del`;
+      const owner100Initial = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'owner-followup-del'],
+          ['title', 'Owner 100'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+        ],
+      });
+      const owner150AddsExtra = listEvent({
+        id: '2'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 150,
+        tags: [
+          ['d', 'owner-followup-del'],
+          ['title', 'Owner 150'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['collaborator', extraCollabPubkey],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+        ],
+      });
+      const lateOwnerAddrDeletion: NostrEvent = {
+        id: '9'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        kind: 5,
+        created_at: 300,
+        content: '',
+        sig: 's'.repeat(128),
+        tags: [['a', lateDelCoord]],
+      };
+      const makeFollowupDelClient = () => {
+        let sawFollowupRead = false;
+        return createCachedNostr({
+          query: async (
+            filters,
+            _opts?: { signal?: AbortSignal; relays?: string[]; requireComplete?: boolean },
+          ) => {
+            if (filters.some((f) => f.kinds?.includes(5))) {
+              if (!sawFollowupRead) return [];
+              const authors = filters.flatMap((f) => f.authors ?? []);
+              const aTargets = filters.flatMap((f) => f['#a'] ?? []);
+              return authors.includes(OTHER_PUBKEY) && aTargets.includes(lateDelCoord)
+                ? [lateOwnerAddrDeletion]
+                : [];
+            }
+            const authors = filters[0]?.authors ?? [];
+            if (authors.includes(extraCollabPubkey)) {
+              sawFollowupRead = true;
+              return [];
+            }
+            if (authors.includes(TEST_PUBKEY)) {
+              return [owner150AddsExtra];
+            }
+            return [owner100Initial];
+          },
+          event: async () => {},
+        });
+      };
+
+      const followupDelClient1 = makeFollowupDelClient();
+      mockNostrQuery.mockImplementation((filters, opts) => followupDelClient1.query(filters, opts));
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'owner-followup-del',
+          ownerPubkey: OTHER_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        }),
+      ).rejects.toThrow(/List not found|deleted/i);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const followupDelClient2 = makeFollowupDelClient();
+      mockNostrQuery.mockImplementation((filters, opts) => followupDelClient2.query(filters, opts));
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'owner-followup-del',
+          ownerPubkey: OTHER_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+        }),
+      ).rejects.toThrow(/List not found|deleted/i);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
       resetDeletedSeriesForTests();
     });
   });

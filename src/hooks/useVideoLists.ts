@@ -281,90 +281,117 @@ async function fetchListByOwner(
   }], options);
   signal.throwIfAborted();
 
-  // Re-resolve the owner's authoritative revision across BOTH owner and participant reads
+  const resolveAuthoritativeOwner = (extraEvents: NostrEvent[]) => {
+    const combinedOwnerEvents = [
+      ...matchingOwnerEvents,
+      ...extraEvents.filter((event) => (
+        event.kind === 30005
+        && event.pubkey.toLowerCase() === ownerPubkey.toLowerCase()
+        && event.tags.find((tag) => tag[0] === 'd')?.[1] === listId
+      )),
+    ];
+    for (const event of combinedOwnerEvents) {
+      const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+      recordObservedSeriesRevision(coord, ownerPubkey, event.id, event.created_at, markedSeries);
+    }
+    const survivingOwnerEvents = combinedOwnerEvents.filter(
+      (event) => !isObservedSeriesSnapshotDeleted(coord, ownerPubkey, event.created_at, event.id),
+    );
+    if (survivingOwnerEvents.length === 0) {
+      throw new Error('List not found');
+    }
+    let winningOwnerEvent = survivingOwnerEvents[0];
+    for (let i = 1; i < survivingOwnerEvents.length; i += 1) {
+      const candidate = survivingOwnerEvents[i];
+      if (
+        isNewerSeriesRevision(
+          { eventId: candidate.id, createdAt: candidate.created_at },
+          { eventId: winningOwnerEvent.id, createdAt: winningOwnerEvent.created_at },
+        )
+      ) {
+        winningOwnerEvent = candidate;
+      }
+    }
+    const winningOwnerList = parseVideoListFromEvent(winningOwnerEvent);
+    if (!winningOwnerList) {
+      throw new Error('Invalid list format');
+    }
+    return { winningOwnerEvent, winningOwnerList };
+  };
+
+  // Re-resolve the owner's authoritative revision across owner and participant reads
   // before selecting participant content, filtering out any owner event invalidated by
-  // deletion evidence learned during the second read.
-  const combinedOwnerEvents = [
-    ...matchingOwnerEvents,
-    ...participantEvents.filter((event) => (
-      event.kind === 30005
-      && event.pubkey.toLowerCase() === ownerPubkey.toLowerCase()
-      && event.tags.find((tag) => tag[0] === 'd')?.[1] === listId
-    )),
-  ];
-  for (const event of combinedOwnerEvents) {
-    const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
-    recordObservedSeriesRevision(coord, ownerPubkey, event.id, event.created_at, markedSeries);
-  }
-  const survivingOwnerEvents = combinedOwnerEvents.filter(
-    (event) => !isObservedSeriesSnapshotDeleted(coord, ownerPubkey, event.created_at, event.id),
-  );
-  if (survivingOwnerEvents.length === 0) {
-    throw new Error('List not found');
-  }
-  let authoritativeOwnerEvent = survivingOwnerEvents[0];
-  for (let i = 1; i < survivingOwnerEvents.length; i += 1) {
-    const candidate = survivingOwnerEvents[i];
+  // deletion evidence learned during any follow-up read, and iterating if newer owner
+  // revisions authorize additional unread collaborators.
+  const MAX_COLLABORATOR_EXPANSION_ROUNDS = 5;
+  const queriedParticipantSet = new Set(participantPubkeys.map((pk) => pk.toLowerCase()));
+  let allParticipantEvents = participantEvents;
+  let {
+    winningOwnerEvent: authoritativeOwnerEvent,
+    winningOwnerList: authoritativeOwnerList,
+  } = resolveAuthoritativeOwner(allParticipantEvents);
+  let expansionRounds = 0;
+
+  while (true) {
+    if (isSeriesList(authoritativeOwnerList)) {
+      return {
+        list: authoritativeOwnerList,
+        ownerList: authoritativeOwnerList,
+        collaboratorCandidates: [],
+        ownerCreatedAt: authoritativeOwnerEvent.created_at,
+        ownerEventId: authoritativeOwnerEvent.id,
+      };
+    }
+    const latestObservedAfterParticipants = getLatestObservedSeriesRevision(coord);
     if (
-      isNewerSeriesRevision(
-        { eventId: candidate.id, createdAt: candidate.created_at },
+      latestObservedAfterParticipants
+      && isLatestObservedRevisionLiveSeries(coord, ownerPubkey)
+      && isNewerSeriesRevision(
+        latestObservedAfterParticipants,
         { eventId: authoritativeOwnerEvent.id, createdAt: authoritativeOwnerEvent.created_at },
       )
     ) {
-      authoritativeOwnerEvent = candidate;
+      throw new Error('Cannot modify a series through generic lists');
     }
-  }
-  const authoritativeOwnerList = parseVideoListFromEvent(authoritativeOwnerEvent) || ownerList;
-  if (isSeriesList(authoritativeOwnerList)) {
-    return {
-      list: authoritativeOwnerList,
-      ownerList: authoritativeOwnerList,
-      collaboratorCandidates: [],
-      ownerCreatedAt: authoritativeOwnerEvent.created_at,
-      ownerEventId: authoritativeOwnerEvent.id,
-    };
-  }
-  const latestObservedAfterParticipants = getLatestObservedSeriesRevision(coord);
-  if (
-    latestObservedAfterParticipants
-    && isLatestObservedRevisionLiveSeries(coord, ownerPubkey)
-    && isNewerSeriesRevision(
-      latestObservedAfterParticipants,
-      { eventId: authoritativeOwnerEvent.id, createdAt: authoritativeOwnerEvent.created_at },
-    )
-  ) {
-    throw new Error('Cannot modify a series through generic lists');
-  }
-  if (
-    !authoritativeOwnerList.isCollaborative
-    || !authoritativeOwnerList.allowedCollaborators
-    || authoritativeOwnerList.allowedCollaborators.length === 0
-  ) {
-    return {
-      list: authoritativeOwnerList,
-      ownerList: authoritativeOwnerList,
-      collaboratorCandidates: [],
-      ownerCreatedAt: authoritativeOwnerEvent.created_at,
-      ownerEventId: authoritativeOwnerEvent.id,
-    };
-  }
+    if (
+      !authoritativeOwnerList.isCollaborative
+      || !authoritativeOwnerList.allowedCollaborators
+      || authoritativeOwnerList.allowedCollaborators.length === 0
+    ) {
+      return {
+        list: authoritativeOwnerList,
+        ownerList: authoritativeOwnerList,
+        collaboratorCandidates: [],
+        ownerCreatedAt: authoritativeOwnerEvent.created_at,
+        ownerEventId: authoritativeOwnerEvent.id,
+      };
+    }
 
-  // If the newer owner revision added collaborators absent from the first participant query,
-  // query those newly added collaborators so their edits are not dropped.
-  const queriedParticipantSet = new Set(participantPubkeys.map((pk) => pk.toLowerCase()));
-  const missingCollaborators = authoritativeOwnerList.allowedCollaborators.filter(
-    (pk) => !queriedParticipantSet.has(pk.toLowerCase()),
-  );
-  let allParticipantEvents = participantEvents;
-  if (missingCollaborators.length > 0) {
+    const missingCollaborators = authoritativeOwnerList.allowedCollaborators.filter(
+      (pk) => !queriedParticipantSet.has(pk.toLowerCase()),
+    );
+    if (missingCollaborators.length === 0) {
+      break;
+    }
+    if (expansionRounds >= MAX_COLLABORATOR_EXPANSION_ROUNDS) {
+      throw new Error('Could not reconcile list collaborators');
+    }
+    expansionRounds += 1;
+    for (const pk of missingCollaborators) {
+      queriedParticipantSet.add(pk.toLowerCase());
+    }
     const extraEvents = await nostr.query([{
       kinds: [30005],
-      authors: missingCollaborators,
+      authors: Array.from(new Set([ownerPubkey, ...missingCollaborators])),
       '#d': [listId],
       limit: 50,
     }], options);
     signal.throwIfAborted();
-    allParticipantEvents = [...participantEvents, ...extraEvents];
+    allParticipantEvents = [...allParticipantEvents, ...extraEvents];
+    ({
+      winningOwnerEvent: authoritativeOwnerEvent,
+      winningOwnerList: authoritativeOwnerList,
+    } = resolveAuthoritativeOwner(allParticipantEvents));
   }
 
   const allowedCollaborators = new Set(
