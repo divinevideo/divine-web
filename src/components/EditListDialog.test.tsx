@@ -87,7 +87,7 @@ describe('EditListDialog', () => {
     }));
   });
 
-  it('hides the image editor for a series with a chosen cover and preserves its existing tags', async () => {
+  it('hides the image editor for a series with a chosen cover and drops a stale image on save', async () => {
     const cover = `34236:${OWNER}:episode`;
     const image = 'https://example.com/old.jpg';
     const list = buildList({
@@ -103,7 +103,7 @@ describe('EditListDialog', () => {
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /editListDialog\.saveButton/ }));
     await waitFor(() => expect(mockUpdateList).toHaveBeenCalledWith(expect.objectContaining({
-      image,
+      image: undefined,
       thumbnailEventId: cover,
     })));
   });
