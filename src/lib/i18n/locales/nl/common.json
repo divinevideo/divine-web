@@ -368,7 +368,15 @@
     "nwcFailedTitle": "NWC-betaling mislukt",
     "weblnFailedTitle": "WebLN-betaling mislukt",
     "railFailedDescription": "{{error}}. We proberen een andere manier van betalen.",
-    "failedTitle": "Zap mislukt"
+    "weblnRetryFailedDescription": "Je browserwallet heeft niet betaald. Scan of kopieer de factuur hieronder om te betalen.",
+    "walletStorageFailedTitle": "Wallet kon niet opslaan.",
+    "walletStorageFailedDescription": "Browseropslag mislukte voordat er sats werden verzonden. Maak ruimte vrij of probeer opnieuw.",
+    "failedTitle": "Zap mislukt",
+    "recentZapsSummary": "Recente zaps · {{total}} sats",
+    "loadMoreZaps": "Meer zaps laden",
+    "cashuNutzapLabel": "Cashu-nutzap",
+    "cashuProofsNote": "Cashu-bewijzen worden geverifieerd voor de wallet van de maker.",
+    "cashuProofsSummary": "Cashu-bewijzen voor de wallet van de maker · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Wallet-instellingen",

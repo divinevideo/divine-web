@@ -384,7 +384,15 @@
     "nwcFailedTitle": "فشل الدفع عبر NWC",
     "weblnFailedTitle": "فشل الدفع عبر WebLN",
     "railFailedDescription": "{{error}}. نجرّب طريقة دفع أخرى.",
-    "failedTitle": "فشل الـZap"
+    "weblnRetryFailedDescription": "لم تدفع محفظة المتصفح الفاتورة. امسح الفاتورة أدناه أو انسخها للدفع.",
+    "walletStorageFailedTitle": "تعذر حفظ المحفظة.",
+    "walletStorageFailedDescription": "فشل تخزين المتصفح قبل إرسال أي ساتوشي. حرّر مساحة أو حاول مرة أخرى.",
+    "failedTitle": "فشل الـZap",
+    "recentZapsSummary": "آخر الزابات · {{total}} سات",
+    "loadMoreZaps": "تحميل المزيد من الزابات",
+    "cashuNutzapLabel": "نوت زاب Cashu",
+    "cashuProofsNote": "يتم التحقق من إثباتات Cashu لمحفظة المنشئ.",
+    "cashuProofsSummary": "إثباتات Cashu لمحفظة المنشئ · {{total}} ساتوشي"
   },
   "walletModal": {
     "walletSettings": "إعدادات المحفظة",

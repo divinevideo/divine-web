@@ -368,7 +368,15 @@
     "nwcFailedTitle": "Płatność NWC nie powiodła się",
     "weblnFailedTitle": "Płatność WebLN nie powiodła się",
     "railFailedDescription": "{{error}}. Próbujemy innego sposobu płatności.",
-    "failedTitle": "Zap się nie udał"
+    "weblnRetryFailedDescription": "Portfel przeglądarki nie opłacił faktury. Zeskanuj lub skopiuj ją poniżej, aby zapłacić.",
+    "walletStorageFailedTitle": "Nie udało się zapisać portfela.",
+    "walletStorageFailedDescription": "Pamięć przeglądarki zawiodła przed wysłaniem satów. Zwolnij miejsce lub spróbuj ponownie.",
+    "failedTitle": "Zap się nie udał",
+    "recentZapsSummary": "Ostatnie zapy · {{total}} sats",
+    "loadMoreZaps": "Załaduj więcej zapów",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Dowody Cashu są weryfikowane dla portfela twórcy.",
+    "cashuProofsSummary": "Dowody Cashu dla portfela twórcy · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Ustawienia portfela",

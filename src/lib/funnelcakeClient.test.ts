@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { NostrSigner } from '@nostrify/nostrify';
-import { recordFunnelcakeFailure } from './funnelcakeHealth';
+import { recordFunnelcakeFailure, recordFunnelcakeSuccess } from './funnelcakeHealth';
 import { createNip98AuthHeader } from './nip98Auth';
 import { SYNTHETIC_NSEC } from '@/test/secretKeyFixture';
 
@@ -1132,6 +1132,317 @@ describe('funnelcakeClient', () => {
 
       expect(hashtags).toEqual([]);
       expect(global.fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('zap and nutzap REST endpoints', () => {
+    it('preserves lud06 and tri-state has_nutzap_info in fetchUserProfile', async () => {
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          pubkey: TEST_PUBKEY,
+          has_nutzap_info: true,
+          profile: {
+            name: 'creator',
+            lud16: 'creator@divine.video',
+            lud06: 'lnurl1dp68gurn8ghj7',
+          },
+          social: { follower_count: 1, following_count: 2 },
+          stats: { video_count: 3 },
+          engagement: { total_reactions: 4 },
+        }),
+      } as Response);
+
+      const result = await fetchUserProfile(API_URL, TEST_PUBKEY);
+
+      expect(result?.lud16).toBe('creator@divine.video');
+      expect(result?.lud06).toBe('lnurl1dp68gurn8ghj7');
+      expect(result?.has_nutzap_info).toBe(true);
+    });
+
+    it('normalizes empty lud06 string to undefined and preserves omitted has_nutzap_info', async () => {
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          pubkey: TEST_PUBKEY,
+          profile: { name: 'legacy', lud06: '' },
+          social: { follower_count: 0, following_count: 0 },
+          stats: { video_count: 0 },
+          engagement: { total_reactions: 0 },
+        }),
+      } as Response);
+
+      const result = await fetchUserProfile(API_URL, TEST_PUBKEY);
+
+      expect(result?.lud06).toBeUndefined();
+      expect(result?.has_nutzap_info).toBeUndefined();
+    });
+
+    it('fetchUserNutzapInfo returns found event with no-store cache', async () => {
+      const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
+      const event = {
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 1765500000,
+        kind: 10019,
+        tags: [['mint', 'https://mint.example.com', 'sat'], ['pubkey', '2'.repeat(64)]],
+        content: '',
+        sig: '3'.repeat(128),
+      };
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => event,
+      } as Response);
+
+      const result = await fetchUserNutzapInfo(API_URL, TEST_PUBKEY);
+
+      expect(result).toEqual({ status: 'found', event });
+      expect(global.fetch).toHaveBeenCalledWith(
+        `${API_URL}/api/users/${TEST_PUBKEY}/events/10019`,
+        expect.objectContaining({ cache: 'no-store' }),
+      );
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('fetchUserNutzapInfo distinguishes missing-event 404 from route-absent 404 and keeps 403/400 out of circuit breaker', async () => {
+      const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          json: async () => ({ error: 'Event not found' }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          json: async () => { throw new SyntaxError('Unexpected end of JSON'); },
+        } as unknown as Response)
+        .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
+
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'not_found' });
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'unavailable' });
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'not_found' });
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'unavailable' });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('fetchUserNutzapInfo returns unavailable on 503 without tripping the shared breaker and rethrows caller abort', async () => {
+      const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
+      vi.mocked(global.fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({ status: 'unavailable' });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      const controller = new AbortController();
+      const abortError = new DOMException('Aborted', 'AbortError');
+      controller.abort(abortError);
+      vi.mocked(global.fetch).mockRejectedValueOnce(abortError);
+      await expect(fetchUserNutzapInfo(API_URL, TEST_PUBKEY, controller.signal)).rejects.toThrow();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('fetchUserNutzapInfo keeps caller-deadline timeouts out of the shared circuit breaker', async () => {
+      const { fetchUserNutzapInfo } = await import('./funnelcakeClient');
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+
+      // Caller passes a shorter TimeoutError budget than the global 5s host timeout.
+      vi.mocked(global.fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY, AbortSignal.timeout(25))).toEqual({
+        status: 'unavailable',
+      });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      // 5xx responses and successes never write to the shared feed breaker.
+      vi.mocked(global.fetch).mockResolvedValueOnce({ ok: false, status: 503 } as Response);
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({
+        status: 'unavailable',
+      });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      const event = {
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 1765500000,
+        kind: 10019,
+        tags: [['mint', 'https://mint.example.com', 'sat']],
+        content: '',
+        sig: '2'.repeat(128),
+      };
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => event,
+      } as Response);
+      expect(await fetchUserNutzapInfo(API_URL, TEST_PUBKEY)).toEqual({
+        status: 'found',
+        event,
+      });
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+    });
+
+    it('fetchVideoZaps fetches paginated raw zap events and passes cursor', async () => {
+      const { fetchVideoZaps } = await import('./funnelcakeClient');
+      const rawZap = {
+        id: '4'.repeat(64),
+        pubkey: '5'.repeat(64),
+        created_at: 1765500100,
+        kind: 9321,
+        tags: [['p', TEST_PUBKEY], ['e', '6'.repeat(64)]],
+        content: 'Nice!',
+        sig: '7'.repeat(128),
+      };
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [rawZap, { malformed: true }],
+          pagination: { next_cursor: 'z:abc123', has_more: true },
+        }),
+      } as Response);
+
+      const result = await fetchVideoZaps(API_URL, '6'.repeat(64), { limit: 25, cursor: 'z:prev' });
+
+      expect(result).toEqual({
+        status: 'ok',
+        data: [rawZap],
+        pagination: { next_cursor: 'z:abc123', has_more: true },
+      });
+      expect(global.fetch).toHaveBeenCalledWith(
+        `${API_URL}/api/videos/${'6'.repeat(64)}/zaps?limit=25&cursor=z%3Aprev`,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+    });
+
+    it('fetchVideoZaps distinguishes authoritative 403/Video-not-found 404 from route-absent 404/400, respects abort during error read, and throws on 503 without tripping the shared breaker', async () => {
+      const { fetchVideoZaps } = await import('./funnelcakeClient');
+      expect(await fetchVideoZaps(API_URL, '..')).toEqual({ status: 'unavailable' });
+      expect(global.fetch).not.toHaveBeenCalled();
+
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          json: async () => ({ error: 'Video not found' }),
+        } as Response)
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 404,
+          json: async () => { throw new SyntaxError('empty body'); },
+        } as unknown as Response)
+        .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toEqual({ status: 'not_found' });
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toEqual({ status: 'unavailable' });
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toEqual({ status: 'not_found' });
+      expect(await fetchVideoZaps(API_URL, 'video-1')).toEqual({ status: 'unavailable' });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      const controller = new AbortController();
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: 'Service Unavailable',
+        text: async () => {
+          const abortErr = new DOMException('Aborted', 'AbortError');
+          controller.abort(abortErr);
+          throw abortErr;
+        },
+      } as unknown as Response);
+      await expect(fetchVideoZaps(API_URL, 'video-1', { signal: controller.signal })).rejects.toThrow();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      vi.mocked(global.fetch).mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: 'Service Unavailable',
+        text: async () => 'overloaded',
+      } as Response);
+      await expect(fetchVideoZaps(API_URL, 'video-1')).rejects.toThrow('Funnelcake video zaps error: 503');
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('fetchVideoZaps reports network errors and caller deadlines as failures without tripping the shared breaker', async () => {
+      const { fetchVideoZaps } = await import('./funnelcakeClient');
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+
+      vi.mocked(global.fetch).mockRejectedValueOnce(new TypeError('network down'));
+      await expect(fetchVideoZaps(API_URL, 'video-1')).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        message: 'network down',
+        isTimeout: false,
+      });
+
+      // useVideoZaps caps the first page with its own short deadline. That deadline
+      // must surface as a timeout (so the hook falls back to the relay), not as a
+      // cancel, and must not count against the breaker the feeds share.
+      vi.mocked(global.fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        const signal = init?.signal as AbortSignal | undefined;
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
+        }
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }));
+      await expect(fetchVideoZaps(API_URL, 'video-1', { signal: AbortSignal.timeout(25) })).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        isTimeout: true,
+      });
+
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('fetchEventById returns null on 404/403/400, throws on 503 or network error, and never writes to the shared circuit breaker', async () => {
+      const { fetchEventById } = await import('./funnelcakeClient');
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+
+      const rawEvent = {
+        id: '8'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 1765500200,
+        kind: 34236,
+        tags: [['d', 'clip-1']],
+        content: '',
+        sig: '9'.repeat(128),
+      };
+
+      vi.mocked(global.fetch)
+        .mockResolvedValueOnce({ ok: true, status: 200, json: async () => rawEvent } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 403 } as Response)
+        .mockResolvedValueOnce({ ok: false, status: 400 } as Response);
+
+      expect(await fetchEventById(API_URL, rawEvent.id)).toEqual(rawEvent);
+      expect(await fetchEventById(API_URL, rawEvent.id)).toBeNull();
+      expect(await fetchEventById(API_URL, rawEvent.id)).toBeNull();
+      expect(await fetchEventById(API_URL, rawEvent.id)).toBeNull();
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+
+      // 503 and network errors must throw (never masquerade as a definitive miss)
+      // and must not write to the shared Funnelcake circuit breaker.
+      for (let i = 0; i < 4; i += 1) {
+        vi.mocked(global.fetch).mockResolvedValueOnce({
+          ok: false,
+          status: 503,
+          statusText: 'Service Unavailable',
+          text: async () => 'overloaded',
+        } as Response);
+        await expect(fetchEventById(API_URL, rawEvent.id)).rejects.toThrow('Funnelcake event error: 503');
+      }
+      vi.mocked(global.fetch).mockRejectedValueOnce(new TypeError('network down'));
+      await expect(fetchEventById(API_URL, rawEvent.id)).rejects.toThrow('network down');
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
   });
 

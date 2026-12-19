@@ -368,7 +368,15 @@
     "nwcFailedTitle": "NWC-betalningen misslyckades",
     "weblnFailedTitle": "WebLN-betalningen misslyckades",
     "railFailedDescription": "{{error}}. Vi provar ett annat sätt att betala.",
-    "failedTitle": "Zappen misslyckades"
+    "weblnRetryFailedDescription": "Din webbläsarplånbok betalade inte. Skanna eller kopiera fakturan nedan för att betala.",
+    "walletStorageFailedTitle": "Plånboken kunde inte spara.",
+    "walletStorageFailedDescription": "Webbläsarens lagring misslyckades innan några sats skickades. Frigör utrymme eller försök igen.",
+    "failedTitle": "Zappen misslyckades",
+    "recentZapsSummary": "Senaste zaps · {{total}} sats",
+    "loadMoreZaps": "Ladda fler zaps",
+    "cashuNutzapLabel": "Cashu-nutzap",
+    "cashuProofsNote": "Cashu-bevis verifieras för skaparens plånbok.",
+    "cashuProofsSummary": "Cashu-bevis för skaparens plånbok · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Plånboksinställningar",

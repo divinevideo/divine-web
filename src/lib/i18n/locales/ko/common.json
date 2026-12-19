@@ -368,7 +368,15 @@
     "nwcFailedTitle": "NWC 결제 실패",
     "weblnFailedTitle": "WebLN 결제 실패",
     "railFailedDescription": "{{error}}. 다른 결제 방법을 시도합니다.",
-    "failedTitle": "Zap 실패"
+    "weblnRetryFailedDescription": "브라우저 지갑에서 결제하지 못했습니다. 아래 인보이스를 스캔하거나 복사해 결제하세요.",
+    "walletStorageFailedTitle": "지갑을 저장할 수 없습니다.",
+    "walletStorageFailedDescription": "사토시를 보내기 전에 브라우저 저장에 실패했습니다. 공간을 확보하거나 다시 시도하세요.",
+    "failedTitle": "Zap 실패",
+    "recentZapsSummary": "최근 Zap · {{total}} sats",
+    "loadMoreZaps": "Zap 더 보기",
+    "cashuNutzapLabel": "Cashu Nutzap",
+    "cashuProofsNote": "Cashu 증명은 크리에이터의 지갑을 기준으로 검증됩니다.",
+    "cashuProofsSummary": "크리에이터 지갑용 Cashu 증명 · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "지갑 설정",

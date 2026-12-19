@@ -368,7 +368,15 @@
     "nwcFailedTitle": "Falló el pago con NWC",
     "weblnFailedTitle": "Falló el pago con WebLN",
     "railFailedDescription": "{{error}}. Probando otra forma de pago.",
-    "failedTitle": "Falló el zap"
+    "weblnRetryFailedDescription": "Tu cartera del navegador no la pagó. Escanea o copia la factura de abajo para pagar.",
+    "walletStorageFailedTitle": "No se pudo guardar la cartera.",
+    "walletStorageFailedDescription": "Falló el almacenamiento del navegador antes de enviar sats. Libera espacio o inténtalo de nuevo.",
+    "failedTitle": "Falló el zap",
+    "recentZapsSummary": "Zaps recientes · {{total}} sats",
+    "loadMoreZaps": "Cargar más zaps",
+    "cashuNutzapLabel": "Nutzap de Cashu",
+    "cashuProofsNote": "Las pruebas de Cashu se verifican para la cartera del creador.",
+    "cashuProofsSummary": "Pruebas Cashu para la cartera del creador · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Ajustes de cartera",

@@ -368,7 +368,15 @@
     "nwcFailedTitle": "Thanh toán NWC thất bại",
     "weblnFailedTitle": "Thanh toán WebLN thất bại",
     "railFailedDescription": "{{error}}. Đang thử cách thanh toán khác.",
-    "failedTitle": "Zap thất bại"
+    "weblnRetryFailedDescription": "Ví trình duyệt chưa thanh toán. Quét hoặc sao chép hóa đơn bên dưới để trả.",
+    "walletStorageFailedTitle": "Không thể lưu ví.",
+    "walletStorageFailedDescription": "Bộ nhớ trình duyệt bị lỗi trước khi gửi sat nào. Giải phóng dung lượng hoặc thử lại.",
+    "failedTitle": "Zap thất bại",
+    "recentZapsSummary": "Zap gần đây · {{total}} sats",
+    "loadMoreZaps": "Tải thêm zap",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Bằng chứng Cashu được xác minh cho ví của nhà sáng tạo.",
+    "cashuProofsSummary": "Bằng chứng Cashu cho ví của người sáng tạo · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Cài đặt ví",

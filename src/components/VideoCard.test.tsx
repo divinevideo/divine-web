@@ -41,6 +41,10 @@ const authorMocks = vi.hoisted(() => ({
   useNip05Validation: vi.fn(),
 }));
 
+vi.mock('@/hooks/useAccountEnforcement', () => ({
+  useAccountEnforcement: () => ({ state: 'clear', failed: false, confirm: vi.fn(async () => 'clear') }),
+}));
+
 vi.mock('@/components/ui/card', () => ({
   Card: ({ children, ...props }: HTMLAttributes<HTMLDivElement>) => (
     <div {...props}>{children}</div>
@@ -321,6 +325,10 @@ vi.mock('@/hooks/useCurrentUser', () => ({
 
 vi.mock('@/hooks/useAdultVerification', () => ({
   useAdultVerification: () => authMocks.useAdultVerification(),
+}));
+
+vi.mock('@/hooks/useProtectedMinorStatus', () => ({
+  useProtectedMinorStatus: () => ({ isKnown: true, state: 'not_protected' }),
 }));
 
 vi.mock('@/hooks/useVideoPlayback', () => ({
@@ -1104,6 +1112,31 @@ describe('VideoCard', () => {
 
     it('keeps the zap flow out of the code a card loads with', () => {
       expect(zapFlowLoadedWithCard).toBe(false);
+    });
+
+    it('keeps ZapButton reachable even when the loaded profile shows no Lightning address', () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'true');
+      authMocks.useCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+
+      try {
+        // The feed's profile is not authoritative, so the Zap entry point stays
+        // reachable for live routing checks and history.
+        const { rerender } = render(<VideoCard video={baseVideo} />);
+        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+
+        // Remains reachable when nutzap send is disabled so verified history stays viewable.
+        vi.stubEnv('VITE_CASHU_NUTZAPS_ENABLED', 'false');
+        rerender(<VideoCard video={baseVideo} />);
+        expect(screen.getByTestId('zap-button')).toBeInTheDocument();
+
+        // Still hidden completely when the wallet feature flag is off.
+        vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'false');
+        rerender(<VideoCard video={baseVideo} />);
+        expect(screen.queryByTestId('zap-button')).not.toBeInTheDocument();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it('asks for every dialog chunk to be fetched once the page is idle', async () => {

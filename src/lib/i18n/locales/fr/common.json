@@ -368,7 +368,15 @@
     "nwcFailedTitle": "Échec du paiement NWC",
     "weblnFailedTitle": "Échec du paiement WebLN",
     "railFailedDescription": "{{error}}. On essaie un autre moyen de paiement.",
-    "failedTitle": "Échec du zap"
+    "weblnRetryFailedDescription": "Votre portefeuille de navigateur n'a pas payé. Scannez ou copiez la facture ci-dessous pour payer.",
+    "walletStorageFailedTitle": "Impossible d'enregistrer le portefeuille.",
+    "walletStorageFailedDescription": "Le stockage du navigateur a échoué avant l'envoi de sats. Libérez de l'espace ou réessayez.",
+    "failedTitle": "Échec du zap",
+    "recentZapsSummary": "Zaps récents · {{total}} sats",
+    "loadMoreZaps": "Charger plus de zaps",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Les preuves Cashu sont vérifiées pour le portefeuille du créateur.",
+    "cashuProofsSummary": "Preuves Cashu pour le portefeuille du créateur · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Paramètres du portefeuille",

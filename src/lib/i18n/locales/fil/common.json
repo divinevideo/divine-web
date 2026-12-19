@@ -368,7 +368,15 @@
     "nwcFailedTitle": "Hindi natuloy ang bayad sa NWC",
     "weblnFailedTitle": "Hindi natuloy ang bayad sa WebLN",
     "railFailedDescription": "{{error}}. Sinusubukan ang ibang paraan ng pagbayad.",
-    "failedTitle": "Hindi natuloy ang zap"
+    "weblnRetryFailedDescription": "Hindi binayaran ng browser wallet mo. I-scan o kopyahin ang invoice sa ibaba para magbayad.",
+    "walletStorageFailedTitle": "Hindi nai-save ang wallet.",
+    "walletStorageFailedDescription": "Nabigo ang storage ng browser bago may maipadalang sats. Magbakante ng espasyo o subukan ulit.",
+    "failedTitle": "Hindi natuloy ang zap",
+    "recentZapsSummary": "Mga kamakailang zap · {{total}} sats",
+    "loadMoreZaps": "Mag-load pa ng mga zap",
+    "cashuNutzapLabel": "Cashu nutzap",
+    "cashuProofsNote": "Bineberipika ang mga Cashu proof para sa wallet ng creator.",
+    "cashuProofsSummary": "Mga patunay ng Cashu para sa wallet ng creator · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Wallet Settings",

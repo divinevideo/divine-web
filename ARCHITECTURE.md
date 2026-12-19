@@ -658,6 +658,24 @@ holds no Lightning or network code.
   wallet panel or a zap dialog opens, so signing in raises no approval prompts.
 - [`src/hooks/useZaps.ts`](./src/hooks/useZaps.ts) pays a zap by the first of:
   nutzap, Divine wallet, Nostr Wallet Connect, WebLN, then a QR invoice. It
+  reads the recipient's kind-10019 nutzap info from Funnelcake REST
+  (`GET /api/users/{pubkey}/events/10019`, `no-store`) via
+  [`src/lib/zaps/nutzapInfo.ts`](./src/lib/zaps/nutzapInfo.ts), verifying the
+  event signature and author pubkey first (treating an authentically signed
+  expired or empty winner, or Funnelcake `404 Event not found`/`403`, as
+  terminal without falling back to an older relay revision) and falling back to
+  an EOSE-complete primary relay WebSocket read (`readUntilEose`) when REST is
+  unavailable. `useZaps` keeps its send lookup out of the observer cache,
+  resolves live LNURL zap eligibility (`allowsNostr` + `https:` `callback` +
+  BIP-340 `nostrPubkey`) and sat mint support on kind 10019 before enabling the
+  send form, and revalidates kind 10019 inside the wallet lock (after settling
+  any earlier pending send, before committing `sendLocked`) so replaced,
+  withdrawn, or expired routing is never used. `useAuthor` and
+  `useBatchedAuthors` propagate `profile.lud06` from Funnelcake profile/bulk
+  responses; `VideoCard` keeps `ZapButton` mounted whenever the wallet feature
+  flag is on because Funnelcake's `has_nutzap_info: false` is non-authoritative
+  and keeping `ZapButton` mounted preserves both verified zap history and any
+  open `ZapDialog` holding an issued invoice. It
   moves to the next only after a definite failure: for the Divine wallet, one
   the mint confirms; for Nostr Wallet Connect, a failure before the request
   was sent or a NIP-47 error code with which a wallet declines to attempt the
@@ -667,6 +685,44 @@ holds no Lightning or network code.
   is decoded and refused unless it is for exactly the amount asked
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
   wallet is given that amount as a ceiling.
+- [`src/hooks/useVideoZaps.ts`](./src/hooks/useVideoZaps.ts) and
+  [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
+  keyset-paginated raw kind-9321 and kind-9735 receipts from
+  `GET /api/videos/{id}/zaps` (preserving authoritative `403` and
+  `Video not found` `404` denials on both initial and cursor loads, preserving
+  loaded REST pages across transient refresh outages, and falling back to
+  EOSE-complete WebSocket reads on initial REST unavailability) when the lazy
+  `ZapDialog` opens on a video. Historical `e`-tag revisions are confirmed via
+  single-ID relay lookup with `GET /api/event/{id}` fallback.
+  Observer verification remains fail-closed under NIP-57 Appendix F and NIP-61
+  D11 (never counting receipts without authenticated creator routing).
+  Funnelcake's `GET /api/users/{pubkey}/events/10019` returns `404 Event not found`
+  once a creator's kind `10019` is deleted or NIP-40 expired, so Cashu receipts
+  fail closed after Funnelcake hides routing; if a relay fallback returns an
+  authentically signed NIP-40 expired kind `10019`, send routing treats it as
+  terminal `null` while observer verification checks `created_at < expiresAt`.
+  For Lightning, LNURL `nostrPubkey` (validated as a BIP-340 secp256k1 point)
+  is read via `resolveZapReceiptAuthorizer` even if `allowsNostr` is now false.
+  Specifically, NIP-57 receipts require signer authorization against the
+  recipient's LNURL `nostrPubkey` (8-second timeout), valid outer and embedded
+  kind-9734 signatures carrying identical single-recipient/single-video targets,
+  mandatory BOLT11 `description_hash` and `payment_hash` checks, and exact
+  amount matching; NIP-61 nutzaps require a valid signature, unambiguous target
+  match, recipient kind-10019 mint and unconditional single-key P2PK lock match
+  (with no duplicate NUT-11 tags), per-proof secret deduplication, and observer
+  NUT-12 DLEQ verification (`verifyObserverDleq`, caching verified `sat`
+  keysets and refreshing `/v1/keysets` once on a warm miss, at most every
+  5 seconds per mint) enforcing
+  `redirect: 'error'` and an 8-second per-mint budget strictly on default mints
+  and the viewer's own wallet mints. Because NUT-12 DLEQ establishes mint
+  issuance to the creator's wallet rather than exclusive sender or video
+  attribution, public `9321` display rows omit unverified sender/comment
+  attribution, display a neutral Cashu nutzap label, and keep wallet-verified
+  Cashu totals (`cashuTotalSats`) labeled separately from video-attributed
+  Lightning zap totals (`lightningTotalSats`). The dynamic `@/lib/cashu/mint`
+  import stays build-time gated on `isCashuWalletEnabled()`, so a flag-off
+  build drops it from the zap dialog's chunk. The build still emits the `mint`
+  and `cashu-ts` chunks for the wallet's own lazy import.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
   is the client for the name server's Lightning address API (4 endpoints:
   `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,
@@ -936,10 +992,18 @@ the first time inside that window each create a wallet; the newer one wins on
 the relay, and the other device keeps its replaced key so nutzaps already
 locked to it can still be collected.
 
-The wallet calls hosts outside `*.divine.video`: the HTTPS API of each mint the
-user adds, and the creator's LNURL-pay service when zapping over Lightning.
-Kinds 17375, 7375, 10019 and 9321 are read from the relay over WebSocket
-because the REST API does not serve them.
+The wallet calls hosts outside `*.divine.video`: the HTTPS API of the default
+mints and of each mint the user adds, and the creator's LNURL-pay service. The
+zap dialog contacts that service when it opens, to check that the creator
+accepts NIP-57 zaps, and again to zap over Lightning; zap history contacts it
+to verify Lightning receipts. Kinds 17375 and 7375, and the nutzaps addressed to the user (kind
+9321 by `#p`), are read from the relay over WebSocket because the REST API does
+not serve them. A creator's kind 10019 and a video's zap receipts come from
+REST first, as described above. Those zap reads, and the `GET /api/event/{id}`
+fallback that confirms older video revisions, neither read nor write the
+shared Funnelcake circuit breaker: they try REST even while it is open, so a
+slow zap route cannot send the feeds to the relay and a feed outage cannot
+skip a REST visibility denial.
 
 ### Browser performance monitoring
 

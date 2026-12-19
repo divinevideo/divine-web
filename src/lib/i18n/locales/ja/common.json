@@ -368,7 +368,15 @@
     "nwcFailedTitle": "NWCでの支払いに失敗しました",
     "weblnFailedTitle": "WebLNでの支払いに失敗しました",
     "railFailedDescription": "{{error}}。別の支払い方法を試します。",
-    "failedTitle": "Zapに失敗しました"
+    "weblnRetryFailedDescription": "ブラウザウォレットで支払えませんでした。下のインボイスをスキャンまたはコピーして支払ってください。",
+    "walletStorageFailedTitle": "ウォレットを保存できませんでした。",
+    "walletStorageFailedDescription": "サトシを送る前にブラウザの保存に失敗しました。空き容量を増やすか、もう一度お試しください。",
+    "failedTitle": "Zapに失敗しました",
+    "recentZapsSummary": "最近のZap · {{total}} sats",
+    "loadMoreZaps": "さらにZapを読み込む",
+    "cashuNutzapLabel": "Cashu Nutzap",
+    "cashuProofsNote": "Cashuプルーフはクリエイターのウォレット向けに検証されます。",
+    "cashuProofsSummary": "クリエイターのウォレット向けCashu証明 · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "ウォレット設定",

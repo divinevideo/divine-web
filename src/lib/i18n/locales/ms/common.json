@@ -368,7 +368,15 @@
     "nwcFailedTitle": "Pembayaran NWC gagal",
     "weblnFailedTitle": "Pembayaran WebLN gagal",
     "railFailedDescription": "{{error}}. Mencuba cara bayaran lain.",
-    "failedTitle": "Zap gagal"
+    "weblnRetryFailedDescription": "Dompet pelayar anda tidak membayarnya. Imbas atau salin invois di bawah untuk membayar.",
+    "walletStorageFailedTitle": "Dompet tidak dapat disimpan.",
+    "walletStorageFailedDescription": "Storan pelayar gagal sebelum sebarang sat dihantar. Kosongkan ruang atau cuba lagi.",
+    "failedTitle": "Zap gagal",
+    "recentZapsSummary": "Zap terkini · {{total}} sats",
+    "loadMoreZaps": "Muat lagi zap",
+    "cashuNutzapLabel": "Nutzap Cashu",
+    "cashuProofsNote": "Bukti Cashu disahkan untuk dompet pencipta.",
+    "cashuProofsSummary": "Bukti Cashu untuk dompet pencipta · {{total}} sats"
   },
   "walletModal": {
     "walletSettings": "Tetapan Dompet",
