@@ -730,9 +730,13 @@ holds no Lightning or network code.
   signing a registration request. A registration request whose answer never
   reaches the browser, or one sent by another client, can still leave a
   registration until the hook next runs. If the mark is lifted while a
-  removal is on its way, the
-  wallet registers again if the same hosted account is still current and
-  allowed to receive, with a fresh sync after any sync already running.
+  removal is on its way, the wallet registers again if the same hosted
+  account is still current and allowed to receive. Resuming a paused hosted
+  wallet also queues a fresh registration sync after any sync already
+  running, in case the removal finished while the wallet was paused.
+  Sentry drops expected 401 and 429 responses and omits removal breadcrumbs.
+  Unexpected removal responses retain the HTTP diagnostic without account
+  identifiers or session context.
   The hook is mounted only where the wallet is switched on
   (`VITE_CASHU_WALLET_ENABLED`), so switching the web wallet off also stops
   the removal.

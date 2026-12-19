@@ -8,6 +8,7 @@ import { createRoutesFromChildren, matchRoutes, useLocation, useNavigationType }
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
 import {
   getHttpClientEventFingerprint,
+  getLightningAddressRemovalHttpClientDetails,
   isAllowedProductionSentryHostname,
   shouldDropHandledKeyExportHttpClientEvent,
   shouldDropHandledServiceHttpClientEvent,
@@ -388,6 +389,23 @@ export function initializeSentry() {
 
       if (shouldDropHandledServiceHttpClientEvent(event)) {
         return null;
+      }
+
+      const removal = getLightningAddressRemovalHttpClientDetails(event);
+      if (removal) {
+        const { request, statusCode } = removal;
+        return {
+          event_id: event.event_id,
+          timestamp: event.timestamp,
+          environment: event.environment,
+          release: event.release,
+          platform: event.platform,
+          level: 'error',
+          message: statusCode === null ? 'Lightning address removal failed' : `HTTP Client Error with status code: ${statusCode}`,
+          request,
+          contexts: statusCode === null ? undefined : { response: { status_code: statusCode } },
+          fingerprint: getHttpClientEventFingerprint(event) ?? undefined,
+        };
       }
 
       if (shouldDropHandledMediaHttpClientEvent(event)) {

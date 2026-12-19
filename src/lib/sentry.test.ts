@@ -74,6 +74,46 @@ describe('initializeSentry', () => {
     expect(beforeBreadcrumb(request('PUT'))).toMatchObject({ category: 'fetch' });
   });
 
+  it('reports unexpected Lightning address removal failures without account or session data', () => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+    vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', 'https://names.divine.video');
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    initializeSentry();
+
+    const { beforeSend } = sentryMocks.init.mock.calls[0][0];
+    const pubkey = 'a'.repeat(64);
+    const url = 'https://names.divine.video/api/lightning/wallet';
+    const event = (method: string, status: number, origin = url) => ({
+      message: `HTTP Client Error with status code: ${status}`,
+      request: { method, url: `${origin}?account=${pubkey}`, headers: { Authorization: 'test-signature' } },
+      contexts: { response: { status_code: status }, trace: { trace_id: 'test-trace' } },
+      breadcrumbs: [{ data: { url: `https://divine.video/profile/${pubkey}` } }],
+      transaction: `/profile/${pubkey}`,
+      user: { id: pubkey },
+    });
+
+    const result = beforeSend(event('DELETE', 503), {});
+    expect(result).toMatchObject({
+      message: 'HTTP Client Error with status code: 503',
+      request: { method: 'DELETE', url },
+      contexts: { response: { status_code: 503 } },
+      fingerprint: ['http-client', 'DELETE', 'names.divine.video', '/api/lightning/wallet', '503'],
+    });
+    expect(result).not.toHaveProperty('user');
+    expect(result).not.toHaveProperty('breadcrumbs');
+    expect(result).not.toHaveProperty('contexts.trace');
+    expect(result).not.toHaveProperty('transaction');
+    expect(result).not.toHaveProperty('request.headers');
+    expect(beforeSend(event('DELETE', 401), {})).toBeNull();
+    expect(beforeSend(event('DELETE', 429), {})).toBeNull();
+    expect(beforeSend(event('PUT', 503), {})).toHaveProperty('user.id', pubkey);
+    expect(beforeSend(event('DELETE', 503, 'https://other.example/api/lightning/wallet'), {}))
+      .toHaveProperty('user.id', pubkey);
+  });
+
   it('drops the browser pageContext error while keeping other missing feature errors', () => {
     vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
     vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');

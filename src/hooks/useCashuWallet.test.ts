@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   lightningAddressApiUrl: null as string | null,
   createLightningAddressApi: vi.fn((_options: { baseUrl: string }) => ({})),
   walletDeps: [] as Array<{ locks?: unknown; lightningAddress?: unknown }>,
-  syncLightningAddress: vi.fn(async () => 0),
+  syncLightningAddress: vi.fn(async (_options?: { afterCurrent?: boolean }) => 0),
   minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
   enforcement: 'clear' as 'clear' | 'enforced' | 'unknown',
   enforcementFailed: false,
@@ -110,7 +110,7 @@ beforeEach(() => {
   mocks.lightningAddressApiUrl = null;
   mocks.walletDeps.length = 0;
   mocks.createLightningAddressApi.mockClear();
-  mocks.syncLightningAddress.mockClear();
+  mocks.syncLightningAddress.mockReset();
   mocks.minor = { isKnown: true, state: 'not_protected' };
   mocks.enforcement = 'clear';
   mocks.enforcementFailed = false;
@@ -184,6 +184,39 @@ describe('Lightning address', () => {
     expect(mocks.createLightningAddressApi.mock.calls[0][0]).toMatchObject({ baseUrl: 'https://names.example' });
     expect(mocks.walletDeps[0].lightningAddress).toBeDefined();
     expect(mocks.syncLightningAddress).toHaveBeenCalledTimes(1);
+  });
+
+  it('queues registration again when a hosted wallet resumes during quote collection', async () => {
+    mocks.hosted = true;
+    mocks.lightningAddressApiUrl = 'https://names.example';
+    let finishQuoteCollection = () => {};
+    const collectingQuotes = new Promise<number>((resolve) => {
+      finishQuoteCollection = () => resolve(0);
+    });
+    const registerAgain = vi.fn();
+    mocks.syncLightningAddress.mockImplementation((options) => options?.afterCurrent
+      ? collectingQuotes.then(() => {
+        registerAgain();
+        return 0;
+      })
+      : collectingQuotes);
+
+    const { result, rerender } = renderHook(() => useCashuWallet({ autoLoad: true }));
+    await waitFor(() => expect(mocks.syncLightningAddress).toHaveBeenCalledTimes(1));
+    const wallet = result.current.wallet;
+
+    mocks.minor = { isKnown: true, state: 'protected' };
+    rerender();
+    expect(result.current.wallet).toBeNull();
+    expect(mocks.syncLightningAddress).toHaveBeenCalledTimes(1);
+
+    mocks.minor = { isKnown: true, state: 'not_protected' };
+    rerender();
+    await waitFor(() => expect(result.current.wallet).toBe(wallet));
+    expect(registerAgain).not.toHaveBeenCalled();
+
+    finishQuoteCollection();
+    await waitFor(() => expect(registerAgain).toHaveBeenCalledTimes(1));
   });
 
   it.each(['extension', 'bunker'])('does not sync for a %s signer, which would ask the user to approve each request', async (method) => {

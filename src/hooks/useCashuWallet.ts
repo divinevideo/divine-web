@@ -130,6 +130,9 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
     // The account may receive again. A wallet that stayed open through the
     // restriction is already loaded, so it is told to put its receive record back.
     void entry.wallet.then((open) => open.resume()).catch(() => undefined);
+    if (isHosted && getLightningAddressApiUrl()) {
+      void entry.wallet.then((open) => open.syncLightningAddress({ afterCurrent: true })).catch(() => undefined);
+    }
   }
   return entry;
 }

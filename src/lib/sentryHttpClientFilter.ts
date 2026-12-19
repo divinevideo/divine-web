@@ -59,6 +59,7 @@ const OPTIONAL_PREVIEW_PATH_SEGMENT_RE = /\/(?:poster|preview|thumbnail|thumb)(?
 const SUBTITLE_PATH_RE = /(?:\/vtt(?:\/|$)|\.vtt$)/i;
 const HLS_MANIFEST_PATH_RE = /\/hls\/[^/]+\.m3u8$/i;
 const NIP05_WELL_KNOWN_PATH = '/.well-known/nostr.json';
+const LIGHTNING_WALLET_PATH = '/api/lightning/wallet';
 
 /**
  * Returns true only for Divine-owned public production hostnames
@@ -434,8 +435,19 @@ function isLightningAddressRemoval(url: URL, method: string | null): boolean {
   const lightningOrigin = getLightningAddressApiUrl();
   return !!lightningOrigin
     && url.origin === lightningOrigin
-    && normalizePathname(url.pathname) === '/api/lightning/wallet'
+    && normalizePathname(url.pathname) === LIGHTNING_WALLET_PATH
     && method?.toUpperCase() === 'DELETE';
+}
+
+export function getLightningAddressRemovalHttpClientDetails(event: SentryEventLike) {
+  const url = parseHttpClientEventUrl(event);
+  if (!url || !isLightningAddressRemoval(url, toSafeString(event.request?.method))) {
+    return null;
+  }
+  return {
+    request: { url: url.origin + LIGHTNING_WALLET_PATH, method: 'DELETE' },
+    statusCode: extractStatusCode(event),
+  };
 }
 
 /**
