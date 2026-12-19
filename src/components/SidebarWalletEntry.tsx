@@ -25,6 +25,9 @@ export function SidebarWalletEntry({ className, children }: SidebarWalletEntryPr
   // catch a download that fails later, which would reload the page under someone who has
   // moved on to something else.
   const [requested, setRequested] = useState(false);
+  // A panel that crashes while open is replaced by the fallback below. A click on its button
+  // starts a fresh boundary, so the panel opens again instead of the button doing nothing.
+  const [attempt, setAttempt] = useState(0);
   const button = useRef<HTMLButtonElement>(null);
   // The notice is a dialog with no trigger to hand focus back to, and the button clicked to open
   // it has been swapped for another, so a keyboard user would be left on the page body.
@@ -51,7 +54,7 @@ export function SidebarWalletEntry({ className, children }: SidebarWalletEntryPr
 
   const renderWhileLoading = (busy: boolean) => (
     <>
-      <button type="button" className={className} aria-busy={busy}>
+      <button type="button" className={className} aria-busy={busy} onClick={() => setAttempt((n) => n + 1)}>
         {children}
       </button>
       <LazyOverlay onClose={dismissNotice}>
@@ -61,7 +64,7 @@ export function SidebarWalletEntry({ className, children }: SidebarWalletEntryPr
   );
 
   return (
-    <ErrorBoundary fallback={renderWhileLoading(false)}>
+    <ErrorBoundary key={attempt} fallback={renderWhileLoading(false)}>
       <Suspense fallback={renderWhileLoading(true)}>
         <WalletModal defaultOpen>
           <button type="button" className={className}>

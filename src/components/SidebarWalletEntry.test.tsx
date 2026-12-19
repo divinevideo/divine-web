@@ -17,11 +17,14 @@ const panelCode = {
   arrive: () => {},
   /** Every fetch of the code fails, as after a deploy replaced its chunk. */
   fails: false,
+  /** The panel throws while rendering, as on wallet data it does not expect. */
+  crashes: false,
 };
 
 // The panel's code arrives only when a test says so, as a slow or failed chunk download would.
 function holdPanelCode() {
   panelCode.fails = false;
+  panelCode.crashes = false;
   panelCode.gate = new Promise<void>((resolve) => { panelCode.arrive = resolve; });
   vi.doMock('@/components/WalletModal', async () => {
     await panelCode.gate;
@@ -30,14 +33,17 @@ function holdPanelCode() {
     }
     const { Dialog, DialogContent, DialogTitle, DialogTrigger } = await import('@/components/ui/dialog');
     return {
-      WalletModal: ({ children, defaultOpen }: { children?: React.ReactNode; defaultOpen?: boolean }) => (
-        <Dialog defaultOpen={defaultOpen}>
-          <DialogTrigger asChild>{children}</DialogTrigger>
-          <DialogContent aria-describedby={undefined}>
-            <DialogTitle>synthetic wallet panel</DialogTitle>
-          </DialogContent>
-        </Dialog>
-      ),
+      WalletModal: ({ children, defaultOpen }: { children?: React.ReactNode; defaultOpen?: boolean }) => {
+        if (panelCode.crashes) throw new Error('synthetic panel crash');
+        return (
+          <Dialog defaultOpen={defaultOpen}>
+            <DialogTrigger asChild>{children}</DialogTrigger>
+            <DialogContent aria-describedby={undefined}>
+              <DialogTitle>synthetic wallet panel</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        );
+      },
     };
   });
 }
@@ -114,6 +120,22 @@ describe('SidebarWalletEntry', { timeout: 30_000 }, () => {
     // The next click still finds out, and offers the reload itself.
     fireEvent.click(screen.getByRole('button', { name: 'Wallet', hidden: true }));
     expect(await screen.findByText("This didn't load.", undefined, SLOW)).toBeVisible();
+  });
+
+  it('tries the panel again on the next click after it crashed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    panelCode.crashes = true;
+    fireEvent.click(await renderEntry());
+    panelCode.arrive();
+    await waitFor(
+      () => expect(screen.getByRole('button', { name: 'Wallet', hidden: true })).toHaveAttribute('aria-busy', 'false'),
+      SLOW,
+    );
+    expect(screen.queryByText('synthetic wallet panel')).not.toBeInTheDocument();
+
+    panelCode.crashes = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Wallet', hidden: true }));
+    expect(await screen.findByText('synthetic wallet panel', undefined, SLOW)).toBeVisible();
   });
 
   it('offers a reload when the code cannot be fetched, and keeps the button', async () => {
