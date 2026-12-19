@@ -306,4 +306,154 @@ describe('ListDetailPage compilation playback reconciliation', () => {
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
     view.unmount();
   });
+
+  it.each([
+    ['/list/' + OWNER + '/list-1/play'],
+    ['/list/' + OWNER + '/list-1?play=compilation'],
+  ])('queries newly authorized collaborators added by a newer owner revision on %s and opens once with the winning queue', async (initialPath) => {
+    const secondCollaborator = 'd'.repeat(64);
+    const owner150AddingSecond: NostrEvent = {
+      id: 'c'.repeat(64),
+      pubkey: OWNER,
+      created_at: 150,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner 150 Added Collab 2'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['collaborator', secondCollaborator],
+        ['a', `34236:${OWNER}:old-clip`],
+      ],
+    };
+    const secondCollabEdit200: NostrEvent = {
+      id: 'e'.repeat(64),
+      pubkey: secondCollaborator,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'New Collaborator Queue 200'],
+        ['a', `34236:${OWNER}:new-clip`],
+      ],
+    };
+
+    let resolveExtraCollab!: (events: NostrEvent[]) => void;
+    const extraCollabPromise = new Promise<NostrEvent[]>((resolve) => {
+      resolveExtraCollab = resolve;
+    });
+
+    const cachedClient = createCachedNostr({
+      query: async (filters: NostrFilter[], _opts?: CachedNostrQueryOptions) => {
+        if (filters.some((f) => f.kinds?.includes(5))) {
+          return [];
+        }
+        const authors = filters[0]?.authors ?? [];
+        if (authors.includes(secondCollaborator)) {
+          return extraCollabPromise;
+        }
+        if (authors.includes(COLLABORATOR)) {
+          return [owner150AddingSecond];
+        }
+        return [owner100];
+      },
+      event: async () => {},
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    const view = renderCompilationPage(initialPath);
+
+    // Must wait for the newly added collaborator query before opening fullscreen.
+    expect(await screen.findByText('Owner 150 Added Collab 2')).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveExtraCollab([secondCollabEdit200]);
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText('New Collaborator Queue 200')).toBeInTheDocument();
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: newClipId })],
+      0,
+      undefined,
+    );
+    view.unmount();
+  });
+
+  it.each([
+    ['address deletion (#a)', [['a', `30005:${OWNER}:list-1`]]],
+    ['event deletion (#e)', [['e', '5'.repeat(64)]]],
+  ])('suppresses coordinate autoplay and removes the grid when a late display read learns an owner %s after verification finished', async (_label, deletionTags) => {
+    const verifiedSeries600: NostrEvent = {
+      id: '5'.repeat(64),
+      pubkey: OWNER,
+      created_at: 600,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Verified Series 600'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:old-clip`],
+      ],
+    };
+    const lateDeletion: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 700,
+      kind: 5,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: deletionTags,
+    };
+
+    let resolveDisplayRead!: (events: NostrEvent[]) => void;
+    const displayReadPromise = new Promise<NostrEvent[]>((resolve) => {
+      resolveDisplayRead = resolve;
+    });
+    let displaySettled = false;
+
+    const cachedClient = createCachedNostr({
+      query: async (filters: NostrFilter[], opts?: CachedNostrQueryOptions) => {
+        if (filters.some((f) => f.kinds?.includes(5))) {
+          return displaySettled ? [lateDeletion] : [];
+        }
+        if (opts?.requireComplete) {
+          return [verifiedSeries600];
+        }
+        return displayReadPromise;
+      },
+      event: async () => {},
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    const view = renderCompilationPage(
+      `/list/${OWNER}/list-1?play=0&episode=${encodeURIComponent(`34236:${OWNER}:old-clip`)}`,
+    );
+
+    // Verification and video loading finish first while display read is still pending.
+    expect(await screen.findByText('Verified Series 600')).toBeInTheDocument();
+    expect(await screen.findByText(oldClipId)).toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+
+    // Display read settles empty while cachedNostr learns the owner's late deletion ->
+    // grid disappears (Not Found) and fullscreen NEVER opens!
+    await act(async () => {
+      displaySettled = true;
+      resolveDisplayRead([]);
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText('listDetailPage.notFoundTitle')).toBeInTheDocument();
+    expect(screen.queryByText('Verified Series 600')).not.toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    view.unmount();
+  });
 });

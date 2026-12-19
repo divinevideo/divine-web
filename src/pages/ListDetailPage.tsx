@@ -182,6 +182,8 @@ export default function ListDetailPage() {
     isLoading: listLoading,
     isFetching: listFetching,
     isFetchedAfterMount: listFetchedAfterMount,
+    dataUpdatedAt: listDataUpdatedAt,
+    errorUpdatedAt: listErrorUpdatedAt,
     refetch: refetchList,
   } = useQuery({
     queryKey: ['list-detail', pubkey, listId, listLookupRelayKey],
@@ -213,6 +215,9 @@ export default function ListDetailPage() {
       });
 
       if (survivingOwnerEvents.length === 0) {
+        if (routeKey) {
+          setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
+        }
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
@@ -247,29 +252,34 @@ export default function ListDetailPage() {
         relays: listLookupRelays,
       });
 
+      const reconcileOwnerEvents = (extraEvents: typeof participantEvents) => {
+        const latestLocalDeletedAt = getLocalSeriesDeletedAt(coord);
+        const rawOwnerEvents = [
+          ...survivingOwnerEvents,
+          ...extraEvents.filter((event) => (
+            event.kind === 30005
+            && event.pubkey.toLowerCase() === pubkey.toLowerCase()
+            && event.tags.find((tag) => tag[0] === 'd')?.[1] === listId
+          )),
+        ];
+        for (const event of rawOwnerEvents) {
+          const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+          recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
+        }
+        const surviving = rawOwnerEvents.filter((event) => (
+          !isSeriesEventDeleted(event.pubkey, event.id)
+          && !isObservedSeriesSnapshotDeleted(coord, event.pubkey, event.created_at, event.id)
+          && (latestLocalDeletedAt === undefined || event.created_at > latestLocalDeletedAt)
+        ));
+        const winningEvent = latestEvent(surviving);
+        return winningEvent && parseVideoListFromEvent(winningEvent);
+      };
+
       // Re-resolve the owner's winning revision across BOTH reads so a participant revision
       // can never displace a newer owner-authored marked series, revoked collaboration,
       // or an owner deletion learned during the participant read.
-      const latestLocalDeletedAt = getLocalSeriesDeletedAt(coord);
-      const rawOwnerEvents = [
-        ...survivingOwnerEvents,
-        ...participantEvents.filter((event) => (
-          event.kind === 30005
-          && event.pubkey.toLowerCase() === pubkey.toLowerCase()
-          && event.tags.find((tag) => tag[0] === 'd')?.[1] === listId
-        )),
-      ];
-      for (const event of rawOwnerEvents) {
-        const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
-        recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
-      }
-      const combinedOwnerEvents = rawOwnerEvents.filter((event) => (
-        !isSeriesEventDeleted(event.pubkey, event.id)
-        && !isObservedSeriesSnapshotDeleted(coord, event.pubkey, event.created_at, event.id)
-        && (latestLocalDeletedAt === undefined || event.created_at > latestLocalDeletedAt)
-      ));
-      const authoritativeOwnerEvent = latestEvent(combinedOwnerEvents);
-      const authoritativeOwnerList = authoritativeOwnerEvent && parseVideoListFromEvent(authoritativeOwnerEvent);
+      let allParticipantEvents = participantEvents;
+      let authoritativeOwnerList = reconcileOwnerEvents(allParticipantEvents);
       if (!authoritativeOwnerList) {
         if (routeKey) {
           setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
@@ -288,17 +298,61 @@ export default function ListDetailPage() {
         return authoritativeOwnerList;
       }
 
+      // If a newer owner revision authorized collaborators absent from the first participant
+      // query, query those newly added collaborators (plus the owner for deletion reconciliation)
+      // before finalizing the displayed/playable revision.
+      const queriedParticipantSet = new Set(participantPubkeys.map((pk) => pk.toLowerCase()));
+      const missingCollaborators = authoritativeOwnerList.allowedCollaborators.filter(
+        (pk) => !queriedParticipantSet.has(pk.toLowerCase()),
+      );
+      if (missingCollaborators.length > 0) {
+        const extraEvents = await nostr.query([{
+          kinds: [30005],
+          authors: Array.from(new Set([pubkey, ...missingCollaborators])),
+          '#d': [listId],
+          limit: 50,
+        }], {
+          signal,
+          relays: listLookupRelays,
+        });
+        allParticipantEvents = [...participantEvents, ...extraEvents];
+        authoritativeOwnerList = reconcileOwnerEvents(allParticipantEvents);
+        if (!authoritativeOwnerList) {
+          if (routeKey) {
+            setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
+          }
+          throw new Error(t('listDetailPage.notFoundError'));
+        }
+        if (routeKey) {
+          setDisplayOwnerSnapshot({ key: routeKey, list: authoritativeOwnerList });
+        }
+        if (
+          isSeriesList(authoritativeOwnerList)
+          || !authoritativeOwnerList.isCollaborative
+          || !authoritativeOwnerList.allowedCollaborators
+          || authoritativeOwnerList.allowedCollaborators.length === 0
+        ) {
+          return authoritativeOwnerList;
+        }
+      }
+
       const allowedCollaborators = new Set(
         authoritativeOwnerList.allowedCollaborators.map((pk) => pk.toLowerCase()),
       );
       const ownerLower = pubkey.toLowerCase();
-      const collaboratorCandidates = participantEvents
+      const collaboratorCandidates = allParticipantEvents
         .map(parseVideoListFromEvent)
         .filter((candidate): candidate is VideoList => (
           candidate !== null
           && candidate.pubkey.toLowerCase() !== ownerLower
           && allowedCollaborators.has(candidate.pubkey.toLowerCase())
           && !isSeriesList(candidate)
+          && !isObservedSeriesSnapshotDeleted(
+            buildSeriesCoordinate(candidate.pubkey, listId),
+            candidate.pubkey,
+            candidate.createdAt,
+            candidate.eventId,
+          )
         ));
       const latestList = [authoritativeOwnerList, ...collaboratorCandidates]
         .reduce((winner, candidate) => (isNewerListSnapshot(candidate, winner) ? candidate : winner));
@@ -334,6 +388,8 @@ export default function ListDetailPage() {
     isError: coordinateVerifyError,
     isPaused: coordinateVerifyPaused,
     isFetchedAfterMount: coordinateVerifyFetchedAfterMount,
+    dataUpdatedAt: coordinateVerifyDataUpdatedAt,
+    errorUpdatedAt: coordinateVerifyErrorUpdatedAt,
   } = useQuery({
     queryKey: ['list-detail-coordinate-verify', pubkey, listId, listLookupRelayKey, preferredEpisodeCoordinate],
     queryFn: async (context) => {
@@ -481,10 +537,15 @@ export default function ListDetailPage() {
     return verifiedCoordinateList ?? retained;
   }, [retainedOwnerSnapshot, routeKey, verifiedCoordinateList]);
 
+  // Re-evaluate owner/collaborator deletion survival whenever either read settles (even if a
+  // failing read leaves rawList and displayOwnerSnapshot unchanged while recording deletions).
+  const readSettlementKey = `${listFetching}:${listDataUpdatedAt}:${listErrorUpdatedAt}:${coordinateVerifyFetching}:${coordinateVerifyDataUpdatedAt}:${coordinateVerifyErrorUpdatedAt}`;
+
   // Compare owner revisions first (display owner snapshot vs verified owner snapshot), then
   // apply collaborator eligibility strictly against the winning owner revision. Require a
   // surviving authorizing owner before rendering or playing any collaborator copy.
   const list = useMemo(() => {
+    void readSettlementKey;
     const liveRaw = isWarmListSessionDeleted ? undefined : rawListWithOwner;
     const coord = pubkey && listId ? buildSeriesCoordinate(pubkey, listId) : undefined;
     const isSurvivingOwnerSnapshot = (candidate: VideoList | undefined): candidate is VideoList => Boolean(
@@ -560,7 +621,7 @@ export default function ListDetailPage() {
       allowedCollaborators: winningOwner.allowedCollaborators,
       authorizingOwner: winningOwner,
     } as VideoList & { authorizingOwner?: VideoList };
-  }, [activeVerifiedOwnerList, displayOwnerSnapshot, hasHexRoutePubkey, isWarmListSessionDeleted, listId, pubkey, rawListWithOwner, routeKey]);
+  }, [activeVerifiedOwnerList, displayOwnerSnapshot, hasHexRoutePubkey, isWarmListSessionDeleted, listId, pubkey, rawListWithOwner, readSettlementKey, routeKey]);
 
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,
@@ -683,6 +744,17 @@ export default function ListDetailPage() {
     if (preferredEpisodeCoordinate) {
       const coord = pubkey && listId ? buildSeriesCoordinate(pubkey, listId) : undefined;
       const latestObserved = coord ? getLatestObservedSeriesRevision(coord) : undefined;
+      const verifiedDeleted = Boolean(
+        coord
+        && pubkey
+        && verifiedCoordinateList
+        && isObservedSeriesSnapshotDeleted(
+          coord,
+          pubkey,
+          verifiedCoordinateList.createdAt,
+          verifiedCoordinateList.eventId,
+        ),
+      );
       const verifiedSupersededByObserved = Boolean(
         verifiedCoordinateList
         && latestObserved
@@ -702,6 +774,7 @@ export default function ListDetailPage() {
         || !isSeriesList(verifiedCoordinateList)
         || !isSeriesList(list)
         || !isSameListSnapshot(list, verifiedCoordinateList)
+        || verifiedDeleted
         || verifiedSupersededByObserved
       ) {
         openedPlayParamRef.current = playRequestKey;

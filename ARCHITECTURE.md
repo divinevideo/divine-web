@@ -1009,9 +1009,10 @@ their existing last-resort primary fallback, matching non-list publication.
 [`src/lib/cachedNostr.ts`](./src/lib/cachedNostr.ts) checks matching list
 addresses and event IDs for owner-authored kind-5 deletion requests before
 returning list events. Deletion queries target returned list addresses,
-returned event IDs, and previously observed coordinates and event IDs for
-owner-scoped kind-30005 queries (even when the owner's list is absent from a
-partially populated or empty response), in a separate request; there is no
+returned event IDs, previously observed event IDs for returned kind-30005
+coordinates, and previously observed coordinates and event IDs for kind-30005
+queries specifying both `authors` and `#d` (even when the owner's list is absent
+from a partially populated or empty response), in a separate request; there is no
 network-wide deletion scan.
 The provider shares its routing function with the cached client. Each selected
 relay receives one list request, and addressable versions are merged using
