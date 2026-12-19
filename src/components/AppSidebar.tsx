@@ -170,8 +170,10 @@ export function AppSidebar({ className }: { className?: string }) {
         {/* Account - first, so the account menu (profile, settings, wallet, log out)
             is in view when the page opens. One place for signed-in and signed-out
             alike: moving it between the two would rebuild it mid sign-in. It scrolls
-            with the rest because a browser-only account shows a tall backup notice here. */}
-        <div className="px-4 pb-4">
+            with the rest because a browser-only account shows a tall backup notice here.
+            The top padding keeps the Log in button's hover lift and focus ring clear of
+            the scroll area's edge, which clips them. */}
+        <div className="px-4 pt-1 pb-4">
           {subdomainUser ? (
             <a
               href={`https://${subdomainUser.apexDomain}/`}
