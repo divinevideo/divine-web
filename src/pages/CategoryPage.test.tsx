@@ -14,9 +14,9 @@ vi.mock('@/components/VideoFeed', () => ({
 }));
 
 it.each([
-  ['', 'Trending', 'default'],
-  ['?sort=classic', 'Classic', 'classic'],
-])('loads the category feed with the expected sort for %s', (query, sortLabel, feedSort) => {
+  { link: 'a bare category link', query: '', sortLabel: 'Trending', feedSort: 'default' },
+  { link: 'a Classic link', query: '?sort=classic', sortLabel: 'Classic', feedSort: 'classic' },
+])('loads the category feed with the expected sort for $link', ({ query, sortLabel, feedSort }) => {
   render(
     <MemoryRouter initialEntries={[`/category/comedy${query}`]}>
       <Routes>
