@@ -548,6 +548,16 @@ describe('funnelcakeClient', () => {
       expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
     });
 
+    it.each([401, 403, 451])('does not count a definitive denial (%s) as a backend outage for cover lookups', async (status) => {
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Denied', { status }));
+      await expect(fetchVideoById(API_URL, 'denied', undefined, undefined, {
+        missIsHealthy: true,
+        throwOnError: true,
+      })).rejects.toMatchObject({ statusCode: status });
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+      expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
+    });
+
     it.each(['.', '..'])('skips the direct API path for the identifier %s', async (identifier) => {
       await expect(fetchVideoById(API_URL, identifier)).resolves.toBeNull();
       expect(global.fetch).not.toHaveBeenCalled();

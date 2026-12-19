@@ -2,8 +2,8 @@
 // ABOUTME: The cover is drawn from the episode, so it carries that episode's content warnings and age restriction
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
-import { checkArchiveMedia, divineMediaHash } from '@/lib/archiveMedia';
-import { fetchVideoById, FunnelcakeApiError } from '@/lib/funnelcakeClient';
+import { ArchiveLookupRejectedError, checkArchiveMedia, divineMediaHash } from '@/lib/archiveMedia';
+import { fetchVideoById, FunnelcakeApiError, isDefinitiveLookupFailure } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { transformFunnelcakeVideo } from '@/lib/funnelcakeTransform';
 import { sanitizeImageUrl } from '@/lib/imageUtils';
@@ -56,15 +56,20 @@ export async function fetchSeriesCoverEpisode(
       const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal, {
         missIsHealthy: true,
         throwOnGone: true,
+        throwOnError: true,
       });
       const video = raw ? transformFunnelcakeVideo(raw) : null;
       if (isCoverEpisode(video, pubkey, address.dTag)) return video;
     } catch (error) {
-      if (error instanceof FunnelcakeApiError && error.statusCode === 410) return null;
-      throw error;
+      if (error instanceof FunnelcakeApiError) {
+        if (isDefinitiveLookupFailure(error.statusCode)) return null;
+      } else if (!(error instanceof ArchiveLookupRejectedError)) {
+        throw error;
+      }
     }
   }
 
+  signal.throwIfAborted();
   // The relay's deadline starts here, so a slow Funnelcake cannot use it up.
   const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]);
   const [video] = await fetchListVideos(nostr, [{ type: 'a', value: coordinate }], relaySignal);

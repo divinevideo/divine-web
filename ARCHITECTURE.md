@@ -1370,7 +1370,7 @@ publishes no `image` for it. `getSeriesCoverCoordinate` in
 cover from that episode on list cards and the series page, ahead of any
 `image` tag. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
 from Funnelcake, falling back to the relay on lookup misses or outages. A
-permanently removed episode (HTTP 410) has no cover. It shows no thumbnail for an
+permanently removed or denied episode has no cover. It shows no thumbnail for an
 episode that is age-restricted or carries a content warning, the same rule as
 the episode strip. An episode read from the relay must also receive a public
 media moderation result for its recognized Divine video blob before its cover

@@ -82,7 +82,7 @@ describe('fetchSeriesCoverEpisode', () => {
 
     const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
 
-    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true, throwOnGone: true });
+    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true, throwOnGone: true, throwOnError: true });
     expect(episode).toMatchObject({ pubkey: CREATOR, vineId: 'episode-2', ageRestricted: true });
     expect(mockFetchListVideos).not.toHaveBeenCalled();
   });
@@ -164,7 +164,7 @@ describe('fetchSeriesCoverEpisode', () => {
 
     await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
 
-    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true, throwOnGone: true });
+    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal, { missIsHealthy: true, throwOnGone: true, throwOnError: true });
   });
 
   it('starts the relay\'s deadline only once Funnelcake has answered', async () => {
@@ -201,6 +201,22 @@ describe('fetchSeriesCoverEpisode', () => {
 
     await expect(fetchSeriesCoverEpisode(API, nostr, COVER, signal)).resolves.toBeNull();
     expect(mockFetchListVideos).not.toHaveBeenCalled();
+  });
+
+  it.each([401, 403, 451])('keeps a cover hidden after an API denial (%s)', async (status) => {
+    mockFetchVideoById.mockRejectedValue(new FunnelcakeApiError('Denied', status));
+    mockFetchListVideos.mockResolvedValue([video()]);
+
+    await expect(fetchSeriesCoverEpisode(API, nostr, COVER, signal)).resolves.toBeNull();
+    expect(mockFetchListVideos).not.toHaveBeenCalled();
+  });
+
+  it('still checks the relay when Funnelcake returns a transient server error', async () => {
+    mockFetchVideoById.mockRejectedValue(new FunnelcakeApiError('Unavailable', 503));
+    mockFetchListVideos.mockResolvedValue([video()]);
+
+    const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
+    expect(getSeriesCoverImageUrl(episode)).toBe(video().thumbnailUrl);
   });
 
   it('finds nothing when neither source has the episode', async () => {

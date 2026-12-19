@@ -61,6 +61,10 @@ function isTimeoutRequestError(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as { name?: unknown }).name === 'TimeoutError';
 }
 
+export function isDefinitiveLookupFailure(status: number | null): boolean {
+  return status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 /**
  * Make a Funnelcake API request with error handling
  */
@@ -136,7 +140,7 @@ async function funnelcakeRequest<T>(
 
     // Don't double-record if it's already a FunnelcakeApiError
     if (err instanceof FunnelcakeApiError) {
-      if (options.missIsHealthy && (err.statusCode === 404 || err.statusCode === 410)) {
+      if (options.missIsHealthy && isDefinitiveLookupFailure(err.statusCode)) {
         // The backend answered: it does not have this. That is not an outage.
         recordFunnelcakeSuccess(apiUrl);
       } else {
@@ -847,9 +851,9 @@ export async function fetchVideoById(
     /** Distinguish permanent removal (HTTP 410) from a lookup miss. */
     throwOnGone?: boolean;
     /**
-     * Count a 404 or 410 as an answer from a healthy backend, not toward the circuit
-     * breaker. For lookups of videos that may well not be indexed, fired
-     * several at once.
+     * Count definitive client responses (including 404, 410 and access denials)
+     * as answers from a healthy backend. Timeouts, rate limits and server errors
+     * still count toward the circuit breaker.
      */
     missIsHealthy?: boolean;
   },
