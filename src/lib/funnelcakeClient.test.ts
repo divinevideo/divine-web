@@ -513,6 +513,25 @@ describe('funnelcakeClient', () => {
       );
     });
 
+    it('counts a 404 toward the circuit breaker unless the caller says a miss is an answer', async () => {
+      const notFound = () => new Response('not found', { status: 404, statusText: 'Not Found' });
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(notFound());
+      await expect(fetchVideoById(API_URL, 'missing')).resolves.toBeNull();
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+      vi.mocked(global.fetch).mockResolvedValueOnce(notFound());
+      await expect(fetchVideoById(API_URL, 'missing', undefined, undefined, { missIsHealthy: true })).resolves.toBeNull();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+      expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('down', { status: 503, statusText: 'Unavailable' }));
+      await expect(fetchVideoById(API_URL, 'missing', undefined, undefined, { missIsHealthy: true })).resolves.toBeNull();
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+    });
+
     it.each(['.', '..'])('skips the direct API path for the identifier %s', async (identifier) => {
       await expect(fetchVideoById(API_URL, identifier)).resolves.toBeNull();
       expect(global.fetch).not.toHaveBeenCalled();

@@ -12,7 +12,7 @@ import { parseVideoCoordinate } from '@/lib/videoCoordinates';
 import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
-const SOURCE_TIMEOUT_MS = 6000;
+const RELAY_TIMEOUT_MS = 6000;
 
 type NostrQuerier = {
   query: (filters: NostrFilter[], options: { signal: AbortSignal }) => Promise<NostrEvent[]>;
@@ -35,8 +35,9 @@ function isCoverEpisode(video: ParsedVideoData | null, pubkey: string, dTag: str
  *
  * A relay answer carries the episode's own content warnings but not
  * Funnelcake's age restriction, as on the series page, which reads its
- * episodes the same way. Restricted media refuses a request without an auth
- * header, so such a cover fails to load and the fallback is drawn.
+ * episodes the same way. The cover is requested without an auth header, which
+ * restricted media on Divine's host needs; nothing here covers a restricted
+ * thumbnail hosted elsewhere.
  */
 export async function fetchSeriesCoverEpisode(
   apiUrl: string,
@@ -48,16 +49,17 @@ export async function fetchSeriesCoverEpisode(
   if (!address) return null;
   const pubkey = address.pubkey.toLowerCase();
 
-  // Each source gets its own deadline: a Funnelcake that hangs must not use up the relay's.
-  const deadline = () => AbortSignal.any([signal, AbortSignal.timeout(SOURCE_TIMEOUT_MS)]);
-
   if (isFunnelcakeAvailable(apiUrl)) {
-    const raw = await fetchVideoById(apiUrl, address.dTag, undefined, deadline());
+    // Several cards ask at once, and an episode Funnelcake has not indexed is
+    // an ordinary answer: it must not open the circuit breaker for the app.
+    const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal, { missIsHealthy: true });
     const video = raw ? transformFunnelcakeVideo(raw) : null;
     if (isCoverEpisode(video, pubkey, address.dTag)) return video;
   }
 
-  const [video] = await fetchListVideos(nostr, [{ type: 'a', value: coordinate }], deadline());
+  // The relay's deadline starts here, so a slow Funnelcake cannot use it up.
+  const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]);
+  const [video] = await fetchListVideos(nostr, [{ type: 'a', value: coordinate }], relaySignal);
   return isCoverEpisode(video ?? null, pubkey, address.dTag) ? video : null;
 }
 

@@ -149,4 +149,31 @@ describe('ListsPage', () => {
     expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(chosen);
     expect(screen.getByRole('img', { name: 'Midnight Kitchen' })).toHaveAttribute('src', 'https://media.divine.video/ep-2.jpg');
   });
+
+  it('shows no image, not even a stale one, while a series\' chosen cover is covered', () => {
+    const owner = 'a'.repeat(64);
+    const chosen = `34236:${owner}:ep-2`;
+    mockUseSeriesCoverImage.mockReturnValue(undefined);
+    mockUseVideoLists.mockReturnValue({
+      isLoading: false,
+      data: [{
+        id: 'midnight-kitchen',
+        name: 'Midnight Kitchen',
+        image: 'https://media.divine.video/stale.jpg',
+        pubkey: owner,
+        createdAt: 100,
+        members: [{ type: 'a', value: chosen }],
+        memberCount: 1,
+        videoCoordinates: [chosen],
+        public: true,
+        thumbnailEventId: chosen,
+        sourceTags: [['d', 'midnight-kitchen'], ['series', 'true'], ['thumbnail', chosen], ['a', chosen]],
+      }],
+    });
+
+    renderPage();
+
+    expect(screen.getByText('Midnight Kitchen')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Midnight Kitchen' })).not.toBeInTheDocument();
+  });
 });

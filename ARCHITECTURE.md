@@ -1371,9 +1371,10 @@ cover from that episode on list cards and the series page, ahead of any
 `image` tag. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
 from Funnelcake, falling back to the relay, and shows no thumbnail for an
 episode that is age-restricted or carries a content warning, the same rule as
-the episode strip. Only Funnelcake reports its own age restriction; an episode
-read from the relay relies on restricted media refusing a request without an
-auth header. Every other list keeps drawing its `image` tag.
+the episode strip. Only Funnelcake reports its own age restriction; for an episode
+read from the relay the cover is merely requested without the auth header
+restricted media on Divine's host needs, as on the series page. The hook is
+[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). Every other list keeps drawing its `image` tag.
 
 ## Unwatched Classics
 

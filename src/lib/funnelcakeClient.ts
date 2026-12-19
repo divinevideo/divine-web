@@ -69,7 +69,8 @@ async function funnelcakeRequest<T>(
   endpoint: string,
   params: Record<string, string | number | boolean | undefined> = {},
   signal?: AbortSignal,
-  timeoutMs: number = API_CONFIG.funnelcake.timeout
+  timeoutMs: number = API_CONFIG.funnelcake.timeout,
+  options: { missIsHealthy?: boolean } = {},
 ): Promise<T> {
   const url = buildUrl(apiUrl, endpoint, params);
 
@@ -135,7 +136,12 @@ async function funnelcakeRequest<T>(
 
     // Don't double-record if it's already a FunnelcakeApiError
     if (err instanceof FunnelcakeApiError) {
-      recordFunnelcakeFailure(apiUrl, err.message);
+      if (options.missIsHealthy && err.statusCode === 404) {
+        // The backend answered: it does not have this. That is not an outage.
+        recordFunnelcakeSuccess(apiUrl);
+      } else {
+        recordFunnelcakeFailure(apiUrl, err.message);
+      }
       throw err;
     }
 
@@ -835,7 +841,16 @@ export async function fetchVideoById(
   identifier: string,
   pubkey?: string,
   signal?: AbortSignal,
-  options?: { throwOnError?: boolean; verifyArchiveMedia?: boolean },
+  options?: {
+    throwOnError?: boolean;
+    verifyArchiveMedia?: boolean;
+    /**
+     * Count a 404 as an answer from a healthy backend, not toward the circuit
+     * breaker. For lookups of videos that may well not be indexed, fired
+     * several at once.
+     */
+    missIsHealthy?: boolean;
+  },
 ): Promise<FunnelcakeVideoRaw | null> {
   debugLog(`[FunnelcakeClient] fetchVideoById: ${identifier}, pubkey: ${pubkey || 'none'}`);
 
@@ -851,6 +866,7 @@ export async function fetchVideoById(
           {},
           signal,
           15000,
+          { missIsHealthy: options?.missIsHealthy },
         );
 
       if (
