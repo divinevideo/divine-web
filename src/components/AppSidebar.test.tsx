@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getSupportDmConversationPath } from '@/lib/dmAccessPolicy';
@@ -12,13 +12,15 @@ import type { PlatformStats } from '@/hooks/usePlatformStats';
 const RECOVERED_VINE_COUNT = 2158963;
 const RECOVERED_VINES_LABEL = `${RECOVERED_VINE_COUNT.toLocaleString()} Vines recuperados`;
 
-const { mockNavigate, mockSetTheme, mockCategories, shell, mockStats } = vi.hoisted(() => ({
+const { mockNavigate, mockSetTheme, mockCategories, shell, mockStats, walletPanel } = vi.hoisted(() => ({
   mockStats: { current: undefined as PlatformStats | undefined },
+  walletPanel: { renders: 0 },
   mockNavigate: vi.fn(),
   mockSetTheme: vi.fn(),
   mockCategories: [] as CategoryWithConfig[],
   shell: {
     user: null as { pubkey: string } | null,
+    isAuthPending: false,
     canUseDirectMessages: false,
   },
 }));
@@ -36,7 +38,7 @@ vi.mock('@/hooks/useTheme', () => ({
 }));
 
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: shell.user }),
+  useCurrentUser: () => ({ user: shell.user, isAuthPending: shell.isAuthPending }),
 }));
 
 vi.mock('@/hooks/useNotifications', () => ({
@@ -62,6 +64,24 @@ vi.mock('@/components/auth/LoginArea', () => ({
   LoginArea: () => <div data-testid="login-area" />,
 }));
 
+// Wired like the real panel: the sidebar's button becomes the dialog's trigger.
+vi.mock('@/components/WalletModal', async () => {
+  const { Dialog, DialogContent, DialogTitle, DialogTrigger } = await import('@/components/ui/dialog');
+  return {
+    WalletModal: ({ children, defaultOpen }: { children?: React.ReactNode; defaultOpen?: boolean }) => {
+      walletPanel.renders += 1;
+      return (
+        <Dialog defaultOpen={defaultOpen}>
+          <DialogTrigger asChild>{children}</DialogTrigger>
+          <DialogContent aria-describedby={undefined}>
+            <DialogTitle>synthetic wallet panel</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      );
+    },
+  };
+});
+
 describe('AppSidebar', () => {
   beforeEach(async () => {
     mockStats.current = { total_events: 0, total_videos: 0, vine_videos: RECOVERED_VINE_COUNT };
@@ -85,7 +105,9 @@ describe('AppSidebar', () => {
     mockSetTheme.mockReset();
     mockCategories.length = 0;
     shell.user = null;
+    shell.isAuthPending = false;
     shell.canUseDirectMessages = false;
+    walletPanel.renders = 0;
   });
 
   afterEach(() => {
@@ -361,6 +383,137 @@ describe('AppSidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: /idioma: español/i }));
 
     expect(screen.getByRole('button', { name: 'English' })).toBeVisible();
+  });
+
+  function renderSidebar(path = '/') {
+    const tree = () => (
+      <MemoryRouter initialEntries={[path]}>
+        <AppSidebar />
+      </MemoryRouter>
+    );
+    const view = render(tree());
+    return { rerender: () => view.rerender(tree()) };
+  }
+
+  function precedes(first: Element, second: Element) {
+    return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  describe('account area', () => {
+    it.each([
+      ['signed in', { pubkey: 'a'.repeat(64) }],
+      ['signed out', null],
+    ])('sits under the logo, above the store badges and the navigation (%s)', (_label, user) => {
+      shell.user = user;
+      renderSidebar();
+
+      const account = screen.getByTestId('login-area');
+      expect(precedes(screen.getByRole('button', { name: 'Go to home' }), account)).toBe(true);
+      expect(precedes(account, screen.getByRole('link', { name: 'Download Divine on the App Store' }))).toBe(true);
+      expect(precedes(account, screen.getByRole('navigation'))).toBe(true);
+    });
+
+    it('is the same element while a session is renewed', () => {
+      shell.user = { pubkey: 'a'.repeat(64) };
+      const { rerender } = renderSidebar();
+      const account = screen.getByTestId('login-area');
+
+      shell.user = null;
+      shell.isAuthPending = true;
+      rerender();
+
+      expect(screen.getByTestId('login-area')).toBe(account);
+    });
+  });
+
+  describe('wallet entry', () => {
+    const walletName = 'Cartera Lightning';
+
+    it('opens the wallet panel from the main navigation, and again after it is closed', async () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      shell.user = { pubkey: 'a'.repeat(64) };
+      renderSidebar();
+
+      const wallet = screen.getByRole('button', { name: walletName });
+      expect(screen.getByRole('navigation')).toContainElement(wallet);
+
+      fireEvent.click(wallet);
+      expect(await screen.findByText('synthetic wallet panel')).toBeVisible();
+
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByText('synthetic wallet panel')).not.toBeInTheDocument());
+
+      // The second open goes through the panel's own trigger, which needs the sidebar's button.
+      fireEvent.click(screen.getByRole('button', { name: walletName }));
+      expect(await screen.findByText('synthetic wallet panel')).toBeVisible();
+    });
+
+    it("does not load the panel's code until it is asked for", () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      shell.user = { pubkey: 'a'.repeat(64) };
+      renderSidebar();
+
+      expect(screen.getByRole('button', { name: walletName })).toBeVisible();
+      expect(walletPanel.renders).toBe(0);
+    });
+
+    it('is not offered to a signed-out visitor', () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      renderSidebar();
+
+      expect(screen.queryByRole('button', { name: walletName })).not.toBeInTheDocument();
+    });
+
+    it('is not offered while the wallet is switched off', () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'false');
+      shell.user = { pubkey: 'a'.repeat(64) };
+      renderSidebar();
+
+      expect(screen.queryByRole('button', { name: walletName })).not.toBeInTheDocument();
+    });
+
+    it('keeps an open panel while a session is renewed, and goes once the account is signed out', async () => {
+      vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+      shell.user = { pubkey: 'a'.repeat(64) };
+      const { rerender } = renderSidebar();
+      fireEvent.click(screen.getByRole('button', { name: walletName }));
+      expect(await screen.findByText('synthetic wallet panel')).toBeVisible();
+
+      shell.user = null;
+      shell.isAuthPending = true;
+      rerender();
+      expect(screen.getByText('synthetic wallet panel')).toBeVisible();
+
+      shell.isAuthPending = false;
+      rerender();
+      await waitFor(() => expect(screen.queryByText('synthetic wallet panel')).not.toBeInTheDocument());
+      expect(screen.queryByRole('button', { name: walletName, hidden: true })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('settings entry', () => {
+    it('opens settings from the main navigation for a signed-in user', () => {
+      shell.user = { pubkey: 'a'.repeat(64) };
+      renderSidebar();
+
+      const settings = screen.getByRole('button', { name: 'Ajustes' });
+      expect(screen.getByRole('navigation')).toContainElement(settings);
+      fireEvent.click(settings);
+      expect(mockNavigate).toHaveBeenCalledWith('/settings/moderation');
+    });
+
+    it('is marked active on every settings page', () => {
+      shell.user = { pubkey: 'a'.repeat(64) };
+      renderSidebar('/settings/relays');
+
+      expect(screen.getByRole('button', { name: 'Ajustes' })).toHaveClass('bg-primary');
+    });
+
+    it('is not offered to a signed-out visitor', () => {
+      renderSidebar();
+
+      expect(screen.queryByRole('button', { name: 'Ajustes' })).not.toBeInTheDocument();
+    });
   });
 
   it('labels and opens the canonical Support conversation', () => {
