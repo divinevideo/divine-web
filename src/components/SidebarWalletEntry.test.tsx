@@ -120,6 +120,8 @@ describe('SidebarWalletEntry', { timeout: 30_000 }, () => {
   it('does not reload the page when the code fails after the loading notice was dismissed', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { reloadAfterModuleLoadFailure } = await import('@/lib/moduleLoadRecovery');
+    // The mock outlives resetModules, so a failure in an earlier test would count here too.
+    vi.mocked(reloadAfterModuleLoadFailure).mockClear();
     fireEvent.click(await renderEntry());
     fireEvent.keyDown(await screen.findByRole('dialog', undefined, SLOW), { key: 'Escape' });
     await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument(), SLOW);
