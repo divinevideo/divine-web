@@ -6,7 +6,7 @@ import { NSet } from '@nostrify/nostrify';
 import { PRIMARY_RELAY } from '@/config/relays';
 import { eventCache } from './eventCache';
 import { debugLog } from './debug';
-import { isListPublication } from '@/lib/publishListToPrimary';
+import { requiresPrimaryPublication } from '@/lib/publishToPrimary';
 import {
   LIST_KINDS,
   buildListDeletionFilters,
@@ -341,7 +341,7 @@ export function createCachedNostr<T extends NostrClient>(
 
     // Cache the event
     const cacheWrite = eventCache.event(event);
-    if (isListPublication(event)) {
+    if (requiresPrimaryPublication(event)) {
       void cacheWrite.catch(error => debugLog('[CachedNostr] Local event cache write failed:', error));
     } else {
       await cacheWrite;

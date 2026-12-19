@@ -1,14 +1,18 @@
 // ABOUTME: Public page for every series one creator made, the browser side of /series/:pubkey
 // ABOUTME: The mobile app claims the same address, so a shared series link opens the app when installed
 
-import { ArrowLeft, FilmStrip } from '@phosphor-icons/react';
-import { Link, useParams } from 'react-router-dom';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ArrowLeft, FilmStrip, Plus } from '@phosphor-icons/react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ProfileListCard } from '@/components/ProfileListCard';
+import { CreateSeriesDialog } from '@/components/series/CreateSeriesDialog';
 import { SectionHeader } from '@/components/brand/SectionHeader';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useVideoLists } from '@/hooks/useVideoLists';
-import { buildProfilePath } from '@/lib/eventRouting';
+import { useCurrentUser } from '@/hooks/useCurrentUser';
+import { buildListPath, buildProfilePath } from '@/lib/eventRouting';
 import { toDiscoverableSeries } from '@/lib/profileLists';
 import { decodeCreatorPubkey, selectCreatorSeries } from '@/lib/series';
 
@@ -27,8 +31,13 @@ function SeriesLoadError({ onRetry }: { onRetry: () => void }) {
 }
 
 function SeriesGallery({ pubkey }: { pubkey: string }) {
+  const { t } = useTranslation();
+  const { user } = useCurrentUser();
+  const navigate = useNavigate();
+  const [showCreateSeries, setShowCreateSeries] = useState(false);
+  const isOwner = user?.pubkey.toLowerCase() === pubkey;
   const query = useVideoLists(pubkey);
-  const series = selectCreatorSeries(query.data ?? [], pubkey).map(toDiscoverableSeries);
+  const series = selectCreatorSeries(query.data ?? [], pubkey, isOwner).map(toDiscoverableSeries);
 
   if (query.isError && series.length === 0) {
     return <SeriesLoadError onRetry={() => void query.refetch()} />;
@@ -49,6 +58,12 @@ function SeriesGallery({ pubkey }: { pubkey: string }) {
           <SectionHeader className="text-3xl">Series</SectionHeader>
           <p className="text-muted-foreground">Stories told one loop at a time.</p>
         </div>
+        {isOwner && (
+          <Button className="ml-auto" variant="sticker" onClick={() => setShowCreateSeries(true)}>
+            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+            {t('series.createButton', { defaultValue: 'Create series' })}
+          </Button>
+        )}
       </div>
       {query.isPending && series.length === 0 ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -64,6 +79,13 @@ function SeriesGallery({ pubkey }: { pubkey: string }) {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {series.map((list) => <ProfileListCard key={list.key} list={list} />)}
         </div>
+      )}
+      {isOwner && showCreateSeries && (
+        <CreateSeriesDialog
+          open
+          onClose={() => setShowCreateSeries(false)}
+          onCreated={(created) => navigate(buildListPath(created.pubkey, created.id), { state: { initialList: created } })}
+        />
       )}
     </div>
   );

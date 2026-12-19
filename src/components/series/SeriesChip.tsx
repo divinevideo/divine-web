@@ -8,7 +8,7 @@ import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useSeriesLookup } from '@/hooks/useSeriesLookup';
 import { buildSeriesPlayUrl, parseSeriesCoordinate } from '@/lib/series';
 import { cn } from '@/lib/utils';
-import type { ParsedVideoData } from '@/types/video';
+import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
 interface SeriesChipProps {
   video: Pick<ParsedVideoData, 'pubkey' | 'vineId' | 'seriesCoordinate'> & Partial<Pick<ParsedVideoData, 'kind'>>;
@@ -65,6 +65,7 @@ export function SeriesChip({
     <SmartLink
       to={buildSeriesPlayUrl(data.series.pubkey, data.series.id, { listIndex: data.listIndex })}
       ownerPubkey={data.series.pubkey}
+      state={video.vineId ? { seriesEpisodeCoordinate: `${SHORT_VIDEO_KIND}:${data.series.pubkey.toLowerCase()}:${video.vineId}` } : undefined}
       onClick={handleClick}
       aria-label={label}
       className={cn(

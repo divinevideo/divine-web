@@ -232,6 +232,7 @@ for video lists and `/people-lists/:pubkey/:listId` for people lists. Keeping
 people lists outside `/list/*` preserves compatibility with installed mobile
 apps, which claim `/list/*` for video-list deep links. `/series/:pubkey` lists a
 creator's series, the kind `30005` lists they tagged `["series", "true"]`.
+Creators can also create a series and return to their own empty series here.
 Opening a series at `/list/:pubkey/:listId` shows only its creator's own
 episodes, numbered in list order. Series hydration resolves only the creator's
 kind `34236` address members. `?play=<listIndex>`, the mobile app's series-chip
@@ -1055,7 +1056,7 @@ locally published deletion requests remain usable. When it is available,
 IndexedDB stays authoritative and its per-kind TTL still turns an expired
 event into a cache miss.
 List creation, updates, and list-targeted deletions go through
-[`src/lib/publishListToPrimary.ts`](./src/lib/publishListToPrimary.ts).
+[`src/lib/publishToPrimary.ts`](./src/lib/publishToPrimary.ts).
 The hook signs once and requires acceptance from the canonical Divine primary
 before reporting success. Transient failures get at most three attempts, each
 with a fresh five-second deadline and delays of one then two seconds; explicit
@@ -1297,7 +1298,7 @@ one clears the strip. The Notify bell edits the viewer's kind `30000`
 when that read fails. The bell is unavailable if the viewer disables that relay. Its replacement builds on the newest of that read and
 the list it last read or published, and is dated after the revision it
 replaces. The signing account must match the viewer who initiated the update.
-The creator gets no bell on their own series.
+The creator gets no bell on their own series. Publishing a series episode requires primary relay acceptance before updating the series list.
 
 ## Unwatched Classics
 

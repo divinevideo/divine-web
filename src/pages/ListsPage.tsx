@@ -7,7 +7,7 @@ import { useVideoLists, useTrendingVideoLists, useFollowedUsersLists } from '@/h
 import { useFollowList } from '@/hooks/useFollowList';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAuthor } from '@/hooks/useAuthor';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { nip19 } from 'nostr-tools';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -15,11 +15,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { List, TrendUp as TrendingUp, Plus, Users, VideoCamera as Video, Clock } from '@phosphor-icons/react';
+import { FilmStrip, List, TrendUp as TrendingUp, Plus, Users, VideoCamera as Video, Clock } from '@phosphor-icons/react';
 import { resolveDisplayName } from '@/lib/resolveDisplayName';
 import { buildListPath } from '@/lib/eventRouting';
 import { CreateListDialog } from '@/components/CreateListDialog';
 import { CreatePeopleListDialog } from '@/components/CreatePeopleListDialog';
+import { CreateSeriesDialog } from '@/components/series/CreateSeriesDialog';
 import { formatDistanceToNow } from '@/lib/dateFormat';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import type { VideoList as VideoListModel } from '@/lib/parseVideoListFromEvent';
@@ -101,10 +102,12 @@ function CreateListMenu({
   label,
   onCreateVideoList,
   onCreatePeopleList,
+  onCreateSeries,
 }: {
   label: string;
   onCreateVideoList: () => void;
   onCreatePeopleList: () => void;
+  onCreateSeries: () => void;
 }) {
   const { t } = useTranslation();
 
@@ -121,6 +124,10 @@ function CreateListMenu({
           <Video className="h-4 w-4 mr-2" />
           {t('listsPage.createVideoList')}
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={onCreateSeries}>
+          <FilmStrip className="h-4 w-4 mr-2" />
+          {t('series.createSeriesMenuItem', { defaultValue: 'Video series' })}
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={onCreatePeopleList}>
           <Users className="h-4 w-4 mr-2" />
           {t('listsPage.createPeopleList')}
@@ -132,11 +139,13 @@ function CreateListMenu({
 
 export default function ListsPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { user } = useCurrentUser();
   const { data: rawUserLists, isLoading: userListsLoading } = useVideoLists(user?.pubkey);
   const { data: rawTrendingLists, isLoading: trendingLoading } = useTrendingVideoLists();
   const [showCreateVideoDialog, setShowCreateVideoDialog] = useState(false);
   const [showCreatePeopleDialog, setShowCreatePeopleDialog] = useState(false);
+  const [showCreateSeriesDialog, setShowCreateSeriesDialog] = useState(false);
   const { data: followedPubkeys } = useFollowList();
   const { data: rawFollowedUsersLists, isLoading: discoverLoading } = useFollowedUsersLists(followedPubkeys);
   const userLists = rawUserLists?.filter((list) => !isSeriesList(list));
@@ -153,11 +162,20 @@ export default function ListsPage() {
             Video Lists
           </h1>
           {user && (
-            <CreateListMenu
-              label={t('listsPage.createList')}
-              onCreateVideoList={() => setShowCreateVideoDialog(true)}
-              onCreatePeopleList={() => setShowCreatePeopleDialog(true)}
-            />
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button variant="outline" asChild>
+                <Link to={`/series/${user.pubkey}`}>
+                  <FilmStrip className="mr-2 h-4 w-4" aria-hidden="true" />
+                  {t('series.shelfHeading', { defaultValue: 'Series' })}
+                </Link>
+              </Button>
+              <CreateListMenu
+                label={t('listsPage.createList')}
+                onCreateVideoList={() => setShowCreateVideoDialog(true)}
+                onCreatePeopleList={() => setShowCreatePeopleDialog(true)}
+                onCreateSeries={() => setShowCreateSeriesDialog(true)}
+              />
+            </div>
           )}
         </div>
         <p className="text-muted-foreground">
@@ -218,6 +236,7 @@ export default function ListsPage() {
                     label={t('listsPage.createFirstList')}
                     onCreateVideoList={() => setShowCreateVideoDialog(true)}
                     onCreatePeopleList={() => setShowCreatePeopleDialog(true)}
+                    onCreateSeries={() => setShowCreateSeriesDialog(true)}
                   />
                 </CardContent>
               </Card>
@@ -338,6 +357,16 @@ export default function ListsPage() {
         <CreatePeopleListDialog
           open={showCreatePeopleDialog}
           onOpenChange={setShowCreatePeopleDialog}
+        />
+      )}
+
+      {showCreateSeriesDialog && (
+        <CreateSeriesDialog
+          open={showCreateSeriesDialog}
+          onClose={() => setShowCreateSeriesDialog(false)}
+          onCreated={(created) => navigate(buildListPath(created.pubkey, created.id), {
+            state: { initialList: created },
+          })}
         />
       )}
     </div>

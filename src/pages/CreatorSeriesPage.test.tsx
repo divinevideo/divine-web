@@ -12,6 +12,15 @@ const CREATOR = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
 const mockUseVideoLists = vi.fn();
 const mockRefetch = vi.fn();
+const mockCurrentUser = vi.fn();
+
+vi.mock('@/hooks/useCurrentUser', () => ({
+  useCurrentUser: () => ({ user: mockCurrentUser() }),
+}));
+
+vi.mock('@/components/series/CreateSeriesDialog', () => ({
+  CreateSeriesDialog: ({ open }: { open: boolean }) => open ? <div role="dialog" aria-label="Create series" /> : null,
+}));
 
 vi.mock('@/hooks/useVideoLists', () => ({
   useVideoLists: (...args: unknown[]) => mockUseVideoLists(...args),
@@ -60,6 +69,7 @@ function renderPage(identifier: string = CREATOR) {
 describe('CreatorSeriesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockCurrentUser.mockReturnValue(undefined);
     mockLists([
       videoList('first-season', 'First season', 10, [['series', 'true']]),
       videoList('favorites', 'Favorites', 30, []),
@@ -81,6 +91,21 @@ describe('CreatorSeriesPage', () => {
     expect(links[0]).toHaveAttribute('href', buildListPath(CREATOR, 'second-season'));
     expect(links[1]).toHaveAttribute('href', buildListPath(CREATOR, 'first-season'));
     expect(screen.getAllByText('2 episodes')).toHaveLength(2);
+  });
+
+  it('shows empty series and creation on the owner gallery only', () => {
+    const empty = { ...videoList('new-series', 'New series', 40, [['series', 'true']]), members: [], memberCount: 0, videoCoordinates: [] };
+    mockLists([empty]);
+    mockCurrentUser.mockReturnValue({ pubkey: CREATOR });
+    const { unmount } = renderPage();
+    expect(screen.getByRole('link', { name: /New series/ })).toHaveAttribute('href', buildListPath(CREATOR, 'new-series'));
+    fireEvent.click(screen.getByRole('button', { name: 'Create series' }));
+    expect(screen.getByRole('dialog', { name: 'Create series' })).toBeInTheDocument();
+    unmount();
+    mockCurrentUser.mockReturnValue({ pubkey: OTHER });
+    renderPage();
+    expect(screen.queryByRole('link', { name: /New series/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create series' })).not.toBeInTheDocument();
   });
 
   it('accepts the creator as an npub', () => {

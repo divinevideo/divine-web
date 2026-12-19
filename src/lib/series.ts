@@ -238,14 +238,14 @@ export function buildSeriesPlayUrl(
   return `${basePath}/play`;
 }
 
-/** The public series [creatorPubkey] made that have episodes, newest first. */
-export function selectCreatorSeries(lists: VideoList[], creatorPubkey: string): VideoList[] {
+/** The creator’s series, newest first. Owners may include series awaiting episodes. */
+export function selectCreatorSeries(lists: VideoList[], creatorPubkey: string, includeEmpty = false): VideoList[] {
   const creator = creatorPubkey.toLowerCase();
   return lists
     .filter((list) => (
       list.pubkey.toLowerCase() === creator
       && isSeriesList(list)
-      && getSeriesEpisodeCoordinates(list).length > 0
+      && (includeEmpty || getSeriesEpisodeCoordinates(list).length > 0)
     ))
     .sort((a, b) => b.createdAt - a.createdAt);
 }

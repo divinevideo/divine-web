@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CircleNotch as Loader2, FloppyDisk as Save, X } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
+import { isSeriesList } from '@/lib/series';
 
 interface EditListDialogProps {
   open: boolean;
@@ -30,6 +31,7 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
   const { t } = useTranslation();
   const { toast } = useToast();
   const updateList = useCreateVideoList();
+  const isSeries = isSeriesList(list);
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -188,7 +190,7 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
             )}
           </div>
 
-          <div className="space-y-2">
+          {!isSeries && <div className="space-y-2">
             <Label htmlFor="edit-play-order">{t('editListDialog.playOrderLabel')}</Label>
             <Select value={playOrder} onValueChange={(value) => setPlayOrder(value as PlayOrder)} disabled={isSaving}>
               <SelectTrigger id="edit-play-order">
@@ -204,7 +206,7 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
             <p className="text-xs text-muted-foreground">
               {t('editListDialog.playOrderHelp')}
             </p>
-          </div>
+          </div>}
 
           <div className="space-y-2">
             <Label htmlFor="edit-tags">{t('editListDialog.tagsLabel')}</Label>
@@ -254,7 +256,7 @@ export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDi
             )}
           </div>
 
-          {hasCollaborators && (
+          {!isSeries && hasCollaborators && (
             <div className="space-y-2">
               <Label>{t('editListDialog.collaboratorsLabel')}</Label>
               <div className="flex items-center justify-between gap-2">

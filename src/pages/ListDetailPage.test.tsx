@@ -7,6 +7,7 @@ import type { NostrEvent } from '@nostrify/nostrify';
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { parseVideoListFromEvent } from '@/lib/parseVideoListFromEvent';
 import {
+  markSeriesDeleted,
   markSeriesEventDeleted,
   recordObservedSeriesRevision,
   resetDeletedSeriesForTests,
@@ -268,6 +269,26 @@ describe('ListDetailPage permissions', () => {
     expect(screen.queryByRole('button', { name: /listDetailPage.delete/ })).not.toBeInTheDocument();
   });
 
+  it.each(['a', 'e'])('does not reopen a series deleted by %s from the creation history snapshot', async (tag) => {
+    const event = makeListEvent();
+    event.tags.push(['series', 'true']);
+    const initialList = parseVideoListFromEvent(event)!;
+    if (tag === 'a') markSeriesDeleted(`30005:${OWNER}:${initialList.id}`, initialList.createdAt + 1);
+    else markSeriesEventDeleted(OWNER, event.id);
+    mockQuery.mockResolvedValue([]);
+    renderPage(OWNER, { initialPath: { pathname: `/list/${OWNER}/${initialList.id}`, state: { initialList } } });
+    expect(await screen.findByText('listDetailPage.notFoundTitle')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /series.manageEpisodesButton/ })).not.toBeInTheDocument();
+  });
+
+  it('does not offer collaborator editing on an empty owner-marked series', async () => {
+    const event = makeListEvent();
+    event.tags.push(['series', 'true']);
+    renderPage(COLLABORATOR, { listEvent: event });
+    expect(await screen.findByText('listDetailPage.emptyList')).toBeInTheDocument();
+    expect(screen.queryByText('listDetailPage.emptyListOwnerHint')).not.toBeInTheDocument();
+  });
+
   it('hides edit controls from non-collaborators', async () => {
     renderPage(OUTSIDER);
 
@@ -359,6 +380,26 @@ describe('ListDetailPage permissions', () => {
       1,
       expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
     );
+  });
+
+  it('does not reopen the requested episode when the current series revision refreshes', async () => {
+    const event = makeListEvent();
+    const coordinate = `34236:${OWNER}:ep-1`;
+    event.tags.push(['series', 'true'], ['a', coordinate]);
+    mockFetchListVideos.mockResolvedValue([{
+      id: 'ep1-id', pubkey: OWNER, kind: 34236, vineId: 'ep-1', hashtags: [], content: '',
+      listMember: { type: 'a', value: coordinate },
+    }]);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderPage(OUTSIDER, { initialPath: `/list/${OWNER}/favorites?play=0`, listEvent: event, queryClient });
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    act(() => {
+      queryClient.setQueriesData({ queryKey: ['list-detail', OWNER, 'favorites'] }, (previous: unknown) => ({
+        ...(previous as object), createdAt: event.created_at + 1, name: 'Updated name',
+      }));
+    });
+    expect(await screen.findByRole('heading', { name: 'Updated name' })).toBeInTheDocument();
+    expect(mockEnterFullscreen).toHaveBeenCalledTimes(1);
   });
 
   it('stays on the grid when ?play= points to an unavailable or invalid episode index', async () => {
@@ -2235,5 +2276,65 @@ describe('ListDetailPage permissions', () => {
       undefined,
     );
     view2.unmount();
+  });
+
+  it('refetches from relays even when router state supplies an empty initialList snapshot', async () => {
+    const ep1Id = '1'.repeat(64);
+    const freshSeriesEvent: NostrEvent = {
+      id: '9'.repeat(64),
+      pubkey: OWNER,
+      created_at: 300,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'fresh-series'],
+        ['title', 'Fresh Series'],
+        ['series', 'true'],
+        ['a', `34236:${OWNER}:ep-1`],
+      ],
+    };
+    mockFetchListVideos.mockResolvedValue([
+      {
+        id: ep1Id,
+        pubkey: OWNER,
+        kind: 34236,
+        vineId: 'ep-1',
+        hashtags: [],
+        content: '',
+        ageRestricted: false,
+        listMember: { type: 'a', value: `34236:${OWNER}:ep-1` },
+      },
+    ]);
+
+    const staleCreationSnapshot = {
+      id: 'fresh-series',
+      name: 'Fresh Series',
+      pubkey: OWNER,
+      createdAt: 100,
+      members: [],
+      memberCount: 0,
+      videoCoordinates: [],
+      public: true,
+      sourceTags: [['d', 'fresh-series'], ['title', 'Fresh Series'], ['series', 'true']],
+    };
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000 },
+      },
+    });
+
+    renderPage(OWNER, {
+      initialPath: {
+        pathname: `/list/${OWNER}/fresh-series`,
+        state: { initialList: staleCreationSnapshot },
+      },
+      listEvent: freshSeriesEvent,
+      queryClient,
+    });
+
+    expect(await screen.findByText(`Ep 1:${ep1Id}`)).toBeInTheDocument();
+    expect(mockQuery).toHaveBeenCalled();
   });
 });

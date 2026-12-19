@@ -543,15 +543,19 @@ describe('useVideoLists hooks', () => {
     });
 
     it('preserves freshly fetched relay membership when editing metadata on a marked series', async () => {
+      const newestTimestamp = Math.floor(Date.now() / 1000) + 2;
       mockNostrQuery.mockResolvedValueOnce([listEvent({
+        created_at: newestTimestamp,
         tags: [
           ['d', 'my-series'],
           ['title', 'Old Name'],
           ['series', 'true'],
+          ['a', `30000:${TEST_PUBKEY}:related`],
           ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
           ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`],
         ],
       })]);
+      mockPublishAsync.mockImplementationOnce(async (event) => ({ ...event, pubkey: TEST_PUBKEY, id: 'e'.repeat(64), sig: 's'.repeat(128) }));
       const { useCreateVideoList } = await import('./useVideoLists');
       const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
 
@@ -562,10 +566,18 @@ describe('useVideoLists hooks', () => {
         // Stale caller snapshot only had ep-1; fresh relay revision has ep-1 + ep-2.
         members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
         sourceTags: [['d', 'my-series'], ['series', 'true']],
+        playOrder: 'shuffle',
+        isCollaborative: true,
+        allowedCollaborators: [OTHER_PUBKEY],
       });
 
       const publishedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(mockPublishAsync.mock.calls[0]?.[0].created_at).toBeGreaterThan(newestTimestamp);
+      expect(mockPublishAsync.mock.calls[0]?.[0].expectedPubkey).toBe(TEST_PUBKEY);
       expect(publishedTags).toContainEqual(['title', 'New Name']);
+      expect(publishedTags).toContainEqual(['playorder', 'manual']);
+      expect(publishedTags).not.toContainEqual(['collaborative', 'true']);
+      expect(publishedTags).toContainEqual(['a', `30000:${TEST_PUBKEY}:related`]);
       expect(publishedTags).toContainEqual(['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`]);
       expect(publishedTags).toContainEqual(['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`]);
     });
@@ -713,6 +725,13 @@ describe('useVideoLists hooks', () => {
           ],
         }),
       ]);
+      mockPublishAsync.mockImplementationOnce(async (template: { tags: string[][]; created_at?: number }) => (
+        listEvent({
+          id: '4'.repeat(64),
+          created_at: template.created_at ?? 401,
+          tags: template.tags,
+        })
+      ));
       await result.current.mutateAsync({
         id: 'lagging-coord',
         name: 'Recreated Renamed',
@@ -2721,6 +2740,22 @@ describe('useVideoLists hooks', () => {
         ],
         expectedPubkey: TEST_PUBKEY,
       });
+    });
+
+    it('dates deletion at least as late as the confirmed series revision', async () => {
+      const latestTimestamp = Math.floor(Date.now() / 1000) + 3;
+      mockNostrQuery.mockResolvedValueOnce([listEvent({
+        created_at: latestTimestamp,
+        tags: [['d', 'to-delete'], ['series', 'true']],
+      })]);
+      mockPublishAsync.mockImplementationOnce(async (event) => ({ ...event, pubkey: TEST_PUBKEY, id: 'e'.repeat(64), sig: 's'.repeat(128) }));
+      const client = new QueryClient();
+      const { useDeleteVideoList } = await import('./useVideoLists');
+      const { result } = renderHook(() => useDeleteVideoList(), { wrapper: createWrapper(client) });
+      await result.current.mutateAsync({ listId: 'to-delete', ownerPubkey: TEST_PUBKEY, isSeries: true });
+      expect(mockPublishAsync.mock.calls[0][0].created_at).toBeGreaterThanOrEqual(latestTimestamp);
+      expect(mockPublishAsync.mock.calls[0][0].expectedPubkey).toBe(TEST_PUBKEY);
+      expect(client.getQueryData(['series-list', `30005:${TEST_PUBKEY}:to-delete`])).toBeNull();
     });
 
     it('removes list from video-lists cache on success', async () => {

@@ -2,19 +2,24 @@ import type { NostrEvent } from '@nostrify/nostrify';
 
 import { PRIMARY_RELAY } from '@/config/relays';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
+import { parseSeriesCoordinate } from '@/lib/series';
+import { SHORT_VIDEO_KIND } from '@/types/video';
 
 interface Publisher {
   event: (event: NostrEvent, opts?: { relays?: string[]; signal?: AbortSignal }) => Promise<void>;
 }
 
-export function isListPublication(event: Pick<NostrEvent, 'kind' | 'tags'>): boolean {
-  return LIST_KINDS.includes(event.kind) || (event.kind === 5 && event.tags.some(([name, target]) => (
+export function requiresPrimaryPublication(event: Pick<NostrEvent, 'kind' | 'tags'>): boolean {
+  const seriesEpisode = event.kind === SHORT_VIDEO_KIND && event.tags.some(
+    (tag) => tag[0] === 'a' && tag[3] === 'series' && parseSeriesCoordinate(tag[1]),
+  );
+  return seriesEpisode || LIST_KINDS.includes(event.kind) || (event.kind === 5 && event.tags.some(([name, target]) => (
     (name === 'k' && LIST_KINDS.includes(Number(target))) ||
     (name === 'a' && LIST_KINDS.some(kind => target?.startsWith(`${kind}:`)))
   )));
 }
 
-export async function publishListToPrimary(nostr: Publisher, event: NostrEvent): Promise<void> {
+export async function publishToPrimary(nostr: Publisher, event: NostrEvent): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       await nostr.event(event, {

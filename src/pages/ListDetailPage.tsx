@@ -12,6 +12,7 @@ import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { useSubdomainNavigate } from '@/hooks/useSubdomainNavigate';
 import { useRemoveVideoFromList, useDeleteVideoList } from '@/hooks/useVideoLists';
+import { getRecentPublishedSeries } from '@/hooks/useSeriesMutations';
 import { latestEvent } from '@/lib/nostrEvents';
 import { parseVideoListFromEvent, videoListMemberKey, type PlayOrder, type VideoList } from '@/lib/parseVideoListFromEvent';
 import {
@@ -30,6 +31,7 @@ import {
 } from '@/lib/seriesDiscoveryCache';
 import { EditListDialog } from '@/components/EditListDialog';
 import { DeleteListDialog } from '@/components/DeleteListDialog';
+import { ManageSeriesEpisodesDialog } from '@/components/series/ManageSeriesEpisodesDialog';
 import { VideoGrid } from '@/components/VideoGrid';
 import { AgeRestrictedPreferenceCard } from '@/components/AgeRestrictedPreferenceCard';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
@@ -145,15 +147,29 @@ export default function ListDetailPage() {
   const deleteList = useDeleteVideoList();
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showManageEpisodesDialog, setShowManageEpisodesDialog] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const listOwnerPubkey = pubkey || undefined;
+  const deletedAt = pubkey && listId ? getLocalSeriesDeletedAt(buildSeriesCoordinate(pubkey, listId)) : undefined;
+  const routeInitialList = (location.state as { initialList?: VideoList } | null)?.initialList;
+  const matchingInitialList = (
+    routeInitialList
+    && pubkey
+    && listId
+    && routeInitialList.pubkey.toLowerCase() === pubkey.toLowerCase()
+    && routeInitialList.id === listId
+    && (deletedAt === undefined || routeInitialList.createdAt > deletedAt)
+    && (!routeInitialList.eventId || !isSeriesEventDeleted(pubkey, routeInitialList.eventId))
+  )
+    ? routeInitialList
+    : undefined;
 
   const handleDeleteList = async () => {
     if (!list || !listOwnerPubkey) return;
     setIsDeleting(true);
     try {
-      await deleteList.mutateAsync({ listId: list.id, ownerPubkey: listOwnerPubkey });
+      await deleteList.mutateAsync({ listId: list.id, ownerPubkey: listOwnerPubkey, isSeries: isSeriesList(list) });
       toast({
         title: t('listDetailPage.listDeletedTitle'),
         description: t('listDetailPage.listDeletedDescription', { name: list.name }),
@@ -214,8 +230,21 @@ export default function ListDetailPage() {
         if (isSeriesEventDeleted(event.pubkey, event.id)) return false;
         return localDeletedAt === undefined || event.created_at > localDeletedAt;
       });
+      const recentCandidate = getRecentPublishedSeries(pubkey, listId);
+      const recentLocal = recentCandidate
+        && (localDeletedAt === undefined || recentCandidate.createdAt > localDeletedAt)
+        && (!recentCandidate.eventId || !isSeriesEventDeleted(pubkey, recentCandidate.eventId))
+        ? recentCandidate
+        : undefined;
 
       if (survivingOwnerEvents.length === 0) {
+        const fallbackList = recentLocal
+          && (!matchingInitialList || recentLocal.createdAt >= matchingInitialList.createdAt)
+          ? recentLocal
+          : matchingInitialList;
+        if (fallbackList) {
+          return fallbackList;
+        }
         if (routeKey) {
           setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
         }
@@ -224,7 +253,8 @@ export default function ListDetailPage() {
 
       const ownerEvent = latestEvent(survivingOwnerEvents);
       const ownerList = ownerEvent && parseVideoListFromEvent(ownerEvent);
-      if (!ownerList) {
+      if (!ownerList || (deletedAt !== undefined && ownerList.createdAt <= deletedAt)
+        || (ownerList.eventId && isSeriesEventDeleted(pubkey, ownerList.eventId))) {
         throw new Error(t('listDetailPage.notFoundError'));
       }
       // Retain owner evidence immediately before participant lookup so a failed participant read
@@ -239,6 +269,9 @@ export default function ListDetailPage() {
         !ownerList.allowedCollaborators ||
         ownerList.allowedCollaborators.length === 0
       ) {
+        if (isSeriesList(ownerList) && recentLocal && recentLocal.createdAt > ownerList.createdAt) {
+          return recentLocal;
+        }
         return ownerList;
       }
 
@@ -399,6 +432,8 @@ export default function ListDetailPage() {
         compilationReconciled: reconciliationComplete,
       } as VideoList & { authorizingOwner?: VideoList; compilationReconciled?: boolean };
     },
+    initialData: matchingInitialList,
+    initialDataUpdatedAt: 0,
     enabled: !!pubkey && !!listId
   });
 
@@ -658,18 +693,16 @@ export default function ListDetailPage() {
       authorizingOwner: winningOwner,
     } as VideoList & { authorizingOwner?: VideoList };
   }, [activeVerifiedOwnerList, displayOwnerSnapshot, hasHexRoutePubkey, isWarmListSessionDeleted, listId, pubkey, rawListWithOwner, readSettlementKey, routeKey]);
+  const isSeries = Boolean(list && isSeriesList(list));
 
   // Keep provisional or unreconciled snapshots read-only so metadata edits or removals cannot
   // overwrite a collaborator's changes before strict participant reconciliation completes.
   const isReconciledForEditing = Boolean(list && !listFetching && !listError && isCompilationReconciled);
-
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,
-    isCollaborative: list?.isCollaborative,
+    isCollaborative: !isSeries && list?.isCollaborative,
     allowedCollaborators: list?.allowedCollaborators,
   }, user?.pubkey);
-
-  const isSeries = Boolean(list && isSeriesList(list));
 
   // Fetch videos in the list
   const { data: videos, isLoading: videosLoading } = useQuery({
@@ -812,7 +845,7 @@ export default function ListDetailPage() {
       retriedStalePlayRef.current = null;
       return;
     }
-    const playRequestKey = JSON.stringify([pubkey, listId, rawPlayIndex, preferredEpisodeCoordinate ?? null]);
+    const playRequestKey = JSON.stringify([location.key, pubkey, listId, rawPlayIndex, preferredEpisodeCoordinate ?? null]);
     // Wait for concurrent display and verification reads to settle before deciding autoplay
     // so a pending owner conversion or newer revision is reconciled before fullscreen opens.
     const waitingForList = listFetching
@@ -918,6 +951,7 @@ export default function ListDetailPage() {
     listFetchedAfterMount,
     listFetching,
     listId,
+    location.key,
     preferredEpisodeCoordinate,
     pubkey,
     rawPlayIndex,
@@ -1059,7 +1093,7 @@ export default function ListDetailPage() {
                       <PlayOrderLabel order={list.playOrder} />
                     </span>
                   )}
-                  {list.isCollaborative && (
+                  {!isSeries && list.isCollaborative && (
                     <span className="inline-flex items-center gap-1.5 text-primary">
                       <Users className="h-4 w-4" aria-hidden="true" />
                       {t('listDetailPage.collaborative')}
@@ -1104,6 +1138,12 @@ export default function ListDetailPage() {
                 )}
                 {permissions.canEditMetadata && (
                   <>
+                    {isSeries && (
+                      <Button variant="outline" size="sm" onClick={() => setShowManageEpisodesDialog(true)}>
+                        <List className="mr-2 h-4 w-4" />
+                        {t('series.manageEpisodesButton', { defaultValue: 'Manage episodes' })}
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
@@ -1246,9 +1286,20 @@ export default function ListDetailPage() {
                 {t('listDetailPage.emptyList')}
               </p>
               {permissions.canEditContent && (
-                <p className="text-sm text-muted-foreground mt-2">
-                  {t('listDetailPage.emptyListOwnerHint')}
-                </p>
+                isSeries && permissions.canEditMetadata ? (
+                  <Button
+                    type="button"
+                    variant="sticker"
+                    className="mt-4"
+                    onClick={() => setShowManageEpisodesDialog(true)}
+                  >
+                    {t('series.manageEpisodesButton', { defaultValue: 'Manage episodes' })}
+                  </Button>
+                ) : (
+                  <p className="text-sm text-muted-foreground mt-2">
+                    {t('listDetailPage.emptyListOwnerHint')}
+                  </p>
+                )
               )}
             </CardContent>
           </Card>
@@ -1273,6 +1324,16 @@ export default function ListDetailPage() {
           onConfirm={handleDeleteList}
           listName={list.name}
           isDeleting={isDeleting}
+        />
+      )}
+
+      {/* Manage Series Episodes Dialog */}
+      {list && isSeries && showManageEpisodesDialog && (
+        <ManageSeriesEpisodesDialog
+          open={showManageEpisodesDialog}
+          onClose={() => setShowManageEpisodesDialog(false)}
+          series={list}
+          episodes={seriesEpisodes}
         />
       )}
     </div>

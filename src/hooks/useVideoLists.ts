@@ -5,10 +5,13 @@ import { useNostr } from '@nostrify/react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
+import { fetchLatestSeries, nextMonotonicTimestamp, recordPublishedSeries, seedSeriesCaches, SeriesNotFoundError } from '@/hooks/useSeriesMutations';
+import { seriesListQueryKey } from '@/hooks/useSeriesLookup';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import {
   deduplicateVideoLists,
   isVideoCoordinate,
+  isVideoEventId,
   memberMatchesCoordinate,
   memberMatchesVideoId,
   parseVideoListFromEvent,
@@ -22,13 +25,10 @@ import { resolveListPermissions } from '@/lib/listPermissions';
 import { buildSeriesCoordinate, isSeriesList } from '@/lib/series';
 import {
   getLatestObservedSeriesRevision,
-  getLocalSeriesDeletedAt,
   isLatestObservedRevisionLiveSeries,
   isNewerSeriesRevision,
   isObservedSeriesSnapshotDeleted,
-  isSeriesEventDeleted,
   markSeriesDeleted,
-  markSeriesEventDeleted,
   recordObservedSeriesRevision,
 } from '@/lib/seriesDiscoveryCache';
 import { debugLog } from '@/lib/debug';
@@ -106,8 +106,12 @@ function buildListTags(
     ]);
   }
 
+  const isSeries = list.sourceTags?.some((tag) => tag[0] === 'series' && tag[1] === 'true');
   const preservedSourceTags = (list.sourceTags ?? [])
-    .filter((tag) => tag[0] && !ownedTags.has(tag[0]))
+    .filter((tag) => tag[0] && (!ownedTags.has(tag[0]) || (isSeries && (
+      (tag[0] === 'a' && !isVideoCoordinate(tag[1] ?? ''))
+      || (tag[0] === 'e' && !isVideoEventId(tag[1] ?? ''))
+    ))))
     .map(tag => [...tag]);
 
   tags.push(...preservedSourceTags);
@@ -775,126 +779,6 @@ async function assertSignerCoordinateIsNotSeries(
   return state.list;
 }
 
-async function fetchAuthoritativeEditableSeries(
-  nostr: {
-    query: (filters: NostrFilter[], options?: CachedNostrQueryOptions) => Promise<NostrEvent[]>;
-  },
-  ownerPubkey: string,
-  listId: string,
-  signal: AbortSignal,
-  relays?: string[],
-): Promise<VideoList | null> {
-  if (typeof nostr?.query !== 'function') {
-    throw new Error('Unable to verify existing series state');
-  }
-  const options = {
-    signal,
-    requireComplete: true,
-    ...(relays && relays.length > 0 ? { relays } : {}),
-  } satisfies CachedNostrQueryOptions;
-  const coordinate = buildSeriesCoordinate(ownerPubkey, listId);
-  const existingEvents = await nostr.query([
-    {
-      kinds: [30005],
-      authors: [ownerPubkey],
-      '#d': [listId],
-      limit: 5,
-    },
-    {
-      kinds: [5],
-      authors: [ownerPubkey],
-      '#a': [coordinate],
-      limit: 10,
-    },
-  ], options);
-  signal.throwIfAborted();
-
-  const owner = ownerPubkey.toLowerCase();
-  const listEvents = (existingEvents ?? []).filter(
-    (event) => event.kind === 30005 && event.pubkey.toLowerCase() === owner,
-  );
-  let latestCoordDeletion: number | undefined;
-  const deletedEventIds = new Set<string>();
-  for (const event of existingEvents ?? []) {
-    if (event.kind !== 5 || event.pubkey.toLowerCase() !== owner) continue;
-    for (const tag of event.tags) {
-      if (tag[0] === 'a' && tag[1]) {
-        const firstColon = tag[1].indexOf(':');
-        const secondColon = firstColon > 0 ? tag[1].indexOf(':', firstColon + 1) : -1;
-        if (secondColon > firstColon + 1) {
-          const normalized = `${tag[1].slice(0, firstColon)}:${tag[1].slice(firstColon + 1, secondColon).toLowerCase()}:${tag[1].slice(secondColon + 1)}`;
-          if (normalized === coordinate && (latestCoordDeletion === undefined || event.created_at > latestCoordDeletion)) {
-            latestCoordDeletion = event.created_at;
-          }
-        }
-      } else if (tag[0] === 'e' && tag[1]) {
-        deletedEventIds.add(tag[1]);
-      }
-    }
-  }
-
-  const localCoordDeletion = getLocalSeriesDeletedAt(coordinate);
-  const effectiveCoordDeletion =
-    latestCoordDeletion !== undefined && localCoordDeletion !== undefined
-      ? Math.max(latestCoordDeletion, localCoordDeletion)
-      : (latestCoordDeletion ?? localCoordDeletion);
-
-  for (const event of listEvents) {
-    if (event.kind === 30005 && event.pubkey.toLowerCase() === owner && event.id) {
-      const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
-      if (dTag === listId) {
-        const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
-        recordObservedSeriesRevision(coordinate, owner, event.id, event.created_at, markedSeries);
-      }
-    }
-  }
-  for (const deletedId of deletedEventIds) {
-    markSeriesEventDeleted(owner, deletedId);
-  }
-
-  // Exclude events covered by either relay deletion evidence or session-cached Discovery deletions
-  // (including predecessors superseded by a known deleted winner).
-  const survivingEvents = listEvents.filter(
-    (event) => (
-      !deletedEventIds.has(event.id)
-      && !isSeriesEventDeleted(owner, event.id)
-      && (effectiveCoordDeletion === undefined || event.created_at > effectiveCoordDeletion)
-    ),
-  );
-  if (survivingEvents.length === 0) {
-    return null;
-  }
-
-  // Pick the newest surviving owner event deterministically (highest created_at, lowest id tie-break)
-  // and reject lagging responses older than the latest revision already observed in this session
-  // (e.g., an older revision missing episodes or predating a conversion to an ordinary list).
-  let winningEvent = survivingEvents[0];
-  for (let i = 1; i < survivingEvents.length; i += 1) {
-    const candidate = survivingEvents[i];
-    if (
-      isNewerSeriesRevision(
-        { eventId: candidate.id, createdAt: candidate.created_at },
-        { eventId: winningEvent.id, createdAt: winningEvent.created_at },
-      )
-    ) {
-      winningEvent = candidate;
-    }
-  }
-  const latestObserved = getLatestObservedSeriesRevision(coordinate);
-  if (
-    latestObserved
-    && isNewerSeriesRevision(latestObserved, { eventId: winningEvent.id, createdAt: winningEvent.created_at })
-  ) {
-    return null;
-  }
-
-  const existingSeries = deduplicateVideoLists([winningEvent]).find((list) => list.id === listId);
-  if (!existingSeries || !isSeriesList(existingSeries)) {
-    return null;
-  }
-  return existingSeries;
-}
-
 /**
  * Hook to create or update a video list
  */
@@ -951,7 +835,8 @@ export function useCreateVideoList() {
       let effectiveSourceTags = sourceTags;
       let effectiveIsCollaborative = isCollaborative;
       let effectiveAllowedCollaborators = allowedCollaborators;
-      const signal = AbortSignal.timeout(5000);
+      let latestSeries: VideoList | undefined;
+      const signal = AbortSignal.timeout(8000);
 
       if (!incomingMarksSeries) {
         const signerState = await checkSignerCoordinateState(
@@ -1045,22 +930,26 @@ export function useCreateVideoList() {
           }
         }
       } else {
-        // Metadata edit on an existing series: require a current, owner-authored, marked series
-        // revision from relays so stale edits can never recreate deleted series or undo conversions.
-        const existingSeries = await fetchAuthoritativeEditableSeries(
-          nostr,
-          user.pubkey,
-          id,
-          signal,
-          relays,
-        );
-        if (!existingSeries) {
+        try {
+          latestSeries = await fetchLatestSeries(nostr, user.pubkey, id, signal);
+        } catch (error) {
+          if (!(error instanceof SeriesNotFoundError)) throw error;
           queryClient.invalidateQueries({ queryKey: ['video-lists'] });
           queryClient.invalidateQueries({ queryKey: ['list-detail', user.pubkey, id] });
           throw new Error('Series no longer exists or is no longer a series');
         }
-        effectiveMembers = existingSeries.members;
-        effectiveSourceTags = existingSeries.sourceTags;
+        const seriesCoord = buildSeriesCoordinate(user.pubkey, id);
+        const latestObserved = getLatestObservedSeriesRevision(seriesCoord);
+        if (
+          latestObserved
+          && isNewerSeriesRevision(latestObserved, { eventId: latestSeries.eventId ?? '', createdAt: latestSeries.createdAt })
+        ) {
+          queryClient.invalidateQueries({ queryKey: ['video-lists'] });
+          queryClient.invalidateQueries({ queryKey: ['list-detail', user.pubkey, id] });
+          throw new Error('Series no longer exists or is no longer a series');
+        }
+        effectiveMembers = latestSeries.members;
+        effectiveSourceTags = latestSeries.sourceTags;
       }
 
       const listMembers = effectiveMembers;
@@ -1070,36 +959,44 @@ export function useCreateVideoList() {
         description,
         image,
         tags: listTags,
-        isCollaborative: effectiveIsCollaborative,
-        allowedCollaborators: effectiveAllowedCollaborators,
+        isCollaborative: incomingMarksSeries ? false : effectiveIsCollaborative,
+        allowedCollaborators: incomingMarksSeries ? [] : effectiveAllowedCollaborators,
         thumbnailEventId,
-        playOrder,
+        playOrder: incomingMarksSeries ? 'manual' : playOrder,
         sourceTags: effectiveSourceTags,
       }, listMembers);
 
-      const publishedEvent = await publishEvent({
+      const published = await publishEvent({
         kind: 30005,
         content: '', // Empty for public lists
         tags,
         expectedPubkey: user.pubkey,
+        ...(latestSeries ? { created_at: nextMonotonicTimestamp(latestSeries.createdAt) } : {}),
       });
 
-      if (publishedEvent?.id && publishedEvent?.created_at) {
+      if (published?.id && published?.created_at) {
         recordObservedSeriesRevision(
           buildSeriesCoordinate(user.pubkey, id),
           user.pubkey,
-          publishedEvent.id,
-          publishedEvent.created_at,
+          published.id,
+          published.created_at,
           incomingMarksSeries,
         );
       }
 
-      // Return the created list data for optimistic update using the signed event's timestamp and ID
-      // so subsequent edits/removals compare against the exact published revision rather than post-ack wall time.
+      if (latestSeries && published && typeof published === 'object' && Array.isArray(published.tags)) {
+        const updated = parseVideoListFromEvent(published);
+        if (updated) {
+          recordPublishedSeries(published);
+          return updated;
+        }
+      }
+
+      // Compare subsequent edits against the signed revision, not post-ack wall time.
       return toVideoListSnapshot({
         id,
-        eventId: publishedEvent?.id,
-        createdAt: publishedEvent?.created_at,
+        eventId: published?.id,
+        createdAt: published?.created_at,
         name,
         description,
         image,
@@ -1112,6 +1009,11 @@ export function useCreateVideoList() {
       }, listMembers, tags);
     },
     onSuccess: async (newList) => {
+      if (isSeriesList(newList)) {
+        seedSeriesCaches(queryClient, newList);
+        queryClient.invalidateQueries({ queryKey: ['series-discovery'] });
+        return;
+      }
       // Optimistically add the new list to the cache immediately
       // This ensures the UI updates even if the gateway cache is stale
       if (newList && user) {
@@ -1405,17 +1307,21 @@ export function useTrendingVideoLists() {
  * Hook to delete a video list (publishes deletion event)
  */
 export function useDeleteVideoList() {
+  const { nostr } = useNostr();
   const { mutateAsync: publishEvent } = useNostrPublish();
   const queryClient = useQueryClient();
   const { user } = useCurrentUser();
 
   return useMutation({
-    mutationFn: async ({ listId, ownerPubkey }: { listId: string; ownerPubkey: string }) => {
+    mutationFn: async ({ listId, ownerPubkey, isSeries }: { listId: string; ownerPubkey: string; isSeries?: boolean }) => {
       if (!user) throw new Error('Must be logged in to delete lists');
       if (user.pubkey !== ownerPubkey) {
         throw new Error('Only the list owner can delete this list');
       }
 
+      const latestSeries = isSeries
+        ? await fetchLatestSeries(nostr, ownerPubkey, listId, AbortSignal.timeout(8000))
+        : undefined;
       // Publish a kind 5 deletion event targeting the list.
       // The 'a' tag references the addressable event, and 'k' names its kind.
       const deletionEvent = await publishEvent({
@@ -1426,6 +1332,7 @@ export function useDeleteVideoList() {
           ['k', '30005'],
         ],
         expectedPubkey: ownerPubkey,
+        ...(latestSeries ? { created_at: Math.max(Math.floor(Date.now() / 1000), latestSeries.createdAt) } : {}),
       });
 
       return {
@@ -1442,7 +1349,10 @@ export function useDeleteVideoList() {
           (oldLists) => oldLists?.filter(l => l.id !== listId) || []
         );
       }
-      markSeriesDeleted(buildSeriesCoordinate(ownerPubkey, listId), deletedAt);
+      const coordinate = buildSeriesCoordinate(ownerPubkey, listId);
+      markSeriesDeleted(coordinate, deletedAt);
+      queryClient.setQueryData(seriesListQueryKey(coordinate), null);
+      queryClient.setQueriesData<VideoList | null>({ queryKey: ['list-detail', ownerPubkey, listId] }, null);
       queryClient.invalidateQueries({ queryKey: ['video-lists'] });
       queryClient.invalidateQueries({ queryKey: ['list-detail', ownerPubkey, listId] });
       queryClient.invalidateQueries({ queryKey: ['trending-video-lists'] });

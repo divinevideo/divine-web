@@ -135,6 +135,28 @@ describe('usePublishVideo', () => {
 
     vi.useRealTimers();
   });
+
+  it('adds a marked series a-tag when a valid seriesCoordinate is provided', async () => {
+    const creator = 'a'.repeat(64);
+    const { result } = renderHook(() => usePublishVideo(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        content: 'Episode 1',
+        videoUrl: 'https://a.mp4',
+        vineId: 'ep-1',
+        seriesCoordinate: `30005:${creator}:midnight-kitchen`,
+      });
+    });
+
+    expect(publishAsync.mock.calls[0]![0].expectedPubkey).toBe(creator);
+    expect(publishAsync.mock.calls[0]![0].tags).toContainEqual([
+      'a',
+      `30005:${creator}:midnight-kitchen`,
+      '',
+      'series',
+    ]);
+  });
 });
 
 describe('useRepostVideo', () => {

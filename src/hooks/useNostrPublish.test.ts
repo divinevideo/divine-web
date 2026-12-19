@@ -192,6 +192,20 @@ describe('useNostrPublish', () => {
     expect(mockSignEvent).toHaveBeenCalledTimes(1);
   });
 
+  it('requires primary acceptance of a series video before reporting a successful publish', async () => {
+    mockNostrEvent.mockImplementation(async (_event, opts) => {
+      if (opts?.relays?.includes('wss://relay.divine.video')) throw new Error('invalid: revision rejected');
+    });
+    const { result } = renderHook(() => useNostrPublish(), { wrapper: createWrapper() });
+    await act(async () => {
+      await expect(result.current.mutateAsync({
+        kind: 34236, content: '', tags: [['d', 'episode'], ['a', `30005:${'a'.repeat(64)}:series`, '', 'series']],
+      })).rejects.toThrow('revision rejected');
+    });
+    expect(mockNostrEvent).toHaveBeenCalledTimes(1);
+    expect(mockNostrEvent.mock.calls[0][1]).toMatchObject({ relays: ['wss://relay.divine.video'] });
+  });
+
   it('keeps a primary-acknowledged save successful when background replication fails', async () => {
     mockNostrEvent.mockImplementation(async (_event, opts) => {
       if (!opts?.relays) throw new Error('Backup unavailable');
