@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/react';
 import { useEffect } from 'react';
 import { createRoutesFromChildren, matchRoutes, useLocation, useNavigationType } from 'react-router-dom';
 
+import { getLightningAddressApiUrl } from '@/config/wallet';
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
 import {
   getHttpClientEventFingerprint,
@@ -250,6 +251,7 @@ export function initializeSentry() {
     return;
   }
   const sendPerformance = isDev || ['divine.video', 'www.divine.video'].includes(window.location.hostname);
+  const recordReplay = isDev && !getLightningAddressApiUrl();
 
   const lightningRemovalReports = new WeakSet<object>();
   Sentry.init({
@@ -270,7 +272,7 @@ export function initializeSentry() {
     // (DMs, settings, age review) have explicit unmasking policies, and default to
     // masking all text and blocking all media whenever replay is enabled.
     replaysSessionSampleRate: 0, // Don't record normal sessions
-    replaysOnErrorSampleRate: isDev ? 1.0 : 0,
+    replaysOnErrorSampleRate: recordReplay ? 1.0 : 0,
 
     // Integrations
     integrations: [
@@ -280,7 +282,7 @@ export function initializeSentry() {
           return { ...options, name: getPerformanceRoute(options.name ?? window.location.pathname) };
         },
       }),
-      ...(import.meta.env.DEV
+      ...(recordReplay
         ? [
             Sentry.replayIntegration({
               maskAllText: true,

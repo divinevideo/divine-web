@@ -1,7 +1,7 @@
 // ABOUTME: React access to the current account's built-in Cashu wallet
 // ABOUTME: Loads the wallet code on demand and keeps one wallet instance per account
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNostr } from '@nostrify/react';
 import type { NostrSigner } from '@nostrify/nostrify';
 
@@ -218,8 +218,13 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   });
 
   const isMinor = minor.isKnown && minor.state === 'protected';
-  const currentAccount = useRef({ pubkey, signer, minorKnown: minor.isKnown, isMinor });
-  currentAccount.current = { pubkey, signer, minorKnown: minor.isKnown, isMinor };
+  const currentAccount = useRef<{ pubkey: typeof pubkey; signer: typeof signer; minorKnown: boolean; isMinor: boolean }>();
+  useLayoutEffect(() => {
+    currentAccount.current = { pubkey, signer, minorKnown: minor.isKnown, isMinor };
+    return () => {
+      currentAccount.current = undefined;
+    };
+  }, [pubkey, signer, minor.isKnown, isMinor]);
   const restricted = enabled && (isMinor || enforcement.state === 'enforced');
   // Fail closed while either check is pending or unknown.
   const available = enabled && minor.isKnown && !isMinor && enforcement.state === 'clear';
@@ -238,7 +243,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     : null;
   const [recoveryPubkey, recoverLightningAddress] = useState<string>();
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!available || !pubkey || !signer) {
       // A wallet already open for this account stops sending and receiving at once.
       const open = pubkey ? entries.get(pubkey) : undefined;
@@ -278,7 +283,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     // Asked here too, so a wallet is never opened for an account that may not have one.
     if ((await confirmStanding()) !== 'allowed') return null;
     const latest = currentAccount.current;
-    if (latest.pubkey !== pubkey || latest.signer !== signer || !latest.minorKnown || latest.isMinor) return null;
+    if (!latest || latest.pubkey !== pubkey || latest.signer !== signer || !latest.minorKnown || latest.isMinor) return null;
     try {
       const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, {
         isHosted: isHostedAccount,

@@ -699,10 +699,10 @@ holds no Lightning or network code.
   two requests, and those signers would ask the user to approve each one.
   Nothing shows the address in the app yet.
 - [`src/hooks/useLightningAddressRetraction.ts`](./src/hooks/useLightningAddressRetraction.ts)
-  removes the registration of an account Keycast marks as a minor. The wallet
-  never registers such an account, but one that registered first and was
-  marked afterwards would keep a payable address, because the registration
-  lives on the name server and the server does not know about the mark. The
+  removes the registration of an account Keycast marks as a minor. The name
+  server also removes registrations and rejects subsequent writes when it
+  receives the mark through its own registry. The web hook covers an account
+  whose hosted session learns of the mark before the name server does. The
   hook runs at the app root, needs no wallet, and sends one signed `DELETE`
   when it sees the mark, repeating every two minutes only while that fails.
   It acts only when the current account is the hosted account the mark
@@ -710,7 +710,7 @@ holds no Lightning or network code.
   stored login while the mark is still remembered, and that login's
   registration must not be touched. The signed request must also match the
   marked account, and a mark lifted during signing cancels the removal.
-  The hook is the only thing that removes a registration, and it removes
+  The hook is the web client's only sender of removal requests. It removes
   again whenever something changes: the mark, the account, its signer, or a
   wallet reporting (through
   [`lightningRegistrationSignal.ts`](./src/lib/cashu/lightningRegistrationSignal.ts))
@@ -729,7 +729,8 @@ holds no Lightning or network code.
   The wallet also checks it is not paused before preparing and again after
   signing a registration request. A registration request whose answer never
   reaches the browser, or one sent by another client, can still leave a
-  registration until the hook next runs. If the mark is lifted while a
+  registration until the hook next runs or the name server receives the mark.
+  If the mark is lifted while a
   removal is on its way, the wallet registers again after a successful or
   unanswered removal if the same hosted account is still current and allowed
   to receive. Recovery waits for the same hosted account's wallet to become
@@ -740,7 +741,9 @@ holds no Lightning or network code.
   wallet queues a fresh registration sync after any sync already running,
   in case the removal finished while the wallet was paused.
   Sentry drops expected 401 and 429 responses and omits breadcrumbs for the
-  removal request and its error report.
+  removal request and its error report. Development builds with the
+  Lightning API configured also disable Sentry Replay to prevent the
+  recording from linking to the removal report.
   Unexpected removal responses retain the HTTP diagnostic without account
   identifiers or session context.
   The hook is mounted only where the wallet is switched on
@@ -748,9 +751,8 @@ holds no Lightning or network code.
   the removal.
   It applies to the mark alone: a suspended or banned account keeps its
   registration, which the server refuses to resolve while the restriction
-  lasts. It takes effect only when the account opens the web app; an account
-  that never does keeps its registration until the server checks the mark
-  itself.
+  lasts. The web hook takes effect when the account opens the wallet-enabled
+  web app. Name-server enforcement is independent of web usage.
 
 Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
 encrypted to self, and kind 10019 when nutzaps are on), plus a per-account

@@ -1,12 +1,11 @@
 // ABOUTME: Removes the account's Lightning address registration while the account is marked as a minor
 // ABOUTME: Runs at the app root without a wallet, and keeps trying until the server has taken it
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { getLightningAddressApiUrl } from '@/config/wallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { onLightningRegistrationSettled } from '@/lib/cashu/lightningRegistrationSignal';
-import { debugLog } from '@/lib/debug';
 
 const RETRY_MS = 2 * 60_000;
 
@@ -15,10 +14,10 @@ const RETRY_MS = 2 * 60_000;
  * Lightning address registration, so its address stops resolving.
  *
  * The wallet never registers a marked account. This covers the account that
- * registered first and was marked afterwards: the registration lives on the
- * name server, which does not know about the mark. Removing it needs no
- * wallet key, only a request signed by the account, so it works although the
- * account's wallet is closed. Quotes already handed out stay on the server.
+ * registered first and was marked afterwards, including when the name server
+ * has yet to receive the mark. Removing it needs only a request signed by the
+ * account, so it works although the account's wallet is closed. Quotes
+ * already handed out stay on the server.
  *
  * The mark belongs to the hosted (Keycast) session, and the current account
  * is not always that session's account: when the session has expired, or its
@@ -54,7 +53,9 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
   const baseUrl = getLightningAddressApiUrl();
   const recoveryPubkey = isHostedAccount && !markedMinor && !promptsOnUse ? pubkey : undefined;
   const finishedLate = useRef({ pubkey: recoveryPubkey, callback: onFinishedLate, isAuthPending });
-  finishedLate.current = { pubkey: recoveryPubkey, callback: onFinishedLate, isAuthPending };
+  useLayoutEffect(() => {
+    finishedLate.current = { pubkey: recoveryPubkey, callback: onFinishedLate, isAuthPending };
+  }, [recoveryPubkey, onFinishedLate, isAuthPending]);
   const pendingRecovery = useRef(new Set<string>());
   useEffect(() => {
     if (isAuthPending) return;
@@ -72,7 +73,7 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
     if (account === currentPubkey.current) setRegistrationsSettled((count) => count + 1);
   }), []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!markedMinor || !isHostedAccount || !pubkey || !signer || !baseUrl || promptsOnUse) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -95,14 +96,11 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
           return dispatched;
         });
         if (cancelled && removed) recoverIfEligible();
-      } catch (error) {
+      } catch {
         if (cancelled) {
           if (dispatched) recoverIfEligible();
           return;
         }
-        // Not a warning: it would be reported, tied to a minor's account, on
-        // every attempt for as long as the tab stays open.
-        debugLog('[cashu] Lightning address registration not removed yet', error);
         timer = setTimeout(() => void attempt(), RETRY_MS);
       }
     };

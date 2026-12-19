@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrSigner } from '@nostrify/nostrify';
+import { useLayoutEffect } from 'react';
 
 import { resetCashuWallets, useCashuWallet } from '@/hooks/useCashuWallet';
 import { onLightningRegistrationSettled } from '@/lib/cashu/lightningRegistrationSignal';
@@ -462,7 +463,12 @@ describe('an account that may not send or receive', () => {
   });
 
   it('opens no wallet, and leaves it paused, for an account marked as a minor while its standing was being checked', async () => {
-    const { result, rerender } = renderHook(() => useCashuWallet());
+    const committedPause = vi.fn();
+    const { result, rerender } = renderHook(() => {
+      const cashu = useCashuWallet();
+      useLayoutEffect(() => committedPause(mocks.walletDeps2[0]?.paused?.()), [cashu.restricted]);
+      return cashu;
+    });
     await waitFor(() => expect(result.current.wallet).not.toBeNull());
     const [deps] = mocks.walletDeps2;
     // The standing check is still on its way when the mark arrives.
@@ -472,11 +478,43 @@ describe('an account that may not send or receive', () => {
 
     mocks.minor = { isKnown: true, state: 'protected' };
     rerender();
+    expect(committedPause).toHaveBeenLastCalledWith(true);
     expect(deps.paused!()).toBe(true);
     answer('clear');
 
     expect(await opening).toBeNull();
     expect(deps.paused!()).toBe(true);
+  });
+
+  it.each(['a minor mark', 'an account switch'])('does not reopen a wallet after the caller unmounts during %s', async (change) => {
+    const root = renderHook(() => useCashuWallet({ autoLoad: true }));
+    await waitFor(() => expect(root.result.current.wallet).not.toBeNull());
+    const caller = renderHook(() => useCashuWallet());
+    await waitFor(() => expect(caller.result.current.wallet).not.toBeNull());
+    let answer = (_state: 'clear') => {};
+    mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const opening = caller.result.current.openWallet();
+    caller.unmount();
+
+    const [previous] = mocks.walletDeps2;
+    if (change === 'a minor mark') {
+      mocks.minor = { isKnown: true, state: 'protected' };
+      root.rerender();
+      expect(previous.paused?.()).toBe(true);
+    } else {
+      mocks.pubkey = 'bb'.repeat(32);
+      root.rerender();
+      await waitFor(() => expect(root.result.current.wallet).not.toBeNull());
+    }
+    answer('clear');
+
+    await expect(opening).resolves.toBeNull();
+    if (change === 'a minor mark') {
+      expect(previous.paused?.()).toBe(true);
+    } else {
+      expect(mocks.walletDeps2).toHaveLength(2);
+      expect(mocks.walletDeps2[1].released?.()).toBe(false);
+    }
   });
 
   it('does not reopen the previous account after it switches during a standing check', async () => {

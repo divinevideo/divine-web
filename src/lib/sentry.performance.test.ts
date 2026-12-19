@@ -30,6 +30,7 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   window.history.replaceState(null, '', pagePath);
   initializeSentry();
+  expect(Sentry.getClient()?.getIntegrationByName('Replay')).toBeUndefined();
 
   Sentry.withScope(scope => {
     scope.setUser({ id: privateUser });

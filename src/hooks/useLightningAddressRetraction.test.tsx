@@ -1,4 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { noteLightningRegistrationSettled } from '@/lib/cashu/lightningRegistrationSignal';
@@ -448,6 +449,26 @@ describe('useLightningAddressRetraction', () => {
       await settle();
 
       expect(mocks.unregister).not.toHaveBeenCalled();
+    });
+
+    it('cancels a prepared removal by the time the lifted mark is committed', async () => {
+      let stillWanted: (() => boolean) | undefined;
+      mocks.unregister.mockImplementation(async (_pubkey, guard) => {
+        stillWanted = guard;
+        return false;
+      });
+      const atCommit = vi.fn();
+      const { rerender } = renderHook(({ marked }) => {
+        useLightningAddressRetraction(marked);
+        useLayoutEffect(() => {
+          if (!marked) atCommit(stillWanted?.());
+        }, [marked]);
+      }, { initialProps: { marked: true } });
+      await waitFor(() => expect(stillWanted).toBeDefined());
+
+      rerender({ marked: false });
+
+      expect(atCommit).toHaveBeenCalledWith(false);
     });
 
     it.each([true, false])('recovers after a lost answer only if dispatched (%s)', async (dispatched) => {
