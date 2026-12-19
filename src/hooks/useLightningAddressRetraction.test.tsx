@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   signer: null as { getPublicKey: () => Promise<string> } | null,
   apiUrl: 'https://names.example' as string | null,
   created: [] as Array<{ baseUrl: string; signer: unknown }>,
-  unregister: vi.fn(async (): Promise<boolean> => true),
+  unregister: vi.fn(async (_pubkey: string, _stillWanted: () => boolean): Promise<boolean> => true),
 }));
 
 vi.mock('@/config/wallet', () => ({ getLightningAddressApiUrl: () => mocks.apiUrl }));
@@ -423,11 +423,15 @@ describe('useLightningAddressRetraction', () => {
       expect(mocks.unregister).not.toHaveBeenCalled();
     });
 
-    it('does not try again after a failure', async () => {
+    it.each([true, false])('recovers after a lost answer only if dispatched (%s)', async (dispatched) => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       let fail = (_error: Error) => {};
-      mocks.unregister.mockImplementation(() => new Promise<boolean>((_resolve, reject) => { fail = reject; }));
-      const { rerender } = renderHook(({ marked }) => useLightningAddressRetraction(marked), { initialProps: { marked: true } });
+      mocks.unregister.mockImplementation((_pubkey, stillWanted) => new Promise<boolean>((_resolve, reject) => {
+        if (dispatched) expect(stillWanted()).toBe(true);
+        fail = reject;
+      }));
+      const recover = vi.fn();
+      const { rerender } = renderHook(({ marked }) => useLightningAddressRetraction(marked, recover), { initialProps: { marked: true } });
       await waitFor(() => expect(mocks.unregister).toHaveBeenCalledTimes(1));
 
       rerender({ marked: false });
@@ -435,6 +439,7 @@ describe('useLightningAddressRetraction', () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000);
 
       expect(mocks.unregister).toHaveBeenCalledTimes(1);
+      expect(recover).toHaveBeenCalledTimes(dispatched ? 1 : 0);
     });
   });
 });

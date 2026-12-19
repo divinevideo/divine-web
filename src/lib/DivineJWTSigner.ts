@@ -139,13 +139,7 @@ export class DivineJWTSigner implements NostrSigner {
     // every viewer auth check downstream (divine-blossom, NIP-98 consumers)
     // would 401 with "Invalid signature" until the signer is recreated.
     if (signedEvent.pubkey && signedEvent.pubkey !== this.cachedPubkey) {
-      console.warn(
-        '[DivineJWTSigner] ⚠️  pubkey mismatch — cached',
-        this.cachedPubkey,
-        'but signed event reports',
-        signedEvent.pubkey,
-        '— updating cache',
-      );
+      console.warn('[DivineJWTSigner] Signed event used a different pubkey, updating the cache');
       this.cachedPubkey = signedEvent.pubkey;
       DivineJWTSigner.sharedPubkeys.set(this.pubkeyCacheKey, signedEvent.pubkey);
     }

@@ -64,7 +64,9 @@ export async function createNip98AuthHeader(
     }
     const encoded = btoa(JSON.stringify(signedEvent));
 
-    debugLog(`[nip98Auth] Created auth header for ${normalizedMethod} ${normalizedUrl}`);
+    if (normalizedMethod !== 'DELETE') {
+      debugLog(`[nip98Auth] Created auth header for ${normalizedMethod} ${normalizedUrl}`);
+    }
     return `Nostr ${encoded}`;
   } catch (error) {
     debugError('[nip98Auth] Failed to generate auth header:', error);

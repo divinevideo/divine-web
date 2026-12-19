@@ -34,7 +34,7 @@ type AppNostr = Pick<WalletNostrClient, 'query' | 'event'> & RelaySource;
 interface WalletEntry {
   wallet: Promise<CashuWallet>;
   /** The signer is rebuilt when a hosted session renews; the wallet always uses the latest. */
-  signer: { current: NostrSigner };
+  signer: { current: NostrSigner; promptsOnUse: boolean };
   nostr: { current: AppNostr };
   /** Whether the account may not send or receive right now. The wallet asks before each such action. */
   paused: { current: boolean };
@@ -56,11 +56,16 @@ function forgetInactiveWallets(pubkey?: string): void {
   }
 }
 
-function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, isHosted: boolean): WalletEntry {
+function getWalletEntry(
+  pubkey: string,
+  signer: NostrSigner,
+  nostr: AppNostr,
+  { isHosted, promptsOnUse }: { isHosted: boolean; promptsOnUse: boolean },
+): WalletEntry {
   forgetInactiveWallets(pubkey);
   let entry = entries.get(pubkey);
   if (!entry) {
-    const signerRef = { current: signer };
+    const signerRef = { current: signer, promptsOnUse };
     const nostrRef = { current: nostr };
     const pausedRef = { current: false };
     const releasedRef = { current: false };
@@ -115,8 +120,18 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
       // No Web Locks means no wallet: two tabs could overwrite each other's ecash.
       locks: navigator.locks ?? null,
       lightningAddress: lightningAddressApiUrl
-        ? createLightningAddressApi({ baseUrl: lightningAddressApiUrl, signer: liveSigner })
+        ? createLightningAddressApi({
+          baseUrl: lightningAddressApiUrl,
+          signer: {
+            getPublicKey: liveSigner.getPublicKey,
+            signEvent: (event) => {
+              if (signerRef.promptsOnUse) throw new Error('Lightning sync requires a non-prompting signer');
+              return liveSigner.signEvent(event);
+            },
+          },
+        })
         : undefined,
+      lightningSyncAllowed: () => !signerRef.promptsOnUse,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
     entry = { wallet, signer: signerRef, nostr: nostrRef, paused: pausedRef, released: releasedRef };
@@ -124,6 +139,7 @@ function getWalletEntry(pubkey: string, signer: NostrSigner, nostr: AppNostr, is
     wallet.catch(() => entries.delete(pubkey));
   }
   entry.signer.current = signer;
+  entry.signer.promptsOnUse = promptsOnUse;
   entry.nostr.current = nostr;
   if (entry.paused.current) {
     entry.paused.current = false;
@@ -236,7 +252,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
       return;
     }
     let cancelled = false;
-    getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet
+    getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, { isHosted: isHostedAccount, promptsOnUse }).wallet
       .then((instance) => {
         if (!cancelled) setLoaded({ pubkey, wallet: instance });
       })
@@ -246,7 +262,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     return () => {
       cancelled = true;
     };
-  }, [available, pubkey, signer, nostr, isHostedAccount, isAuthPending]);
+  }, [available, pubkey, signer, nostr, isHostedAccount, isAuthPending, promptsOnUse]);
 
   // When the person opens something that uses the wallet, bring the answer up
   // to date: a restriction placed, or lifted, while the tab sat open is then
@@ -263,7 +279,10 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     const latest = currentAccount.current;
     if (latest.pubkey !== pubkey || latest.signer !== signer || !latest.minorKnown || latest.isMinor) return null;
     try {
-      const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, isHostedAccount).wallet;
+      const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, {
+        isHosted: isHostedAccount,
+        promptsOnUse,
+      }).wallet;
       // Wait only for a first load, and not for long. A wallet already found
       // absent or unreadable is not looked for again here (that is several
       // relay reads), and a zap paid some other way must not sit behind a
@@ -280,7 +299,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
       console.warn('[cashu] Wallet could not be opened', error);
       return null;
     }
-  }, [pubkey, signer, nostr, isHostedAccount, confirmStanding]);
+  }, [pubkey, signer, nostr, isHostedAccount, promptsOnUse, confirmStanding]);
 
   const snapshot = useSyncExternalStore(
     wallet?.subscribe ?? noSubscription,

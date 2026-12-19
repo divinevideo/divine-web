@@ -3352,9 +3352,10 @@ describe('Lightning address', () => {
       });
     });
 
-    it('registers again after a late removal during an existing Lightning sync', async () => {
+    it.each([true, false])('registers again after a late removal only if Lightning sync is still allowed (%s)', async (allowed) => {
       const server = new FakeLightningServer();
-      const s = setup({ lightningAddress: server });
+      let lightningSyncAllowed = true;
+      const s = setup({ lightningAddress: server, lightningSyncAllowed: () => lightningSyncAllowed });
       await s.wallet.load();
 
       let reached = () => {};
@@ -3373,11 +3374,12 @@ describe('Lightning address', () => {
 
       await server.unregister();
       const restore = s.wallet.syncLightningAddress({ afterCurrent: true });
+      lightningSyncAllowed = allowed;
       release();
       await sync;
       await restore;
 
-      expect(server.registration).not.toBeNull();
+      expect(server.registration !== null).toBe(allowed);
     });
 
     it('refreshes cached collection keys when another tab already reconciled a replacement wallet', async () => {

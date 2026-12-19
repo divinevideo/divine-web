@@ -255,6 +255,7 @@ export interface CashuWalletDeps {
    * locked to this wallet's key. Absent means the wallet has no Lightning address.
    */
   lightningAddress?: LightningAddressApi;
+  lightningSyncAllowed?: () => boolean;
   mintUrlOptions?: NormalizeMintUrlOptions;
   now?: () => number;
 }
@@ -2025,7 +2026,7 @@ export class CashuWallet {
    * removed during a sync, afterCurrent ensures registration is checked again.
    */
   syncLightningAddress(options: { afterCurrent?: boolean } = {}): Promise<number> {
-    if (this.paused) return Promise.resolve(0);
+    if (this.paused || this.deps.lightningSyncAllowed?.() === false) return Promise.resolve(0);
     if (options.afterCurrent && this.lightningSync) {
       return this.lightningSync.catch(() => 0).then(() => this.syncLightningAddress());
     }

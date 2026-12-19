@@ -43,10 +43,9 @@ const RETRY_MS = 2 * 60_000;
  * the request and this removes again, with the current signer, the same
  * account check and the same retry.
  *
- * `onFinishedLate` is called when a removal that removed something completes
- * after this stopped waiting for it, when the same hosted account is still
- * current and no longer marked. The caller must confirm the account may
- * receive before it has a wallet register.
+ * `onFinishedLate` is called when a dispatched removal succeeds or loses its
+ * answer after this stopped waiting, if the same unmarked hosted account is
+ * current. The caller must confirm that the account may receive again.
  */
 export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLate?: () => void): void {
   const { user, signer, isHostedAccount } = useCurrentUser();
@@ -70,20 +69,28 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
     if (!markedMinor || !isHostedAccount || !pubkey || !signer || !baseUrl || promptsOnUse) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const recoverIfEligible = () => {
+      if (finishedLate.current.pubkey === pubkey) finishedLate.current.callback?.();
+    };
 
     const attempt = async () => {
+      let dispatched = false;
       try {
         const { createLightningAddressApi } = await import('@/lib/cashu/lightningAddress');
         if (cancelled) return;
         // The server takes the account from the signature. A signer for any
         // other account would remove that account's registration instead.
         if ((await signer.getPublicKey()) !== pubkey || cancelled) return;
-        const removed = await createLightningAddressApi({ baseUrl, signer }).unregister(pubkey, () => !cancelled);
-        if (cancelled && removed && finishedLate.current.pubkey === pubkey) {
-          finishedLate.current.callback?.();
-        }
+        const removed = await createLightningAddressApi({ baseUrl, signer }).unregister(pubkey, () => {
+          dispatched = !cancelled;
+          return dispatched;
+        });
+        if (cancelled && removed) recoverIfEligible();
       } catch (error) {
-        if (cancelled) return;
+        if (cancelled) {
+          if (dispatched) recoverIfEligible();
+          return;
+        }
         // Not a warning: it would be reported, tied to a minor's account, on
         // every attempt for as long as the tab stays open.
         debugLog('[cashu] Lightning address registration not removed yet', error);

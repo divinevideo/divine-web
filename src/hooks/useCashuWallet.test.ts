@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   walletDeps2: [] as Array<{
     paused?: () => boolean;
     released?: () => boolean;
+    lightningSyncAllowed?: () => boolean;
     lightningRegistrationSettled?: () => void;
     blockedSenders?: () => Promise<ReadonlySet<string>>;
   }>,
@@ -226,6 +227,23 @@ describe('Lightning address', () => {
     await loadWallet();
 
     expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
+  });
+
+  it('updates Lightning sync permission when the same account falls back to an extension', async () => {
+    mocks.hosted = true;
+    mocks.lightningAddressApiUrl = 'https://names.example';
+    const { result, rerender } = renderHook(() => useCashuWallet({ autoLoad: true }));
+    await waitFor(() => expect(mocks.syncLightningAddress).toHaveBeenCalledTimes(1));
+    const wallet = result.current.wallet;
+    const [deps] = mocks.walletDeps2;
+    expect(deps.lightningSyncAllowed?.()).toBe(true);
+
+    mocks.hosted = false;
+    mocks.method = 'extension';
+    rerender();
+
+    expect(result.current.wallet).toBe(wallet);
+    expect(deps.lightningSyncAllowed?.()).toBe(false);
   });
 
   it.each([
