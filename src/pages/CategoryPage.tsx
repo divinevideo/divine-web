@@ -20,7 +20,8 @@ import { getCategoryConfig } from '@/lib/constants/categories';
 
 type ViewMode = 'feed' | 'grid';
 
-// The category endpoint uses Trending when no sort is specified.
+// With no sort chosen, getFetchOptions in useInfiniteVideosFunnelcake sends
+// sort=trending for category feeds. The API itself defaults to recent.
 const CATEGORY_SORT_MODES = EXTENDED_SORT_MODES.map(mode =>
   mode.value === undefined
     ? { ...mode, label: 'Trending', description: 'Trending videos in this category' }
