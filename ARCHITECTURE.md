@@ -1375,8 +1375,12 @@ episode that is age-restricted or carries a content warning, the same rule as
 the episode strip. An episode read from the relay must also receive a public
 media moderation result for its recognized Divine video blob before its cover
 can be drawn. A missing hash, unavailable or invalid result, or restricted or
-removed media leaves the fallback in place. The hook is
-[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). Every other list keeps drawing its `image` tag.
+removed media leaves the fallback in place. A cover lookup counts definitive
+4xx answers as healthy for the shared circuit breaker, which permits recovery
+attempts after its 30-second cooldown. A relay timeout without a matching
+episode is retryable. The hook is
+[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). Every other list
+keeps drawing its `image` tag.
 
 ## Unwatched Classics
 

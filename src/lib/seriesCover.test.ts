@@ -186,6 +186,42 @@ describe('fetchSeriesCoverEpisode', () => {
     }
   });
 
+  it('treats an empty relay result at the deadline as a transient failure', async () => {
+    vi.useFakeTimers();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), ms);
+      return controller.signal;
+    });
+    try {
+      mockIsFunnelcakeAvailable.mockReturnValue(false);
+      mockFetchListVideos.mockImplementation((_nostr, _members, relaySignal: AbortSignal) =>
+        new Promise((resolve) => relaySignal.addEventListener('abort', () => resolve([]), { once: true })));
+
+      const pending = fetchSeriesCoverEpisode(API, nostr, COVER, signal);
+      const result = pending.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(5999);
+      expect(mockFetchListVideos.mock.calls[0][2].aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toMatchObject({ name: 'TimeoutError' });
+    } finally {
+      timeout.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    { pubkey: OTHER },
+    { kind: 34235 },
+    { vineId: 'wrong-episode' },
+  ])('rejects a relay answer that does not match the chosen address (%j)', async (overrides) => {
+    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockFetchListVideos.mockResolvedValue([video(overrides)]);
+
+    await expect(fetchSeriesCoverEpisode(API, nostr, COVER, signal)).resolves.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('stops without asking the relay when the caller aborts', async () => {
     const controller = new AbortController();
     controller.abort();

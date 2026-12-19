@@ -73,7 +73,11 @@ export async function fetchSeriesCoverEpisode(
   // The relay's deadline starts here, so a slow Funnelcake cannot use it up.
   const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]);
   const [video] = await fetchListVideos(nostr, [{ type: 'a', value: coordinate }], relaySignal);
-  if (!isCoverEpisode(video ?? null, pubkey, address.dTag)) return null;
+  signal.throwIfAborted();
+  if (!isCoverEpisode(video ?? null, pubkey, address.dTag)) {
+    relaySignal.throwIfAborted();
+    return null;
+  }
   if (!getSeriesCoverImageUrl(video)) return video;
 
   const hash = divineMediaHash(video.videoUrl);
