@@ -752,7 +752,33 @@ export function useCreateVideoList() {
       const signal = AbortSignal.timeout(5000);
 
       if (!incomingMarksSeries) {
-        await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, id, signal);
+        const existingList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, id, signal);
+        // When saving metadata on an existing collaborative list, strictly reconcile the winning
+        // collaborative membership through EOSE so a provisional or stale dialog snapshot can
+        // never undo a collaborator's edits.
+        if (
+          existingList
+          && existingList.isCollaborative
+          && existingList.allowedCollaborators
+          && existingList.allowedCollaborators.length > 0
+        ) {
+          const reconciled = await fetchListByOwner(nostr, user.pubkey, id, signal);
+          if (isSeriesList(reconciled.list)) {
+            throw new Error('A series with this identifier already exists');
+          }
+          if (
+            isObservedSeriesSnapshotDeleted(
+              buildSeriesCoordinate(user.pubkey, id),
+              user.pubkey,
+              reconciled.ownerCreatedAt,
+              reconciled.ownerEventId,
+            )
+          ) {
+            throw new Error('List not found');
+          }
+          effectiveMembers = reconciled.list.members;
+          effectiveSourceTags = reconciled.list.sourceTags;
+        }
       } else {
         // Metadata edit on an existing series: require a current, owner-authored, marked series
         // revision from relays so stale edits can never recreate deleted series or undo conversions.

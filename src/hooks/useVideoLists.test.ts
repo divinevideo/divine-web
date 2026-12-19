@@ -1551,6 +1551,78 @@ describe('useVideoLists hooks', () => {
         }),
       ).rejects.toThrow(/List not found|deleted/i);
       expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 16: Metadata rename via useCreateVideoList on an existing collaborative list must
+      // strictly reconcile winning collaborator membership (preserving collaborator's newer queue)
+      // and abort with 0 publications if participant reconciliation fails!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const collabOwnerRev = listEvent({
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip`],
+        ],
+      });
+      const collabNewerQueue = listEvent({
+        id: '2'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip`],
+        ],
+      });
+      const createHook = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
+
+      // Subcase A: delayed collaborator edit exists -> rename publishes new title WITH new-clip!
+      mockNostrQuery.mockImplementation(async (filters: Array<{ authors?: string[] }>) => {
+        if (filters[0]?.authors?.includes(OTHER_PUBKEY)) {
+          return [collabOwnerRev, collabNewerQueue];
+        }
+        return [collabOwnerRev];
+      });
+      await createHook.result.current.mutateAsync({
+        id: 'collab-rename',
+        name: 'Renamed Title',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip` }],
+        isCollaborative: true,
+        allowedCollaborators: [OTHER_PUBKEY],
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      const renamedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(renamedTags).toContainEqual(['title', 'Renamed Title']);
+      expect(renamedTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip`,
+      ]);
+
+      // Subcase B: participant reconciliation fails -> rename rejects with 0 publications!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      mockNostrQuery.mockImplementation(async (filters: Array<{ authors?: string[] }>) => {
+        if (filters[0]?.authors?.includes(OTHER_PUBKEY)) {
+          throw new Error('Relay ended the read before sending all stored events');
+        }
+        return [collabOwnerRev];
+      });
+      await expect(
+        createHook.result.current.mutateAsync({
+          id: 'collab-rename',
+          name: 'Should Fail Rename',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip` }],
+          isCollaborative: true,
+          allowedCollaborators: [OTHER_PUBKEY],
+        }),
+      ).rejects.toThrow('Relay ended the read before sending all stored events');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
       resetDeletedSeriesForTests();
     });
   });

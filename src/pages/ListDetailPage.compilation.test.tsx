@@ -2,7 +2,7 @@
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   NPool,
@@ -67,8 +67,9 @@ vi.mock('@/contexts/FullscreenFeedContext', async (importOriginal) => ({
   }),
 }));
 
+let currentViewerPubkey = OUTSIDER;
 vi.mock('@/hooks/useCurrentUser', () => ({
-  useCurrentUser: () => ({ user: { pubkey: OUTSIDER } }),
+  useCurrentUser: () => ({ user: { pubkey: currentViewerPubkey } }),
 }));
 
 vi.mock('@/hooks/useAppContext', () => ({
@@ -209,6 +210,7 @@ describe('ListDetailPage compilation playback reconciliation', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    currentViewerPubkey = OUTSIDER;
     resetDeletedSeriesForTests();
     mockFetchListVideos.mockImplementation(async (_nostr: unknown, members: Array<{ value: string }>) => {
       return members.map((member) => (member.value.endsWith(':new-clip') ? newClip : oldClip));
@@ -799,6 +801,181 @@ describe('ListDetailPage compilation playback reconciliation', () => {
         undefined,
       );
       view.unmount();
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('recovers compilation playback when returning to /play via browser history (Back -> restore relay -> Forward) within 60s staleTime', async () => {
+    const primary = 'wss://relay.divine.video';
+    let relayHealthy = false;
+    let participantRequests = 0;
+
+    const pool = new NPool({
+      open: () => ({
+        query: async () => [],
+        event: async () => {},
+        async *req(filters: NostrFilter[]): AsyncIterable<NostrRelayEVENT | NostrRelayEOSE> {
+          const isDeletion = filters.some((f) => f.kinds?.includes(5));
+          const authors = filters[0]?.authors ?? [];
+          if (!isDeletion && authors.includes(COLLABORATOR)) {
+            participantRequests += 1;
+            if (!relayHealthy) {
+              yield ['CLOSED', 'sub', 'error: overloaded'] as unknown as NostrRelayEOSE;
+              return;
+            }
+            yield ['EVENT', 'sub', owner100] as NostrRelayEVENT;
+            yield ['EVENT', 'sub', collaborator200] as NostrRelayEVENT;
+            yield ['EOSE', 'sub'] as NostrRelayEOSE;
+            return;
+          }
+          if (!isDeletion) {
+            yield ['EVENT', 'sub', owner100] as NostrRelayEVENT;
+          }
+          yield ['EOSE', 'sub'] as NostrRelayEOSE;
+        },
+        close: async () => {},
+      }),
+      reqRouter: (filters) => new Map([[primary, filters]]),
+      eventRouter: () => [primary],
+    });
+    const cachedClient = createCachedNostr(pool, {
+      getReadRoutes: (filters) => new Map([[primary, filters]]),
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    function HistoryControls() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button type="button" onClick={() => navigate(-1)}>Go Back</button>
+          <button type="button" onClick={() => navigate(1)}>Go Forward</button>
+        </>
+      );
+    }
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000 },
+      },
+    });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[`/list/${OWNER}/list-1`]}>
+          <HistoryControls />
+          <Routes>
+            <Route path="/list/:pubkey/:listId" element={<ListDetailPage />} />
+            <Route path="/list/:pubkey/:listId/play" element={<ListDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    try {
+      // Load grid while relay is degraded, then click Play all -> enters /play with 0 opens.
+      expect(await screen.findByText('Provisional Owner 100')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'common.playAll' }));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mockEnterFullscreen).not.toHaveBeenCalled();
+
+      // Go Back to grid, restore relay health, then go Forward to /play within 60s staleTime.
+      fireEvent.click(screen.getByRole('button', { name: 'Go Back' }));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      relayHealthy = true;
+      const requestsBeforeForward = participantRequests;
+      fireEvent.click(screen.getByRole('button', { name: 'Go Forward' }));
+
+      await waitFor(() => expect(participantRequests).toBeGreaterThan(requestsBeforeForward));
+      expect(await screen.findByText('Collaborator Update 200')).toBeInTheDocument();
+      await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+      expect(mockEnterFullscreen).toHaveBeenCalledWith(
+        [expect.objectContaining({ id: newClipId })],
+        0,
+        undefined,
+      );
+      view.unmount();
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('keeps Edit list disabled on provisional or unreconciled collaborative snapshots and enables it once reconciliation succeeds', async () => {
+    currentViewerPubkey = OWNER;
+    let resolveParticipants!: (events: NostrEvent[]) => void;
+    const participantsPromise = new Promise<NostrEvent[]>((resolve) => {
+      resolveParticipants = resolve;
+    });
+
+    const cachedClient = createCachedNostr({
+      query: async (filters: NostrFilter[], _opts?: CachedNostrQueryOptions) => {
+        if (filters.some((f) => f.kinds?.includes(5))) {
+          return [];
+        }
+        if (filters[0]?.authors?.includes(COLLABORATOR)) {
+          return participantsPromise;
+        }
+        return [owner100];
+      },
+      event: async () => {},
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    // Case 1: deferred participant read -> provisional owner displays, Edit list stays disabled!
+    const view1 = renderCompilationPage(`/list/${OWNER}/list-1`);
+    expect(await screen.findByText('Provisional Owner 100')).toBeInTheDocument();
+    const editBtn1 = screen.getByRole('button', { name: 'listDetailPage.editList' });
+    expect(editBtn1).toBeDisabled();
+
+    await act(async () => {
+      resolveParticipants([owner100, collaborator200]);
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('Collaborator Update 200')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'listDetailPage.editList' })).toBeEnabled());
+    view1.unmount();
+
+    // Case 2: failed strict participant read (CLOSED before EOSE) -> Edit list remains disabled!
+    const primary = 'wss://relay.divine.video';
+    const pool = new NPool({
+      open: () => ({
+        query: async () => [],
+        event: async () => {},
+        async *req(filters: NostrFilter[]): AsyncIterable<NostrRelayEVENT | NostrRelayEOSE> {
+          const isDeletion = filters.some((f) => f.kinds?.includes(5));
+          const authors = filters[0]?.authors ?? [];
+          if (!isDeletion && authors.includes(COLLABORATOR)) {
+            yield ['CLOSED', 'sub', 'error: overloaded'] as unknown as NostrRelayEOSE;
+            return;
+          }
+          if (!isDeletion) {
+            yield ['EVENT', 'sub', owner100] as NostrRelayEVENT;
+          }
+          yield ['EOSE', 'sub'] as NostrRelayEOSE;
+        },
+        close: async () => {},
+      }),
+      reqRouter: (filters) => new Map([[primary, filters]]),
+      eventRouter: () => [primary],
+    });
+    const failedClient = createCachedNostr(pool, {
+      getReadRoutes: (filters) => new Map([[primary, filters]]),
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => failedClient.query(filters, opts));
+
+    try {
+      const view2 = renderCompilationPage(`/list/${OWNER}/list-1`);
+      expect(await screen.findByText('Provisional Owner 100')).toBeInTheDocument();
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(screen.getByRole('button', { name: 'listDetailPage.editList' })).toBeDisabled();
+      view2.unmount();
     } finally {
       await pool.close();
     }

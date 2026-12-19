@@ -659,6 +659,10 @@ export default function ListDetailPage() {
     } as VideoList & { authorizingOwner?: VideoList };
   }, [activeVerifiedOwnerList, displayOwnerSnapshot, hasHexRoutePubkey, isWarmListSessionDeleted, listId, pubkey, rawListWithOwner, readSettlementKey, routeKey]);
 
+  // Keep provisional or unreconciled snapshots read-only so metadata edits or removals cannot
+  // overwrite a collaborator's changes before strict participant reconciliation completes.
+  const isReconciledForEditing = Boolean(list && !listFetching && !listError && isCompilationReconciled);
+
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,
     isCollaborative: list?.isCollaborative,
@@ -738,27 +742,27 @@ export default function ListDetailPage() {
     }).play,
     [location.hash, location.pathname, searchParams],
   );
-  // If the viewer navigates to a compilation play route while a warm cached snapshot has
-  // incomplete collaborator reconciliation (e.g. from an earlier degraded grid load within
-  // staleTime), retry strict reconciliation once so Play all recovers when relays are healthy.
-  const retriedUnreconciledPlayRef = useRef<string | null>(null);
+  // If the viewer enters a compilation play route (fresh mount with warm cache OR same-mount
+  // history navigation such as Back -> Forward) while the cached snapshot has incomplete
+  // collaborator reconciliation, retry strict reconciliation once per entry and reset on exit.
+  const retriedPlayEntryRef = useRef(false);
+  const wasOnCompilationPlayRouteRef = useRef(isCompilationPlayRoute);
   useEffect(() => {
-    if (
-      isCompilationReconciled
-      || !isCompilationPlayRoute
-      || preferredEpisodeCoordinate
-      || listFetching
-      || listFetchedAfterMount
-      || !pubkey
-      || !listId
-    ) {
+    const enteredPlayRoute = isCompilationPlayRoute && !wasOnCompilationPlayRouteRef.current;
+    wasOnCompilationPlayRouteRef.current = isCompilationPlayRoute;
+
+    if (!isCompilationPlayRoute || preferredEpisodeCoordinate) {
+      retriedPlayEntryRef.current = false;
       return;
     }
-    const retryKey = `${pubkey}:${listId}:${location.pathname}:${location.search}:${location.hash}`;
-    if (retriedUnreconciledPlayRef.current === retryKey) return;
-    retriedUnreconciledPlayRef.current = retryKey;
-    if (typeof refetchList === 'function') {
-      void refetchList();
+    if (isCompilationReconciled || listFetching || !pubkey || !listId) {
+      return;
+    }
+    if ((enteredPlayRoute || !listFetchedAfterMount) && !retriedPlayEntryRef.current) {
+      retriedPlayEntryRef.current = true;
+      if (typeof refetchList === 'function') {
+        void refetchList();
+      }
     }
   }, [
     isCompilationPlayRoute,
@@ -766,9 +770,6 @@ export default function ListDetailPage() {
     listFetchedAfterMount,
     listFetching,
     listId,
-    location.hash,
-    location.pathname,
-    location.search,
     preferredEpisodeCoordinate,
     pubkey,
     refetchList,
@@ -1103,7 +1104,16 @@ export default function ListDetailPage() {
                 )}
                 {permissions.canEditMetadata && (
                   <>
-                    <Button variant="outline" size="sm" onClick={() => setShowEditDialog(true)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!isReconciledForEditing}
+                      onClick={() => {
+                        if (isReconciledForEditing) {
+                          setShowEditDialog(true);
+                        }
+                      }}
+                    >
                       <Edit className="mr-2 h-4 w-4" />
                       {t('listDetailPage.editList')}
                     </Button>
@@ -1144,7 +1154,7 @@ export default function ListDetailPage() {
               </p>
             </div>
 
-            {visibleVideos.length === 0 ? <AgeRestrictedPreferenceCard /> : permissions.canEditContent && !isSeries ? (
+            {visibleVideos.length === 0 ? <AgeRestrictedPreferenceCard /> : permissions.canEditContent && isReconciledForEditing && !isSeries ? (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                 {visibleVideos.map((video) => {
                   return (
@@ -1235,7 +1245,7 @@ export default function ListDetailPage() {
       </div>
 
       {/* Edit List Dialog */}
-      {list && showEditDialog && (
+      {list && showEditDialog && isReconciledForEditing && (
         <EditListDialog
           open={showEditDialog}
           onClose={() => setShowEditDialog(false)}
