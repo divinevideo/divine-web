@@ -653,6 +653,72 @@ describe('createCachedNostr', () => {
     expect(getLocalSeriesDeletedAt(`30005:${owner}:removed-by-relay`)).toBe(400);
   });
 
+  it('merges previously observed owner coordinates into #a deletion filters when a participant read returns only a collaborator list', async () => {
+    const owner = listEvent.pubkey;
+    const collab = 'c'.repeat(64);
+    const ownerRev: NostrEvent = {
+      ...listEvent,
+      id: '3'.repeat(64),
+      pubkey: owner,
+      created_at: 100,
+      tags: [
+        ['d', 'partial-collab'],
+        ['title', 'Owner Collab'],
+        ['collaborative', 'true'],
+        ['collaborator', collab],
+      ],
+    };
+    const collabRev: NostrEvent = {
+      ...listEvent,
+      id: '4'.repeat(64),
+      pubkey: collab,
+      created_at: 200,
+      tags: [['d', 'partial-collab'], ['title', 'Collab Copy']],
+    };
+    // Address-only owner deletion (matching useDeleteVideoList output)
+    const ownerAddressDeletion = deletionEvent([['a', `30005:${owner}:partial-collab`]], {
+      pubkey: owner,
+      created_at: 300,
+    });
+
+    const seenDeletionFilters: NostrFilter[][] = [];
+    let readStep = 0;
+    const nostr = createCachedNostr({
+      query: async (filters) => {
+        if (filters.some((f) => f.kinds?.includes(5))) {
+          seenDeletionFilters.push(filters);
+          if (readStep < 2) return [];
+          const aTargets = filters.flatMap((f) => f['#a'] ?? []);
+          const authors = filters.flatMap((f) => f.authors ?? []);
+          if (
+            authors.includes(owner)
+            && aTargets.includes(`30005:${owner}:partial-collab`)
+          ) {
+            return [ownerAddressDeletion];
+          }
+          return [];
+        }
+        readStep += 1;
+        if (readStep === 1) return [ownerRev];
+        // Second (participant) read returns ONLY the collaborator list; owner was removed by relay.
+        return [collabRev];
+      },
+      event: async () => {},
+    });
+
+    expect(await nostr.query([{ kinds: [30005], authors: [owner], '#d': ['partial-collab'] }])).toEqual([ownerRev]);
+    expect(await nostr.query([{ kinds: [30005], authors: [owner, collab], '#d': ['partial-collab'] }])).toEqual([collabRev]);
+
+    const lastDeletionFilters = seenDeletionFilters[seenDeletionFilters.length - 1] ?? [];
+    const aFilter = lastDeletionFilters.find((f) => Array.isArray(f['#a']));
+    expect(aFilter?.authors).toEqual(expect.arrayContaining([owner, collab]));
+    expect(aFilter?.['#a']).toEqual(expect.arrayContaining([
+      `30005:${owner}:partial-collab`,
+      `30005:${collab}:partial-collab`,
+    ]));
+    expect(getLocalSeriesDeletedAt(`30005:${owner}:partial-collab`)).toBe(300);
+  });
+
   it('applies the 1.5s backup cap to mixed owner-scoped kind-30005 and kind-5 queries', async () => {
     vi.useFakeTimers();
     try {

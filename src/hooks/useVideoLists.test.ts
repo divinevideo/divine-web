@@ -1366,6 +1366,97 @@ describe('useVideoLists hooks', () => {
       expect(cachedRemoveTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
         `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
       ]);
+
+      // Case 14: Through the real cached client, owner returns on Read 1, then on Read 2
+      // (participant read) the relay returns ONLY the collaborator copy while the owner
+      // issued an address-only kind-5 deletion -> BOTH add and remove abort with 0 publications!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const ownerCoord = `30005:${OTHER_PUBKEY}:owner-addr-del`;
+      const owner100AddrDel = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'owner-addr-del'],
+          ['title', 'Owner Collab 100'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+        ],
+      });
+      const collab200AddrDel = listEvent({
+        id: '2'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'owner-addr-del'],
+          ['title', 'Collab Copy 200'],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+        ],
+      });
+      const ownerAddrOnlyDeletion: NostrEvent = {
+        id: '9'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        kind: 5,
+        created_at: 300,
+        content: '',
+        sig: 's'.repeat(128),
+        tags: [['a', ownerCoord]],
+      };
+      const makeAddrDelClient = () => {
+        let sawParticipantRead = false;
+        return createCachedNostr({
+          query: async (
+            filters,
+            _opts?: { signal?: AbortSignal; relays?: string[]; requireComplete?: boolean },
+          ) => {
+            if (filters.some((f) => f.kinds?.includes(5))) {
+              if (!sawParticipantRead) return [];
+              const authors = filters.flatMap((f) => f.authors ?? []);
+              const aTargets = filters.flatMap((f) => f['#a'] ?? []);
+              return authors.includes(OTHER_PUBKEY) && aTargets.includes(ownerCoord)
+                ? [ownerAddrOnlyDeletion]
+                : [];
+            }
+            const authors = filters[0]?.authors ?? [];
+            if (authors.length === 1 && authors[0] === OTHER_PUBKEY) {
+              return [owner100AddrDel];
+            }
+            if (authors.length > 1) {
+              sawParticipantRead = true;
+              // Partially populated participant response: only collaborator survives on relay.
+              return [collab200AddrDel];
+            }
+            return [];
+          },
+          event: async () => {},
+        });
+      };
+
+      const addrDelClient1 = makeAddrDelClient();
+      mockNostrQuery.mockImplementation((filters, opts) => addrDelClient1.query(filters, opts));
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'owner-addr-del',
+          ownerPubkey: OTHER_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        }),
+      ).rejects.toThrow(/List not found|deleted/i);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const addrDelClient2 = makeAddrDelClient();
+      mockNostrQuery.mockImplementation((filters, opts) => addrDelClient2.query(filters, opts));
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'owner-addr-del',
+          ownerPubkey: OTHER_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+        }),
+      ).rejects.toThrow(/List not found|deleted/i);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
       resetDeletedSeriesForTests();
     });
   });

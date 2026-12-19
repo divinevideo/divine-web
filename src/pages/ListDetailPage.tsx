@@ -247,22 +247,35 @@ export default function ListDetailPage() {
         relays: listLookupRelays,
       });
 
-      // Re-resolve the owner's winning revision across both reads so a participant revision
-      // can never displace a newer owner-authored marked series or revoked collaboration.
-      const combinedOwnerEvents = [
+      // Re-resolve the owner's winning revision across BOTH reads so a participant revision
+      // can never displace a newer owner-authored marked series, revoked collaboration,
+      // or an owner deletion learned during the participant read.
+      const latestLocalDeletedAt = getLocalSeriesDeletedAt(coord);
+      const rawOwnerEvents = [
         ...survivingOwnerEvents,
-        ...participantEvents.filter((event) => {
-          if (event.kind !== 30005 || event.pubkey.toLowerCase() !== pubkey.toLowerCase()) return false;
-          const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
-          if (dTag !== listId) return false;
-          const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
-          recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
-          if (isSeriesEventDeleted(event.pubkey, event.id)) return false;
-          return localDeletedAt === undefined || event.created_at > localDeletedAt;
-        }),
+        ...participantEvents.filter((event) => (
+          event.kind === 30005
+          && event.pubkey.toLowerCase() === pubkey.toLowerCase()
+          && event.tags.find((tag) => tag[0] === 'd')?.[1] === listId
+        )),
       ];
-      const authoritativeOwnerEvent = latestEvent(combinedOwnerEvents) || ownerEvent;
-      const authoritativeOwnerList = (authoritativeOwnerEvent && parseVideoListFromEvent(authoritativeOwnerEvent)) || ownerList;
+      for (const event of rawOwnerEvents) {
+        const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+        recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
+      }
+      const combinedOwnerEvents = rawOwnerEvents.filter((event) => (
+        !isSeriesEventDeleted(event.pubkey, event.id)
+        && !isObservedSeriesSnapshotDeleted(coord, event.pubkey, event.created_at, event.id)
+        && (latestLocalDeletedAt === undefined || event.created_at > latestLocalDeletedAt)
+      ));
+      const authoritativeOwnerEvent = latestEvent(combinedOwnerEvents);
+      const authoritativeOwnerList = authoritativeOwnerEvent && parseVideoListFromEvent(authoritativeOwnerEvent);
+      if (!authoritativeOwnerList) {
+        if (routeKey) {
+          setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
+        }
+        throw new Error(t('listDetailPage.notFoundError'));
+      }
       if (routeKey) {
         setDisplayOwnerSnapshot({ key: routeKey, list: authoritativeOwnerList });
       }
@@ -295,7 +308,8 @@ export default function ListDetailPage() {
           ...latestList,
           isCollaborative: authoritativeOwnerList.isCollaborative,
           allowedCollaborators: authoritativeOwnerList.allowedCollaborators,
-        };
+          authorizingOwner: authoritativeOwnerList,
+        } as VideoList & { authorizingOwner?: VideoList };
       }
       return authoritativeOwnerList;
     },
@@ -373,29 +387,77 @@ export default function ListDetailPage() {
     retry: false,
   });
 
-  // Never render or autoplay a warm cached snapshot that is invalidated by session deletion evidence;
-  // revalidate once from relays in case a genuine newer recreation exists.
+  // Never render or autoplay a warm cached snapshot that is invalidated by session deletion evidence
+  // (including an owner deletion that invalidates a cached collaborator copy); revalidate once from
+  // relays in case a genuine newer recreation exists.
+  const rawListWithOwner = rawList as (VideoList & { authorizingOwner?: VideoList }) | undefined;
+  const hasHexRoutePubkey = Boolean(pubkey && /^[0-9a-f]{64}$/i.test(pubkey));
+  const isCollaboratorRawList = Boolean(
+    rawListWithOwner
+    && pubkey
+    && rawListWithOwner.pubkey.toLowerCase() !== pubkey.toLowerCase()
+    && (rawListWithOwner.isCollaborative || hasHexRoutePubkey),
+  );
   const isWarmListSessionDeleted = Boolean(
-    rawList
+    rawListWithOwner
     && pubkey
     && listId
-    && isObservedSeriesSnapshotDeleted(
-      buildSeriesCoordinate(pubkey, listId),
-      pubkey,
-      rawList.createdAt,
-      rawList.eventId,
-    ),
+    && (() => {
+      const ownerCoord = buildSeriesCoordinate(pubkey, listId);
+      if (!isCollaboratorRawList) {
+        return isObservedSeriesSnapshotDeleted(
+          ownerCoord,
+          pubkey,
+          rawListWithOwner.createdAt,
+          rawListWithOwner.eventId,
+        );
+      }
+      // Collaborator snapshot: invalidated if the collaborator's own snapshot is deleted, if its
+      // authorizing owner snapshot is deleted, or if no authorizing owner identity is attached.
+      if (
+        isObservedSeriesSnapshotDeleted(
+          buildSeriesCoordinate(rawListWithOwner.pubkey, listId),
+          rawListWithOwner.pubkey,
+          rawListWithOwner.createdAt,
+          rawListWithOwner.eventId,
+        )
+      ) {
+        return true;
+      }
+      const authOwner = rawListWithOwner.authorizingOwner;
+      if (!authOwner || authOwner.pubkey.toLowerCase() !== pubkey.toLowerCase()) {
+        return true;
+      }
+      return isObservedSeriesSnapshotDeleted(
+        ownerCoord,
+        pubkey,
+        authOwner.createdAt,
+        authOwner.eventId,
+      );
+    })(),
   );
   const retriedDeletedWarmListRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isWarmListSessionDeleted || !pubkey || !listId || listFetching || listFetchedAfterMount) {
       return;
     }
-    const key = `${pubkey}:${listId}:${rawList?.createdAt ?? ''}:${rawList?.eventId ?? ''}`;
+    const key = `${pubkey}:${listId}:${rawListWithOwner?.createdAt ?? ''}:${rawListWithOwner?.eventId ?? ''}:${rawListWithOwner?.authorizingOwner?.eventId ?? ''}`;
     if (retriedDeletedWarmListRef.current === key) return;
     retriedDeletedWarmListRef.current = key;
-    void refetchList();
-  }, [isWarmListSessionDeleted, listFetchedAfterMount, listFetching, listId, pubkey, rawList?.createdAt, rawList?.eventId, refetchList]);
+    if (typeof refetchList === 'function') {
+      void refetchList();
+    }
+  }, [
+    isWarmListSessionDeleted,
+    listFetchedAfterMount,
+    listFetching,
+    listId,
+    pubkey,
+    rawListWithOwner?.authorizingOwner?.eventId,
+    rawListWithOwner?.createdAt,
+    rawListWithOwner?.eventId,
+    refetchList,
+  ]);
 
   // Retain the latest verified owner snapshot for this route across fullscreen close
   // (when clearing ?play=&episode= disables the verification query) so the grid never
@@ -420,70 +482,56 @@ export default function ListDetailPage() {
   }, [retainedOwnerSnapshot, routeKey, verifiedCoordinateList]);
 
   // Compare owner revisions first (display owner snapshot vs verified owner snapshot), then
-  // apply collaborator eligibility strictly against the winning owner revision. That ensures
-  // a newer owner conversion to a collaborative list (e.g. t=700 + collaborator t=800) beats
-  // an older verified series (t=600), while a verified owner series (t=600) still beats a
-  // stale collaborator snapshot (t=700) from an older collaborative owner (t=100).
+  // apply collaborator eligibility strictly against the winning owner revision. Require a
+  // surviving authorizing owner before rendering or playing any collaborator copy.
   const list = useMemo(() => {
-    const liveRaw = isWarmListSessionDeleted ? undefined : rawList;
+    const liveRaw = isWarmListSessionDeleted ? undefined : rawListWithOwner;
     const coord = pubkey && listId ? buildSeriesCoordinate(pubkey, listId) : undefined;
-    const liveVerified = activeVerifiedOwnerList
-      && typeof activeVerifiedOwnerList === 'object'
-      && !Array.isArray(activeVerifiedOwnerList)
-      && typeof activeVerifiedOwnerList.pubkey === 'string'
+    const isSurvivingOwnerSnapshot = (candidate: VideoList | undefined): candidate is VideoList => Boolean(
+      candidate
+      && typeof candidate === 'object'
+      && !Array.isArray(candidate)
+      && typeof candidate.pubkey === 'string'
       && coord
       && pubkey
+      && (candidate.pubkey.toLowerCase() === pubkey.toLowerCase() || (!hasHexRoutePubkey && !candidate.isCollaborative))
       && !isObservedSeriesSnapshotDeleted(
         coord,
         pubkey,
-        activeVerifiedOwnerList.createdAt,
-        activeVerifiedOwnerList.eventId,
-      )
-      ? activeVerifiedOwnerList
-      : undefined;
-    const ownerLower = pubkey?.toLowerCase();
-    const snapshotOwner = displayOwnerSnapshot?.key === routeKey ? displayOwnerSnapshot.list : undefined;
-    const liveRawOwner = ownerLower && liveRaw?.pubkey.toLowerCase() === ownerLower ? liveRaw : undefined;
-    const liveSnapshotOwner = snapshotOwner
-      && coord
-      && pubkey
-      && !isObservedSeriesSnapshotDeleted(
-        coord,
-        pubkey,
-        snapshotOwner.createdAt,
-        snapshotOwner.eventId,
-      )
-      ? snapshotOwner
-      : undefined;
-    const liveRawDisplayOwner = liveRawOwner
-      && coord
-      && pubkey
-      && !isObservedSeriesSnapshotDeleted(
-        coord,
-        pubkey,
-        liveRawOwner.createdAt,
-        liveRawOwner.eventId,
-      )
-      ? liveRawOwner
-      : undefined;
-    const liveDisplayOwner = liveSnapshotOwner && liveRawDisplayOwner
-      ? (isNewerListSnapshot(liveRawDisplayOwner, liveSnapshotOwner) ? liveRawDisplayOwner : liveSnapshotOwner)
-      : (liveRawDisplayOwner ?? liveSnapshotOwner);
+        candidate.createdAt,
+        candidate.eventId,
+      ),
+    );
 
-    const winningOwner = liveDisplayOwner && liveVerified
-      ? (isNewerListSnapshot(liveDisplayOwner, liveVerified) ? liveDisplayOwner : liveVerified)
-      : (liveDisplayOwner ?? liveVerified);
+    const ownerCandidates: VideoList[] = [];
+    if (isSurvivingOwnerSnapshot(activeVerifiedOwnerList)) {
+      ownerCandidates.push(activeVerifiedOwnerList);
+    }
+    if (displayOwnerSnapshot?.key === routeKey && isSurvivingOwnerSnapshot(displayOwnerSnapshot.list)) {
+      ownerCandidates.push(displayOwnerSnapshot.list);
+    }
+    if (isSurvivingOwnerSnapshot(liveRaw)) {
+      ownerCandidates.push(liveRaw);
+    }
+    if (isSurvivingOwnerSnapshot(rawListWithOwner?.authorizingOwner)) {
+      ownerCandidates.push(rawListWithOwner.authorizingOwner);
+    }
 
+    const winningOwner = ownerCandidates.length > 0
+      ? ownerCandidates.reduce((winner, candidate) => (isNewerListSnapshot(candidate, winner) ? candidate : winner))
+      : undefined;
+
+    if (!winningOwner) {
+      return undefined;
+    }
     if (!liveRaw) {
       return winningOwner;
-    }
-    if (!winningOwner) {
-      return liveRaw;
     }
 
     if (isSeriesList(winningOwner) || !winningOwner.isCollaborative) {
       return winningOwner;
     }
+    const ownerLower = pubkey?.toLowerCase();
     if (ownerLower && liveRaw.pubkey.toLowerCase() === ownerLower) {
       return winningOwner;
     }
@@ -494,6 +542,15 @@ export default function ListDetailPage() {
       !allowedCollaborators.has(liveRaw.pubkey.toLowerCase())
       || isSeriesList(liveRaw)
       || !isNewerListSnapshot(liveRaw, winningOwner)
+      || (
+        listId
+        && isObservedSeriesSnapshotDeleted(
+          buildSeriesCoordinate(liveRaw.pubkey, listId),
+          liveRaw.pubkey,
+          liveRaw.createdAt,
+          liveRaw.eventId,
+        )
+      )
     ) {
       return winningOwner;
     }
@@ -501,8 +558,9 @@ export default function ListDetailPage() {
       ...liveRaw,
       isCollaborative: winningOwner.isCollaborative,
       allowedCollaborators: winningOwner.allowedCollaborators,
-    };
-  }, [activeVerifiedOwnerList, displayOwnerSnapshot, isWarmListSessionDeleted, listId, pubkey, rawList, routeKey]);
+      authorizingOwner: winningOwner,
+    } as VideoList & { authorizingOwner?: VideoList };
+  }, [activeVerifiedOwnerList, displayOwnerSnapshot, hasHexRoutePubkey, isWarmListSessionDeleted, listId, pubkey, rawListWithOwner, routeKey]);
 
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,

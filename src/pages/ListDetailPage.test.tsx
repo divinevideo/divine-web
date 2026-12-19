@@ -2112,4 +2112,128 @@ describe('ListDetailPage permissions', () => {
     expect(compilationEnabled.value).toBe(false);
     expect(mockEnterFullscreen).not.toHaveBeenCalled();
   });
+
+  it('hides and refuses to play a collaborator copy after owner deletion is learned, while allowing a genuine newer owner recreation', async () => {
+    const epAId = '1'.repeat(64);
+    const epBId = '2'.repeat(64);
+    const epA = {
+      id: epAId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-a',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-a` },
+    };
+    const epB = {
+      id: epBId,
+      pubkey: OWNER,
+      kind: 34236,
+      vineId: 'ep-b',
+      hashtags: [],
+      content: '',
+      ageRestricted: false,
+      listMember: { type: 'a' as const, value: `34236:${OWNER}:ep-b` },
+    };
+    const owner100: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: OWNER,
+      created_at: 100,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner Collab 100'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const collaborator200: NostrEvent = {
+      id: 'b'.repeat(64),
+      pubkey: COLLABORATOR,
+      created_at: 200,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Collaborator Copy 200'],
+        ['a', `34236:${OWNER}:ep-a`],
+      ],
+    };
+    const recreatedOwner400: NostrEvent = {
+      id: 'c'.repeat(64),
+      pubkey: OWNER,
+      created_at: 400,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Recreated Owner 400'],
+        ['a', `34236:${OWNER}:ep-b`],
+      ],
+    };
+
+    // Case 1: owner returned on Read 1 (t=100); participant read learns owner event-ID deletion (t=300)
+    // and returns only collaborator (t=200) -> must NOT display collaborator copy or open fullscreen!
+    mockFetchListVideos.mockResolvedValue([epA]);
+    mockQuery.mockImplementation((filters: Array<{ authors?: string[] }>) => {
+      if (filters[0]?.authors?.includes(COLLABORATOR)) {
+        markSeriesEventDeleted(OWNER, owner100.id);
+        return Promise.resolve([collaborator200]);
+      }
+      return Promise.resolve([owner100]);
+    });
+
+    const view1 = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0`,
+    });
+    expect(await screen.findByText('listDetailPage.notFoundTitle')).toBeInTheDocument();
+    expect(screen.queryByText('Collaborator Copy 200')).not.toBeInTheDocument();
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    view1.unmount();
+
+    // Case 2: warm collaborator cache from an earlier live visit; owner deletes t=100, then
+    // genuinely recreates at t=400 -> revisiting ?play=0 hides stale collaborator200, revalidates,
+    // renders Recreated Owner 400, and plays ep-b!
+    resetDeletedSeriesForTests();
+    mockEnterFullscreen.mockClear();
+    const warmQc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+
+    mockQuery.mockImplementation((filters: Array<{ authors?: string[] }>) => {
+      if (filters[0]?.authors?.includes(COLLABORATOR)) {
+        return Promise.resolve([owner100, collaborator200]);
+      }
+      return Promise.resolve([owner100]);
+    });
+    const warmSeed = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1`,
+      queryClient: warmQc,
+    });
+    expect(await screen.findByText('Collaborator Copy 200')).toBeInTheDocument();
+    warmSeed.unmount();
+
+    // Owner event 100 is now deleted in session cache, while relays hold a newer recreation at t=400.
+    markSeriesEventDeleted(OWNER, owner100.id);
+    mockFetchListVideos.mockResolvedValue([epB]);
+    mockQuery.mockResolvedValue([recreatedOwner400]);
+
+    const view2 = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1?play=0`,
+      queryClient: warmQc,
+    });
+    expect(await screen.findByText('Recreated Owner 400')).toBeInTheDocument();
+    expect(screen.queryByText('Collaborator Copy 200')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+    expect(mockEnterFullscreen).toHaveBeenCalledWith(
+      [expect.objectContaining({ id: epBId })],
+      0,
+      undefined,
+    );
+    view2.unmount();
+  });
 });

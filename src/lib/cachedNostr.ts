@@ -265,13 +265,28 @@ export function createCachedNostr<T extends NostrClient>(
             const coord = `30005:${author.toLowerCase()}:${dTag}`;
             const knownIds = getKnownHydratedSeriesEventIds(coord);
             if (knownIds.length === 0) continue;
-            knownCoordAuthors.add(author);
+            knownCoordAuthors.add(author.toLowerCase());
             knownCoords.add(coord);
             for (const knownId of knownIds) {
               extraObservedIds.add(knownId);
             }
           }
         }
+      }
+    }
+    if (knownCoords.size > 0 && knownCoordAuthors.size > 0) {
+      const aFilter = deletionFilters.find((filter) => Array.isArray(filter['#a']));
+      if (aFilter && Array.isArray(aFilter['#a'])) {
+        aFilter['#a'] = Array.from(new Set([...aFilter['#a'], ...knownCoords]));
+        if (Array.isArray(aFilter.authors)) {
+          aFilter.authors = Array.from(new Set([...aFilter.authors, ...knownCoordAuthors]));
+        }
+      } else {
+        deletionFilters.push({
+          kinds: [5],
+          authors: Array.from(knownCoordAuthors),
+          '#a': Array.from(knownCoords),
+        });
       }
     }
     if (extraObservedIds.size > 0) {
@@ -282,9 +297,11 @@ export function createCachedNostr<T extends NostrClient>(
           eFilter.authors = Array.from(new Set([...eFilter.authors, ...knownCoordAuthors]));
         }
       } else if (knownCoordAuthors.size > 0) {
-        const authors = Array.from(knownCoordAuthors);
-        deletionFilters.push({ kinds: [5], authors, '#a': Array.from(knownCoords) });
-        deletionFilters.push({ kinds: [5], authors, '#e': Array.from(extraObservedIds) });
+        deletionFilters.push({
+          kinds: [5],
+          authors: Array.from(knownCoordAuthors),
+          '#e': Array.from(extraObservedIds),
+        });
       }
     }
     if (deletionFilters.length > 0) {
