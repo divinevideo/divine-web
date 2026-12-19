@@ -1379,8 +1379,9 @@ removed media leaves the fallback in place. A cover lookup counts definitive
 4xx answers as healthy for the shared circuit breaker, which permits recovery
 attempts after its 30-second cooldown. A relay timeout without a matching
 episode is retryable. The hook is
-[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). Every other list
-keeps drawing its `image` tag.
+[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). The edit dialog
+hides the image URL field when an episode is chosen and preserves existing
+cover tags on save. Every other list keeps drawing its `image` tag.
 
 ## Unwatched Classics
 
