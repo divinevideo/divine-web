@@ -16,7 +16,6 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
 import { CircleNotch as Loader2, FloppyDisk as Save, X } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
 import { isSeriesList } from '@/lib/series';
@@ -24,10 +23,11 @@ import { isSeriesList } from '@/lib/series';
 interface EditListDialogProps {
   open: boolean;
   onClose: () => void;
-  list: VideoList;
+  list: VideoList & { authorizingOwner?: VideoList };
+  lookupRelays?: string[];
 }
 
-export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
+export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDialogProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const updateList = useCreateVideoList();
@@ -37,10 +37,15 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
   const [description, setDescription] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [playOrder, setPlayOrder] = useState<PlayOrder>('chronological');
-  const [isCollaborative, setIsCollaborative] = useState(false);
   const [tags, setTags] = useState<string[]>([]);
   const [currentTag, setCurrentTag] = useState('');
+  const [removeCollaborators, setRemoveCollaborators] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Creating collaborators is not offered, but an owner can still take away
+  // the access of the ones a list already names.
+  const hasCollaborators =
+    !!list.isCollaborative && (list.allowedCollaborators?.length ?? 0) > 0;
 
   // Reset form fields when list prop changes
   useEffect(() => {
@@ -49,9 +54,9 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
       setDescription(list.description || '');
       setImageUrl(list.image || '');
       setPlayOrder(list.playOrder || 'chronological');
-      setIsCollaborative(list.isCollaborative || false);
       setTags(list.tags || []);
       setCurrentTag('');
+      setRemoveCollaborators(false);
     }
   }, [list]);
 
@@ -78,7 +83,9 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
 
     setIsSaving(true);
     try {
+      const authorizingOwner = list.authorizingOwner;
       await updateList.mutateAsync({
+        mode: 'edit',
         id: list.id,
         name,
         description: description || undefined,
@@ -88,9 +95,20 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
         sourceTags: list.sourceTags,
         tags: tags.length > 0 ? tags : undefined,
         playOrder,
-        isCollaborative,
-        allowedCollaborators: list.allowedCollaborators,
+        // Keep what the list already has unless the owner removed them.
+        isCollaborative: removeCollaborators ? false : list.isCollaborative,
+        allowedCollaborators: removeCollaborators ? [] : list.allowedCollaborators,
         thumbnailEventId: list.thumbnailEventId,
+        relays: lookupRelays,
+        editBase: {
+          ownerCreatedAt: authorizingOwner?.createdAt ?? list.createdAt,
+          ownerEventId: authorizingOwner?.eventId ?? list.eventId,
+          contentCreatedAt: list.createdAt,
+          contentEventId: list.eventId,
+          contentPubkey: list.pubkey,
+          isCollaborative: Boolean(list.isCollaborative),
+          allowedCollaborators: list.allowedCollaborators,
+        },
       });
 
       toast({
@@ -238,20 +256,30 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
             )}
           </div>
 
-          {!isSeries && <div className="flex items-center justify-between space-x-2 pt-2">
-            <div className="space-y-0.5">
-              <Label htmlFor="edit-collaborative">{t('editListDialog.collaborativeLabel')}</Label>
-              <p className="text-xs text-muted-foreground">
-                {t('editListDialog.collaborativeHelp')}
-              </p>
+          {!isSeries && hasCollaborators && (
+            <div className="space-y-2">
+              <Label>{t('editListDialog.collaboratorsLabel')}</Label>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">
+                  {removeCollaborators
+                    ? t('editListDialog.collaboratorsRemovedHelp')
+                    : t('editListDialog.collaboratorsHelp')}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRemoveCollaborators(!removeCollaborators)}
+                  disabled={isSaving}
+                  className="shrink-0"
+                >
+                  {removeCollaborators
+                    ? t('editListDialog.keepCollaboratorsButton')
+                    : t('editListDialog.removeCollaboratorsButton')}
+                </Button>
+              </div>
             </div>
-            <Switch
-              id="edit-collaborative"
-              checked={isCollaborative}
-              onCheckedChange={setIsCollaborative}
-              disabled={isSaving}
-            />
-          </div>}
+          )}
 
           <div className="flex gap-2 pt-4 sticky bottom-0 bg-background">
             <Button

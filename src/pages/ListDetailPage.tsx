@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useNostr } from '@nostrify/react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
@@ -21,7 +21,14 @@ import {
   getSeriesEpisodeCoordinates,
   isSeriesList,
 } from '@/lib/series';
-import { getLocalSeriesDeletedAt, isSeriesEventDeleted } from '@/lib/seriesDiscoveryCache';
+import {
+  getLatestObservedSeriesRevision,
+  getLocalSeriesDeletedAt,
+  isNewerSeriesRevision,
+  isObservedSeriesSnapshotDeleted,
+  isSeriesEventDeleted,
+  recordObservedSeriesRevision,
+} from '@/lib/seriesDiscoveryCache';
 import { EditListDialog } from '@/components/EditListDialog';
 import { DeleteListDialog } from '@/components/DeleteListDialog';
 import { ManageSeriesEpisodesDialog } from '@/components/series/ManageSeriesEpisodesDialog';
@@ -47,7 +54,7 @@ import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { fetchListVideos } from '@/lib/listVideos';
 import { resolveListPermissions } from '@/lib/listPermissions';
-import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
+import { buildCompilationPlaybackUrl, parseCompilationPlaybackParams } from '@/lib/compilationPlayback';
 
 const PlayOrderIcon = ({ order }: { order?: PlayOrder }) => {
   switch (order) {
@@ -85,6 +92,34 @@ function getReadableAuthorName(profileName: string | undefined, pubkey: string):
   return genUserName(pubkey);
 }
 
+function isNewerListSnapshot(candidate: VideoList, existing: VideoList): boolean {
+  if (candidate.createdAt !== existing.createdAt) {
+    return candidate.createdAt > existing.createdAt;
+  }
+  if (candidate.eventId && existing.eventId) {
+    return candidate.eventId < existing.eventId;
+  }
+  return false;
+}
+
+function isSameListSnapshot(a: VideoList, b: VideoList): boolean {
+  if (
+    a.id !== b.id
+    || a.pubkey !== b.pubkey
+    || a.createdAt !== b.createdAt
+    || isSeriesList(a) !== isSeriesList(b)
+    || a.members.length !== b.members.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < a.members.length; i += 1) {
+    if (a.members[i].type !== b.members[i].type || a.members[i].value !== b.members[i].value) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export default function ListDetailPage() {
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const { checkContent } = useContentModeration();
@@ -95,6 +130,7 @@ export default function ListDetailPage() {
   const navigate = useSubdomainNavigate();
   const { enterFullscreen } = useFullscreenFeed();
   const { nostr } = useNostr();
+  const queryClient = useQueryClient();
   const { config } = useAppContext();
   const listLookupRelays = getEventLookupRelayUrls({
     configuredRelayUrls: [
@@ -151,12 +187,20 @@ export default function ListDetailPage() {
     }
   };
 
+  const routeKey = pubkey && listId ? `${pubkey}:${listId}` : null;
+  // Carry the authoritative owner revision observed by the display read separately from
+  // collaborator content so owner conversions are never lost when a collaborator wins display.
+  const [displayOwnerSnapshot, setDisplayOwnerSnapshot] = useState<{ key: string; list: VideoList } | null>(null);
+
   // Fetch list details
   const {
-    data: loadedList,
+    data: rawList,
     isLoading: listLoading,
     isFetching: listFetching,
+    isError: listError,
     isFetchedAfterMount: listFetchedAfterMount,
+    dataUpdatedAt: listDataUpdatedAt,
+    errorUpdatedAt: listErrorUpdatedAt,
     refetch: refetchList,
   } = useQuery({
     queryKey: ['list-detail', pubkey, listId, listLookupRelayKey],
@@ -178,25 +222,45 @@ export default function ListDetailPage() {
         relays: listLookupRelays,
       });
 
+      const coord = buildSeriesCoordinate(pubkey, listId);
+      const localDeletedAt = getLocalSeriesDeletedAt(coord);
+      const survivingOwnerEvents = ownerEvents.filter((event) => {
+        const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+        recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
+        if (isSeriesEventDeleted(event.pubkey, event.id)) return false;
+        return localDeletedAt === undefined || event.created_at > localDeletedAt;
+      });
       const recentCandidate = getRecentPublishedSeries(pubkey, listId);
-      const recentLocal = recentCandidate && (deletedAt === undefined || recentCandidate.createdAt > deletedAt)
+      const recentLocal = recentCandidate
+        && (localDeletedAt === undefined || recentCandidate.createdAt > localDeletedAt)
+        && (!recentCandidate.eventId || !isSeriesEventDeleted(pubkey, recentCandidate.eventId))
         ? recentCandidate
         : undefined;
-      if (ownerEvents.length === 0) {
-        const fallbackList = recentLocal && (!matchingInitialList || recentLocal.createdAt >= matchingInitialList.createdAt)
+
+      if (survivingOwnerEvents.length === 0) {
+        const fallbackList = recentLocal
+          && (!matchingInitialList || recentLocal.createdAt >= matchingInitialList.createdAt)
           ? recentLocal
           : matchingInitialList;
         if (fallbackList) {
           return fallbackList;
         }
+        if (routeKey) {
+          setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
+        }
         throw new Error(t('listDetailPage.notFoundError'));
       }
 
-      const ownerEvent = latestEvent(ownerEvents);
+      const ownerEvent = latestEvent(survivingOwnerEvents);
       const ownerList = ownerEvent && parseVideoListFromEvent(ownerEvent);
       if (!ownerList || (deletedAt !== undefined && ownerList.createdAt <= deletedAt)
         || (ownerList.eventId && isSeriesEventDeleted(pubkey, ownerList.eventId))) {
         throw new Error(t('listDetailPage.notFoundError'));
+      }
+      // Retain owner evidence immediately before participant lookup so a failed participant read
+      // never loses a newer owner conversion or revision.
+      if (routeKey) {
+        setDisplayOwnerSnapshot({ key: routeKey, list: ownerList });
       }
 
       if (
@@ -211,35 +275,429 @@ export default function ListDetailPage() {
         return ownerList;
       }
 
+      let reconciliationComplete = true;
+      const queryParticipantsStrictWithDisplayFallback = async (authors: string[]) => {
+        const filter = [{
+          kinds: [30005],
+          authors,
+          '#d': [listId],
+          limit: 50,
+        }];
+        try {
+          return await nostr.query(filter, {
+            signal,
+            relays: listLookupRelays,
+            requireComplete: true,
+          } as Parameters<typeof nostr.query>[1]);
+        } catch {
+          reconciliationComplete = false;
+          if (context.signal.aborted) {
+            return [];
+          }
+          try {
+            const fallbackSignal = signal.aborted
+              ? AbortSignal.any([context.signal, AbortSignal.timeout(1500)])
+              : signal;
+            return await nostr.query(filter, {
+              signal: fallbackSignal,
+              relays: listLookupRelays,
+            });
+          } catch {
+            return [];
+          }
+        }
+      };
+
       const participantPubkeys = Array.from(new Set([pubkey, ...ownerList.allowedCollaborators]));
-      const participantEvents = await nostr.query([{
-        kinds: [30005],
-        authors: participantPubkeys,
-        '#d': [listId],
-        limit: 50,
-      }], {
-        signal,
-        relays: listLookupRelays,
-      });
+      const participantEvents = await queryParticipantsStrictWithDisplayFallback(participantPubkeys);
 
-      const participantSet = new Set(participantPubkeys);
-      const latestList = participantEvents
+      const reconcileOwnerEvents = (extraEvents: typeof participantEvents) => {
+        const latestLocalDeletedAt = getLocalSeriesDeletedAt(coord);
+        const rawOwnerEvents = [
+          ...survivingOwnerEvents,
+          ...extraEvents.filter((event) => (
+            event.kind === 30005
+            && event.pubkey.toLowerCase() === pubkey.toLowerCase()
+            && event.tags.find((tag) => tag[0] === 'd')?.[1] === listId
+          )),
+        ];
+        for (const event of rawOwnerEvents) {
+          const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+          recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
+        }
+        const surviving = rawOwnerEvents.filter((event) => (
+          !isSeriesEventDeleted(event.pubkey, event.id)
+          && !isObservedSeriesSnapshotDeleted(coord, event.pubkey, event.created_at, event.id)
+          && (latestLocalDeletedAt === undefined || event.created_at > latestLocalDeletedAt)
+        ));
+        const winningEvent = latestEvent(surviving);
+        return winningEvent && parseVideoListFromEvent(winningEvent);
+      };
+
+      // Re-resolve the owner's winning revision across owner and participant reads so a
+      // participant revision can never displace a newer owner-authored marked series, revoked
+      // collaboration, or owner deletion, and keep querying newly authorized collaborators
+      // discovered in follow-up owner revisions within the existing deadline.
+      const MAX_COLLABORATOR_EXPANSION_ROUNDS = 5;
+      const queriedParticipantSet = new Set(participantPubkeys.map((pk) => pk.toLowerCase()));
+      let allParticipantEvents = participantEvents;
+      let authoritativeOwnerList = reconcileOwnerEvents(allParticipantEvents);
+      let expansionRounds = 0;
+
+      while (true) {
+        if (!authoritativeOwnerList) {
+          if (routeKey) {
+            setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
+          }
+          throw new Error(t('listDetailPage.notFoundError'));
+        }
+        if (routeKey) {
+          setDisplayOwnerSnapshot({ key: routeKey, list: authoritativeOwnerList });
+        }
+        if (
+          isSeriesList(authoritativeOwnerList)
+          || !authoritativeOwnerList.isCollaborative
+          || !authoritativeOwnerList.allowedCollaborators
+          || authoritativeOwnerList.allowedCollaborators.length === 0
+        ) {
+          return {
+            ...authoritativeOwnerList,
+            compilationReconciled: reconciliationComplete,
+          } as VideoList & { authorizingOwner?: VideoList; compilationReconciled?: boolean };
+        }
+
+        const missingCollaborators = authoritativeOwnerList.allowedCollaborators.filter(
+          (pk) => !queriedParticipantSet.has(pk.toLowerCase()),
+        );
+        if (missingCollaborators.length === 0) {
+          break;
+        }
+        if (expansionRounds >= MAX_COLLABORATOR_EXPANSION_ROUNDS) {
+          reconciliationComplete = false;
+          break;
+        }
+        expansionRounds += 1;
+        for (const pk of missingCollaborators) {
+          queriedParticipantSet.add(pk.toLowerCase());
+        }
+        const extraEvents = await queryParticipantsStrictWithDisplayFallback(
+          Array.from(new Set([pubkey, ...missingCollaborators])),
+        );
+        allParticipantEvents = [...allParticipantEvents, ...extraEvents];
+        authoritativeOwnerList = reconcileOwnerEvents(allParticipantEvents);
+        if (!reconciliationComplete) {
+          break;
+        }
+      }
+
+      if (!authoritativeOwnerList) {
+        if (routeKey) {
+          setDisplayOwnerSnapshot((prev) => (prev?.key === routeKey ? null : prev));
+        }
+        throw new Error(t('listDetailPage.notFoundError'));
+      }
+
+      const allowedCollaborators = new Set(
+        (authoritativeOwnerList.allowedCollaborators ?? []).map((pk) => pk.toLowerCase()),
+      );
+      const ownerLower = pubkey.toLowerCase();
+      const collaboratorCandidates = allParticipantEvents
         .map(parseVideoListFromEvent)
-        .filter((candidate): candidate is VideoList => candidate !== null && participantSet.has(candidate.pubkey))
-        .sort((a, b) => b.createdAt - a.createdAt)[0];
+        .filter((candidate): candidate is VideoList => (
+          candidate !== null
+          && candidate.pubkey.toLowerCase() !== ownerLower
+          && allowedCollaborators.has(candidate.pubkey.toLowerCase())
+          && !isSeriesList(candidate)
+          && !isObservedSeriesSnapshotDeleted(
+            buildSeriesCoordinate(candidate.pubkey, listId),
+            candidate.pubkey,
+            candidate.createdAt,
+            candidate.eventId,
+          )
+        ));
+      const latestList = [authoritativeOwnerList, ...collaboratorCandidates]
+        .reduce((winner, candidate) => (isNewerListSnapshot(candidate, winner) ? candidate : winner));
 
-      return latestList || ownerList;
+      if (latestList !== authoritativeOwnerList) {
+        return {
+          ...latestList,
+          isCollaborative: authoritativeOwnerList.isCollaborative,
+          allowedCollaborators: authoritativeOwnerList.allowedCollaborators,
+          authorizingOwner: authoritativeOwnerList,
+          compilationReconciled: reconciliationComplete,
+        } as VideoList & { authorizingOwner?: VideoList; compilationReconciled?: boolean };
+      }
+      return {
+        ...authoritativeOwnerList,
+        compilationReconciled: reconciliationComplete,
+      } as VideoList & { authorizingOwner?: VideoList; compilationReconciled?: boolean };
     },
     initialData: matchingInitialList,
     initialDataUpdatedAt: 0,
     enabled: !!pubkey && !!listId
   });
 
-  const list = loadedList
-    && (deletedAt === undefined || loadedList.createdAt > deletedAt)
-    && (!loadedList.eventId || !isSeriesEventDeleted(loadedList.pubkey, loadedList.eventId))
-    ? loadedList : undefined;
+  // Support deep-linking directly to a 0-based list member index (`?play=2`)
+  // or exact episode coordinate (`?episode=34236:<owner>:<dTag>`). Preserve
+  // exact d-tag whitespace and stay on the grid if unavailable or unverified.
+  const rawPlayIndex = searchParams.get('play');
+  const rawEpisodeParam = searchParams.get('episode');
+  const urlEpisodeCoordinate = rawEpisodeParam && rawEpisodeParam.length > 0 ? rawEpisodeParam : undefined;
+  const preferredEpisodeCoordinate = urlEpisodeCoordinate
+    ?? (location.state as { seriesEpisodeCoordinate?: string } | null)?.seriesEpisodeCoordinate;
+
+  // Coordinate-driven autoplay requires a complete post-mount owner + deletion relay read
+  // so a stalled primary + stale backup can never autoplay a removed/converted episode,
+  // while the page's main list query stays permissive so the grid still renders.
+  const {
+    data: verifiedCoordinateList,
+    isFetching: coordinateVerifyFetching,
+    isError: coordinateVerifyError,
+    isPaused: coordinateVerifyPaused,
+    isFetchedAfterMount: coordinateVerifyFetchedAfterMount,
+    dataUpdatedAt: coordinateVerifyDataUpdatedAt,
+    errorUpdatedAt: coordinateVerifyErrorUpdatedAt,
+  } = useQuery({
+    queryKey: ['list-detail-coordinate-verify', pubkey, listId, listLookupRelayKey, preferredEpisodeCoordinate],
+    queryFn: async (context) => {
+      if (!pubkey || !listId) return null;
+      const signal = AbortSignal.any([
+        context.signal,
+        AbortSignal.timeout(5000),
+      ]);
+      const ownerEvents = await nostr.query([{
+        kinds: [30005],
+        authors: [pubkey],
+        '#d': [listId],
+        limit: 1,
+      }], {
+        signal,
+        relays: listLookupRelays,
+        requireComplete: true,
+      } as Parameters<typeof nostr.query>[1]);
+      const coord = buildSeriesCoordinate(pubkey, listId);
+      const localDeletedAt = getLocalSeriesDeletedAt(coord);
+      const survivingOwnerEvents = ownerEvents.filter((event) => {
+        const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+        recordObservedSeriesRevision(coord, event.pubkey, event.id, event.created_at, markedSeries);
+        if (isSeriesEventDeleted(event.pubkey, event.id)) return false;
+        return localDeletedAt === undefined || event.created_at > localDeletedAt;
+      });
+      if (survivingOwnerEvents.length === 0) return null;
+      const ownerEvent = latestEvent(survivingOwnerEvents);
+      if (!ownerEvent) return null;
+      // Reject a lagging relay revision older than the latest surviving revision already observed
+      // in this session (e.g. an older revision before an episode was removed) so it cannot
+      // displace the displayed revision or autoplay a removed episode.
+      const latestObserved = getLatestObservedSeriesRevision(coord);
+      if (
+        latestObserved
+        && !isSeriesEventDeleted(pubkey, latestObserved.eventId)
+        && (localDeletedAt === undefined || latestObserved.createdAt > localDeletedAt)
+        && isNewerSeriesRevision(latestObserved, { eventId: ownerEvent.id, createdAt: ownerEvent.created_at })
+      ) {
+        return null;
+      }
+      const verifiedOwnerList = parseVideoListFromEvent(ownerEvent);
+      if (verifiedOwnerList && !isSeriesList(verifiedOwnerList) && verifiedOwnerList.isCollaborative) {
+        void queryClient.invalidateQueries({ queryKey: ['list-detail', pubkey, listId, listLookupRelayKey] });
+      }
+      return verifiedOwnerList;
+    },
+    enabled: Boolean(pubkey && listId && preferredEpisodeCoordinate),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+
+  // Never render or autoplay a warm cached snapshot that is invalidated by session deletion evidence
+  // (including an owner deletion that invalidates a cached collaborator copy); revalidate once from
+  // relays in case a genuine newer recreation exists.
+  const rawListWithOwner = rawList as (VideoList & {
+    authorizingOwner?: VideoList;
+    compilationReconciled?: boolean;
+  }) | undefined;
+  const isCompilationReconciled = rawListWithOwner?.compilationReconciled !== false;
+  const hasHexRoutePubkey = Boolean(pubkey && /^[0-9a-f]{64}$/i.test(pubkey));
+  const isCollaboratorRawList = Boolean(
+    rawListWithOwner
+    && pubkey
+    && rawListWithOwner.pubkey.toLowerCase() !== pubkey.toLowerCase()
+    && (rawListWithOwner.isCollaborative || hasHexRoutePubkey),
+  );
+  const isWarmListSessionDeleted = Boolean(
+    rawListWithOwner
+    && pubkey
+    && listId
+    && (() => {
+      const ownerCoord = buildSeriesCoordinate(pubkey, listId);
+      if (!isCollaboratorRawList) {
+        return isObservedSeriesSnapshotDeleted(
+          ownerCoord,
+          pubkey,
+          rawListWithOwner.createdAt,
+          rawListWithOwner.eventId,
+        );
+      }
+      // Collaborator snapshot: invalidated if the collaborator's own snapshot is deleted, if its
+      // authorizing owner snapshot is deleted, or if no authorizing owner identity is attached.
+      if (
+        isObservedSeriesSnapshotDeleted(
+          buildSeriesCoordinate(rawListWithOwner.pubkey, listId),
+          rawListWithOwner.pubkey,
+          rawListWithOwner.createdAt,
+          rawListWithOwner.eventId,
+        )
+      ) {
+        return true;
+      }
+      const authOwner = rawListWithOwner.authorizingOwner;
+      if (!authOwner || authOwner.pubkey.toLowerCase() !== pubkey.toLowerCase()) {
+        return true;
+      }
+      return isObservedSeriesSnapshotDeleted(
+        ownerCoord,
+        pubkey,
+        authOwner.createdAt,
+        authOwner.eventId,
+      );
+    })(),
+  );
+  const retriedDeletedWarmListRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isWarmListSessionDeleted || !pubkey || !listId || listFetching || listFetchedAfterMount) {
+      return;
+    }
+    const key = `${pubkey}:${listId}:${rawListWithOwner?.createdAt ?? ''}:${rawListWithOwner?.eventId ?? ''}:${rawListWithOwner?.authorizingOwner?.eventId ?? ''}`;
+    if (retriedDeletedWarmListRef.current === key) return;
+    retriedDeletedWarmListRef.current = key;
+    if (typeof refetchList === 'function') {
+      void refetchList();
+    }
+  }, [
+    isWarmListSessionDeleted,
+    listFetchedAfterMount,
+    listFetching,
+    listId,
+    pubkey,
+    rawListWithOwner?.authorizingOwner?.eventId,
+    rawListWithOwner?.createdAt,
+    rawListWithOwner?.eventId,
+    refetchList,
+  ]);
+
+  // Retain the latest verified owner snapshot for this route across fullscreen close
+  // (when clearing ?play=&episode= disables the verification query) so the grid never
+  // reverts to an older display snapshot or stale collaborator revision.
+  const [retainedOwnerSnapshot, setRetainedOwnerSnapshot] = useState<{ key: string; list: VideoList } | null>(null);
+  useEffect(() => {
+    if (!routeKey || !verifiedCoordinateList) return;
+    setRetainedOwnerSnapshot((prev) => {
+      if (prev && prev.key === routeKey && isNewerListSnapshot(prev.list, verifiedCoordinateList)) {
+        return prev;
+      }
+      return { key: routeKey, list: verifiedCoordinateList };
+    });
+  }, [routeKey, verifiedCoordinateList]);
+
+  const activeVerifiedOwnerList = useMemo(() => {
+    const retained = retainedOwnerSnapshot?.key === routeKey ? retainedOwnerSnapshot.list : undefined;
+    if (verifiedCoordinateList && retained) {
+      return isNewerListSnapshot(retained, verifiedCoordinateList) ? retained : verifiedCoordinateList;
+    }
+    return verifiedCoordinateList ?? retained;
+  }, [retainedOwnerSnapshot, routeKey, verifiedCoordinateList]);
+
+  // Re-evaluate owner/collaborator deletion survival whenever either read settles (even if a
+  // failing read leaves rawList and displayOwnerSnapshot unchanged while recording deletions).
+  const readSettlementKey = `${listFetching}:${listDataUpdatedAt}:${listErrorUpdatedAt}:${coordinateVerifyFetching}:${coordinateVerifyDataUpdatedAt}:${coordinateVerifyErrorUpdatedAt}`;
+
+  // Compare owner revisions first (display owner snapshot vs verified owner snapshot), then
+  // apply collaborator eligibility strictly against the winning owner revision. Require a
+  // surviving authorizing owner before rendering or playing any collaborator copy.
+  const list = useMemo(() => {
+    void readSettlementKey;
+    const liveRaw = isWarmListSessionDeleted ? undefined : rawListWithOwner;
+    const coord = pubkey && listId ? buildSeriesCoordinate(pubkey, listId) : undefined;
+    const isSurvivingOwnerSnapshot = (candidate: VideoList | undefined): candidate is VideoList => Boolean(
+      candidate
+      && typeof candidate === 'object'
+      && !Array.isArray(candidate)
+      && typeof candidate.pubkey === 'string'
+      && coord
+      && pubkey
+      && (candidate.pubkey.toLowerCase() === pubkey.toLowerCase() || (!hasHexRoutePubkey && !candidate.isCollaborative))
+      && !isObservedSeriesSnapshotDeleted(
+        coord,
+        pubkey,
+        candidate.createdAt,
+        candidate.eventId,
+      ),
+    );
+
+    const ownerCandidates: VideoList[] = [];
+    if (isSurvivingOwnerSnapshot(activeVerifiedOwnerList)) {
+      ownerCandidates.push(activeVerifiedOwnerList);
+    }
+    if (displayOwnerSnapshot?.key === routeKey && isSurvivingOwnerSnapshot(displayOwnerSnapshot.list)) {
+      ownerCandidates.push(displayOwnerSnapshot.list);
+    }
+    if (isSurvivingOwnerSnapshot(liveRaw)) {
+      ownerCandidates.push(liveRaw);
+    }
+    if (isSurvivingOwnerSnapshot(rawListWithOwner?.authorizingOwner)) {
+      ownerCandidates.push(rawListWithOwner.authorizingOwner);
+    }
+
+    const winningOwner = ownerCandidates.length > 0
+      ? ownerCandidates.reduce((winner, candidate) => (isNewerListSnapshot(candidate, winner) ? candidate : winner))
+      : undefined;
+
+    if (!winningOwner) {
+      return undefined;
+    }
+    if (!liveRaw) {
+      return winningOwner;
+    }
+
+    if (isSeriesList(winningOwner) || !winningOwner.isCollaborative) {
+      return winningOwner;
+    }
+    const ownerLower = pubkey?.toLowerCase();
+    if (ownerLower && liveRaw.pubkey.toLowerCase() === ownerLower) {
+      return winningOwner;
+    }
+    const allowedCollaborators = new Set(
+      (winningOwner.allowedCollaborators ?? []).map((pk) => pk.toLowerCase()),
+    );
+    if (
+      !allowedCollaborators.has(liveRaw.pubkey.toLowerCase())
+      || isSeriesList(liveRaw)
+      || !isNewerListSnapshot(liveRaw, winningOwner)
+      || (
+        listId
+        && isObservedSeriesSnapshotDeleted(
+          buildSeriesCoordinate(liveRaw.pubkey, listId),
+          liveRaw.pubkey,
+          liveRaw.createdAt,
+          liveRaw.eventId,
+        )
+      )
+    ) {
+      return winningOwner;
+    }
+    return {
+      ...liveRaw,
+      isCollaborative: winningOwner.isCollaborative,
+      allowedCollaborators: winningOwner.allowedCollaborators,
+      authorizingOwner: winningOwner,
+    } as VideoList & { authorizingOwner?: VideoList };
+  }, [activeVerifiedOwnerList, displayOwnerSnapshot, hasHexRoutePubkey, isWarmListSessionDeleted, listId, pubkey, rawListWithOwner, readSettlementKey, routeKey]);
   const isSeries = Boolean(list && isSeriesList(list));
+
+  // Keep provisional or unreconciled snapshots read-only so metadata edits or removals cannot
+  // overwrite a collaborator's changes before strict participant reconciliation completes.
+  const isReconciledForEditing = Boolean(list && !listFetching && !listError && isCompilationReconciled);
   const permissions = resolveListPermissions({
     ownerPubkey: listOwnerPubkey,
     isCollaborative: !isSeries && list?.isCollaborative,
@@ -310,37 +768,141 @@ export default function ListDetailPage() {
   const compilationUrl = compilationVideos.length > 0
     ? buildCompilationPlaybackUrl(`${location.pathname}${location.search}`, { start: 0 })
     : null;
+  const isCompilationPlayRoute = useMemo(
+    () => parseCompilationPlaybackParams(searchParams, {
+      pathname: location.pathname,
+      hash: location.hash,
+    }).play,
+    [location.hash, location.pathname, searchParams],
+  );
+  // If the viewer enters a compilation play route (fresh mount with warm cache OR same-mount
+  // history navigation such as Back -> Forward) while the cached snapshot has incomplete
+  // collaborator reconciliation, retry strict reconciliation once per entry and reset on exit.
+  const retriedPlayEntryRef = useRef(false);
+  const wasOnCompilationPlayRouteRef = useRef(isCompilationPlayRoute);
+  useEffect(() => {
+    const enteredPlayRoute = isCompilationPlayRoute && !wasOnCompilationPlayRouteRef.current;
+    wasOnCompilationPlayRouteRef.current = isCompilationPlayRoute;
+
+    if (!isCompilationPlayRoute || preferredEpisodeCoordinate) {
+      retriedPlayEntryRef.current = false;
+      return;
+    }
+    if (isCompilationReconciled || listFetching || !pubkey || !listId) {
+      return;
+    }
+    if ((enteredPlayRoute || !listFetchedAfterMount) && !retriedPlayEntryRef.current) {
+      retriedPlayEntryRef.current = true;
+      if (typeof refetchList === 'function') {
+        void refetchList();
+      }
+    }
+  }, [
+    isCompilationPlayRoute,
+    isCompilationReconciled,
+    listFetchedAfterMount,
+    listFetching,
+    listId,
+    preferredEpisodeCoordinate,
+    pubkey,
+    refetchList,
+  ]);
+
+  const [settledCompilationRouteKey, setSettledCompilationRouteKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!routeKey || !list || listError || !isCompilationReconciled) {
+      setSettledCompilationRouteKey((prev) => (prev === routeKey ? null : prev));
+      return;
+    }
+    if (!listFetching) {
+      setSettledCompilationRouteKey(routeKey);
+    }
+  }, [isCompilationReconciled, list, listError, listFetching, routeKey]);
+
   useCompilationFullscreen({
     videos: compilationVideos,
-    enabled: Boolean(list),
+    // Defer initial compilation playback until the list query (including multi-round
+    // EOSE-verified collaborator and deletion reconciliation) has succeeded without error
+    // so a provisional owner snapshot cannot autoplay an obsolete, deleted, or unreconciled
+    // clip. Once settled on this route, keep fullscreen enabled across background refetches
+    // unless the list disappears, errors, or fails reconciliation. Coordinate deep links take
+    // sole control of autoplay so compilation handlers on /play or legacy ?play=compilation
+    // cannot bypass failed verification.
+    enabled: Boolean(list)
+      && !listError
+      && isCompilationReconciled
+      && !preferredEpisodeCoordinate
+      && (!listFetching || settledCompilationRouteKey === routeKey),
     seriesContext,
   });
 
-  // Support deep-linking directly to a 0-based list member index (`?play=2`),
-  // matching Divine Mobile's series chip link. Stay on the grid if the index is
-  // malformed, out of range, or the requested episode is unavailable.
-  const rawPlayIndex = searchParams.get('play');
-  const preferredEpisodeCoordinate = (
-    location.state as { seriesEpisodeCoordinate?: string } | null
-  )?.seriesEpisodeCoordinate;
   const openedPlayParamRef = useRef<string | null>(null);
   const retriedStalePlayRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!rawPlayIndex || !/^\d+$/.test(rawPlayIndex)) {
+    const hasValidPlayIndex = Boolean(rawPlayIndex && /^\d+$/.test(rawPlayIndex));
+    if (!hasValidPlayIndex && !preferredEpisodeCoordinate) {
       openedPlayParamRef.current = null;
       retriedStalePlayRef.current = null;
       return;
     }
     const playRequestKey = JSON.stringify([location.key, pubkey, listId, rawPlayIndex, preferredEpisodeCoordinate ?? null]);
-    if (!list || listFetching || videosLoading || videos === undefined || openedPlayParamRef.current === playRequestKey) {
+    // Wait for concurrent display and verification reads to settle before deciding autoplay
+    // so a pending owner conversion or newer revision is reconciled before fullscreen opens.
+    const waitingForList = listFetching
+      || (preferredEpisodeCoordinate ? (coordinateVerifyFetching || !coordinateVerifyFetchedAfterMount) : false);
+    if (
+      !list
+      || (!preferredEpisodeCoordinate && (listError || !isCompilationReconciled))
+      || waitingForList
+      || videosLoading
+      || videos === undefined
+      || openedPlayParamRef.current === playRequestKey
+    ) {
       return;
     }
-    // Always confirm a coordinate-driven deep link against a post-mount relay fetch before
-    // autoplaying, so a warm cache cannot open a series that was converted or had the episode removed.
-    if (preferredEpisodeCoordinate && !listFetchedAfterMount && retriedStalePlayRef.current !== playRequestKey) {
-      retriedStalePlayRef.current = playRequestKey;
-      void refetchList();
-      return;
+    // Always confirm a coordinate-driven deep link against a complete post-mount owner + deletion
+    // relay read before autoplaying, and require the displayed revision to match the strictly
+    // verified owner snapshot (never autoplaying an unverified display-only revision or a revision
+    // superseded by a newer observed owner conversion/deletion).
+    if (preferredEpisodeCoordinate) {
+      const coord = pubkey && listId ? buildSeriesCoordinate(pubkey, listId) : undefined;
+      const latestObserved = coord ? getLatestObservedSeriesRevision(coord) : undefined;
+      const verifiedDeleted = Boolean(
+        coord
+        && pubkey
+        && verifiedCoordinateList
+        && isObservedSeriesSnapshotDeleted(
+          coord,
+          pubkey,
+          verifiedCoordinateList.createdAt,
+          verifiedCoordinateList.eventId,
+        ),
+      );
+      const verifiedSupersededByObserved = Boolean(
+        verifiedCoordinateList
+        && latestObserved
+        && (
+          latestObserved.createdAt > verifiedCoordinateList.createdAt
+          || (
+            latestObserved.createdAt === verifiedCoordinateList.createdAt
+            && verifiedCoordinateList.eventId
+            && latestObserved.eventId < verifiedCoordinateList.eventId
+          )
+        ),
+      );
+      if (
+        coordinateVerifyError
+        || coordinateVerifyPaused
+        || !verifiedCoordinateList
+        || !isSeriesList(verifiedCoordinateList)
+        || !isSeriesList(list)
+        || !isSameListSnapshot(list, verifiedCoordinateList)
+        || verifiedDeleted
+        || verifiedSupersededByObserved
+      ) {
+        openedPlayParamRef.current = playRequestKey;
+        return;
+      }
     }
     let resolvedIndex = -1;
     if (preferredEpisodeCoordinate) {
@@ -377,9 +939,15 @@ export default function ListDetailPage() {
     }
   }, [
     compilationVideos,
+    coordinateVerifyError,
+    coordinateVerifyFetchedAfterMount,
+    coordinateVerifyFetching,
+    coordinateVerifyPaused,
     enterFullscreen,
+    isCompilationReconciled,
     isSeries,
     list,
+    listError,
     listFetchedAfterMount,
     listFetching,
     listId,
@@ -390,6 +958,7 @@ export default function ListDetailPage() {
     refetchList,
     seriesContext,
     seriesEpisodes,
+    verifiedCoordinateList,
     videos,
     videosLoading,
   ]);
@@ -417,7 +986,7 @@ export default function ListDetailPage() {
     share(getListShareData(pubkey, listId));
   };
 
-  if (listLoading) {
+  if (!list && listLoading) {
     return (
       <div className="container max-w-6xl mx-auto px-4 py-8">
         <div className="space-y-6">
@@ -556,7 +1125,12 @@ export default function ListDetailPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => navigate(compilationUrl, { ownerPubkey: listOwnerPubkey || list.pubkey })}
+                    onClick={() => {
+                      if (!isCompilationReconciled && typeof refetchList === 'function') {
+                        void refetchList();
+                      }
+                      navigate(compilationUrl, { ownerPubkey: listOwnerPubkey || list.pubkey });
+                    }}
                   >
                     <Play className="mr-2 h-4 w-4" weight="fill" />
                     {t('common.playAll')}
@@ -570,7 +1144,16 @@ export default function ListDetailPage() {
                         {t('series.manageEpisodesButton', { defaultValue: 'Manage episodes' })}
                       </Button>
                     )}
-                    <Button variant="outline" size="sm" onClick={() => setShowEditDialog(true)}>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={!isReconciledForEditing}
+                      onClick={() => {
+                        if (isReconciledForEditing) {
+                          setShowEditDialog(true);
+                        }
+                      }}
+                    >
                       <Edit className="mr-2 h-4 w-4" />
                       {t('listDetailPage.editList')}
                     </Button>
@@ -611,7 +1194,7 @@ export default function ListDetailPage() {
               </p>
             </div>
 
-            {visibleVideos.length === 0 ? <AgeRestrictedPreferenceCard /> : permissions.canEditContent && !isSeries ? (
+            {visibleVideos.length === 0 ? <AgeRestrictedPreferenceCard /> : permissions.canEditContent && isReconciledForEditing && !isSeries ? (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
                 {visibleVideos.map((video) => {
                   return (
@@ -646,6 +1229,7 @@ export default function ListDetailPage() {
                                     listId: list.id,
                                     ownerPubkey: listOwnerPubkey || list.pubkey,
                                     videoMember: video.listMember,
+                                    relays: listLookupRelays,
                                   });
                                   toast({
                                     title: t('listDetailPage.videoRemovedTitle'),
@@ -713,11 +1297,12 @@ export default function ListDetailPage() {
       </div>
 
       {/* Edit List Dialog */}
-      {list && showEditDialog && (
+      {list && showEditDialog && isReconciledForEditing && (
         <EditListDialog
           open={showEditDialog}
           onClose={() => setShowEditDialog(false)}
           list={list}
+          lookupRelays={listLookupRelays}
         />
       )}
 

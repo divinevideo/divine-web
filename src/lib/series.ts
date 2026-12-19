@@ -210,15 +210,30 @@ export function filterSeriesEpisodes<
   return resolved;
 }
 
-/** Build the playback URL for a series, optionally targeting a 0-based member index. */
+/**
+ * Build the playback URL for a series, optionally targeting a 0-based member index
+ * and/or an authoritative kind-34236 episode coordinate so links stay exact across
+ * new tabs, copied URLs, reorders, and list conversions.
+ */
 export function buildSeriesPlayUrl(
   pubkey: string,
   listId: string,
-  options: { listIndex?: number } = {},
+  options: { listIndex?: number; episodeCoordinate?: string } = {},
 ): string {
   const basePath = buildListPath(pubkey, listId);
-  if (options.listIndex !== undefined && Number.isInteger(options.listIndex) && options.listIndex >= 0) {
-    return `${basePath}?play=${options.listIndex}`;
+  const hasValidIndex = options.listIndex !== undefined && Number.isInteger(options.listIndex) && options.listIndex >= 0;
+  const episodeCoordinate = options.episodeCoordinate && options.episodeCoordinate.length > 0
+    ? options.episodeCoordinate
+    : undefined;
+  if (hasValidIndex || episodeCoordinate) {
+    const params = new URLSearchParams();
+    if (hasValidIndex) {
+      params.set('play', String(options.listIndex));
+    }
+    if (episodeCoordinate) {
+      params.set('episode', episodeCoordinate);
+    }
+    return `${basePath}?${params.toString()}`;
   }
   return `${basePath}/play`;
 }

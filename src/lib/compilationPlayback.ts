@@ -116,6 +116,7 @@ export function parseCompilationAnchor(hash: string): {
 
 export function clearCompilationPlaybackParams(params: URLSearchParams) {
   params.delete('play');
+  params.delete('episode');
   params.delete('start');
   params.delete('video');
   params.delete('event');

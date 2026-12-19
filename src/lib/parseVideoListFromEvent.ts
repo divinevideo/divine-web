@@ -120,7 +120,7 @@ export function parseVideoListFromEvent(event: NostrEvent): VideoList | null {
 
   return {
     id: dTag,
-    eventId: event.id,
+    eventId: event.id || undefined,
     name: title,
     description,
     image,

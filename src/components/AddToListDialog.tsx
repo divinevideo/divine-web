@@ -106,6 +106,7 @@ export function AddToListDialog({
       const listId = newListName.toLowerCase().replace(/\s+/g, '-');
 
       await createList.mutateAsync({
+        mode: 'create',
         id: listId,
         name: newListName,
         description: newListDescription || undefined,

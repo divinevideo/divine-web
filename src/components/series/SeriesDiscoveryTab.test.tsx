@@ -100,8 +100,14 @@ describe('SeriesDiscoveryTab', () => {
 
     const ep1Link = screen.getByRole('link', { name: /Ep 1.*Garlic Toast.*Watched/i });
     const ep2Link = screen.getByRole('link', { name: /Ep 2.*Miso Ramen.*Next up/i });
-    expect(ep1Link).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen?play=0`);
-    expect(ep2Link).toHaveAttribute('href', `/list/${CREATOR}/midnight-kitchen?play=1`);
+    expect(ep1Link).toHaveAttribute(
+      'href',
+      `/list/${CREATOR}/midnight-kitchen?play=0&episode=${encodeURIComponent(`34236:${CREATOR}:ep-1`)}`,
+    );
+    expect(ep2Link).toHaveAttribute(
+      'href',
+      `/list/${CREATOR}/midnight-kitchen?play=1&episode=${encodeURIComponent(`34236:${CREATOR}:ep-2`)}`,
+    );
     expect(ep2Link).toHaveAttribute('data-next-unwatched', 'true');
     expect(ep1Link).not.toHaveAttribute('data-next-unwatched', 'true');
   });
@@ -210,6 +216,35 @@ describe('SeriesDiscoveryTab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Try again/i }));
     expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits episode thumbnail images when maskThumbnail is true and renders them when verified safe', () => {
+    mockUseSeriesDiscovery.mockReturnValue({
+      series: [{
+        ...sampleSeries,
+        previews: [
+          {
+            ...sampleSeries.previews[0],
+            maskThumbnail: true,
+          },
+          {
+            ...sampleSeries.previews[1],
+            maskThumbnail: false,
+          },
+        ],
+      }],
+      isLoading: false,
+      isError: false,
+      hasNextPage: false,
+      isFetchingNextPage: false,
+      fetchNextPage: vi.fn(),
+      refetch: vi.fn(),
+    });
+
+    const { container } = renderTab();
+    const images = Array.from(container.querySelectorAll('img')).map((img) => img.getAttribute('src'));
+    expect(images).not.toContain('https://media.divine.video/ep1.jpg');
+    expect(images).toContain('https://media.divine.video/ep2.jpg');
   });
 
   it('shows an empty state when no series are returned', () => {

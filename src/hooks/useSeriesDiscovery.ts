@@ -12,6 +12,7 @@ import {
 import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
 import { useContentModeration } from '@/hooks/useModeration';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
+import { archiveMediaHash, checkArchiveMedia, divineMediaHash, readMediaUrl } from '@/lib/archiveMedia';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { deduplicateVideoLists, type VideoList } from '@/lib/parseVideoListFromEvent';
@@ -22,14 +23,18 @@ import {
   SERIES_LIST_KIND,
 } from '@/lib/series';
 import {
+  getKnownHydratedSeriesEventIds,
   getLocalSeriesDeletedAt,
+  isNewerSeriesRevision,
   isSeriesEventDeleted,
+  isSupersededByObservedConversion,
   markSeriesDeleted,
   markSeriesEventDeleted,
-  recordSeriesRevisionSupersedes,
+  recordObservedSeriesRevision,
 } from '@/lib/seriesDiscoveryCache';
 import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import { parseVideoEvents } from '@/lib/videoParser';
+import { normalizeSha256 } from '@/lib/videoVerification';
 import type { FunnelcakeListCard } from '@/types/funnelcake';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
@@ -45,6 +50,8 @@ export interface DiscoveredSeriesEpisodePreview {
   listIndex?: number;
   episodeCoordinate?: string;
   video?: ParsedVideoData;
+  /** Whether media-level moderation confirmed the preview thumbnail is safe to unmask. */
+  moderationVerified?: boolean;
   /** Whether the preview's raw thumbnail must be replaced by a neutral placeholder. */
   maskThumbnail?: boolean;
 }
@@ -62,6 +69,8 @@ export interface DiscoveredSeriesItem {
   updatedAt: number;
   previews: DiscoveredSeriesEpisodePreview[];
   hydratedList?: VideoList;
+  /** Timestamp (unix seconds) of the latest surviving relay revision observed for this series, even when REST is ahead of it. */
+  latestSurvivingCreatedAt?: number;
   /** Latest confirmed deletion timestamp (unix seconds) observed on relays, if any. */
   deletedAt?: number;
 }
@@ -69,6 +78,104 @@ export interface DiscoveredSeriesItem {
 interface SeriesDiscoveryPage {
   series: DiscoveredSeriesItem[];
   nextCursor?: string;
+}
+
+type PreviewModerationOutcome = 'public' | 'age' | 'blocked' | 'unverified';
+
+function extractImetaFieldValues(tag: string[], key: string): string[] {
+  if (tag[1]?.includes(' ')) {
+    return tag
+      .filter((field) => field.startsWith(`${key} `))
+      .map((field) => field.slice(key.length + 1).trim())
+      .filter(Boolean);
+  }
+  const values: string[] = [];
+  for (let i = 1; i + 1 < tag.length; i += 2) {
+    if (tag[i] === key && tag[i + 1]) values.push(tag[i + 1].trim());
+  }
+  return values;
+}
+
+/**
+ * Resolve the exact moderation SHA-256 hash(es) bound to the selected video rendition and
+ * rendered thumbnail. Uses `archiveMediaHash` so metadata merged from an alternate `imeta`
+ * rendition by `videoParser` can never verify an unchecked primary rendition or thumbnail.
+ * Returns `null` (fail closed) whenever the selected media or thumbnail cannot be bound
+ * unambiguously.
+ */
+function resolvePreviewModerationHashes(
+  rawEvent: NostrEvent | undefined,
+  video: ParsedVideoData,
+  restThumbnailUrl?: string,
+): string[] | null {
+  if (!rawEvent) return null;
+  const mediaHash = archiveMediaHash({ event: rawEvent }, video.videoUrl);
+  if (!mediaHash) return null;
+
+  const selectedSource = video.videoUrl ? readMediaUrl(video.videoUrl) : null;
+  if (!selectedSource) return null;
+
+  const requiredHashes = new Set<string>([mediaHash]);
+  const renditions = rawEvent.tags.filter((tag) => tag[0] === 'imeta');
+  const renderedThumbnail = video.thumbnailUrl || restThumbnailUrl;
+
+  if (renderedThumbnail) {
+    const thumbParsed = readMediaUrl(renderedThumbnail);
+    if (!thumbParsed) {
+      return null;
+    }
+    const thumbHash = divineMediaHash(renderedThumbnail);
+    if (thumbHash) {
+      requiredHashes.add(thumbHash);
+    } else {
+      // Unhashed thumbnails (including top-level image/thumb tags or REST fallbacks) must be
+      // unambiguously associated with the selected `imeta` rendition.
+      if (renditions.length === 0) {
+        return null;
+      }
+      const boundImages = new Set<string>();
+      for (const tag of renditions) {
+        const urls = extractImetaFieldValues(tag, 'url');
+        if (urls.length === 1 && readMediaUrl(urls[0])?.parsed.href === selectedSource.parsed.href) {
+          for (const img of extractImetaFieldValues(tag, 'image')) {
+            const parsedImg = readMediaUrl(img);
+            if (parsedImg) boundImages.add(parsedImg.parsed.href);
+          }
+        }
+      }
+      if (!boundImages.has(thumbParsed.parsed.href)) {
+        return null;
+      }
+    }
+  }
+
+  return Array.from(requiredHashes);
+}
+
+/**
+ * Strictly validate a moderation-service `/check-result/{sha256}` payload via the shared
+ * `checkArchiveMedia` validator (exact 64-hex hash match without trimming, explicit allowed
+ * decisions, and removal/malformed rejection). Fails closed so discovery never unmasks
+ * unverified, removed, or age-restricted media.
+ */
+async function checkPreviewMediaModeration(
+  sha256: string,
+  signal: AbortSignal,
+): Promise<PreviewModerationOutcome> {
+  const normalized = normalizeSha256(sha256);
+  if (!normalized) return 'unverified';
+
+  const overrideBaseUrl = API_CONFIG.moderationService.baseUrl;
+  try {
+    return await checkArchiveMedia(normalized, (defaultUrl) => {
+      const targetUrl = overrideBaseUrl
+        ? `${overrideBaseUrl}${API_CONFIG.moderationService.endpoints.checkResult.replace('{sha256}', normalized)}`
+        : defaultUrl;
+      return fetch(targetUrl, { signal });
+    });
+  } catch {
+    return 'unverified';
+  }
 }
 
 function parseUpdatedAt(value: string | number | undefined): number {
@@ -139,10 +246,10 @@ function collectDeletionEvidence(
 
 function isDeletedWithoutNewerRevision(
   deletedAt: number | undefined,
-  hydratedList: VideoList | undefined,
+  survivingCreatedAt: number | undefined,
 ): boolean {
   if (deletedAt === undefined) return false;
-  if (hydratedList && hydratedList.createdAt > deletedAt) {
+  if (survivingCreatedAt !== undefined && survivingCreatedAt > deletedAt) {
     return false;
   }
   return true;
@@ -155,6 +262,8 @@ export function buildDiscoveredSeriesItem(
   relayDeletedAt?: number,
   eventDeleted = false,
   hydratedEventId?: string,
+  moderationVerifiedByVideoId: ReadonlyMap<string, boolean> = new Map(),
+  latestSurvivingCreatedAt?: number,
 ): DiscoveredSeriesItem | null {
   const owner = card.pubkey.toLowerCase();
   const coordinate = buildSeriesCoordinate(owner, card.d_tag);
@@ -162,8 +271,9 @@ export function buildDiscoveredSeriesItem(
   const effectiveDeletedAt = relayDeletedAt !== undefined && localDeletedAt !== undefined
     ? Math.max(relayDeletedAt, localDeletedAt)
     : (relayDeletedAt ?? localDeletedAt);
+  const effectiveSurvivingCreatedAt = latestSurvivingCreatedAt ?? hydratedList?.createdAt;
 
-  if (isDeletedWithoutNewerRevision(effectiveDeletedAt, hydratedList)) {
+  if (isDeletedWithoutNewerRevision(effectiveDeletedAt, effectiveSurvivingCreatedAt)) {
     return null;
   }
 
@@ -181,6 +291,11 @@ export function buildDiscoveredSeriesItem(
     if (!isSeriesList(hydratedList) || getSeriesEpisodeCoordinates(hydratedList).length === 0) {
       return null;
     }
+  }
+
+  const candidateUpdatedAt = hydratedList?.createdAt ?? parseUpdatedAt(card.updated_at);
+  if (isSupersededByObservedConversion(coordinate, owner, candidateUpdatedAt, displayedEventId)) {
+    return null;
   }
 
   const ownerPreviews = (card.previews ?? []).filter(
@@ -224,6 +339,7 @@ export function buildDiscoveredSeriesItem(
         listIndex: position.listIndex,
         episodeCoordinate,
         video,
+        moderationVerified: moderationVerifiedByVideoId.get(preview.id) === true,
       });
     }
 
@@ -238,6 +354,7 @@ export function buildDiscoveredSeriesItem(
         title: video?.title?.trim() || preview.title?.trim() || '',
         thumbnailUrl: video?.thumbnailUrl || preview.thumbnail || undefined,
         video,
+        moderationVerified: moderationVerifiedByVideoId.get(preview.id) === true,
       };
     });
   }
@@ -254,6 +371,7 @@ export function buildDiscoveredSeriesItem(
     updatedAt: hydratedList?.createdAt ?? parseUpdatedAt(card.updated_at),
     previews,
     hydratedList,
+    latestSurvivingCreatedAt: effectiveSurvivingCreatedAt,
     deletedAt: effectiveDeletedAt,
   };
 }
@@ -304,6 +422,7 @@ export function useSeriesDiscovery() {
       const hydratedByCoord = new Map<string, VideoList>();
       const hydratedEventIdByCoord = new Map<string, string>();
       const previewVideosById = new Map<string, ParsedVideoData>();
+      const moderationVerifiedByVideoId = new Map<string, boolean>();
       let deletedAtByCoord = new Map<string, number>();
       const deletedEventKeySet = new Set<string>();
 
@@ -312,7 +431,10 @@ export function useSeriesDiscovery() {
         const dTags = Array.from(new Set(validCards.map((c) => c.d_tag)));
         const allCoords = Array.from(seenCoords);
         const allEventIds = Array.from(
-          new Set(validCards.map((card) => card.event_id).filter((id): id is string => Boolean(id))),
+          new Set([
+            ...validCards.map((card) => card.event_id).filter((id): id is string => Boolean(id)),
+            ...allCoords.flatMap((coord) => getKnownHydratedSeriesEventIds(coord)),
+          ]),
         );
         const previewIds = Array.from(
           new Set(
@@ -410,8 +532,77 @@ export function useSeriesDiscovery() {
           }
         }
         if (videosResult.status === 'fulfilled') {
-          for (const video of parseVideoEvents(videosResult.value)) {
-            previewVideosById.set(video.id, video);
+          const rawVideoEventsById = new Map<string, NostrEvent>();
+          for (const event of videosResult.value) {
+            rawVideoEventsById.set(event.id, event);
+          }
+          const restThumbnailByVideoId = new Map<string, string>();
+          for (const card of validCards) {
+            for (const preview of card.previews ?? []) {
+              if (preview.id && preview.thumbnail && !restThumbnailByVideoId.has(preview.id)) {
+                restThumbnailByVideoId.set(preview.id, preview.thumbnail);
+              }
+            }
+          }
+          const parsedVideos = parseVideoEvents(videosResult.value);
+          const hashesByVideoId = new Map<string, string[] | null>();
+          const uniqueHashesSet = new Set<string>();
+          for (const video of parsedVideos) {
+            if (video.ageRestricted === true) continue;
+            const requiredHashes = resolvePreviewModerationHashes(
+              rawVideoEventsById.get(video.id),
+              video,
+              restThumbnailByVideoId.get(video.id),
+            );
+            hashesByVideoId.set(video.id, requiredHashes);
+            if (requiredHashes) {
+              for (const hash of requiredHashes) {
+                uniqueHashesSet.add(hash);
+              }
+            }
+          }
+          const uniqueHashes = Array.from(uniqueHashesSet);
+          const moderationOutcomeByHash = new Map<string, PreviewModerationOutcome>();
+          if (uniqueHashes.length > 0) {
+            const moderationSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+            const moderationResults = await Promise.all(
+              uniqueHashes.map(async (hash) => {
+                const outcome = await checkPreviewMediaModeration(hash, moderationSignal);
+                return [hash, outcome] as const;
+              }),
+            );
+            for (const [hash, outcome] of moderationResults) {
+              moderationOutcomeByHash.set(hash, outcome);
+            }
+          }
+
+          for (const video of parsedVideos) {
+            if (video.ageRestricted === true) {
+              previewVideosById.set(video.id, video);
+              moderationVerifiedByVideoId.set(video.id, false);
+              continue;
+            }
+            const requiredHashes = hashesByVideoId.get(video.id);
+            if (!requiredHashes || requiredHashes.length === 0) {
+              // Fail closed: keep thumbnail masked when the selected rendition or thumbnail
+              // cannot be unambiguously bound to a verified media hash.
+              previewVideosById.set(video.id, video);
+              moderationVerifiedByVideoId.set(video.id, false);
+              continue;
+            }
+            const outcomes = requiredHashes.map((hash) => moderationOutcomeByHash.get(hash) ?? 'unverified');
+            if (outcomes.includes('age')) {
+              previewVideosById.set(video.id, { ...video, ageRestricted: true });
+              moderationVerifiedByVideoId.set(video.id, false);
+            } else if (outcomes.every((outcome) => outcome === 'public')) {
+              previewVideosById.set(video.id, video);
+              moderationVerifiedByVideoId.set(video.id, true);
+            } else {
+              // Fail closed: keep thumbnail masked when moderation status is blocked, removed,
+              // malformed, or cannot be confirmed.
+              previewVideosById.set(video.id, video);
+              moderationVerifiedByVideoId.set(video.id, false);
+            }
           }
         }
       }
@@ -420,18 +611,45 @@ export function useSeriesDiscovery() {
       for (const card of validCards) {
         const owner = card.pubkey.toLowerCase();
         const coord = buildSeriesCoordinate(owner, card.d_tag);
+        const hydratedList = hydratedByCoord.get(coord);
         const hydratedEventId = hydratedEventIdByCoord.get(coord);
-        if (hydratedEventId && card.event_id && hydratedEventId !== card.event_id) {
-          recordSeriesRevisionSupersedes(owner, hydratedEventId, card.event_id);
+        const restUpdatedAt = parseUpdatedAt(card.updated_at);
+        if (card.event_id) {
+          recordObservedSeriesRevision(coord, owner, card.event_id, restUpdatedAt, true);
         }
+        if (hydratedList && hydratedEventId) {
+          recordObservedSeriesRevision(
+            coord,
+            owner,
+            hydratedEventId,
+            hydratedList.createdAt,
+            isSeriesList(hydratedList),
+          );
+        }
+        // When REST is strictly newer than a lagging relay revision, retain REST's summary
+        // and omit unverified counts/autoplay targets until relay membership catches up,
+        // while preserving post-deletion proof from the surviving relay revision.
+        const isRestAheadOfRelay = Boolean(
+          hydratedList
+          && hydratedEventId
+          && card.event_id
+          && hydratedEventId !== card.event_id
+          && restUpdatedAt > 0
+          && isNewerSeriesRevision(
+            { eventId: card.event_id, createdAt: restUpdatedAt },
+            { eventId: hydratedEventId, createdAt: hydratedList.createdAt },
+          ),
+        );
         const eventDeleted = Boolean(card.event_id && deletedEventKeySet.has(`${owner}:${card.event_id}`));
         const item = buildDiscoveredSeriesItem(
           card,
-          hydratedByCoord.get(coord),
+          isRestAheadOfRelay ? undefined : hydratedList,
           previewVideosById,
           deletedAtByCoord.get(coord),
           eventDeleted,
-          hydratedEventId,
+          isRestAheadOfRelay ? undefined : hydratedEventId,
+          moderationVerifiedByVideoId,
+          hydratedList?.createdAt,
         );
         if (item) {
           series.push(item);
@@ -456,8 +674,13 @@ export function useSeriesDiscovery() {
       for (const item of page.series) {
         if (seen.has(item.coordinate)) continue;
         const localDeletedAt = getLocalSeriesDeletedAt(item.coordinate);
-        if (isDeletedWithoutNewerRevision(localDeletedAt, item.hydratedList)) continue;
+        if (isDeletedWithoutNewerRevision(localDeletedAt, item.hydratedList?.createdAt ?? item.latestSurvivingCreatedAt)) {
+          continue;
+        }
         if (item.eventId && isSeriesEventDeleted(item.pubkey, item.eventId)) continue;
+        if (isSupersededByObservedConversion(item.coordinate, item.pubkey, item.updatedAt, item.eventId)) {
+          continue;
+        }
         if (feedBlocklist.has(item.pubkey.toLowerCase())) continue;
         if (checkContent({ pubkey: item.pubkey, text: `${item.title} ${item.description ?? ''}` }).shouldFilter) {
           continue;
@@ -479,10 +702,11 @@ export function useSeriesDiscovery() {
           ) {
             continue;
           }
-          // Mask thumbnails when metadata safety cannot be established (unhydrated REST preview),
+          // Mask thumbnails when metadata or media moderation safety cannot be established,
           // or when the episode is age-restricted, content-warned, or runtime-discovered as gated
           // (independently of the viewer's hideAgeRestricted preference).
           const maskThumbnail = !preview.video
+            || preview.moderationVerified !== true
             || discoveredAgeRestrictedIds.has(preview.videoId)
             || shouldMaskSeriesEpisodeThumbnail(preview.video, discoveredAgeRestrictedIds);
           filteredPreviews.push({

@@ -6,9 +6,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND } from '@/types/video';
-import type { VideoList } from '@/lib/parseVideoListFromEvent';
+import { parseVideoListFromEvent, type VideoList } from '@/lib/parseVideoListFromEvent';
 import { buildEventRouter, buildReqRouter } from '@/lib/relayRouting';
 import { getRelayUrls, PROFILE_RELAYS } from '@/config/relays';
+
+vi.mock('@/lib/eventCache', () => ({
+  eventCache: {
+    query: vi.fn().mockResolvedValue([]),
+    event: vi.fn().mockResolvedValue(undefined),
+  },
+}));
 
 const mockNostrQuery = vi.fn();
 vi.mock('@nostrify/react', () => ({
@@ -246,6 +253,47 @@ describe('useVideoLists hooks', () => {
       await waitFor(() => expect(result.current.isFetched).toBe(true));
 
       expect(result.current.data?.map((list) => list.id)).toEqual(['matching-e']);
+    });
+    it('excludes marked series from useVideosInLists membership counts (series-only and mixed)', async () => {
+      mockNostrQuery.mockResolvedValue([
+        listEvent({
+          id: '1'.repeat(64),
+          tags: [
+            ['d', 'my-series'],
+            ['title', 'My Series'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:vid-1`],
+          ],
+        }),
+        listEvent({
+          id: '2'.repeat(64),
+          tags: [
+            ['d', 'ordinary-list'],
+            ['title', 'Ordinary'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:vid-2`],
+          ],
+        }),
+        listEvent({
+          id: '3'.repeat(64),
+          tags: [
+            ['d', 'series-2'],
+            ['title', 'Series 2'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:vid-2`],
+          ],
+        }),
+      ]);
+      const { useVideosInLists } = await import('./useVideoLists');
+
+      // vid-1 is ONLY in a series -> 0 ordinary lists.
+      const seriesOnly = renderHook(() => useVideosInLists('vid-1'), { wrapper: createWrapper() });
+      await waitFor(() => expect(seriesOnly.result.current.isSuccess).toBe(true));
+      expect(seriesOnly.result.current.data).toEqual([]);
+
+      // vid-2 is in both a series and an ordinary list -> only ordinary list counted.
+      const mixed = renderHook(() => useVideosInLists('vid-2'), { wrapper: createWrapper() });
+      await waitFor(() => expect(mixed.result.current.isSuccess).toBe(true));
+      expect(mixed.result.current.data?.map((l) => l.id)).toEqual(['ordinary-list']);
     });
   });
 
@@ -692,7 +740,1148 @@ describe('useVideoLists hooks', () => {
         sourceTags: [['d', 'lagging-coord'], ['series', 'true']],
       });
       expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      expect(mockPublishAsync).toHaveBeenCalledWith(expect.objectContaining({
+        expectedPubkey: TEST_PUBKEY,
+      }));
+      mockPublishAsync.mockClear();
+
+      // Case 4: after A@100 and C@300 are observed and C is deleted by ID, an unseen intermediate
+      // predecessor B@200 returned by a lagging relay must be rejected, while D@400 succeeds!
+      const { recordObservedSeriesRevision } = await import('@/lib/seriesDiscoveryCache');
+      const revA = 'a'.repeat(64);
+      const revB = 'b'.repeat(64);
+      const revC = 'c'.repeat(64);
+      const revD = 'd'.repeat(64);
+      const predCoord = `30005:${TEST_PUBKEY}:predecessor-series`;
+      recordObservedSeriesRevision(predCoord, TEST_PUBKEY, revA, 100);
+      recordObservedSeriesRevision(predCoord, TEST_PUBKEY, revC, 300);
+      markSeriesEventDeleted(TEST_PUBKEY, revC);
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: revB,
+          created_at: 200,
+          tags: [
+            ['d', 'predecessor-series'],
+            ['title', 'Lagging Predecessor B'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'predecessor-series',
+          name: 'Renamed From B',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+          sourceTags: [['d', 'predecessor-series'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: revD,
+          created_at: 400,
+          tags: [
+            ['d', 'predecessor-series'],
+            ['title', 'Recreated D'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await result.current.mutateAsync({
+        id: 'predecessor-series',
+        name: 'Renamed D',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+        sourceTags: [['d', 'predecessor-series'], ['series', 'true']],
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      mockPublishAsync.mockClear();
+
+      // Case 5 (no deletion): session observed a newer 2-episode revision at t=300; a lagging
+      // relay returning an older 1-episode revision at t=200 must be rejected so metadata edits
+      // cannot drop episodes or undo a newer conversion!
+      const liveCoord = `30005:${TEST_PUBKEY}:lagging-live`;
+      const newerTwoEpId = 'e'.repeat(64);
+      const olderOneEpId = 'f'.repeat(64);
+      recordObservedSeriesRevision(liveCoord, TEST_PUBKEY, newerTwoEpId, 300);
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: olderOneEpId,
+          created_at: 200,
+          tags: [
+            ['d', 'lagging-live'],
+            ['title', 'Old 1-Ep'],
+            ['series', 'true'],
+            ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+          ],
+        }),
+      ]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'lagging-live',
+          name: 'Renamed On Lagging Read',
+          videoCoordinates: [],
+          members: [
+            { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` },
+            { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2` },
+          ],
+          sourceTags: [['d', 'lagging-live'], ['series', 'true']],
+        }),
+      ).rejects.toThrow('Series no longer exists or is no longer a series');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 6: generic writes (create, owner add, owner remove) cannot overwrite a newer observed
+      // live series when relays return a lagging ordinary revision (t=200) or empty miss, while a
+      // genuinely newer ordinary conversion (t=400) succeeds!
+      const { useAddVideoToList, useRemoveVideoFromList } = await import('./useVideoLists');
+      const addHook = renderHook(() => useAddVideoToList(), { wrapper: createWrapper() });
+      const removeHook = renderHook(() => useRemoveVideoFromList(), { wrapper: createWrapper() });
+      const guardCoord = `30005:${TEST_PUBKEY}:guarded-series`;
+      recordObservedSeriesRevision(guardCoord, TEST_PUBKEY, '7'.repeat(64), 300, true);
+
+      const laggingOrdinary = listEvent({
+        id: '8'.repeat(64),
+        created_at: 200,
+        tags: [
+          ['d', 'guarded-series'],
+          ['title', 'Old Ordinary'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+      const newerConversion = listEvent({
+        id: '9'.repeat(64),
+        created_at: 400,
+        tags: [
+          ['d', 'guarded-series'],
+          ['title', 'Converted Ordinary'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+
+      // Create with lagging ordinary revision -> rejected
+      mockNostrQuery.mockResolvedValueOnce([laggingOrdinary]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'guarded-series',
+          name: 'Clobber',
+          videoCoordinates: [],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+      // Create with unexplained empty miss -> rejected
+      mockNostrQuery.mockResolvedValueOnce([]);
+      await expect(
+        result.current.mutateAsync({
+          id: 'guarded-series',
+          name: 'Clobber',
+          videoCoordinates: [],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+      // Owner add with lagging ordinary revision -> rejected
+      mockNostrQuery.mockResolvedValueOnce([laggingOrdinary]);
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'guarded-series',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
+        }),
+      ).rejects.toThrow('Cannot modify a series through generic lists');
+      // Owner remove with lagging ordinary revision -> rejected
+      mockNostrQuery.mockResolvedValueOnce([laggingOrdinary]);
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'guarded-series',
+          ownerPubkey: TEST_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` },
+        }),
+      ).rejects.toThrow('Cannot modify a series through generic lists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Positive control: genuinely newer ordinary conversion (t=400 > t=300) succeeds!
+      mockNostrQuery.mockResolvedValueOnce([newerConversion]);
+      await addHook.result.current.mutateAsync({
+        listId: 'guarded-series',
+        ownerPubkey: TEST_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      mockPublishAsync.mockClear();
+
+      // Case 7: owner collaborative read returns ordinary t=100, then participant read includes
+      // owner's newer marked series at t=200 alongside collaborator's t=300 -> both owner add and
+      // remove MUST reject without publishing unmarked tags!
       resetDeletedSeriesForTests();
+      const oldCollabOwner = listEvent({
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'owner-recheck'],
+          ['title', 'Old Collab'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+      const ownerMarkedSeries200 = listEvent({
+        id: '2'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'owner-recheck'],
+          ['title', 'Now A Series'],
+          ['series', 'true'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+      const collabOrdinary300 = listEvent({
+        id: '3'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'owner-recheck'],
+          ['title', 'Collab Update'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        ],
+      });
+      mockNostrQuery
+        .mockResolvedValueOnce([oldCollabOwner])
+        .mockResolvedValueOnce([ownerMarkedSeries200, collabOrdinary300]);
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'owner-recheck',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-2`,
+        }),
+      ).rejects.toThrow('Cannot add videos to a series through generic lists');
+
+      resetDeletedSeriesForTests();
+      mockNostrQuery
+        .mockResolvedValueOnce([oldCollabOwner])
+        .mockResolvedValueOnce([ownerMarkedSeries200, collabOrdinary300]);
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'owner-recheck',
+          ownerPubkey: TEST_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` },
+        }),
+      ).rejects.toThrow(/series through generic lists/);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 8: warm signer video-lists cache holds a series at t=200 -> still rejects older
+      // ordinary revisions (t=150) and empty misses, but allows a genuinely newer ordinary
+      // conversion (t=400) returned by the fresh signer lookup!
+      resetDeletedSeriesForTests();
+      mockNostrQuery.mockReset();
+      const warmQc = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      warmQc.setQueryData(['video-lists', TEST_PUBKEY], [{
+        id: 'warm-converted',
+        eventId: '4'.repeat(64),
+        name: 'Warm Series',
+        pubkey: TEST_PUBKEY,
+        createdAt: 200,
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1` }],
+        memberCount: 1,
+        videoCoordinates: [`${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:ep-1`],
+        public: true,
+        sourceTags: [['d', 'warm-converted'], ['series', 'true']],
+      }]);
+      const warmCreate = renderHook(() => useCreateVideoList(), {
+        wrapper: ({ children }: { children: React.ReactNode }) =>
+          React.createElement(QueryClientProvider, { client: warmQc }, children),
+      });
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: '5'.repeat(64),
+          created_at: 150,
+          tags: [['d', 'warm-converted'], ['title', 'Older Ordinary']],
+        }),
+      ]);
+      await expect(
+        warmCreate.result.current.mutateAsync({
+          id: 'warm-converted',
+          name: 'Plain',
+          videoCoordinates: [],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+
+      mockNostrQuery.mockResolvedValueOnce([]);
+      await expect(
+        warmCreate.result.current.mutateAsync({
+          id: 'warm-converted',
+          name: 'Plain',
+          videoCoordinates: [],
+        }),
+      ).rejects.toThrow('A series with this identifier already exists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      mockNostrQuery.mockResolvedValueOnce([
+        listEvent({
+          id: '6'.repeat(64),
+          created_at: 400,
+          tags: [['d', 'warm-converted'], ['title', 'Converted Ordinary']],
+        }),
+      ]);
+      await warmCreate.result.current.mutateAsync({
+        id: 'warm-converted',
+        name: 'Updated Plain',
+        videoCoordinates: [],
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      mockPublishAsync.mockClear();
+
+      // Case 9: lagging participant read returns an older owner copy (t=100, [one]) while the first
+      // owner read returned t=300 ([one, two]) -> must retain [one, two] and never drop members!
+      const owner300 = listEvent({
+        id: 'a'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'lagging-part-owner'],
+          ['title', 'Collab List'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:two`],
+        ],
+      });
+      const owner100Lagging = listEvent({
+        id: 'b'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'lagging-part-owner'],
+          ['title', 'Collab List'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one`],
+        ],
+      });
+
+      mockNostrQuery
+        .mockResolvedValueOnce([owner300])
+        .mockResolvedValueOnce([owner100Lagging]);
+      await addHook.result.current.mutateAsync({
+        listId: 'lagging-part-owner',
+        ownerPubkey: TEST_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:three`,
+      });
+      const addedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(addedTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one`,
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:two`,
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:three`,
+      ]);
+
+      mockPublishAsync.mockClear();
+      mockNostrQuery
+        .mockResolvedValueOnce([owner300])
+        .mockResolvedValueOnce([owner100Lagging]);
+      await removeHook.result.current.mutateAsync({
+        listId: 'lagging-part-owner',
+        ownerPubkey: TEST_PUBKEY,
+        videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one` },
+      });
+      const removedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(removedTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:two`,
+      ]);
+      mockPublishAsync.mockClear();
+
+      // Case 10: collaborator add & remove reconcile a newer signer revision (t=400, [one, two, four])
+      // returned by the signer guard read instead of dropping four!
+      const collabOwner300 = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'collab-reconcile'],
+          ['title', 'Shared'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`],
+        ],
+      });
+      const signer400 = listEvent({
+        id: '2'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 400,
+        tags: [
+          ['d', 'collab-reconcile'],
+          ['title', 'Shared'],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:four`],
+        ],
+      });
+
+      mockNostrQuery
+        .mockResolvedValueOnce([collabOwner300])
+        .mockResolvedValueOnce([collabOwner300])
+        .mockResolvedValueOnce([signer400]);
+      await addHook.result.current.mutateAsync({
+        listId: 'collab-reconcile',
+        ownerPubkey: OTHER_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      });
+      const collabAdded = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(collabAdded.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:four`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      ]);
+      expect(collabAdded).toContainEqual(['collaborative', 'true']);
+
+      mockPublishAsync.mockClear();
+      mockNostrQuery
+        .mockResolvedValueOnce([collabOwner300])
+        .mockResolvedValueOnce([collabOwner300])
+        .mockResolvedValueOnce([signer400]);
+      await removeHook.result.current.mutateAsync({
+        listId: 'collab-reconcile',
+        ownerPubkey: OTHER_PUBKEY,
+        videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+      });
+      const collabRemoved = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(collabRemoved.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:four`,
+      ]);
+
+      // Case 11: owner deletion learned during the participant read aborts add and remove!
+      mockPublishAsync.mockClear();
+      const deletedMidwayId = 'c'.repeat(64);
+      const ownerDeletedMidway = listEvent({
+        id: deletedMidwayId,
+        pubkey: TEST_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'deleted-midway'],
+          ['title', 'Collab Soon Deleted'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one`],
+        ],
+      });
+      mockNostrQuery
+        .mockResolvedValueOnce([ownerDeletedMidway])
+        .mockImplementationOnce(async () => {
+          // Simulate cachedNostr learning the owner's event-ID deletion during the participant read.
+          markSeriesEventDeleted(TEST_PUBKEY, deletedMidwayId);
+          return [];
+        });
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'deleted-midway',
+          ownerPubkey: TEST_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:one` },
+        }),
+      ).rejects.toThrow('List not found');
+
+      mockNostrQuery
+        .mockResolvedValueOnce([ownerDeletedMidway])
+        .mockImplementationOnce(async () => {
+          markSeriesDeleted(`30005:${TEST_PUBKEY}:deleted-midway`, 500);
+          return [];
+        });
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'deleted-midway',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:two`,
+        }),
+      ).rejects.toThrow('List not found');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 12: signer's earlier collaborator revision (t=300, containing deletedOnly) is deleted
+      // by event ID or address during the final signer read -> both add and remove recompute from
+      // surviving owner revision (t=200, [one, two]) and NEVER republish deletedOnly!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const collabOwner200 = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'collab-del-edit'],
+          ['title', 'Shared'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`],
+        ],
+      });
+      const signerEdit300Id = '2'.repeat(64);
+      const signerEdit300 = listEvent({
+        id: signerEdit300Id,
+        pubkey: TEST_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'collab-del-edit'],
+          ['title', 'Shared'],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:deletedOnly`],
+        ],
+      });
+
+      // Add with signer event-ID deletion learned during signer read
+      mockNostrQuery
+        .mockResolvedValueOnce([collabOwner200])
+        .mockResolvedValueOnce([collabOwner200, signerEdit300])
+        .mockImplementationOnce(async () => {
+          markSeriesEventDeleted(TEST_PUBKEY, signerEdit300Id);
+          return [];
+        });
+      await addHook.result.current.mutateAsync({
+        listId: 'collab-del-edit',
+        ownerPubkey: OTHER_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      });
+      const addedAfterDel = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags
+        .filter((t) => t[0] === 'a')
+        .map((t) => t[1]);
+      expect(addedAfterDel).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      ]);
+
+      // Remove with signer address deletion learned during signer read
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      mockNostrQuery
+        .mockResolvedValueOnce([collabOwner200])
+        .mockResolvedValueOnce([collabOwner200, signerEdit300])
+        .mockImplementationOnce(async () => {
+          markSeriesDeleted(`30005:${TEST_PUBKEY}:collab-del-edit`, 400);
+          return [];
+        });
+      await removeHook.result.current.mutateAsync({
+        listId: 'collab-del-edit',
+        ownerPubkey: OTHER_PUBKEY,
+        videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+      });
+      const removedAfterDel = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags
+        .filter((t) => t[0] === 'a')
+        .map((t) => t[1]);
+      expect(removedAfterDel).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+      ]);
+
+      // Case 13 (through real createCachedNostr): relay already removed signer's edit 300 (returns []
+      // on final signer read) while holding its kind-5 deletion, AND another allowed collaborator owns
+      // a marked series at t=250 with the same d-tag -> neither deletedOnly nor the collaborator's
+      // marked series is ever promoted or published!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const { createCachedNostr } = await import('@/lib/cachedNostr');
+      const thirdCollab = 'd'.repeat(64);
+      const owner200WithTwoCollabs = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'collab-cached-del'],
+          ['title', 'Shared'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['collaborator', thirdCollab],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`],
+        ],
+      });
+      const thirdCollabSeries250 = listEvent({
+        id: '4'.repeat(64),
+        pubkey: thirdCollab,
+        created_at: 250,
+        tags: [
+          ['d', 'collab-cached-del'],
+          ['title', 'Other Creator Series'],
+          ['series', 'true'],
+          ['a', `${SHORT_VIDEO_KIND}:${thirdCollab}:foreign-ep`],
+        ],
+      });
+      const signerEdit300CachedId = '5'.repeat(64);
+      const signerEdit300Cached = listEvent({
+        id: signerEdit300CachedId,
+        pubkey: TEST_PUBKEY,
+        created_at: 300,
+        tags: [
+          ['d', 'collab-cached-del'],
+          ['title', 'Shared'],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:deletedOnly`],
+        ],
+      });
+      const signerDelEvent = {
+        id: '6'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        kind: 5,
+        created_at: 350,
+        content: '',
+        sig: '9'.repeat(128),
+        tags: [['e', signerEdit300CachedId]],
+      };
+      let signerQueryCount = 0;
+      const cachedClient = createCachedNostr({
+        query: async (
+          filters,
+          _opts?: { signal?: AbortSignal; relays?: string[]; requireComplete?: boolean },
+        ) => {
+          if (filters.some((f) => f.kinds?.includes(5))) {
+            return [signerDelEvent];
+          }
+          const authors = filters[0]?.authors ?? [];
+          if (authors.length === 1 && authors[0] === OTHER_PUBKEY) {
+            return [owner200WithTwoCollabs];
+          }
+          if (authors.length > 1) {
+            return [owner200WithTwoCollabs, thirdCollabSeries250, signerEdit300Cached];
+          }
+          if (authors.length === 1 && authors[0] === TEST_PUBKEY) {
+            signerQueryCount += 1;
+            // Relay has already removed the deleted signer edit -> returns []!
+            return [];
+          }
+          return [];
+        },
+        event: async () => {},
+      });
+      mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+      await addHook.result.current.mutateAsync({
+        listId: 'collab-cached-del',
+        ownerPubkey: OTHER_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      });
+      expect(signerQueryCount).toBe(1);
+      const cachedAddTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(cachedAddTags.some((t) => t[0] === 'series')).toBe(false);
+      expect(cachedAddTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:three`,
+      ]);
+
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      await removeHook.result.current.mutateAsync({
+        listId: 'collab-cached-del',
+        ownerPubkey: OTHER_PUBKEY,
+        videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+      });
+      const cachedRemoveTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(cachedRemoveTags.some((t) => t[0] === 'series')).toBe(false);
+      expect(cachedRemoveTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+      ]);
+
+      // Case 14: Through the real cached client, owner returns on Read 1, then on Read 2
+      // (participant read) the relay returns ONLY the collaborator copy while the owner
+      // issued an address-only kind-5 deletion -> BOTH add and remove abort with 0 publications!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const ownerCoord = `30005:${OTHER_PUBKEY}:owner-addr-del`;
+      const owner100AddrDel = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'owner-addr-del'],
+          ['title', 'Owner Collab 100'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+        ],
+      });
+      const collab200AddrDel = listEvent({
+        id: '2'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'owner-addr-del'],
+          ['title', 'Collab Copy 200'],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+        ],
+      });
+      const ownerAddrOnlyDeletion: NostrEvent = {
+        id: '9'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        kind: 5,
+        created_at: 300,
+        content: '',
+        sig: 's'.repeat(128),
+        tags: [['a', ownerCoord]],
+      };
+      const makeAddrDelClient = () => {
+        let sawParticipantRead = false;
+        return createCachedNostr({
+          query: async (
+            filters,
+            _opts?: { signal?: AbortSignal; relays?: string[]; requireComplete?: boolean },
+          ) => {
+            if (filters.some((f) => f.kinds?.includes(5))) {
+              if (!sawParticipantRead) return [];
+              const authors = filters.flatMap((f) => f.authors ?? []);
+              const aTargets = filters.flatMap((f) => f['#a'] ?? []);
+              return authors.includes(OTHER_PUBKEY) && aTargets.includes(ownerCoord)
+                ? [ownerAddrOnlyDeletion]
+                : [];
+            }
+            const authors = filters[0]?.authors ?? [];
+            if (authors.length === 1 && authors[0] === OTHER_PUBKEY) {
+              return [owner100AddrDel];
+            }
+            if (authors.length > 1) {
+              sawParticipantRead = true;
+              // Partially populated participant response: only collaborator survives on relay.
+              return [collab200AddrDel];
+            }
+            return [];
+          },
+          event: async () => {},
+        });
+      };
+
+      const addrDelClient1 = makeAddrDelClient();
+      mockNostrQuery.mockImplementation((filters, opts) => addrDelClient1.query(filters, opts));
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'owner-addr-del',
+          ownerPubkey: OTHER_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        }),
+      ).rejects.toThrow(/List not found|deleted/i);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const addrDelClient2 = makeAddrDelClient();
+      mockNostrQuery.mockImplementation((filters, opts) => addrDelClient2.query(filters, opts));
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'owner-addr-del',
+          ownerPubkey: OTHER_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+        }),
+      ).rejects.toThrow(/List not found|deleted/i);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 15: Owner revision 150 adds a second collaborator during the participant read, and
+      // the owner's address deletion becomes available during that follow-up read -> BOTH add
+      // and remove include the owner in the follow-up read, learn the deletion, and abort!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const extraCollabPubkey = 'd'.repeat(64);
+      const lateDelCoord = `30005:${OTHER_PUBKEY}:owner-followup-del`;
+      const owner100Initial = listEvent({
+        id: '1'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'owner-followup-del'],
+          ['title', 'Owner 100'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+        ],
+      });
+      const owner150AddsExtra = listEvent({
+        id: '2'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 150,
+        tags: [
+          ['d', 'owner-followup-del'],
+          ['title', 'Owner 150'],
+          ['collaborative', 'true'],
+          ['collaborator', TEST_PUBKEY],
+          ['collaborator', extraCollabPubkey],
+          ['a', `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one`],
+        ],
+      });
+      const lateOwnerAddrDeletion: NostrEvent = {
+        id: '9'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        kind: 5,
+        created_at: 300,
+        content: '',
+        sig: 's'.repeat(128),
+        tags: [['a', lateDelCoord]],
+      };
+      const makeFollowupDelClient = () => {
+        let sawFollowupRead = false;
+        return createCachedNostr({
+          query: async (
+            filters,
+            _opts?: { signal?: AbortSignal; relays?: string[]; requireComplete?: boolean },
+          ) => {
+            if (filters.some((f) => f.kinds?.includes(5))) {
+              if (!sawFollowupRead) return [];
+              const authors = filters.flatMap((f) => f.authors ?? []);
+              const aTargets = filters.flatMap((f) => f['#a'] ?? []);
+              return authors.includes(OTHER_PUBKEY) && aTargets.includes(lateDelCoord)
+                ? [lateOwnerAddrDeletion]
+                : [];
+            }
+            const authors = filters[0]?.authors ?? [];
+            if (authors.includes(extraCollabPubkey)) {
+              sawFollowupRead = true;
+              return [];
+            }
+            if (authors.includes(TEST_PUBKEY)) {
+              return [owner150AddsExtra];
+            }
+            return [owner100Initial];
+          },
+          event: async () => {},
+        });
+      };
+
+      const followupDelClient1 = makeFollowupDelClient();
+      mockNostrQuery.mockImplementation((filters, opts) => followupDelClient1.query(filters, opts));
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'owner-followup-del',
+          ownerPubkey: OTHER_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:two`,
+        }),
+      ).rejects.toThrow(/List not found|deleted/i);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const followupDelClient2 = makeFollowupDelClient();
+      mockNostrQuery.mockImplementation((filters, opts) => followupDelClient2.query(filters, opts));
+      await expect(
+        removeHook.result.current.mutateAsync({
+          listId: 'owner-followup-del',
+          ownerPubkey: OTHER_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${OTHER_PUBKEY}:one` },
+        }),
+      ).rejects.toThrow(/List not found|deleted/i);
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 16: Metadata rename via useCreateVideoList on an existing collaborative list must
+      // strictly reconcile winning collaborator membership (preserving collaborator's newer queue)
+      // and abort with 0 publications if participant reconciliation fails!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const collabOwnerRev = listEvent({
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip`],
+        ],
+      });
+      const collabNewerQueue = listEvent({
+        id: '2'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip`],
+        ],
+      });
+      const createHook = renderHook(() => useCreateVideoList(), { wrapper: createWrapper() });
+
+      // Subcase A: delayed collaborator edit exists -> rename publishes new title WITH new-clip!
+      mockNostrQuery.mockImplementation(async (filters: Array<{ authors?: string[] }>) => {
+        if (filters[0]?.authors?.includes(OTHER_PUBKEY)) {
+          return [collabOwnerRev, collabNewerQueue];
+        }
+        return [collabOwnerRev];
+      });
+      await createHook.result.current.mutateAsync({
+        id: 'collab-rename',
+        name: 'Renamed Title',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip` }],
+        isCollaborative: true,
+        allowedCollaborators: [OTHER_PUBKEY],
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      const renamedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(renamedTags).toContainEqual(['title', 'Renamed Title']);
+      expect(renamedTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip`,
+      ]);
+
+      // Subcase B: participant reconciliation fails -> rename rejects with 0 publications!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      mockNostrQuery.mockImplementation(async (filters: Array<{ authors?: string[] }>) => {
+        if (filters[0]?.authors?.includes(OTHER_PUBKEY)) {
+          throw new Error('Relay ended the read before sending all stored events');
+        }
+        return [collabOwnerRev];
+      });
+      await expect(
+        createHook.result.current.mutateAsync({
+          id: 'collab-rename',
+          name: 'Should Fail Rename',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip` }],
+          isCollaborative: true,
+          allowedCollaborators: [OTHER_PUBKEY],
+        }),
+      ).rejects.toThrow('Relay ended the read before sending all stored events');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 17: Relay split across lookup relays + regression guard + collaborator settings
+      // preservation + create-and-add collision rejection.
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const collabB = 'c'.repeat(64);
+      const { getEventLookupRelayUrls } = await import('@/config/relays');
+      const { NPool } = await import('@nostrify/nostrify');
+      const lookupRelays = getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] });
+      const nosLol = 'wss://nos.lol';
+      expect(lookupRelays).toContain(nosLol);
+
+      // Subcase A: Collaborator's newer queue lives ONLY on wss://nos.lol (5th lookup relay) ->
+      // passing relays: lookupRelays preserves new-clip instead of reverting to old-clip!
+      const splitPool = new NPool({
+        open: (url) => ({
+          query: async () => [],
+          event: async () => {},
+          async *req(filters) {
+            const isDeletion = filters.some((f) => f.kinds?.includes(5));
+            const authors = filters[0]?.authors ?? [];
+            if (!isDeletion) {
+              if (url === nosLol && authors.includes(OTHER_PUBKEY)) {
+                yield ['EVENT', 'sub', collabNewerQueue];
+              } else if (authors.includes(TEST_PUBKEY)) {
+                yield ['EVENT', 'sub', collabOwnerRev];
+              }
+            }
+            yield ['EOSE', 'sub'];
+          },
+          close: async () => {},
+        }),
+        reqRouter: buildReqRouter({ relayUrl: 'wss://relay.divine.video', relayUrls: ['wss://relay.divine.video'] }),
+        eventRouter: buildEventRouter({ relayUrl: 'wss://relay.divine.video', relayUrls: ['wss://relay.divine.video'] }),
+      });
+      const splitCached = createCachedNostr(splitPool, {
+        getReadRoutes: buildReqRouter({ relayUrl: 'wss://relay.divine.video', relayUrls: ['wss://relay.divine.video'] }),
+      });
+      mockNostrQuery.mockImplementation((filters, opts) => splitCached.query(filters, opts));
+
+      await createHook.result.current.mutateAsync({
+        mode: 'edit',
+        id: 'collab-rename',
+        name: 'Split Relay Rename',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip` }],
+        relays: lookupRelays,
+        editBase: {
+          ownerCreatedAt: 100,
+          ownerEventId: collabOwnerRev.id,
+          contentCreatedAt: 200,
+          contentEventId: collabNewerQueue.id,
+          contentPubkey: OTHER_PUBKEY,
+          isCollaborative: true,
+          allowedCollaborators: [OTHER_PUBKEY],
+        },
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      const splitTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(splitTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip`,
+      ]);
+      await splitPool.close();
+
+      // Subcase B: Regression guard rejects unexplained regression behind live editBase participant!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      mockNostrQuery.mockResolvedValue([collabOwnerRev]);
+      await expect(
+        createHook.result.current.mutateAsync({
+          mode: 'edit',
+          id: 'collab-rename',
+          name: 'Regressed Rename',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip` }],
+          editBase: {
+            ownerCreatedAt: 100,
+            ownerEventId: collabOwnerRev.id,
+            contentCreatedAt: 200,
+            contentEventId: collabNewerQueue.id,
+            contentPubkey: OTHER_PUBKEY,
+            isCollaborative: true,
+            allowedCollaborators: [OTHER_PUBKEY],
+          },
+        }),
+      ).rejects.toThrow('Could not reconcile list to the latest collaborator revision');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Subcase C: Collaborator replaced [OTHER_PUBKEY -> collabB] while dialog was open ->
+      // rename preserves collabB AND collabB's videos (never restoring OTHER_PUBKEY)!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const ownerReplacedCollab = listEvent({
+        id: '3'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 150,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['collaborative', 'true'],
+          ['collaborator', collabB],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip`],
+        ],
+      });
+      const collabBQueue = listEvent({
+        id: '4'.repeat(64),
+        pubkey: collabB,
+        created_at: 250,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:b-clip`],
+        ],
+      });
+      mockNostrQuery.mockImplementation(async (filters: Array<{ authors?: string[] }>) => {
+        if (filters[0]?.authors?.includes(collabB)) {
+          return [ownerReplacedCollab, collabBQueue];
+        }
+        return [ownerReplacedCollab];
+      });
+      await createHook.result.current.mutateAsync({
+        mode: 'edit',
+        id: 'collab-rename',
+        name: 'Renamed After Replacement',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip` }],
+        editBase: {
+          ownerCreatedAt: 100,
+          ownerEventId: collabOwnerRev.id,
+          contentCreatedAt: 100,
+          contentEventId: collabOwnerRev.id,
+          contentPubkey: TEST_PUBKEY,
+          isCollaborative: true,
+          allowedCollaborators: [OTHER_PUBKEY],
+        },
+      });
+      const replacedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(replacedTags).toContainEqual(['title', 'Renamed After Replacement']);
+      expect(replacedTags).toContainEqual(['collaborative', 'true']);
+      expect(replacedTags.filter((t) => t[0] === 'collaborator').map((t) => t[1])).toEqual([collabB]);
+      expect(replacedTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:b-clip`,
+      ]);
+
+      // Subcase D: Collaboration turned OFF while dialog was open -> rename preserves non-collaborative!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const ownerTurnedOffCollab = listEvent({
+        id: '5'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 180,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:owner-only`],
+        ],
+      });
+      mockNostrQuery.mockResolvedValue([ownerTurnedOffCollab]);
+      await createHook.result.current.mutateAsync({
+        mode: 'edit',
+        id: 'collab-rename',
+        name: 'Renamed After Collab Off',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip` }],
+        editBase: {
+          ownerCreatedAt: 100,
+          ownerEventId: collabOwnerRev.id,
+          contentCreatedAt: 100,
+          contentEventId: collabOwnerRev.id,
+          contentPubkey: TEST_PUBKEY,
+          isCollaborative: true,
+          allowedCollaborators: [OTHER_PUBKEY],
+        },
+      });
+      const offTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(offTags).toContainEqual(['title', 'Renamed After Collab Off']);
+      expect(offTags.some((t) => t[0] === 'collaborative')).toBe(false);
+      expect(offTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:owner-only`,
+      ]);
+
+      // Subcase E: Create-and-add with an ID colliding with an existing collaborative list rejects
+      // cleanly with 0 publications so existing list & collaboration stay intact!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      mockNostrQuery.mockResolvedValue([collabOwnerRev]);
+      await expect(
+        createHook.result.current.mutateAsync({
+          mode: 'create',
+          id: 'collab-rename',
+          name: 'Collab Rename',
+          videoCoordinates: [`${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:requested-vid`],
+        }),
+      ).rejects.toThrow('A list with this identifier already exists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+      resetDeletedSeriesForTests();
+    });
+
+    it('updates list detail caches after revoking collaborators so a subsequent edit cannot restore them', async () => {
+      const queryClient = new QueryClient();
+      const { useCreateVideoList } = await import('./useVideoLists');
+      const initialEvent = listEvent({
+        id: '1'.repeat(64),
+        created_at: 100,
+        tags: [['d', 'my-list'], ['title', 'Cool list'], ['collaborative', 'true'], ['collaborator', OTHER_PUBKEY]],
+      });
+      const list = parseVideoListFromEvent(initialEvent)!;
+      let latestPublishedEvent = initialEvent;
+      mockNostrQuery.mockImplementation(async (filters: Array<{ kinds?: number[] }>) => {
+        if (filters.some((f) => f.kinds?.includes(5))) return [];
+        return [latestPublishedEvent];
+      });
+      mockPublishAsync.mockImplementation(async (event: { kind: number; content: string; tags: string[][] }) => {
+        latestPublishedEvent = listEvent({
+          id: `${mockPublishAsync.mock.calls.length + 1}`.repeat(64),
+          created_at: latestPublishedEvent.created_at + 10,
+          tags: event.tags,
+        });
+        return latestPublishedEvent;
+      });
+      const detailKey = ['list-detail', TEST_PUBKEY, list.id, 'relay-a'];
+      const backupDetailKey = ['list-detail', TEST_PUBKEY, list.id, 'relay-b'];
+      const otherOwnerKey = ['list-detail', OTHER_PUBKEY, list.id, 'relay-a'];
+      queryClient.setQueryData(detailKey, list);
+      queryClient.setQueryData(backupDetailKey, list);
+      queryClient.setQueryData(otherOwnerKey, { ...list, pubkey: OTHER_PUBKEY });
+      const { result } = renderHook(() => useCreateVideoList(), { wrapper: createWrapper(queryClient) });
+
+      await result.current.mutateAsync({ ...list, mode: 'edit', isCollaborative: false, allowedCollaborators: [] });
+
+      const updated = queryClient.getQueryData<VideoList>(detailKey)!;
+      expect(updated).toMatchObject({ isCollaborative: false, allowedCollaborators: [] });
+      expect(queryClient.getQueryData(backupDetailKey)).toEqual(updated);
+      expect(queryClient.getQueryData(otherOwnerKey)).toMatchObject({ isCollaborative: true });
+
+      await result.current.mutateAsync({ ...updated, mode: 'edit', name: 'Renamed' });
+      for (const [event] of mockPublishAsync.mock.calls) {
+        expect(event.tags.filter((tag: string[]) => ['collaborative', 'collaborator'].includes(tag[0]))).toEqual([]);
+      }
+      expect(mockPublishAsync).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -1100,6 +2289,7 @@ describe('useVideoLists hooks', () => {
           ['a', `30005:${TEST_PUBKEY}:to-delete`],
           ['k', '30005'],
         ],
+        expectedPubkey: TEST_PUBKEY,
       });
     });
 
@@ -1229,6 +2419,49 @@ describe('useVideoLists hooks', () => {
         expect.any(Object)
       );
       expect((result.current.data ?? []).every((l) => l.memberCount > 0)).toBe(true);
+    });
+  });
+
+  describe('useDeleteVideoList', () => {
+    it('binds deletion publication to expectedPubkey and leaves caches unchanged on signer mismatch', async () => {
+      const { getLocalSeriesDeletedAt, resetDeletedSeriesForTests } = await import('@/lib/seriesDiscoveryCache');
+      resetDeletedSeriesForTests();
+      const { useDeleteVideoList } = await import('./useVideoLists');
+
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      });
+      const existingList = {
+        id: 'my-series',
+        name: 'My Series',
+        pubkey: TEST_PUBKEY,
+        createdAt: 100,
+        members: [],
+        memberCount: 0,
+        videoCoordinates: [],
+        public: true,
+        sourceTags: [['d', 'my-series'], ['series', 'true']],
+      };
+      queryClient.setQueryData(['video-lists', TEST_PUBKEY], [existingList]);
+
+      mockPublishAsync.mockRejectedValueOnce(new Error('Active account changed before publish'));
+
+      const wrapper = ({ children }: { children: React.ReactNode }) =>
+        React.createElement(QueryClientProvider, { client: queryClient }, children);
+      const { result } = renderHook(() => useDeleteVideoList(), { wrapper });
+
+      await expect(
+        result.current.mutateAsync({ listId: 'my-series', ownerPubkey: TEST_PUBKEY }),
+      ).rejects.toThrow('Active account changed before publish');
+
+      expect(mockPublishAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: 5,
+          expectedPubkey: TEST_PUBKEY,
+        }),
+      );
+      expect(queryClient.getQueryData(['video-lists', TEST_PUBKEY])).toEqual([existingList]);
+      expect(getLocalSeriesDeletedAt(`30005:${TEST_PUBKEY}:my-series`)).toBeUndefined();
     });
   });
 });

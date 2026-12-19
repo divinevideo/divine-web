@@ -109,11 +109,9 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
             const playHref = hasVerifiedPosition
               ? buildSeriesPlayUrl(series.pubkey, series.listId, {
                   listIndex: preview.listIndex,
+                  episodeCoordinate: preview.episodeCoordinate,
                 })
               : seriesHref;
-            const linkState = hasVerifiedPosition && preview.episodeCoordinate
-              ? { seriesEpisodeCoordinate: preview.episodeCoordinate }
-              : undefined;
             const baseAriaName = epLabel
               ? (preview.title ? `${epLabel} ${preview.title}` : epLabel)
               : (preview.title || series.title);
@@ -128,7 +126,6 @@ export function SeriesDiscoveryRow({ series, watchedAddresses }: SeriesDiscovery
               <Link
                 key={`${preview.videoId}-${preview.number ?? idx}`}
                 to={playHref}
-                state={linkState}
                 aria-label={ariaName}
                 data-next-unwatched={isNextUnwatched ? 'true' : undefined}
                 className="group block w-32 shrink-0 space-y-1.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-36"
