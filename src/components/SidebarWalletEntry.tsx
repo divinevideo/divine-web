@@ -21,9 +21,10 @@ interface SidebarWalletEntryProps {
 }
 
 export function SidebarWalletEntry({ className, children }: SidebarWalletEntryProps) {
+  // Set by a click. Dismissing the loading notice clears it: nothing is then left mounted to
+  // catch a download that fails later, which would reload the page under someone who has
+  // moved on to something else.
   const [requested, setRequested] = useState(false);
-  // Whether the click that asked for the panel still stands when its code arrives.
-  const [wanted, setWanted] = useState(true);
 
   if (!requested) {
     return (
@@ -35,10 +36,10 @@ export function SidebarWalletEntry({ className, children }: SidebarWalletEntryPr
 
   const renderWhileLoading = (busy: boolean) => (
     <>
-      <button type="button" className={className} aria-busy={busy} onClick={() => setWanted(true)}>
+      <button type="button" className={className} aria-busy={busy}>
         {children}
       </button>
-      <LazyOverlay open={wanted} onClose={() => setWanted(false)}>
+      <LazyOverlay onClose={() => setRequested(false)}>
         <WalletPanelLoadState />
       </LazyOverlay>
     </>
@@ -47,7 +48,7 @@ export function SidebarWalletEntry({ className, children }: SidebarWalletEntryPr
   return (
     <ErrorBoundary fallback={renderWhileLoading(false)}>
       <Suspense fallback={renderWhileLoading(true)}>
-        <WalletModal defaultOpen={wanted}>
+        <WalletModal defaultOpen>
           <button type="button" className={className}>
             {children}
           </button>

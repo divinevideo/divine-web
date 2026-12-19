@@ -89,6 +89,24 @@ describe('SidebarWalletEntry', { timeout: 30_000 }, () => {
     expect(await screen.findByText('synthetic wallet panel', undefined, SLOW)).toBeVisible();
   });
 
+  it('does not reload the page when the code fails after the loading notice was dismissed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { reloadAfterModuleLoadFailure } = await import('@/lib/moduleLoadRecovery');
+    fireEvent.click(await renderEntry());
+    fireEvent.keyDown(await screen.findByRole('dialog', undefined, SLOW), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('Loading…')).not.toBeInTheDocument(), SLOW);
+
+    // The person has moved on to something else by the time the download fails.
+    panelCode.fails = true;
+    panelCode.arrive();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reloadAfterModuleLoadFailure).not.toHaveBeenCalled();
+
+    // The next click still finds out, and offers the reload itself.
+    fireEvent.click(screen.getByRole('button', { name: 'Wallet', hidden: true }));
+    expect(await screen.findByText("This didn't load.", undefined, SLOW)).toBeVisible();
+  });
+
   it('offers a reload when the code cannot be fetched, and keeps the button', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     fireEvent.click(await renderEntry());
