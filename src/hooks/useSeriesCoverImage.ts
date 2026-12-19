@@ -8,8 +8,8 @@ import { useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreferenc
 import { useAppContext } from '@/hooks/useAppContext';
 import { fetchSeriesCoverEpisode, getSeriesCoverImageUrl } from '@/lib/seriesCover';
 
-export function seriesCoverQueryKey(coordinate: string) {
-  return ['series-cover', coordinate] as const;
+export function seriesCoverQueryKey(apiUrl: string, coordinate: string) {
+  return ['series-cover', apiUrl, coordinate] as const;
 }
 
 /**
@@ -24,13 +24,8 @@ export function useSeriesCoverImage(coordinate: string): string | undefined {
   const discoveredAgeRestrictedIds = useDiscoveredAgeRestrictedIds();
 
   const { data: episode } = useQuery({
-    queryKey: seriesCoverQueryKey(coordinate),
-    queryFn: ({ signal }) => fetchSeriesCoverEpisode(
-      apiUrl,
-      nostr,
-      coordinate,
-      AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-    ),
+    queryKey: seriesCoverQueryKey(apiUrl, coordinate),
+    queryFn: ({ signal }) => fetchSeriesCoverEpisode(apiUrl, nostr, coordinate, signal),
     staleTime: 60000,
     gcTime: 300000,
   });

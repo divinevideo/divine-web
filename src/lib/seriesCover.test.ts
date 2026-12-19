@@ -69,7 +69,7 @@ describe('fetchSeriesCoverEpisode', () => {
 
     const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
 
-    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, signal);
+    expect(mockFetchVideoById).toHaveBeenCalledWith(API, 'episode-2', undefined, expect.any(AbortSignal));
     expect(episode).toMatchObject({ pubkey: CREATOR, vineId: 'episode-2', ageRestricted: true });
     expect(mockFetchListVideos).not.toHaveBeenCalled();
   });
@@ -88,7 +88,7 @@ describe('fetchSeriesCoverEpisode', () => {
 
     const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
 
-    expect(mockFetchListVideos).toHaveBeenCalledWith(nostr, [{ type: 'a', value: COVER }], signal);
+    expect(mockFetchListVideos).toHaveBeenCalledWith(nostr, [{ type: 'a', value: COVER }], expect.any(AbortSignal));
     expect(episode?.pubkey).toBe(CREATOR);
   });
 
@@ -100,6 +100,37 @@ describe('fetchSeriesCoverEpisode', () => {
 
     expect(mockFetchVideoById).not.toHaveBeenCalled();
     expect(episode?.vineId).toBe('episode-2');
+  });
+
+  it('gives the relay its own deadline after Funnelcake runs out of time', async () => {
+    vi.useFakeTimers();
+    try {
+      mockFetchVideoById.mockImplementation((_api, _id, _pubkey, restSignal: AbortSignal) => new Promise((resolve) => {
+        restSignal.addEventListener('abort', () => resolve(null));
+      }));
+      mockFetchListVideos.mockResolvedValue([video()]);
+
+      const pending = fetchSeriesCoverEpisode(API, nostr, COVER, signal);
+      await vi.advanceTimersByTimeAsync(6000);
+      const episode = await pending;
+
+      expect(mockFetchVideoById.mock.calls[0][3].aborted).toBe(true);
+      expect(mockFetchListVideos.mock.calls[0][2].aborted).toBe(false);
+      expect(episode?.vineId).toBe('episode-2');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops both sources when the caller aborts', async () => {
+    const controller = new AbortController();
+    mockFetchVideoById.mockResolvedValue(null);
+    controller.abort();
+
+    await fetchSeriesCoverEpisode(API, nostr, COVER, controller.signal);
+
+    expect(mockFetchVideoById.mock.calls[0][3].aborted).toBe(true);
+    expect(mockFetchListVideos.mock.calls[0][2].aborted).toBe(true);
   });
 
   it('finds nothing when neither source has the episode', async () => {

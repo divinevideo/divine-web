@@ -12,6 +12,8 @@ import { parseVideoCoordinate } from '@/lib/videoCoordinates';
 import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
+const SOURCE_TIMEOUT_MS = 6000;
+
 type NostrQuerier = {
   query: (filters: NostrFilter[], options: { signal: AbortSignal }) => Promise<NostrEvent[]>;
 };
@@ -30,6 +32,11 @@ function isCoverEpisode(video: ParsedVideoData | null, pubkey: string, dTag: str
  * `/api/videos/{id}` matches a `d` tag across every account, so a video by
  * anyone but the address' owner is not the cover; the relay, which reads the
  * exact address, covers that miss and a Funnelcake outage.
+ *
+ * A relay answer carries the episode's own content warnings but not
+ * Funnelcake's age restriction, as on the series page, which reads its
+ * episodes the same way. Restricted media refuses a request without an auth
+ * header, so such a cover fails to load and the fallback is drawn.
  */
 export async function fetchSeriesCoverEpisode(
   apiUrl: string,
@@ -41,13 +48,16 @@ export async function fetchSeriesCoverEpisode(
   if (!address) return null;
   const pubkey = address.pubkey.toLowerCase();
 
+  // Each source gets its own deadline: a Funnelcake that hangs must not use up the relay's.
+  const deadline = () => AbortSignal.any([signal, AbortSignal.timeout(SOURCE_TIMEOUT_MS)]);
+
   if (isFunnelcakeAvailable(apiUrl)) {
-    const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal);
+    const raw = await fetchVideoById(apiUrl, address.dTag, undefined, deadline());
     const video = raw ? transformFunnelcakeVideo(raw) : null;
     if (isCoverEpisode(video, pubkey, address.dTag)) return video;
   }
 
-  const [video] = await fetchListVideos(nostr, [{ type: 'a', value: coordinate }], signal);
+  const [video] = await fetchListVideos(nostr, [{ type: 'a', value: coordinate }], deadline());
   return isCoverEpisode(video ?? null, pubkey, address.dTag) ? video : null;
 }
 

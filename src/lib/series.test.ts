@@ -282,6 +282,14 @@ describe('getSeriesCoverCoordinate', () => {
     expect(list && getSeriesCoverCoordinate(list)).toBe(episodes[1]);
   });
 
+  it('reads the older thumbnail-event name the same way', () => {
+    const list = parseVideoListFromEvent({
+      id: '1'.repeat(64), pubkey: CREATOR, kind: SERIES_LIST_KIND, created_at: 10, content: '', sig: '2'.repeat(128),
+      tags: [['d', 'my-series'], ['series', 'true'], ['thumbnail-event', episodes[0]], ...episodes.map((value) => ['a', value])],
+    });
+    expect(list && getSeriesCoverCoordinate(list)).toBe(episodes[0]);
+  });
+
   it('has no chosen cover without a thumbnail tag', () => {
     expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: episodes }))).toBeNull();
   });

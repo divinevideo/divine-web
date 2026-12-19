@@ -119,7 +119,8 @@ export function getSeriesEpisodeCoordinates(list: VideoList): string[] {
  * The episode the creator chose as the series' cover, as its address, or null.
  *
  * The app stores the choice in the list's `thumbnail` tag as the episode's
- * address and publishes no `image` for it, so the cover is drawn from the
+ * address (the older `thumbnail-event` name is read the same way) and
+ * publishes no `image` for it, so the cover is drawn from the
  * episode and carries that episode's content warnings. Only one of the series'
  * own episodes counts: a chosen episode that left the series, an event id, or
  * another creator's video leaves the series without a chosen cover.
