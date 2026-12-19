@@ -47,7 +47,7 @@ const RETRY_MS = 2 * 60_000;
  * answer after this stopped waiting, if the same unmarked hosted account is
  * current. The caller must confirm that the account may receive again.
  */
-export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLate?: () => void): void {
+export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLate?: (pubkey: string) => void): void {
   const { user, signer, isHostedAccount, isAuthPending } = useCurrentUser();
   const pubkey = user?.pubkey;
   const promptsOnUse = user?.method === 'extension' || user?.method === 'bunker';
@@ -55,12 +55,12 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
   const recoveryPubkey = isHostedAccount && !markedMinor && !promptsOnUse ? pubkey : undefined;
   const finishedLate = useRef({ pubkey: recoveryPubkey, callback: onFinishedLate, isAuthPending });
   finishedLate.current = { pubkey: recoveryPubkey, callback: onFinishedLate, isAuthPending };
-  const pendingRecovery = useRef<string>();
+  const pendingRecovery = useRef(new Set<string>());
   useEffect(() => {
     if (isAuthPending) return;
-    const pendingPubkey = pendingRecovery.current;
-    pendingRecovery.current = undefined;
-    if (pendingPubkey && pendingPubkey === recoveryPubkey) finishedLate.current.callback?.();
+    const account = recoveryPubkey && pendingRecovery.current.has(recoveryPubkey) ? recoveryPubkey : undefined;
+    pendingRecovery.current.clear();
+    if (account) finishedLate.current.callback?.(account);
   }, [isAuthPending, recoveryPubkey]);
 
   // Counts registration requests that ended for the current account. Each one
@@ -78,8 +78,8 @@ export function useLightningAddressRetraction(markedMinor: boolean, onFinishedLa
     let timer: ReturnType<typeof setTimeout> | undefined;
     const recoverIfEligible = () => {
       const recovery = finishedLate.current;
-      if (recovery.pubkey === pubkey) recovery.callback?.();
-      else if (recovery.isAuthPending) pendingRecovery.current = pubkey;
+      if (recovery.pubkey === pubkey) recovery.callback?.(pubkey);
+      else if (recovery.isAuthPending) pendingRecovery.current.add(pubkey);
     };
 
     const attempt = async () => {

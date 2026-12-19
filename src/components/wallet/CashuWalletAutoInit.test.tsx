@@ -10,14 +10,18 @@ const mocks = vi.hoisted(() => ({
   resume: vi.fn(async () => {}),
   openWallet: vi.fn(),
   minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
-  addressRetraction: [] as Array<{ markedMinor: boolean; onFinishedLate?: () => void }>,
-  syncLightningAddress: vi.fn(async () => 0),
+  addressRetraction: [] as Array<{ markedMinor: boolean; onFinishedLate?: (pubkey: string) => void }>,
+  recoverLightningAddress: vi.fn(),
 }));
 
 vi.mock('@/hooks/useCashuWallet', () => ({
   useCashuWallet: (options?: { autoLoad?: boolean; active?: boolean }) => {
     mocks.walletOptions.push(options);
-    return { restricted: mocks.restricted, openWallet: mocks.openWallet };
+    return {
+      restricted: mocks.restricted,
+      openWallet: mocks.openWallet,
+      recoverLightningAddress: mocks.recoverLightningAddress,
+    };
   },
 }));
 vi.mock('@/hooks/useNutzapRetraction', () => ({
@@ -28,7 +32,7 @@ vi.mock('@/hooks/useNutzapRetraction', () => ({
 
 vi.mock('@/hooks/useProtectedMinorStatus', () => ({ useProtectedMinorStatus: () => mocks.minor }));
 vi.mock('@/hooks/useLightningAddressRetraction', () => ({
-  useLightningAddressRetraction: (markedMinor: boolean, onFinishedLate?: () => void) => {
+  useLightningAddressRetraction: (markedMinor: boolean, onFinishedLate?: (pubkey: string) => void) => {
     mocks.addressRetraction.push({ markedMinor, onFinishedLate });
   },
 }));
@@ -41,8 +45,8 @@ beforeEach(() => {
   mocks.retraction.length = 0;
   mocks.resume.mockClear();
   mocks.openWallet.mockReset();
-  mocks.syncLightningAddress.mockClear();
-  mocks.openWallet.mockResolvedValue({ resume: mocks.resume, syncLightningAddress: mocks.syncLightningAddress });
+  mocks.recoverLightningAddress.mockClear();
+  mocks.openWallet.mockResolvedValue({ resume: mocks.resume });
 });
 
 describe('CashuWalletAutoInit', () => {
@@ -78,18 +82,12 @@ describe('CashuWalletAutoInit', () => {
     expect(mocks.addressRetraction.map((call) => call.markedMinor)).toEqual([true]);
   });
 
-  it('has the wallet register again when a removal went through after the mark was lifted', async () => {
+  it('queues recovery for the account whose removal finished late', () => {
     render(<CashuWalletAutoInit />);
-    mocks.addressRetraction[0].onFinishedLate!();
-    await waitFor(() => expect(mocks.syncLightningAddress).toHaveBeenCalledWith({ afterCurrent: true }));
-  });
-
-  it('registers nothing after a late removal for an account that may not have a wallet', async () => {
-    mocks.openWallet.mockResolvedValue(null);
-    render(<CashuWalletAutoInit />);
-    mocks.addressRetraction[0].onFinishedLate!();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
+    const pubkey = 'a'.repeat(64);
+    mocks.addressRetraction[0].onFinishedLate!(pubkey);
+    expect(mocks.recoverLightningAddress).toHaveBeenCalledWith(pubkey);
+    expect(mocks.openWallet).not.toHaveBeenCalled();
   });
 
   it.each([

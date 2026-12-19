@@ -184,6 +184,7 @@ export interface UseCashuWalletResult {
    * since it last rendered, where `wallet` may be out of date.
    */
   openWallet: () => Promise<CashuWallet | null>;
+  recoverLightningAddress: (pubkey: string) => void;
   wallet: CashuWallet | null;
   snapshot: WalletSnapshot;
   /** Read the wallet from the relay, creating it if there is none. Safe to call repeatedly. */
@@ -235,6 +236,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   const wallet = available && loaded && loaded.pubkey === pubkey && loaded.promptsOnUse === promptsOnUse
     ? loaded.wallet
     : null;
+  const [recoveryPubkey, recoverLightningAddress] = useState<string>();
 
   useEffect(() => {
     if (!available || !pubkey || !signer) {
@@ -329,8 +331,19 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     }
   }, [options.autoLoad, wallet, promptsOnUse, load]);
 
+  useEffect(() => {
+    if (!recoveryPubkey || isAuthPending) return;
+    if (pubkey !== recoveryPubkey || !isHostedAccount || isMinor || promptsOnUse) {
+      recoverLightningAddress(undefined);
+      return;
+    }
+    if (!wallet) return;
+    recoverLightningAddress(undefined);
+    void wallet.syncLightningAddress({ afterCurrent: true }).catch(() => undefined);
+  }, [recoveryPubkey, isAuthPending, pubkey, isHostedAccount, isMinor, promptsOnUse, wallet]);
+
   return useMemo(
-    () => ({ available, restricted, checkFailed, confirmStanding, openWallet, wallet, snapshot, load }),
+    () => ({ available, restricted, checkFailed, confirmStanding, openWallet, recoverLightningAddress, wallet, snapshot, load }),
     [available, restricted, checkFailed, confirmStanding, openWallet, wallet, snapshot, load],
   );
 }

@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrSigner } from '@nostrify/nostrify';
 
@@ -257,6 +257,32 @@ describe('Lightning address', () => {
     await deps.signer?.nip44?.decrypt(mocks.pubkey!, 'ciphertext');
     expect(hostedDecrypt).toHaveBeenCalledTimes(1);
     expect(extensionDecrypt).not.toHaveBeenCalled();
+  });
+
+  it.each(['hosted', 'extension', 'other hosted account'])('waits for an eligible wallet before restoring (%s)', async (next) => {
+    mocks.hosted = true;
+    mocks.lightningAddressApiUrl = 'https://names.example';
+    mocks.enforcement = 'unknown';
+    const pubkey = mocks.pubkey!;
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    act(() => result.current.recoverLightningAddress(pubkey));
+    expect(result.current.wallet).toBeNull();
+    expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
+
+    mocks.pubkey = undefined;
+    mocks.authPending = true;
+    rerender();
+    mocks.pubkey = next === 'other hosted account' ? 'bb'.repeat(32) : pubkey;
+    mocks.authPending = false;
+    mocks.enforcement = 'clear';
+    mocks.hosted = next !== 'extension';
+    mocks.method = next === 'extension' ? 'extension' : 'nsec';
+    rerender();
+
+    await waitFor(() => expect(result.current.wallet).not.toBeNull());
+    if (next === 'hosted') expect(mocks.syncLightningAddress).toHaveBeenCalledWith({ afterCurrent: true });
+    else expect(mocks.syncLightningAddress).not.toHaveBeenCalled();
+    expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
   it.each([

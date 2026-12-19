@@ -198,7 +198,7 @@ export function createLightningAddressApi(options: {
 
     async unregister(pubkey, stillWanted = () => true) {
       const { status, body } = await request('DELETE', '/api/lightning/wallet', undefined, { pubkey, stillWanted });
-      if (status !== 200 || typeof body.removed !== 'boolean') {
+      if (status !== 200 || body.ok !== true || typeof body.removed !== 'boolean') {
         throw new LightningAddressError(`Registration could not be removed (${status})`);
       }
       return body.removed;

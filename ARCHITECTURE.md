@@ -732,8 +732,9 @@ holds no Lightning or network code.
   registration until the hook next runs. If the mark is lifted while a
   removal is on its way, the wallet registers again after a successful or
   unanswered removal if the same hosted account is still current and allowed
-  to receive. A removal that finishes during sign-in resolution waits for
-  the same account to return. When Lightning is configured, changing
+  to receive. Recovery waits for the same hosted account's wallet to become
+  available without opening a wallet or initiating a standing check of its
+  own. When Lightning is configured, changing
   whether the signer prompts replaces the wallet instance so background
   work cannot invoke the prompting signer. Resuming a paused hosted
   wallet queues a fresh registration sync after any sync already running,

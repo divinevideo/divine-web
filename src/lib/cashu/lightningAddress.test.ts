@@ -286,6 +286,8 @@ describe('unregister', () => {
     ['an error answer that claims it was removed', () => Response.json({ ok: false, removed: true }, { status: 500 })],
     ['a refused signature', () => Response.json({ ok: false, error: 'Event too old' }, { status: 401 })],
     ['an answer that does not say what happened', () => Response.json({ ok: true })],
+    ['a 200 response reporting failure', () => Response.json({ ok: false, removed: false })],
+    ['a 200 response without confirmation', () => Response.json({ removed: false })],
   ])('throws on %s, so a failure is never read as removed', async (_label, respond) => {
     const { api } = harness(respond);
     await expect(api.unregister(v.NOSTR_PUBKEY)).rejects.toBeInstanceOf(LightningAddressError);

@@ -13,7 +13,7 @@ import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
  * minor, it also removes the account's Lightning address registration.
  */
 export function CashuWalletAutoInit() {
-  const { restricted, openWallet } = useCashuWallet({ autoLoad: true });
+  const { restricted, openWallet, recoverLightningAddress } = useCashuWallet({ autoLoad: true });
   // `openWallet` answers only for an account that may have a wallet, so this
   // puts a record back only where one belongs.
   useNutzapRetraction(restricted, () => {
@@ -23,12 +23,6 @@ export function CashuWalletAutoInit() {
   // resolve a suspended or banned account, and their registration comes back
   // into use when the restriction ends.
   const minor = useProtectedMinorStatus();
-  useLightningAddressRetraction(minor.isKnown && minor.state === 'protected', () => {
-    // A removal went through after it stopped being waited for, which is what
-    // happens when the mark is lifted mid-request. `openWallet` answers only
-    // for an account that may have a wallet now, so this registers again only
-    // where an address belongs.
-    void openWallet().then((wallet) => wallet?.syncLightningAddress({ afterCurrent: true })).catch(() => undefined);
-  });
+  useLightningAddressRetraction(minor.isKnown && minor.state === 'protected', recoverLightningAddress);
   return null;
 }
