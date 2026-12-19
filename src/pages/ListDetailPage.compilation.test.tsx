@@ -1,6 +1,6 @@
 // ABOUTME: Integration tests exercising ListDetailPage with the real useCompilationFullscreen hook and createCachedNostr
 
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -709,6 +709,97 @@ describe('ListDetailPage compilation playback reconciliation', () => {
       view.unmount();
     } finally {
       timeoutSpy.mockRestore();
+      await pool.close();
+    }
+  });
+
+  it('recovers Play all after an incomplete collaborator read even within the 60s staleTime without autoplaying partial data', async () => {
+    const primary = 'wss://relay.divine.video';
+    let relayHealthy = false;
+    let participantRequests = 0;
+
+    const pool = new NPool({
+      open: () => ({
+        query: async () => [],
+        event: async () => {},
+        async *req(filters: NostrFilter[]): AsyncIterable<NostrRelayEVENT | NostrRelayEOSE> {
+          const isDeletion = filters.some((f) => f.kinds?.includes(5));
+          const authors = filters[0]?.authors ?? [];
+          if (!isDeletion && authors.includes(COLLABORATOR)) {
+            participantRequests += 1;
+            if (!relayHealthy) {
+              yield ['CLOSED', 'sub', 'error: overloaded'] as unknown as NostrRelayEOSE;
+              return;
+            }
+            yield ['EVENT', 'sub', owner100] as NostrRelayEVENT;
+            yield ['EVENT', 'sub', collaborator200] as NostrRelayEVENT;
+            yield ['EOSE', 'sub'] as NostrRelayEOSE;
+            return;
+          }
+          if (!isDeletion) {
+            yield ['EVENT', 'sub', owner100] as NostrRelayEVENT;
+          }
+          yield ['EOSE', 'sub'] as NostrRelayEOSE;
+        },
+        close: async () => {},
+      }),
+      reqRouter: (filters) => new Map([[primary, filters]]),
+      eventRouter: () => [primary],
+    });
+    const cachedClient = createCachedNostr(pool, {
+      getReadRoutes: (filters) => new Map([[primary, filters]]),
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    // Match the app's 60-second staleTime so navigation alone would otherwise serve the warm
+    // unreconciled snapshot without refetching.
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000 },
+      },
+    });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[`/list/${OWNER}/list-1`]}>
+          <Routes>
+            <Route path="/list/:pubkey/:listId" element={<ListDetailPage />} />
+            <Route path="/list/:pubkey/:listId/play" element={<ListDetailPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    try {
+      // Initial grid load fails strict participant reconciliation -> partial owner grid renders.
+      expect(await screen.findByText('Provisional Owner 100')).toBeInTheDocument();
+      expect(await screen.findByText(oldClipId)).toBeInTheDocument();
+      expect(mockEnterFullscreen).not.toHaveBeenCalled();
+
+      // Clicking Play all while relay is STILL broken retries reconciliation, navigates to /play,
+      // keeps partial grid visible, and opens ZERO times.
+      const beforeFirstClick = participantRequests;
+      fireEvent.click(screen.getByRole('button', { name: 'common.playAll' }));
+      await waitFor(() => expect(participantRequests).toBeGreaterThan(beforeFirstClick));
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(mockEnterFullscreen).not.toHaveBeenCalled();
+
+      // Once relay recovers, clicking Play all retries strict reconciliation even inside the
+      // 60s staleTime window and opens fullscreen ONCE with the winning collaborator queue!
+      relayHealthy = true;
+      fireEvent.click(screen.getByRole('button', { name: 'common.playAll' }));
+
+      expect(await screen.findByText('Collaborator Update 200')).toBeInTheDocument();
+      await waitFor(() => expect(mockEnterFullscreen).toHaveBeenCalledTimes(1));
+      expect(mockEnterFullscreen).toHaveBeenCalledWith(
+        [expect.objectContaining({ id: newClipId })],
+        0,
+        undefined,
+      );
+      view.unmount();
+    } finally {
       await pool.close();
     }
   });

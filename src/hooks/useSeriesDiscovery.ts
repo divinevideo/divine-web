@@ -127,18 +127,23 @@ function resolvePreviewModerationHashes(
     const thumbHash = divineMediaHash(renderedThumbnail);
     if (thumbHash) {
       requiredHashes.add(thumbHash);
-    } else if (renditions.length > 1) {
-      const matchedRenditionImages = new Set<string>();
+    } else {
+      // Unhashed thumbnails (including top-level image/thumb tags or REST fallbacks) must be
+      // unambiguously associated with the selected `imeta` rendition.
+      if (renditions.length === 0) {
+        return null;
+      }
+      const boundImages = new Set<string>();
       for (const tag of renditions) {
         const urls = extractImetaFieldValues(tag, 'url');
         if (urls.length === 1 && readMediaUrl(urls[0])?.parsed.href === selectedSource.parsed.href) {
           for (const img of extractImetaFieldValues(tag, 'image')) {
             const parsedImg = readMediaUrl(img);
-            if (parsedImg) matchedRenditionImages.add(parsedImg.parsed.href);
+            if (parsedImg) boundImages.add(parsedImg.parsed.href);
           }
         }
       }
-      if (!matchedRenditionImages.has(thumbParsed.parsed.href)) {
+      if (!boundImages.has(thumbParsed.parsed.href)) {
         return null;
       }
     }

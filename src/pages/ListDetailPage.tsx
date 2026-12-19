@@ -52,7 +52,7 @@ import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { fetchListVideos } from '@/lib/listVideos';
 import { resolveListPermissions } from '@/lib/listPermissions';
-import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
+import { buildCompilationPlaybackUrl, parseCompilationPlaybackParams } from '@/lib/compilationPlayback';
 
 const PlayOrderIcon = ({ order }: { order?: PlayOrder }) => {
   switch (order) {
@@ -731,6 +731,49 @@ export default function ListDetailPage() {
   const compilationUrl = compilationVideos.length > 0
     ? buildCompilationPlaybackUrl(`${location.pathname}${location.search}`, { start: 0 })
     : null;
+  const isCompilationPlayRoute = useMemo(
+    () => parseCompilationPlaybackParams(searchParams, {
+      pathname: location.pathname,
+      hash: location.hash,
+    }).play,
+    [location.hash, location.pathname, searchParams],
+  );
+  // If the viewer navigates to a compilation play route while a warm cached snapshot has
+  // incomplete collaborator reconciliation (e.g. from an earlier degraded grid load within
+  // staleTime), retry strict reconciliation once so Play all recovers when relays are healthy.
+  const retriedUnreconciledPlayRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (
+      isCompilationReconciled
+      || !isCompilationPlayRoute
+      || preferredEpisodeCoordinate
+      || listFetching
+      || listFetchedAfterMount
+      || !pubkey
+      || !listId
+    ) {
+      return;
+    }
+    const retryKey = `${pubkey}:${listId}:${location.pathname}:${location.search}:${location.hash}`;
+    if (retriedUnreconciledPlayRef.current === retryKey) return;
+    retriedUnreconciledPlayRef.current = retryKey;
+    if (typeof refetchList === 'function') {
+      void refetchList();
+    }
+  }, [
+    isCompilationPlayRoute,
+    isCompilationReconciled,
+    listFetchedAfterMount,
+    listFetching,
+    listId,
+    location.hash,
+    location.pathname,
+    location.search,
+    preferredEpisodeCoordinate,
+    pubkey,
+    refetchList,
+  ]);
+
   const [settledCompilationRouteKey, setSettledCompilationRouteKey] = useState<string | null>(null);
   useEffect(() => {
     if (!routeKey || !list || listError || !isCompilationReconciled) {
@@ -1047,7 +1090,12 @@ export default function ListDetailPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => navigate(compilationUrl, { ownerPubkey: listOwnerPubkey || list.pubkey })}
+                    onClick={() => {
+                      if (!isCompilationReconciled && typeof refetchList === 'function') {
+                        void refetchList();
+                      }
+                      navigate(compilationUrl, { ownerPubkey: listOwnerPubkey || list.pubkey });
+                    }}
                   >
                     <Play className="mr-2 h-4 w-4" weight="fill" />
                     {t('common.playAll')}

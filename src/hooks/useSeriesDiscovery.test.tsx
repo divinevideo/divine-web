@@ -1690,9 +1690,14 @@ describe('useSeriesDiscovery', () => {
     const epDivinePrimaryId = 'a'.repeat(64);
     const epExternalNoHashId = 'b'.repeat(64);
     const epCrossThumbId = 'c'.repeat(64);
+    const epUnboundFallbackId = 'd'.repeat(64);
+    const checkedModerationUrls: string[] = [];
 
     mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
+      if (url.startsWith('https://moderation-api.divine.video/check-result/')) {
+        checkedModerationUrls.push(url);
+      }
       if (url.includes('/api/v2/lists/discover')) {
         return {
           ok: true,
@@ -1704,7 +1709,7 @@ describe('useSeriesDiscovery', () => {
               d_tag: 'multi-rendition-series',
               title: 'Multi Rendition Series',
               description: '',
-              item_count: 3,
+              item_count: 4,
               member_count: 0,
               is_series: true,
               updated_at: 200,
@@ -1712,6 +1717,7 @@ describe('useSeriesDiscovery', () => {
                 { id: epDivinePrimaryId, pubkey: CREATOR, title: 'Primary Age', thumbnail: `https://media.divine.video/${primaryAgeSha}.jpg` },
                 { id: epExternalNoHashId, pubkey: CREATOR, title: 'External Unhashed', thumbnail: 'https://cdn.example.test/primary.jpg' },
                 { id: epCrossThumbId, pubkey: CREATOR, title: 'Cross Thumb Age', thumbnail: `https://media.divine.video/${crossThumbAgeSha}.jpg` },
+                { id: epUnboundFallbackId, pubkey: CREATOR, title: 'Unbound REST Thumb', thumbnail: 'https://external.example.test/unbound.jpg' },
               ],
             }],
             pagination: { has_more: false },
@@ -1787,8 +1793,9 @@ describe('useSeriesDiscovery', () => {
         ['imeta', 'url https://cdn.example.test/alt.mp4', 'm video/mp4', `x ${alternateSafeSha}`],
       ],
     };
-    // Episode 3: selected MP4 is alternateSafeSha (SAFE) with NO image tag, so videoParser merges
-    // thumbnail from rendition 2 (crossThumbAgeSha = AGE_RESTRICTED). Must check thumb hash and mask!
+    // Episode 3: selected MP4 is alternateSafeSha (higher-scoring MP4 on media.divine.video with
+    // NO image tag), while a lower-priority alternate webm rendition supplies the cross-rendition
+    // thumbnail (crossThumbAgeSha = AGE_RESTRICTED). Must check BOTH hashes and keep masked!
     const epCrossThumb: NostrEvent = {
       id: epCrossThumbId,
       pubkey: CREATOR,
@@ -1799,8 +1806,25 @@ describe('useSeriesDiscovery', () => {
       tags: [
         ['d', 'ep-3'],
         ['title', 'Cross Thumb Age'],
+        ['imeta', `url https://media.divine.video/${alternateSafeSha}.mp4`, 'm video/mp4', 'dim 1080x1920', `x ${alternateSafeSha}`],
+        ['imeta', 'url https://cdn.example.test/alt.webm', 'm video/webm', `image https://media.divine.video/${crossThumbAgeSha}.jpg`],
+      ],
+    };
+    // Episode 4: single-rendition video passes moderation (alternateSafeSha = SAFE) with NO image
+    // inside imeta, while an unbound top-level external image tag supplies the thumbnail ->
+    // must fail closed and keep the placeholder!
+    const epUnboundFallback: NostrEvent = {
+      id: epUnboundFallbackId,
+      pubkey: CREATOR,
+      kind: 34236,
+      created_at: 100,
+      content: 'Unbound REST Thumb',
+      sig: '9'.repeat(128),
+      tags: [
+        ['d', 'ep-4'],
+        ['title', 'Unbound REST Thumb'],
+        ['image', 'https://external.example.test/unbound.jpg'],
         ['imeta', `url https://media.divine.video/${alternateSafeSha}.mp4`, 'm video/mp4', `x ${alternateSafeSha}`],
-        ['imeta', `url https://media.divine.video/${crossThumbAgeSha}.mp4`, 'm video/mp4', `image https://media.divine.video/${crossThumbAgeSha}.jpg`, `x ${crossThumbAgeSha}`],
       ],
     };
 
@@ -1819,16 +1843,28 @@ describe('useSeriesDiscovery', () => {
           ['a', `34236:${CREATOR}:ep-1`],
           ['a', `34236:${CREATOR}:ep-2`],
           ['a', `34236:${CREATOR}:ep-3`],
+          ['a', `34236:${CREATOR}:ep-4`],
         ],
       }])
-      .mockResolvedValueOnce([epDivinePrimary, epExternalNoHash, epCrossThumb])
+      .mockResolvedValueOnce([epDivinePrimary, epExternalNoHash, epCrossThumb, epUnboundFallback])
       .mockResolvedValueOnce([]);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { result } = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc) });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
 
-    expect(result.current.series[0]?.previews.map((p) => ({
+    const previews = result.current.series[0]?.previews ?? [];
+    // Confirm Episode 3 actually selected the primary safe MP4 while rendering the cross-rendition
+    // thumbnail, and that BOTH hashes were checked!
+    const ep3Preview = previews.find((p) => p.videoId === epCrossThumbId);
+    expect(ep3Preview?.video?.videoUrl).toBe(`https://media.divine.video/${alternateSafeSha}.mp4`);
+    expect(ep3Preview?.thumbnailUrl).toBe(`https://media.divine.video/${crossThumbAgeSha}.jpg`);
+    expect(checkedModerationUrls).toContain(`https://moderation-api.divine.video/check-result/${alternateSafeSha}`);
+    expect(checkedModerationUrls).toContain(`https://moderation-api.divine.video/check-result/${crossThumbAgeSha}`);
+    const ep4Preview = previews.find((p) => p.videoId === epUnboundFallbackId);
+    expect(ep4Preview?.thumbnailUrl).toBe('https://external.example.test/unbound.jpg');
+
+    expect(previews.map((p) => ({
       id: p.videoId,
       moderationVerified: p.moderationVerified,
       maskThumbnail: p.maskThumbnail,
@@ -1837,6 +1873,7 @@ describe('useSeriesDiscovery', () => {
       { id: epDivinePrimaryId, moderationVerified: false, maskThumbnail: true, ageRestricted: true },
       { id: epExternalNoHashId, moderationVerified: false, maskThumbnail: true, ageRestricted: false },
       { id: epCrossThumbId, moderationVerified: false, maskThumbnail: true, ageRestricted: true },
+      { id: epUnboundFallbackId, moderationVerified: false, maskThumbnail: true, ageRestricted: false },
     ]);
   });
 });
