@@ -132,10 +132,21 @@ export function getSeriesEpisodeCoordinates(list: VideoList): string[] {
  */
 export function getSeriesCoverCoordinate(list: VideoList): string | null {
   if (!isSeriesList(list)) return null;
-  const episodes = getSeriesEpisodeCoordinates(list);
+  const chosen = getSeriesChosenCoverCoordinate(list);
+  if (chosen) return chosen;
+  return list.image ? null : getSeriesEpisodeCoordinates(list)[0] ?? null;
+}
+
+/**
+ * The episode the creator chose as the series' cover, or null when they chose
+ * none. Unlike `getSeriesCoverCoordinate` it never falls back to the first
+ * episode, so it tells a deliberate choice from a stand-in: a series with a
+ * stand-in can still be given an `image`.
+ */
+export function getSeriesChosenCoverCoordinate(list: VideoList): string | null {
+  if (!isSeriesList(list)) return null;
   const chosen = list.thumbnailEventId;
-  if (chosen && episodes.includes(chosen)) return chosen;
-  return list.image ? null : episodes[0] ?? null;
+  return chosen && getSeriesEpisodeCoordinates(list).includes(chosen) ? chosen : null;
 }
 
 /**

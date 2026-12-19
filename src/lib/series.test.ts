@@ -10,6 +10,7 @@ import {
   decodeCreatorPubkey,
   extractSeriesCoordinateFromTags,
   filterSeriesEpisodes,
+  getSeriesChosenCoverCoordinate,
   getSeriesCoverCoordinate,
   getSeriesEpisodeCoordinates,
   getSeriesEpisodeNumber,
@@ -253,6 +254,19 @@ describe('getSeriesEpisodeNumber and filterSeriesEpisodes', () => {
     expect(buildSeriesCoordinate(CREATOR.toUpperCase(), 'part-one')).toBe(`30005:${CREATOR}:part-one`);
     expect(buildSeriesPlayUrl(CREATOR, 'my series', { listIndex: 2 })).toBe(`/list/${CREATOR}/my%20series?play=2`);
     expect(buildSeriesPlayUrl(CREATOR, 'my-series')).toBe(`/list/${CREATOR}/my-series/play`);
+  });
+});
+
+describe('getSeriesChosenCoverCoordinate', () => {
+  const episodes = [`34236:${CREATOR}:episode-1`, `34236:${CREATOR}:episode-2`];
+
+  it('names only an episode the creator chose, never the first episode standing in', () => {
+    expect(getSeriesChosenCoverCoordinate(videoList({ videoCoordinates: episodes, thumbnailEventId: episodes[1] }))).toBe(episodes[1]);
+    expect(getSeriesChosenCoverCoordinate(videoList({ videoCoordinates: episodes }))).toBeNull();
+    expect(getSeriesChosenCoverCoordinate(videoList({
+      videoCoordinates: episodes,
+      thumbnailEventId: `34236:${CREATOR}:removed`,
+    }))).toBeNull();
   });
 });
 

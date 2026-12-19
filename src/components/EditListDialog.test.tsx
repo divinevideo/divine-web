@@ -116,6 +116,20 @@ describe('EditListDialog', () => {
     expect(screen.getByLabelText('editListDialog.imageLabel')).toBeInTheDocument();
   });
 
+  it('keeps the image editor for a series whose first episode only stands in as its cover', async () => {
+    const first = `34236:${OWNER}:episode-1`;
+    render(<EditListDialog open onClose={vi.fn()} list={buildList({
+      members: [{ type: 'a', value: first }],
+      videoCoordinates: [first],
+      sourceTags: [['series', 'true']],
+    })} />);
+
+    const image = 'https://example.com/new.jpg';
+    fireEvent.change(screen.getByLabelText('editListDialog.imageLabel'), { target: { value: image } });
+    fireEvent.click(screen.getByRole('button', { name: /editListDialog\.saveButton/ }));
+    await waitFor(() => expect(mockUpdateList).toHaveBeenCalledWith(expect.objectContaining({ image })));
+  });
+
   it('adds no collaborators to a list that has none', async () => {
     render(<EditListDialog open onClose={vi.fn()} list={buildList()} />);
 
