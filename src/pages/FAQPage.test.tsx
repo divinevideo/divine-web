@@ -132,7 +132,10 @@ describe('FAQPage', () => {
       'utf8',
     );
     expect(prerenderedFaq).toContain('125 million classic Vines');
-    expect(prerenderedFaq).toContain('href="/archive"');
+    const staticFaq = new DOMParser().parseFromString(prerenderedFaq, 'text/html');
+    for (const topic of ['classic-vines', 'missing-vine']) {
+      expect(staticFaq.querySelector(`#${topic} a.text-foreground.underline[href="/archive"]`)).not.toBeNull();
+    }
     expect(prerenderedFaq).not.toMatch(/Hundreds of thousands of archived videos/i);
     expect(prerenderedFaq).not.toContain('98,572');
     expect(prerenderedFaq).not.toMatch(/recovery effort is ongoing/i);

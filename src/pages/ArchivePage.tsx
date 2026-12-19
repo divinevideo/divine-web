@@ -136,9 +136,8 @@ export function ArchivePage() {
                 and creator attribution wherever the archive captured them.
               </p>
               <p>
-                Every archived video carries an Archived badge, and unclaimed original creator
-                profiles show Classic Viner until the creator reclaims their account—making it easy
-                to tell pre-AI archive history from new camera-first loops recorded today.
+                The Archived badge identifies original Vines. Creator profiles with archived Vines
+                can show Classic Viner when a join date is unavailable.
               </p>
             </CardContent>
           </Card>
