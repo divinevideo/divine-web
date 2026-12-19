@@ -1372,9 +1372,10 @@ cover from that episode on list cards and the series page, ahead of any
 from Funnelcake, falling back to the relay on lookup misses or outages. A
 permanently removed episode (HTTP 410) has no cover. It shows no thumbnail for an
 episode that is age-restricted or carries a content warning, the same rule as
-the episode strip. Only Funnelcake reports its own age restriction; for an episode
-read from the relay the cover is merely requested without the auth header
-restricted media on Divine's host needs, as on the series page. The hook is
+the episode strip. An episode read from the relay must also receive a public
+media moderation result for its recognized Divine video blob before its cover
+can be drawn. A missing hash, unavailable or invalid result, or restricted or
+removed media leaves the fallback in place. The hook is
 [`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). Every other list keeps drawing its `image` tag.
 
 ## Unwatched Classics

@@ -2,6 +2,7 @@
 // ABOUTME: The cover is drawn from the episode, so it carries that episode's content warnings and age restriction
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import { checkArchiveMedia, divineMediaHash } from '@/lib/archiveMedia';
 import { fetchVideoById, FunnelcakeApiError } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { transformFunnelcakeVideo } from '@/lib/funnelcakeTransform';
@@ -13,6 +14,7 @@ import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
 const RELAY_TIMEOUT_MS = 6000;
+const MODERATION_TIMEOUT_MS = 5000;
 
 type NostrQuerier = {
   query: (filters: NostrFilter[], options: { signal: AbortSignal }) => Promise<NostrEvent[]>;
@@ -33,11 +35,9 @@ function isCoverEpisode(video: ParsedVideoData | null, pubkey: string, dTag: str
  * anyone but the address' owner is not the cover; the relay, which reads the
  * exact address, covers that miss and a Funnelcake outage.
  *
- * A relay answer carries the episode's own content warnings but not
- * Funnelcake's age restriction, as on the series page, which reads its
- * episodes the same way. The cover is requested without an auth header, which
- * restricted media on Divine's host needs; nothing here covers a restricted
- * thumbnail hosted elsewhere.
+ * A relay answer carries the episode's own content warnings but needs a
+ * separate moderation check of its video blob before a cover can be drawn.
+ * If that check is unavailable, the series keeps its fallback.
  */
 export async function fetchSeriesCoverEpisode(
   apiUrl: string,
@@ -68,7 +68,19 @@ export async function fetchSeriesCoverEpisode(
   // The relay's deadline starts here, so a slow Funnelcake cannot use it up.
   const relaySignal = AbortSignal.any([signal, AbortSignal.timeout(RELAY_TIMEOUT_MS)]);
   const [video] = await fetchListVideos(nostr, [{ type: 'a', value: coordinate }], relaySignal);
-  return isCoverEpisode(video ?? null, pubkey, address.dTag) ? video : null;
+  if (!isCoverEpisode(video ?? null, pubkey, address.dTag)) return null;
+  if (!getSeriesCoverImageUrl(video)) return video;
+
+  const hash = divineMediaHash(video.videoUrl);
+  if (!hash) return null;
+  try {
+    const moderationSignal = AbortSignal.any([signal, AbortSignal.timeout(MODERATION_TIMEOUT_MS)]);
+    const decision = await checkArchiveMedia(hash, url => fetch(url, { signal: moderationSignal }));
+    return decision === 'public' ? video : null;
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  }
 }
 
 /**

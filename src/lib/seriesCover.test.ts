@@ -1,6 +1,6 @@
 // ABOUTME: Tests loading a series' chosen cover episode and when its thumbnail may be drawn
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import { FunnelcakeApiError } from '@/lib/funnelcakeClient';
@@ -23,6 +23,7 @@ const API = 'https://api.divine.video';
 const CREATOR = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
 const COVER = `34236:${CREATOR}:episode-2`;
+const MEDIA_HASH = 'c'.repeat(64);
 const nostr = { query: vi.fn() };
 const signal = new AbortController().signal;
 
@@ -48,7 +49,7 @@ function video(overrides: Partial<ParsedVideoData> = {}): ParsedVideoData {
     kind: 34236,
     createdAt: 100,
     content: '',
-    videoUrl: 'https://media.divine.video/episode-2.mp4',
+    videoUrl: `https://media.divine.video/${MEDIA_HASH}.mp4`,
     thumbnailUrl: 'https://media.divine.video/episode-2.jpg',
     hashtags: [],
     vineId: 'episode-2',
@@ -63,6 +64,17 @@ describe('fetchSeriesCoverEpisode', () => {
     vi.clearAllMocks();
     mockIsFunnelcakeAvailable.mockReturnValue(true);
     mockFetchListVideos.mockResolvedValue([]);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      sha256: MEDIA_HASH,
+      status: 'unknown',
+      moderated: false,
+      blocked: false,
+      age_restricted: false,
+    })));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('reads the episode from Funnelcake, with its age restriction', async () => {
@@ -101,6 +113,50 @@ describe('fetchSeriesCoverEpisode', () => {
 
     expect(mockFetchVideoById).not.toHaveBeenCalled();
     expect(episode?.vineId).toBe('episode-2');
+  });
+
+  it('checks relay-sourced covers against the moderation service before drawing them', async () => {
+    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockFetchListVideos.mockResolvedValue([video()]);
+
+    const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
+
+    expect(fetch).toHaveBeenCalledWith(
+      `https://moderation-api.divine.video/check-result/${MEDIA_HASH}`,
+      { signal: expect.any(AbortSignal) },
+    );
+    expect(getSeriesCoverImageUrl(episode)).toBe(video().thumbnailUrl);
+  });
+
+  it.each([
+    { action: 'AGE_RESTRICTED', status: 'age_restricted', age_restricted: true, blocked: false },
+    { action: 'DELETE', status: 'delete', age_restricted: false, blocked: false },
+    { action: 'PERMANENT_BAN', status: 'permanent_ban', age_restricted: false, blocked: true },
+  ])('keeps a relay cover hidden for a $action moderation decision', async (decision) => {
+    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockFetchListVideos.mockResolvedValue([video()]);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      sha256: MEDIA_HASH,
+      moderated: true,
+      quarantined: false,
+      needs_review: false,
+      ...decision,
+    }));
+
+    const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
+    expect(getSeriesCoverImageUrl(episode)).toBeUndefined();
+  });
+
+  it('keeps a relay cover hidden when no moderation result can be established', async () => {
+    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockFetchListVideos.mockResolvedValue([video()]);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
+    expect(getSeriesCoverImageUrl(await fetchSeriesCoverEpisode(API, nostr, COVER, signal))).toBeUndefined();
+
+    mockFetchListVideos.mockResolvedValue([video({ videoUrl: 'https://example.com/video.mp4' })]);
+    vi.mocked(fetch).mockClear();
+    expect(getSeriesCoverImageUrl(await fetchSeriesCoverEpisode(API, nostr, COVER, signal))).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('lets Funnelcake keep its own time budget and counts a miss as an answer', async () => {
