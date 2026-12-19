@@ -420,11 +420,12 @@ describe('AppSidebar', () => {
     });
 
     // jsdom lays nothing out, so this pins the rule: the scroll area clips anything above its top
-    // edge, and the Log in button lifts 2px on hover and draws its focus ring 4px outside itself.
+    // edge, and the Log in button lifts 2px on hover and draws its focus ring 4px outside itself,
+    // both at once when it is focused and hovered.
     it('leaves room above it for the Log in button to lift and show its focus ring', () => {
       renderSidebar();
 
-      expect(screen.getByTestId('login-area').parentElement).toHaveClass('pt-1');
+      expect(screen.getByTestId('login-area').parentElement).toHaveClass('pt-1.5');
     });
 
     it('is the same element while a session is renewed', () => {
