@@ -4,7 +4,13 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import {
+  NPool,
+  type NostrEvent,
+  type NostrFilter,
+  type NostrRelayEOSE,
+  type NostrRelayEVENT,
+} from '@nostrify/nostrify';
 
 import { createCachedNostr, type CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { resetDeletedSeriesForTests } from '@/lib/seriesDiscoveryCache';
@@ -541,5 +547,169 @@ describe('ListDetailPage compilation playback reconciliation', () => {
       undefined,
     );
     view.unmount();
+  });
+
+  it.each([
+    ['/list/' + OWNER + '/list-1/play'],
+    ['/list/' + OWNER + '/list-1?play=compilation'],
+  ])('keeps partial grid visible with zero opens on %s when initial participant read closes before EOSE via NPool', async (initialPath) => {
+    const primary = 'wss://relay.divine.video';
+    const pool = new NPool({
+      open: () => ({
+        query: async () => [],
+        event: async () => {},
+        async *req(filters: NostrFilter[]): AsyncIterable<NostrRelayEVENT | NostrRelayEOSE> {
+          const isDeletion = filters.some((f) => f.kinds?.includes(5));
+          const authors = filters[0]?.authors ?? [];
+          if (!isDeletion && authors.includes(COLLABORATOR)) {
+            yield ['CLOSED', 'sub', 'error: overloaded'] as unknown as NostrRelayEOSE;
+            return;
+          }
+          if (!isDeletion) {
+            yield ['EVENT', 'sub', owner100] as NostrRelayEVENT;
+          }
+          yield ['EOSE', 'sub'] as NostrRelayEOSE;
+        },
+        close: async () => {},
+      }),
+      reqRouter: (filters) => new Map([[primary, filters]]),
+      eventRouter: () => [primary],
+    });
+    const cachedClient = createCachedNostr(pool, {
+      getReadRoutes: (filters) => new Map([[primary, filters]]),
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    const view = renderCompilationPage(initialPath);
+
+    expect(await screen.findByText('Provisional Owner 100')).toBeInTheDocument();
+    expect(await screen.findByText(oldClipId)).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    view.unmount();
+    await pool.close();
+  });
+
+  it.each([
+    ['/list/' + OWNER + '/list-1/play'],
+    ['/list/' + OWNER + '/list-1?play=compilation'],
+  ])('keeps partial grid visible with zero opens on %s when follow-up collaborator read closes before EOSE via NPool', async (initialPath) => {
+    const primary = 'wss://relay.divine.video';
+    const collabB = 'd'.repeat(64);
+    const owner150AddsB: NostrEvent = {
+      id: '3'.repeat(64),
+      pubkey: OWNER,
+      created_at: 150,
+      kind: 30005,
+      content: '',
+      sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Owner 150 Added B'],
+        ['collaborative', 'true'],
+        ['collaborator', COLLABORATOR],
+        ['collaborator', collabB],
+        ['a', `34236:${OWNER}:old-clip`],
+      ],
+    };
+
+    const pool = new NPool({
+      open: () => ({
+        query: async () => [],
+        event: async () => {},
+        async *req(filters: NostrFilter[]): AsyncIterable<NostrRelayEVENT | NostrRelayEOSE> {
+          const isDeletion = filters.some((f) => f.kinds?.includes(5));
+          const authors = filters[0]?.authors ?? [];
+          if (!isDeletion && authors.includes(collabB)) {
+            yield ['CLOSED', 'sub', 'error: overloaded'] as unknown as NostrRelayEOSE;
+            return;
+          }
+          if (!isDeletion && authors.includes(COLLABORATOR)) {
+            yield ['EVENT', 'sub', owner150AddsB] as NostrRelayEVENT;
+            yield ['EOSE', 'sub'] as NostrRelayEOSE;
+            return;
+          }
+          if (!isDeletion) {
+            yield ['EVENT', 'sub', owner100] as NostrRelayEVENT;
+          }
+          yield ['EOSE', 'sub'] as NostrRelayEOSE;
+        },
+        close: async () => {},
+      }),
+      reqRouter: (filters) => new Map([[primary, filters]]),
+      eventRouter: () => [primary],
+    });
+    const cachedClient = createCachedNostr(pool, {
+      getReadRoutes: (filters) => new Map([[primary, filters]]),
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    const view = renderCompilationPage(initialPath);
+
+    expect(await screen.findByText('Owner 150 Added B')).toBeInTheDocument();
+    expect(await screen.findByText(oldClipId)).toBeInTheDocument();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(mockEnterFullscreen).not.toHaveBeenCalled();
+    view.unmount();
+    await pool.close();
+  });
+
+  it.each([
+    ['/list/' + OWNER + '/list-1/play'],
+    ['/list/' + OWNER + '/list-1?play=compilation'],
+  ])('keeps partial grid visible with zero opens on %s when initial participant read times out via NPool', async (initialPath) => {
+    const primary = 'wss://relay.divine.video';
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => realTimeout(Math.min(ms, 40)));
+    const pool = new NPool({
+      open: () => ({
+        query: async () => [],
+        event: async () => {},
+        async *req(filters: NostrFilter[], opts?: { signal?: AbortSignal }): AsyncIterable<NostrRelayEVENT | NostrRelayEOSE> {
+          const isDeletion = filters.some((f) => f.kinds?.includes(5));
+          const authors = filters[0]?.authors ?? [];
+          if (!isDeletion && authors.includes(COLLABORATOR)) {
+            await new Promise<void>((resolve) => {
+              if (opts?.signal?.aborted) {
+                resolve();
+                return;
+              }
+              opts?.signal?.addEventListener('abort', () => resolve(), { once: true });
+            });
+            return;
+          }
+          if (!isDeletion) {
+            yield ['EVENT', 'sub', owner100] as NostrRelayEVENT;
+          }
+          yield ['EOSE', 'sub'] as NostrRelayEOSE;
+        },
+        close: async () => {},
+      }),
+      reqRouter: (filters) => new Map([[primary, filters]]),
+      eventRouter: () => [primary],
+    });
+    const cachedClient = createCachedNostr(pool, {
+      getReadRoutes: (filters) => new Map([[primary, filters]]),
+    });
+    mockNostrQuery.mockImplementation((filters, opts) => cachedClient.query(filters, opts));
+
+    try {
+      const view = renderCompilationPage(initialPath);
+
+      expect(await screen.findByText('Provisional Owner 100')).toBeInTheDocument();
+      expect(await screen.findByText(oldClipId)).toBeInTheDocument();
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(mockEnterFullscreen).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      timeoutSpy.mockRestore();
+      await pool.close();
+    }
   });
 });

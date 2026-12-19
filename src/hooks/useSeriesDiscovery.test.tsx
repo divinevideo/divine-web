@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
+import { API_CONFIG } from '@/config/api';
 import { createCachedNostr, type CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
 import {
@@ -527,8 +528,9 @@ describe('useSeriesDiscovery', () => {
           }),
         };
       }
-      if (url.includes('/check-result/')) {
-        const sha = url.split('/check-result/').pop();
+      const moderationPrefix = 'https://moderation-api.divine.video/check-result/';
+      if (url.startsWith(moderationPrefix)) {
+        const sha = url.slice(moderationPrefix.length);
         return {
           ok: true,
           json: async () => ({
@@ -643,7 +645,7 @@ describe('useSeriesDiscovery', () => {
           }),
         };
       }
-      if (url.endsWith(`/check-result/${restrictedSha}`)) {
+      if (url === `https://moderation-api.divine.video/check-result/${restrictedSha}`) {
         return {
           ok: true,
           json: async () => ({
@@ -658,7 +660,7 @@ describe('useSeriesDiscovery', () => {
           }),
         };
       }
-      if (url.endsWith(`/check-result/${blockedSha}`)) {
+      if (url === `https://moderation-api.divine.video/check-result/${blockedSha}`) {
         return {
           ok: true,
           json: async () => ({
@@ -673,7 +675,7 @@ describe('useSeriesDiscovery', () => {
           }),
         };
       }
-      if (url.endsWith(`/check-result/${deletedDecisionSha}`)) {
+      if (url === `https://moderation-api.divine.video/check-result/${deletedDecisionSha}`) {
         // DELETE reports blocked: false, but media was removed -> MUST stay masked!
         return {
           ok: true,
@@ -689,11 +691,11 @@ describe('useSeriesDiscovery', () => {
           }),
         };
       }
-      if (url.endsWith(`/check-result/${empty200Sha}`)) {
+      if (url === `https://moderation-api.divine.video/check-result/${empty200Sha}`) {
         // Malformed / incomplete HTTP 200 JSON -> MUST stay masked!
         return { ok: true, json: async () => ({}) };
       }
-      if (url.endsWith(`/check-result/${paddedHashSha}`)) {
+      if (url === `https://moderation-api.divine.video/check-result/${paddedHashSha}`) {
         // Response hash with surrounding whitespace fails strict 64-hex validation -> MUST stay masked!
         return {
           ok: true,
@@ -709,10 +711,10 @@ describe('useSeriesDiscovery', () => {
           }),
         };
       }
-      if (url.endsWith(`/check-result/${failedSha}`)) {
+      if (url === `https://moderation-api.divine.video/check-result/${failedSha}`) {
         return { ok: false, status: 500, json: async () => ({}) };
       }
-      if (url.endsWith(`/check-result/${unscannedSafeSha}`)) {
+      if (url === `https://moderation-api.divine.video/check-result/${unscannedSafeSha}`) {
         return {
           ok: true,
           json: async () => ({
@@ -725,7 +727,7 @@ describe('useSeriesDiscovery', () => {
           }),
         };
       }
-      if (url.endsWith(`/check-result/${safeSha}`)) {
+      if (url === `https://moderation-api.divine.video/check-result/${safeSha}`) {
         return {
           ok: true,
           json: async () => ({
@@ -1591,6 +1593,88 @@ describe('useSeriesDiscovery', () => {
       expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('uses checkArchiveMedia default /check-result/{sha256} URL by default and honors explicit moderationService.baseUrl override', async () => {
+    const safeSha = '9'.repeat(64);
+    const ep1Id = '1'.repeat(64);
+    const seenUrls: string[] = [];
+    const originalBaseUrl = API_CONFIG.moderationService.baseUrl;
+
+    const runWithOverride = async (overrideBase: string, expectedModerationUrl: string) => {
+      seenUrls.length = 0;
+      (API_CONFIG.moderationService as { baseUrl: string }).baseUrl = overrideBase;
+      mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        seenUrls.push(url);
+        if (url.includes('/api/v2/lists/discover')) {
+          return {
+            ok: true,
+            json: async () => ({
+              data: [{
+                event_id: 'a'.repeat(64),
+                kind: 30005,
+                pubkey: CREATOR,
+                d_tag: 'mod-url-series',
+                title: 'Mod URL Series',
+                description: '',
+                item_count: 1,
+                member_count: 0,
+                is_series: true,
+                updated_at: 100,
+                previews: [{ id: ep1Id, pubkey: CREATOR, title: 'Ep 1', thumbnail: 'https://media.divine.video/1.jpg' }],
+              }],
+              pagination: { has_more: false },
+            }),
+          };
+        }
+        if (url === expectedModerationUrl) {
+          return {
+            ok: true,
+            json: async () => ({
+              sha256: safeSha,
+              moderated: true,
+              action: 'SAFE',
+              status: 'safe',
+              blocked: false,
+              quarantined: false,
+              age_restricted: false,
+              needs_review: false,
+            }),
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      });
+      mockQuery
+        .mockResolvedValueOnce([{
+          id: 'a'.repeat(64),
+          pubkey: CREATOR,
+          kind: 30005,
+          created_at: 100,
+          content: '',
+          sig: '8'.repeat(128),
+          tags: [['d', 'mod-url-series'], ['title', 'Mod URL Series'], ['series', 'true'], ['a', `34236:${CREATOR}:ep-1`]],
+        }])
+        .mockResolvedValueOnce([
+          makeVideoEvent(ep1Id, CREATOR, 'ep-1', 'Ep 1', safeSha),
+        ])
+        .mockResolvedValueOnce([]);
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { result } = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc) });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(seenUrls).toContain(expectedModerationUrl);
+      expect(result.current.series[0]?.previews[0]?.maskThumbnail).toBe(false);
+    };
+
+    try {
+      await runWithOverride('', `https://moderation-api.divine.video/check-result/${safeSha}`);
+      await runWithOverride(
+        'https://proxy.example.test',
+        `https://proxy.example.test/api/moderation/check-result/${safeSha}`,
+      );
+    } finally {
+      (API_CONFIG.moderationService as { baseUrl: string }).baseUrl = originalBaseUrl;
     }
   });
 });

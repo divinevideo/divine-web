@@ -1897,11 +1897,11 @@ describe('ListDetailPage permissions', () => {
 
     mockFetchListVideos.mockResolvedValue([epA]);
     mockQuery.mockImplementation((filters: Array<{ authors?: string[] }>, options?: { requireComplete?: boolean }) => {
-      if (options?.requireComplete) {
-        return Promise.resolve([verifiedSeries600]);
-      }
       if (filters[0]?.authors?.includes(COLLABORATOR)) {
         return Promise.resolve([ownerCollabConversion700, collaboratorEdit800]);
+      }
+      if (options?.requireComplete) {
+        return Promise.resolve([verifiedSeries600]);
       }
       return Promise.resolve([ownerCollabConversion700]);
     });
@@ -1987,11 +1987,11 @@ describe('ListDetailPage permissions', () => {
       return members.map((member) => (member.value.endsWith(':ep-b') ? epB : epA));
     });
     mockQuery.mockImplementation((filters: Array<{ authors?: string[] }>, options?: { requireComplete?: boolean }) => {
-      if (options?.requireComplete) {
-        return Promise.resolve([verifiedOwner900]);
-      }
       if (filters[0]?.authors?.includes(COLLABORATOR)) {
         return Promise.resolve([displayOwner100, collaborator800]);
+      }
+      if (options?.requireComplete) {
+        return Promise.resolve([verifiedOwner900]);
       }
       return Promise.resolve([displayOwner100]);
     });
@@ -2050,11 +2050,11 @@ describe('ListDetailPage permissions', () => {
 
     mockFetchListVideos.mockResolvedValue([epA]);
     mockQuery.mockImplementation((filters: Array<{ authors?: string[] }>, options?: { requireComplete?: boolean }) => {
-      if (options?.requireComplete) {
-        return Promise.resolve([verifiedSeries600]);
-      }
       if (filters[0]?.authors?.includes(COLLABORATOR)) {
         return Promise.reject(new Error('participant relay timeout'));
+      }
+      if (options?.requireComplete) {
+        return Promise.resolve([verifiedSeries600]);
       }
       return Promise.resolve([ownerConversion700]);
     });

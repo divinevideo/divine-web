@@ -98,11 +98,14 @@ async function checkPreviewMediaModeration(
   const normalized = normalizeSha256(sha256);
   if (!normalized) return 'unverified';
 
-  const baseUrl = API_CONFIG.moderationService.baseUrl || 'https://moderation-api.divine.video';
-  const url = `${baseUrl}${API_CONFIG.moderationService.endpoints.checkResult.replace('{sha256}', normalized)}`;
-
+  const overrideBaseUrl = API_CONFIG.moderationService.baseUrl;
   try {
-    return await checkArchiveMedia(normalized, () => fetch(url, { signal }));
+    return await checkArchiveMedia(normalized, (defaultUrl) => {
+      const targetUrl = overrideBaseUrl
+        ? `${overrideBaseUrl}${API_CONFIG.moderationService.endpoints.checkResult.replace('{sha256}', normalized)}`
+        : defaultUrl;
+      return fetch(targetUrl, { signal });
+    });
   } catch {
     return 'unverified';
   }
