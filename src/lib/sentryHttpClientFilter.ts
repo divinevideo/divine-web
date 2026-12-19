@@ -379,11 +379,8 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
   // The app removes the Lightning address registration of an account marked
   // as a minor and tries again every two minutes until the name server takes
   // it. Two refusals are expected and handled: 401 from a device whose clock
-  // is wrong, and 429. Reported, they would repeat for as long as the tab
-  // stays open, tied to that account. Any other answer stays visible: it
-  // would mean the removal is failing for everyone. A server that refused
-  // every signed request would still show through the registration request
-  // (PUT on the same route), which is not dropped.
+  // is wrong, and 429. Reported, they could repeat for as long as the tab
+  // stays open. Keep unexpected responses visible for diagnosis.
   if (
     isLightningAddressRemoval(parsedUrl, toSafeString(event.request?.method))
     && (statusCode === 401 || statusCode === 429)

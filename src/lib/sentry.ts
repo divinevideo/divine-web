@@ -395,6 +395,7 @@ export function initializeSentry() {
       if (removal) {
         const { request, statusCode } = removal;
         return {
+          type: event.type,
           event_id: event.event_id,
           timestamp: event.timestamp,
           environment: event.environment,
