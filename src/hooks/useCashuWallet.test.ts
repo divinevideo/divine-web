@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   nostr: {},
   lightningAddressApiUrl: null as string | null,
   createLightningAddressApi: vi.fn((_options: { baseUrl: string }) => ({})),
-  walletDeps: [] as Array<{ locks?: unknown; lightningAddress?: unknown }>,
+  walletDeps: [] as Array<{ locks?: unknown; lightningAddress?: unknown; autoCreate?: boolean }>,
   syncLightningAddress: vi.fn(async (_options?: { afterCurrent?: boolean }) => 0),
   minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
   enforcement: 'clear' as 'clear' | 'enforced' | 'unknown',
@@ -65,7 +65,7 @@ vi.mock('@/hooks/useAccountEnforcement', () => ({
 }));
 vi.mock('@/lib/cashu/wallet', () => ({
   CashuWallet: class {
-    constructor(deps: { locks?: unknown; lightningAddress?: unknown; paused?: () => boolean }) {
+    constructor(deps: { locks?: unknown; lightningAddress?: unknown; paused?: () => boolean; autoCreate?: boolean }) {
       mocks.walletDeps.push(deps);
       mocks.walletDeps2.push(deps);
     }
@@ -587,7 +587,39 @@ describe('an account that may not send or receive', () => {
       expect(mocks.walletDeps2[1].released!()).toBe(false);
     });
 
+    it.each([
+      { from: 'manual', to: 'hosted', wasHosted: false, isHosted: true },
+      { from: 'hosted', to: 'manual', wasHosted: true, isHosted: false },
+    ])('replaces the same key’s wallet on a $from to $to sign-in', async ({ wasHosted, isHosted }) => {
+      const pubkey = mocks.pubkey;
+      mocks.hosted = wasHosted;
+      const { result, rerender } = renderHook(() => useCashuWallet({ autoLoad: true }));
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const previousWallet = result.current.wallet;
+      const [previous] = mocks.walletDeps2;
+      expect(mocks.walletDeps[0].autoCreate).toBe(wasHosted);
+
+      mocks.pubkey = undefined;
+      mocks.hosted = false;
+      mocks.authPending = true;
+      rerender();
+      expect(previous.released?.()).toBe(false);
+
+      mocks.pubkey = pubkey;
+      mocks.hosted = isHosted;
+      mocks.authPending = false;
+      mocks.signer = {};
+      rerender();
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+
+      expect(result.current.wallet).not.toBe(previousWallet);
+      expect(previous.released?.()).toBe(true);
+      expect(mocks.walletDeps[1].autoCreate).toBe(isHosted);
+      await waitFor(() => expect(mocks.walletLoads).toBe(2));
+    });
+
     it('is not one whose hosted session is being renewed', async () => {
+      mocks.hosted = true;
       const { result, rerender } = renderHook(() => useCashuWallet());
       await waitFor(() => expect(result.current.wallet).not.toBeNull());
       const held = result.current.wallet;
@@ -596,13 +628,16 @@ describe('an account that may not send or receive', () => {
       // While a renewed session's signer answers there is no current account,
       // but the sign-in is pending, not gone.
       mocks.pubkey = undefined;
+      mocks.hosted = false;
       mocks.authPending = true;
       rerender();
       expect(result.current.wallet).toBeNull();
       expect(deps.released!()).toBe(false);
 
       mocks.pubkey = 'aa'.repeat(32);
+      mocks.hosted = true;
       mocks.authPending = false;
+      mocks.signer = {};
       rerender();
       await waitFor(() => expect(result.current.wallet).not.toBeNull());
 

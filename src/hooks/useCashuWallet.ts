@@ -35,6 +35,7 @@ interface WalletEntry {
   wallet: Promise<CashuWallet>;
   /** The signer is rebuilt when a hosted session renews; the wallet always uses the latest. */
   signer: { current: NostrSigner };
+  isHosted: boolean;
   promptsOnUse: boolean;
   nostr: { current: AppNostr };
   /** Whether the account may not send or receive right now. The wallet asks before each such action. */
@@ -66,7 +67,7 @@ function getWalletEntry(
   forgetInactiveWallets(pubkey);
   const lightningAddressApiUrl = getLightningAddressApiUrl();
   let entry = entries.get(pubkey);
-  if (lightningAddressApiUrl && entry && entry.promptsOnUse !== promptsOnUse) {
+  if (entry && (entry.isHosted !== isHosted || (lightningAddressApiUrl && entry.promptsOnUse !== promptsOnUse))) {
     forgetInactiveWallets();
     entry = undefined;
   }
@@ -130,7 +131,7 @@ function getWalletEntry(
       lightningSyncAllowed: () => !promptsOnUse && !releasedRef.current,
       mintUrlOptions: { allowInsecureLocal: import.meta.env.DEV },
     }));
-    entry = { wallet, signer: signerRef, promptsOnUse, nostr: nostrRef, paused: pausedRef, released: releasedRef };
+    entry = { wallet, signer: signerRef, isHosted, promptsOnUse, nostr: nostrRef, paused: pausedRef, released: releasedRef };
     entries.set(pubkey, entry);
     wallet.catch(() => {
       if (entries.get(pubkey)?.wallet === wallet) entries.delete(pubkey);
@@ -218,13 +219,19 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   });
 
   const isMinor = minor.isKnown && minor.state === 'protected';
-  const currentAccount = useRef<{ pubkey: typeof pubkey; signer: typeof signer; minorKnown: boolean; isMinor: boolean }>();
+  const currentAccount = useRef<{
+    pubkey: typeof pubkey;
+    signer: typeof signer;
+    isHosted: boolean;
+    minorKnown: boolean;
+    isMinor: boolean;
+  }>();
   useLayoutEffect(() => {
-    currentAccount.current = { pubkey, signer, minorKnown: minor.isKnown, isMinor };
+    currentAccount.current = { pubkey, signer, isHosted: isHostedAccount, minorKnown: minor.isKnown, isMinor };
     return () => {
       currentAccount.current = undefined;
     };
-  }, [pubkey, signer, minor.isKnown, isMinor]);
+  }, [pubkey, signer, isHostedAccount, minor.isKnown, isMinor]);
   const restricted = enabled && (isMinor || enforcement.state === 'enforced');
   // Fail closed while either check is pending or unknown.
   const available = enabled && minor.isKnown && !isMinor && enforcement.state === 'clear';
@@ -237,8 +244,14 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     return state === 'clear' ? 'allowed' : state === 'enforced' ? 'restricted' : 'unknown';
   }, [enabled, minor.isKnown, isMinor, confirm]);
 
-  const [loaded, setLoaded] = useState<{ pubkey: string; promptsOnUse: boolean; wallet: CashuWallet } | null>(null);
-  const wallet = available && loaded && loaded.pubkey === pubkey && loaded.promptsOnUse === promptsOnUse
+  const [loaded, setLoaded] = useState<{
+    pubkey: string;
+    isHosted: boolean;
+    promptsOnUse: boolean;
+    wallet: CashuWallet;
+  } | null>(null);
+  const wallet = available && loaded && loaded.pubkey === pubkey && loaded.isHosted === isHostedAccount
+    && loaded.promptsOnUse === promptsOnUse
     ? loaded.wallet
     : null;
   const [recoveryPubkey, recoverLightningAddress] = useState<string>();
@@ -260,7 +273,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
     let cancelled = false;
     getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, { isHosted: isHostedAccount, promptsOnUse }).wallet
       .then((instance) => {
-        if (!cancelled) setLoaded({ pubkey, promptsOnUse, wallet: instance });
+        if (!cancelled) setLoaded({ pubkey, isHosted: isHostedAccount, promptsOnUse, wallet: instance });
       })
       .catch((error) => {
         console.warn('[cashu] Wallet code failed to load', error);
@@ -281,7 +294,9 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   const openWallet = useCallback(async (): Promise<CashuWallet | null | 'account-changed'> => {
     if (!pubkey || !signer) return null;
     const account = currentAccount.current;
-    if (!account || account.pubkey !== pubkey || account.signer !== signer) return 'account-changed';
+    if (!account || account.pubkey !== pubkey || account.signer !== signer || account.isHosted !== isHostedAccount) {
+      return 'account-changed';
+    }
     // Asked here too, so a wallet is never opened for an account that may not have one.
     const standing = await confirmStanding();
     if (currentAccount.current !== account) return 'account-changed';

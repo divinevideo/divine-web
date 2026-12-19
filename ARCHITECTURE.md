@@ -806,10 +806,12 @@ holds no Lightning or network code.
   unanswered removal if the same hosted account is still current and allowed
   to receive. Recovery waits for the same hosted account's wallet to become
   available without opening a wallet or initiating a standing check of its
-  own. When Lightning is configured, changing
-  whether the signer prompts replaces the wallet instance so background
-  work cannot invoke the prompting signer. Resuming a paused hosted
-  wallet queues a fresh registration sync after any sync already running,
+  own. Switching between a manual and hosted login replaces the wallet
+  instance so it uses the current login's wallet creation policy. A hosted
+  session renewal for the same key keeps its wallet. When Lightning is
+  configured, changing whether the signer prompts replaces the wallet
+  instance so background work cannot invoke the prompting signer. Resuming
+  a paused hosted wallet queues a fresh registration sync after any sync already running,
   in case the removal finished while the wallet was paused.
   If the account context changes while a zap is opening the wallet, the zap
   stops before falling back to an outside wallet without checking earlier
