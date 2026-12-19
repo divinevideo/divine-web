@@ -4,7 +4,9 @@
 import {
   Info,
   UsersThree,
-  VideoCamera,
+  Hourglass,
+  ClockCounterClockwise,
+  LockKey,
   ShieldCheck,
   ChatsCircle,
   HouseLine,
@@ -31,7 +33,8 @@ const SECTIONS: SectionAnchor[] = [
   { id: "tiers", title: "At a glance" },
   { id: "why", title: "Why we work this way" },
   { id: "under-13", title: "Under-13 accounts" },
-  { id: "13-15", title: "Divine Greenlight (13-15)" },
+  // The id stays "13-15" because shipped mobile builds link to /kids#13-15.
+  { id: "13-15", title: "Divine Greenlight accounts" },
   { id: "family-account", title: "Families on Divine" },
   { id: "family-guidance", title: "More family guidance" },
 ];
@@ -90,8 +93,8 @@ export function KidsPolicyPage() {
           <SectionHero
             eyebrow="At a glance"
             icon={<Info weight="fill" className="h-7 w-7" />}
-            title="Three age tiers, three different paths"
-            lead="Divine handles accounts differently depending on who's holding them and where they live. The short version:"
+            title="You need to be 16 to hold a Divine account"
+            lead="Divine doesn't offer accounts to people under 16. Kids and teens can still be part of Divine with their family. The short version:"
           />
 
           <div className="grid gap-6 md:grid-cols-3">
@@ -118,17 +121,19 @@ export function KidsPolicyPage() {
             <Card variant="brand" accent="green">
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-xl">
-                  <VideoCamera weight="fill" className="h-5 w-5 text-brand-green" />
+                  <Hourglass weight="fill" className="h-5 w-5 text-brand-green" />
                   13-15
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-base leading-relaxed">
                 <p>
-                  Where local rules allow it, Divine offers{" "}
-                  <strong>Divine Greenlight</strong>, a parent-supported path for teens 13-15.
+                  No accounts of their own until 16.
                 </p>
                 <p className="text-muted-foreground text-sm">
-                  This path requires a short private video from the teen and a parent or guardian confirming the teen’s age, permission to use Divine, and parent or guardian awareness and supervision. In some places, including countries with under-16 social media restrictions or stricter age-assurance rules, this path may not be available or may require additional steps.
+                  Teens can appear in videos with a parent or guardian, on
+                  the parent or guardian's account. Accounts approved
+                  through Divine Greenlight on or before December 15, 2026
+                  stay open.
                 </p>
               </CardContent>
             </Card>
@@ -142,7 +147,7 @@ export function KidsPolicyPage() {
               </CardHeader>
               <CardContent className="space-y-2 text-base leading-relaxed">
                 <p>
-                  Standard 16+ account. No teen-specific parent step, unless required by applicable law, Divine's policies, or the user's location.
+                  Standard account.
                 </p>
                 <p className="text-muted-foreground text-sm">
                   Same path as anyone else on Divine. The rest of this page
@@ -180,13 +185,11 @@ export function KidsPolicyPage() {
                 are.
               </p>
               <p>
-                Where the rules allow, Divine offers a different path for teens 13-15,
-                called <strong>Divine Greenlight</strong>: a short private
-                video with a parent or guardian on camera. It's a real
-                human check, but it doesn't require Divine to operate an
-                ID-and-payment verification pipeline, and it doesn't
-                require the family to hand over more data than the video
-                itself. It’s not perfect, but it is more aligned with the kind of internet we want to build.
+                Divine used to offer teens 13-15 a parent-supported path
+                called <strong>Divine Greenlight</strong>. Since December 15,
+                2026, Divine doesn't offer accounts to people under 16.
+                Families can still use Divine together on an account a parent
+                or guardian holds.
               </p>
             </CardContent>
           </Card>
@@ -304,48 +307,56 @@ export function KidsPolicyPage() {
           </Card>
 
           <p className="mt-6 text-sm text-muted-foreground leading-relaxed">
-            When they're 13 or older, and local law permits, the same
-            person can create a new account from scratch. The closed account
-            itself doesn't return.
+            When they're 16 or older, the same person can create a new
+            account from scratch. The closed account itself doesn't return.
           </p>
         </Anchor>
 
-        {/* 4. 13-15 accounts */}
+        {/* 4. Divine Greenlight accounts. The id stays "13-15" so links from
+            shipped mobile builds still land here. */}
         <Anchor id="13-15">
           <SectionHero
-            eyebrow="13-15 accounts"
-            icon={<VideoCamera weight="fill" className="h-7 w-7" />}
-            title="Divine Greenlight: teen-held accounts need a parent or guardian video"
-            lead="Where permitted by law, teens 13-15 can use Divine through Divine Greenlight, with a parent or guardian who's aware and involved. The video is how Divine knows that consent and supervision are real, without running an intrusive verification system. Depending on where the teen lives, Divine may require additional or different age-assurance, parental-consent, privacy, or account-safety steps before the account can stay open."
+            eyebrow="Divine Greenlight accounts"
+            icon={<ClockCounterClockwise weight="fill" className="h-7 w-7" />}
+            title="Divine Greenlight has ended"
+            lead="Divine Greenlight was a parent-supported path for teens 13-15. It ended on December 15, 2026. Divine doesn't take new Divine Greenlight requests."
           />
 
           <Card variant="brand" accent="green">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-xl">
-                <VideoCamera weight="fill" className="h-5 w-5 text-brand-green" />
-                What the video should show
+                <ShieldCheck weight="fill" className="h-5 w-5 text-brand-green" />
+                If your family was already approved
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-base leading-relaxed">
-              <ul className="space-y-2 list-disc pl-5 marker:text-brand-green">
-                <li>The teen, on camera.</li>
-                <li>A parent or guardian, also on camera, speaking.</li>
-                <li>A clear statement that the teen is between 13 and 15.</li>
-                <li>
-                  A clear statement that the teen has permission to use
-                  Divine.
-                </li>
-                <li>
-                  A clear statement that the parent or guardian knows about
-                  the account and will supervise its use.
-                </li>
-              </ul>
-              <p className="text-sm text-muted-foreground pt-1">
-                Phone-camera quality is fine. There's no script, and natural is
-                better. Keep it short, and please don't send more than we ask for.
-                We check age, permission, and that a parent or guardian knows
-                about the account. We use your video only to review your account,
-                keep people safe, and meet legal and compliance requirements.
+              <p>
+                If your family was approved through Divine Greenlight on or
+                before December 15, 2026, nothing changes. Your account stays
+                open with the same protections. When your teen turns 16, a
+                parent or guardian can email{" "}
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}`}
+                  className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 break-all"
+                >
+                  {SUPPORT_EMAIL}
+                </a>{" "}
+                to ask for those protections to be lifted.
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card variant="brand" className="mt-6">
+            <CardContent className="pt-6 space-y-3 text-base leading-relaxed">
+              <div className="flex items-center gap-2 text-sm font-semibold text-brand-dark-green dark:text-brand-green">
+                <LockKey weight="fill" className="h-4 w-4" />
+                <span>Videos families already sent us</span>
+              </div>
+              <p>
+                If your family sent Divine a Divine Greenlight video, we use
+                your video only to review your account, keep people safe, and
+                meet legal and compliance requirements. It is never published on Divine
+                and never shared with other users.
               </p>
               <details className="mt-2 text-sm">
                 <summary className="cursor-pointer underline underline-offset-2">
@@ -369,12 +380,15 @@ export function KidsPolicyPage() {
                   If your account was just flagged
                 </h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                  The action page with the 15-day window, mailto buttons,
-                  and what happens if no one responds lives at{" "}
+                  When an account is reported as belonging to someone under
+                  16, Divine's moderation team reviews it. The action page,
+                  with the 15-day window and what happens if no one responds,
+                  lives at{" "}
                   <span className="font-medium text-brand-dark-green dark:text-brand-green">
                     divine.video/age-review
                   </span>
-                  . If Divine needs more information to finish the review, support will ask for it through the support email thread rather than asking the teen to post anything publicly.
+                  . If Divine needs more information to finish the review,
+                  support will ask for it in the email thread.
                 </p>
               </div>
               <ArrowSquareOut className="h-5 w-5 flex-shrink-0 text-brand-dark-green dark:text-brand-green group-hover:translate-x-0.5 transition-transform" />
@@ -410,15 +424,14 @@ export function KidsPolicyPage() {
                 </li>
                 <li>
                   Kids of any age can appear in videos with their parent or
-                  guardian's involvement, as long as the parent or guardian has the rights and permissions needed to share the video and the video complies with Divine's policies and applicable law. The parent or guardian should not share the account password or hand off control of the account to a child under 13.
+                  guardian's involvement, as long as the parent or guardian has the rights and permissions needed to share the video and the video complies with Divine's policies and applicable law. The parent or guardian should not share the account password or hand off control of the account to a child under 16.
                 </li>
               </ul>
               <p>
-                What Divine won't host is a solo account in a child's
-                hands. Under 13, the account has to be the parent or
-                guardian's. For ages 13-15, the account can be the teen's
-                through Divine Greenlight, the video step above, subject to any additional requirements that apply based on the teen's location. Pick whichever path fits your
-                family.
+                What Divine won't host is an account held by someone under
+                16, unless it was approved through Divine Greenlight on or
+                before December 15, 2026. Otherwise the account belongs to the
+                parent or guardian, and the kids join in through it.
               </p>
               <p className="text-muted-foreground">
                 Most family-channel use of Divine is just adults sharing
