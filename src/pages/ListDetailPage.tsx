@@ -634,11 +634,28 @@ export default function ListDetailPage() {
   const compilationUrl = compilationVideos.length > 0
     ? buildCompilationPlaybackUrl(`${location.pathname}${location.search}`, { start: 0 })
     : null;
+  const [settledCompilationRouteKey, setSettledCompilationRouteKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!routeKey || !list) {
+      setSettledCompilationRouteKey((prev) => (prev === routeKey ? null : prev));
+      return;
+    }
+    if (!listFetching) {
+      setSettledCompilationRouteKey(routeKey);
+    }
+  }, [list, listFetching, routeKey]);
+
   useCompilationFullscreen({
     videos: compilationVideos,
+    // Defer initial compilation playback until the list query (including participant and
+    // deletion reconciliation) has settled so a provisional owner snapshot cannot autoplay an
+    // obsolete or deleted clip before participant resolution finishes. Once settled on this
+    // route, keep fullscreen enabled across background refetches unless the list disappears.
     // Coordinate deep links take sole control of autoplay so compilation handlers on /play or
     // legacy ?play=compilation cannot bypass failed verification or double-open fullscreen.
-    enabled: Boolean(list) && !preferredEpisodeCoordinate,
+    enabled: Boolean(list)
+      && !preferredEpisodeCoordinate
+      && (!listFetching || settledCompilationRouteKey === routeKey),
     seriesContext,
   });
 
