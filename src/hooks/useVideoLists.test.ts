@@ -2038,6 +2038,235 @@ describe('useVideoLists hooks', () => {
         }),
       ).rejects.toThrow('Collaboration settings changed while editing; reload and try again');
       expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 19:
+      // (A) Add with owner-only editBase (AddToListDialog payload) rejects missing or lagging
+      //     observed collaborator revision, while allowing deletion and revocation controls.
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const collabAddOwner100 = listEvent({
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'obs-collab-add'],
+          ['title', 'Shared'],
+          ['collaborative', 'true'],
+          ['collaborator', OTHER_PUBKEY],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a`],
+        ],
+      });
+      const collabAddLagging150 = listEvent({
+        id: '2'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 150,
+        tags: [
+          ['d', 'obs-collab-add'],
+          ['title', 'Shared'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a`],
+        ],
+      });
+      const collabAdd200 = listEvent({
+        id: '3'.repeat(64),
+        pubkey: OTHER_PUBKEY,
+        created_at: 200,
+        tags: [
+          ['d', 'obs-collab-add'],
+          ['title', 'Shared'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a`],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-b`],
+        ],
+      });
+      recordObservedSeriesRevision(
+        `30005:${OTHER_PUBKEY}:obs-collab-add`,
+        OTHER_PUBKEY,
+        collabAdd200.id,
+        collabAdd200.created_at,
+        false,
+      );
+      const dialogOwnerOnlyBase = {
+        ownerCreatedAt: 100,
+        ownerEventId: collabAddOwner100.id,
+        contentCreatedAt: 100,
+        contentEventId: collabAddOwner100.id,
+        contentPubkey: TEST_PUBKEY,
+        isCollaborative: true,
+        allowedCollaborators: [OTHER_PUBKEY],
+      };
+
+      // Missing participant -> rejects with 0 publications!
+      mockNostrQuery.mockResolvedValue([collabAddOwner100]);
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'obs-collab-add',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-c`,
+          editBase: dialogOwnerOnlyBase,
+        }),
+      ).rejects.toThrow('Could not reconcile list to the latest collaborator revision');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Lagging participant (t=150 < observed t=200) -> rejects with 0 publications!
+      mockNostrQuery.mockImplementation(async (filters: Array<{ authors?: string[] }>) => (
+        filters[0]?.authors?.includes(OTHER_PUBKEY)
+          ? [collabAddOwner100, collabAddLagging150]
+          : [collabAddOwner100]
+      ));
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'obs-collab-add',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-c`,
+          editBase: dialogOwnerOnlyBase,
+        }),
+      ).rejects.toThrow('Could not reconcile list to the latest collaborator revision');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Control 1 (deletion): collaborator revision 200 deleted -> add succeeds on owner 100!
+      markSeriesEventDeleted(OTHER_PUBKEY, collabAdd200.id);
+      mockNostrQuery.mockResolvedValue([collabAddOwner100]);
+      await addHook.result.current.mutateAsync({
+        listId: 'obs-collab-add',
+        ownerPubkey: TEST_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-c`,
+        editBase: dialogOwnerOnlyBase,
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+
+      // Control 2 (revocation): owner revoked collaborator -> add succeeds even with live collab 200!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      recordObservedSeriesRevision(
+        `30005:${OTHER_PUBKEY}:obs-collab-add`,
+        OTHER_PUBKEY,
+        collabAdd200.id,
+        collabAdd200.created_at,
+        false,
+      );
+      const ownerRevoked120 = listEvent({
+        id: '4'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 120,
+        tags: [
+          ['d', 'obs-collab-add'],
+          ['title', 'Shared'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a`],
+        ],
+      });
+      mockNostrQuery.mockResolvedValue([ownerRevoked120]);
+      await addHook.result.current.mutateAsync({
+        listId: 'obs-collab-add',
+        ownerPubkey: TEST_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-c`,
+        editBase: dialogOwnerOnlyBase,
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+
+      // (B) Successive membership writes record the acknowledged revision so a stale second read
+      //     (still returning t=100 after adding B at t=400) stops before erasing B!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const seqOwner100 = listEvent({
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'seq-writes'],
+          ['title', 'Sequential'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a`],
+        ],
+      });
+      mockNostrQuery.mockResolvedValue([seqOwner100]);
+      mockPublishAsync.mockResolvedValueOnce({
+        id: '5'.repeat(64),
+        kind: 30005,
+        pubkey: TEST_PUBKEY,
+        tags: [],
+        content: '',
+        sig: 's'.repeat(128),
+        created_at: 400,
+      });
+      await addHook.result.current.mutateAsync({
+        listId: 'seq-writes',
+        ownerPubkey: TEST_PUBKEY,
+        videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-b`,
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+
+      // Second write sees lagging relay still serving t=100 -> must abort before publishing [A, C]!
+      await expect(
+        addHook.result.current.mutateAsync({
+          listId: 'seq-writes',
+          ownerPubkey: TEST_PUBKEY,
+          videoCoordinate: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-c`,
+        }),
+      ).rejects.toThrow('Could not reconcile list to the latest owner revision');
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+
+      // (C) Delayed acknowledgement after rename caches signed created_at (400) and eventId (not
+      //     wall clock 401), so a subsequent removal against the signed rename succeeds!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const renameBase100 = listEvent({
+        id: '1'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 100,
+        tags: [
+          ['d', 'delayed-ack-rename'],
+          ['title', 'Before Rename'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a`],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-b`],
+        ],
+      });
+      const signedRename400 = listEvent({
+        id: '6'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 400,
+        tags: [
+          ['d', 'delayed-ack-rename'],
+          ['title', 'After Rename'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a`],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-b`],
+        ],
+      });
+      const dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(401_000);
+      try {
+        mockNostrQuery.mockResolvedValue([renameBase100]);
+        mockPublishAsync.mockResolvedValueOnce(signedRename400);
+        const cachedSnapshot = await createHook.result.current.mutateAsync({
+          mode: 'edit',
+          id: 'delayed-ack-rename',
+          name: 'After Rename',
+          videoCoordinates: [],
+          members: [
+            { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a` },
+            { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-b` },
+          ],
+        });
+        expect(cachedSnapshot.createdAt).toBe(400);
+        expect(cachedSnapshot.eventId).toBe(signedRename400.id);
+
+        // Next removal uses cachedSnapshot as editBase while relay returns exact signedRename400 -> succeeds!
+        mockPublishAsync.mockClear();
+        mockNostrQuery.mockResolvedValue([signedRename400]);
+        await removeHook.result.current.mutateAsync({
+          listId: 'delayed-ack-rename',
+          ownerPubkey: TEST_PUBKEY,
+          videoMember: { type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:clip-a` },
+          editBase: {
+            ownerCreatedAt: cachedSnapshot.createdAt,
+            ownerEventId: cachedSnapshot.eventId,
+            contentCreatedAt: cachedSnapshot.createdAt,
+            contentEventId: cachedSnapshot.eventId,
+            contentPubkey: cachedSnapshot.pubkey,
+            isCollaborative: Boolean(cachedSnapshot.isCollaborative),
+            allowedCollaborators: cachedSnapshot.allowedCollaborators,
+          },
+        });
+        expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      } finally {
+        dateNowSpy.mockRestore();
+      }
       resetDeletedSeriesForTests();
     });
 

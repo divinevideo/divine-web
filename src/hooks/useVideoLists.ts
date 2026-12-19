@@ -117,17 +117,21 @@ function buildListTags(
 }
 
 function toVideoListSnapshot(
-  list: Pick<VideoList, 'id' | 'name' | 'description' | 'image' | 'pubkey' | 'tags' | 'isCollaborative' | 'allowedCollaborators' | 'thumbnailEventId' | 'playOrder'>,
+  list: Pick<VideoList, 'id' | 'name' | 'description' | 'image' | 'pubkey' | 'tags' | 'isCollaborative' | 'allowedCollaborators' | 'thumbnailEventId' | 'playOrder'> & {
+    eventId?: string;
+    createdAt?: number;
+  },
   members: VideoListMember[],
   sourceTags: string[][],
 ): VideoList {
   return {
     id: list.id,
+    eventId: list.eventId,
     name: list.name,
     description: list.description,
     image: list.image,
     pubkey: list.pubkey,
-    createdAt: Math.floor(Date.now() / 1000),
+    createdAt: list.createdAt ?? Math.floor(Date.now() / 1000),
     members,
     memberCount: members.length,
     videoCoordinates: members
@@ -223,6 +227,34 @@ function assertNoUnexplainedRegression(
     )
   ) {
     throw new Error('Could not reconcile list to the latest owner revision');
+  }
+
+  // Also ensure selected content has not regressed behind the latest observed live ordinary
+  // revision of any still-authorized collaborator (even when the caller's editBase only named
+  // the owner, as in AddToListDialog).
+  if (reconciled.ownerList.isCollaborative && reconciled.ownerList.allowedCollaborators) {
+    const ownerLower = ownerPubkey.toLowerCase();
+    for (const collabPubkey of reconciled.ownerList.allowedCollaborators) {
+      const collabLower = collabPubkey.toLowerCase();
+      if (collabLower === ownerLower) continue;
+      const collabCoord = buildSeriesCoordinate(collabLower, listId);
+      const latestCollab = getLatestObservedSeriesRevision(collabCoord);
+      if (
+        latestCollab
+        && !latestCollab.isSeries
+        && !isObservedSeriesSnapshotDeleted(collabCoord, collabLower, latestCollab.createdAt, latestCollab.eventId)
+        && (
+          selectedContent.createdAt < latestCollab.createdAt
+          || (
+            selectedContent.createdAt === latestCollab.createdAt
+            && selectedContent.eventId
+            && selectedContent.eventId > latestCollab.eventId
+          )
+        )
+      ) {
+        throw new Error('Could not reconcile list to the latest collaborator revision');
+      }
+    }
   }
   if (!editBase) return;
 
@@ -495,6 +527,19 @@ async function fetchListByOwner(
     authoritativeOwnerList.allowedCollaborators.map((pk) => pk.toLowerCase()),
   );
   const ownerLower = ownerPubkey.toLowerCase();
+  for (const event of allParticipantEvents) {
+    if (event.kind !== 30005) continue;
+    const dTag = event.tags.find((tag) => tag[0] === 'd')?.[1];
+    if (dTag !== listId) continue;
+    const markedSeries = event.tags.some((tag) => tag[0] === 'series' && tag[1] === 'true');
+    recordObservedSeriesRevision(
+      buildSeriesCoordinate(event.pubkey, listId),
+      event.pubkey,
+      event.id,
+      event.created_at,
+      markedSeries,
+    );
+  }
   // Discard older owner copies from the lagging second read and compete allowed collaborator
   // revisions against the winning owner revision while preserving the owner's collaboration settings.
   const collaboratorCandidates = allParticipantEvents
@@ -1049,9 +1094,12 @@ export function useCreateVideoList() {
         );
       }
 
-      // Return the created list data for optimistic update
+      // Return the created list data for optimistic update using the signed event's timestamp and ID
+      // so subsequent edits/removals compare against the exact published revision rather than post-ack wall time.
       return toVideoListSnapshot({
         id,
+        eventId: publishedEvent?.id,
+        createdAt: publishedEvent?.created_at,
         name,
         description,
         image,
@@ -1177,12 +1225,22 @@ export function useAddVideoToList() {
 
       const tags = buildListTags(currentList, [...currentList.members, incomingMember]);
 
-      await publishEvent({
+      const publishedEvent = await publishEvent({
         kind: 30005,
         content: '',
         tags,
         expectedPubkey: user.pubkey,
       });
+
+      if (publishedEvent?.id && publishedEvent?.created_at) {
+        recordObservedSeriesRevision(
+          buildSeriesCoordinate(user.pubkey, listId),
+          user.pubkey,
+          publishedEvent.id,
+          publishedEvent.created_at,
+          false,
+        );
+      }
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['video-lists'] });
@@ -1277,12 +1335,22 @@ export function useRemoveVideoFromList() {
 
       const tags = buildListTags(currentList, updatedMembers);
 
-      await publishEvent({
+      const publishedEvent = await publishEvent({
         kind: 30005,
         content: '',
         tags,
         expectedPubkey: user.pubkey,
       });
+
+      if (publishedEvent?.id && publishedEvent?.created_at) {
+        recordObservedSeriesRevision(
+          buildSeriesCoordinate(user.pubkey, listId),
+          user.pubkey,
+          publishedEvent.id,
+          publishedEvent.created_at,
+          false,
+        );
+      }
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['video-lists'] });
