@@ -380,7 +380,9 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
   // it. Two refusals are expected and handled: 401 from a device whose clock
   // is wrong, and 429. Reported, they would repeat for as long as the tab
   // stays open, tied to that account. Any other answer stays visible: it
-  // would mean the removal is failing for everyone.
+  // would mean the removal is failing for everyone. A server that refused
+  // every signed request would still show through the registration request
+  // (PUT on the same route), which is not dropped.
   const lightningOrigin = getLightningAddressApiUrl();
   if (
     lightningOrigin

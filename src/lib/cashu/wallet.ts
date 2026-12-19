@@ -223,11 +223,9 @@ export interface CashuWalletDeps {
   paused?: () => boolean;
   /**
    * True once the app has let go of this wallet and will open another when
-   * one is needed: the account signed out or switched, its hosted session is
-   * being renewed, or another part of the app looked the account up afresh.
-   * Nothing tells a released wallet any more whether the account may receive,
-   * so it registers no Lightning address. Work already under way otherwise
-   * finishes.
+   * one is needed: the account signed out, or another signed in. Nothing
+   * tells a released wallet any more whether the account may receive, so it
+   * registers no Lightning address. Work already under way otherwise finishes.
    */
   released?: () => boolean;
   /**
@@ -2330,6 +2328,7 @@ export class CashuWallet {
       // A removal sent while this request was on its way can have reached the
       // server first, leaving this registration behind it. Only the app can
       // remove it: it holds the current signer and knows the account's mark.
+      // A failure is reported too, since it may have come after the request left.
       if (sent) this.deps.lightningRegistrationSettled?.();
     }
   }

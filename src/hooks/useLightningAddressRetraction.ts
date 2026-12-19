@@ -38,10 +38,10 @@ const RETRY_MS = 2 * 60_000;
  *
  * That last case is a registration already on its way when the mark arrived.
  * The removal can reach the server first and find nothing, and the
- * registration then lands behind it. The wallet cannot remove it: its account
- * may have been marked, or its session renewed, since it was opened. So it
- * reports the request and this removes again, with the current signer, the
- * same account check and the same retry.
+ * registration then lands behind it. The wallet does not remove it: it does
+ * not know the mark, and the app may have let go of it since. So it reports
+ * the request and this removes again, with the current signer, the same
+ * account check and the same retry.
  *
  * `onFinishedLate` is called when a removal that removed something completes
  * after this stopped waiting for it, when the same hosted account is still

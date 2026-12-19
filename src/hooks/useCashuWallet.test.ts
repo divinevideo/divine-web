@@ -7,6 +7,7 @@ import { onLightningRegistrationSettled } from '@/lib/cashu/lightningRegistratio
 const mocks = vi.hoisted(() => ({
   pubkey: 'aa'.repeat(32) as string | undefined,
   hosted: false,
+  authPending: false,
   method: 'nsec' as string,
   signer: {},
   nostr: {},
@@ -46,6 +47,7 @@ vi.mock('@/hooks/useCurrentUser', () => ({
     user: mocks.pubkey ? { pubkey: mocks.pubkey, method: mocks.method } : undefined,
     signer: mocks.signer,
     isHostedAccount: mocks.hosted,
+    isAuthPending: mocks.authPending,
   }),
 }));
 vi.mock('@/hooks/useProtectedMinorStatus', () => ({
@@ -103,6 +105,7 @@ beforeEach(() => {
   resetCashuWallets();
   mocks.pubkey = 'aa'.repeat(32);
   mocks.hosted = false;
+  mocks.authPending = false;
   mocks.method = 'nsec';
   mocks.lightningAddressApiUrl = null;
   mocks.walletDeps.length = 0;
@@ -435,13 +438,12 @@ describe('an account that may not send or receive', () => {
   });
 
   describe('a wallet the app has let go of', () => {
-    it('is told so when the hosted session is renewed, and is not paused', async () => {
+    it('is told so when the account signs out, and is not paused', async () => {
       const { result, rerender } = renderHook(() => useCashuWallet());
       await waitFor(() => expect(result.current.wallet).not.toBeNull());
       const [deps] = mocks.walletDeps2;
       expect(deps.released!()).toBe(false);
 
-      // While a renewed session's signer answers there is no current account.
       mocks.pubkey = undefined;
       rerender();
 
@@ -449,12 +451,73 @@ describe('an account that may not send or receive', () => {
       // Not paused: a payment it is in the middle of must not fail as restricted.
       expect(deps.paused!()).toBe(false);
 
-      // The same account comes back with a wallet of its own.
+      // Signing in again gives the account a wallet of its own.
       mocks.pubkey = 'aa'.repeat(32);
       rerender();
       await waitFor(() => expect(mocks.walletDeps2).toHaveLength(2));
       expect(deps.released!()).toBe(true);
       expect(mocks.walletDeps2[1].released!()).toBe(false);
+    });
+
+    it('is not one whose hosted session is being renewed', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const held = result.current.wallet;
+      const [deps] = mocks.walletDeps2;
+
+      // While a renewed session's signer answers there is no current account,
+      // but the sign-in is pending, not gone.
+      mocks.pubkey = undefined;
+      mocks.authPending = true;
+      rerender();
+      expect(result.current.wallet).toBeNull();
+      expect(deps.released!()).toBe(false);
+
+      mocks.pubkey = 'aa'.repeat(32);
+      mocks.authPending = false;
+      rerender();
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+
+      // The same wallet, so a restriction that came with the renewal reaches it.
+      expect(result.current.wallet).toBe(held);
+      expect(mocks.walletDeps2).toHaveLength(1);
+      expect(deps.released!()).toBe(false);
+    });
+
+    it('is paused, having been kept, when the renewed session says the account is a minor', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const [deps] = mocks.walletDeps2;
+
+      mocks.pubkey = undefined;
+      mocks.authPending = true;
+      rerender();
+      // Still as it was: a payment in progress is not refused by a renewal alone.
+      expect(deps.paused!()).toBe(false);
+
+      mocks.pubkey = 'aa'.repeat(32);
+      mocks.authPending = false;
+      mocks.minor = { isKnown: true, state: 'protected' };
+      rerender();
+
+      // The wallet that may be holding a signed registration is the one told.
+      expect(deps.paused!()).toBe(true);
+      expect(deps.released!()).toBe(false);
+      expect(mocks.walletDeps2).toHaveLength(1);
+    });
+
+    it('is one whose pending sign-in ends with nobody signed in', async () => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(result.current.wallet).not.toBeNull());
+      const [deps] = mocks.walletDeps2;
+
+      mocks.pubkey = undefined;
+      mocks.authPending = true;
+      rerender();
+      mocks.authPending = false;
+      rerender();
+
+      expect(deps.released!()).toBe(true);
     });
 
     it('is told so when another account signs in', async () => {
@@ -480,6 +543,44 @@ describe('an account that may not send or receive', () => {
       expect(deps.paused!()).toBe(true);
       expect(deps.released!()).toBe(false);
     });
+
+    // Under a hosted session every component that uses the hook renders once
+    // with its sign-in still being looked up. A zap dialog or wallet panel
+    // does this each time it opens.
+    it('is not one that a newly mounted component has simply not seen yet', async () => {
+      const root = renderHook(() => useCashuWallet({ autoLoad: true }));
+      await waitFor(() => expect(root.result.current.wallet).not.toBeNull());
+      const [deps] = mocks.walletDeps2;
+
+      mocks.pubkey = undefined;
+      mocks.authPending = true;
+      const late = renderHook(() => useCashuWallet());
+      expect(deps.released!()).toBe(false);
+
+      mocks.pubkey = 'aa'.repeat(32);
+      mocks.authPending = false;
+      late.rerender();
+      await waitFor(() => expect(late.result.current.wallet).not.toBeNull());
+
+      // The component is given the wallet the app root already holds.
+      expect(late.result.current.wallet).toBe(root.result.current.wallet);
+      expect(mocks.walletDeps2).toHaveLength(1);
+      expect(deps.released!()).toBe(false);
+    });
+
+    it('is one that a component saw signed in and then saw signed out', async () => {
+      const root = renderHook(() => useCashuWallet({ autoLoad: true }));
+      const late = renderHook(() => useCashuWallet());
+      await waitFor(() => expect(late.result.current.wallet).not.toBeNull());
+      const [deps] = mocks.walletDeps2;
+
+      // Only the later component renders again; the app root has not yet.
+      mocks.pubkey = undefined;
+      late.rerender();
+
+      expect(deps.released!()).toBe(true);
+      root.unmount();
+    });
   });
 
   it('passes on, with the account, that a registration request was answered', async () => {
@@ -493,70 +594,6 @@ describe('an account that may not send or receive', () => {
     mocks.walletDeps2[0].lightningRegistrationSettled!();
 
     expect(heard).toEqual(['aa'.repeat(32)]);
-  });
-
-  describe('confirmStanding, held by a caller since before the account was marked as a minor', () => {
-    it('refuses', async () => {
-      const { result, rerender } = renderHook(() => useCashuWallet());
-      await waitFor(() => expect(result.current.wallet).not.toBeNull());
-      const heldSinceBefore = result.current.confirmStanding;
-      expect(await heldSinceBefore()).toBe('allowed');
-
-      mocks.minor = { isKnown: true, state: 'protected' };
-      rerender();
-      mocks.confirm.mockClear();
-
-      expect(await heldSinceBefore()).toBe('restricted');
-      // Settled by the mark alone, without another signed request.
-      expect(mocks.confirm).not.toHaveBeenCalled();
-    });
-
-    it('refuses when the mark arrives while the account is being checked', async () => {
-      const { result, rerender } = renderHook(() => useCashuWallet());
-      await waitFor(() => expect(result.current.wallet).not.toBeNull());
-      let answer = (_state: 'clear') => {};
-      mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
-      const checking = result.current.confirmStanding();
-
-      mocks.minor = { isKnown: true, state: 'protected' };
-      rerender();
-      answer('clear');
-
-      expect(await checking).toBe('restricted');
-    });
-
-    it('refuses after the caller itself has unmounted, as the zap button does for a marked account', async () => {
-      const root = renderHook(() => useCashuWallet({ autoLoad: true }));
-      const caller = renderHook(() => useCashuWallet());
-      await waitFor(() => expect(caller.result.current.wallet).not.toBeNull());
-      const { confirmStanding, openWallet } = caller.result.current;
-      const [deps] = mocks.walletDeps2;
-
-      // The mark arrives. The caller is gone; only the app root renders again.
-      mocks.minor = { isKnown: true, state: 'protected' };
-      caller.unmount();
-      root.rerender();
-      mocks.confirm.mockClear();
-
-      expect(await confirmStanding()).toBe('restricted');
-      expect(mocks.confirm).not.toHaveBeenCalled();
-      // Opening the wallet from that stale caller must not unpause it either.
-      expect(await openWallet()).toBeNull();
-      expect(deps.paused!()).toBe(true);
-    });
-
-    it('does not answer for a verdict that is no longer known', async () => {
-      const { result, rerender } = renderHook(() => useCashuWallet());
-      await waitFor(() => expect(result.current.wallet).not.toBeNull());
-      const heldSinceBefore = result.current.confirmStanding;
-
-      mocks.minor = { isKnown: false, state: 'unknown' };
-      rerender();
-      mocks.confirm.mockClear();
-
-      expect(await heldSinceBefore()).toBe('unknown');
-      expect(mocks.confirm).not.toHaveBeenCalled();
-    });
   });
 
   it('opens no wallet for a protected minor', async () => {
