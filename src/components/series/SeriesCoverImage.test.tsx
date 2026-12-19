@@ -1,0 +1,123 @@
+// ABOUTME: Tests chosen covers, content warnings, age restrictions and image failures
+
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ParsedVideoData } from '@/types/video';
+import { SeriesCoverImage } from './SeriesCoverImage';
+
+const { mockFetchSeriesCoverEpisode, mockQuery } = vi.hoisted(() => ({
+  mockFetchSeriesCoverEpisode: vi.fn(),
+  mockQuery: vi.fn(),
+}));
+
+vi.mock('@/lib/seriesCover', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/seriesCover')>(),
+  fetchSeriesCoverEpisode: mockFetchSeriesCoverEpisode,
+}));
+vi.mock('@nostrify/react', () => ({
+  useNostr: () => ({ nostr: { query: mockQuery } }),
+}));
+vi.mock('@/hooks/useAppContext', () => ({
+  useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }),
+}));
+
+const CREATOR = 'a'.repeat(64);
+const COVER = `34236:${CREATOR}:episode-2`;
+const THUMBNAIL = 'https://media.divine.video/episode-2.jpg';
+
+function episode(overrides: Partial<ParsedVideoData> = {}): ParsedVideoData {
+  return {
+    id: '1'.repeat(64),
+    pubkey: CREATOR,
+    kind: 34236,
+    createdAt: 100,
+    content: '',
+    videoUrl: 'https://media.divine.video/episode-2.mp4',
+    thumbnailUrl: THUMBNAIL,
+    hashtags: [],
+    vineId: 'episode-2',
+    isVineMigrated: false,
+    reposts: [],
+    ...overrides,
+  };
+}
+
+let queryClient: QueryClient;
+
+/** Resolves once the cover episode has loaded, so a still-loading cover cannot pass for a covered one. */
+async function coverLoaded() {
+  await waitFor(() => {
+    const [query] = queryClient.getQueryCache().findAll({ queryKey: ['series-cover'] });
+    expect(query?.state.status).toBe('success');
+  });
+}
+
+function renderCover() {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+  return render(
+    <SeriesCoverImage coordinate={COVER} fallback={<span>no cover</span>} />,
+    { wrapper },
+  );
+}
+
+describe('SeriesCoverImage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it('draws the chosen episode\'s thumbnail', async () => {
+    mockFetchSeriesCoverEpisode.mockResolvedValue(episode());
+    renderCover();
+
+    expect(screen.getByText('no cover')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('series-cover-image')).toHaveAttribute('src', THUMBNAIL));
+    expect(mockFetchSeriesCoverEpisode.mock.calls[0][2]).toBe(COVER);
+    expect(screen.queryByText('no cover')).not.toBeInTheDocument();
+  });
+
+  it('keeps the cover of an episode with a content warning hidden', async () => {
+    mockFetchSeriesCoverEpisode.mockResolvedValue(episode({ contentWarnings: ['nudity'] }));
+    renderCover();
+
+    await coverLoaded();
+    expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+    expect(screen.getByText('no cover')).toBeInTheDocument();
+  });
+
+  it('keeps the cover of an age-restricted episode hidden', async () => {
+    mockFetchSeriesCoverEpisode.mockResolvedValue(episode({ ageRestricted: true }));
+    renderCover();
+
+    await coverLoaded();
+    expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+  });
+
+  it('covers an episode found age-restricted on this device', async () => {
+    const found = episode();
+    localStorage.setItem('discovered-age-restricted-video-ids', JSON.stringify([found.id]));
+    mockFetchSeriesCoverEpisode.mockResolvedValue(found);
+    renderCover();
+
+    await coverLoaded();
+    expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+  });
+
+  it('shows the fallback when the episode cannot be found or its image breaks', async () => {
+    mockFetchSeriesCoverEpisode.mockResolvedValue(null);
+    const { unmount } = renderCover();
+    await coverLoaded();
+    expect(screen.getByText('no cover')).toBeInTheDocument();
+    unmount();
+
+    mockFetchSeriesCoverEpisode.mockResolvedValue(episode());
+    renderCover();
+    fireEvent.error(await screen.findByTestId('series-cover-image'));
+    expect(screen.getByText('no cover')).toBeInTheDocument();
+  });
+});

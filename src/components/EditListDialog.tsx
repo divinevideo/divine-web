@@ -18,6 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CircleNotch as Loader2, FloppyDisk as Save, X } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
+import { getSeriesCoverCoordinate } from '@/lib/series';
 
 interface EditListDialogProps {
   open: boolean;
@@ -29,6 +30,7 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const updateList = useCreateVideoList();
+  const hasChosenCover = Boolean(getSeriesCoverCoordinate(list));
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -84,7 +86,9 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
         id: list.id,
         name,
         description: description || undefined,
-        image: imageUrl || undefined,
+        // A chosen cover replaces any image, as in the app, which publishes no
+        // `image` once an episode is chosen: saving drops a stale one.
+        image: hasChosenCover ? undefined : imageUrl || undefined,
         videoCoordinates: [],
         members: list.members,
         sourceTags: list.sourceTags,
@@ -151,29 +155,31 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
             />
           </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="edit-image">{t('editListDialog.imageLabel')}</Label>
-            <Input
-              id="edit-image"
-              type="url"
-              placeholder={t('editListDialog.imagePlaceholder')}
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              disabled={isSaving}
-            />
-            {imageUrl && (
-              <div className="mt-2 rounded overflow-hidden border">
-                <img
-                  src={imageUrl}
-                  alt={t('editListDialog.coverPreviewAlt')}
-                  className="w-full h-32 object-cover"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none';
-                  }}
-                />
-              </div>
-            )}
-          </div>
+          {!hasChosenCover && (
+            <div className="space-y-2">
+              <Label htmlFor="edit-image">{t('editListDialog.imageLabel')}</Label>
+              <Input
+                id="edit-image"
+                type="url"
+                placeholder={t('editListDialog.imagePlaceholder')}
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+                disabled={isSaving}
+              />
+              {imageUrl && (
+                <div className="mt-2 rounded overflow-hidden border">
+                  <img
+                    src={imageUrl}
+                    alt={t('editListDialog.coverPreviewAlt')}
+                    className="w-full h-32 object-cover"
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="edit-play-order">{t('editListDialog.playOrderLabel')}</Label>

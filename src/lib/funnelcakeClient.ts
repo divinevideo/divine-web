@@ -61,6 +61,10 @@ function isTimeoutRequestError(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as { name?: unknown }).name === 'TimeoutError';
 }
 
+export function isDefinitiveLookupFailure(status: number | null): boolean {
+  return status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 /**
  * Make a Funnelcake API request with error handling
  */
@@ -69,7 +73,8 @@ async function funnelcakeRequest<T>(
   endpoint: string,
   params: Record<string, string | number | boolean | undefined> = {},
   signal?: AbortSignal,
-  timeoutMs: number = API_CONFIG.funnelcake.timeout
+  timeoutMs: number = API_CONFIG.funnelcake.timeout,
+  options: { healthReadOnly?: boolean } = {},
 ): Promise<T> {
   const url = buildUrl(apiUrl, endpoint, params);
 
@@ -109,7 +114,7 @@ async function funnelcakeRequest<T>(
       }
       throw jsonErr;
     }
-    recordFunnelcakeSuccess(apiUrl);
+    if (!options.healthReadOnly) recordFunnelcakeSuccess(apiUrl);
 
     debugLog(`[FunnelcakeClient] Response OK:`, {
       endpoint,
@@ -135,12 +140,12 @@ async function funnelcakeRequest<T>(
 
     // Don't double-record if it's already a FunnelcakeApiError
     if (err instanceof FunnelcakeApiError) {
-      recordFunnelcakeFailure(apiUrl, err.message);
+      if (!options.healthReadOnly) recordFunnelcakeFailure(apiUrl, err.message);
       throw err;
     }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
-    recordFunnelcakeFailure(apiUrl, message);
+    if (!options.healthReadOnly) recordFunnelcakeFailure(apiUrl, message);
 
     debugError(`[FunnelcakeClient] Request failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
@@ -835,7 +840,18 @@ export async function fetchVideoById(
   identifier: string,
   pubkey?: string,
   signal?: AbortSignal,
-  options?: { throwOnError?: boolean; verifyArchiveMedia?: boolean },
+  options?: {
+    throwOnError?: boolean;
+    verifyArchiveMedia?: boolean;
+    /** Distinguish permanent removal (HTTP 410) from a lookup miss. */
+    throwOnGone?: boolean;
+    /**
+     * Leave the shared circuit breaker as it is: neither this lookup's answer
+     * nor its failure is recorded. For optional surfaces that must not move
+     * the core feeds between REST and the relay.
+     */
+    healthReadOnly?: boolean;
+  },
 ): Promise<FunnelcakeVideoRaw | null> {
   debugLog(`[FunnelcakeClient] fetchVideoById: ${identifier}, pubkey: ${pubkey || 'none'}`);
 
@@ -851,6 +867,7 @@ export async function fetchVideoById(
           {},
           signal,
           15000,
+          { healthReadOnly: options?.healthReadOnly },
         );
 
       if (
@@ -905,7 +922,7 @@ export async function fetchVideoById(
           d_tag: getTag('d') || '',
           title: getTag('title'),
           content: event.content,
-          thumbnail: metadata?.thumbnailUrl,
+          thumbnail: metadata ? metadata.thumbnailUrl || getTag('image') || getTag('thumb') : undefined,
           video_url: metadata?.url ?? '',
           hls_url: !verifyMedia || metadata?.hlsUrl === metadata?.url || divineMediaHash(metadata?.hlsUrl) === mediaHash
             ? metadata?.hlsUrl : undefined,
@@ -933,6 +950,7 @@ export async function fetchVideoById(
       }
       if (err instanceof FunnelcakeApiError && err.statusCode === 410) {
         debugLog(`[FunnelcakeClient] Video permanently removed (410): ${identifier}`);
+        if (options?.throwOnGone) throw err;
         return null;
       }
       if (options?.throwOnError && err instanceof FunnelcakeApiError && err.isInvalidJson) {
@@ -978,7 +996,8 @@ export async function fetchVideoById(
     debugLog(`[FunnelcakeClient] Video not found: ${identifier}`);
     return null;
   } catch (err) {
-    if (isAbortRequestError(err) || options?.throwOnError) {
+    if (isAbortRequestError(err) || options?.throwOnError
+      || (options?.throwOnGone && err instanceof FunnelcakeApiError && err.statusCode === 410)) {
       throw err;
     }
 
