@@ -648,17 +648,20 @@ describe('an account that may not send or receive', () => {
     });
 
     it('is paused, having been kept, when the renewed session says the account is a minor', async () => {
+      mocks.hosted = true;
       const { result, rerender } = renderHook(() => useCashuWallet());
       await waitFor(() => expect(result.current.wallet).not.toBeNull());
       const [deps] = mocks.walletDeps2;
 
       mocks.pubkey = undefined;
+      mocks.hosted = false;
       mocks.authPending = true;
       rerender();
       // Still as it was: a payment in progress is not refused by a renewal alone.
       expect(deps.paused!()).toBe(false);
 
       mocks.pubkey = 'aa'.repeat(32);
+      mocks.hosted = true;
       mocks.authPending = false;
       mocks.minor = { isKnown: true, state: 'protected' };
       rerender();

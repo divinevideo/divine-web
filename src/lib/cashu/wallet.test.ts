@@ -775,6 +775,42 @@ describe('wallet creation', () => {
     expect(s.wallet.getSnapshot().status).toBe('ready');
   });
 
+  it.each(['relay lookup', 'signing'])('does not create a wallet after manual sign-in replaces the hosted wallet during %s', async (step) => {
+    let released = false;
+    const hosted = setup({ released: () => released });
+    let reachedStep = () => {};
+    let resume = () => {};
+    const started = new Promise<void>((resolve) => { reachedStep = resolve; });
+    const paused = new Promise<void>((resolve) => { resume = resolve; });
+    if (step === 'relay lookup') {
+      const read = hosted.relay.readComplete.getMockImplementation()!;
+      hosted.relay.readComplete.mockImplementationOnce(async (...args) => {
+        reachedStep();
+        await paused;
+        return read(...args);
+      });
+    } else {
+      const sign = hosted.signer.signEvent.bind(hosted.signer);
+      vi.spyOn(hosted.signer, 'signEvent').mockImplementationOnce(async (event) => {
+        reachedStep();
+        await paused;
+        return sign(event);
+      });
+    }
+
+    const opening = hosted.wallet.load();
+    await started;
+    released = true;
+    const manual = setup({ autoCreate: false, relay: hosted.relay, store: hosted.store });
+    resume();
+    await opening;
+    await manual.wallet.load();
+
+    expect(hosted.relay.ofKind(KIND_WALLET)).toHaveLength(0);
+    expect((await hosted.store.read()).walletEvent).toBeUndefined();
+    expect(manual.wallet.getSnapshot().status).toBe('needs-mint');
+  });
+
   describe('looking for a wallet the account already has elsewhere', () => {
     const LOOKUP = 'wss://lookup.example.com';
     const OWN = 'wss://own.example.com';

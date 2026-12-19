@@ -52,6 +52,7 @@ import {
 } from './walletStore';
 
 const RELAY_TIMEOUT_MS = 8000;
+const AUTOMATIC_CREATION_CANCELLED = Symbol('Automatic wallet creation cancelled');
 const KIND_RELAY_LIST = 10002;
 const NUTZAP_PAGE_SIZE = 100;
 const NUTZAP_MAX_PAGES = 20;
@@ -251,7 +252,8 @@ export interface CashuWalletDeps {
    * True once the app has let go of this wallet and will open another when
    * one is needed: the account signed out, or another signed in. Nothing
    * tells a released wallet any more whether the account may receive, so it
-   * registers no Lightning address. Work already under way otherwise finishes.
+   * registers no Lightning address and cannot commit a new automatic wallet
+   * creation. Work already under way otherwise finishes.
    */
   released?: () => boolean;
   /**
@@ -582,8 +584,12 @@ export class CashuWallet {
         return;
       }
       try {
-        meta = await this.createWallet(mints);
+        meta = await this.createWallet(mints, true);
       } catch (error) {
+        if (error === AUTOMATIC_CREATION_CANCELLED) {
+          this.setStatus('idle');
+          return;
+        }
         console.warn('[cashu] Wallet could not be created', error);
         this.setStatus('error');
         return;
@@ -782,15 +788,25 @@ export class CashuWallet {
    * Saved before publishing so that whatever happens to the publish, this
    * browser never signs a second, different wallet for the account.
    */
-  private async publishWalletEvent(meta: WalletMeta, deferRelayFailure = false): Promise<void> {
+  private async publishWalletEvent(
+    meta: WalletMeta,
+    { deferRelayFailure = false, automaticCreation = false }: { deferRelayFailure?: boolean; automaticCreation?: boolean } = {},
+  ): Promise<void> {
+    const checkCreationAllowed = () => {
+      if (automaticCreation && this.deps.released?.()) throw AUTOMATIC_CREATION_CANCELLED;
+    };
+    checkCreationAllowed();
     const previous = (await this.readState()).walletEvent;
+    const content = await this.encryptToSelf(encodeWalletContent(meta));
+    checkCreationAllowed();
     const event = await this.deps.signer.signEvent({
       kind: KIND_WALLET,
-      content: await this.encryptToSelf(encodeWalletContent(meta)),
+      content,
       tags: [],
       created_at: Math.max(this.now(), (previous?.created_at ?? 0) + 1),
     });
     await this.update((state) => {
+      checkCreationAllowed();
       state.walletEvent = event;
       state.mints = Array.from(new Set([...state.mints, ...meta.mints]));
     });
@@ -806,9 +822,9 @@ export class CashuWallet {
     }
   }
 
-  private async createWallet(mints: string[]): Promise<WalletMeta> {
+  private async createWallet(mints: string[], automaticCreation = false): Promise<WalletMeta> {
     const meta = { privkey: generateWalletPrivkey(), mints };
-    await this.publishWalletEvent(meta);
+    await this.publishWalletEvent(meta, { automaticCreation });
     return meta;
   }
 
@@ -925,7 +941,7 @@ export class CashuWallet {
       }
 
       const meta = { privkey: current.privkey, mints: Array.from(new Set([...current.mints, mint])) };
-      if (!current.mints.includes(mint)) await this.publishWalletEvent(meta, true);
+      if (!current.mints.includes(mint)) await this.publishWalletEvent(meta, { deferRelayFailure: true });
       if (needsMint) {
         await this.finishLoad(meta);
       } else {
