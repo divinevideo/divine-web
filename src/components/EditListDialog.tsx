@@ -23,10 +23,11 @@ import { useToast } from '@/hooks/useToast';
 interface EditListDialogProps {
   open: boolean;
   onClose: () => void;
-  list: VideoList;
+  list: VideoList & { authorizingOwner?: VideoList };
+  lookupRelays?: string[];
 }
 
-export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
+export function EditListDialog({ open, onClose, list, lookupRelays }: EditListDialogProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const updateList = useCreateVideoList();
@@ -76,7 +77,10 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
 
     setIsSaving(true);
     try {
+      const collaborativeChanged = isCollaborative !== Boolean(list.isCollaborative);
+      const authorizingOwner = list.authorizingOwner;
       await updateList.mutateAsync({
+        mode: 'edit',
         id: list.id,
         name,
         description: description || undefined,
@@ -86,9 +90,21 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
         sourceTags: list.sourceTags,
         tags: tags.length > 0 ? tags : undefined,
         playOrder,
-        isCollaborative,
-        allowedCollaborators: list.allowedCollaborators,
+        // Only send isCollaborative when the user explicitly toggled it; always preserve the
+        // reconciled winning owner's allowedCollaborators on metadata edits.
+        isCollaborative: collaborativeChanged ? isCollaborative : undefined,
+        allowedCollaborators: undefined,
         thumbnailEventId: list.thumbnailEventId,
+        relays: lookupRelays,
+        editBase: {
+          ownerCreatedAt: authorizingOwner?.createdAt ?? list.createdAt,
+          ownerEventId: authorizingOwner?.eventId ?? list.eventId,
+          contentCreatedAt: list.createdAt,
+          contentEventId: list.eventId,
+          contentPubkey: list.pubkey,
+          isCollaborative: Boolean(list.isCollaborative),
+          allowedCollaborators: list.allowedCollaborators,
+        },
       });
 
       toast({

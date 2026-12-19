@@ -80,6 +80,7 @@ export function CreateListDialog({ open, onClose }: CreateListDialogProps) {
       const listId = slugifyListName(name);
 
       await createList.mutateAsync({
+        mode: 'create',
         id: listId,
         name,
         description: description || undefined,

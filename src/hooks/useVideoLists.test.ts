@@ -1623,6 +1623,201 @@ describe('useVideoLists hooks', () => {
         }),
       ).rejects.toThrow('Relay ended the read before sending all stored events');
       expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Case 17: Relay split across lookup relays + regression guard + collaborator settings
+      // preservation + create-and-add collision rejection.
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const collabB = 'c'.repeat(64);
+      const { getEventLookupRelayUrls } = await import('@/config/relays');
+      const { NPool } = await import('@nostrify/nostrify');
+      const lookupRelays = getEventLookupRelayUrls({ configuredRelayUrls: ['wss://relay.divine.video'] });
+      const nosLol = 'wss://nos.lol';
+      expect(lookupRelays).toContain(nosLol);
+
+      // Subcase A: Collaborator's newer queue lives ONLY on wss://nos.lol (5th lookup relay) ->
+      // passing relays: lookupRelays preserves new-clip instead of reverting to old-clip!
+      const splitPool = new NPool({
+        open: (url) => ({
+          query: async () => [],
+          event: async () => {},
+          async *req(filters) {
+            const isDeletion = filters.some((f) => f.kinds?.includes(5));
+            const authors = filters[0]?.authors ?? [];
+            if (!isDeletion) {
+              if (url === nosLol && authors.includes(OTHER_PUBKEY)) {
+                yield ['EVENT', 'sub', collabNewerQueue];
+              } else if (authors.includes(TEST_PUBKEY)) {
+                yield ['EVENT', 'sub', collabOwnerRev];
+              }
+            }
+            yield ['EOSE', 'sub'];
+          },
+          close: async () => {},
+        }),
+        reqRouter: buildReqRouter({ relayUrl: 'wss://relay.divine.video', relayUrls: ['wss://relay.divine.video'] }),
+        eventRouter: buildEventRouter({ relayUrl: 'wss://relay.divine.video', relayUrls: ['wss://relay.divine.video'] }),
+      });
+      const splitCached = createCachedNostr(splitPool, {
+        getReadRoutes: buildReqRouter({ relayUrl: 'wss://relay.divine.video', relayUrls: ['wss://relay.divine.video'] }),
+      });
+      mockNostrQuery.mockImplementation((filters, opts) => splitCached.query(filters, opts));
+
+      await createHook.result.current.mutateAsync({
+        mode: 'edit',
+        id: 'collab-rename',
+        name: 'Split Relay Rename',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip` }],
+        relays: lookupRelays,
+        editBase: {
+          ownerCreatedAt: 100,
+          ownerEventId: collabOwnerRev.id,
+          contentCreatedAt: 200,
+          contentEventId: collabNewerQueue.id,
+          contentPubkey: OTHER_PUBKEY,
+          isCollaborative: true,
+          allowedCollaborators: [OTHER_PUBKEY],
+        },
+      });
+      expect(mockPublishAsync).toHaveBeenCalledTimes(1);
+      const splitTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(splitTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip`,
+      ]);
+      await splitPool.close();
+
+      // Subcase B: Regression guard rejects unexplained regression behind live editBase participant!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      mockNostrQuery.mockResolvedValue([collabOwnerRev]);
+      await expect(
+        createHook.result.current.mutateAsync({
+          mode: 'edit',
+          id: 'collab-rename',
+          name: 'Regressed Rename',
+          videoCoordinates: [],
+          members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:new-clip` }],
+          editBase: {
+            ownerCreatedAt: 100,
+            ownerEventId: collabOwnerRev.id,
+            contentCreatedAt: 200,
+            contentEventId: collabNewerQueue.id,
+            contentPubkey: OTHER_PUBKEY,
+            isCollaborative: true,
+            allowedCollaborators: [OTHER_PUBKEY],
+          },
+        }),
+      ).rejects.toThrow('Could not reconcile list to the latest collaborator revision');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
+
+      // Subcase C: Collaborator replaced [OTHER_PUBKEY -> collabB] while dialog was open ->
+      // rename preserves collabB AND collabB's videos (never restoring OTHER_PUBKEY)!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const ownerReplacedCollab = listEvent({
+        id: '3'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 150,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['collaborative', 'true'],
+          ['collaborator', collabB],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip`],
+        ],
+      });
+      const collabBQueue = listEvent({
+        id: '4'.repeat(64),
+        pubkey: collabB,
+        created_at: 250,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:b-clip`],
+        ],
+      });
+      mockNostrQuery.mockImplementation(async (filters: Array<{ authors?: string[] }>) => {
+        if (filters[0]?.authors?.includes(collabB)) {
+          return [ownerReplacedCollab, collabBQueue];
+        }
+        return [ownerReplacedCollab];
+      });
+      await createHook.result.current.mutateAsync({
+        mode: 'edit',
+        id: 'collab-rename',
+        name: 'Renamed After Replacement',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip` }],
+        editBase: {
+          ownerCreatedAt: 100,
+          ownerEventId: collabOwnerRev.id,
+          contentCreatedAt: 100,
+          contentEventId: collabOwnerRev.id,
+          contentPubkey: TEST_PUBKEY,
+          isCollaborative: true,
+          allowedCollaborators: [OTHER_PUBKEY],
+        },
+      });
+      const replacedTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(replacedTags).toContainEqual(['title', 'Renamed After Replacement']);
+      expect(replacedTags).toContainEqual(['collaborative', 'true']);
+      expect(replacedTags.filter((t) => t[0] === 'collaborator').map((t) => t[1])).toEqual([collabB]);
+      expect(replacedTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:b-clip`,
+      ]);
+
+      // Subcase D: Collaboration turned OFF while dialog was open -> rename preserves non-collaborative!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      const ownerTurnedOffCollab = listEvent({
+        id: '5'.repeat(64),
+        pubkey: TEST_PUBKEY,
+        created_at: 180,
+        tags: [
+          ['d', 'collab-rename'],
+          ['title', 'Old Title'],
+          ['a', `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:owner-only`],
+        ],
+      });
+      mockNostrQuery.mockResolvedValue([ownerTurnedOffCollab]);
+      await createHook.result.current.mutateAsync({
+        mode: 'edit',
+        id: 'collab-rename',
+        name: 'Renamed After Collab Off',
+        videoCoordinates: [],
+        members: [{ type: 'a', value: `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:old-clip` }],
+        editBase: {
+          ownerCreatedAt: 100,
+          ownerEventId: collabOwnerRev.id,
+          contentCreatedAt: 100,
+          contentEventId: collabOwnerRev.id,
+          contentPubkey: TEST_PUBKEY,
+          isCollaborative: true,
+          allowedCollaborators: [OTHER_PUBKEY],
+        },
+      });
+      const offTags = (mockPublishAsync.mock.calls[0]?.[0] as { tags: string[][] }).tags;
+      expect(offTags).toContainEqual(['title', 'Renamed After Collab Off']);
+      expect(offTags.some((t) => t[0] === 'collaborative')).toBe(false);
+      expect(offTags.filter((t) => t[0] === 'a').map((t) => t[1])).toEqual([
+        `${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:owner-only`,
+      ]);
+
+      // Subcase E: Create-and-add with an ID colliding with an existing collaborative list rejects
+      // cleanly with 0 publications so existing list & collaboration stay intact!
+      resetDeletedSeriesForTests();
+      mockPublishAsync.mockClear();
+      mockNostrQuery.mockResolvedValue([collabOwnerRev]);
+      await expect(
+        createHook.result.current.mutateAsync({
+          mode: 'create',
+          id: 'collab-rename',
+          name: 'Collab Rename',
+          videoCoordinates: [`${SHORT_VIDEO_KIND}:${TEST_PUBKEY}:requested-vid`],
+        }),
+      ).rejects.toThrow('A list with this identifier already exists');
+      expect(mockPublishAsync).not.toHaveBeenCalled();
       resetDeletedSeriesForTests();
     });
   });

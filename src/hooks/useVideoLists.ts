@@ -192,12 +192,17 @@ function selectSurvivingCollaborativeContent(
 }
 
 async function fetchListByOwner(
-  nostr: { query: (filters: NostrFilter[], options: { signal: AbortSignal }) => Promise<NostrEvent[]> },
+  nostr: { query: (filters: NostrFilter[], options: CachedNostrQueryOptions) => Promise<NostrEvent[]> },
   ownerPubkey: string,
   listId: string,
   signal: AbortSignal,
+  relays?: string[],
 ): Promise<ResolvedOwnerListResult> {
-  const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+  const options = {
+    signal,
+    requireComplete: true,
+    ...(relays && relays.length > 0 ? { relays } : {}),
+  } satisfies CachedNostrQueryOptions;
   const ownerEvents = await nostr.query([{
     kinds: [30005],
     authors: [ownerPubkey],
@@ -505,6 +510,7 @@ async function assertSignerCoordinateIsNotSeries(
   signerPubkey: string,
   listId: string,
   signal: AbortSignal,
+  relays?: string[],
 ): Promise<VideoList | null> {
   const coord = buildSeriesCoordinate(signerPubkey, listId);
   const cachedLists = queryClient.getQueryData<VideoList[]>(['video-lists', signerPubkey]) ?? [];
@@ -516,7 +522,11 @@ async function assertSignerCoordinateIsNotSeries(
   if (typeof nostr?.query !== 'function') {
     throw new Error('Unable to verify existing series state');
   }
-  const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+  const options = {
+    signal,
+    requireComplete: true,
+    ...(relays && relays.length > 0 ? { relays } : {}),
+  } satisfies CachedNostrQueryOptions;
   const existingEvents = await nostr.query([{
     kinds: [30005],
     authors: [signerPubkey],
@@ -595,11 +605,16 @@ async function fetchAuthoritativeEditableSeries(
   ownerPubkey: string,
   listId: string,
   signal: AbortSignal,
+  relays?: string[],
 ): Promise<VideoList | null> {
   if (typeof nostr?.query !== 'function') {
     throw new Error('Unable to verify existing series state');
   }
-  const options = { signal, requireComplete: true } satisfies CachedNostrQueryOptions;
+  const options = {
+    signal,
+    requireComplete: true,
+    ...(relays && relays.length > 0 ? { relays } : {}),
+  } satisfies CachedNostrQueryOptions;
   const coordinate = buildSeriesCoordinate(ownerPubkey, listId);
   const existingEvents = await nostr.query([
     {
@@ -726,6 +741,9 @@ export function useCreateVideoList() {
       playOrder,
       members,
       sourceTags,
+      mode,
+      relays,
+      editBase,
     }: {
       id: string;
       name: string;
@@ -739,36 +757,70 @@ export function useCreateVideoList() {
       allowedCollaborators?: string[];
       thumbnailEventId?: string;
       playOrder?: PlayOrder;
+      mode?: 'create' | 'edit';
+      relays?: string[];
+      editBase?: {
+        ownerCreatedAt: number;
+        ownerEventId?: string;
+        contentCreatedAt: number;
+        contentEventId?: string;
+        contentPubkey: string;
+        isCollaborative?: boolean;
+        allowedCollaborators?: string[];
+      };
     }) => {
       if (!user) throw new Error('Must be logged in to create lists');
 
       const incomingMarksSeries = Boolean(
         sourceTags?.some((tag) => tag[0] === 'series' && tag[1] === 'true'),
       );
+      const isCreateRequest = mode === 'create'
+        || (mode !== 'edit' && !incomingMarksSeries && members === undefined && sourceTags === undefined && videoCoordinates.length > 0);
       let effectiveMembers = members ?? videoCoordinates
         .filter(isVideoCoordinate)
         .map(memberFromCoordinate);
       let effectiveSourceTags = sourceTags;
+      let effectiveIsCollaborative = isCollaborative;
+      let effectiveAllowedCollaborators = allowedCollaborators;
       const signal = AbortSignal.timeout(5000);
 
       if (!incomingMarksSeries) {
-        const existingList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, id, signal);
-        // When saving metadata on an existing collaborative list, strictly reconcile the winning
-        // collaborative membership through EOSE so a provisional or stale dialog snapshot can
-        // never undo a collaborator's edits.
-        if (
-          existingList
-          && existingList.isCollaborative
-          && existingList.allowedCollaborators
-          && existingList.allowedCollaborators.length > 0
-        ) {
-          const reconciled = await fetchListByOwner(nostr, user.pubkey, id, signal);
+        const existingList = await assertSignerCoordinateIsNotSeries(
+          nostr,
+          queryClient,
+          user.pubkey,
+          id,
+          signal,
+          relays,
+        );
+        if (isCreateRequest && existingList) {
+          throw new Error('A list with this identifier already exists');
+        }
+        if (mode === 'edit' && !existingList) {
+          throw new Error('List not found');
+        }
+        // When saving metadata on an existing list, strictly reconcile the winning owner and
+        // collaborative membership across the same lookup relays through EOSE so a stale dialog
+        // snapshot can never undo collaborator edits, collaborator list changes, or collaboration
+        // toggle updates.
+        const needsCollaborativeReconciliation = Boolean(
+          !isCreateRequest
+          && existingList
+          && (
+            mode === 'edit'
+            || editBase
+            || (existingList.isCollaborative && existingList.allowedCollaborators && existingList.allowedCollaborators.length > 0)
+          ),
+        );
+        if (needsCollaborativeReconciliation) {
+          const reconciled = await fetchListByOwner(nostr, user.pubkey, id, signal, relays);
           if (isSeriesList(reconciled.list)) {
             throw new Error('A series with this identifier already exists');
           }
+          const ownerCoord = buildSeriesCoordinate(user.pubkey, id);
           if (
             isObservedSeriesSnapshotDeleted(
-              buildSeriesCoordinate(user.pubkey, id),
+              ownerCoord,
               user.pubkey,
               reconciled.ownerCreatedAt,
               reconciled.ownerEventId,
@@ -776,13 +828,96 @@ export function useCreateVideoList() {
           ) {
             throw new Error('List not found');
           }
+          if (editBase) {
+            const baseOwnerDeleted = isObservedSeriesSnapshotDeleted(
+              ownerCoord,
+              user.pubkey,
+              editBase.ownerCreatedAt,
+              editBase.ownerEventId,
+            );
+            if (
+              !baseOwnerDeleted
+              && (
+                reconciled.ownerCreatedAt < editBase.ownerCreatedAt
+                || (
+                  reconciled.ownerCreatedAt === editBase.ownerCreatedAt
+                  && editBase.ownerEventId
+                  && reconciled.ownerEventId
+                  && reconciled.ownerEventId > editBase.ownerEventId
+                )
+              )
+            ) {
+              throw new Error('Could not reconcile list to the latest owner revision');
+            }
+            const baseContentPubkey = editBase.contentPubkey.toLowerCase();
+            const allowedAfter = new Set(
+              (reconciled.ownerList.allowedCollaborators ?? []).map((pk) => pk.toLowerCase()),
+            );
+            const baseContentStillEligible = baseContentPubkey !== user.pubkey.toLowerCase()
+              && Boolean(reconciled.ownerList.isCollaborative)
+              && allowedAfter.has(baseContentPubkey)
+              && !isObservedSeriesSnapshotDeleted(
+                buildSeriesCoordinate(baseContentPubkey, id),
+                baseContentPubkey,
+                editBase.contentCreatedAt,
+                editBase.contentEventId,
+              );
+            if (
+              baseContentStillEligible
+              && (
+                reconciled.list.createdAt < editBase.contentCreatedAt
+                || (
+                  reconciled.list.createdAt === editBase.contentCreatedAt
+                  && editBase.contentEventId
+                  && reconciled.list.eventId
+                  && reconciled.list.eventId > editBase.contentEventId
+                )
+              )
+            ) {
+              throw new Error('Could not reconcile list to the latest collaborator revision');
+            }
+          }
+
           effectiveMembers = reconciled.list.members;
           effectiveSourceTags = reconciled.list.sourceTags;
+
+          const normalizePubkeySet = (list?: string[]) =>
+            Array.from(new Set((list ?? []).map((pk) => pk.toLowerCase()))).sort().join(',');
+          if (allowedCollaborators === undefined) {
+            effectiveAllowedCollaborators = reconciled.ownerList.allowedCollaborators;
+          } else if (
+            editBase
+            && normalizePubkeySet(allowedCollaborators) === normalizePubkeySet(editBase.allowedCollaborators)
+          ) {
+            effectiveAllowedCollaborators = reconciled.ownerList.allowedCollaborators;
+          } else if (
+            editBase
+            && normalizePubkeySet(reconciled.ownerList.allowedCollaborators) !== normalizePubkeySet(editBase.allowedCollaborators)
+          ) {
+            throw new Error('Collaborators changed while editing; reload and try again');
+          }
+
+          if (isCollaborative === undefined) {
+            effectiveIsCollaborative = reconciled.ownerList.isCollaborative;
+          } else if (editBase && Boolean(isCollaborative) === Boolean(editBase.isCollaborative)) {
+            effectiveIsCollaborative = reconciled.ownerList.isCollaborative;
+          } else if (
+            editBase
+            && Boolean(reconciled.ownerList.isCollaborative) !== Boolean(editBase.isCollaborative)
+          ) {
+            throw new Error('Collaboration settings changed while editing; reload and try again');
+          }
         }
       } else {
         // Metadata edit on an existing series: require a current, owner-authored, marked series
         // revision from relays so stale edits can never recreate deleted series or undo conversions.
-        const existingSeries = await fetchAuthoritativeEditableSeries(nostr, user.pubkey, id, signal);
+        const existingSeries = await fetchAuthoritativeEditableSeries(
+          nostr,
+          user.pubkey,
+          id,
+          signal,
+          relays,
+        );
         if (!existingSeries) {
           queryClient.invalidateQueries({ queryKey: ['video-lists'] });
           queryClient.invalidateQueries({ queryKey: ['list-detail', user.pubkey, id] });
@@ -799,8 +934,8 @@ export function useCreateVideoList() {
         description,
         image,
         tags: listTags,
-        isCollaborative,
-        allowedCollaborators,
+        isCollaborative: effectiveIsCollaborative,
+        allowedCollaborators: effectiveAllowedCollaborators,
         thumbnailEventId,
         playOrder,
         sourceTags: effectiveSourceTags,
@@ -831,8 +966,8 @@ export function useCreateVideoList() {
         image,
         pubkey: user.pubkey,
         tags: listTags,
-        isCollaborative,
-        allowedCollaborators,
+        isCollaborative: effectiveIsCollaborative,
+        allowedCollaborators: effectiveAllowedCollaborators,
         thumbnailEventId,
         playOrder,
       }, listMembers, tags);
@@ -872,16 +1007,18 @@ export function useAddVideoToList() {
       ownerPubkey,
       videoCoordinate,
       videoEventId,
+      relays,
     }: {
       listId: string;
       ownerPubkey: string;
       videoCoordinate: string;
       videoEventId?: string;
+      relays?: string[];
     }) => {
       if (!user) throw new Error('Must be logged in to modify lists');
 
       const signal = AbortSignal.timeout(5000);
-      const ownerResult = await fetchListByOwner(nostr, ownerPubkey, listId, signal);
+      const ownerResult = await fetchListByOwner(nostr, ownerPubkey, listId, signal, relays);
       let currentList = ownerResult.list;
       if (isSeriesList(currentList)) {
         throw new Error('Cannot add videos to a series through generic lists');
@@ -899,7 +1036,14 @@ export function useAddVideoToList() {
         // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
         // address; verify the signer does not own a series at that coordinate and reconcile if the
         // signer read returned a newer collaborative revision (or learned a deletion of an earlier edit).
-        signerList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
+        signerList = await assertSignerCoordinateIsNotSeries(
+          nostr,
+          queryClient,
+          user.pubkey,
+          listId,
+          signal,
+          relays,
+        );
       }
       const ownerCoord = buildSeriesCoordinate(ownerPubkey, listId);
       if (
@@ -967,15 +1111,17 @@ export function useRemoveVideoFromList() {
       listId,
       ownerPubkey,
       videoMember,
+      relays,
     }: {
       listId: string;
       ownerPubkey: string;
       videoMember: VideoListMember;
+      relays?: string[];
     }) => {
       if (!user) throw new Error('Must be logged in to modify lists');
 
       const signal = AbortSignal.timeout(5000);
-      const ownerResult = await fetchListByOwner(nostr, ownerPubkey, listId, signal);
+      const ownerResult = await fetchListByOwner(nostr, ownerPubkey, listId, signal, relays);
       let currentList = ownerResult.list;
       if (isSeriesList(currentList)) {
         throw new Error('Cannot remove videos from a series through generic lists');
@@ -993,7 +1139,14 @@ export function useRemoveVideoFromList() {
         // Collaborative edits are signed by the collaborator at their own `30005:<signer>:<listId>`
         // address; verify the signer does not own a series at that coordinate and reconcile if the
         // signer read returned a newer collaborative revision (or learned a deletion of an earlier edit).
-        signerList = await assertSignerCoordinateIsNotSeries(nostr, queryClient, user.pubkey, listId, signal);
+        signerList = await assertSignerCoordinateIsNotSeries(
+          nostr,
+          queryClient,
+          user.pubkey,
+          listId,
+          signal,
+          relays,
+        );
       }
       const ownerCoord = buildSeriesCoordinate(ownerPubkey, listId);
       if (

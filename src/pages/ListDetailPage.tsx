@@ -1189,6 +1189,7 @@ export default function ListDetailPage() {
                                     listId: list.id,
                                     ownerPubkey: listOwnerPubkey || list.pubkey,
                                     videoMember: video.listMember,
+                                    relays: listLookupRelays,
                                   });
                                   toast({
                                     title: t('listDetailPage.videoRemovedTitle'),
@@ -1250,6 +1251,7 @@ export default function ListDetailPage() {
           open={showEditDialog}
           onClose={() => setShowEditDialog(false)}
           list={list}
+          lookupRelays={listLookupRelays}
         />
       )}
 
