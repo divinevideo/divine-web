@@ -73,11 +73,16 @@ function makeVideoEvent(
   title: string,
   sha256?: string,
 ): NostrEvent {
-  const imetaParts = [
-    `url https://media.divine.video/${dTag}.mp4`,
-    `image https://media.divine.video/${dTag}.jpg`,
-    ...(sha256 ? [`x ${sha256}`] : []),
-  ];
+  const imetaParts = sha256
+    ? [
+        `url https://media.divine.video/${sha256}.mp4`,
+        `image https://media.divine.video/${sha256}.jpg`,
+        `x ${sha256}`,
+      ]
+    : [
+        `url https://cdn.example.test/${dTag}.mp4`,
+        `image https://cdn.example.test/${dTag}.jpg`,
+      ];
   return {
     id,
     pubkey,
@@ -1676,5 +1681,162 @@ describe('useSeriesDiscovery', () => {
     } finally {
       (API_CONFIG.moderationService as { baseUrl: string }).baseUrl = originalBaseUrl;
     }
+  });
+
+  it('binds moderation checks to the selected rendition and thumbnail, keeping ambiguous or cross-rendition previews masked', async () => {
+    const primaryAgeSha = '1'.repeat(64);
+    const alternateSafeSha = '2'.repeat(64);
+    const crossThumbAgeSha = '3'.repeat(64);
+    const epDivinePrimaryId = 'a'.repeat(64);
+    const epExternalNoHashId = 'b'.repeat(64);
+    const epCrossThumbId = 'c'.repeat(64);
+
+    mockFetch.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v2/lists/discover')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [{
+              event_id: '9'.repeat(64),
+              kind: 30005,
+              pubkey: CREATOR,
+              d_tag: 'multi-rendition-series',
+              title: 'Multi Rendition Series',
+              description: '',
+              item_count: 3,
+              member_count: 0,
+              is_series: true,
+              updated_at: 200,
+              previews: [
+                { id: epDivinePrimaryId, pubkey: CREATOR, title: 'Primary Age', thumbnail: `https://media.divine.video/${primaryAgeSha}.jpg` },
+                { id: epExternalNoHashId, pubkey: CREATOR, title: 'External Unhashed', thumbnail: 'https://cdn.example.test/primary.jpg' },
+                { id: epCrossThumbId, pubkey: CREATOR, title: 'Cross Thumb Age', thumbnail: `https://media.divine.video/${crossThumbAgeSha}.jpg` },
+              ],
+            }],
+            pagination: { has_more: false },
+          }),
+        };
+      }
+      if (url === `https://moderation-api.divine.video/check-result/${alternateSafeSha}`) {
+        return {
+          ok: true,
+          json: async () => ({
+            sha256: alternateSafeSha,
+            moderated: true,
+            action: 'SAFE',
+            status: 'safe',
+            blocked: false,
+            quarantined: false,
+            age_restricted: false,
+            needs_review: false,
+          }),
+        };
+      }
+      if (
+        url === `https://moderation-api.divine.video/check-result/${primaryAgeSha}`
+        || url === `https://moderation-api.divine.video/check-result/${crossThumbAgeSha}`
+      ) {
+        const sha = url.endsWith(primaryAgeSha) ? primaryAgeSha : crossThumbAgeSha;
+        return {
+          ok: true,
+          json: async () => ({
+            sha256: sha,
+            moderated: true,
+            action: 'AGE_RESTRICTED',
+            status: 'age_restricted',
+            blocked: false,
+            quarantined: false,
+            age_restricted: true,
+            needs_review: false,
+          }),
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    });
+
+    // Episode 1: selected Divine MP4 has NO explicit x tag (hash comes from its URL = primaryAgeSha),
+    // while a second rendition carries x = alternateSafeSha. Must check primaryAgeSha (NOT alternateSafeSha)!
+    const epDivinePrimary: NostrEvent = {
+      id: epDivinePrimaryId,
+      pubkey: CREATOR,
+      kind: 34236,
+      created_at: 100,
+      content: 'Primary Age',
+      sig: '9'.repeat(128),
+      tags: [
+        ['d', 'ep-1'],
+        ['title', 'Primary Age'],
+        ['imeta', `url https://media.divine.video/${primaryAgeSha}.mp4`, 'm video/mp4', `image https://media.divine.video/${primaryAgeSha}.jpg`],
+        ['imeta', 'url https://cdn.example.test/alt.mp4', 'm video/mp4', `x ${alternateSafeSha}`],
+      ],
+    };
+    // Episode 2: selected external MP4 has NO hash, while a second rendition carries x = alternateSafeSha.
+    // Must fail closed (masked), never borrowing alternateSafeSha!
+    const epExternalNoHash: NostrEvent = {
+      id: epExternalNoHashId,
+      pubkey: CREATOR,
+      kind: 34236,
+      created_at: 100,
+      content: 'External Unhashed',
+      sig: '9'.repeat(128),
+      tags: [
+        ['d', 'ep-2'],
+        ['title', 'External Unhashed'],
+        ['imeta', 'url https://cdn.example.test/primary.mp4', 'm video/mp4', 'image https://cdn.example.test/primary.jpg'],
+        ['imeta', 'url https://cdn.example.test/alt.mp4', 'm video/mp4', `x ${alternateSafeSha}`],
+      ],
+    };
+    // Episode 3: selected MP4 is alternateSafeSha (SAFE) with NO image tag, so videoParser merges
+    // thumbnail from rendition 2 (crossThumbAgeSha = AGE_RESTRICTED). Must check thumb hash and mask!
+    const epCrossThumb: NostrEvent = {
+      id: epCrossThumbId,
+      pubkey: CREATOR,
+      kind: 34236,
+      created_at: 100,
+      content: 'Cross Thumb Age',
+      sig: '9'.repeat(128),
+      tags: [
+        ['d', 'ep-3'],
+        ['title', 'Cross Thumb Age'],
+        ['imeta', `url https://media.divine.video/${alternateSafeSha}.mp4`, 'm video/mp4', `x ${alternateSafeSha}`],
+        ['imeta', `url https://media.divine.video/${crossThumbAgeSha}.mp4`, 'm video/mp4', `image https://media.divine.video/${crossThumbAgeSha}.jpg`, `x ${crossThumbAgeSha}`],
+      ],
+    };
+
+    mockQuery
+      .mockResolvedValueOnce([{
+        id: '9'.repeat(64),
+        pubkey: CREATOR,
+        kind: 30005,
+        created_at: 200,
+        content: '',
+        sig: '8'.repeat(128),
+        tags: [
+          ['d', 'multi-rendition-series'],
+          ['title', 'Multi Rendition Series'],
+          ['series', 'true'],
+          ['a', `34236:${CREATOR}:ep-1`],
+          ['a', `34236:${CREATOR}:ep-2`],
+          ['a', `34236:${CREATOR}:ep-3`],
+        ],
+      }])
+      .mockResolvedValueOnce([epDivinePrimary, epExternalNoHash, epCrossThumb])
+      .mockResolvedValueOnce([]);
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useSeriesDiscovery(), { wrapper: createWrapper(qc) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(result.current.series[0]?.previews.map((p) => ({
+      id: p.videoId,
+      moderationVerified: p.moderationVerified,
+      maskThumbnail: p.maskThumbnail,
+      ageRestricted: p.video?.ageRestricted ?? false,
+    }))).toEqual([
+      { id: epDivinePrimaryId, moderationVerified: false, maskThumbnail: true, ageRestricted: true },
+      { id: epExternalNoHashId, moderationVerified: false, maskThumbnail: true, ageRestricted: false },
+      { id: epCrossThumbId, moderationVerified: false, maskThumbnail: true, ageRestricted: true },
+    ]);
   });
 });

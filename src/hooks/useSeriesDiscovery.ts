@@ -12,7 +12,7 @@ import {
 import { useFeedBlocklist } from '@/hooks/useFeedBlocklist';
 import { useContentModeration } from '@/hooks/useModeration';
 import { useFunnelcakeSupport } from '@/hooks/useVideoProvider';
-import { checkArchiveMedia } from '@/lib/archiveMedia';
+import { archiveMediaHash, checkArchiveMedia, divineMediaHash, readMediaUrl } from '@/lib/archiveMedia';
 import { discoverPublicLists } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { deduplicateVideoLists, type VideoList } from '@/lib/parseVideoListFromEvent';
@@ -34,10 +34,7 @@ import {
 } from '@/lib/seriesDiscoveryCache';
 import { shouldMaskSeriesEpisodeThumbnail } from '@/lib/seriesEpisodeSlots';
 import { parseVideoEvents } from '@/lib/videoParser';
-import {
-  normalizeSha256,
-  resolveModerationStatusSha256,
-} from '@/lib/videoVerification';
+import { normalizeSha256 } from '@/lib/videoVerification';
 import type { FunnelcakeListCard } from '@/types/funnelcake';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 
@@ -84,6 +81,71 @@ interface SeriesDiscoveryPage {
 }
 
 type PreviewModerationOutcome = 'public' | 'age' | 'blocked' | 'unverified';
+
+function extractImetaFieldValues(tag: string[], key: string): string[] {
+  if (tag[1]?.includes(' ')) {
+    return tag
+      .filter((field) => field.startsWith(`${key} `))
+      .map((field) => field.slice(key.length + 1).trim())
+      .filter(Boolean);
+  }
+  const values: string[] = [];
+  for (let i = 1; i + 1 < tag.length; i += 2) {
+    if (tag[i] === key && tag[i + 1]) values.push(tag[i + 1].trim());
+  }
+  return values;
+}
+
+/**
+ * Resolve the exact moderation SHA-256 hash(es) bound to the selected video rendition and
+ * rendered thumbnail. Uses `archiveMediaHash` so metadata merged from an alternate `imeta`
+ * rendition by `videoParser` can never verify an unchecked primary rendition or thumbnail.
+ * Returns `null` (fail closed) whenever the selected media or thumbnail cannot be bound
+ * unambiguously.
+ */
+function resolvePreviewModerationHashes(
+  rawEvent: NostrEvent | undefined,
+  video: ParsedVideoData,
+  restThumbnailUrl?: string,
+): string[] | null {
+  if (!rawEvent) return null;
+  const mediaHash = archiveMediaHash({ event: rawEvent }, video.videoUrl);
+  if (!mediaHash) return null;
+
+  const selectedSource = video.videoUrl ? readMediaUrl(video.videoUrl) : null;
+  if (!selectedSource) return null;
+
+  const requiredHashes = new Set<string>([mediaHash]);
+  const renditions = rawEvent.tags.filter((tag) => tag[0] === 'imeta');
+  const renderedThumbnail = video.thumbnailUrl || restThumbnailUrl;
+
+  if (renderedThumbnail) {
+    const thumbParsed = readMediaUrl(renderedThumbnail);
+    if (!thumbParsed) {
+      return null;
+    }
+    const thumbHash = divineMediaHash(renderedThumbnail);
+    if (thumbHash) {
+      requiredHashes.add(thumbHash);
+    } else if (renditions.length > 1) {
+      const matchedRenditionImages = new Set<string>();
+      for (const tag of renditions) {
+        const urls = extractImetaFieldValues(tag, 'url');
+        if (urls.length === 1 && readMediaUrl(urls[0])?.parsed.href === selectedSource.parsed.href) {
+          for (const img of extractImetaFieldValues(tag, 'image')) {
+            const parsedImg = readMediaUrl(img);
+            if (parsedImg) matchedRenditionImages.add(parsedImg.parsed.href);
+          }
+        }
+      }
+      if (!matchedRenditionImages.has(thumbParsed.parsed.href)) {
+        return null;
+      }
+    }
+  }
+
+  return Array.from(requiredHashes);
+}
 
 /**
  * Strictly validate a moderation-service `/check-result/{sha256}` payload via the shared
@@ -465,15 +527,36 @@ export function useSeriesDiscovery() {
           }
         }
         if (videosResult.status === 'fulfilled') {
+          const rawVideoEventsById = new Map<string, NostrEvent>();
+          for (const event of videosResult.value) {
+            rawVideoEventsById.set(event.id, event);
+          }
+          const restThumbnailByVideoId = new Map<string, string>();
+          for (const card of validCards) {
+            for (const preview of card.previews ?? []) {
+              if (preview.id && preview.thumbnail && !restThumbnailByVideoId.has(preview.id)) {
+                restThumbnailByVideoId.set(preview.id, preview.thumbnail);
+              }
+            }
+          }
           const parsedVideos = parseVideoEvents(videosResult.value);
-          const uniqueHashes = Array.from(
-            new Set(
-              parsedVideos
-                .filter((video) => video.ageRestricted !== true)
-                .map((video) => resolveModerationStatusSha256(video))
-                .filter((hash): hash is string => Boolean(hash)),
-            ),
-          );
+          const hashesByVideoId = new Map<string, string[] | null>();
+          const uniqueHashesSet = new Set<string>();
+          for (const video of parsedVideos) {
+            if (video.ageRestricted === true) continue;
+            const requiredHashes = resolvePreviewModerationHashes(
+              rawVideoEventsById.get(video.id),
+              video,
+              restThumbnailByVideoId.get(video.id),
+            );
+            hashesByVideoId.set(video.id, requiredHashes);
+            if (requiredHashes) {
+              for (const hash of requiredHashes) {
+                uniqueHashesSet.add(hash);
+              }
+            }
+          }
+          const uniqueHashes = Array.from(uniqueHashesSet);
           const moderationOutcomeByHash = new Map<string, PreviewModerationOutcome>();
           if (uniqueHashes.length > 0) {
             const moderationSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
@@ -494,12 +577,19 @@ export function useSeriesDiscovery() {
               moderationVerifiedByVideoId.set(video.id, false);
               continue;
             }
-            const hash = resolveModerationStatusSha256(video);
-            const outcome = hash ? (moderationOutcomeByHash.get(hash) ?? 'unverified') : 'unverified';
-            if (outcome === 'age') {
+            const requiredHashes = hashesByVideoId.get(video.id);
+            if (!requiredHashes || requiredHashes.length === 0) {
+              // Fail closed: keep thumbnail masked when the selected rendition or thumbnail
+              // cannot be unambiguously bound to a verified media hash.
+              previewVideosById.set(video.id, video);
+              moderationVerifiedByVideoId.set(video.id, false);
+              continue;
+            }
+            const outcomes = requiredHashes.map((hash) => moderationOutcomeByHash.get(hash) ?? 'unverified');
+            if (outcomes.includes('age')) {
               previewVideosById.set(video.id, { ...video, ageRestricted: true });
               moderationVerifiedByVideoId.set(video.id, false);
-            } else if (outcome === 'public') {
+            } else if (outcomes.every((outcome) => outcome === 'public')) {
               previewVideosById.set(video.id, video);
               moderationVerifiedByVideoId.set(video.id, true);
             } else {
