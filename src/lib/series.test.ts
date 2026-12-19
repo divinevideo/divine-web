@@ -10,6 +10,8 @@ import {
   decodeCreatorPubkey,
   extractSeriesCoordinateFromTags,
   filterSeriesEpisodes,
+  getSeriesChosenCoverCoordinate,
+  getSeriesCoverCoordinate,
   getSeriesEpisodeCoordinates,
   getSeriesEpisodeNumber,
   isSeriesList,
@@ -252,5 +254,110 @@ describe('getSeriesEpisodeNumber and filterSeriesEpisodes', () => {
     expect(buildSeriesCoordinate(CREATOR.toUpperCase(), 'part-one')).toBe(`30005:${CREATOR}:part-one`);
     expect(buildSeriesPlayUrl(CREATOR, 'my series', { listIndex: 2 })).toBe(`/list/${CREATOR}/my%20series?play=2`);
     expect(buildSeriesPlayUrl(CREATOR, 'my-series')).toBe(`/list/${CREATOR}/my-series/play`);
+  });
+});
+
+describe('getSeriesChosenCoverCoordinate', () => {
+  const episodes = [`34236:${CREATOR}:episode-1`, `34236:${CREATOR}:episode-2`];
+
+  it('names only an episode the creator chose, never the first episode standing in', () => {
+    expect(getSeriesChosenCoverCoordinate(videoList({ videoCoordinates: episodes, thumbnailEventId: episodes[1] }))).toBe(episodes[1]);
+    expect(getSeriesChosenCoverCoordinate(videoList({ videoCoordinates: episodes }))).toBeNull();
+    expect(getSeriesChosenCoverCoordinate(videoList({
+      videoCoordinates: episodes,
+      thumbnailEventId: `34236:${CREATOR}:removed`,
+    }))).toBeNull();
+  });
+});
+
+describe('getSeriesCoverCoordinate', () => {
+  const episodes = [`34236:${CREATOR}:episode-1`, `34236:${CREATOR}:episode-2`];
+
+  it('names the chosen episode when it is one of the series\' own', () => {
+    const list = videoList({ videoCoordinates: episodes, thumbnailEventId: episodes[1] });
+    expect(getSeriesCoverCoordinate(list)).toBe(episodes[1]);
+  });
+
+  it('reads the choice the app publishes in the thumbnail tag', () => {
+    const list = parseVideoListFromEvent({
+      id: '1'.repeat(64),
+      pubkey: CREATOR,
+      kind: SERIES_LIST_KIND,
+      created_at: 10,
+      content: '',
+      sig: '2'.repeat(128),
+      tags: [
+        ['d', 'my-series'],
+        ['series', 'true'],
+        ['thumbnail', episodes[1]],
+        ...episodes.map((value) => ['a', value]),
+      ],
+    });
+    expect(list && getSeriesCoverCoordinate(list)).toBe(episodes[1]);
+  });
+
+  it('reads the older thumbnail-event name the same way', () => {
+    const list = parseVideoListFromEvent({
+      id: '1'.repeat(64), pubkey: CREATOR, kind: SERIES_LIST_KIND, created_at: 10, content: '', sig: '2'.repeat(128),
+      tags: [['d', 'my-series'], ['series', 'true'], ['thumbnail-event', episodes[0]], ...episodes.map((value) => ['a', value])],
+    });
+    expect(list && getSeriesCoverCoordinate(list)).toBe(episodes[0]);
+  });
+
+  it('reads thumbnail-event past an empty thumbnail tag', () => {
+    const list = parseVideoListFromEvent({
+      id: '1'.repeat(64), pubkey: CREATOR, kind: SERIES_LIST_KIND, created_at: 10, content: '', sig: '2'.repeat(128),
+      tags: [['d', 'my-series'], ['series', 'true'], ['thumbnail', ''], ['thumbnail-event', episodes[0]], ...episodes.map((value) => ['a', value])],
+    });
+    expect(list && getSeriesCoverCoordinate(list)).toBe(episodes[0]);
+  });
+
+  it('falls back to the first episode when the creator chose none', () => {
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: episodes }))).toBe(episodes[0]);
+  });
+
+  it('skips another creator\'s video when picking the first episode', () => {
+    const guest = `34236:${OTHER}:guest-clip`;
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: [guest, ...episodes] }))).toBe(episodes[0]);
+  });
+
+  it('falls back to the first episode when the chosen one left the series', () => {
+    const list = videoList({ videoCoordinates: episodes, thumbnailEventId: `34236:${CREATOR}:removed` });
+    expect(getSeriesCoverCoordinate(list)).toBe(episodes[0]);
+  });
+
+  it('never takes another creator\'s video, an event id or an image URL as the choice', () => {
+    const guest = `34236:${OTHER}:guest-clip`;
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: [...episodes, guest], thumbnailEventId: guest }))).toBe(episodes[0]);
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: episodes, thumbnailEventId: 'c'.repeat(64) }))).toBe(episodes[0]);
+    expect(getSeriesCoverCoordinate(videoList({
+      videoCoordinates: episodes,
+      thumbnailEventId: 'https://media.divine.video/cover.jpg',
+    }))).toBe(episodes[0]);
+  });
+
+  it('keeps a series\' image over the first episode, but not over a chosen cover', () => {
+    const image = 'https://media.divine.video/cover.jpg';
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: episodes, image }))).toBeNull();
+    expect(getSeriesCoverCoordinate(videoList({
+      videoCoordinates: episodes,
+      image,
+      thumbnailEventId: `34236:${CREATOR}:removed`,
+    }))).toBeNull();
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: episodes, image, thumbnailEventId: episodes[1] }))).toBe(episodes[1]);
+  });
+
+  it('has no cover episode for a series with no episodes of its own', () => {
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: [`34236:${OTHER}:guest-clip`] }))).toBeNull();
+    expect(getSeriesCoverCoordinate(videoList({ videoCoordinates: [] }))).toBeNull();
+  });
+
+  it('leaves a list that is not a series without a cover episode', () => {
+    const list = videoList({
+      videoCoordinates: episodes,
+      thumbnailEventId: episodes[0],
+      sourceTags: [['d', 'my-series']],
+    });
+    expect(getSeriesCoverCoordinate(list)).toBeNull();
   });
 });

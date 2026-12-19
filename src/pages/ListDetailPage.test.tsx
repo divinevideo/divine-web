@@ -21,6 +21,9 @@ const { mockCurrentUser, mockDeleteVideoList, mockQuery, mockFetchListVideos, mo
 
 vi.mock('@/lib/listVideos', () => ({ fetchListVideos: mockFetchListVideos }));
 
+const { mockUseSeriesCoverImage } = vi.hoisted(() => ({ mockUseSeriesCoverImage: vi.fn() }));
+vi.mock('@/hooks/useSeriesCoverImage', () => ({ useSeriesCoverImage: mockUseSeriesCoverImage }));
+
 vi.mock('@/contexts/FullscreenFeedContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/FullscreenFeedContext')>()),
   useFullscreenFeed: () => ({
@@ -584,5 +587,91 @@ describe('ListDetailPage permissions', () => {
       1,
       expect.objectContaining({ seriesCoordinate: `30005:${OWNER}:list-1` }),
     );
+  });
+});
+
+describe('ListDetailPage cover', () => {
+  const STALE_IMAGE = 'https://media.divine.video/stale.jpg';
+  const EPISODE_THUMBNAIL = 'https://media.divine.video/ep-2.jpg';
+  const chosen = `34236:${OWNER}:ep-2`;
+
+  function seriesEvent(extraTags: string[][]): NostrEvent {
+    return {
+      id: '9'.repeat(64), pubkey: OWNER, kind: 30005, created_at: 200, content: '', sig: '8'.repeat(128),
+      tags: [
+        ['d', 'list-1'],
+        ['title', 'Midnight Kitchen'],
+        ['image', STALE_IMAGE],
+        ['a', `34236:${OWNER}:ep-1`],
+        ['a', `34236:${OWNER}:ep-2`],
+        ...extraTags,
+      ],
+    };
+  }
+
+  function coverImages(container: HTMLElement) {
+    return Array.from(container.querySelectorAll('img')).map((image) => image.getAttribute('src'));
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockQuery.mockReset();
+    localStorage.clear();
+    mockFetchListVideos.mockResolvedValue([]);
+  });
+
+  it('draws a series\' chosen cover from its episode instead of a stale image', async () => {
+    mockUseSeriesCoverImage.mockReturnValue(EPISODE_THUMBNAIL);
+    const { container } = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1`,
+      listEvent: seriesEvent([['series', 'true'], ['thumbnail', chosen]]),
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(chosen);
+    expect(coverImages(container)).toContain(EPISODE_THUMBNAIL);
+    expect(coverImages(container)).not.toContain(STALE_IMAGE);
+  });
+
+  it('shows no cover, not even a stale image, while the chosen episode is covered', async () => {
+    mockUseSeriesCoverImage.mockReturnValue(undefined);
+    const { container } = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1`,
+      listEvent: seriesEvent([['series', 'true'], ['thumbnail', chosen]]),
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
+    expect(coverImages(container)).not.toContain(STALE_IMAGE);
+  });
+
+  it('keeps the list image when the chosen episode left the series or the list is not a series', async () => {
+    const left = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1`,
+      listEvent: seriesEvent([['series', 'true'], ['thumbnail', `34236:${OWNER}:removed`]]),
+    });
+    expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
+    expect(coverImages(left.container)).toContain(STALE_IMAGE);
+    left.unmount();
+
+    const plain = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1`,
+      listEvent: seriesEvent([['thumbnail', chosen]]),
+    });
+    expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
+    expect(coverImages(plain.container)).toContain(STALE_IMAGE);
+    expect(mockUseSeriesCoverImage).not.toHaveBeenCalled();
+  });
+
+  it('draws the first episode as the cover of a series with no chosen cover and no image', async () => {
+    mockUseSeriesCoverImage.mockReturnValue('https://media.divine.video/ep-1.jpg');
+    const event = seriesEvent([['series', 'true']]);
+    const { container } = renderPage(OUTSIDER, {
+      initialPath: `/list/${OWNER}/list-1`,
+      listEvent: { ...event, tags: event.tags.filter((tag) => tag[0] !== 'image') },
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Midnight Kitchen' })).toBeInTheDocument();
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(`34236:${OWNER}:ep-1`);
+    expect(coverImages(container)).toContain('https://media.divine.video/ep-1.jpg');
   });
 });

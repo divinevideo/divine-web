@@ -116,6 +116,40 @@ export function getSeriesEpisodeCoordinates(list: VideoList): string[] {
 }
 
 /**
+ * The episode a series' cover is drawn from, as its address, or null.
+ *
+ * As in the app, that is the episode the creator chose, or else the first
+ * episode. The app stores the choice in the list's `thumbnail` tag as the
+ * episode's address (the older `thumbnail-event` name is read the same way)
+ * and publishes no `image` for it, so the cover is drawn from the episode and
+ * carries that episode's content warnings. Only one of the series' own
+ * episodes can be chosen: a chosen episode that left the series, an event id,
+ * or another creator's video is no choice at all.
+ *
+ * A chosen cover replaces the list's `image`. The first episode only stands in
+ * for a series that has no `image`, which keeps the cover such a series
+ * already shows. A list that is not a series has no episode cover.
+ */
+export function getSeriesCoverCoordinate(list: VideoList): string | null {
+  if (!isSeriesList(list)) return null;
+  const chosen = getSeriesChosenCoverCoordinate(list);
+  if (chosen) return chosen;
+  return list.image ? null : getSeriesEpisodeCoordinates(list)[0] ?? null;
+}
+
+/**
+ * The episode the creator chose as the series' cover, or null when they chose
+ * none. Unlike `getSeriesCoverCoordinate` it never falls back to the first
+ * episode, so it tells a deliberate choice from a stand-in: a series with a
+ * stand-in can still be given an `image`.
+ */
+export function getSeriesChosenCoverCoordinate(list: VideoList): string | null {
+  if (!isSeriesList(list)) return null;
+  const chosen = list.thumbnailEventId;
+  return chosen && getSeriesEpisodeCoordinates(list).includes(chosen) ? chosen : null;
+}
+
+/**
  * Locate a video's 1-based episode number, total episode count, and 0-based
  * index in `list.members`. Returns null if the list is not a series or does
  * not contain the video as a same-author episode.

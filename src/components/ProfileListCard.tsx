@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import type { DiscoverableList } from '@/lib/profileLists';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import { Card } from '@/components/ui/card';
+import { SeriesCoverImage } from '@/components/series/SeriesCoverImage';
 
 interface ProfileListCardProps {
   list: DiscoverableList;
@@ -21,6 +22,9 @@ export function ProfileListCard({ list }: ProfileListCardProps) {
   const TypeIcon = display.Icon;
   const itemLabel = `${list.itemCount} ${list.itemCount === 1 ? display.one : display.many}`;
   const imageUrl = getSafeProfileImage(list.image);
+  const typeIcon = (
+    <TypeIcon className="h-10 w-10 text-brand-dark-green dark:text-brand-green" aria-hidden="true" />
+  );
 
   return (
     <Link to={list.href} className="block h-full rounded-[22px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -31,11 +35,16 @@ export function ProfileListCard({ list }: ProfileListCardProps) {
       >
         <div className="flex min-h-32">
           <div className="flex w-28 shrink-0 items-center justify-center bg-brand-light-green/60 dark:bg-brand-dark-green/70">
-            {imageUrl ? (
+            {list.coverCoordinate ? (
+              // A cover drawn from an episode follows that episode's content warnings; `image` is not drawn with it.
+              <SeriesCoverImage
+                coordinate={list.coverCoordinate}
+                className="h-full w-full object-cover"
+                fallback={typeIcon}
+              />
+            ) : imageUrl ? (
               <img src={imageUrl} alt="" className="h-full w-full object-cover" />
-            ) : (
-              <TypeIcon className="h-10 w-10 text-brand-dark-green dark:text-brand-green" aria-hidden="true" />
-            )}
+            ) : typeIcon}
           </div>
           <div className="min-w-0 p-4">
             <p className="mb-1 text-xs font-semibold text-brand-dark-green dark:text-brand-green">{display.label}</p>
