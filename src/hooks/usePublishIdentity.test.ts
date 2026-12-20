@@ -399,6 +399,26 @@ describe('useAddIdentity', () => {
     expect(added.signIn).toBeNull();
   });
 
+  it('asks the verifier nothing when the replaced account is one it refuses', async () => {
+    // Proof text saved as the account (#825); the verifier answers 400 to its apostrophe
+    const malformed = "I'm on divine.video, find me at: https://divine.video/profile/npub1alice";
+    const { result } = await setupExisting([['i', `bluesky:${malformed}`, '']]);
+
+    let added!: Awaited<ReturnType<typeof result.current.mutateAsync>>;
+    await act(async () => {
+      added = await result.current.mutateAsync({
+        platform: 'bluesky',
+        identity: 'alice.bsky.social',
+        proof: '3kabc',
+        replaces: { platform: 'bluesky', identity: malformed },
+      });
+    });
+
+    expect(added.event.tags).toEqual([['i', 'bluesky:alice.bsky.social', '3kabc']]);
+    expect(mockRevoke).not.toHaveBeenCalled();
+    expect(added.signIn).toBeNull();
+  });
+
   it('asks the verifier nothing when publishing the update fails', async () => {
     const { result } = await setupExisting([['i', 'bluesky:alice.bsky.social', 'oauth']]);
     mockNostrEvent.mockRejectedValueOnce(new Error('relay down'));
@@ -815,6 +835,24 @@ describe('useRemoveIdentity', () => {
       removed = await result.current.mutateAsync({ platform: 'github', identity: 'alice' });
     });
 
+    expect(mockRevoke).not.toHaveBeenCalled();
+    expect(removed.signIn).toBeNull();
+  });
+
+  it('does not ask the verifier about an account it refuses, such as proof text', async () => {
+    // Proof text saved as the account (#825); the verifier answers 400 to its apostrophe
+    const malformed = "I'm on divine.video, find me at: https://divine.video/profile/npub1alice";
+    const { result } = await setup([
+      ['i', `bluesky:${malformed}`, ''],
+      ['i', 'github:alice', 'proof1'],
+    ]);
+
+    let removed!: Awaited<ReturnType<typeof result.current.mutateAsync>>;
+    await act(async () => {
+      removed = await result.current.mutateAsync({ platform: 'bluesky', identity: malformed });
+    });
+
+    expect(removed.event.tags).toEqual([['i', 'github:alice', 'proof1']]);
     expect(mockRevoke).not.toHaveBeenCalled();
     expect(removed.signIn).toBeNull();
   });

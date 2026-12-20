@@ -8,14 +8,29 @@ import { useExternalIdentities } from './useExternalIdentities';
 import { revokeSignInLink, signInPlatform, type SignInRevokeResult } from '@/lib/signInRevoke';
 import { clearAccountVerificationCache } from '@/lib/verificationCache';
 import { canonicalPlatform } from '@/lib/identityPlatform';
-import { shouldKeepPublishedClaim, tidyIdentity, validateExternalIdentityClaim } from '@/lib/externalIdentityValidation';
+import {
+  isValidIdentity,
+  shouldKeepPublishedClaim,
+  tidyIdentity,
+  validateExternalIdentityClaim,
+} from '@/lib/externalIdentityValidation';
 import type { NostrEvent } from '@nostrify/nostrify';
 
 export interface RemoveIdentityResult {
   /** The kind 10011 list that was published without the removed row. */
   event: NostrEvent;
-  /** The verifier's answer, or null when the platform has no sign-in. */
+  /** The verifier's answer, or null when there was nothing to ask it (see revocablePlatform). */
   signIn: SignInRevokeResult | null;
+}
+
+/**
+ * The verifier's name for an account's sign-in platform, or null when it can
+ * hold no sign-in record to clear: the platform has no sign-in, or the account
+ * fails the verifier's identity rules (proof text saved as the account, #825),
+ * which it answers with a 400 before looking for a record.
+ */
+function revocablePlatform(platform: string, identity: string) {
+  return isValidIdentity(identity) ? signInPlatform(platform) : null;
 }
 
 /**
@@ -125,7 +140,7 @@ export function useAddIdentity() {
         && !isSameAccount(replaces)
         ? { platform: replacedPlatform, identity: replaces.identity }
         : null;
-      const signInName = replaced && signInPlatform(replaced.platform);
+      const signInName = replaced && revocablePlatform(replaced.platform, replaced.identity);
       const signIn = signInName && user
         ? await revokeSignInLink({ platform: signInName, identity: replaced.identity, pubkey: user.pubkey, list: event })
         : null;
@@ -156,7 +171,7 @@ export function useRemoveIdentity() {
 
       // Only after the new list is published: the verifier checks it before clearing.
       // A refusal never undoes the removal; revokeSignInLink does not reject.
-      const signInName = signInPlatform(platform);
+      const signInName = revocablePlatform(platform, identity);
       const signIn = signInName && user
         ? await revokeSignInLink({ platform: signInName, identity, pubkey: user.pubkey, list: event })
         : null;
