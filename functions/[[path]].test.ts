@@ -602,6 +602,9 @@ describe('functions/[[path]]', () => {
       expect(html).toContain('<title>Red algae</title>');
       expect(html).toContain(`https://divine.video/video/${id}?author=${author}`);
       expect(html).toContain('application/json+oembed');
+      const page = new DOMParser().parseFromString(html, 'text/html');
+      const playerUrl = page.querySelector('meta[name="twitter:player"]')?.getAttribute('content');
+      expect(playerUrl).toBe(`https://divine.video/embed/${eventId}?author=${author}`);
 
       const embed = await get(`/embed/${id}?author=${param}`);
       expect(embed.status).toBe(200);

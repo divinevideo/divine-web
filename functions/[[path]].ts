@@ -165,7 +165,7 @@ function injectMetaTags(html: string, meta: PageMeta, url: URL): string {
     videoId
     && path.startsWith('/video/')
     && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))
-    // The bare ID may be another account's video unless the author check passed.
+    // Only advertise oEmbed for an author-scoped URL when its metadata resolved.
     && (!authorParam(url) || meta.ogType === 'video.other')
   ) {
     const videoUrl = `https://divine.video/video/${videoId}`;

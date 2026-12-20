@@ -306,6 +306,9 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
   const media = isAgeRestricted ? {} : parseImeta(payload.event.tags);
 
   const hasPlayableVideo = Boolean(media.url);
+  const playerUrl = new URL(`/embed/${encodeURIComponent(payload.event.id)}`, url);
+  const author = url.searchParams.get('author');
+  if (author) playerUrl.searchParams.set('author', author);
 
   return {
     title,
@@ -319,9 +322,7 @@ export function buildVideoPageMeta(url: URL, payload: VideoApiResponse): PageMet
     videoMimeType: media.mimeType,
     videoWidth: media.width,
     videoHeight: media.height,
-    twitterPlayerUrl: hasPlayableVideo
-      ? new URL(`/embed/${encodeURIComponent(payload.event.id)}`, url).toString()
-      : undefined,
+    twitterPlayerUrl: hasPlayableVideo ? playerUrl.toString() : undefined,
   };
 }
 
