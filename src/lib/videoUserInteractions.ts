@@ -196,8 +196,9 @@ export async function readVideoInteractions(
 }
 
 /**
- * The id of a like that only a built-in relay kept, if there is one. Takes about a
- * second at most when there is none, and says null when it can't find out.
+ * The id of a like that only a built-in relay kept, or null when none of them
+ * answers with one within about a second. Rejects when there is one but the main
+ * relay can't say whether it was deleted.
  */
 export async function findLikeOnBuiltInRelays(
   { nostr, mainRelayUrl, otherRelayUrls, builtInRelayUrls }: InteractionSource,
@@ -206,18 +207,13 @@ export async function findLikeOnBuiltInRelays(
 ): Promise<string | null> {
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
   const removedLikeIds = getRecentLikeAction(userPubkey, referenceOf(video))?.removedLikeIds ?? [];
-  try {
-    const events = await readOwnEvents(
-      nostr, { main: null, others: builtInRelayUrls }, interactionFilters(userPubkey, [video]), signal,
-    );
-    const likes = events.filter((event) => isLike(event) && isAbout(event, video) && !removedLikeIds.includes(event.id));
-    // The deletion may have reached only the main relay.
-    const everywhere = { main: mainRelayUrl, others: [...otherRelayUrls, ...builtInRelayUrls] };
-    return (await withoutDeleted(nostr, everywhere, userPubkey, likes, signal))[0]?.id ?? null;
-  } catch (error) {
-    debugLog('[videoUserInteractions] Could not check the built-in relays for a like:', error);
-    return null;
-  }
+  const events = await readOwnEvents(
+    nostr, { main: null, others: builtInRelayUrls }, interactionFilters(userPubkey, [video]), signal,
+  );
+  const likes = events.filter((event) => isLike(event) && isAbout(event, video) && !removedLikeIds.includes(event.id));
+  // The deletion may have reached only the main relay.
+  const everywhere = { main: mainRelayUrl, others: [...otherRelayUrls, ...builtInRelayUrls] };
+  return (await withoutDeleted(nostr, everywhere, userPubkey, likes, signal))[0]?.id ?? null;
 }
 
 export function videoUserInteractionsKey(videoId: string, userPubkey: string | undefined) {

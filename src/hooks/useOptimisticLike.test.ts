@@ -856,6 +856,18 @@ describe('useOptimisticLike', () => {
       expect(publishAsync).toHaveBeenCalledTimes(1);
     });
 
+    it('publishes nothing and says so when one has a like but the main relay cannot say if it was deleted', async () => {
+      nostrQuery.mockImplementation(ofKind(7, [likeOnRelay]));
+      mainRelay.read.mockRejectedValue(new Error('relay down'));
+      const { queryClient, tap } = setUp();
+      await tap();
+
+      expect(publishAsync).not.toHaveBeenCalled();
+      expect(queryClient.getQueryData(interactionsKey())).toEqual(NOT_LIKED);
+      expect(queryClient.getQueryData(metricsKey(VINE_ID))).toMatchObject({ likeCount: 4 });
+      expect(toastFn).toHaveBeenCalledWith(expect.objectContaining({ description: 'videoPage.likeFailedDescription' }));
+    });
+
     it('likes when they fail, and shows the like while it asks', async () => {
       const { queryClient, tap } = setUp();
       nostrQuery.mockImplementation(async () => {
