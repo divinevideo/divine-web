@@ -570,7 +570,7 @@ describe('functions/[[path]]', () => {
     const eventId = 'c'.repeat(64);
     const dTag = 'shared-d-tag';
 
-    function stubVideoBy(pubkey: string) {
+    function stubVideoBy(pubkey: string, videoDTag = dTag) {
       const fallback = fetch;
       vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
         const url = String(input instanceof Request ? input.url : input);
@@ -578,7 +578,7 @@ describe('functions/[[path]]', () => {
           ? Response.json({
             event: {
               id: eventId, pubkey, content: '',
-              tags: [['d', dTag], ['title', 'Red algae'], ['imeta', 'url https://media.example/algae.mp4', 'm video/mp4']],
+              tags: [['d', videoDTag], ['title', 'Red algae'], ['imeta', 'url https://media.example/algae.mp4', 'm video/mp4']],
             },
           })
           : fallback(input);
@@ -608,8 +608,11 @@ describe('functions/[[path]]', () => {
       expect(await embed.text()).toContain('https://media.example/algae.mp4');
     });
 
-    it('never previews or embeds another author\'s video', async () => {
-      stubVideoBy('d'.repeat(64));
+    it.each([
+      ['another author', 'd'.repeat(64), dTag],
+      ['the same author with a different video ID', author, 'different-d-tag'],
+    ])('rejects a response from %s', async (_reason, pubkey, videoDTag) => {
+      stubVideoBy(pubkey, videoDTag);
 
       const response = await get(`/video/${dTag}?author=${author}`);
       const html = await response.text();

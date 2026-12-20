@@ -1223,13 +1223,16 @@ describe('author-named video links', () => {
     }
   });
 
-  it('never shows another author\'s video for ?author= (#778)', async () => {
+  it.each([
+    ['another author', { pubkey: otherAuthor }],
+    ['the same author with a different video ID', { d: 'd'.repeat(64) }],
+  ])('rejects a response from %s for ?author= (#778)', async (_reason, eventOverrides) => {
     publisher.serveRequest = async () => new Response(INDEX_HTML, {
       status: 200,
       headers: { 'Content-Type': 'text/html; charset=utf-8' },
     });
     cacheWrongAuthorPage(`page:video:${dTag}`);
-    const fetchSpy = mockFunnelcake(dTag, videoPayload({ pubkey: otherAuthor }));
+    const fetchSpy = mockFunnelcake(dTag, videoPayload(eventOverrides));
     try {
       const card = await crawlerHtml(`/video/${dTag}?author=${author}`);
       expect(card).toContain('property="og:title" content="Video on Divine"');
