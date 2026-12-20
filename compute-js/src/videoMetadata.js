@@ -64,6 +64,12 @@ export function progressive720pUrl(url) {
 // The d tag after the second colon may be empty or start with any character,
 // line breaks included; the SPA holds all of these to the author.
 const ADDRESSABLE_ROUTE_ID = /^\d+:[0-9a-f]{64}:/i;
+const HEX_PUBKEY = /^[0-9a-f]{64}$/i;
+
+/** Whether `value` is a 64-character hex Nostr pubkey. */
+export function isValidAuthorPubkey(value) {
+  return typeof value === 'string' && HEX_PUBKEY.test(value);
+}
 
 /** Percent-decode a raw path segment, keeping it as written if it is malformed. */
 export function decodeRouteId(rawId) {
@@ -132,13 +138,27 @@ export function addressableVideoLookup(rawId) {
 }
 
 /**
- * Whether the event Funnelcake returned for `addressableVideoLookup(...)` is
- * the one the route names. `event` carries `id`, `pubkey`, `kind` and `dTag`.
+ * The lookup for a plain `/video/{id}?author={hex}` link (#778). The ID is an
+ * event ID or a d tag, which another author's video can share, so the event
+ * must also be by `author`, as in the app's `matchesVideoTarget`. Returns null
+ * when `author` is not a hex pubkey, or when the route names its own author.
+ */
+export function authorVideoLookup(rawId, author) {
+  if (!isValidAuthorPubkey(author) || isAddressableVideoRouteId(rawId)) return null;
+  const id = decodeRouteId(rawId);
+  return { lookupId: id, eventIdOrDTag: id, pubkey: author.toLowerCase() };
+}
+
+/**
+ * Whether the event Funnelcake returned for `addressableVideoLookup(...)` or
+ * `authorVideoLookup(...)` is the one the route names. `event` carries `id`, `pubkey`, `kind` and `dTag`.
  */
 export function matchesVideoLookup(lookup, event) {
   if (!lookup?.lookupId || !event) return false;
   if (lookup.eventId && event.id?.toLowerCase() !== lookup.eventId) return false;
   if (lookup.dTag !== undefined && event.dTag !== lookup.dTag) return false;
+  if (lookup.eventIdOrDTag !== undefined
+    && event.id !== lookup.eventIdOrDTag && event.dTag !== lookup.eventIdOrDTag) return false;
   if (lookup.kind != null && event.kind !== lookup.kind) return false;
   if (lookup.pubkey && event.pubkey?.toLowerCase() !== lookup.pubkey) return false;
   return true;

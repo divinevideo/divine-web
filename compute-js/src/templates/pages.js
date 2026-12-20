@@ -8,7 +8,8 @@ import {
   serializeJsonForScript,
 } from './shell.js';
 import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer, canPreviewFeedVideo } from './components.js';
-import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
+import { getDiscoveryMeta } from '../../../src/lib/discoveryMeta.ts';
+import { HOME_DESCRIPTION, HOME_TITLE } from '../siteCopy.js';
 import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
 
 /**
@@ -42,14 +43,10 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
   const tabMap = { trending: 'hot', recent: 'new', classics: 'classics', top: 'top' };
   const activeTab = tabMap[feedType] || 'hot';
 
-  const titleMap = {
-    trending: 'Trending Videos',
-    recent: 'New Videos',
-    classics: 'Classic Vines',
-    top: 'Top Videos',
-  };
-  const pageTitle = `${titleMap[feedType] || 'Videos'} - Divine`;
   const isHome = feedPagePath(pathname) === '/';
+  const { title, description } = isHome
+    ? { title: HOME_TITLE, description: HOME_DESCRIPTION }
+    : getDiscoveryMeta(pathname);
   const currentPath = isHome ? '/' : '/discovery';
 
   const accent = activeTab === 'hot' ? 'pink' : activeTab === 'classics' ? 'violet' : 'green';
@@ -84,8 +81,8 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
     : '';
 
   return renderShell({
-    title: isHome ? HOME_TITLE : pageTitle,
-    description: isHome ? HOME_DESCRIPTION : pathname === '/discovery/hot' ? HOT_DESCRIPTION : undefined,
+    title,
+    description,
     ogUrl: `https://divine.video${isHome ? '/' : pathname}`,
     body,
     jsonInjection,
@@ -101,9 +98,10 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
  * @param {Object} options.video - Video data (merged event + stats)
  * @param {string} options.videoId - Video identifier
  * @param {boolean} [options.isLegacyAlias] - Request uses the original Vine path
+ * @param {string|null} [options.author] - Author named by ?author=, kept in the page's links
  * @param {Object} [options.staticAssets] - Build manifest asset paths
  */
-export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticAssets = null }) {
+export function renderVideoPage({ video, videoId, isLegacyAlias = false, author = null, staticAssets = null }) {
   const title = video.title || 'Video on Divine';
   const description = video.description || video.content || 'Watch this short video on Divine';
   const isAgeRestricted =
@@ -127,7 +125,9 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
     : publicVideo;
   const thumbnail = publicVideo.thumbnail || 'https://divine.video/og.png';
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
-  const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
+  // The plain ID can open another account's video, so a link naming the author keeps it.
+  const authorQuery = author ? `?author=${author}` : '';
+  const ogUrl = `${videoPageCanonicalUrl(videoId, isLegacyAlias)}${authorQuery}`;
 
   const body = `<div class="divine-shell">
   ${navbar({ currentPath: '/video' })}
@@ -155,7 +155,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
       name: title,
       description,
       thumbnailUrl: [thumbnail],
-      embedUrl: `https://divine.video/embed/${videoId}`,
+      embedUrl: `https://divine.video/embed/${videoId}${authorQuery}`,
       ...(videoUrl ? { contentUrl: videoUrl } : {}),
       ...(video.created_at ? { uploadDate: new Date(video.created_at * 1000).toISOString() } : {}),
       ...(video.authorName || video.author_name ? {

@@ -293,6 +293,16 @@ author or kind hint the `nevent` carries. It does not
 scan the author's videos as `VideoPage` does, so when another account's video
 answers for the `d` tag, crawlers get the "Video on Divine" card and browsers
 the SPA shell. Fastly keeps generic metadata for these routes under `/v/`.
+Links of the older form `/video/<id>?author=<hex>` are held to that author on
+both edges and in the app: the video the API returns for the event ID or `d`
+tag is used only when the named author published it. Otherwise Fastly sends
+social crawlers the "Video on Divine" card and browsers and search crawlers the
+SPA shell, Cloudflare serves the shell, and `/embed/<id>?author=<hex>` is a 404.
+Fastly caches these pages under their own key, apart from the plain
+`/video/<id>` page. Cloudflare
+omits the oEmbed alternate for author-held links because the oEmbed API cannot
+hold the lookup to an author. Any other `author` value is ignored, as is the
+parameter on `/v/` and on routes that already name their author.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves
@@ -433,11 +443,12 @@ on, the next clip buffers early so the advance is instant: in fullscreen once
 the active clip has loaded or started, and in the video page's scrolling feed
 as soon as Auto-play is on. Neither buffers early under Save-Data.
 The SPA updates discovery titles and canonical URLs on client navigation through
-`DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
-from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.
-On Fastly, the homepage and hot-route copy comes from
+`DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles and
+descriptions come from `src/lib/discoveryMeta.ts`, which Cloudflare's function
+and Fastly's crawler responses and feed template share.
+On Fastly, the homepage copy comes from
 [`compute-js/src/siteCopy.js`](./compute-js/src/siteCopy.js), which the feed
-templates, the shell defaults, and the crawler responses in
+templates, the shell defaults, and the apex crawler response in
 `compute-js/src/crawlerHandlers.js` share. The SPA fallback `index.html` repeats
 it, and Cloudflare's `functions/[[path]].ts` uses `getDefaultPageMeta` in
 `src/lib/serverSocialMeta.ts` for the homepage and generic fallback; tests keep

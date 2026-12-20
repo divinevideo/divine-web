@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { HOT_DESCRIPTION, HOT_TITLE } from '../../compute-js/src/siteCopy.js';
 import { getDiscoveryMeta } from './discoveryMeta';
 
 describe('getDiscoveryMeta', () => {
@@ -20,9 +19,5 @@ describe('getDiscoveryMeta', () => {
 
   it('lowercases the path, as the route matches the tab case-insensitively', () => {
     expect(getDiscoveryMeta('/discovery/Hot')).toMatchObject({ title: 'Trending Videos - Divine', path: '/discovery/hot' });
-  });
-
-  it('matches the hot-route copy the Fastly worker serves', () => {
-    expect(getDiscoveryMeta('/discovery/hot')).toMatchObject({ title: HOT_TITLE, description: HOT_DESCRIPTION });
   });
 });
