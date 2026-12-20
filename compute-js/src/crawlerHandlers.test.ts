@@ -1,5 +1,5 @@
 // ABOUTME: Tests metadata and cache headers for crawler previews
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Use a module-level store map that the mock factory closes over.
 // IMPORTANT: the factory must not reference any class named 'KVStore' because
@@ -169,31 +169,33 @@ describe('handleHashtagOgTags', () => {
   });
 });
 
-describe('unused video lookup exports (#771)', () => {
-  it('does not export unused fetchVideoMetadata or handleVideoOgTags copies', () => {
-    expect('fetchVideoMetadata' in crawlerHandlers).toBe(false);
-    expect('handleVideoOgTags' in crawlerHandlers).toBe(false);
-  });
+describe('unused copies of handlers in index.js (#771)', () => {
+  it.each(['fetchVideoMetadata', 'handleVideoOgTags', 'handleProfileOgTags', 'handleCategoryOgTags'])(
+    'does not export %s', (name) => {
+      expect(name in crawlerHandlers).toBe(false);
+    },
+  );
 });
 
 describe('handleDiscoveryOgTags', () => {
-  beforeEach(() => {
+  afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('builds OG for /discovery by default', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ videos: [{ thumbnail: 'https://x/top.jpg' }] }),
-    }));
+  it('builds OG for /discovery by default, with the brand image and no request', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
     const result = await handleDiscoveryOgTags('');
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(result.headers.get('Cache-Control')).toBe('public, max-age=300');
     const page = new DOMParser().parseFromString(await result.text(), 'text/html');
+    const content = (property: string) => page.querySelector(`meta[property="${property}"]`)?.getAttribute('content');
     expect(page.title).toBe('Discover Videos - Divine');
-    expect(page.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('https://x/top.jpg');
-    expect(page.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe('https://divine.video/discovery');
+    expect(content('og:url')).toBe('https://divine.video/discovery');
     expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://divine.video/discovery');
-    expect(page.querySelector('meta[property="og:image:width"]')).toBeNull();
+    expect(content('og:image')).toBe('https://divine.video/og.png');
+    expect(content('og:image:width')).toBe('1200');
+    expect(content('og:image:height')).toBe('630');
   });
 
   it.each([
@@ -204,8 +206,10 @@ describe('handleDiscoveryOgTags', () => {
     // Retired slugs name the page the app redirects them to.
     ['new', 'Trending Videos - Divine', 'https://divine.video/discovery/hot'],
     ['top', 'Classic Vines - Divine', 'https://divine.video/discovery/classics'],
+    // Playing a feed is the same page to a crawler.
+    ['classics/play', 'Classic Vines - Divine', 'https://divine.video/discovery/classics'],
+    ['Hot/Play/', 'Trending Videos - Divine', 'https://divine.video/discovery/hot'],
   ])('emits aligned title, description, and canonical URL for /discovery/%s', async (slug, expectedTitle, expectedUrl) => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
     const result = await handleDiscoveryOgTags(slug);
     const page = new DOMParser().parseFromString(await result.text(), 'text/html');
 
@@ -217,7 +221,6 @@ describe('handleDiscoveryOgTags', () => {
   });
 
   it('normalizes casing and trailing slashes in discovery slugs', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
     const result = await handleDiscoveryOgTags('Classics/');
     const page = new DOMParser().parseFromString(await result.text(), 'text/html');
 
@@ -226,28 +229,10 @@ describe('handleDiscoveryOgTags', () => {
   });
 
   it('handles unknown feed type by falling back to /discovery', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
     const result = await handleDiscoveryOgTags('foobar');
     const page = new DOMParser().parseFromString(await result.text(), 'text/html');
     expect(page.title).toBe('Discover Videos - Divine');
     expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://divine.video/discovery');
-  });
-
-  it('includes og:image dimensions for the default brand image', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    const result = await handleDiscoveryOgTags('classics');
-    const html = await result.text();
-    expect(html).toContain('https://divine.video/og.png');
-    expect(html).toContain('og:image:width');
-    expect(html).toContain('content="1200"');
-  });
-
-  it('falls back gracefully when fetch throws', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
-    const result = await handleDiscoveryOgTags('classics');
-    const html = await result.text();
-    expect(html).toContain('Classic Vines - Divine');
-    expect(html).toContain('https://divine.video/og.png');
   });
 });
 

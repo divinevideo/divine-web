@@ -198,6 +198,18 @@ describe('functions/[[path]]', () => {
     },
   );
 
+  it('ignores ?author= on an archive link, which names the original clip', async () => {
+    const response = await onRequest({
+      request: new Request(`https://divine.video/v/legacy12345?author=${'c'.repeat(64)}`),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    const html = await response.text();
+    expect(html).toContain('<title>Bangkok rooftop</title>');
+    expect(html).toContain('rel="canonical" href="https://divine.video/v/legacy12345"');
+  });
+
   it('points the archive canonical link at divine.video from any host', async () => {
     const response = await onRequest({
       request: new Request('https://preview.pages.dev/v/legacy12345'),

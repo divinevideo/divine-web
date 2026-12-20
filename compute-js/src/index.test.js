@@ -166,6 +166,9 @@ describe('original classic video paths', () => {
     ['Twitterbot/1.0', 'legacy12345', ''],
     ['Mozilla/5.0', '%6Cegacy12345', '/?utm_source=archive'],
     ['Twitterbot/1.0', '%6Cegacy12345', '/'],
+    // An archive link names the original clip, so ?author= has no say in it.
+    ['Mozilla/5.0', 'legacy12345', `?author=${'c'.repeat(64)}`],
+    ['Twitterbot/1.0', 'legacy12345', `?author=${'c'.repeat(64)}`],
   ])(
     'looks up the original clip ID and serves video metadata for %s at %s%s',
     async (userAgent, encodedId, suffix) => {
