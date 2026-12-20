@@ -724,8 +724,8 @@ holds no Lightning or network code.
   build drops it from the zap dialog's chunk. The build still emits the `mint`
   and `cashu-ts` chunks for the wallet's own lazy import.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
-  is the client for the name server's Lightning address API (4 endpoints:
-  `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,
+  is the client for the name server's Lightning address API (5 endpoints:
+  `GET`/`PUT`/`DELETE /api/lightning/wallet`, `GET /api/lightning/quotes`,
   `POST /api/lightning/quotes/collected`), and
   `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
   invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
@@ -769,6 +769,68 @@ holds no Lightning or network code.
   Extension and bunker accounts are left out for now: every run signs at least
   two requests, and those signers would ask the user to approve each one.
   Nothing shows the address in the app yet.
+- [`src/hooks/useLightningAddressRetraction.ts`](./src/hooks/useLightningAddressRetraction.ts)
+  removes the registration of an account Keycast marks as a minor. The name
+  server also removes registrations and rejects subsequent writes when it
+  receives the mark through its own registry. The web hook covers an account
+  whose hosted session learns of the mark before the name server does. The
+  hook runs at the app root, needs no wallet, and sends one signed `DELETE`
+  when it sees the mark, repeating every two minutes only while that fails.
+  It acts only when the current account is the hosted account the mark
+  belongs to: with an expired hosted session the app falls back to another
+  stored login while the mark is still remembered, and that login's
+  registration must not be touched. The signed request must also match the
+  marked account, and a mark lifted during signing cancels the removal.
+  The hook is the web client's only sender of removal requests. It removes
+  again whenever something changes: the mark, the account, its signer, or a
+  wallet reporting (through
+  [`lightningRegistrationSignal.ts`](./src/lib/cashu/lightningRegistrationSignal.ts))
+  that a registration request for that account was answered or lost. The
+  last case is a registration already on its way when the mark arrived: the
+  removal can reach the server first, and the registration then lands behind
+  it. The wallet does not remove it itself, because the wallet may be out of
+  date by then: the app drops a wallet, without pausing it, when its account
+  signs out or another signs in. A dropped wallet is told so and registers
+  nothing more. A wallet is kept while a sign-in is still being looked up,
+  which is how a zap dialog or wallet panel starts each time it opens under a
+  hosted session, and how a session renewal looks: the account keeps the one
+  wallet, so a restriction that arrives with the renewal pauses it. A
+  registration signed and sent inside the renewal itself, before the renewed
+  session is known, is removed by the hook like any other.
+  The wallet also checks it is not paused before preparing and again after
+  signing a registration request. A registration request whose answer never
+  reaches the browser, or one sent by another client, can still leave a
+  registration until the hook next runs or the name server receives the mark.
+  If the mark is lifted while a
+  removal is on its way, the wallet registers again after a successful or
+  unanswered removal if the same hosted account is still current and allowed
+  to receive. Recovery waits for the same hosted account's wallet to become
+  available without opening a wallet or initiating a standing check of its
+  own. Switching between a manual and hosted login replaces the wallet
+  instance so it uses the current login's wallet creation policy. A hosted
+  session renewal for the same key keeps its wallet. A released instance
+  cannot start saving an automatically created wallet. A wallet write already
+  submitted may finish. When Lightning is
+  configured, changing whether the signer prompts replaces the wallet
+  instance so background work cannot invoke the prompting signer. Resuming
+  a paused hosted wallet queues a fresh registration sync after any sync already running,
+  in case the removal finished while the wallet was paused.
+  If the account context changes while a zap is opening the wallet, the zap
+  stops before falling back to an outside wallet without checking earlier
+  nutzap payments.
+  Sentry drops expected 401 and 429 responses and omits breadcrumbs for the
+  removal request and its error report. Development builds with the
+  Lightning API configured also disable Sentry Replay to prevent the
+  recording from linking to the removal report.
+  Unexpected removal responses retain the HTTP diagnostic without account
+  identifiers or session context.
+  The hook is mounted only where the wallet is switched on
+  (`VITE_CASHU_WALLET_ENABLED`), so switching the web wallet off also stops
+  the removal.
+  It applies to the mark alone: a suspended or banned account keeps its
+  registration, which the server refuses to resolve while the restriction
+  lasts. The web hook takes effect when the account opens the wallet-enabled
+  web app. Name-server enforcement is independent of web usage.
 
 Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
 encrypted to self, and kind 10019 when nutzaps are on), plus a per-account

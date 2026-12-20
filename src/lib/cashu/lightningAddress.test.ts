@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { NSecSigner, type NostrEvent } from '@nostrify/nostrify';
+import { NSecSigner, type NostrEvent, type NostrSigner } from '@nostrify/nostrify';
 import { hexToBytes } from '@noble/hashes/utils';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
@@ -18,7 +18,7 @@ interface Call {
   auth: NostrEvent;
 }
 
-function harness(respond: (call: Call) => Response) {
+function harness(respond: (call: Call) => Response, signer: NostrSigner = new NSecSigner(hexToBytes(v.NOSTR_PRIVKEY))) {
   const calls: Call[] = [];
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const header = new Headers(init?.headers).get('Authorization') ?? '';
@@ -33,7 +33,7 @@ function harness(respond: (call: Call) => Response) {
   });
   const api = createLightningAddressApi({
     baseUrl: BASE,
-    signer: new NSecSigner(hexToBytes(v.NOSTR_PRIVKEY)),
+    signer,
     fetch: fetchFn as unknown as typeof fetch,
   });
   return { api, calls };
@@ -235,6 +235,62 @@ describe('reportCollected', () => {
     const { api, calls } = harness(() => Response.json({ ok: true }));
     await api.reportCollected([]);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('unregister', () => {
+  it('asks the server to remove the registration, with a request signed by the account', async () => {
+    const { api, calls } = harness(() => Response.json({ ok: true, removed: true }));
+
+    expect(await api.unregister(v.NOSTR_PUBKEY)).toBe(true);
+
+    const [call] = calls;
+    expect(call.url).toBe(`${BASE}/api/lightning/wallet`);
+    expect(call.method).toBe('DELETE');
+    expect(call.body).toBeUndefined();
+    expect(verifyEvent(call.auth)).toBe(true);
+    expect(tag(call.auth, 'u')).toBe(call.url);
+    expect(tag(call.auth, 'method')).toBe('DELETE');
+    expect(call.auth.pubkey).toBe(v.NOSTR_PUBKEY);
+  });
+
+  it('does not send a deletion signed by an account other than the expected account', async () => {
+    const { api, calls } = harness(() => Response.json({ ok: true, removed: true }));
+
+    await expect(api.unregister('ab'.repeat(32))).rejects.toBeInstanceOf(LightningAddressError);
+    expect(calls).toEqual([]);
+  });
+
+  it('does not send a deletion if the mark is lifted while the signer answers', async () => {
+    const signer = new NSecSigner(hexToBytes(v.NOSTR_PRIVKEY));
+    const sign = signer.signEvent.bind(signer);
+    let wanted = true;
+    vi.spyOn(signer, 'signEvent').mockImplementationOnce(async (event) => {
+      const signed = await sign(event);
+      wanted = false;
+      return signed;
+    });
+    const { api, calls } = harness(() => Response.json({ ok: true, removed: true }), signer);
+
+    await expect(api.unregister(v.NOSTR_PUBKEY, () => wanted)).rejects.toBeInstanceOf(LightningAddressError);
+    expect(calls).toEqual([]);
+  });
+
+  it('answers false when there was no registration to remove', async () => {
+    const { api } = harness(() => Response.json({ ok: true, removed: false }));
+    expect(await api.unregister(v.NOSTR_PUBKEY)).toBe(false);
+  });
+
+  it.each([
+    ['a server error', () => Response.json({ ok: false }, { status: 500 })],
+    ['an error answer that claims it was removed', () => Response.json({ ok: false, removed: true }, { status: 500 })],
+    ['a refused signature', () => Response.json({ ok: false, error: 'Event too old' }, { status: 401 })],
+    ['an answer that does not say what happened', () => Response.json({ ok: true })],
+    ['a 200 response reporting failure', () => Response.json({ ok: false, removed: false })],
+    ['a 200 response without confirmation', () => Response.json({ removed: false })],
+  ])('throws on %s, so a failure is never read as removed', async (_label, respond) => {
+    const { api } = harness(respond);
+    await expect(api.unregister(v.NOSTR_PUBKEY)).rejects.toBeInstanceOf(LightningAddressError);
   });
 });
 

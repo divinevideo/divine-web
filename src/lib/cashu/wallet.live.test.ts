@@ -229,6 +229,11 @@ describe.skipIf(!LIVE_MINT)('wallet against a live test mint', () => {
         server.registration = { mintUrl, walletPubkey, address: null };
         return { status: 'registered', registration: server.registration };
       },
+      unregister: async () => {
+        const removed = server.registration !== null;
+        server.registration = null;
+        return removed;
+      },
       listQuotes: async () => ({
         quotes: server.quotes.filter((quote) => !server.reported.some((ref) => ref.quoteId === quote.quoteId)),
         nextCursor: null,
