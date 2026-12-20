@@ -1452,8 +1452,8 @@ removed media leaves the fallback in place; a moderation check that fails or
 times out fails the lookup, so it is retried and not remembered as a series
 without a cover. A cover lookup reads the shared circuit breaker but never
 writes to it or claims its recovery probe, like the featured tabs, so a card's
-decoration cannot push the core feeds onto the relay. A relay timeout without a matching episode is
-retryable. The hook is
+decoration cannot push the core feeds onto the relay. A relay timeout without a
+matching episode is retryable. The hook is
 [`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). The edit dialog
 hides the image URL field when an episode is chosen, keeps the `thumbnail` tag
 on save and drops any stale `image` tag, as the app does. Every other list
