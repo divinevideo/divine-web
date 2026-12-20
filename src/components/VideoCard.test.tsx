@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nip19 } from 'nostr-tools';
 import type { ParsedVideoData } from '@/types/video';
 import { markHlsUnavailable } from '@/lib/divineMediaUrls';
+import { BUNNY_PLAYBACK_HOST, selectBunnyPlaybackPaths } from '@/lib/bunnyPlayback';
 import { initializeI18n } from '@/lib/i18n';
 import { VideoCard } from './VideoCard';
 
@@ -942,7 +943,7 @@ describe('VideoCard', () => {
     expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', video.videoUrl);
   });
 
-  it('falls back to HLS when the MP4 fails, unless that stream is known to be missing', () => {
+  it('falls back to HLS when the MP4 fails, unless that stream is known to be missing', async () => {
     const videoUrl = `https://media.divine.video/${'5e'.repeat(32)}`;
     const hlsUrl = `${videoUrl}/hls/master.m3u8`;
     const video = makeVideo({ videoUrl, hlsUrl, duration: 6 });
@@ -954,9 +955,28 @@ describe('VideoCard', () => {
     first.unmount();
 
     markHlsUnavailable(hlsUrl);
+    await selectBunnyPlaybackPaths('5e'.repeat(32), {
+      fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, host: BUNNY_PLAYBACK_HOST, paths: [] }))),
+    });
     render(<VideoCard video={video} />);
     fail();
     expect(screen.queryByTestId(`video-player-${video.id}`)).not.toBeInTheDocument();
+  });
+
+  it.each([['approved', 'ae'], ['unknown', 'bf']])('allows an HLS fallback when the Bunny selection is %s despite a cached canonical refusal', async (selection, hashByte) => {
+    const hash = hashByte.repeat(32);
+    const videoUrl = `https://media.divine.video/${hash}`;
+    const hlsUrl = `${videoUrl}/hls/master.m3u8`;
+    markHlsUnavailable(hlsUrl);
+    if (selection === 'approved') {
+      await selectBunnyPlaybackPaths(hash, {
+        fetchFn: vi.fn().mockResolvedValue(new Response(JSON.stringify({ version: 1, host: BUNNY_PLAYBACK_HOST, paths: [`/${hash}/hls/master.m3u8`] }))),
+      });
+    }
+    const video = makeVideo({ videoUrl, hlsUrl, duration: 6 });
+    render(<VideoCard video={video} />);
+    fireEvent.click(screen.getByRole('button', { name: `fail-video-${video.id}` }));
+    expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', hlsUrl);
   });
 
   it('renders the native playback total instead of raw loop count', () => {
