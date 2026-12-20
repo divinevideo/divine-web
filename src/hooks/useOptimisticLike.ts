@@ -17,6 +17,7 @@ import {
   mergeWithNewerRecord,
   readOneVideoInteractions,
   videoUserInteractionsKey,
+  writeLike,
 } from '@/lib/videoUserInteractions';
 
 // Shared by every like button: the same video can be on screen in more than one place.
@@ -64,11 +65,7 @@ export function useOptimisticLike() {
 
     const show = (interactions: UserInteractions, action: RecentLikeAction | undefined) => {
       setRecentLikeAction(userPubkey, reference, action);
-      queryClient.setQueryData<UserInteractions>(interactionsKey, (latest) => ({
-        ...(latest ?? interactions),
-        hasLiked: interactions.hasLiked,
-        likeEventId: interactions.likeEventId,
-      }));
+      writeLike(queryClient, videoId, userPubkey, interactions);
     };
     const showFailure = (wasLiked: boolean) => toast({
       title: t('videoPage.errorTitle'),

@@ -183,9 +183,9 @@ describe('videoUserInteractionsQuery', () => {
   const KEY = videoUserInteractionsKey('v1', VIEWER);
   const newer = { hasLiked: true, likeEventId: 'elsewhere', hasReposted: true, repostEventId: 'r1' };
 
-  /** Reads v1 from a relay that has nothing, while `duringRead` runs. */
-  function fetchV1(queryClient: QueryClient, duringRead: () => void) {
-    const source = makeSource({ others: async () => { duringRead(); return []; } });
+  /** Reads v1 while `duringRead` runs. */
+  function fetchV1(queryClient: QueryClient, duringRead: () => void, main: NostrEvent[] = []) {
+    const source = makeSource({ main, others: async () => { duringRead(); return []; } });
     return queryClient.fetchQuery(videoUserInteractionsQuery(source, VIDEOS[0], VIEWER));
   }
 
@@ -195,6 +195,18 @@ describe('videoUserInteractionsQuery', () => {
     const queryClient = new QueryClient();
     await fetchV1(queryClient, () => queryClient.setQueryData(KEY, newer, { updatedAt: Date.now() + 1_000 }));
     expect(queryClient.getQueryData(KEY)).toEqual(newer);
+  });
+
+  it('adds the repost it found when only the like changed while it was reading', async () => {
+    const queryClient = new QueryClient();
+    const liked = { ...NONE, hasLiked: true, likeEventId: 'just-now' };
+    queryClient.setQueryData(KEY, NONE, { updatedAt: Date.now() - 60_000 });
+    await fetchV1(
+      queryClient,
+      () => queryClient.setQueryData(KEY, liked, { updatedAt: Date.now() + 1_000 }),
+      [event('repost', 16, [['a', '34236:author:one']], '')],
+    );
+    expect(queryClient.getQueryData(KEY)).toEqual({ ...liked, hasReposted: true, repostEventId: 'repost' });
   });
 
   it('replaces what was there before it started', async () => {

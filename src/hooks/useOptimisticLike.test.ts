@@ -152,6 +152,27 @@ describe('useOptimisticLike', () => {
     );
   });
 
+  it('leaves a record that was due for another read due, since a like says nothing about the repost', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    const updatedAt = Date.now() - 10_000;
+    queryClient.setQueryData(
+      interactionsKey(),
+      { hasLiked: false, hasReposted: false, likeEventId: null, repostEventId: null },
+      { updatedAt },
+    );
+    await queryClient.invalidateQueries({ queryKey: interactionsKey() });
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => {
+      await result.current.toggleLike({
+        videoId: VIDEO_ID, videoPubkey: AUTHOR_PK, vineId: VINE_ID, userPubkey: VIEWER_PK,
+      });
+    });
+
+    expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'signed-like-id' });
+    expect(queryClient.getQueryState(interactionsKey())).toMatchObject({ dataUpdatedAt: updatedAt, isInvalidated: true });
+  });
+
   it('does not publish when unliking without a stored like event id', async () => {
     const { queryClient, Wrapper } = createHarness();
     const mKey = metricsKey(VINE_ID);

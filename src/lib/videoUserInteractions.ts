@@ -234,15 +234,25 @@ export function videoUserInteractionsKey(videoId: string, userPubkey: string | u
   return ['video-user-interactions', videoId, userPubkey] as const;
 }
 
-/** The video's record, if it changed after a read started at `startedAt`. */
-export function recordChangedSince(
+/**
+ * Writes the like in a video's record. That says nothing about the repost, so a
+ * record that was due for another read still is.
+ */
+export function writeLike(
   queryClient: QueryClient,
   videoId: string,
   userPubkey: string,
-  startedAt: number,
-): UserInteractions | undefined {
-  const record = queryClient.getQueryState<UserInteractions>(videoUserInteractionsKey(videoId, userPubkey));
-  return record && record.dataUpdatedAt > startedAt ? record.data : undefined;
+  interactions: UserInteractions,
+): void {
+  const queryKey = videoUserInteractionsKey(videoId, userPubkey);
+  const record = queryClient.getQueryState<UserInteractions>(queryKey);
+  const { hasLiked, likeEventId } = interactions;
+  queryClient.setQueryData<UserInteractions>(
+    queryKey,
+    { ...interactions, ...record?.data, hasLiked, likeEventId },
+    { updatedAt: record?.data && record.dataUpdatedAt },
+  );
+  if (record?.isInvalidated) void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' });
 }
 
 /** What the viewer did with one video. Rejects when that could not be established within five seconds. */
@@ -269,10 +279,16 @@ export function videoUserInteractionsQuery(
     queryKey: videoUserInteractionsKey(video.id, userPubkey),
     queryFn: async (context): Promise<UserInteractions> => {
       if (!userPubkey) return noInteractions();
-      const startedAt = Date.now();
+      const before = context.client.getQueryData<UserInteractions>(context.queryKey);
       try {
         const found = await readOneVideoInteractions(source, video, userPubkey, context.signal);
-        return mergeWithNewerRecord(found, recordChangedSince(context.client, video.id, userPubkey, startedAt));
+        const record = context.client.getQueryData<UserInteractions>(context.queryKey);
+        if (!record || record === before) return found;
+        // A tap on the heart or a page-wide read changes the record but not its repost.
+        const { hasReposted, repostEventId } = before ?? noInteractions();
+        const isRepostNewer = record.hasReposted !== hasReposted || record.repostEventId !== repostEventId;
+        const merged = mergeWithNewerRecord(found, record);
+        return isRepostNewer ? merged : { ...found, hasLiked: merged.hasLiked, likeEventId: merged.likeEventId };
       } catch (error) {
         debugLog('[videoUserInteractions] Could not read interactions:', error);
         throw error;

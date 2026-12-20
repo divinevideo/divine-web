@@ -8,8 +8,8 @@ import { debugLog } from '@/lib/debug';
 import {
   mergeWithNewerRecord,
   readVideoInteractions,
-  recordChangedSince,
   videoUserInteractionsKey,
+  writeLike,
   type InteractionTarget,
 } from '@/lib/videoUserInteractions';
 
@@ -46,18 +46,18 @@ export function useBatchedVideoInteractions(
 
       debugLog(`[useBatchedVideoInteractions] Fetching interactions for ${videos.length} videos`);
       const signal = AbortSignal.any([context.signal, AbortSignal.timeout(10000)]);
-      const startedAt = Date.now();
+      const recordOf = (videoId: string) =>
+        queryClient.getQueryData<UserInteractions>(videoUserInteractionsKey(videoId, userPubkey));
+      const before = new Map(videos.map(({ id }) => [id, recordOf(id)]));
       const interactions = await readVideoInteractions(source, userPubkey, videos, signal);
 
       // Each video's own record is what its like button reads, so bring its like up to
       // date, without losing what changed there while this was reading. Whether it was
-      // reposted stays as it is: the relay may not serve a recent repost yet.
+      // reposted stays as it is, since the relay may not serve a recent repost yet.
       for (const [videoId, found] of interactions) {
-        const newer = recordChangedSince(queryClient, videoId, userPubkey, startedAt);
-        const { hasLiked, likeEventId } = mergeWithNewerRecord(found, newer);
-        queryClient.setQueryData<UserInteractions>(
-          videoUserInteractionsKey(videoId, userPubkey), (own) => ({ ...found, ...own, hasLiked, likeEventId }),
-        );
+        const record = recordOf(videoId);
+        const newer = record === before.get(videoId) ? undefined : record;
+        writeLike(queryClient, videoId, userPubkey, mergeWithNewerRecord(found, newer));
       }
       return interactions;
     },

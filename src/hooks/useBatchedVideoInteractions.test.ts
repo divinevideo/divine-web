@@ -8,7 +8,7 @@ import React from 'react';
 
 import { useBatchedVideoInteractions } from './useBatchedVideoInteractions';
 import { resetRecentLikeActions, setRecentLikeAction } from '@/lib/recentLikeActions';
-import { videoUserInteractionsKey } from '@/lib/videoUserInteractions';
+import { videoUserInteractionsKey, videoUserInteractionsQuery, type InteractionSource } from '@/lib/videoUserInteractions';
 
 const { read, source } = vi.hoisted(() => {
   const read = vi.fn();
@@ -59,11 +59,30 @@ describe('useBatchedVideoInteractions', () => {
 
   it('keeps a repost the relay does not serve yet', async () => {
     const reposted = { ...NOT_LIKED, hasReposted: true, repostEventId: 'r1' };
-    queryClient.setQueryData(KEY, reposted, { updatedAt: Date.now() - 10_000 });
+    const updatedAt = Date.now() - 10_000;
+    queryClient.setQueryData(KEY, reposted, { updatedAt });
     const { result } = renderBatch();
 
     await waitFor(() => expect(result.current.interactions.size).toBe(1));
     expect(queryClient.getQueryData(KEY)).toEqual({ ...reposted, hasLiked: true, likeEventId: 'like-1' });
+    // Neither older nor newer than it was: a card reads for itself when it would have anyway.
+    expect(queryClient.getQueryState(KEY)).toMatchObject({ dataUpdatedAt: updatedAt, isInvalidated: false });
+  });
+
+  it.each([
+    ['made', { hasReposted: false, repostEventId: null }, { hasReposted: true, repostEventId: 'r1' }],
+    ['removed', { hasReposted: true, repostEventId: 'r1' }, { hasReposted: false, repostEventId: null }],
+  ])('lets a card read again and see a repost %s on the video page', async (_, before, after) => {
+    const repost = { ...LIKE, id: 'r1', kind: 16, content: '', tags: [['a', `34236:${VIDEO.pubkey}:${VIDEO.vineId}`]] };
+    read.mockImplementation(async ([filter]) => (filter.kinds.includes(7) && after.hasReposted ? [repost] : []));
+    queryClient.setQueryData(KEY, { ...NOT_LIKED, ...before });
+    await queryClient.invalidateQueries({ queryKey: KEY }); // as the video page does after either
+    const { result } = renderBatch();
+    await waitFor(() => expect(result.current.interactions.size).toBe(1));
+
+    // What a card does when it appears: read only if the record is stale.
+    await queryClient.fetchQuery(videoUserInteractionsQuery(source as unknown as InteractionSource, VIDEO, VIEWER));
+    expect(queryClient.getQueryData(KEY)).toEqual({ ...NOT_LIKED, ...after });
   });
 
   it('keeps a repost made while it was reading, and still adds the like it found', async () => {
