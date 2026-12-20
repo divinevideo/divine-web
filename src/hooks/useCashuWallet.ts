@@ -237,12 +237,31 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   const available = enabled && minor.isKnown && !isMinor && enforcement.state === 'clear';
   const checkFailed = enabled && !restricted && !available && enforcement.failed;
   const { confirm } = enforcement;
+  /** Whether `account` is the one this render was for: not another account, signer or kind of sign-in. */
+  const isRenderedAccount = useCallback(
+    (account: typeof currentAccount.current): account is NonNullable<typeof currentAccount.current> => !!account
+      && account.pubkey === pubkey && account.signer === signer && account.isHosted === isHostedAccount,
+    [pubkey, signer, isHostedAccount],
+  );
   const confirmStanding = useCallback(async (): Promise<AccountStanding> => {
-    if (isMinor) return 'restricted';
-    if (!enabled || !minor.isKnown) return 'unknown';
+    // The minor verdict as it is now, not as it was when this was rendered: a
+    // zap holds this function from the tap and asks again seconds later. Once
+    // this instance has unmounted, or the account or its signer has changed,
+    // there is no verdict for the account it was asked about.
+    const minorNow = (): AccountStanding | undefined => {
+      const account = currentAccount.current;
+      if (!isRenderedAccount(account)) return 'unknown';
+      if (account.isMinor) return 'restricted';
+      if (!enabled || !account.minorKnown) return 'unknown';
+      return undefined;
+    };
+    const before = minorNow();
+    if (before) return before;
     const state = await confirm();
+    const after = minorNow();
+    if (after) return after;
     return state === 'clear' ? 'allowed' : state === 'enforced' ? 'restricted' : 'unknown';
-  }, [enabled, minor.isKnown, isMinor, confirm]);
+  }, [enabled, isRenderedAccount, confirm]);
 
   const [loaded, setLoaded] = useState<{
     pubkey: string;
@@ -297,14 +316,11 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
   const openWallet = useCallback(async (): Promise<CashuWallet | null | 'account-changed'> => {
     if (!pubkey || !signer) return null;
     const account = currentAccount.current;
-    if (!account || account.pubkey !== pubkey || account.signer !== signer || account.isHosted !== isHostedAccount) {
-      return 'account-changed';
-    }
+    if (!isRenderedAccount(account)) return 'account-changed';
     // Asked here too, so a wallet is never opened for an account that may not have one.
     const standing = await confirmStanding();
     if (currentAccount.current !== account) return 'account-changed';
     if (standing !== 'allowed') return null;
-    if (!account.minorKnown || account.isMinor) return 'account-changed';
     try {
       const instance = await getWalletEntry(pubkey, signer, nostr as unknown as AppNostr, {
         isHosted: isHostedAccount,
@@ -328,7 +344,7 @@ export function useCashuWallet(options: { autoLoad?: boolean; active?: boolean }
       console.warn('[cashu] Wallet could not be opened', error);
       return null;
     }
-  }, [pubkey, signer, nostr, isHostedAccount, promptsOnUse, confirmStanding]);
+  }, [pubkey, signer, nostr, isHostedAccount, promptsOnUse, isRenderedAccount, confirmStanding]);
 
   const snapshot = useSyncExternalStore(
     wallet?.subscribe ?? noSubscription,

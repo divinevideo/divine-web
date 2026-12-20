@@ -811,6 +811,65 @@ it('gives the wallet the account\'s own block list, read from the account\'s rel
   }));
 });
 
+// A zap keeps the `confirmStanding` from the render in which the person tapped,
+// and asks it again just before an outside wallet pays, seconds later.
+describe('a standing check made after its caller rendered', () => {
+  it.each([
+    ['restricted', { isKnown: true, state: 'protected' }],
+    ['unknown', { isKnown: false, state: 'unknown' }],
+  ] as const)('answers %s once the minor verdict has changed to that since', async (expected, minor) => {
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    const { confirmStanding } = result.current;
+    expect(await confirmStanding()).toBe('allowed');
+
+    mocks.minor = { ...minor };
+    rerender();
+
+    expect(await confirmStanding()).toBe(expected);
+  });
+
+  it('sees a mark that arrives while it waits on the enforcement check', async () => {
+    const { result, rerender } = renderHook(() => useCashuWallet());
+    let answer = (_state: 'clear') => {};
+    mocks.confirm.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const checking = result.current.confirmStanding();
+
+    mocks.minor = { isKnown: true, state: 'protected' };
+    rerender();
+    answer('clear');
+
+    expect(await checking).toBe('restricted');
+  });
+
+  it('answers unknown, and signs nothing, once its caller has unmounted', async () => {
+    // The zap button goes away for an account marked as a minor, so its last
+    // verdict is not one to trust.
+    const { result, unmount } = renderHook(() => useCashuWallet());
+    const { confirmStanding } = result.current;
+    unmount();
+    mocks.confirm.mockClear();
+
+    expect(await confirmStanding()).toBe('unknown');
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it.each(['another account signs in', 'the hosted session is renewed'])(
+    'answers unknown when %s after the caller rendered',
+    async (change) => {
+      const { result, rerender } = renderHook(() => useCashuWallet());
+      const { confirmStanding } = result.current;
+
+      if (change === 'another account signs in') mocks.pubkey = 'bb'.repeat(32);
+      else mocks.signer = {};
+      rerender();
+
+      expect(await confirmStanding()).toBe('unknown');
+      // The latest render answers for the account it has.
+      expect(await result.current.confirmStanding()).toBe('allowed');
+    },
+  );
+});
+
 describe('an answer about the account that may be out of date', () => {
   it.each(['enforced', 'unknown'] as const)(
     'settles the account\'s standing before loading, and collects nothing when it is %s by now',
