@@ -1342,3 +1342,38 @@ describe('missing /assets/* chunks return 404 instead of SPA HTML (#816)', () =>
     },
   );
 });
+
+describe('conditional requests for files that may be missing (#816)', () => {
+  // Like the publisher: preconditions are answered before anything names the
+  // file served, so a 304 for the SPA fallback looks like one for a real file.
+  function publishOnly(files) {
+    publisher.serveRequest = async (request) => {
+      if (request.headers.has('If-None-Match') || request.headers.has('If-Modified-Since')) {
+        return new Response(null, { status: 304, headers: { ETag: '"etag"' } });
+      }
+      const type = files[new URL(request.url).pathname];
+      return type
+        ? new Response('file', { status: 200, headers: { 'Content-Type': type } })
+        : new Response(INDEX_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    };
+  }
+
+  describe.each(['divine.video', 'alice.divine.video'])('on %s', (host) => {
+    it.each([
+      ['/assets/Gone-abc.js', { 'If-None-Match': '*' }],
+      ['/assets/Gone-abc.css', { 'If-Modified-Since': 'Sun, 20 Dec 2026 00:00:00 GMT' }],
+      ['/sw.js', { 'If-None-Match': '"etag"' }],
+    ])('answers 404, uncached, for a missing %s', async (path, headers) => {
+      publishOnly({});
+      const response = await dispatch(path, host, headers);
+      expect(response.status).toBe(404);
+      expect(response.headers.get('Cache-Control')).toContain('no-store');
+    });
+
+    it.each(['/assets/page-abc.js', '/sw.js'])('still answers 304 for an unchanged %s', async (path) => {
+      publishOnly({ '/assets/page-abc.js': 'text/javascript', '/sw.js': 'text/javascript' });
+      const response = await dispatch(path, host, { 'If-None-Match': '"etag"' });
+      expect(response.status).toBe(304);
+    });
+  });
+});

@@ -162,7 +162,7 @@ async function routeRequest(event) {
   // Serve sw.js with no-cache so browsers always get the latest service worker.
   if (url.pathname === '/sw.js') {
     const response = await publisherServer.serveRequest(request);
-    if (response != null && !response.headers.get('Content-Type')?.includes('text/html')) {
+    if (response != null && !await isSpaFallback(request, response)) {
       const headers = applyStaticResponseHeaders(response.headers, { isHtml: false });
       headers.set('Cache-Control', 'no-cache');
       return withNoStoreOnError(new Response(response.body, {
@@ -462,17 +462,32 @@ async function routeRequest(event) {
   return new Response('Not Found', { status: 404 });
 }
 
+/**
+ * Whether the publisher answered for index.html because the file is missing. A
+ * 304 doesn't say which file it is about, so ask again without the conditions.
+ */
+async function isSpaFallback(request, response) {
+  let answer = response;
+  if (response.status === 304) {
+    const headers = new Headers(request.headers);
+    headers.delete('If-None-Match');
+    headers.delete('If-Modified-Since');
+    answer = await publisherServer.serveRequest(new Request(request.url, { method: request.method, headers }));
+  }
+  return answer == null || (answer.headers.get('Content-Type')?.includes('text/html') ?? false);
+}
+
 async function servePublisherResponse(request) {
   const response = await publisherServer.serveRequest(request);
   const isAssetPath = new URL(request.url).pathname.startsWith('/assets/');
   if (response == null) {
     return isAssetPath ? uncacheableHostResponse('Not Found', 404) : null;
   }
-  const isHtmlResponse = response.headers.get('Content-Type')?.includes('text/html') ?? false;
   // Never serve the SPA index.html fallback for a missing hashed asset chunk (#816).
-  if (isAssetPath && isHtmlResponse) {
+  if (isAssetPath && await isSpaFallback(request, response)) {
     return uncacheableHostResponse('Not Found', 404);
   }
+  const isHtmlResponse = response.headers.get('Content-Type')?.includes('text/html') ?? false;
   const headers = applyStaticResponseHeaders(response.headers, { isHtml: isHtmlResponse });
   return new Response(response.body, {
     status: response.status,

@@ -9,12 +9,14 @@ const MODULE_LOAD_FAILURE = /^(?:Importing a module script failed\.?$|Failed to 
 // Vite throws a plain Error when a lazy module's stylesheet is missing.
 const STYLESHEET_LOAD_FAILURE = /^Unable to preload CSS for /;
 
-function isModuleLoadFailure(error: Error): boolean {
+function isModuleLoadFailure(error: unknown): boolean {
+  // React hands over whatever was thrown, which can be null.
+  if (!(error instanceof Error)) return false;
   return (error instanceof TypeError && MODULE_LOAD_FAILURE.test(error.message))
     || STYLESHEET_LOAD_FAILURE.test(error.message);
 }
 
-export function reloadAfterModuleLoadFailure(error: Error, browser: RecoveryBrowser): void {
+export function reloadAfterModuleLoadFailure(error: unknown, browser: RecoveryBrowser): void {
   if (!isModuleLoadFailure(error) || !browser.navigator.onLine) {
     return;
   }

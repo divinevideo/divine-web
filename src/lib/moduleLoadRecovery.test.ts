@@ -37,6 +37,16 @@ describe('module load recovery', () => {
     expect(browser.location.reload).toHaveBeenCalledOnce();
   });
 
+  it.each([null, undefined, 'Unable to preload CSS for /assets/page.css', { message: 1 }])(
+    'ignores a thrown value that is not an error: %s',
+    thrown => {
+      const browser = createBrowser();
+
+      expect(() => reloadAfterModuleLoadFailure(thrown, browser)).not.toThrow();
+      expect(browser.location.reload).not.toHaveBeenCalled();
+    },
+  );
+
   it('limits automatic recovery across reloads of the same build', () => {
     const first = createBrowser();
     const error = new TypeError('Importing a module script failed.');
