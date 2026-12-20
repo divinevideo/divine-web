@@ -8,6 +8,7 @@ import { debugLog } from '@/lib/debug';
 import {
   mergeWithNewerRecord,
   readVideoInteractions,
+  recordChangedSince,
   videoUserInteractionsKey,
   type InteractionTarget,
 } from '@/lib/videoUserInteractions';
@@ -48,12 +49,15 @@ export function useBatchedVideoInteractions(
       const startedAt = Date.now();
       const interactions = await readVideoInteractions(source, userPubkey, videos, signal);
 
-      // Each video's own record is what its like button reads, so bring it up to
-      // date, without losing what changed there while this was reading.
+      // Each video's own record is what its like button reads, so bring its like up to
+      // date, without losing what changed there while this was reading. Whether it was
+      // reposted stays as it is: the relay may not serve a recent repost yet.
       for (const [videoId, found] of interactions) {
-        const key = videoUserInteractionsKey(videoId, userPubkey);
-        const isNewer = (queryClient.getQueryState(key)?.dataUpdatedAt ?? 0) > startedAt;
-        queryClient.setQueryData<UserInteractions>(key, (own) => (isNewer ? mergeWithNewerRecord(found, own) : found));
+        const newer = recordChangedSince(queryClient, videoId, userPubkey, startedAt);
+        const { hasLiked, likeEventId } = mergeWithNewerRecord(found, newer);
+        queryClient.setQueryData<UserInteractions>(
+          videoUserInteractionsKey(videoId, userPubkey), (own) => ({ ...found, ...own, hasLiked, likeEventId }),
+        );
       }
       return interactions;
     },

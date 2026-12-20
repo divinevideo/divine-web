@@ -57,6 +57,15 @@ describe('useBatchedVideoInteractions', () => {
     expect(queryClient.getQueryData(KEY)).toMatchObject({ hasLiked: true, likeEventId: 'like-1' });
   });
 
+  it('keeps a repost the relay does not serve yet', async () => {
+    const reposted = { ...NOT_LIKED, hasReposted: true, repostEventId: 'r1' };
+    queryClient.setQueryData(KEY, reposted, { updatedAt: Date.now() - 10_000 });
+    const { result } = renderBatch();
+
+    await waitFor(() => expect(result.current.interactions.size).toBe(1));
+    expect(queryClient.getQueryData(KEY)).toEqual({ ...reposted, hasLiked: true, likeEventId: 'like-1' });
+  });
+
   it('keeps a repost made while it was reading, and still adds the like it found', async () => {
     read.mockImplementation(async ([filter]) => {
       queryClient.setQueryData(KEY, { ...NOT_LIKED, hasReposted: true, repostEventId: 'r1' }, { updatedAt: Date.now() + 1_000 });

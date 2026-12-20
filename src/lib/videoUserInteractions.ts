@@ -1,7 +1,7 @@
 // ABOUTME: Reads what the current viewer did with a video (liked, reposted) from their relays
 // ABOUTME: A read fails unless the main relay answered in full, so "not liked" is never a guess
 
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { matchFilter } from 'nostr-tools';
 
@@ -234,6 +234,17 @@ export function videoUserInteractionsKey(videoId: string, userPubkey: string | u
   return ['video-user-interactions', videoId, userPubkey] as const;
 }
 
+/** The video's record, if it changed after a read started at `startedAt`. */
+export function recordChangedSince(
+  queryClient: QueryClient,
+  videoId: string,
+  userPubkey: string,
+  startedAt: number,
+): UserInteractions | undefined {
+  const record = queryClient.getQueryState<UserInteractions>(videoUserInteractionsKey(videoId, userPubkey));
+  return record && record.dataUpdatedAt > startedAt ? record.data : undefined;
+}
+
 /** What the viewer did with one video. Rejects when that could not be established within five seconds. */
 export async function readOneVideoInteractions(
   source: InteractionSource,
@@ -258,8 +269,10 @@ export function videoUserInteractionsQuery(
     queryKey: videoUserInteractionsKey(video.id, userPubkey),
     queryFn: async (context): Promise<UserInteractions> => {
       if (!userPubkey) return noInteractions();
+      const startedAt = Date.now();
       try {
-        return await readOneVideoInteractions(source, video, userPubkey, context.signal);
+        const found = await readOneVideoInteractions(source, video, userPubkey, context.signal);
+        return mergeWithNewerRecord(found, recordChangedSince(context.client, video.id, userPubkey, startedAt));
       } catch (error) {
         debugLog('[videoUserInteractions] Could not read interactions:', error);
         throw error;

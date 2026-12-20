@@ -3,10 +3,16 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import { QueryClient } from '@tanstack/react-query';
 import { matchFilter } from 'nostr-tools';
 
 import { getRecentLikeAction, resetRecentLikeActions, setRecentLikeAction } from './recentLikeActions';
-import { readVideoInteractions, type InteractionSource } from './videoUserInteractions';
+import {
+  readVideoInteractions,
+  videoUserInteractionsKey,
+  videoUserInteractionsQuery,
+  type InteractionSource,
+} from './videoUserInteractions';
 
 vi.mock('@/lib/debug', () => ({ debugLog: vi.fn() }));
 
@@ -170,5 +176,31 @@ describe('readVideoInteractions', () => {
     it('fails instead of guessing when it cannot get past one moment', async () => {
       await expect(read(limitedSource([...dislikes.map((found) => at(5, found)), oldLike]))).rejects.toThrow();
     });
+  });
+});
+
+describe('videoUserInteractionsQuery', () => {
+  const KEY = videoUserInteractionsKey('v1', VIEWER);
+  const newer = { hasLiked: true, likeEventId: 'elsewhere', hasReposted: true, repostEventId: 'r1' };
+
+  /** Reads v1 from a relay that has nothing, while `duringRead` runs. */
+  function fetchV1(queryClient: QueryClient, duringRead: () => void) {
+    const source = makeSource({ others: async () => { duringRead(); return []; } });
+    return queryClient.fetchQuery(videoUserInteractionsQuery(source, VIDEOS[0], VIEWER));
+  }
+
+  beforeEach(resetRecentLikeActions);
+
+  it('keeps a like and a repost that reached the record while it was reading', async () => {
+    const queryClient = new QueryClient();
+    await fetchV1(queryClient, () => queryClient.setQueryData(KEY, newer, { updatedAt: Date.now() + 1_000 }));
+    expect(queryClient.getQueryData(KEY)).toEqual(newer);
+  });
+
+  it('replaces what was there before it started', async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(KEY, newer, { updatedAt: Date.now() - 60_000 });
+    await fetchV1(queryClient, () => {});
+    expect(queryClient.getQueryData(KEY)).toEqual(NONE);
   });
 });
