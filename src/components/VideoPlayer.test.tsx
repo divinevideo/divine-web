@@ -1748,6 +1748,8 @@ describe('VideoPlayer', () => {
       const ssrVideo = document.createElement('video');
       ssrVideo.id = 'divine-ssr-video';
       ssrVideo.setAttribute('data-video-id', 'adopted-video-1');
+      ssrVideo.setAttribute('autoplay', '');
+      ssrVideo.autoplay = true;
       ssrVideo.style.objectFit = 'contain';
       ssrVideo.src = faststartUrl;
       ssrVideo.muted = false;
@@ -1789,8 +1791,10 @@ describe('VideoPlayer', () => {
         const renderedVideo = container.querySelector('video');
         expect(renderedVideo).toBe(ssrVideo);
         expect(renderedVideo?.id).toBe('');
-        // Inline edge object-fit is cleared so React's object-cover/contain class wins
+        // Inline edge object-fit and autoplay attribute are cleared on adoption
         expect(ssrVideo.style.objectFit).toBe('');
+        expect(ssrVideo.autoplay).toBe(false);
+        expect(ssrVideo.hasAttribute('autoplay')).toBe(false);
 
         // Never reassigned src, paused, or rewound currentTime
         expect(srcSetterSpy).not.toHaveBeenCalled();

@@ -312,9 +312,9 @@ export function videoCard(video, {
   </div>
   ${playbackCount ? `<div class="divine-card-meta">${EYE_ICON_SVG}<a href="${href}">${playbackCount}</a></div>` : ''}
   <div class="divine-card-actions" aria-label="Video actions">
-    <a href="${href}" class="divine-card-action">${HEART_ICON_SVG}${reactions > 0 ? `<span>${formatCount(reactions)}</span>` : ''}</a>
-    <a href="${href}" class="divine-card-action">${REPOST_ICON_SVG}${reposts > 0 ? `<span>${formatCount(reposts)}</span>` : ''}</a>
-    <a href="${href}" class="divine-card-action">${COMMENT_ICON_SVG}${comments > 0 ? `<span>${formatCount(comments)}</span>` : ''}</a>
+    <a href="${href}" class="divine-card-action" aria-label="${reactions > 0 ? `Like (${formatCount(reactions)})` : 'Like'}">${HEART_ICON_SVG}${reactions > 0 ? `<span>${formatCount(reactions)}</span>` : ''}</a>
+    <a href="${href}" class="divine-card-action" aria-label="${reposts > 0 ? `Repost (${formatCount(reposts)})` : 'Repost'}">${REPOST_ICON_SVG}${reposts > 0 ? `<span>${formatCount(reposts)}</span>` : ''}</a>
+    <a href="${href}" class="divine-card-action" aria-label="${comments > 0 ? `Comment (${formatCount(comments)})` : 'Comment'}">${COMMENT_ICON_SVG}${comments > 0 ? `<span>${formatCount(comments)}</span>` : ''}</a>
     <a href="${href}" class="divine-card-action" aria-label="Share">${SHARE_ICON_SVG}</a>
     <a href="${href}" class="divine-card-action" aria-label="Download">${DOWNLOAD_ICON_SVG}</a>
   </div>

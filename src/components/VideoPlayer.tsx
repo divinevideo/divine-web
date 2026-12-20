@@ -1209,6 +1209,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const setRefsRef = useRef(setRefs);
     setRefsRef.current = setRefs;
     const registeredAdoptedRef = useRef(false);
+    const lastSyncedSetRefsRef = useRef<typeof setRefs | null>(null);
 
     useLayoutEffect(() => {
       if (!useAdoptedSlot) return;
@@ -1230,6 +1231,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setHasLoadedOnce(false);
         setIsLoading(true);
         setIsPlaying(false);
+        setCurrentUrlIndex(0);
         setUseAdoptedSlot(false);
         return;
       }
@@ -1238,6 +1240,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       adoptedVideoRef.current = adoptedEl;
 
       adoptedEl.removeAttribute('id');
+      adoptedEl.autoplay = false;
+      adoptedEl.removeAttribute('autoplay');
       adoptedEl.style.objectFit = '';
       adoptedEl.className = initialClassName;
       adoptedEl.loop = initialLoopPlayback;
@@ -1286,6 +1290,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       adoptedEl.addEventListener('click', onClickEv);
 
       setRefsRef.current(adoptedEl);
+      lastSyncedSetRefsRef.current = setRefsRef.current;
       registeredAdoptedRef.current = true;
       if (initialHasStickers) {
         setStickerVideoElement(adoptedEl);
@@ -1349,6 +1354,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           adoptedVideoRef.current = null;
         }
         registeredAdoptedRef.current = false;
+        lastSyncedSetRefsRef.current = null;
         setRefsRef.current(null);
         reparkSsrVideoElement(handoff);
       };
@@ -1359,6 +1365,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     useLayoutEffect(() => {
       const adoptedEl = adoptedVideoRef.current;
       if (!useAdoptedSlot || !adoptedEl || !registeredAdoptedRef.current) return;
+      if (lastSyncedSetRefsRef.current === setRefs) return;
+      lastSyncedSetRefsRef.current = setRefs;
       setRefs(adoptedEl);
     }, [useAdoptedSlot, setRefs]);
 

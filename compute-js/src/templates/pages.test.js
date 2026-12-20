@@ -457,6 +457,13 @@ describe('edge page templates', () => {
     // Video carries data-video-id for strict DOM adoption matching
     expect(html).toContain('data-video-id="vid-align"');
 
+    // Action links always carry accessible names (even at zero counts)
+    expect(html).toContain('aria-label="Like"');
+    expect(html).toContain('aria-label="Repost"');
+    expect(html).toContain('aria-label="Comment"');
+    expect(html).toContain('aria-label="Share"');
+    expect(html).toContain('aria-label="Download"');
+
     // Pre-hydration Unmute button works before React loads
     const scriptMatch = html.match(/<video id="divine-ssr-video"[\s\S]*?<script>([\s\S]*?)<\/script>/);
     const thumbMatch = html.match(/<div class="divine-card-thumb">([\s\S]*?)<\/div>/);
@@ -535,6 +542,7 @@ describe('edge page templates', () => {
       video: {
         id: 'restricted-2',
         d_tag: secretHash,
+        originExternalId: secretHash,
         title: 'Gated clip',
         thumbnail: 'https://media.divine.video/secret-thumb-2.jpg',
         video_url: 'https://media.divine.video/secret-video-2.mp4',
@@ -545,6 +553,7 @@ describe('edge page templates', () => {
         age_restricted: true,
         tags: [
           ['d', secretHash],
+          ['origin', 'vine', secretHash],
           ['t', 'safe-tag'],
           ['imeta', 'url https://media.divine.video/secret-video-2.mp4', 'image https://media.divine.video/secret-thumb-2.jpg'],
           ['x', secretHash],
