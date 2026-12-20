@@ -208,13 +208,18 @@ describe('ssrVideoHandoff', () => {
   it('classifies adoptable SSR video routes vs routes that should immediately release parked clips', () => {
     expect(isSsrVideoAdoptablePath('/')).toBe(true);
     expect(isSsrVideoAdoptablePath('/discovery')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/discovery/')).toBe(true);
     expect(isSsrVideoAdoptablePath('/discovery/classics')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/discovery/classics/')).toBe(true);
     expect(isSsrVideoAdoptablePath('/discovery/classics/play')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/discovery/classics/play/')).toBe(true);
     expect(isSsrVideoAdoptablePath('/video/abc123')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/video/example/')).toBe(true);
 
     expect(isSsrVideoAdoptablePath('/index.html')).toBe(false);
     expect(isSsrVideoAdoptablePath('/discovery/a/b/c')).toBe(false);
     expect(isSsrVideoAdoptablePath('/video/a/b')).toBe(false);
+    expect(isSsrVideoAdoptablePath('/video/a/b/')).toBe(false);
     expect(isSsrVideoAdoptablePath('/home')).toBe(false);
     expect(isSsrVideoAdoptablePath('/search')).toBe(false);
     expect(isSsrVideoAdoptablePath('/profile/npub1abc')).toBe(false);
@@ -302,18 +307,31 @@ describe('ssrVideoHandoff', () => {
       return React.createElement('div', { ref: hostRef, 'data-testid': 'adopted-slot' });
     };
 
-    // Mirrors AppRouter outer Suspense wrapping AppLayout inner Suspense around Outlet
+    // Mirrors AppRouter (with SsrVideoHandoffWatcher on a trailing-slash /video/example/ URL)
+    // wrapping AppLayout inner Suspense around Outlet
     const { unmount } = render(
       React.createElement(
-        Suspense,
-        { fallback: React.createElement(SsrVideoHandoffFallback) },
+        MemoryRouter,
+        { initialEntries: ['/video/example/'] },
+        React.createElement(SsrVideoHandoffWatcher),
         React.createElement(
-          'div',
-          { 'data-testid': 'app-layout-shell' },
+          Suspense,
+          { fallback: React.createElement(SsrVideoHandoffFallback) },
           React.createElement(
-            Suspense,
-            { fallback: React.createElement(SsrVideoHandoffFallback) },
-            React.createElement(LazyVideoRoute),
+            'div',
+            { 'data-testid': 'app-layout-shell' },
+            React.createElement(
+              Suspense,
+              { fallback: React.createElement(SsrVideoHandoffFallback) },
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(Route, {
+                  path: '/video/:id',
+                  element: React.createElement(LazyVideoRoute),
+                }),
+              ),
+            ),
           ),
         ),
       ),

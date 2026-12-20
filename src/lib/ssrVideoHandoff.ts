@@ -87,12 +87,13 @@ function getOrCreateParkingHost(rect?: ParkingRect | null): HTMLDivElement | nul
 }
 
 export function isSsrVideoAdoptablePath(pathname: string): boolean {
-  if (pathname === '/' || pathname === '/discovery') return true;
+  if (pathname === '/' || pathname === '/discovery' || pathname === '/discovery/') return true;
   // Only routes that actually mount DiscoveryPage or VideoPage in AppRouter
-  // can adopt #divine-ssr-video. /index.html matches /:nip19 -> NotFound and
+  // can adopt #divine-ssr-video (allowing the optional trailing slash matched
+  // by Fastly and React Router). /index.html matches /:nip19 -> NotFound and
   // must release immediately rather than holding a parked overlay over 404.
-  if (/^\/discovery\/[^/]+(?:\/play)?$/.test(pathname)) return true;
-  if (/^\/video\/[^/]+$/.test(pathname)) return true;
+  if (/^\/discovery\/[^/]+(?:\/play)?\/?$/.test(pathname)) return true;
+  if (/^\/video\/[^/]+\/?$/.test(pathname)) return true;
   return false;
 }
 
