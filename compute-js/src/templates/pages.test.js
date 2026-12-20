@@ -600,6 +600,42 @@ describe('edge page templates', () => {
     expect(hydrated.videos[0].title).toBeUndefined();
   });
 
+  it('marks has_content_warning in single-video hydration JSON and restricts age-gated l tags to content-warning namespace', () => {
+    const warnedHtml = renderVideoPage({
+      videoId: 'warned-single',
+      video: {
+        id: 'warned-single',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        d_tag: 'warned-single',
+        title: 'Flashing video',
+        thumbnail: 'https://media.divine.video/warned-thumb.jpg',
+        video_url: 'https://media.divine.video/warned-clip.mp4',
+        created_at: 1700000000,
+        tags: [['l', 'flashing-lights', 'content-warning']],
+      },
+    });
+
+    expect(warnedHtml).not.toContain('id="divine-ssr-video"');
+    const feedMatch = warnedHtml.match(/window\.__DIVINE_FEED__=([^;]+);window\.__DIVINE_FEED_TYPE__="single"/);
+    expect(feedMatch).not.toBeNull();
+    expect(JSON.parse(feedMatch[1]).videos[0].has_content_warning).toBe(true);
+
+    const gatedHtml = renderVideoPage({
+      videoId: 'gated-label',
+      video: {
+        id: 'gated-label',
+        age_restricted: true,
+        tags: [
+          ['l', 'nudity', 'content-warning'],
+          ['l', 'private-label-value', 'other-namespace'],
+        ],
+      },
+    });
+    expect(gatedHtml).toContain('nudity');
+    expect(gatedHtml).not.toContain('private-label-value');
+  });
+
   it('does not leak media tags, hashes, or secondary media fields inside window.__DIVINE_FEED__ for age-restricted video pages', () => {
     const secretHash = 'f'.repeat(64);
     const html = renderVideoPage({

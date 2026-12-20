@@ -52,9 +52,15 @@ function consumeEdgeSingleVideo(
   if (typeof raw.id !== 'string' || !raw.id || typeof raw.pubkey !== 'string' || !raw.pubkey) {
     return undefined;
   }
-  // Age-restricted edge payloads intentionally omit media URLs; let the client
-  // query fetch the full record so verified adults don't flash a load error.
-  if (raw.age_restricted === true || raw.moderation_status === 'age_restricted' || !raw.video_url) {
+  // Age-restricted and content-warned edge payloads intentionally withhold
+  // direct playback (and alias lookups can mark has_content_warning without
+  // merging exact-event tags); let the client query fetch the authoritative record.
+  if (
+    raw.age_restricted === true ||
+    raw.moderation_status === 'age_restricted' ||
+    raw.has_content_warning === true ||
+    !raw.video_url
+  ) {
     return undefined;
   }
   if (typeof raw.created_at !== 'number' || !Number.isFinite(raw.created_at) || raw.created_at <= 0) {

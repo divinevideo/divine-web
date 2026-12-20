@@ -1265,6 +1265,40 @@ describe('useVideoByIdFunnelcake', () => {
     }
   });
 
+  it('skips edge hydration when has_content_warning is true even if warning tags were not merged', () => {
+    const pubkey = 'b'.repeat(64);
+    const videoId = 'f'.repeat(64);
+    mockFetchVideoById.mockReturnValue(new Promise(() => {}));
+
+    window.__DIVINE_FEED__ = {
+      videos: [{
+        id: videoId,
+        pubkey,
+        d_tag: 'warned-alias',
+        video_url: 'https://example.com/video.mp4',
+        created_at: 1700000000,
+        has_content_warning: true,
+        tags: [],
+      }],
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'single';
+
+    try {
+      const { result } = renderHook(
+        () => useVideoByIdFunnelcake({ videoId }),
+        { wrapper: createWrapper() },
+      );
+
+      expect(result.current.video).toBeNull();
+      expect(result.current.isLoading).toBe(true);
+      expect(window.__DIVINE_FEED__).toBeUndefined();
+      expect(window.__DIVINE_FEED_TYPE__).toBeUndefined();
+    } finally {
+      delete window.__DIVINE_FEED__;
+      delete window.__DIVINE_FEED_TYPE__;
+    }
+  });
+
   it('skips edge hydration when distinguishNotFound is set for strict archive verification', () => {
     const pubkey = 'b'.repeat(64);
     const videoId = 'legacy-vine-id';

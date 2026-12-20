@@ -41,12 +41,16 @@ const AGE_RESTRICTED_SAFE_TAGS = new Set([
 
 function sanitizeAgeRestrictedTags(tags) {
   if (!Array.isArray(tags)) return undefined;
-  return tags.filter((tag) => Array.isArray(tag) && AGE_RESTRICTED_SAFE_TAGS.has(tag[0]));
+  return tags.filter((tag) => {
+    if (!Array.isArray(tag) || !AGE_RESTRICTED_SAFE_TAGS.has(tag[0])) return false;
+    if (tag[0] === 'l') return tag[2] === 'content-warning';
+    return true;
+  });
 }
 
 const DEFAULT_OG_IMAGE_URL = 'https://divine.video/og.png';
 
-function buildHydrationSingleVideo(video, isAgeRestricted) {
+function buildHydrationSingleVideo(video, { isAgeRestricted, hasContentWarning }) {
   if (isAgeRestricted) {
     return buildAgeRestrictedPublicVideo(video);
   }
@@ -64,6 +68,7 @@ function buildHydrationSingleVideo(video, isAgeRestricted) {
     ...rest,
     title: realTitle,
     thumbnail: realThumbnail,
+    ...(hasContentWarning ? { has_content_warning: true } : {}),
   };
 }
 function buildAgeRestrictedPublicVideo(video) {
@@ -218,7 +223,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
     isAgeRestricted
     || video.has_content_warning === true
     || hasAnyContentWarning(video.tags || video.event?.tags);
-  const publicVideo = buildHydrationSingleVideo(video, isAgeRestricted);
+  const publicVideo = buildHydrationSingleVideo(video, { isAgeRestricted, hasContentWarning });
   // Warn-only content warnings keep public crawler metadata, while omitting
   // inline video and unblurred poster media from the browser body until the
   // app renders the viewer reveal step.

@@ -24,10 +24,12 @@ export function LoginArea({ className }: LoginAreaProps) {
   const [localInitialTab, setLocalInitialTab] = useState<'register' | 'signin'>('signin');
 
   useEffect(() => {
-    if (consumeRegistrationDialogRequest()) {
+    const requestedRegistration = consumeRegistrationDialogRequest();
+    const requestedSignIn = consumeSignInDialogRequest();
+    if (requestedRegistration) {
       setLocalInitialTab('register');
       setLocalLoginDialogOpen(true);
-    } else if (consumeSignInDialogRequest()) {
+    } else if (requestedSignIn) {
       setLocalInitialTab('signin');
       setLocalLoginDialogOpen(true);
     }

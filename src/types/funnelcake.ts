@@ -48,6 +48,7 @@ export interface FunnelcakeVideoRaw {
   author_name?: string;   // Cached author display name
   author_avatar?: string; // Cached author avatar URL
   age_restricted?: boolean;
+  has_content_warning?: boolean;
   moderation_status?: string;
 
   // Social metrics - main videos endpoint uses embedded_* prefix
