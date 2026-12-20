@@ -416,6 +416,22 @@ once scrolled past (or if pre-burn data is absent). Stale KV entries are served 
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
+Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mirror the
+real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
+Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s
+`max-h-[70vh]` media box and action bar on feed and single-video routes. On public feed Card #1
+and direct `/video/:id` routes, the edge renders an instant autoplaying
+`#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
+aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
+`#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
+`HTMLVideoElement` outside `#root` (muted while parked, using `moveBefore` when available) so
+[`VideoPlayer`](./src/components/VideoPlayer.tsx) adopts the exact playing DOM element without
+reloading `src`, losing buffered frames, or re-muting a viewer who already unmuted.
+[`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge
+single-video payload (`window.__DIVINE_FEED_TYPE__ === 'single'`) as initial query data on
+ordinary `/video/:id` loads so `VideoCard` mounts on the first tick while revalidating in the
+background (strict `/v/` archive lookups with `distinguishNotFound` still withhold playback
+until client verification completes). Unclaimed parked videos are paused and disposed automatically.
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
 `/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
 preview bots continue to receive compact OG responses, with the hot route's own

@@ -424,4 +424,261 @@ describe('edge page templates', () => {
 
     document.body.innerHTML = '';
   });
+
+  it('aligns feed chrome with the real app (sidebar login & badges, ClassicVinersRow, mobile bottom nav, and working pre-hydration mute toggle)', () => {
+    const hash = '5'.repeat(64);
+    const html = renderFeedPage({
+      videos: [
+        {
+          id: 'vid-align',
+          title: 'Aligned clip',
+          thumbnail: 'https://media.divine.video/thumb-align.jpg',
+          video_url: `https://media.divine.video/${hash}`,
+          platform: 'vine',
+          author_name: 'KingBach',
+        },
+      ],
+      feedType: 'classics',
+      pathname: '/',
+    });
+
+    // Desktop sidebar matches AppSidebar: top Log in sticker + App Store / Play badges
+    expect(html).toContain('class="divine-sidebar-account"');
+    expect(html).toContain('/store-badges/app-store-badge.svg');
+    expect(html).toContain('/store-badges/google-play-badge.png');
+    // Mobile bottom nav matches BottomNav
+    expect(html).toContain('class="divine-bottom-nav"');
+    // Classics renders ClassicVinersRow with low-priority lazy avatars
+    expect(html).toContain('class="divine-viners"');
+    expect(html).toContain('Classic Viners');
+    expect(html).toContain('fetchpriority="low"');
+    // Media box caps height at 70vh matching VideoCard
+    expect(html).toContain('max-width:calc(70vh * 1)');
+    // Video carries data-video-id for strict DOM adoption matching
+    expect(html).toContain('data-video-id="vid-align"');
+
+    // Action links always carry accessible names (even at zero counts)
+    expect(html).toContain('aria-label="Like"');
+    expect(html).toContain('aria-label="Repost"');
+    expect(html).toContain('aria-label="Comment"');
+    expect(html).toContain('aria-label="Share"');
+    expect(html).toContain('aria-label="Download"');
+
+    // Pre-hydration Unmute button works before React loads
+    const scriptMatch = html.match(/<video id="divine-ssr-video"[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    const thumbMatch = html.match(/<div class="divine-card-thumb">([\s\S]*?)<\/div>/);
+    expect(scriptMatch).not.toBeNull();
+    expect(thumbMatch).not.toBeNull();
+
+    document.cookie = 'nostr_login=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    document.cookie = 'divine_jwt=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    localStorage.setItem('nostr:login', '[]');
+    localStorage.setItem('keycast_jwt_token', 'null');
+    document.body.innerHTML = thumbMatch[1];
+    const video = document.getElementById('divine-ssr-video');
+    const muteBtn = document.getElementById('divine-ssr-mute-btn');
+    video.play = () => Promise.resolve();
+    video.muted = true;
+
+    new Function(scriptMatch[1])();
+    muteBtn.click();
+    expect(video.muted).toBe(false);
+    expect(muteBtn.textContent).toContain('Mute');
+
+    // Disarms the bootstrap error fallback once React adopts the element and strips its id
+    const adoptedPlayCalls = [];
+    video.play = () => {
+      adoptedPlayCalls.push(1);
+      return Promise.resolve();
+    };
+    video.removeAttribute('id');
+    video.src = 'https://media.divine.video/custom-react-stream.mp4';
+    video.dispatchEvent(new Event('error'));
+    expect(video.src).toBe('https://media.divine.video/custom-react-stream.mp4');
+    expect(adoptedPlayCalls).toHaveLength(0);
+
+    // Logged-in visitor on / hides the mute button when preview playback is skipped
+    document.cookie = 'nostr_login=1';
+    document.body.innerHTML = thumbMatch[1];
+    const loggedInMuteBtn = document.getElementById('divine-ssr-mute-btn');
+    new Function(scriptMatch[1])();
+    expect(loggedInMuteBtn.style.display).toBe('none');
+    document.cookie = 'nostr_login=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+
+    document.body.innerHTML = '';
+  });
+
+  it('renders single video pages with the matching VideoCard layout and instant autoplaying #divine-ssr-video (including for logged-in visitors)', () => {
+    const hash = '6'.repeat(64);
+    const html = renderVideoPage({
+      videoId: 'vid-single',
+      video: {
+        id: 'vid-single',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        d_tag: 'single-d',
+        title: 'Single clip',
+        description: 'Clip description',
+        thumbnail: 'https://media.divine.video/single-thumb.jpg',
+        video_url: `https://media.divine.video/${hash}`,
+        author_name: 'Alice',
+        reactions: 12,
+        comments: 3,
+      },
+    });
+
+    expect(html).toContain('class="divine-video-page"');
+    expect(html).toContain('id="divine-ssr-video"');
+    expect(html).toContain('<h1 class="divine-card-title">');
+    expect(html).toContain(`data-src="https://media.divine.video/${hash}/720p.mp4"`);
+    expect(html).toContain('data-video-id="vid-single"');
+    // Direct /video/:id pages play even when logged in
+    expect(html).not.toContain('(nostr_login|divine_jwt)=');
+
+    // Legacy /v/:id archive aliases withhold instant autoplay until strict client verification completes
+    const legacyHtml = renderVideoPage({
+      videoId: 'hBFP5LFKUOU',
+      isLegacyAlias: true,
+      video: {
+        id: 'vid-single',
+        title: 'Legacy Vine clip',
+        thumbnail: 'https://media.divine.video/single-thumb.jpg',
+        video_url: `https://media.divine.video/${hash}`,
+      },
+    });
+    expect(legacyHtml).not.toContain('id="divine-ssr-video"');
+    expect(legacyHtml).not.toContain('<video');
+  });
+
+  it('points vanity subdomain Log in links at the apex domain and apex Log in links at in-place #signin', () => {
+    const subdomainHtml = renderProfilePage({
+      profile: { subdomain: 'alice', apexDomain: 'divine.video', displayName: 'Alice' },
+      videos: [],
+    });
+
+    expect(subdomainHtml).toContain('href="https://divine.video/" class="divine-sticker-btn">Log in on Divine</a>');
+    expect(subdomainHtml).not.toContain('href="#signin"');
+    expect(subdomainHtml).not.toContain('href="/#login"');
+
+    const apexHtml = renderFeedPage({
+      videos: [],
+      feedType: 'trending',
+      pathname: '/discovery/hot',
+    });
+    expect(apexHtml).toContain('href="#signin" class="divine-sticker-btn">Log in</a>');
+    expect(apexHtml).not.toContain('href="/#login"');
+  });
+
+  it('keeps synthetic OG fallback title and og.png out of single-video hydration JSON and poster preloads', () => {
+    const html = renderVideoPage({
+      videoId: 'untitled-1',
+      video: {
+        id: 'untitled-1',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        d_tag: 'untitled-1',
+        title: 'Video on Divine',
+        rawTitle: null,
+        thumbnail: 'https://divine.video/og.png',
+        rawThumbnail: null,
+        video_url: 'https://media.divine.video/clip.mp4',
+        created_at: 1700000000,
+      },
+    });
+
+    // OG tags still receive the fallback metadata
+    expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+    expect(html).toContain('<title>Video on Divine - Divine</title>');
+    // No poster preload or video poster attribute for synthetic og.png
+    expect(html).not.toContain('rel="preload" href="https://divine.video/og.png"');
+    expect(html).not.toContain('poster="https://divine.video/og.png"');
+    // Hydration JSON omits synthetic og.png and fallback title
+    const feedMatch = html.match(/window\.__DIVINE_FEED__=([^;]+);window\.__DIVINE_FEED_TYPE__="single"/);
+    expect(feedMatch).not.toBeNull();
+    const hydrated = JSON.parse(feedMatch[1]);
+    expect(hydrated.videos[0].thumbnail).toBeUndefined();
+    expect(hydrated.videos[0].title).toBeUndefined();
+  });
+
+  it('marks has_content_warning in single-video hydration JSON and restricts age-gated l tags to content-warning namespace', () => {
+    const warnedHtml = renderVideoPage({
+      videoId: 'warned-single',
+      video: {
+        id: 'warned-single',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        d_tag: 'warned-single',
+        title: 'Flashing video',
+        thumbnail: 'https://media.divine.video/warned-thumb.jpg',
+        video_url: 'https://media.divine.video/warned-clip.mp4',
+        created_at: 1700000000,
+        tags: [['l', 'flashing-lights', 'content-warning']],
+      },
+    });
+
+    expect(warnedHtml).not.toContain('id="divine-ssr-video"');
+    const feedMatch = warnedHtml.match(/window\.__DIVINE_FEED__=([^;]+);window\.__DIVINE_FEED_TYPE__="single"/);
+    expect(feedMatch).not.toBeNull();
+    expect(JSON.parse(feedMatch[1]).videos[0].has_content_warning).toBe(true);
+
+    const gatedHtml = renderVideoPage({
+      videoId: 'gated-label',
+      video: {
+        id: 'gated-label',
+        age_restricted: true,
+        tags: [
+          ['l', 'nudity', 'content-warning'],
+          ['l', 'private-label-value', 'other-namespace'],
+        ],
+      },
+    });
+    expect(gatedHtml).toContain('nudity');
+    expect(gatedHtml).not.toContain('private-label-value');
+  });
+
+  it('does not leak media tags, hashes, or secondary media fields inside window.__DIVINE_FEED__ for age-restricted video pages', () => {
+    const secretHash = 'f'.repeat(64);
+    const html = renderVideoPage({
+      videoId: 'restricted-2',
+      video: {
+        id: 'restricted-2',
+        d_tag: secretHash,
+        originExternalId: secretHash,
+        title: 'Gated clip',
+        thumbnail: 'https://media.divine.video/secret-thumb-2.jpg',
+        video_url: 'https://media.divine.video/secret-video-2.mp4',
+        hls_url: 'https://media.divine.video/secret-hls.m3u8',
+        hlsUrl: 'https://media.divine.video/secret-hls-2.m3u8',
+        fallback_urls: ['https://media.divine.video/secret-fallback.mp4'],
+        poster: 'https://media.divine.video/secret-poster.jpg',
+        age_restricted: true,
+        tags: [
+          ['d', secretHash],
+          ['origin', 'vine', secretHash],
+          ['t', 'safe-tag'],
+          ['imeta', 'url https://media.divine.video/secret-video-2.mp4', 'image https://media.divine.video/secret-thumb-2.jpg'],
+          ['x', secretHash],
+          ['ox', secretHash],
+          ['fallback', 'https://media.divine.video/secret-fallback-tag.mp4'],
+          ['streaming', 'https://media.divine.video/secret-stream.m3u8'],
+          ['hls', 'https://media.divine.video/secret-hls-tag.m3u8'],
+          ['r', 'https://media.divine.video/secret-r.mp4'],
+        ],
+      },
+    });
+
+    expect(html).not.toContain('secret-thumb-2.jpg');
+    expect(html).not.toContain('secret-video-2.mp4');
+    expect(html).not.toContain('secret-hls.m3u8');
+    expect(html).not.toContain('secret-hls-2.m3u8');
+    expect(html).not.toContain('secret-fallback.mp4');
+    expect(html).not.toContain('secret-poster.jpg');
+    expect(html).not.toContain(secretHash);
+    expect(html).not.toContain('secret-fallback-tag.mp4');
+    expect(html).not.toContain('secret-stream.m3u8');
+    expect(html).not.toContain('secret-hls-tag.m3u8');
+    expect(html).not.toContain('secret-r.mp4');
+    expect(html).toContain('safe-tag');
+    expect(html).not.toContain('id="divine-ssr-video"');
+  });
 });

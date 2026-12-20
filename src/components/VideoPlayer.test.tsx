@@ -1892,6 +1892,319 @@ describe('VideoPlayer', () => {
         delete (window as Window & { __DIVINE_SSR_VIDEO_HANDOFF__?: unknown }).__DIVINE_SSR_VIDEO_HANDOFF__;
       }
     });
+
+    it('adopts the live edge #divine-ssr-video DOM element without reloading src or re-muting an unmuted viewer', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const setGlobalMutedSpy = vi.fn();
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockReturnValue({
+        activeVideoId: null,
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+        setGlobalMuted: setGlobalMutedSpy,
+      });
+
+      const hash = 'a'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/480p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-video-1');
+      ssrVideo.setAttribute('autoplay', '');
+      ssrVideo.autoplay = true;
+      ssrVideo.style.objectFit = 'contain';
+      ssrVideo.src = faststartUrl;
+      ssrVideo.muted = false;
+      Object.defineProperty(ssrVideo, 'readyState', { value: 4, configurable: true });
+      Object.defineProperty(ssrVideo, 'paused', { value: false, configurable: true });
+      Object.defineProperty(ssrVideo, 'currentTime', { value: 1.4, writable: true, configurable: true });
+      const pauseSpy = vi.spyOn(ssrVideo, 'pause').mockImplementation(() => {});
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      const srcSetterSpy = vi.fn();
+      const origSrcDescriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      Object.defineProperty(ssrVideo, 'src', {
+        get: () => faststartUrl,
+        set: (val: string) => {
+          srcSetterSpy(val);
+          origSrcDescriptor?.set?.call(ssrVideo, val);
+        },
+        configurable: true,
+      });
+
+      const onPlaybackStarted = vi.fn();
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        const { container } = render(
+          <VideoPlayer
+            videoId="adopted-video-1"
+            src={originalUrl}
+            poster="https://media.divine.video/poster.jpg"
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+            onPlaybackStarted={onPlaybackStarted}
+          />,
+        );
+
+        // React adopted the exact live DOM element instead of creating a new <video>
+        const renderedVideo = container.querySelector('video');
+        expect(renderedVideo).toBe(ssrVideo);
+        expect(renderedVideo?.id).toBe('');
+        // Inline edge object-fit and autoplay attribute are cleared on adoption
+        expect(ssrVideo.style.objectFit).toBe('');
+        expect(ssrVideo.autoplay).toBe(false);
+        expect(ssrVideo.hasAttribute('autoplay')).toBe(false);
+
+        // Never reassigned src, paused, or rewound currentTime
+        expect(srcSetterSpy).not.toHaveBeenCalled();
+        expect(pauseSpy).not.toHaveBeenCalled();
+        expect(ssrVideo.currentTime).toBe(1.4);
+
+        // Preserved viewer's pre-hydration unmute choice
+        expect(setGlobalMutedSpy).toHaveBeenCalledWith(false);
+        expect(ssrVideo.muted).toBe(false);
+
+        // Immediately marked loaded & playing so poster overlay stays hidden
+        const posterImg = container.querySelector('img[aria-hidden="true"]');
+        expect(posterImg?.className).toContain('opacity-0');
+        expect(onPlaybackStarted).toHaveBeenCalledTimes(1);
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
+
+    it('adopts a live #divine-ssr-video that already fell back to the original blob URL without resetting to 480p', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const hash = 'b'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-fallback-1');
+      ssrVideo.src = originalUrl;
+      Object.defineProperty(ssrVideo, 'readyState', { value: 3, configurable: true });
+      Object.defineProperty(ssrVideo, 'paused', { value: false, configurable: true });
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      const srcSetterSpy = vi.fn();
+      Object.defineProperty(ssrVideo, 'src', {
+        get: () => originalUrl,
+        set: srcSetterSpy,
+        configurable: true,
+      });
+
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        const { container } = render(
+          <VideoPlayer
+            videoId="adopted-fallback-1"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+
+        expect(container.querySelector('video')).toBe(ssrVideo);
+        expect(srcSetterSpy).not.toHaveBeenCalled();
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
+
+    it('keeps the live adopted <video> attached without reparking or pausing when the forwarded ref identity changes', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const hash = 'c'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/480p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-ref-change');
+      ssrVideo.src = faststartUrl;
+      Object.defineProperty(ssrVideo, 'readyState', { value: 4, configurable: true });
+      Object.defineProperty(ssrVideo, 'paused', { value: false, configurable: true });
+      const pauseSpy = vi.spyOn(ssrVideo, 'pause').mockImplementation(() => {});
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      const refA = vi.fn();
+      const refB = vi.fn();
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        const { container, rerender } = render(
+          <VideoPlayer
+            ref={refA}
+            videoId="adopted-ref-change"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+        expect(container.querySelector('video')).toBe(ssrVideo);
+        expect(refA).toHaveBeenCalledWith(ssrVideo);
+
+        const parentBefore = ssrVideo.parentElement;
+        rerender(
+          <VideoPlayer
+            ref={refB}
+            videoId="adopted-ref-change"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+
+        expect(container.querySelector('video')).toBe(ssrVideo);
+        expect(ssrVideo.parentElement).toBe(parentBefore);
+        expect(refB).toHaveBeenCalledWith(ssrVideo);
+        expect(pauseSpy).not.toHaveBeenCalled();
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
+
+    it('attaches src to the fallback <video> if the SSR handoff expires before adoption claims it', async () => {
+      const { captureSsrVideoHandoff, claimSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const hash = 'd'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/480p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-expired');
+      ssrVideo.src = faststartUrl;
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        // Simulate a sibling/timer claiming the handoff between initial state peek and layout effect:
+        // render two competing priority players; the second falls back from the adopted slot.
+        const { container } = render(
+          <>
+            <VideoPlayer
+              videoId="adopted-expired"
+              src={originalUrl}
+              isPriority={true}
+              videoData={{ isVineMigrated: true } as never}
+            />
+            <VideoPlayer
+              videoId="adopted-expired"
+              src={originalUrl}
+              isPriority={true}
+              videoData={{ isVineMigrated: true } as never}
+            />
+          </>,
+        );
+
+        // Ensure handoff was consumed
+        expect(claimSsrVideoHandoff([faststartUrl], 'adopted-expired')).toBeNull();
+        const videos = container.querySelectorAll('video');
+        expect(videos).toHaveLength(2);
+        expect(videos[0]).toBe(ssrVideo);
+        // The second player fell back to a fresh JSX <video> and STILL received its src
+        expect(videos[1]).not.toBe(ssrVideo);
+        expect(videos[1].src).toBe(faststartUrl);
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
+
+    it('falls back to muted playback when an unmuted adopted video is paused on reparenting and unmuted play() is rejected', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const setGlobalMutedSpy = vi.fn();
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockReturnValue({
+        activeVideoId: null,
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+        setGlobalMuted: setGlobalMutedSpy,
+      });
+
+      const hash = 'e'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/480p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-unmuted-blocked');
+      ssrVideo.src = faststartUrl;
+      ssrVideo.muted = false;
+      Object.defineProperty(ssrVideo, 'readyState', { value: 4, configurable: true });
+      // Playing at capture time, then browser appendChild pauses it before adoption
+      let pausedState = false;
+      Object.defineProperty(ssrVideo, 'paused', {
+        get: () => pausedState,
+        configurable: true,
+      });
+      const playSpy = vi.fn().mockImplementation(() => {
+        if (!ssrVideo.muted) {
+          const err = new Error('NotAllowedError');
+          err.name = 'NotAllowedError';
+          return Promise.reject(err);
+        }
+        pausedState = false;
+        return Promise.resolve();
+      });
+      ssrVideo.play = playSpy;
+
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+        // Simulate Safari/Firefox pausing <video> during appendChild move
+        pausedState = true;
+
+        render(
+          <VideoPlayer
+            videoId="adopted-unmuted-blocked"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+
+        await waitFor(() => {
+          expect(ssrVideo.muted).toBe(true);
+          expect(setGlobalMutedSpy).toHaveBeenCalledWith(true);
+          expect(pausedState).toBe(false);
+        });
+        expect(playSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
   });
 
   describe('next-video warming gate', () => {
