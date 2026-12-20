@@ -966,7 +966,26 @@ describe('useOptimisticLike', () => {
       expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'earlier-like'], ['k', '7']] }));
     });
 
-    it('keeps the original ID-only like while its record is still observed past cache expiry', async () => {
+    it.each([false, true])('checks for a deletion on another device before restoring a like (coordinate %s)', async coordinate => {
+      const { queryClient, tap } = setUp();
+      const video = { id: VIDEO_ID, pubkey: AUTHOR_PK, vineId: VINE_ID };
+      const like = coordinate
+        ? { ...likeOnRelay, tags: [['e', VIDEO_ID], ['a', `34236:${AUTHOR_PK}:${VINE_ID}`]] }
+        : likeOnRelay;
+      mainRelay.read.mockImplementation(ofKind(7, [like]));
+      await queryClient.fetchQuery({
+        ...videoUserInteractionsQuery(source as unknown as InteractionSource, video, VIEWER_PK), staleTime: 0,
+      });
+      mainRelay.read.mockClear().mockImplementation(async ([filter]) => filter.kinds.includes(5) ? [{
+        ...likeOnRelay, id: 'deletion', kind: 5, tags: [['e', likeOnRelay.id], ['k', '7']],
+      }] : coordinate ? [like] : []);
+      await tap(EDITED_ID);
+      expect(mainRelay.read).toHaveBeenCalledWith([expect.objectContaining({ kinds: [5], '#e': [likeOnRelay.id] })]);
+      expect(publishAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: 7 }));
+      expect(queryClient.getQueryData(editedKey)).toMatchObject({ likeEventId: 'signed-like-id' });
+    });
+
+    it.each(['read', 'tap'])('keeps an observed ID-only like beyond cache and action expiry (%s)', async origin => {
       vi.useFakeTimers();
       const { queryClient, tap } = setUp();
       const video = { id: VIDEO_ID, pubkey: AUTHOR_PK, vineId: VINE_ID };
@@ -974,8 +993,9 @@ describe('useOptimisticLike', () => {
       const stop = new QueryObserver(queryClient, { ...query, enabled: false }).subscribe(() => {});
       try {
         mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
-        await queryClient.fetchQuery({ ...query, staleTime: 0 });
-        await vi.advanceTimersByTimeAsync(300_001);
+        if (origin === 'read') await queryClient.fetchQuery({ ...query, staleTime: 0 });
+        else await tap(VIDEO_ID);
+        await vi.advanceTimersByTimeAsync(600_001);
         expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true });
         mainRelay.read.mockResolvedValue([]);
         await tap(EDITED_ID);

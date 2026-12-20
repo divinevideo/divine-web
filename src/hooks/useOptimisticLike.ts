@@ -14,7 +14,6 @@ import { getRecentLikeAction, setRecentLikeAction, type RecentLikeAction } from 
 import { emptySocialMetrics, type VideoSocialMetrics } from '@/lib/videoSocialMetrics';
 import {
   findLikeBeforePublish,
-  likeOnAnotherVersion,
   mergeWithNewerRecord,
   rememberLikedVersion,
   readOneVideoInteractions,
@@ -68,6 +67,7 @@ export function useOptimisticLike() {
     const show = (interactions: UserInteractions, action: RecentLikeAction | undefined) => {
       setRecentLikeAction(userPubkey, reference, action);
       writeLike(queryClient, videoId, userPubkey, interactions);
+      rememberLikedVersion(queryClient, userPubkey, video, interactions);
     };
     const showFailure = (wasLiked: boolean) => toast({
       title: t('videoPage.errorTitle'),
@@ -151,22 +151,16 @@ export function useOptimisticLike() {
           showAction(null);
           toast({ title: t('videoPage.unlikedTitle'), description: t('videoPage.unlikedDescription') });
         } else {
-          if (!checkedConfiguredRelays || source.builtInRelayUrls.length > 0) {
-            const existingLikeId = await findLikeBeforePublish(source, video, userPubkey, checkedConfiguredRelays);
-            if (existingLikeId) {
-              showAction(existingLikeId);
-              restoreLikeCount();
-              return;
-            }
-          }
           // An identical reaction in the same whole second would reuse the deleted ID.
           if (recent && removedLikeIds.length) {
             const remaining = (Math.floor(recent.at / 1000) + 1) * 1000 - Date.now();
             if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
           }
-          const earlier = likeOnAnotherVersion(queryClient, userPubkey, video);
-          if (earlier && !removedLikeIds.includes(earlier)) {
-            showAction(earlier);
+          const existingLikeId = await findLikeBeforePublish(
+            source, video, userPubkey, checkedConfiguredRelays, queryClient,
+          );
+          if (existingLikeId) {
+            showAction(existingLikeId);
             restoreLikeCount();
             return;
           }

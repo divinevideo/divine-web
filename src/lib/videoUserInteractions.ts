@@ -118,13 +118,13 @@ async function readOwnEvents(
 }
 
 /** The events the viewer has not deleted, as far as these relays know. */
-async function withoutDeleted(
+async function withoutDeleted<T extends Pick<NostrEvent, 'id'>>(
   nostr: InteractionSource['nostr'],
   relays: ReadRelays,
   userPubkey: string,
-  events: NostrEvent[],
+  events: T[],
   signal: AbortSignal,
-): Promise<NostrEvent[]> {
+): Promise<T[]> {
   if (events.length === 0) return [];
 
   const deletions = await readOwnEvents(nostr, relays, [{
@@ -213,15 +213,21 @@ export async function findLikeBeforePublish(
   video: InteractionTarget,
   userPubkey: string,
   checkedConfiguredRelays: boolean,
+  client: QueryClient,
 ): Promise<string | null> {
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
   const removedLikeIds = getRecentLikeAction(userPubkey, referenceOf(video))?.removedLikeIds ?? [];
   const everywhere = { main: mainRelayUrl, others: [...otherRelayUrls, ...builtInRelayUrls] };
   const remaining = checkedConfiguredRelays ? { main: null, others: builtInRelayUrls } : everywhere;
-  const events = await readOwnEvents(nostr, remaining, interactionFilters(userPubkey, [video]), signal);
-  const likes = events.filter((event) => isLike(event) && isAbout(event, video) && !removedLikeIds.includes(event.id));
-  // The deletion may have reached only the main relay.
-  return (await withoutDeleted(nostr, everywhere, userPubkey, likes, signal))[0]?.id ?? null;
+  const events = remaining.main || remaining.others.length
+    ? await readOwnEvents(nostr, remaining, interactionFilters(userPubkey, [video]), signal)
+    : [];
+  const ids = new Set(events.filter(event => isLike(event) && isAbout(event, video)).map(event => event.id));
+  for (const id of likesOnOtherVersions(client, userPubkey, video)) ids.add(id);
+  for (const id of removedLikeIds) ids.delete(id);
+  // The main relay may have a deletion even when only an older record knows the ID.
+  const candidates = Array.from(ids, id => ({ id }));
+  return (await withoutDeleted(nostr, everywhere, userPubkey, candidates, signal))[0]?.id ?? null;
 }
 
 /**
@@ -255,17 +261,16 @@ export function rememberLikedVersion(
   if (query) likedVersions.set(query, referenceOf(video));
 }
 
-export function likeOnAnotherVersion(client: QueryClient, userPubkey: string, video: InteractionTarget) {
-  if (!video.vineId) return null;
+function* likesOnOtherVersions(client: QueryClient, userPubkey: string, video: InteractionTarget) {
+  if (!video.vineId) return;
   const reference = referenceOf(video);
   const queries = client.getQueryCache().findAll({ queryKey: ['video-user-interactions'] });
   for (const query of queries) {
     const [, id, viewer] = query.queryKey;
     if (viewer !== userPubkey || id === video.id || likedVersions.get(query) !== reference) continue;
     const other = query.state.data as UserInteractions | undefined;
-    if (other?.hasLiked && other.likeEventId) return other.likeEventId;
+    if (other?.hasLiked && other.likeEventId) yield other.likeEventId;
   }
-  return null;
 }
 
 /**
