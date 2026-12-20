@@ -435,7 +435,7 @@ describe('edge page templates', () => {
           thumbnail: 'https://media.divine.video/thumb-align.jpg',
           video_url: `https://media.divine.video/${hash}`,
           platform: 'vine',
-          author_name: 'KingBach',
+          author_name: 'SampleCreator',
         },
       ],
       feedType: 'classics',
@@ -457,12 +457,14 @@ describe('edge page templates', () => {
     // Video carries data-video-id for strict DOM adoption matching
     expect(html).toContain('data-video-id="vid-align"');
 
-    // Action links always carry accessible names (even at zero counts)
-    expect(html).toContain('aria-label="Like"');
-    expect(html).toContain('aria-label="Repost"');
-    expect(html).toContain('aria-label="Comment"');
-    expect(html).toContain('aria-label="Share"');
-    expect(html).toContain('aria-label="Download"');
+    // Pre-hydration action controls are inert disabled buttons (never reload links) with accessible names
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Like">');
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Repost">');
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Comment">');
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Share">');
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Download">');
+    expect(html).not.toContain('class="divine-card-action" href=');
+    expect(html).not.toMatch(/<a[^>]+class="divine-card-action"/);
 
     // Pre-hydration Unmute button works before React loads
     const scriptMatch = html.match(/<video id="divine-ssr-video"[\s\S]*?<script>([\s\S]*?)<\/script>/);
@@ -680,5 +682,38 @@ describe('edge page templates', () => {
     expect(html).not.toContain('secret-r.mp4');
     expect(html).toContain('safe-tag');
     expect(html).not.toContain('id="divine-ssr-video"');
+  });
+
+  it('matches React VideoCard 9/16 fallback aspect ratio for modern videos missing dimensions while keeping Classics 1:1', () => {
+    const modernHtml = renderFeedPage({
+      videos: [
+        {
+          id: 'modern-no-dim',
+          title: 'Modern clip without dim',
+          thumbnail: 'https://media.divine.video/modern.jpg',
+          video_url: 'https://media.divine.video/modern.mp4',
+        },
+      ],
+      feedType: 'trending',
+      pathname: '/discovery/hot',
+    });
+
+    expect(modernHtml).toContain('aspect-ratio:0.5625;max-width:calc(70vh * 0.5625);');
+
+    const classicHtml = renderFeedPage({
+      videos: [
+        {
+          id: 'classic-no-dim',
+          title: 'Classic clip without dim',
+          thumbnail: 'https://media.divine.video/classic.jpg',
+          video_url: 'https://media.divine.video/classic.mp4',
+          platform: 'vine',
+        },
+      ],
+      feedType: 'classics',
+      pathname: '/discovery/classics',
+    });
+
+    expect(classicHtml).toContain('aspect-ratio:1;max-width:calc(70vh * 1);');
   });
 });

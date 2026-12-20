@@ -2,7 +2,7 @@
  * If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, useLocation } from "react-router-dom";
 import { SentryRoutes } from '@/components/SentryRoutes';
 import { PagePerformanceProvider } from '@/components/PagePerformanceProvider';
@@ -16,6 +16,11 @@ import { getSubdomainUser } from "./hooks/useSubdomainUser";
 import { useCurrentUser } from "./hooks/useCurrentUser";
 import { classifyInvitePath } from "@/lib/chat/invitePath";
 import { ChatInviteProvider } from "@/contexts/ChatInviteProvider";
+import {
+  beginSsrRoutePending,
+  isSsrVideoAdoptablePath,
+  releaseSsrVideoHandoff,
+} from "@/lib/ssrVideoHandoff";
 
 import Index from "./pages/Index";
 import DiscoveryPage from "./pages/DiscoveryPage";
@@ -132,6 +137,33 @@ function RedirectKeepingQuery({ to }: { to: string }) {
   return <Navigate to={{ pathname: to, search, hash }} replace />;
 }
 
+/**
+ * Releases any parked edge-rendered <video> immediately when the initial route
+ * does not adopt SSR video playback or when the user navigates to another route.
+ */
+function SsrVideoHandoffWatcher() {
+  const { pathname, search } = useLocation();
+  const initialRouteRef = useRef(`${pathname}${search}`);
+
+  useEffect(() => {
+    const currentRoute = `${pathname}${search}`;
+    if (!isSsrVideoAdoptablePath(pathname) || currentRoute !== initialRouteRef.current) {
+      releaseSsrVideoHandoff();
+    }
+  }, [pathname, search]);
+
+  return null;
+}
+
+/**
+ * Keeps a parked edge-rendered <video> alive and visible while a lazy route
+ * chunk (such as VideoPage) is still downloading over a slow connection.
+ */
+function SsrVideoHandoffSuspenseFallback() {
+  useLayoutEffect(() => beginSsrRoutePending(), []);
+  return null;
+}
+
 export function AppRouter() {
   const { user, isAuthPending, isRenewingSession } = useCurrentUser();
 
@@ -233,6 +265,7 @@ export function AppRouter() {
 
   return (
     <ChatInviteProvider account={user?.pubkey}><BrowserRouter>
+      <SsrVideoHandoffWatcher />
       <ScrollToTop />
       <PageSeoForRoute />
       {/* AnalyticsUserTracker first: it configures the analytics identity that
@@ -240,7 +273,7 @@ export function AppRouter() {
       <AnalyticsUserTracker />
       <AnalyticsPageTracker />
       <PagePerformanceProvider>
-      <Suspense fallback={null}>
+      <Suspense fallback={<SsrVideoHandoffSuspenseFallback />}>
       <SentryRoutes>
         {/* Marketing/informational pages - no app layout */}
         {/* /about redirects to about.divine.video via _redirects (301) */}

@@ -1,10 +1,15 @@
 // ABOUTME: Unit tests for live edge-rendered <video> DOM handoff across React boot
+import React, { Suspense, lazy, useLayoutEffect, useRef } from 'react';
+import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { usePageContentReady } from '@/hooks/usePageContentReady';
 import {
+  beginSsrRoutePending,
   captureSsrVideoHandoff,
   claimSsrVideoHandoff,
   cleanupEmptyParkingHost,
   findMatchingSsrHandoffIndex,
+  isSsrVideoAdoptablePath,
   peekSsrVideoHandoff,
   releaseSsrVideoHandoff,
   reparkSsrVideoElement,
@@ -120,7 +125,7 @@ describe('ssrVideoHandoff', () => {
     expect(peekSsrVideoHandoff()).toBeNull();
   });
 
-  it('disposes an unclaimed parked video after the orphan timeout', () => {
+  it('disposes an unclaimed parked video after the fallback safety timeout', () => {
     vi.useFakeTimers();
 
     const root = document.createElement('div');
@@ -135,13 +140,170 @@ describe('ssrVideoHandoff', () => {
     captureSsrVideoHandoff(root);
     expect(document.body.contains(video)).toBe(true);
 
+    // Still alive at 1.5s while routes may still be booting
     vi.advanceTimersByTime(1500);
+    expect(pauseSpy).not.toHaveBeenCalled();
+    expect(peekSsrVideoHandoff()).not.toBeNull();
+
+    vi.advanceTimersByTime(13500);
 
     expect(pauseSpy).toHaveBeenCalledTimes(1);
     expect(loadSpy).toHaveBeenCalledTimes(1);
     expect(video.getAttribute('src')).toBeNull();
     expect(document.body.contains(video)).toBe(false);
     expect(peekSsrVideoHandoff()).toBeNull();
+  });
+
+  it('keeps a parked clip visible and alive across a delayed lazy route download (>1.5s) until adopted or declined', () => {
+    vi.useFakeTimers();
+
+    const root = document.createElement('div');
+    const video = document.createElement('video');
+    video.id = 'divine-ssr-video';
+    video.setAttribute('data-video-id', 'video-lazy');
+    video.src = 'https://media.divine.video/lazy/720p.mp4';
+    video.getBoundingClientRect = () => ({
+      left: 120,
+      top: 84,
+      width: 360,
+      height: 640,
+      right: 480,
+      bottom: 724,
+      x: 120,
+      y: 84,
+      toJSON: () => ({}),
+    });
+    const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {});
+    root.appendChild(video);
+    document.body.appendChild(root);
+
+    captureSsrVideoHandoff(root);
+    const parkHost = document.querySelector<HTMLDivElement>('[data-divine-ssr-video-park="true"]');
+    expect(parkHost).not.toBeNull();
+    // Stays visible in the clip's captured viewport box while the lazy route downloads
+    expect(parkHost?.style.left).toBe('120px');
+    expect(parkHost?.style.top).toBe('84px');
+    expect(parkHost?.style.width).toBe('360px');
+    expect(parkHost?.style.height).toBe('640px');
+    expect(parkHost?.style.opacity).not.toBe('0');
+
+    // Simulate React <Suspense> fallback holding while VideoPage chunk downloads for 20s
+    const endPending = beginSsrRoutePending();
+    vi.advanceTimersByTime(20000);
+
+    expect(pauseSpy).not.toHaveBeenCalled();
+    expect(document.body.contains(video)).toBe(true);
+    expect(peekSsrVideoHandoff()?.element).toBe(video);
+
+    // Lazy route finishes downloading and adopts the exact live element
+    endPending();
+    const claimed = claimSsrVideoHandoff(['https://media.divine.video/lazy/720p.mp4'], 'video-lazy');
+    expect(claimed?.handoff.element).toBe(video);
+    expect(pauseSpy).not.toHaveBeenCalled();
+  });
+
+  it('classifies adoptable SSR video routes vs routes that should immediately release parked clips', () => {
+    expect(isSsrVideoAdoptablePath('/')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/index.html')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/discovery')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/discovery/classics')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/video/abc123')).toBe(true);
+
+    expect(isSsrVideoAdoptablePath('/home')).toBe(false);
+    expect(isSsrVideoAdoptablePath('/search')).toBe(false);
+    expect(isSsrVideoAdoptablePath('/profile/npub1abc')).toBe(false);
+    expect(isSsrVideoAdoptablePath('/v/hBFP5LFKUOU')).toBe(false);
+  });
+
+  it('survives a delayed React.lazy route download via Suspense fallback and disposes immediately on route decline', async () => {
+    vi.useFakeTimers();
+
+    const root = document.createElement('div');
+    const video = document.createElement('video');
+    video.id = 'divine-ssr-video';
+    video.setAttribute('data-video-id', 'video-suspense');
+    video.src = 'https://media.divine.video/suspense/720p.mp4';
+    const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {});
+    root.appendChild(video);
+    document.body.appendChild(root);
+
+    captureSsrVideoHandoff(root);
+
+    let resolveLazy!: (mod: { default: React.ComponentType }) => void;
+    const LazyVideoRoute = lazy(
+      () => new Promise<{ default: React.ComponentType }>((resolve) => {
+        resolveLazy = resolve;
+      }),
+    );
+
+    const SuspenseFallback: React.FC = () => {
+      useLayoutEffect(() => beginSsrRoutePending(), []);
+      return null;
+    };
+
+    let adoptedNode: HTMLVideoElement | null = null;
+    const AdopterRoute: React.FC = () => {
+      const hostRef = useRef<HTMLDivElement | null>(null);
+      useLayoutEffect(() => {
+        const claimed = claimSsrVideoHandoff(
+          ['https://media.divine.video/suspense/720p.mp4'],
+          'video-suspense',
+        );
+        if (claimed?.handoff.element && hostRef.current) {
+          adoptedNode = claimed.handoff.element;
+          hostRef.current.appendChild(claimed.handoff.element);
+          cleanupEmptyParkingHost();
+        }
+      }, []);
+      usePageContentReady('ready');
+      return React.createElement('div', { ref: hostRef, 'data-testid': 'adopted-slot' });
+    };
+
+    const { unmount } = render(
+      React.createElement(
+        Suspense,
+        { fallback: React.createElement(SuspenseFallback) },
+        React.createElement(LazyVideoRoute),
+      ),
+    );
+
+    // Advance well past 1.5s while the lazy route chunk is still downloading
+    await act(async () => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(pauseSpy).not.toHaveBeenCalled();
+    expect(document.body.contains(video)).toBe(true);
+    expect(peekSsrVideoHandoff()?.element).toBe(video);
+
+    // Resolve the lazy route -> adopts live video before usePageContentReady runs
+    await act(async () => {
+      resolveLazy({ default: AdopterRoute });
+      await Promise.resolve();
+    });
+    expect(adoptedNode).toBe(video);
+    expect(pauseSpy).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-divine-ssr-video-park="true"]')).toBeNull();
+    unmount();
+
+    // Now verify a route that settles with usePageContentReady without adopting disposes immediately
+    const root2 = document.createElement('div');
+    const declinedVideo = document.createElement('video');
+    declinedVideo.id = 'divine-ssr-video';
+    declinedVideo.src = 'https://media.divine.video/declined/720p.mp4';
+    const declinedPauseSpy = vi.spyOn(declinedVideo, 'pause').mockImplementation(() => {});
+    root2.appendChild(declinedVideo);
+    document.body.appendChild(root2);
+
+    captureSsrVideoHandoff(root2);
+    const DecliningRoute: React.FC = () => {
+      usePageContentReady('empty');
+      return null;
+    };
+    const { unmount: unmountDeclined } = render(React.createElement(DecliningRoute));
+    expect(declinedPauseSpy).toHaveBeenCalledTimes(1);
+    expect(document.body.contains(declinedVideo)).toBe(false);
+    expect(peekSsrVideoHandoff()).toBeNull();
+    unmountDeclined();
   });
 
   it('supports synchronous StrictMode re-claim via reparkSsrVideoElement and disposes on real unmount', () => {

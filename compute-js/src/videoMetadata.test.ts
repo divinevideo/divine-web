@@ -148,6 +148,15 @@ describe('parseImetaTag', () => {
     const tag = ['imeta', 'url', 'm video/mp4'];
     expect(parseImetaTag(tag)).toEqual({ m: 'video/mp4' });
   });
+
+  it('parses separate key/value elements (Format 2)', () => {
+    const tag = ['imeta', 'url', 'https://media.example/video.mp4', 'm', 'video/mp4', 'image', 'https://media.example/thumb.jpg'];
+    expect(parseImetaTag(tag)).toEqual({
+      url: 'https://media.example/video.mp4',
+      m: 'video/mp4',
+      image: 'https://media.example/thumb.jpg',
+    });
+  });
 });
 
 describe('transformVideoApiResponse', () => {
@@ -339,6 +348,61 @@ describe('transformVideoApiResponse', () => {
 
     expect(result?.created_at).toBe(1700000123);
     expect(result?.age_restricted).toBe(true);
+  });
+
+  it('ranks MP4 above an earlier WebM imeta to match client extractVideoMetadata', () => {
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://media.example/clip.webm', 'm video/webm', 'dim 720x1280', 'blurhash L123'],
+          ['imeta', 'url https://media.example/clip.mp4', 'm video/mp4'],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://media.example/clip.mp4');
+    expect(result?.video_url).toBe('https://media.example/clip.mp4');
+    expect(result?.videoMime).toBe('video/mp4');
+    // Backfills missing non-URL metadata from other imeta tags
+    expect(result?.dim).toBe('720x1280');
+    expect(result?.blurhash).toBe('L123');
+  });
+
+  it('prefers the second MP4 imeta when only it carries a poster image (matching client ranking)', () => {
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://media.example/first.mp4', 'm video/mp4', 'dim 1080x1920'],
+          ['imeta', 'url https://media.example/second.mp4', 'm video/mp4', 'image https://media.example/poster.jpg'],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://media.example/second.mp4');
+    expect(result?.video_url).toBe('https://media.example/second.mp4');
+    expect(result?.thumbnail).toBe('https://media.example/poster.jpg');
+    expect(result?.dim).toBe('1080x1920');
+  });
+
+  it('skips audio/* and vine.co imeta entries when selecting primary video URL', () => {
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://vine.co/v/dead.mp4', 'm video/mp4'],
+          ['imeta', 'url https://media.example/audio.mp4', 'm audio/mp4', 'x ' + 'a'.repeat(64)],
+          ['imeta', 'url https://media.example/playable.mp4', 'm video/mp4'],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://media.example/playable.mp4');
+    expect(result?.sha256).toBeNull();
   });
 });
 

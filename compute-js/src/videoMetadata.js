@@ -177,17 +177,104 @@ export function videoPageCanonicalUrl(videoId, isLegacyAlias) {
 export function parseImetaTag(tag) {
   if (!Array.isArray(tag) || tag[0] !== 'imeta') return {};
   const out = {};
-  for (let i = 1; i < tag.length; i++) {
-    const entry = tag[i];
-    if (typeof entry !== 'string') continue;
-    const space = entry.indexOf(' ');
-    if (space === -1) continue;
-    const key = entry.slice(0, space);
-    const value = entry.slice(space + 1);
-    if (!key || !value) continue;
+  const hasSpacePair = tag.slice(1).some((entry) => typeof entry === 'string' && entry.includes(' '));
+  if (hasSpacePair) {
+    for (let i = 1; i < tag.length; i++) {
+      const entry = tag[i];
+      if (typeof entry !== 'string') continue;
+      const space = entry.indexOf(' ');
+      if (space === -1) continue;
+      const key = entry.slice(0, space);
+      const value = entry.slice(space + 1);
+      if (!key || !value) continue;
+      out[key] = value;
+    }
+    return out;
+  }
+  // Format 2: separate key, value elements (e.g. ['imeta', 'url', 'https://...', 'm', 'video/mp4'])
+  for (let i = 1; i < tag.length; i += 2) {
+    const key = tag[i];
+    const value = tag[i + 1];
+    if (typeof key !== 'string' || typeof value !== 'string' || !key || !value) continue;
     out[key] = value;
   }
   return out;
+}
+
+function isValidVideoUrl(url) {
+  if (typeof url !== 'string' || !url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === 'vine.co' || parsed.hostname.endsWith('.vine.co')) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isHlsImeta(imeta) {
+  if (!imeta?.url) return false;
+  return /^[^?#]*\.m3u8(?:[?#]|$)/i.test(imeta.url)
+    || /^application\/(?:vnd\.apple\.|x-)?mpegurl$/i.test(imeta.m || '');
+}
+
+/**
+ * Select the primary imeta entry using the same ranking as client-side
+ * `extractVideoMetadata()` in `src/lib/videoParser.ts`, then backfill missing
+ * non-URL metadata from remaining imeta tags so edge SSR hydration and client
+ * background revalidation agree on `video_url` and `thumbnail`.
+ */
+function selectVideoImeta(tags) {
+  if (!Array.isArray(tags)) return {};
+  const parsedImetas = [];
+  for (const tag of tags) {
+    if (Array.isArray(tag) && tag[0] === 'imeta') {
+      parsedImetas.push(parseImetaTag(tag));
+    }
+  }
+  if (parsedImetas.length === 0) return {};
+
+  let best = null;
+  let bestScore = -1;
+  for (const imeta of parsedImetas) {
+    if (!isValidVideoUrl(imeta.url)) continue;
+    if (typeof imeta.m === 'string' && imeta.m.toLowerCase().startsWith('audio/')) continue;
+
+    const hlsUrl = isHlsImeta(imeta) ? imeta.url : imeta.hls;
+    let score = 0;
+    if (imeta.url.includes('.mp4')) {
+      score = 100;
+    } else if (imeta.url.includes('.webm') || imeta.url.includes('.mov')) {
+      score = 90;
+    } else if (hlsUrl === imeta.url) {
+      score = 50;
+    } else {
+      score = 70;
+    }
+
+    if (hlsUrl) score += 10;
+    if (imeta.image) score += 5;
+    if (imeta.m) score += 2;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = imeta;
+    }
+  }
+
+  const merged = best ? { ...best } : {};
+  for (const imeta of parsedImetas) {
+    if (typeof imeta.m === 'string' && imeta.m.toLowerCase().startsWith('audio/')) continue;
+    if (!merged.m && imeta.m) merged.m = imeta.m;
+    if (!merged.dim && imeta.dim) merged.dim = imeta.dim;
+    if (!merged['image-dim'] && imeta['image-dim']) merged['image-dim'] = imeta['image-dim'];
+    if (!merged.blurhash && imeta.blurhash) merged.blurhash = imeta.blurhash;
+    if (!merged.image && imeta.image) merged.image = imeta.image;
+    if (!merged.x && imeta.x) merged.x = imeta.x;
+  }
+  return merged;
 }
 
 function parseDim(dim) {
@@ -222,8 +309,7 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
   const stats = result.stats || {};
   const getTag = (name) => event.tags?.find((t) => t[0] === name)?.[1];
 
-  const imetaTag = event.tags?.find((t) => t[0] === 'imeta');
-  const imeta = parseImetaTag(imetaTag);
+  const imeta = selectVideoImeta(event.tags);
 
   const [videoWidth, videoHeight] = parseDim(imeta.dim);
   const [imageW, imageH] = imeta['image-dim']

@@ -142,7 +142,7 @@ function parseAspectRatio(video, feedType = '') {
   if (video?.videoWidth > 0 && video?.videoHeight > 0) {
     return Math.min(2.2, Math.max(0.45, Number((video.videoWidth / video.videoHeight).toFixed(4))));
   }
-  return 1;
+  return 9 / 16;
 }
 
 /**
@@ -336,11 +336,11 @@ export function videoCard(video, {
   </div>
   ${playbackCount ? `<div class="divine-card-meta">${EYE_ICON_SVG}<a href="${href}">${playbackCount}</a></div>` : ''}
   <div class="divine-card-actions" role="group" aria-label="Video actions">
-    <a href="${href}" class="divine-card-action" aria-label="${reactions > 0 ? `Like (${formatCount(reactions)})` : 'Like'}">${HEART_ICON_SVG}${reactions > 0 ? `<span>${formatCount(reactions)}</span>` : ''}</a>
-    <a href="${href}" class="divine-card-action" aria-label="${reposts > 0 ? `Repost (${formatCount(reposts)})` : 'Repost'}">${REPOST_ICON_SVG}${reposts > 0 ? `<span>${formatCount(reposts)}</span>` : ''}</a>
-    <a href="${href}" class="divine-card-action" aria-label="${comments > 0 ? `Comment (${formatCount(comments)})` : 'Comment'}">${COMMENT_ICON_SVG}${comments > 0 ? `<span>${formatCount(comments)}</span>` : ''}</a>
-    <a href="${href}" class="divine-card-action" aria-label="Share">${SHARE_ICON_SVG}</a>
-    <a href="${href}" class="divine-card-action" aria-label="Download">${DOWNLOAD_ICON_SVG}</a>
+    <button type="button" class="divine-card-action" disabled aria-label="${reactions > 0 ? `Like (${formatCount(reactions)})` : 'Like'}">${HEART_ICON_SVG}${reactions > 0 ? `<span>${formatCount(reactions)}</span>` : ''}</button>
+    <button type="button" class="divine-card-action" disabled aria-label="${reposts > 0 ? `Repost (${formatCount(reposts)})` : 'Repost'}">${REPOST_ICON_SVG}${reposts > 0 ? `<span>${formatCount(reposts)}</span>` : ''}</button>
+    <button type="button" class="divine-card-action" disabled aria-label="${comments > 0 ? `Comment (${formatCount(comments)})` : 'Comment'}">${COMMENT_ICON_SVG}${comments > 0 ? `<span>${formatCount(comments)}</span>` : ''}</button>
+    <button type="button" class="divine-card-action" disabled aria-label="Share">${SHARE_ICON_SVG}</button>
+    <button type="button" class="divine-card-action" disabled aria-label="Download">${DOWNLOAD_ICON_SVG}</button>
   </div>
 </article>`;
 }
