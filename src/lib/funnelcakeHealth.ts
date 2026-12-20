@@ -79,7 +79,8 @@ export function isFunnelcakeAvailable(apiUrl: string): boolean {
  * Give back a claimed half-open probe whose request was cancelled before it
  * said anything about the API, so the next caller can probe straight away.
  * Requests don't carry an owner, so a cancelled request that never claimed the
- * probe can also give it back. The cost is one extra request while recovering.
+ * probe can also give it back. Each such cancellation while the probe is out
+ * lets one more request through while recovering.
  */
 export function releaseFunnelcakeProbe(apiUrl: string): void {
   const previousLastChecked = claimedProbes.get(apiUrl);

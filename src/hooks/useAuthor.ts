@@ -113,7 +113,8 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
             return { metadata };
           }
 
-          // HTTP 404: Funnelcake has no profile for this pubkey yet.
+          // HTTP 404. Funnelcake itself answers 200 with `profile: null` for a
+          // pubkey it has no profile for, so that case returned above.
           // Check WebSocket without reporting a Sentry warning (#823).
           debugLog(`[useAuthor] REST returned 404 (no profile) for ${pubkey}, checking WebSocket`);
         } catch (err) {
