@@ -11,9 +11,11 @@ const mockReportFunnelcakeFallback = vi.fn();
 const mockIsFunnelcakeAvailable = vi.fn();
 const mockRecordFunnelcakeFailure = vi.fn();
 const mockRecordFunnelcakeSuccess = vi.fn();
+const mockReleaseFunnelcakeProbe = vi.fn();
 
 vi.mock('@/lib/debug', () => ({
   debugLog: vi.fn(),
+  debugError: vi.fn(),
 }));
 
 vi.mock('@/lib/funnelcakeFallbackReporting', async (importOriginal) => ({
@@ -25,6 +27,7 @@ vi.mock('@/lib/funnelcakeHealth', () => ({
   isFunnelcakeAvailable: mockIsFunnelcakeAvailable,
   recordFunnelcakeFailure: mockRecordFunnelcakeFailure,
   recordFunnelcakeSuccess: mockRecordFunnelcakeSuccess,
+  releaseFunnelcakeProbe: mockReleaseFunnelcakeProbe,
 }));
 
 vi.mock('@nostrify/react', () => ({
@@ -103,7 +106,26 @@ describe('useBatchedAuthors', () => {
 
     expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
     expect(mockRecordFunnelcakeFailure).not.toHaveBeenCalled();
+    expect(mockReleaseFunnelcakeProbe).toHaveBeenCalled();
     expect(mockNostrQuery).not.toHaveBeenCalled();
+  });
+
+  it('asks the relay when the REST call times out, even if the engine calls it an abort', async () => {
+    const timedOut = AbortSignal.abort(new DOMException('Timed out', 'TimeoutError'));
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timedOut);
+    vi.mocked(global.fetch).mockRejectedValueOnce(new DOMException('Fetch is aborted', 'AbortError'));
+
+    try {
+      const { result } = renderHook(() => useBatchedAuthors(['pubkey-1']), { wrapper: createWrapper() });
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      expect(mockNostrQuery).toHaveBeenCalledTimes(1);
+      expect(mockReportFunnelcakeFallback).toHaveBeenCalledWith(expect.objectContaining({
+        error: expect.objectContaining({ isTimeout: true }),
+      }));
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 
   it('propagates lud06 from POST /api/users/bulk', async () => {

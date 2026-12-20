@@ -65,11 +65,12 @@ export function useBatchedAuthors(pubkeys: string[]) {
         return {};
       }
 
-      const reportFallback = (reason: string) => {
+      const reportFallback = (reason: string, error?: unknown) => {
         reportFunnelcakeFallback({
           source: 'useBatchedAuthors',
           apiUrl,
           reason,
+          error,
           dedupeKey: `useBatchedAuthors:${uniquePubkeys.join(',')}:${reason}`,
           context: {
             pubkeyCount: uniquePubkeys.length,
@@ -112,7 +113,7 @@ export function useBatchedAuthors(pubkeys: string[]) {
               throw err;
             }
             debugLog(`[useBatchedAuthors] REST API failed, falling back to WebSocket:`, err);
-            reportFallback(err instanceof Error ? err.message : String(err));
+            reportFallback(err instanceof Error ? err.message : String(err), err);
             // Fall through to WebSocket fallback
           }
         } else {
