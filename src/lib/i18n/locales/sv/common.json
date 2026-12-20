@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@dinkanal",
     "toastInvalidYouTubeChannel": "Ange kanalens @handtag eller dess kanal-ID (UC följt av 22 tecken).",
     "toastCannotDetermineUsername": "Kunde inte fastställa användarnamn från URL:en",
+    "toastProofRejected": "Det stämde inte. Kolla länken och kontonamnet och försök sedan igen.",
     "toastVerifiedTitle": "Verifierad!",
     "toastLinkedTitle": "Länkad",
     "toastUpdatedTitle": "Uppdaterad",

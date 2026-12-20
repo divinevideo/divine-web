@@ -442,6 +442,24 @@ describe('LinkedAccountsSettingsPage accounts named by their proof link', () => 
     }));
   });
 
+  it('says the proof did not check out instead of reporting a failed publish', async () => {
+    const user = userEvent.setup();
+    state.identities = [{ platform: 'github', identity: 'alice', proof: 'old', profileUrl: '', proofUrl: '' }];
+    renderPage();
+
+    await user.click(screen.getByTitle('linkedAccountsSettings.editTooltip'));
+    const proofField = screen.getByPlaceholderText(GIST_PLACEHOLDER);
+    await user.clear(proofField);
+    // The post's text pasted in place of its link; the verifier refuses the apostrophe
+    await user.type(proofField, "I'm on divine.video, find me at: https://divine.video");
+    await user.click(screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i }));
+
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      description: 'linkedAccountsSettings.toastProofRejected',
+    }));
+  });
+
   it('asks for the post link when the saved account is malformed', async () => {
     const user = userEvent.setup();
     // An older page saved proof text as the account (#825)

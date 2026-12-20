@@ -863,6 +863,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "أدخل الاسم المعرِّف (@) لقناتك، أو معرّف القناة (UC متبوعًا بـ 22 حرفًا).",
     "toastCannotDetermineUsername": "تعذّر تحديد اسم المستخدم من الرابط",
+    "toastProofRejected": "هذا غير صالح. تحقّق من الرابط واسم الحساب، ثم حاول مرة أخرى.",
     "toastVerifiedTitle": "تم التحقق!",
     "toastLinkedTitle": "مرتبط",
     "toastUpdatedTitle": "تم التحديث",

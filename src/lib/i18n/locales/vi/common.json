@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@kenhcuaban",
     "toastInvalidYouTubeChannel": "Nhập @handle của kênh hoặc ID kênh (UC theo sau là 22 ký tự).",
     "toastCannotDetermineUsername": "Không xác định được tên người dùng từ URL",
+    "toastProofRejected": "Không hợp lệ. Kiểm tra liên kết và tên tài khoản, rồi thử lại.",
     "toastVerifiedTitle": "Đã xác minh!",
     "toastLinkedTitle": "Đã liên kết",
     "toastUpdatedTitle": "Đã cập nhật",

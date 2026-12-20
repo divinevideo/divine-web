@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "请输入频道的 @标识名，或频道 ID（UC 后跟 22 个字符）。",
     "toastCannotDetermineUsername": "无法从 URL 判断用户名",
+    "toastProofRejected": "没有通过检查。请检查链接和账号名，然后重试。",
     "toastVerifiedTitle": "验证成功！",
     "toastLinkedTitle": "已关联",
     "toastUpdatedTitle": "已更新",

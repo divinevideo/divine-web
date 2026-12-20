@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "اپنے چینل کا @ہینڈل یا چینل ID درج کریں (UC کے بعد 22 حروف)۔",
     "toastCannotDetermineUsername": "URL سے صارف نام معلوم نہیں ہو سکا",
+    "toastProofRejected": "یہ درست نہیں نکلا۔ لنک اور اکاؤنٹ کا نام چیک کریں، پھر دوبارہ کوشش کریں۔",
     "toastVerifiedTitle": "تصدیق ہو گئی!",
     "toastLinkedTitle": "منسلک ہو گیا",
     "toastUpdatedTitle": "اپ ڈیٹ ہو گیا",

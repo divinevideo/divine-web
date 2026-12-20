@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@deinkanal",
     "toastInvalidYouTubeChannel": "Gib das @Handle deines Kanals ein oder seine Kanal-ID (UC gefolgt von 22 Zeichen).",
     "toastCannotDetermineUsername": "Nutzername konnte nicht aus der URL ermittelt werden",
+    "toastProofRejected": "Das passt nicht. Prüfe den Link und den Accountnamen und versuch es dann noch mal.",
     "toastVerifiedTitle": "Verifiziert!",
     "toastLinkedTitle": "Verknüpft",
     "toastUpdatedTitle": "Aktualisiert",

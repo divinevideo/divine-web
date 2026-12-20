@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@channelmu",
     "toastInvalidYouTubeChannel": "Masukkan @handle channel-mu atau ID channel-nya (UC diikuti 22 karakter).",
     "toastCannotDetermineUsername": "Tidak bisa menentukan username dari URL",
+    "toastProofRejected": "Itu tidak cocok. Cek link dan nama akunnya, lalu coba lagi.",
     "toastVerifiedTitle": "Terverifikasi!",
     "toastLinkedTitle": "Tertaut",
     "toastUpdatedTitle": "Diperbarui",

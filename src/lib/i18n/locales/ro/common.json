@@ -818,6 +818,7 @@
     "youtubeChannelPlaceholder": "@canalultau",
     "toastInvalidYouTubeChannel": "Introdu @handle-ul canalului tău sau ID-ul canalului (UC urmat de 22 de caractere).",
     "toastCannotDetermineUsername": "Nu am putut determina numele de utilizator din URL",
+    "toastProofRejected": "Ceva nu se potrivește. Verifică link-ul și numele contului, apoi încearcă din nou.",
     "toastVerifiedTitle": "Verificat!",
     "toastLinkedTitle": "Conectat",
     "toastUpdatedTitle": "Actualizat",

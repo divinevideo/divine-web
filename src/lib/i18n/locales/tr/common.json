@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@kanalin",
     "toastInvalidYouTubeChannel": "Kanalının @kullanıcı adını veya kanal kimliğini (UC ve ardından 22 karakter) gir.",
     "toastCannotDetermineUsername": "URL'den kullanıcı adı belirlenemedi",
+    "toastProofRejected": "Bu doğrulanamadı. Linki ve hesap adını kontrol et, sonra tekrar dene.",
     "toastVerifiedTitle": "Doğrulandı!",
     "toastLinkedTitle": "Bağlandı",
     "toastUpdatedTitle": "Güncellendi",

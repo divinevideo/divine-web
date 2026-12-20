@@ -20,7 +20,12 @@ import { useToast } from '@/hooks/useToast';
 import { nip19 } from 'nostr-tools';
 import { isDiscordMessageLink } from '@/lib/discordProof';
 import { tidyYouTubeIdentity } from '@/lib/youtubeIdentity';
-import { isValidIdentity, isValidVerifierPlatform, tidyIdentity } from '@/lib/externalIdentityValidation';
+import {
+  isValidIdentity,
+  isValidVerifierPlatform,
+  tidyIdentity,
+  validateExternalIdentityClaim,
+} from '@/lib/externalIdentityValidation';
 import { canonicalPlatform } from '@/lib/identityPlatform';
 
 // X/Twitter icon (simple)
@@ -465,6 +470,17 @@ export default function LinkedAccountsSettingsPage() {
           ? t('linkedAccountsSettings.toastInvalidYouTubeChannel')
           : t('linkedAccountsSettings.toastCannotDetermineUsername');
         toast({ title: t('linkedAccountsSettings.toastErrorTitle'), description, variant: 'destructive' });
+        return;
+      }
+      // Refuse here what useAddIdentity would refuse, such as the post's text
+      // pasted in place of its link: the hook's error would reach the person only
+      // as a failed publish, which reads like a network problem.
+      if (!validateExternalIdentityClaim({ platform, identity: cleanIdentity, proof: cleanProof }).valid) {
+        toast({
+          title: t('linkedAccountsSettings.toastErrorTitle'),
+          description: t('linkedAccountsSettings.toastProofRejected'),
+          variant: 'destructive',
+        });
         return;
       }
       // An update can change the identity (an older YouTube entry is saved

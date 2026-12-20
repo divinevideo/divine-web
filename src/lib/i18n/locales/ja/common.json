@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "チャンネルの@ハンドル、またはチャンネルID（UCに続く22文字）を入力してください。",
     "toastCannotDetermineUsername": "URLからユーザー名を特定できませんでした",
+    "toastProofRejected": "確認できませんでした。リンクとアカウント名を確認して、もう一度お試しください。",
     "toastVerifiedTitle": "検証されました！",
     "toastLinkedTitle": "連携しました",
     "toastUpdatedTitle": "更新しました",

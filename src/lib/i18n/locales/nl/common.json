@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@jekanaal",
     "toastInvalidYouTubeChannel": "Vul de @handle van je kanaal in, of de kanaal-ID (UC gevolgd door 22 tekens).",
     "toastCannotDetermineUsername": "Kon de gebruikersnaam niet uit de URL bepalen",
+    "toastProofRejected": "Dat klopt niet. Controleer de link en de accountnaam en probeer het opnieuw.",
     "toastVerifiedTitle": "Geverifieerd!",
     "toastLinkedTitle": "Gekoppeld",
     "toastUpdatedTitle": "Bijgewerkt",

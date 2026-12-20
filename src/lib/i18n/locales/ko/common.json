@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "채널의 @핸들 또는 채널 ID(UC 뒤에 22자)를 입력하세요.",
     "toastCannotDetermineUsername": "URL에서 사용자명을 알아낼 수 없어요",
+    "toastProofRejected": "확인되지 않았어요. 링크와 계정 이름을 확인한 다음 다시 시도하세요.",
     "toastVerifiedTitle": "확인됨!",
     "toastLinkedTitle": "연결됨",
     "toastUpdatedTitle": "업데이트됨",
