@@ -39,6 +39,7 @@ describe('ssrVideoHandoff', () => {
     expect(captured).not.toBeNull();
     expect(captured?.element).toBe(video);
     expect(video.id).toBe('');
+    expect(video.muted).toBe(true);
     expect(root.contains(video)).toBe(false);
     expect(document.body.contains(video)).toBe(true);
 
@@ -134,7 +135,7 @@ describe('ssrVideoHandoff', () => {
     captureSsrVideoHandoff(root);
     expect(document.body.contains(video)).toBe(true);
 
-    vi.advanceTimersByTime(5000);
+    vi.advanceTimersByTime(1500);
 
     expect(pauseSpy).toHaveBeenCalledTimes(1);
     expect(loadSpy).toHaveBeenCalledTimes(1);

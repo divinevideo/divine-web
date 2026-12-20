@@ -144,7 +144,7 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
         </header>
         ${discoveryTabs({ activeTab })}
         ${isClassics ? classicVinersRow() : ''}
-        ${videoFeed(videos || [], { accent, feedType, skipWhenLoggedIn: isHome })}
+        ${videoFeed(videos || [], { accent, feedType, skipWhenLoggedIn: true })}
       </div>
     </main>
     ${footer()}
@@ -213,7 +213,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
   ${navbar({ currentPath: '/video' })}
   <div class="divine-content">
     <main class="divine-main">
-      ${videoDetail(detailVideo, { videoId })}
+      ${videoDetail(detailVideo, { videoId, isLegacyAlias })}
     </main>
     ${footer()}
   </div>
@@ -284,8 +284,11 @@ export function renderProfilePage({ profile, videos = [], staticAssets = null, c
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
   const ogUrl = canonicalUrl || `https://${profile.subdomain}.${profile.apexDomain || 'divine.video'}/`;
 
+  const apexDomain = profile.apexDomain || 'divine.video';
+  const isVanitySubdomain = !canonicalUrl || canonicalUrl.startsWith(`https://${profile.subdomain}.${apexDomain}/`);
+
   const body = `<div class="divine-shell">
-  ${navbar({ currentPath: '/profile', apexDomain: profile.apexDomain || 'divine.video' })}
+  ${navbar({ currentPath: '/profile', apexDomain, isSubdomain: isVanitySubdomain })}
   <div class="divine-content">
     <main class="divine-main">
       ${profileHeader(profile)}

@@ -1214,7 +1214,13 @@ describe('useVideoByIdFunnelcake', () => {
     });
 
     window.__DIVINE_FEED__ = {
-      videos: [{ id: videoId, pubkey, d_tag: 'edge-clip', video_url: 'https://example.com/video.mp4' }],
+      videos: [{
+        id: videoId,
+        pubkey,
+        d_tag: 'edge-clip',
+        video_url: 'https://example.com/video.mp4',
+        created_at: 1700000000,
+      }],
     } as never;
     window.__DIVINE_FEED_TYPE__ = 'single';
 

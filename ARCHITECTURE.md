@@ -397,10 +397,11 @@ Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mir
 real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
 Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s
 `max-h-[70vh]` media box and action bar on feed and single-video routes. On public feed Card #1
-and single-video routes (`/video/:id` and `/v/:id`), the edge renders an instant autoplaying
-`#divine-ssr-video` with a working pre-hydration Unmute button. Before `createRoot` replaces
+and direct `/video/:id` routes, the edge renders an instant autoplaying
+`#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
+aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
 `#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
-`HTMLVideoElement` outside `#root` (using `moveBefore` when available) so
+`HTMLVideoElement` outside `#root` (muted while parked, using `moveBefore` when available) so
 [`VideoPlayer`](./src/components/VideoPlayer.tsx) adopts the exact playing DOM element without
 reloading `src`, losing buffered frames, or re-muting a viewer who already unmuted.
 [`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge

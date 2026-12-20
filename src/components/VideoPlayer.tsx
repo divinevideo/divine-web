@@ -1249,10 +1249,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       adoptedEl.disableRemotePlayback = true;
       adoptedEl.crossOrigin = 'anonymous';
       if (
-        adoptedEl.muted === false &&
+        (adoptedEl.muted === false || handoff.unmutedBeforeHandoff === true) &&
         globalMutedRef.current === true &&
         typeof adoptedEventHandlersRef.current.setGlobalMuted === 'function'
       ) {
+        adoptedEl.muted = false;
         globalMutedRef.current = false;
         preservePreHydrationUnmuteRef.current = true;
         adoptedEventHandlersRef.current.setGlobalMuted(false);

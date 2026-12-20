@@ -57,6 +57,9 @@ function consumeEdgeSingleVideo(
   if (raw.age_restricted === true || raw.moderation_status === 'age_restricted' || !raw.video_url) {
     return undefined;
   }
+  if (typeof raw.created_at !== 'number' || !Number.isFinite(raw.created_at) || raw.created_at <= 0) {
+    return undefined;
+  }
 
   const video = transformFunnelcakeVideo(raw, { allowRegularVideos });
   if (!video || !isTarget(video)) return undefined;

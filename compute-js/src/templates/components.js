@@ -38,7 +38,20 @@ const VOLUME_X_ICON_SVG = `<svg ${ICON_ATTRS}><path d="M80 168H32a8 8 0 0 1-8-8V
  * When `skipWhenLoggedIn` is true (used on `/`), logged-in visitors skip
  * preview playback because React will render their Home feed instead.
  */
-function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true } = {}) {
+function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true, skipWhenFiltered = false } = {}) {
+  const filterGuard = skipWhenFiltered
+    ? `try {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get('verified') === '1' || q.get('unwatched') === '1') {
+      if (muteBtn) muteBtn.style.display = 'none';
+      return;
+    }
+  } catch {
+    if (muteBtn) muteBtn.style.display = 'none';
+    return;
+  }
+  `
+    : '';
   const loginGuard = skipWhenLoggedIn
     ? `try {
     if (/(?:^|;\\s*)(nostr_login|divine_jwt)=/.test(document.cookie)) {
@@ -63,7 +76,7 @@ function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true } = {}) {
   if (!video) return;
   const muteBtn = document.getElementById('divine-ssr-mute-btn');
 
-  ${loginGuard}const source = video.getAttribute('data-src');
+  ${filterGuard}${loginGuard}const source = video.getAttribute('data-src');
   const fallback = video.getAttribute('data-fallback-src');
   if (!source) return;
 
@@ -130,9 +143,11 @@ function parseAspectRatio(video, feedType = '') {
 /**
  * Navigation shell matching AppSidebar (desktop) + AppHeader + BottomNav (mobile).
  */
-export function navbar({ currentPath = '/', apexDomain = 'divine.video' } = {}) {
+export function navbar({ currentPath = '/', apexDomain = 'divine.video', isSubdomain = false } = {}) {
   const isActive = (path) => currentPath === path ? ' divine-nav-link--active' : '';
   const homeHref = `https://${escapeHtml(apexDomain)}/`;
+  const loginHref = isSubdomain ? homeHref : '/#login';
+  const loginLabel = isSubdomain ? 'Log in on Divine' : 'Log in';
   const discoverActive = currentPath === '/discovery' || currentPath.startsWith('/discovery/');
   const isHome = currentPath === '/';
 
@@ -142,7 +157,7 @@ export function navbar({ currentPath = '/', apexDomain = 'divine.video' } = {}) 
   </a>
   <div class="divine-sidebar-scroll">
     <div class="divine-sidebar-account">
-      <a href="/#login" class="divine-sticker-btn">Log in</a>
+      <a href="${loginHref}" class="divine-sticker-btn">${loginLabel}</a>
     </div>
     <div class="divine-sidebar-badges">
       <a href="${escapeHtml(APP_STORE_URL)}" target="_blank" rel="noopener noreferrer" class="divine-sidebar-badge-apple" aria-label="Download Divine on the App Store">
@@ -167,7 +182,7 @@ export function navbar({ currentPath = '/', apexDomain = 'divine.video' } = {}) 
     <img src="/divine-logo.svg" alt="Divine" width="104" height="24" />
   </a>
   <div class="divine-mobile-actions">
-    <a href="/#login" class="divine-mobile-login">Log in</a>
+    <a href="${loginHref}" class="divine-mobile-login">Log in</a>
   </div>
 </header>
 <nav class="divine-bottom-nav" aria-label="Mobile navigation">
@@ -188,9 +203,9 @@ export function discoveryTabs({ activeTab = 'hot' } = {}) {
     { id: 'hashtags', label: 'Tags', path: '/discovery/hashtags', icon: HASH_ICON_SVG },
   ];
   const items = tabs.map(t =>
-    `<a href="${t.path}" class="divine-tab${t.id === activeTab ? ' divine-tab--active' : ''}" aria-label="${t.label}">${t.icon}<span class="divine-tab-label">${t.label}</span></a>`
+    `<a href="${t.path}" class="divine-tab${t.id === activeTab ? ' divine-tab--active' : ''}"${t.id === activeTab ? ' aria-current="page"' : ''} aria-label="${t.label}">${t.icon}<span class="divine-tab-label">${t.label}</span></a>`
   ).join('\n    ');
-  return `<div class="divine-tabs" role="tablist">\n    ${items}\n  </div>`;
+  return `<nav class="divine-tabs" aria-label="Discovery tabs">\n    ${items}\n  </nav>`;
 }
 
 /**
@@ -237,9 +252,11 @@ export function videoCard(video, {
   isPriority = false,
   enableInstantVideo = false,
   skipWhenLoggedIn = true,
+  skipWhenFiltered = false,
   feedType = '',
   routeVideoId = '',
   showDescription = false,
+  headingTag = 'h3',
 } = {}) {
   const canPreview = canPreviewFeedVideo(video);
   const title = escapeHtml(video.title || 'Untitled');
@@ -287,7 +304,7 @@ export function videoCard(video, {
     : { preferredUrl: '', fallbackUrl: '' };
 
   const thumbContent = preferredUrl
-    ? `<video id="divine-ssr-video" class="divine-ssr-video" data-video-id="${videoId}" data-src="${escapeHtml(preferredUrl)}" data-fallback-src="${escapeHtml(fallbackUrl)}"${thumbnail ? ` poster="${thumbnail}"` : ''} autoplay muted playsinline loop preload="auto" crossorigin="anonymous" style="object-fit:${objectFit};"></video>${thumbnail ? `<noscript>${thumbImg}</noscript>` : ''}<button id="divine-ssr-mute-btn" type="button" class="divine-ssr-mute-btn" aria-label="Unmute video">${VOLUME_X_ICON_SVG}<span data-mute-label="true">Unmute</span></button>${buildSsrVideoBootstrapScript({ skipWhenLoggedIn })}`
+    ? `<video id="divine-ssr-video" class="divine-ssr-video" data-video-id="${videoId}" data-src="${escapeHtml(preferredUrl)}" data-fallback-src="${escapeHtml(fallbackUrl)}"${thumbnail ? ` poster="${thumbnail}"` : ''} autoplay muted playsinline loop preload="auto" crossorigin="anonymous" style="object-fit:${objectFit};"></video>${thumbnail ? `<noscript>${thumbImg}</noscript>` : ''}<button id="divine-ssr-mute-btn" type="button" class="divine-ssr-mute-btn" aria-label="Unmute video">${VOLUME_X_ICON_SVG}<span data-mute-label="true">Unmute</span></button>${buildSsrVideoBootstrapScript({ skipWhenLoggedIn, skipWhenFiltered })}`
     : `<a href="${href}">${thumbImg}<span class="divine-card-play">${PLAY_ICON_SVG}</span></a>`;
 
   const accentClass = accent === 'pink'
@@ -295,10 +312,11 @@ export function videoCard(video, {
     : accent === 'violet'
       ? ' divine-card--violet'
       : '';
+  const safeHeadingTag = headingTag === 'h1' ? 'h1' : 'h3';
 
   return `<article class="divine-card${accentClass}">
   ${authorName ? `<div class="divine-card-header">
-    ${authorAvatar ? `<img src="${authorAvatar}" alt="${authorName}" class="divine-card-avatar" loading="lazy" decoding="async" />` : `<div class="divine-card-avatar"></div>`}
+    ${authorAvatar ? `<img src="${authorAvatar}" alt="" class="divine-card-avatar" loading="lazy" decoding="async" />` : `<div class="divine-card-avatar"></div>`}
     <div class="divine-card-author-meta">
       <a href="${href}" class="divine-card-author-name">${authorName}</a>
     </div>
@@ -307,11 +325,11 @@ export function videoCard(video, {
     <div class="divine-card-thumb">${thumbContent}</div>
   </div>
   <div class="divine-card-body">
-    <h3 class="divine-card-title"><a href="${href}">${title}</a></h3>
+    <${safeHeadingTag} class="divine-card-title"><a href="${href}">${title}</a></${safeHeadingTag}>
     ${description ? `<p class="divine-card-description">${description}</p>` : ''}
   </div>
   ${playbackCount ? `<div class="divine-card-meta">${EYE_ICON_SVG}<a href="${href}">${playbackCount}</a></div>` : ''}
-  <div class="divine-card-actions" aria-label="Video actions">
+  <div class="divine-card-actions" role="group" aria-label="Video actions">
     <a href="${href}" class="divine-card-action" aria-label="${reactions > 0 ? `Like (${formatCount(reactions)})` : 'Like'}">${HEART_ICON_SVG}${reactions > 0 ? `<span>${formatCount(reactions)}</span>` : ''}</a>
     <a href="${href}" class="divine-card-action" aria-label="${reposts > 0 ? `Repost (${formatCount(reposts)})` : 'Repost'}">${REPOST_ICON_SVG}${reposts > 0 ? `<span>${formatCount(reposts)}</span>` : ''}</a>
     <a href="${href}" class="divine-card-action" aria-label="${comments > 0 ? `Comment (${formatCount(comments)})` : 'Comment'}">${COMMENT_ICON_SVG}${comments > 0 ? `<span>${formatCount(comments)}</span>` : ''}</a>
@@ -334,6 +352,7 @@ export function videoFeed(videos, { accent = 'green', feedType = '', skipWhenLog
     isPriority: i === firstPublicIndex,
     enableInstantVideo: i === firstPublicIndex,
     skipWhenLoggedIn,
+    skipWhenFiltered: true,
     feedType,
   })).join('\n')}\n</div>`;
 }
@@ -349,17 +368,20 @@ export function videoGrid(videos) {
 }
 
 /**
- * Video detail view matching VideoPage's max-w-xl VideoCard with instant playback.
+ * Video detail view matching VideoPage's max-w-xl VideoCard.
+ * Legacy `/v/` archive aliases withhold instant autoplay until the client's
+ * strict archive verification completes.
  */
-export function videoDetail(video, { videoId = '' } = {}) {
+export function videoDetail(video, { videoId = '', isLegacyAlias = false } = {}) {
   return `<div class="divine-video-page">
   ${videoCard(video, {
     accent: 'green',
     isPriority: true,
-    enableInstantVideo: true,
+    enableInstantVideo: !isLegacyAlias,
     skipWhenLoggedIn: false,
     routeVideoId: videoId,
     showDescription: true,
+    headingTag: 'h1',
   })}
 </div>`;
 }

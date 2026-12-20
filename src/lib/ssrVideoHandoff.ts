@@ -5,9 +5,10 @@ import type { DivineSsrVideoHandoffMetadata } from '@/types/window';
 
 export interface SsrVideoHandoff extends DivineSsrVideoHandoffMetadata {
   element?: HTMLVideoElement;
+  unmutedBeforeHandoff?: boolean;
 }
 
-const ORPHAN_CLEANUP_MS = 5000;
+const ORPHAN_CLEANUP_MS = 1500;
 const PARKING_HOST_ATTR = 'data-divine-ssr-video-park';
 
 type ElementWithMoveBefore = Element & {
@@ -99,8 +100,12 @@ export function captureSsrVideoHandoff(rootEl: HTMLElement): SsrVideoHandoff | n
   const videoId = ssrVideo.getAttribute('data-video-id') || undefined;
   const currentTime = Number.isFinite(ssrVideo.currentTime) ? ssrVideo.currentTime : 0;
   const paused = ssrVideo.paused;
+  const unmutedBeforeHandoff = ssrVideo.muted === false;
 
   ssrVideo.removeAttribute('id');
+  // Keep parked offscreen video muted until a VideoPlayer adopts it so an
+  // unmatched/filtered route can never play offscreen audio.
+  ssrVideo.muted = true;
 
   const host = getOrCreateParkingHost();
   if (host) {
@@ -117,6 +122,7 @@ export function captureSsrVideoHandoff(rootEl: HTMLElement): SsrVideoHandoff | n
   activeHandoff = {
     ...metadata,
     element: host ? ssrVideo : undefined,
+    unmutedBeforeHandoff,
   };
 
   if (typeof window !== 'undefined') {
@@ -178,7 +184,8 @@ export function claimSsrVideoHandoff(
 
 export function reparkSsrVideoElement(handoff: SsrVideoHandoff): void {
   if (!handoff.element) return;
-  if (handoff.element.error) {
+  const liveSrc = resolveHandoffSrc(handoff);
+  if (handoff.element.error || liveSrc.startsWith('blob:')) {
     disposeVideoElement(handoff.element);
     return;
   }
@@ -188,12 +195,16 @@ export function reparkSsrVideoElement(handoff: SsrVideoHandoff): void {
     return;
   }
 
+  const unmutedBeforeRepark = handoff.element.muted === false || handoff.unmutedBeforeHandoff === true;
+  // Mute immediately while parked so real unmounts never emit offscreen audio.
+  handoff.element.muted = true;
   moveDomNode(host, handoff.element);
   activeHandoff = {
     ...handoff,
-    src: resolveHandoffSrc(handoff),
+    src: liveSrc,
     currentTime: Number.isFinite(handoff.element.currentTime) ? handoff.element.currentTime : handoff.currentTime,
     paused: handoff.element.paused,
+    unmutedBeforeHandoff: unmutedBeforeRepark,
   };
   if (typeof window !== 'undefined') {
     window.__DIVINE_SSR_VIDEO_HANDOFF__ = {

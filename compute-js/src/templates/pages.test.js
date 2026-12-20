@@ -529,10 +529,35 @@ describe('edge page templates', () => {
 
     expect(html).toContain('class="divine-video-page"');
     expect(html).toContain('id="divine-ssr-video"');
+    expect(html).toContain('<h1 class="divine-card-title">');
     expect(html).toContain(`data-src="https://media.divine.video/${hash}/720p.mp4"`);
     expect(html).toContain('data-video-id="vid-single"');
-    // Single-video pages always play even when logged in
+    // Direct /video/:id pages play even when logged in
     expect(html).not.toContain('(nostr_login|divine_jwt)=');
+
+    // Legacy /v/:id archive aliases withhold instant autoplay until strict client verification completes
+    const legacyHtml = renderVideoPage({
+      videoId: 'hBFP5LFKUOU',
+      isLegacyAlias: true,
+      video: {
+        id: 'vid-single',
+        title: 'Legacy Vine clip',
+        thumbnail: 'https://media.divine.video/single-thumb.jpg',
+        video_url: `https://media.divine.video/${hash}`,
+      },
+    });
+    expect(legacyHtml).not.toContain('id="divine-ssr-video"');
+    expect(legacyHtml).not.toContain('<video');
+  });
+
+  it('points vanity subdomain Log in links at the apex domain rather than a relative hash', () => {
+    const html = renderProfilePage({
+      profile: { subdomain: 'alice', apexDomain: 'divine.video', displayName: 'Alice' },
+      videos: [],
+    });
+
+    expect(html).toContain('href="https://divine.video/" class="divine-sticker-btn">Log in on Divine</a>');
+    expect(html).not.toContain('href="/#login"');
   });
 
   it('does not leak media tags, hashes, or secondary media fields inside window.__DIVINE_FEED__ for age-restricted video pages', () => {
