@@ -133,6 +133,7 @@ vi.mock('hls.js', () => {
     default: Object.assign(HlsMock, {
       isSupported: hlsTestState.isSupported,
       Events: { MANIFEST_PARSED: 'hlsManifestParsed', ERROR: 'hlsError' },
+      ErrorDetails: { MANIFEST_LOAD_ERROR: 'manifestLoadError' },
     }),
   };
 });
@@ -494,7 +495,9 @@ describe('VideoPlayer', () => {
 
     const refuseManifest = () => {
       const hls = hlsTestState.instances[hlsTestState.instances.length - 1];
-      act(() => hls.handlers.hlsError[0]('hlsError', { fatal: true, response: { code: 422 } }));
+      act(() => hls.handlers.hlsError[0]('hlsError', {
+        fatal: true, details: 'manifestLoadError', response: { code: 422 },
+      }));
     };
     const getVideo = (container: HTMLElement) => {
       const video = container.querySelector('video');
@@ -561,6 +564,26 @@ describe('VideoPlayer', () => {
       unmount();
 
       render(<VideoPlayer videoId="hls-500-again" {...props} />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
+    });
+
+    it.each([['levelLoadError', '8b'], ['fragLoadError', '9c']])('does not remember the main playlist as refused after a 422 %s', async (details, hashByte) => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const original = `https://media.divine.video/${hashByte.repeat(32)}`;
+      const props = { src: original, hlsUrl: `${original}/hls/master.m3u8` };
+      const { container, unmount } = render(<VideoPlayer videoId="child-422" {...props} />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', {
+        fatal: true, details, response: { code: 422 },
+      }));
+      const video = getVideo(container);
+      await waitFor(() => expect(video.src).toBe(`${original}/720p.mp4`));
+      fireEvent.error(video);
+      await waitFor(() => expect(video.src).toBe(original));
+      expect(hlsTestState.instances).toHaveLength(1);
+      unmount();
+
+      render(<VideoPlayer videoId="child-422-again" {...props} />);
       await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
     });
 

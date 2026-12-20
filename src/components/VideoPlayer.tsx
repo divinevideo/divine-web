@@ -915,11 +915,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     };
 
     /**
-     * Remembers a refused HLS stream and drops it, which makes the source effect load
-     * the MP4 instead. Returns false if the stream is all this video has.
+     * Drops a refused HLS stream so the source effect loads the MP4 instead.
+     * A refusal of the playlist itself can also be remembered for later players.
+     * Returns false if the stream is all this video has.
      */
-    const leaveRefusedHls = useCallback((refusedUrl: string, fromCache = false): boolean => {
-      if (!fromCache) markHlsUnavailable(refusedUrl);
+    const leaveRefusedHls = useCallback((refusedUrl: string, rememberRefusal = true): boolean => {
+      if (rememberRefusal) markHlsUnavailable(refusedUrl);
       if (!hasDirectUrl) return false;
       verboseLog(`[VideoPlayer ${videoId}] No HLS for this video, playing the MP4`);
       // Without this the MP4 would load but wait for another play request.
@@ -1174,7 +1175,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
       // An off-screen player may have mounted before another player learned the
       // refusal. Consult the cache when preparing media, then latch the choice.
-      if (effectiveHlsUrl && isHlsUnavailable(effectiveHlsUrl) && leaveRefusedHls(effectiveHlsUrl, true)) {
+      if (effectiveHlsUrl && isHlsUnavailable(effectiveHlsUrl) && leaveRefusedHls(effectiveHlsUrl, false)) {
         return;
       }
 
@@ -1337,7 +1338,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     setFailedBunnyHlsUrl(hlsUrl);
                     return;
                   }
-                  if (data.response?.code === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
+                  if (
+                    data.response?.code === HLS_UNAVAILABLE_STATUS &&
+                    leaveRefusedHls(effectiveHlsUrl, data.details === HlsModule.ErrorDetails.MANIFEST_LOAD_ERROR)
+                  ) {
                     hls.destroy();
                     hlsRef.current = null;
                     return;
