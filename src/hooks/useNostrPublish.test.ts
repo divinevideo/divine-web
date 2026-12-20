@@ -7,7 +7,7 @@ import React from 'react';
 
 const mockNostrEvent = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const mockDebugLog = vi.hoisted(() => vi.fn());
-const config = vi.hoisted(() => ({ disabledPresetUrls: [] as string[] }));
+const config = vi.hoisted(() => ({ relayUrl: 'wss://relay.divine.video', disabledPresetUrls: [] as string[] }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config }) }));
 vi.mock('@/lib/debug', () => ({ debugLog: mockDebugLog }));
 
@@ -380,6 +380,20 @@ describe('useNostrPublish', () => {
       'Event published successfully:',
       expect.objectContaining({ id: signedEvent.id }),
     );
+  });
+
+  it('drops a view without signing when there is no enabled destination', async () => {
+    config.disabledPresetUrls = [config.relayUrl];
+    const { result } = renderHook(() => useNostrPublish({ silent: true }), { wrapper: createWrapper() });
+    const queue = new ViewEventPublishQueue();
+    await act(async () => {
+      const sent = await queue.enqueue(async () => {
+        await result.current.mutateAsync({ kind: 22236, content: '', tags: [] });
+      });
+      expect(sent).toBe(false);
+    });
+    expect(mockSignEvent).not.toHaveBeenCalled();
+    expect(mockNostrEvent).not.toHaveBeenCalled();
   });
 
   it('never sends an event whose signature arrives after the caller gave up', async () => {

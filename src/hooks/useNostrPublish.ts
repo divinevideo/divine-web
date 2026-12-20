@@ -3,7 +3,8 @@ import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 
 import { useCurrentUser } from "./useCurrentUser";
 import { useAppContext } from '@/hooks/useAppContext';
-import { PRIMARY_RELAY } from '@/config/relays';
+import { VIEW_EVENT_KIND } from '@/types/video';
+import { PRIMARY_RELAY, viewEventRelay } from '@/config/relays';
 import { isListPublication, publishListToPrimary } from '@/lib/publishListToPrimary';
 import { debugLog } from '@/lib/debug';
 
@@ -31,6 +32,9 @@ export function useNostrPublish(options: UseNostrPublishOptions = {}): UseMutati
       if (user && signer) {
         if (t.expectedPubkey && user.pubkey !== t.expectedPubkey) {
           throw new Error('Account changed before publishing');
+        }
+        if (t.kind === VIEW_EVENT_KIND && !viewEventRelay(config.relayUrl, config.disabledPresetUrls)) {
+          throw new Error('No enabled relay for view events');
         }
         const requiresPrimary = isListPublication(t);
         if (requiresPrimary && config.disabledPresetUrls?.includes(PRIMARY_RELAY.url)) {

@@ -277,6 +277,13 @@ export function hasFunnelcake(relayUrl: string): boolean {
   }
 }
 
+export function viewEventRelay(relayUrl: string, disabledPresetUrls: readonly string[] = []): string | undefined {
+  const candidates = hasFunnelcake(relayUrl)
+    ? [relayUrl, PRIMARY_RELAY.url]
+    : [PRIMARY_RELAY.url, relayUrl];
+  return candidates.find(url => url && !disabledPresetUrls.includes(url));
+}
+
 /**
  * Get the Funnelcake REST API base URL for a relay
  * Returns null if the relay doesn't support Funnelcake

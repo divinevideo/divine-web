@@ -112,7 +112,7 @@ describe('buildEventRouter — view events (#826)', () => {
 
   it('drops a view when the disabled preset is also the main relay', () => {
     const route = buildEventRouter({ ...ctx, relayUrl: DIVINE_URL, disabledPresetUrls: [DIVINE_URL] });
-    expect(route(makeEvent(VIEW_EVENT_KIND))).toEqual([]);
+    expect(() => route(makeEvent(VIEW_EVENT_KIND))).toThrow(/no enabled relay/i);
   });
 
   it.each([

@@ -4,7 +4,7 @@
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { MUTE_LIST_KIND } from '@/hooks/useModeration';
-import { BADGE_RELAYS, PRIMARY_RELAY, PROFILE_RELAYS, getRelayUrls, hasFunnelcake } from '@/config/relays';
+import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls, viewEventRelay } from '@/config/relays';
 import { BADGE_READ_KINDS } from '@/lib/badges';
 import { VIDEO_KINDS, VIEW_EVENT_KIND } from '@/types/video';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
@@ -136,17 +136,14 @@ export function buildReqRouter(ctx: RoutingContext): ReqRouter {
   };
 }
 
-function viewEventRelays(ctx: RoutingContext, disabled: ReadonlySet<string>): string[] {
-  const candidates = hasFunnelcake(ctx.relayUrl)
-    ? [ctx.relayUrl, PRIMARY_RELAY.url]
-    : [PRIMARY_RELAY.url, ctx.relayUrl];
-  return enabledUrls(candidates, disabled).slice(0, 1);
-}
-
 export function buildEventRouter(ctx: RoutingContext): EventRouter {
   return (event) => {
+    if (event.kind === VIEW_EVENT_KIND) {
+      const relay = viewEventRelay(ctx.relayUrl, ctx.disabledPresetUrls);
+      if (!relay) throw new Error('No enabled relay for view events');
+      return [relay];
+    }
     const disabled = new Set(ctx.disabledPresetUrls ?? []);
-    if (event.kind === VIEW_EVENT_KIND) return viewEventRelays(ctx, disabled);
 
     const allRelays = new Set<string>([ctx.relayUrl]);
     const profileRelayUrls = enabledUrls(getRelayUrls(PROFILE_RELAYS), disabled);

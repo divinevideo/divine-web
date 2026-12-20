@@ -1148,7 +1148,8 @@ Disabled relays are excluded from list reads and writes. Non-list reads retain
 their existing last-resort primary fallback, matching non-list publication.
 Video view events (kind 22236) go to at most one enabled relay. A Divine main
 relay takes priority, followed by the Divine preset and then a custom main
-relay. When both destinations are disabled, no view goes out. Views pass through
+relay. The publisher checks for an enabled destination before signing and
+the router checks again before sending. Views pass through
 [`src/lib/viewEventQueue.ts`](./src/lib/viewEventQueue.ts), which sends at most
 one every two seconds, keeps the ten newest waiting, pauses when the relay
 throttles, and sends up to five of the newest at once when the page is hidden. `AppRouter`
