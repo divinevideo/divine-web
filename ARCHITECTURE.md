@@ -414,8 +414,9 @@ Vine archive clips (720p for modern Divine uploads), falling back to the
 original blob and remembering unavailable renditions for ten minutes.
 An HLS playlist the media server refuses with a 422 cannot be made, so players
 skip it for ten minutes too, unless the video has no other source.
-`checkMediaAuth` shares concurrent checks of a URL and reuses failed answers for
-ten minutes and successful ones for one.
+`checkMediaAuth` shares concurrent checks of a URL. It reuses answers about the
+media itself (401, 403, 404, 410, 422) for ten minutes, and successes and
+passing server errors for one, so an age gate behind them is soon noticed.
 The feed warms upcoming progressive videos one request at a time once its active
 player has started, paused, or reached a playback error or age gate. The warmer
 tracks the active playback ID so inline and fullscreen players cannot release each

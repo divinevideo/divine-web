@@ -916,15 +916,21 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       onLoadedData?.();
     };
 
-    /** Drops the refused HLS stream, which makes the source effect load the MP4 instead. */
-    const switchToDirectPlayback = useCallback((refusedUrl: string) => {
+    /**
+     * Remembers a refused HLS stream and drops it, which makes the source effect load
+     * the MP4 instead. Returns false if the stream is all this video has.
+     */
+    const leaveRefusedHls = useCallback((refusedUrl: string): boolean => {
+      markHlsUnavailable(refusedUrl);
+      if (!hasDirectUrl) return false;
       verboseLog(`[VideoPlayer ${videoId}] No HLS for this video, playing the MP4`);
       // Without this the MP4 would load but wait for another play request.
       deferredPlayForBunnyRef.current = shouldBePlayingRef.current;
       setRefusedHlsUrl(refusedUrl);
       setIsLoading(true);
       setHasError(false);
-    }, [videoId]);
+      return true;
+    }, [videoId, hasDirectUrl]);
 
     const handleError = useCallback(async () => {
       debugError(`[VideoPlayer ${videoId}] Error loading video from URL index ${currentUrlIndex}: ${allUrls[currentUrlIndex]}`);
@@ -975,12 +981,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           return;
         }
 
-        if (nativeHlsFailed && authResult?.status === HLS_UNAVAILABLE_STATUS) {
-          markHlsUnavailable(effectiveHlsUrl);
-          if (hasDirectUrl) {
-            switchToDirectPlayback(effectiveHlsUrl);
-            return;
-          }
+        if (nativeHlsFailed && authResult?.status === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
+          return;
         }
       }
 
@@ -1014,7 +1016,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setHasError(true);
         onError?.();
       }
-    }, [videoId, currentUrlIndex, allUrls, effectiveHlsUrl, hlsUrl, hasDirectUrl, switchToDirectPlayback, src, triedHls, isAdultVerified, onError]);
+    }, [videoId, currentUrlIndex, allUrls, effectiveHlsUrl, hlsUrl, leaveRefusedHls, src, triedHls, isAdultVerified, onError]);
 
     const handleEnded = () => {
       verboseLog(
@@ -1199,6 +1201,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         // before ever requesting the protected blob.
         checkMediaAuth(urlToCheck).then((authResult) => {
           if (abortController.signal.aborted) return;
+          if (effectiveHlsUrl && authResult?.status === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
+            return;
+          }
           handleProbeResult(authResult);
           if (!isAuthRefusal(authResult)) {
             loadVideoSource();
@@ -1328,14 +1333,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     setFailedBunnyHlsUrl(hlsUrl);
                     return;
                   }
-                  if (data.response?.code === HLS_UNAVAILABLE_STATUS) {
-                    markHlsUnavailable(effectiveHlsUrl);
-                    if (hasDirectUrl) {
-                      hls.destroy();
-                      hlsRef.current = null;
-                      switchToDirectPlayback(effectiveHlsUrl);
-                      return;
-                    }
+                  if (data.response?.code === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
+                    hls.destroy();
+                    hlsRef.current = null;
+                    return;
                   }
                   debugError(`[VideoPlayer ${videoId}] Fatal HLS error, falling back to direct playback`);
                   setTriedHls(true);
@@ -1534,7 +1535,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
       };
 
-    }, [effectiveHlsUrl, hlsUrl, hasDirectUrl, switchToDirectPlayback, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending]); // React to HLS URL, fallback, visibility, Bunny selection, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
+    }, [effectiveHlsUrl, hlsUrl, leaveRefusedHls, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending]); // React to HLS URL, fallback, visibility, Bunny selection, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
 
     // Cleanup on unmount
     useEffect(() => {

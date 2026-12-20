@@ -160,9 +160,11 @@ interface MediaAuthResult {
   status: number;
 }
 
-const FAILED_CHECK_TTL_MS = 10 * 60 * 1000;
-/** Short, so that a video that becomes age-restricted soon shows its age check. */
-const PASSED_CHECK_TTL_MS = 60 * 1000;
+/** Answers about the media itself, which asking again soon will not change. */
+const LASTING_STATUSES = new Set([401, 403, 404, 410, 422]);
+const LASTING_ANSWER_TTL_MS = 10 * 60 * 1000;
+/** Short, so that an age gate behind a success or a passing server error is soon noticed. */
+const PASSING_ANSWER_TTL_MS = 60 * 1000;
 
 const recentMediaChecks = createExpiringCache<MediaAuthResult>(500);
 const mediaChecksInFlight = new Map<string, Promise<MediaAuthResult>>();
@@ -184,7 +186,7 @@ export async function checkMediaAuth(url: string): Promise<MediaAuthResult> {
     .then((result) => {
       // Status 0 is a network error, which says nothing about the media.
       if (result.status !== 0) {
-        recentMediaChecks.set(url, result, result.authorized ? PASSED_CHECK_TTL_MS : FAILED_CHECK_TTL_MS);
+        recentMediaChecks.set(url, result, LASTING_STATUSES.has(result.status) ? LASTING_ANSWER_TTL_MS : PASSING_ANSWER_TTL_MS);
       }
       return result;
     })

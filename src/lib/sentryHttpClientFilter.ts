@@ -493,8 +493,7 @@ export function shouldDropKeyExportReplayEvent(event: ReplayRecordingEventLike):
  * Keep narrow allowlists to avoid hiding actionable production failures:
  * - 401/403 on gated media assets
  * - 404/422 on optional subtitles and preview/poster images
- * - 404 on GET/HEAD HLS manifest probes (falling back to progressive MP4)
- * - 422 on HLS manifest HEAD probes
+ * - 404/422 on GET/HEAD HLS manifest requests (falling back to progressive MP4)
  *
  * Non-HLS HEAD/GET 404s (e.g. post-playback-failure checkMediaAuth probes for
  * missing originals), 416s, and 5xx remain visible and group by normalized path.

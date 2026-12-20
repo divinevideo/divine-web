@@ -33,7 +33,7 @@ describe('checkMediaAuth', () => {
     expect(results).toEqual(Array(3).fill({ authorized: false, status: 502 }));
   });
 
-  it.each([401, 403, 404, 422, 502])('reuses a %s answer for ten minutes', async (status) => {
+  it.each([401, 403, 404, 410, 422])('reuses a %s answer for ten minutes', async (status) => {
     const url = uniqueUrl();
     fetchMock.mockResolvedValue(answer(status));
 
@@ -53,6 +53,18 @@ describe('checkMediaAuth', () => {
 
     await checkMediaAuth(url);
     await expect(checkMediaAuth(url)).resolves.toEqual({ authorized: true, status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(60 * 1000);
+    await expect(checkMediaAuth(url)).resolves.toEqual({ authorized: false, status: 401 });
+  });
+
+  it.each([408, 429, 500, 502, 503])('reuses a temporary %s answer only briefly, so an age gate behind it is noticed', async (status) => {
+    const url = uniqueUrl();
+    fetchMock.mockResolvedValueOnce(answer(status)).mockResolvedValueOnce(answer(401));
+
+    await checkMediaAuth(url);
+    await expect(checkMediaAuth(url)).resolves.toEqual({ authorized: false, status });
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     vi.advanceTimersByTime(60 * 1000);

@@ -558,6 +558,31 @@ describe('VideoPlayer', () => {
       await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
     });
 
+    it('does not load HLS when the age check of a restricted video already answers 422', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const original = `https://media.divine.video/${'6f'.repeat(32)}`;
+      const manifest = `${original}/hls/master.m3u8`;
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      vi.mocked(checkMediaAuth).mockImplementation(async (url) => (
+        url === manifest ? { authorized: false, status: 422 } : { authorized: false, status: 401 }
+      ));
+
+      render(
+        <VideoPlayer
+          videoId="restricted-422"
+          src={original}
+          hlsUrl={manifest}
+          videoData={{
+            id: 'restricted-422', pubkey: 'pub', kind: 34236, createdAt: 0, content: '', videoUrl: original,
+            hashtags: [], vineId: null, reposts: [], isVineMigrated: false, ageRestricted: true,
+          }}
+        />
+      );
+
+      await waitFor(() => expect(screen.getByText(/age-restricted content/i)).toBeInTheDocument());
+      expect(hlsTestState.instances).toHaveLength(0);
+    });
+
     it('plays the MP4 after native HLS is refused with a 422', async () => {
       const original = `https://media.divine.video/${'4d'.repeat(32)}`;
       const manifest = `${original}/hls/master.m3u8`;
