@@ -21,11 +21,61 @@ import {
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
 import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
 
-const AGE_RESTRICTED_MEDIA_TAGS = new Set(['imeta', 'url', 'thumb', 'image', 'preview']);
+// Strict allowlist of non-media tags permitted in public hydration JSON for
+// age-restricted videos. Excludes imeta, url, thumb, image, preview, x, ox,
+// fallback, streaming, hls, r, and any unknown tags that could expose gated blobs.
+const AGE_RESTRICTED_SAFE_TAGS = new Set([
+  'd',
+  'title',
+  'summary',
+  'alt',
+  't',
+  'platform',
+  'origin',
+  'content-warning',
+  'l',
+  'loops',
+  'loop_count',
+  'series',
+  'text_track_ref',
+  'author',
+]);
 
 function sanitizeAgeRestrictedTags(tags) {
   if (!Array.isArray(tags)) return undefined;
-  return tags.filter((tag) => Array.isArray(tag) && !AGE_RESTRICTED_MEDIA_TAGS.has(tag[0]));
+  return tags.filter((tag) => Array.isArray(tag) && AGE_RESTRICTED_SAFE_TAGS.has(tag[0]));
+}
+
+function buildAgeRestrictedPublicVideo(video) {
+  return {
+    id: video.id,
+    pubkey: video.pubkey,
+    kind: video.kind,
+    d_tag: video.d_tag,
+    title: video.title,
+    content: video.content,
+    description: video.description,
+    authorName: video.authorName,
+    authorAvatar: video.authorAvatar,
+    author_name: video.author_name,
+    author_avatar: video.author_avatar,
+    reactions: video.reactions,
+    comments: video.comments,
+    reposts: video.reposts,
+    embedded_likes: video.embedded_likes,
+    embedded_comments: video.embedded_comments,
+    embedded_reposts: video.embedded_reposts,
+    views: video.views,
+    loops: video.loops,
+    platform: video.platform,
+    classic: video.classic,
+    originExternalId: video.originExternalId,
+    created_at: video.created_at,
+    age_restricted: true,
+    moderation_status: video.moderation_status,
+    has_content_warning: video.has_content_warning,
+    tags: sanitizeAgeRestrictedTags(video.tags),
+  };
 }
 
 /**
@@ -151,15 +201,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
     || video.has_content_warning === true
     || hasAnyContentWarning(video.tags || video.event?.tags);
   const publicVideo = isAgeRestricted
-    ? {
-        ...video,
-        thumbnail: undefined,
-        video_url: undefined,
-        videoUrl: undefined,
-        blurhash: undefined,
-        sha256: undefined,
-        tags: sanitizeAgeRestrictedTags(video.tags),
-      }
+    ? buildAgeRestrictedPublicVideo(video)
     : video;
   // Warn-only content warnings keep public crawler metadata, while omitting
   // inline video and unblurred poster media from the browser body until the

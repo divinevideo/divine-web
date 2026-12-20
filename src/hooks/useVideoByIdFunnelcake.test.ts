@@ -1214,7 +1214,7 @@ describe('useVideoByIdFunnelcake', () => {
     });
 
     window.__DIVINE_FEED__ = {
-      videos: [{ id: videoId, pubkey, d_tag: 'edge-clip' }],
+      videos: [{ id: videoId, pubkey, d_tag: 'edge-clip', video_url: 'https://example.com/video.mp4' }],
     } as never;
     window.__DIVINE_FEED_TYPE__ = 'single';
 
@@ -1229,6 +1229,30 @@ describe('useVideoByIdFunnelcake', () => {
       expect(result.current.isLoading).toBe(false);
       expect(window.__DIVINE_FEED__).toBeUndefined();
       expect(window.__DIVINE_FEED_TYPE__).toBeUndefined();
+    } finally {
+      delete window.__DIVINE_FEED__;
+      delete window.__DIVINE_FEED_TYPE__;
+    }
+  });
+
+  it('skips edge hydration for age-restricted or media-stripped single-video payloads', () => {
+    const pubkey = 'b'.repeat(64);
+    const videoId = 'e'.repeat(64);
+    mockFetchVideoById.mockReturnValue(new Promise(() => {}));
+
+    window.__DIVINE_FEED__ = {
+      videos: [{ id: videoId, pubkey, d_tag: 'gated-clip', age_restricted: true }],
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'single';
+
+    try {
+      const { result } = renderHook(
+        () => useVideoByIdFunnelcake({ videoId }),
+        { wrapper: createWrapper() },
+      );
+
+      expect(result.current.video).toBeNull();
+      expect(result.current.isLoading).toBe(true);
     } finally {
       delete window.__DIVINE_FEED__;
       delete window.__DIVINE_FEED_TYPE__;

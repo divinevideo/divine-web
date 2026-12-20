@@ -478,6 +478,26 @@ describe('edge page templates', () => {
     expect(video.muted).toBe(false);
     expect(muteBtn.textContent).toContain('Mute');
 
+    // Disarms the bootstrap error fallback once React adopts the element and strips its id
+    const adoptedPlayCalls = [];
+    video.play = () => {
+      adoptedPlayCalls.push(1);
+      return Promise.resolve();
+    };
+    video.removeAttribute('id');
+    video.src = 'https://media.divine.video/custom-react-stream.mp4';
+    video.dispatchEvent(new Event('error'));
+    expect(video.src).toBe('https://media.divine.video/custom-react-stream.mp4');
+    expect(adoptedPlayCalls).toHaveLength(0);
+
+    // Logged-in visitor on / hides the mute button when preview playback is skipped
+    document.cookie = 'nostr_login=1';
+    document.body.innerHTML = thumbMatch[1];
+    const loggedInMuteBtn = document.getElementById('divine-ssr-mute-btn');
+    new Function(scriptMatch[1])();
+    expect(loggedInMuteBtn.style.display).toBe('none');
+    document.cookie = 'nostr_login=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+
     document.body.innerHTML = '';
   });
 
@@ -508,7 +528,8 @@ describe('edge page templates', () => {
     expect(html).not.toContain('(nostr_login|divine_jwt)=');
   });
 
-  it('does not leak media tags inside window.__DIVINE_FEED__ for age-restricted video pages', () => {
+  it('does not leak media tags, hashes, or secondary media fields inside window.__DIVINE_FEED__ for age-restricted video pages', () => {
+    const secretHash = 'f'.repeat(64);
     const html = renderVideoPage({
       videoId: 'restricted-2',
       video: {
@@ -516,16 +537,37 @@ describe('edge page templates', () => {
         title: 'Gated clip',
         thumbnail: 'https://media.divine.video/secret-thumb-2.jpg',
         video_url: 'https://media.divine.video/secret-video-2.mp4',
+        hls_url: 'https://media.divine.video/secret-hls.m3u8',
+        hlsUrl: 'https://media.divine.video/secret-hls-2.m3u8',
+        fallback_urls: ['https://media.divine.video/secret-fallback.mp4'],
+        poster: 'https://media.divine.video/secret-poster.jpg',
         age_restricted: true,
         tags: [
           ['d', 'restricted-2'],
+          ['t', 'safe-tag'],
           ['imeta', 'url https://media.divine.video/secret-video-2.mp4', 'image https://media.divine.video/secret-thumb-2.jpg'],
+          ['x', secretHash],
+          ['ox', secretHash],
+          ['fallback', 'https://media.divine.video/secret-fallback-tag.mp4'],
+          ['streaming', 'https://media.divine.video/secret-stream.m3u8'],
+          ['hls', 'https://media.divine.video/secret-hls-tag.m3u8'],
+          ['r', 'https://media.divine.video/secret-r.mp4'],
         ],
       },
     });
 
     expect(html).not.toContain('secret-thumb-2.jpg');
     expect(html).not.toContain('secret-video-2.mp4');
+    expect(html).not.toContain('secret-hls.m3u8');
+    expect(html).not.toContain('secret-hls-2.m3u8');
+    expect(html).not.toContain('secret-fallback.mp4');
+    expect(html).not.toContain('secret-poster.jpg');
+    expect(html).not.toContain(secretHash);
+    expect(html).not.toContain('secret-fallback-tag.mp4');
+    expect(html).not.toContain('secret-stream.m3u8');
+    expect(html).not.toContain('secret-hls-tag.m3u8');
+    expect(html).not.toContain('secret-r.mp4');
+    expect(html).toContain('safe-tag');
     expect(html).not.toContain('id="divine-ssr-video"');
   });
 });

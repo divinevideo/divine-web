@@ -179,4 +179,24 @@ describe('ssrVideoHandoff', () => {
     expect(loadSpy).toHaveBeenCalledTimes(1);
     expect(document.body.contains(video)).toBe(false);
   });
+
+  it('disposes an errored video immediately in reparkSsrVideoElement instead of re-publishing it', () => {
+    const root = document.createElement('div');
+    const video = document.createElement('video');
+    video.id = 'divine-ssr-video';
+    video.src = 'https://media.divine.video/failed-later/480p.mp4';
+    root.appendChild(video);
+    document.body.appendChild(root);
+
+    captureSsrVideoHandoff(root);
+    const claimed = claimSsrVideoHandoff(['https://media.divine.video/failed-later/480p.mp4']);
+    expect(claimed?.handoff.element).toBe(video);
+
+    Object.defineProperty(video, 'error', { value: { code: 4 }, configurable: true });
+    reparkSsrVideoElement(claimed!.handoff);
+
+    expect(peekSsrVideoHandoff()).toBeNull();
+    expect(window.__DIVINE_SSR_VIDEO_HANDOFF__).toBeUndefined();
+    expect(document.body.contains(video)).toBe(false);
+  });
 });

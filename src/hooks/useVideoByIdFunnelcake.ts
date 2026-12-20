@@ -37,6 +37,14 @@ function consumeEdgeSingleVideo(
     : (Array.isArray(edgeData.videos) ? edgeData.videos : []);
   const raw = rawVideos[0] as FunnelcakeVideoRaw | undefined;
   if (!raw || typeof raw !== 'object') return undefined;
+  if (typeof raw.id !== 'string' || !raw.id || typeof raw.pubkey !== 'string' || !raw.pubkey) {
+    return undefined;
+  }
+  // Age-restricted edge payloads intentionally omit media URLs; let the client
+  // query fetch the full record so verified adults don't flash a load error.
+  if (raw.age_restricted === true || raw.moderation_status === 'age_restricted' || !raw.video_url) {
+    return undefined;
+  }
 
   const video = transformFunnelcakeVideo(raw, { allowRegularVideos });
   if (!video || !isTarget(video)) return undefined;

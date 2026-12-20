@@ -1130,6 +1130,15 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         verboseLog(`[VideoPlayer ${videoId}] Initialized with ${allUrls.length} URLs (primary: ${!!src}, fallbacks: ${fallbackUrls?.length || 0})`);
         return;
       }
+      const adoptedEl = adoptedVideoRef.current;
+      if (adoptedEl) {
+        const adoptedSrc = adoptedEl.currentSrc || adoptedEl.src;
+        const matchingIndex = adoptedSrc ? allUrls.indexOf(adoptedSrc) : -1;
+        if (matchingIndex >= 0) {
+          setCurrentUrlIndex(matchingIndex);
+          return;
+        }
+      }
       setCurrentUrlIndex(0);
       verboseLog(`[VideoPlayer ${videoId}] Initialized with ${allUrls.length} URLs (primary: ${!!src}, fallbacks: ${fallbackUrls?.length || 0})`);
     }, [allUrls, videoId, src, fallbackUrls?.length]);
@@ -1147,9 +1156,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       togglePlay,
       isMobile,
       allowWarming,
+      handleAutoplayBlocked,
       onPlaybackStarted,
       onVideoDimensions,
       setGlobalMuted,
+      isEffectivelyActive,
     });
     adoptedEventHandlersRef.current = {
       handleLoadStart,
@@ -1164,9 +1175,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       togglePlay,
       isMobile,
       allowWarming,
+      handleAutoplayBlocked,
       onPlaybackStarted,
       onVideoDimensions,
       setGlobalMuted,
+      isEffectivelyActive,
     };
 
     const videoClassName = cn(
@@ -1216,15 +1229,20 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       adoptedVideoRef.current = adoptedEl;
 
       adoptedEl.removeAttribute('id');
+      adoptedEl.style.objectFit = '';
       adoptedEl.className = initialClassName;
       adoptedEl.loop = initialLoopPlayback;
       adoptedEl.playsInline = true;
       adoptedEl.disableRemotePlayback = true;
       adoptedEl.crossOrigin = 'anonymous';
-      if (adoptedEl.muted === false && globalMutedRef.current === true) {
+      if (
+        adoptedEl.muted === false &&
+        globalMutedRef.current === true &&
+        typeof adoptedEventHandlersRef.current.setGlobalMuted === 'function'
+      ) {
         globalMutedRef.current = false;
         preservePreHydrationUnmuteRef.current = true;
-        adoptedEventHandlersRef.current.setGlobalMuted?.(false);
+        adoptedEventHandlersRef.current.setGlobalMuted(false);
       } else {
         adoptedEl.muted = globalMutedRef.current;
       }
@@ -1282,16 +1300,26 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
       }
 
+      const isCurrentlyActive =
+        adoptedEventHandlersRef.current.isEffectivelyActive ||
+        getActiveVideoIdRef.current?.() === resolvedPlaybackIdRef.current;
+
       if (!adoptedEl.paused && adoptedEl.readyState >= 2) {
-        setIsPlaying(true);
-        adoptedEventHandlersRef.current.allowWarming();
-        if (!playbackStartedRef.current) {
-          playbackStartedRef.current = true;
-          adoptedEventHandlersRef.current.onPlaybackStarted?.();
+        if (isCurrentlyActive) {
+          setIsPlaying(true);
+          adoptedEventHandlersRef.current.allowWarming();
+          if (!playbackStartedRef.current) {
+            playbackStartedRef.current = true;
+            adoptedEventHandlersRef.current.onPlaybackStarted?.();
+          }
+        } else {
+          adoptedEl.pause();
         }
       } else if (adoptedEl.paused && !handoff.paused && shouldStartPriorityPlaybackRef.current) {
         adoptedEl.play().catch((error) => {
           debugError(`[VideoPlayer ${initialVideoId}] Failed to resume adopted SSR video:`, error);
+          const { handleAutoplayBlocked: onBlocked, handleError: onErr } = adoptedEventHandlersRef.current;
+          handlePlayRejection(error, () => onBlocked(onErr), onErr);
         });
       }
 
@@ -1318,10 +1346,13 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     useEffect(() => {
       const adoptedEl = adoptedVideoRef.current;
       if (!adoptedEl) return;
+      adoptedEl.style.objectFit = '';
       adoptedEl.className = videoClassName;
       adoptedEl.loop = loopPlayback;
       if (canShowPoster && authenticatedPosterUrl) {
         adoptedEl.poster = authenticatedPosterUrl;
+      } else {
+        adoptedEl.removeAttribute('poster');
       }
     }, [videoClassName, loopPlayback, canShowPoster, authenticatedPosterUrl]);
 
@@ -1658,9 +1689,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               ) {
                 video.play().catch((error) => {
                   debugError(`[VideoPlayer ${videoId}] Failed to start adopted playback:`, error);
-                  if (error.name === 'NotSupportedError') {
-                    handleError();
-                  }
+                  handlePlayRejection(error, () => handleAutoplayBlocked(handleError), handleError);
                 });
               }
               return;

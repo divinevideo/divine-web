@@ -31,8 +31,9 @@ const VOLUME_X_ICON_SVG = `<svg ${ICON_ATTRS}><path d="M80 168H32a8 8 0 0 1-8-8V
 /**
  * Build the synchronous inline bootstrap script placed right after
  * `#divine-ssr-video`. Starts fetching and playing the faststart MP4 while
- * HTML is still parsing, wires pre-hydration unmute + click-to-pause controls,
- * and falls back to the original blob if the transcoded rendition is not ready.
+ * HTML is still parsing, wires pre-hydration Unmute control, and falls back
+ * to the original blob if the transcoded rendition is not ready before React
+ * adopts the element (which removes its `id` to disarm the fallback listener).
  *
  * When `skipWhenLoggedIn` is true (used on `/`), logged-in visitors skip
  * preview playback because React will render their Home feed instead.
@@ -40,11 +41,18 @@ const VOLUME_X_ICON_SVG = `<svg ${ICON_ATTRS}><path d="M80 168H32a8 8 0 0 1-8-8V
 function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true } = {}) {
   const loginGuard = skipWhenLoggedIn
     ? `try {
-    if (/(?:^|;\\s*)(nostr_login|divine_jwt)=/.test(document.cookie)) return;
+    if (/(?:^|;\\s*)(nostr_login|divine_jwt)=/.test(document.cookie)) {
+      if (muteBtn) muteBtn.style.display = 'none';
+      return;
+    }
     const logins = localStorage.getItem('nostr:login');
     const jwt = localStorage.getItem('keycast_jwt_token');
-    if ((logins && logins !== '[]') || (jwt && jwt !== 'null')) return;
+    if ((logins && logins !== '[]') || (jwt && jwt !== 'null')) {
+      if (muteBtn) muteBtn.style.display = 'none';
+      return;
+    }
   } catch {
+    if (muteBtn) muteBtn.style.display = 'none';
     return;
   }
   `
@@ -53,6 +61,7 @@ function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true } = {}) {
   return `<script>(() => {
   const video = document.getElementById('divine-ssr-video');
   if (!video) return;
+  const muteBtn = document.getElementById('divine-ssr-mute-btn');
 
   ${loginGuard}const source = video.getAttribute('data-src');
   const fallback = video.getAttribute('data-fallback-src');
@@ -63,6 +72,8 @@ function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true } = {}) {
   }
 
   video.addEventListener('error', () => {
+    // Disarm once React adopts the live element (captureSsrVideoHandoff strips id).
+    if (video.id !== 'divine-ssr-video') return;
     if (fallback && video.src !== fallback) {
       video.src = fallback;
       play();
@@ -71,7 +82,6 @@ function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true } = {}) {
   video.src = source;
   play();
 
-  const muteBtn = document.getElementById('divine-ssr-mute-btn');
   if (muteBtn) {
     muteBtn.addEventListener('click', (e) => {
       e.preventDefault();

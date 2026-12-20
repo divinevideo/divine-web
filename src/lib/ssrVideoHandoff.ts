@@ -174,6 +174,10 @@ export function claimSsrVideoHandoff(
 
 export function reparkSsrVideoElement(handoff: SsrVideoHandoff): void {
   if (!handoff.element) return;
+  if (handoff.element.error) {
+    disposeVideoElement(handoff.element);
+    return;
+  }
   const host = getOrCreateParkingHost();
   if (!host) {
     disposeVideoElement(handoff.element);
