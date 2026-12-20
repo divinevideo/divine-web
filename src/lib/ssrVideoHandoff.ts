@@ -129,6 +129,10 @@ export function captureSsrVideoHandoff(rootEl: HTMLElement): SsrVideoHandoff | n
 
 export function peekSsrVideoHandoff(): SsrVideoHandoff | null {
   if (activeHandoff) {
+    if (activeHandoff.element?.error) {
+      releaseSsrVideoHandoff();
+      return null;
+    }
     return {
       ...activeHandoff,
       src: resolveHandoffSrc(activeHandoff),

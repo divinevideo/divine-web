@@ -534,6 +534,7 @@ describe('edge page templates', () => {
       videoId: 'restricted-2',
       video: {
         id: 'restricted-2',
+        d_tag: secretHash,
         title: 'Gated clip',
         thumbnail: 'https://media.divine.video/secret-thumb-2.jpg',
         video_url: 'https://media.divine.video/secret-video-2.mp4',
@@ -543,7 +544,7 @@ describe('edge page templates', () => {
         poster: 'https://media.divine.video/secret-poster.jpg',
         age_restricted: true,
         tags: [
-          ['d', 'restricted-2'],
+          ['d', secretHash],
           ['t', 'safe-tag'],
           ['imeta', 'url https://media.divine.video/secret-video-2.mp4', 'image https://media.divine.video/secret-thumb-2.jpg'],
           ['x', secretHash],

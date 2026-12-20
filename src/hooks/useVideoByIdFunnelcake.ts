@@ -22,6 +22,14 @@ import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import type { SortMode } from '@/types/nostr';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 
+function clearEdgeSingleVideo(): void {
+  if (typeof window === 'undefined') return;
+  if (window.__DIVINE_FEED_TYPE__ === 'single') {
+    delete window.__DIVINE_FEED__;
+    delete window.__DIVINE_FEED_TYPE__;
+  }
+}
+
 function consumeEdgeSingleVideo(
   isTarget: (video: ParsedVideoData) => boolean,
   allowRegularVideos: boolean,
@@ -34,8 +42,7 @@ function consumeEdgeSingleVideo(
   const edgeData = window.__DIVINE_FEED__;
   // Consume the single-video page-load global once even if unusable/mismatched
   // so stale initial data never leaks onto a later in-session video navigation.
-  delete window.__DIVINE_FEED__;
-  delete window.__DIVINE_FEED_TYPE__;
+  clearEdgeSingleVideo();
 
   const rawVideos = Array.isArray(edgeData)
     ? edgeData
@@ -537,7 +544,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   const singleVideoQuery = useQuery({
     queryKey: singleVideoQueryKey,
     initialData: () => {
-      if (!shouldLookupSingleVideo || distinguishNotFound) return undefined;
+      if (!shouldLookupSingleVideo || distinguishNotFound) {
+        // Still clear any single-video edge global (e.g., on /v/ strict lookups)
+        // so it cannot leak onto a later in-session /video/:id navigation.
+        clearEdgeSingleVideo();
+        return undefined;
+      }
       return consumeEdgeSingleVideo(isTarget, Boolean(routeTarget));
     },
     initialDataUpdatedAt: 0,

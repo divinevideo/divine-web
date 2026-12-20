@@ -199,4 +199,21 @@ describe('ssrVideoHandoff', () => {
     expect(window.__DIVINE_SSR_VIDEO_HANDOFF__).toBeUndefined();
     expect(document.body.contains(video)).toBe(false);
   });
+
+  it('rejects and disposes a parked video that errors between capture and claim', () => {
+    const root = document.createElement('div');
+    const video = document.createElement('video');
+    video.id = 'divine-ssr-video';
+    video.src = 'https://media.divine.video/failed-while-parked/480p.mp4';
+    root.appendChild(video);
+    document.body.appendChild(root);
+
+    captureSsrVideoHandoff(root);
+    Object.defineProperty(video, 'error', { value: { code: 4 }, configurable: true });
+
+    expect(claimSsrVideoHandoff(['https://media.divine.video/failed-while-parked/480p.mp4'])).toBeNull();
+    expect(peekSsrVideoHandoff()).toBeNull();
+    expect(window.__DIVINE_SSR_VIDEO_HANDOFF__).toBeUndefined();
+    expect(document.body.contains(video)).toBe(false);
+  });
 });

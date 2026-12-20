@@ -517,8 +517,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         // Register/unregister video with context using refs (stable references)
         if (node) {
           verboseLog(`[VideoPlayer ${videoId}] Registering video element`);
-          // Set initial muted state using ref
-          node.muted = globalMutedRef.current;
+          // Preserve a viewer's pre-hydration unmute choice until globalMuted commits
+          if (!preservePreHydrationUnmuteRef.current) {
+            node.muted = globalMutedRef.current;
+          }
           registerVideoRef.current(resolvedPlaybackId, node);
         } else {
           verboseLog(`[VideoPlayer ${videoId}] Unregistering video element`);
@@ -1225,6 +1227,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       const claimed = claimSsrVideoHandoff(initialUrls, initialVideoId);
       const adoptedEl = claimed?.handoff.element;
       if (!claimed || !adoptedEl) {
+        setHasLoadedOnce(false);
+        setIsLoading(true);
+        setIsPlaying(false);
         setUseAdoptedSlot(false);
         return;
       }

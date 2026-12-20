@@ -1277,6 +1277,8 @@ describe('useVideoByIdFunnelcake', () => {
 
       expect(result.current.video).toBeNull();
       expect(result.current.isInitialLookupPending).toBe(true);
+      expect(window.__DIVINE_FEED__).toBeUndefined();
+      expect(window.__DIVINE_FEED_TYPE__).toBeUndefined();
     } finally {
       delete window.__DIVINE_FEED__;
       delete window.__DIVINE_FEED_TYPE__;

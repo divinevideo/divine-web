@@ -22,10 +22,10 @@ import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
 import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
 
 // Strict allowlist of non-media tags permitted in public hydration JSON for
-// age-restricted videos. Excludes imeta, url, thumb, image, preview, x, ox,
-// fallback, streaming, hls, r, and any unknown tags that could expose gated blobs.
+// age-restricted videos. Excludes d (which is the blob SHA-256 on native
+// uploads), imeta, url, thumb, image, preview, x, ox, fallback, streaming,
+// hls, r, and any unknown tags that could expose gated blobs.
 const AGE_RESTRICTED_SAFE_TAGS = new Set([
-  'd',
   'title',
   'summary',
   'alt',
@@ -50,7 +50,6 @@ function buildAgeRestrictedPublicVideo(video) {
     id: video.id,
     pubkey: video.pubkey,
     kind: video.kind,
-    d_tag: video.d_tag,
     title: video.title,
     content: video.content,
     description: video.description,
