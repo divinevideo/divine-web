@@ -1964,6 +1964,79 @@ describe('VideoPlayer', () => {
         root.remove();
       }
     });
+
+    it('falls back to muted playback when an unmuted adopted video is paused on reparenting and unmuted play() is rejected', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const setGlobalMutedSpy = vi.fn();
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockReturnValue({
+        activeVideoId: null,
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+        setGlobalMuted: setGlobalMutedSpy,
+      });
+
+      const hash = 'e'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/480p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-unmuted-blocked');
+      ssrVideo.src = faststartUrl;
+      ssrVideo.muted = false;
+      Object.defineProperty(ssrVideo, 'readyState', { value: 4, configurable: true });
+      // Playing at capture time, then browser appendChild pauses it before adoption
+      let pausedState = false;
+      Object.defineProperty(ssrVideo, 'paused', {
+        get: () => pausedState,
+        configurable: true,
+      });
+      const playSpy = vi.fn().mockImplementation(() => {
+        if (!ssrVideo.muted) {
+          const err = new Error('NotAllowedError');
+          err.name = 'NotAllowedError';
+          return Promise.reject(err);
+        }
+        pausedState = false;
+        return Promise.resolve();
+      });
+      ssrVideo.play = playSpy;
+
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+        // Simulate Safari/Firefox pausing <video> during appendChild move
+        pausedState = true;
+
+        render(
+          <VideoPlayer
+            videoId="adopted-unmuted-blocked"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+
+        await waitFor(() => {
+          expect(ssrVideo.muted).toBe(true);
+          expect(setGlobalMutedSpy).toHaveBeenCalledWith(true);
+          expect(pausedState).toBe(false);
+        });
+        expect(playSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
   });
 
   describe('next-video warming gate', () => {

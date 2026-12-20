@@ -4,13 +4,17 @@
 
 import { requestRegistrationDialog, requestSignInDialog } from '@/lib/registrationDialogRequest';
 
-if (window.location.hash === '#signup' || window.location.hash === '#login') {
-  requestRegistrationDialog();
-  history.replaceState(null, '', window.location.pathname + window.location.search);
-} else if (window.location.hash === '#signin') {
-  requestSignInDialog();
-  history.replaceState(null, '', window.location.pathname + window.location.search);
+function consumeAuthHashRequest(): void {
+  if (window.location.hash === '#signup' || window.location.hash === '#login') {
+    requestRegistrationDialog();
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  } else if (window.location.hash === '#signin') {
+    requestSignInDialog();
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  }
 }
+
+consumeAuthHashRequest();
 
 // Initialize Sentry FIRST for error tracking
 import { initializeSentry } from './lib/sentry';
@@ -50,6 +54,7 @@ if ('serviceWorker' in navigator || 'caches' in window) {
 }
 
 function renderApp(): void {
+  consumeAuthHashRequest();
   const rootEl = document.getElementById('root')!;
   captureSsrVideoHandoff(rootEl);
   createRoot(rootEl).render(

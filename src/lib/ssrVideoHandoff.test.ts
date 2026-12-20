@@ -217,4 +217,38 @@ describe('ssrVideoHandoff', () => {
     expect(window.__DIVINE_SSR_VIDEO_HANDOFF__).toBeUndefined();
     expect(document.body.contains(video)).toBe(false);
   });
+
+  it('captures paused state before reparking moves the element (so appendChild pauses do not clobber paused=false)', () => {
+    const root = document.createElement('div');
+    const host = document.createElement('div');
+    const video = document.createElement('video');
+    video.id = 'divine-ssr-video';
+    video.src = 'https://media.divine.video/repark-paused/480p.mp4';
+    let isPaused = false;
+    Object.defineProperty(video, 'paused', { get: () => isPaused, configurable: true });
+    root.appendChild(video);
+    document.body.appendChild(root);
+    document.body.appendChild(host);
+
+    captureSsrVideoHandoff(root);
+    const claimed = claimSsrVideoHandoff(['https://media.divine.video/repark-paused/480p.mp4']);
+    host.appendChild(video);
+    cleanupEmptyParkingHost();
+
+    // Simulate appendChild pausing the video as soon as it is moved into the parking host
+    const origAppend = Element.prototype.appendChild;
+    const appendSpy = vi.spyOn(Element.prototype, 'appendChild').mockImplementation(function <T extends Node>(this: Element, child: T): T {
+      if (child === (video as unknown as Node)) {
+        isPaused = true;
+      }
+      return origAppend.call(this, child) as T;
+    });
+
+    try {
+      reparkSsrVideoElement(claimed!.handoff);
+      expect(peekSsrVideoHandoff()?.paused).toBe(false);
+    } finally {
+      appendSpy.mockRestore();
+    }
+  });
 });

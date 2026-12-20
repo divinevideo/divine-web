@@ -196,14 +196,18 @@ export function reparkSsrVideoElement(handoff: SsrVideoHandoff): void {
   }
 
   const unmutedBeforeRepark = handoff.element.muted === false;
+  const pausedBeforeRepark = handoff.element.paused;
+  const currentTimeBeforeRepark = Number.isFinite(handoff.element.currentTime)
+    ? handoff.element.currentTime
+    : handoff.currentTime;
   // Mute immediately while parked so real unmounts never emit offscreen audio.
   handoff.element.muted = true;
   moveDomNode(host, handoff.element);
   activeHandoff = {
     ...handoff,
     src: liveSrc,
-    currentTime: Number.isFinite(handoff.element.currentTime) ? handoff.element.currentTime : handoff.currentTime,
-    paused: handoff.element.paused,
+    currentTime: currentTimeBeforeRepark,
+    paused: pausedBeforeRepark,
     unmutedBeforeHandoff: unmutedBeforeRepark,
   };
   if (typeof window !== 'undefined') {

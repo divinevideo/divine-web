@@ -236,6 +236,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [discoveredAgeRestricted, setDiscoveredAgeRestricted] = useState(false);
     const isChangingMuteState = useRef(false);
     const preservePreHydrationUnmuteRef = useRef(false);
+    const adoptedResumeInFlightRef = useRef(false);
     const authenticatedDownloadRef = useRef<AbortController | null>(null);
     const blobUrlRef = useRef<string | null>(null); // Track blob URL for cleanup to prevent memory leaks
 
@@ -1158,6 +1159,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       togglePlay,
       isMobile,
       allowWarming,
+      allowWarmingAfterPlayRefusal,
       handleAutoplayBlocked,
       onPlaybackStarted,
       onVideoDimensions,
@@ -1177,6 +1179,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       togglePlay,
       isMobile,
       allowWarming,
+      allowWarmingAfterPlayRefusal,
       handleAutoplayBlocked,
       onPlaybackStarted,
       onVideoDimensions,
@@ -1320,6 +1323,39 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         adoptedEventHandlersRef.current.isEffectivelyActive ||
         getActiveVideoIdRef.current?.() === resolvedPlaybackIdRef.current;
 
+      const resumeAdoptedPlay = (videoEl: HTMLVideoElement) => {
+        if (adoptedResumeInFlightRef.current) return;
+        adoptedResumeInFlightRef.current = true;
+        videoEl.play().then(() => {
+          adoptedResumeInFlightRef.current = false;
+        }).catch((error) => {
+          const isBlocked = error instanceof Error && error.name === 'NotAllowedError';
+          if (isBlocked && !videoEl.muted) {
+            // Browsers without moveBefore (Safari/Firefox) pause <video> on appendChild
+            // reparenting and reject unmuted play() outside a user gesture; fall back
+            // to muted playback so the clip keeps playing instead of freezing.
+            preservePreHydrationUnmuteRef.current = false;
+            globalMutedRef.current = true;
+            videoEl.muted = true;
+            adoptedEventHandlersRef.current.setGlobalMuted?.(true);
+            videoEl.play().catch((mutedError) => {
+              debugError(`[VideoPlayer ${initialVideoId}] Failed muted fallback on adopted SSR video:`, mutedError);
+              setIsPlaying(false);
+              const { handleError: onErr, allowWarmingAfterPlayRefusal: onAllowWarming } = adoptedEventHandlersRef.current;
+              handlePlayRejection(mutedError, onAllowWarming, onErr);
+            }).finally(() => {
+              adoptedResumeInFlightRef.current = false;
+            });
+            return;
+          }
+          adoptedResumeInFlightRef.current = false;
+          debugError(`[VideoPlayer ${initialVideoId}] Failed to resume adopted SSR video:`, error);
+          setIsPlaying(false);
+          const { handleAutoplayBlocked: onBlocked, handleError: onErr } = adoptedEventHandlersRef.current;
+          handlePlayRejection(error, () => onBlocked(onErr), onErr);
+        });
+      };
+
       if (!adoptedEl.paused && adoptedEl.readyState >= 2) {
         if (isCurrentlyActive) {
           setIsPlaying(true);
@@ -1332,11 +1368,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           adoptedEl.pause();
         }
       } else if (adoptedEl.paused && !handoff.paused && shouldStartPriorityPlaybackRef.current) {
-        adoptedEl.play().catch((error) => {
-          debugError(`[VideoPlayer ${initialVideoId}] Failed to resume adopted SSR video:`, error);
-          const { handleAutoplayBlocked: onBlocked, handleError: onErr } = adoptedEventHandlersRef.current;
-          handlePlayRejection(error, () => onBlocked(onErr), onErr);
-        });
+        resumeAdoptedPlay(adoptedEl);
       }
 
       return () => {
@@ -1713,10 +1745,25 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                 shouldStartPriorityPlaybackRef.current &&
                 !isKnownAgeRestricted &&
                 !requiresAuth &&
-                video.paused
+                video.paused &&
+                !adoptedResumeInFlightRef.current
               ) {
                 video.play().catch((error) => {
+                  const isBlocked = error instanceof Error && error.name === 'NotAllowedError';
+                  if (isBlocked && !video.muted) {
+                    preservePreHydrationUnmuteRef.current = false;
+                    globalMutedRef.current = true;
+                    video.muted = true;
+                    setGlobalMuted?.(true);
+                    video.play().catch((mutedError) => {
+                      debugError(`[VideoPlayer ${videoId}] Failed muted fallback on adopted playback:`, mutedError);
+                      setIsPlaying(false);
+                      handlePlayRejection(mutedError, allowWarmingAfterPlayRefusal, handleError);
+                    });
+                    return;
+                  }
                   debugError(`[VideoPlayer ${videoId}] Failed to start adopted playback:`, error);
+                  setIsPlaying(false);
                   handlePlayRejection(error, () => handleAutoplayBlocked(handleError), handleError);
                 });
               }
