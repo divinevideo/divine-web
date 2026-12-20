@@ -1,6 +1,7 @@
 // ABOUTME: Vitest unit tests for parseImetaTag and transformVideoApiResponse
 import { describe, expect, it } from 'vitest';
 import { nip19 } from 'nostr-tools';
+import { extractVideoMetadata } from '../../src/lib/videoParser';
 import {
   addressableVideoLookup,
   isAddressableVideoRouteId,
@@ -466,6 +467,39 @@ describe('transformVideoApiResponse', () => {
     // Shared visual metadata still backfills cleanly
     expect(result?.thumbnail).toBe('https://cdn.example/poster.jpg');
     expect(result?.dim).toBe('720x1280');
+  });
+
+  it.each([
+    [
+      'Format 2 MP4 with empty optional alt',
+      [
+        ['imeta', 'url https://media.example/clip.webm', 'm video/webm'],
+        ['imeta', 'url', 'https://media.example/clip.mp4', 'm', 'video/mp4', 'alt', ''],
+      ],
+      'video/mp4',
+    ],
+    [
+      'Format 2 MP4 with parameterized codecs MIME',
+      [
+        ['imeta', 'url https://media.example/clip.webm', 'm video/webm'],
+        ['imeta', 'url', 'https://media.example/clip.mp4', 'm', 'video/mp4; codecs="avc1.42E01E"'],
+      ],
+      'video/mp4; codecs="avc1.42E01E"',
+    ],
+  ])('matches client extractVideoMetadata for WebM followed by %s', (_label, tags, expectedMime) => {
+    const event = {
+      ...baseEvent,
+      created_at: 1700000000,
+      sig: '0'.repeat(128),
+      tags,
+    };
+    const clientMeta = extractVideoMetadata(event);
+    const edgeMeta = transformVideoApiResponse({ event, stats: {} });
+
+    expect(clientMeta?.url).toBe('https://media.example/clip.mp4');
+    expect(edgeMeta?.videoUrl).toBe(clientMeta?.url);
+    expect(edgeMeta?.video_url).toBe(clientMeta?.url);
+    expect(edgeMeta?.videoMime).toBe(expectedMime);
   });
 });
 

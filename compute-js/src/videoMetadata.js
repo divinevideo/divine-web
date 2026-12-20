@@ -174,53 +174,40 @@ export function videoPageCanonicalUrl(videoId, isLegacyAlias) {
   return `https://divine.video/${isLegacyAlias ? 'v' : 'video'}/${videoId}`;
 }
 
-const NO_SPACE_VALUE_IMETA_KEYS = new Set([
-  'url',
-  'm',
-  'dim',
-  'image-dim',
-  'image',
-  'blurhash',
-  'x',
-  'hls',
-  'duration',
-  'size',
-]);
-
-function isFormat2Imeta(tag) {
-  if (tag.length < 3 || (tag.length - 1) % 2 !== 0) return false;
-  if (typeof tag[1] !== 'string' || !tag[1] || tag[1].includes(' ')) return false;
-  for (let i = 1; i < tag.length; i += 2) {
-    const key = tag[i];
-    const value = tag[i + 1];
-    if (typeof key !== 'string' || !key || key.includes(' ')) return false;
-    if (typeof value !== 'string' || !value) return false;
-    if (NO_SPACE_VALUE_IMETA_KEYS.has(key) && value.includes(' ')) return false;
-  }
-  return true;
-}
-
 export function parseImetaTag(tag) {
   if (!Array.isArray(tag) || tag[0] !== 'imeta') return {};
   const out = {};
-  if (isFormat2Imeta(tag)) {
-    // Format 2: separate key, value elements (e.g. ['imeta', 'url', 'https://...', 'alt', 'A fun clip'])
-    for (let i = 1; i < tag.length; i += 2) {
-      const key = tag[i];
-      const value = tag[i + 1];
-      if (typeof key !== 'string' || typeof value !== 'string' || !key || !value) continue;
+  const firstEntry = tag[1];
+  // Mirror src/lib/videoParser.ts: Format 1 uses space-separated "key value"
+  // elements; Format 2 uses separate key, value elements. Treat a bare
+  // malformed "url" entry followed by a "key value" pair (e.g. ['imeta', 'url', 'm video/mp4'])
+  // as Format 1 so empty entries are skipped cleanly.
+  const isMalformedBareUrlFormat1 =
+    firstEntry === 'url' && typeof tag[2] === 'string' && tag[2].includes(' ');
+  const isFormat1 =
+    (typeof firstEntry === 'string' && firstEntry.includes(' '))
+    || isMalformedBareUrlFormat1;
+
+  if (isFormat1) {
+    for (let i = 1; i < tag.length; i++) {
+      const entry = tag[i];
+      if (typeof entry !== 'string') continue;
+      const space = entry.indexOf(' ');
+      if (space === -1) continue;
+      const key = entry.slice(0, space);
+      const value = entry.slice(space + 1);
+      if (!key || !value) continue;
       out[key] = value;
     }
     return out;
   }
-  for (let i = 1; i < tag.length; i++) {
-    const entry = tag[i];
-    if (typeof entry !== 'string') continue;
-    const space = entry.indexOf(' ');
-    if (space === -1) continue;
-    const key = entry.slice(0, space);
-    const value = entry.slice(space + 1);
-    if (!key || !value) continue;
+
+  // Format 2: separate key, value elements — skip empty optional fields
+  // without rejecting the whole tag (mirrors src/lib/videoParser.ts).
+  for (let i = 1; i < tag.length; i += 2) {
+    const key = tag[i];
+    const value = tag[i + 1];
+    if (typeof key !== 'string' || typeof value !== 'string' || !key || !value) continue;
     out[key] = value;
   }
   return out;
