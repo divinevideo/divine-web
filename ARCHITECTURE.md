@@ -91,9 +91,10 @@ when it names the same account as the last one (the audience of keycast's UCAN
 access token). An expired hosted session is kept, so the account's minor status
 still fails closed (a "not protected" answer stops counting once the token
 expires), but its token is no longer sent: the status check and the hosted signer
-both stop until a renewal brings a new one. A refresh token the
-login server refuses is forgotten, and one that could not be checked is kept and
-tried again no sooner than a minute later. The extension check
+both stop until a renewal brings a new one. While that renewal runs, the account
+stays pending; only when it fails does the page act signed out or use another
+saved login. A refresh token the login server refuses is forgotten, and one that
+could not be checked is kept and tried again a minute later. The extension check
 (`useNip07Availability`) is shared by the whole app and looks again on focus, on
 tab switch, and when a component mounts, so a slow extension still signs the
 page in. It ignores the app's own hosted signer, which is also installed as

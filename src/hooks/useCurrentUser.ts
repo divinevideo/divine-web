@@ -49,12 +49,13 @@ function isSameHostedAccount(tokenA: string, tokenB: string): boolean {
 
 export function useCurrentUser() {
   const { logins } = useNostrLogin();
-  const { getValidToken, isExpired } = useDivineSession();
+  const { getValidToken, isExpired, isRenewing, session } = useDivineSession();
   const token = getValidToken();
   const [jwtResolution, setJwtResolution] = useState<JwtResolution>();
   // A resolution outlives its token only to mark the next one as a renewal of
-  // the same session. Once the session ends, a later token is a new sign-in.
-  if (!token && jwtResolution) {
+  // the same session, also while that renewal is still under way. Once the
+  // session ends, a later token is a new sign-in.
+  if (!token && !isRenewing && jwtResolution) {
     setJwtResolution(undefined);
   }
   const jwtSigner = useMemo(() => (
@@ -156,11 +157,13 @@ export function useCurrentUser() {
   }, [jwtPubkey, jwtSigner]);
 
   const users = useMemo(
-    () => selectCurrentUsers({ hasToken: !!token, jwtUser, jwtError, manualUsers }),
-    [token, jwtUser, jwtError, manualUsers],
+    // A hosted account being renewed is still the current one, so no other
+    // login takes its place meanwhile.
+    () => selectCurrentUsers({ hasToken: !!token || isRenewing, jwtUser, jwtError, manualUsers }),
+    [token, isRenewing, jwtUser, jwtError, manualUsers],
   );
 
-  const isResolvingJwt = isJwtResolving({
+  const isResolvingJwt = isRenewing || isJwtResolving({
     hasSigner: !!jwtSigner,
     jwtPubkey,
     jwtError,
@@ -170,13 +173,14 @@ export function useCurrentUser() {
   // Sign-in is still loading, not logged out: a hosted session is resolving,
   // or the saved login that would be current is waiting for its extension.
   const isAuthPending = !user && (isResolvingJwt || isExtensionPending);
-  // The hosted session already signed in here is resolving a renewed token for
-  // the same account: still pending, but for the account already on screen, not
-  // a new sign-in. A token for another account, or one that doesn't name its
-  // account, is a new sign-in.
+  // The hosted session already signed in here is being renewed, or is resolving
+  // the renewed token for the same account: still pending, but for the account
+  // already on screen, not a new sign-in. A token for another account, or a new
+  // one that doesn't name its account, is a new sign-in.
+  const sessionToken = isRenewing ? session?.token : token;
   const isRenewingSession =
-    isResolvingJwt && !!token && !!jwtResolution && 'pubkey' in jwtResolution
-    && isSameHostedAccount(jwtResolution.token, token);
+    isResolvingJwt && !!sessionToken && !!jwtResolution && 'pubkey' in jwtResolution
+    && (jwtResolution.token === sessionToken || isSameHostedAccount(jwtResolution.token, sessionToken));
   const signer = useMemo(() => getSafeUserSigner(user), [user]);
   const author = useAuthor(user?.pubkey);
   const isHostedAccount = !!user?.pubkey && user.pubkey === jwtPubkey;

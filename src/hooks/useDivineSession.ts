@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { getJWTExpiration } from '@/lib/jwtDecode';
 import { setJwtCookie } from '@/lib/crossSubdomainAuth';
-import { refreshDivineSession } from '@/lib/divineLogin';
+import { msUntilDivineRenewal, refreshDivineSession } from '@/lib/divineLogin';
 
 // Legacy key names stay in place so existing hosted-login sessions survive this rename.
 const TOKEN_KEY = 'keycast_jwt_token';
@@ -58,6 +58,13 @@ export function useDivineSession() {
     isExpiringSoon: false,
     needsReauth: false,
   });
+
+  // The token whose last renewal attempt ended without a new one.
+  const [unrenewedToken, setUnrenewedToken] = useState<string | null>(null);
+  // The token has expired, but its renewal is running or about to start. Worked
+  // out while rendering, so a component that mounts meanwhile agrees at once.
+  const isRenewing = !!token && !!expiration && !rememberMe && Date.now() > expiration
+    && unrenewedToken !== token && msUntilDivineRenewal() === 0;
 
   // Update state when storage values change
   useEffect(() => {
@@ -228,15 +235,25 @@ export function useDivineSession() {
         return;
       }
       inFlight = true;
+      clearTimeout(timer);
       try {
         const newToken = await refreshDivineSession();
-        if (!cancelled && newToken && newToken !== token) {
+        if (cancelled) return;
+        if (newToken && newToken !== token) {
           refreshSession(newToken);
+          return;
         }
       } catch {
         // Refresh unavailable or failed — leave the existing session untouched.
       } finally {
         inFlight = false;
+      }
+      if (cancelled) return;
+      setUnrenewedToken(token);
+      // A refresh token that could not be checked rests before its next attempt.
+      const msUntilRetry = msUntilDivineRenewal();
+      if (msUntilRetry) {
+        timer = setTimeout(() => { void attemptRefresh(); }, msUntilRetry);
       }
     };
 
@@ -248,8 +265,8 @@ export function useDivineSession() {
       timer = setTimeout(() => { void attemptRefresh(); }, msUntilRefresh);
     }
 
-    // Background tabs throttle setTimeout, so the pre-expiry timer can drift past
-    // expiry while the tab is hidden. When the tab becomes visible again, re-check
+    // Background tabs throttle setTimeout and a sleeping computer can stop it, so
+    // the pre-expiry timer can drift past expiry. When someone comes back, re-check
     // and renew if we're at/within the refresh window. Cheap when far from expiry:
     // the SDK returns cached creds without a network call and the guard above
     // skips applying an unchanged token.
@@ -263,6 +280,7 @@ export function useDivineSession() {
       }
     };
     document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
 
     return () => {
       cancelled = true;
@@ -270,8 +288,11 @@ export function useDivineSession() {
         clearTimeout(timer);
       }
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
     };
-  }, [token, expiration, refreshSession]);
+    // `isRenewing` is here so that a render which finds the token expired starts
+    // the renewal it reports, whatever caused that render.
+  }, [token, expiration, refreshSession, isRenewing]);
 
   /**
    * Clear *this origin's* session keys.
@@ -315,6 +336,7 @@ export function useDivineSession() {
 
   return {
     ...state,
+    isRenewing,
     saveSession,
     refreshSession,
     clearSession,

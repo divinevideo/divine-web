@@ -13,7 +13,7 @@ vi.mock('@divinevideo/login', async (importOriginal) => {
   };
 });
 
-import { refreshDivineSession } from './divineLogin';
+import { msUntilDivineRenewal, refreshDivineSession } from './divineLogin';
 
 describe('refreshDivineSession', () => {
   beforeEach(() => {
@@ -136,6 +136,27 @@ describe('refreshDivineSession against the real SDK (#818)', () => {
       await expect(refreshDivineSession(vi.fn().mockResolvedValue(reply(200, {
         bunker_url: 'bunker://x', access_token: 'renewed', refresh_token: 'next', expires_in: 3600,
       })))).resolves.toBe('renewed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says when the session can be renewed', async () => {
+    await refreshDivineSession(vi.fn());
+    expect(msUntilDivineRenewal()).toBeNull();
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await seedSession('timed');
+      expect(msUntilDivineRenewal()).toBe(0);
+
+      const failing = refreshDivineSession(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+      expect(msUntilDivineRenewal()).toBe(0);
+      await failing;
+      expect(msUntilDivineRenewal()).toBe(60_000);
+
+      vi.setSystemTime(Date.now() + 60_000);
+      expect(msUntilDivineRenewal()).toBe(0);
     } finally {
       vi.useRealTimers();
     }

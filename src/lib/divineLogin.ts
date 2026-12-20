@@ -245,6 +245,17 @@ async function renewStoredSession(fetchImpl: typeof fetch = fetch): Promise<stri
   return null;
 }
 
+/**
+ * How long until the hosted session can be renewed: 0 when a renewal is running
+ * or can start now, null when this origin has no refresh token to renew it with.
+ */
+export function msUntilDivineRenewal(): number | null {
+  if (inFlightRefresh) return 0;
+  const refreshToken = createClient().oauth.getSession()?.refreshToken;
+  if (!refreshToken) return null;
+  return restingRefresh?.refreshToken === refreshToken ? Math.max(0, restingRefresh.until - Date.now()) : 0;
+}
+
 export async function refreshDivineSession(
   fetchImpl?: typeof fetch,
 ): Promise<string | null> {
