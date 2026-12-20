@@ -5,6 +5,7 @@ import { DivineRpc } from '@divinevideo/login';
 import type { NostrEvent, NostrSigner } from '@nostrify/nostrify';
 
 import { DIVINE_LOGIN_ORIGIN } from './divineLoginOrigin';
+import { getJWTExpiration } from './jwtDecode';
 
 type DivineRpcUnsignedEvent = Parameters<DivineRpc['signEvent']>[0];
 
@@ -54,6 +55,12 @@ export class DivineJWTSigner implements NostrSigner {
   };
 
   private async run<T>(operation: (rpc: DivineRpc) => Promise<T>, timeoutMessage: string): Promise<T> {
+    // The server refuses every call made with an expired token (#818)
+    const expiresAt = getJWTExpiration(this.token);
+    if (expiresAt !== null && Date.now() >= expiresAt) {
+      throw new Error('Divine session expired');
+    }
+
     try {
       return await operation(this.rpc);
     } catch (error) {

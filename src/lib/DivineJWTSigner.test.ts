@@ -220,4 +220,14 @@ describe('DivineJWTSigner', () => {
       })
     );
   });
+
+  it('sends nothing once its token has expired (#818)', async () => {
+    const payload = btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 1 }));
+    const signer = new DivineJWTSigner({ token: `header.${payload}.signature` });
+
+    await expect(signer.getPublicKey()).rejects.toThrow('Divine session expired');
+    await expect(signer.signEvent({ kind: 1, content: '', tags: [], created_at: 1 })).rejects.toThrow('Divine session expired');
+    await expect(signer.nip44.decrypt(mockPubkey, 'x')).rejects.toThrow('Divine session expired');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });
