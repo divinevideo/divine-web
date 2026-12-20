@@ -1018,6 +1018,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setCurrentUrlIndex(currentUrlIndex + 1);
         setIsLoading(true);
         setHasError(false);
+      } else if (hlsRef.current) {
+        // hls.js sees this media error too. It recovers, or reports a fatal error
+        // whose handler plays the MP4.
+        verboseLog(`[VideoPlayer ${videoId}] Media error while hls.js is attached, waiting for hls.js`);
+        setIsLoading(true);
+        setHasError(false);
       } else {
         debugError(`[VideoPlayer ${videoId}] All URLs failed, no more fallbacks`);
         setIsLoading(false);

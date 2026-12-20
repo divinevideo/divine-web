@@ -505,6 +505,28 @@ describe('VideoPlayer', () => {
       return video;
     };
 
+    it('leaves a media error at the last URL to hls.js while it is attached', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const onError = vi.fn();
+      const src = 'https://example.com/hls-media-error.mp4';
+      const { container } = render(
+        <VideoPlayer videoId="hls-media-error" src={src} hlsUrl="https://example.com/hls-media-error.m3u8" onError={onError} />
+      );
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const video = getVideo(container);
+
+      // hls.js sees the same error: it recovers, or its fatal error plays the MP4.
+      fireEvent.error(video);
+      await act(async () => {});
+      expect(onError).not.toHaveBeenCalled();
+      expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
+
+      act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { fatal: true }));
+      await waitFor(() => expect(video.getAttribute('src')).toBe(src));
+      fireEvent.error(video);
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    });
+
     it('plays the MP4 and does not load HLS again after the server refuses it with a 422', async () => {
       hlsTestState.isSupported.mockReturnValue(true);
       const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
