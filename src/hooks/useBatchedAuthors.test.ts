@@ -109,6 +109,20 @@ describe('useBatchedAuthors', () => {
     expect(mockNostrQuery).not.toHaveBeenCalled();
   });
 
+  it('asks the relay when the REST call times out, even if the engine calls it an abort', async () => {
+    const timedOut = AbortSignal.abort(new DOMException('Timed out', 'TimeoutError'));
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timedOut);
+    vi.mocked(global.fetch).mockRejectedValueOnce(new DOMException('Fetch is aborted', 'AbortError'));
+
+    const { result } = renderHook(() => useBatchedAuthors(['pubkey-1']), { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockNostrQuery).toHaveBeenCalledTimes(1);
+    expect(mockReportFunnelcakeFallback).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ isTimeout: true }),
+    }));
+  });
+
   it('propagates lud06 from POST /api/users/bulk', async () => {
     vi.mocked(global.fetch).mockResolvedValueOnce({
       ok: true,

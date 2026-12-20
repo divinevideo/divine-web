@@ -1730,7 +1730,7 @@ describe('funnelcakeClient', () => {
         (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new DOMException('Aborted', 'AbortError'));
 
         await expect(client[name](API_URL, ['a'.repeat(64)], new AbortController().signal))
-          .rejects.toMatchObject({ name: 'FunnelcakeApiError' });
+          .rejects.toMatchObject({ name: 'FunnelcakeApiError', isTimeout: true });
         expect(health.recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
         expect(health.releaseFunnelcakeProbe).not.toHaveBeenCalled();
       },
