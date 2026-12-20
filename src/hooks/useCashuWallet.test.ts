@@ -853,14 +853,16 @@ describe('a standing check made after its caller rendered', () => {
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
-  it.each(['another account signs in', 'the hosted session is renewed'])(
+  it.each(['another account signs in', 'the hosted session is renewed', 'the same key signs in as a hosted account'])(
     'answers unknown when %s after the caller rendered',
     async (change) => {
       const { result, rerender } = renderHook(() => useCashuWallet());
       const { confirmStanding } = result.current;
 
       if (change === 'another account signs in') mocks.pubkey = 'bb'.repeat(32);
-      else mocks.signer = {};
+      else if (change === 'the hosted session is renewed') mocks.signer = {};
+      // Kept apart from a signer change, so the kind of sign-in is compared on its own.
+      else mocks.hosted = true;
       rerender();
 
       expect(await confirmStanding()).toBe('unknown');
