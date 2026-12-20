@@ -491,6 +491,94 @@ describe('VideoPlayer', () => {
         expect(onError).toHaveBeenCalledTimes(1);
       });
     });
+
+    const refuseManifest = () => {
+      const hls = hlsTestState.instances[hlsTestState.instances.length - 1];
+      act(() => hls.handlers.hlsError[0]('hlsError', { fatal: true, response: { code: 422 } }));
+    };
+    const getVideo = (container: HTMLElement) => {
+      const video = container.querySelector('video');
+      if (!video) throw new Error('expected rendered video element');
+      return video;
+    };
+
+    it('plays the MP4 and does not load HLS again after the server refuses it with a 422', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const playback = useVideoPlayback();
+      const original = `https://media.divine.video/${'1a'.repeat(32)}`;
+      const props = { src: original, hlsUrl: `${original}/hls/master.m3u8` };
+
+      await vi.mocked(useVideoPlayback).withImplementation(() => ({ ...playback, activeVideoId: 'hls-422' }), async () => {
+        const { container, unmount } = render(<VideoPlayer videoId="hls-422" {...props} />);
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        const video = getVideo(container);
+        const play = vi.spyOn(video, 'play');
+        refuseManifest();
+
+        await waitFor(() => expect(video.src).toBe(`${original}/720p.mp4`));
+        expect(play).toHaveBeenCalled();
+
+        fireEvent.error(video);
+        await waitFor(() => expect(video.src).toBe(original));
+        expect(hlsTestState.instances).toHaveLength(1);
+        unmount();
+      });
+
+      // A later player for the same video goes straight to the MP4.
+      const { container } = render(<VideoPlayer videoId="hls-422-again" {...props} />);
+      await waitFor(() => expect(getVideo(container).src).toContain(original));
+      expect(hlsTestState.instances).toHaveLength(1);
+    });
+
+    it('loads HLS again in a later player after a server error', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const original = `https://media.divine.video/${'2b'.repeat(32)}`;
+      const props = { src: original, hlsUrl: `${original}/hls/master.m3u8` };
+
+      const { unmount } = render(<VideoPlayer videoId="hls-500" {...props} />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { fatal: true, response: { code: 500 } }));
+      unmount();
+
+      render(<VideoPlayer videoId="hls-500-again" {...props} />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
+    });
+
+    it('still tries HLS for a video that has nothing else to play', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const manifest = `https://media.divine.video/${'3c'.repeat(32)}/hls/master.m3u8`;
+
+      const { unmount } = render(<VideoPlayer videoId="hls-only" src={manifest} hlsUrl={manifest} />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      refuseManifest();
+      unmount();
+
+      render(<VideoPlayer videoId="hls-only-again" src={manifest} hlsUrl={manifest} />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
+    });
+
+    it('plays the MP4 after native HLS is refused with a 422', async () => {
+      const original = `https://media.divine.video/${'4d'.repeat(32)}`;
+      const manifest = `${original}/hls/master.m3u8`;
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: false, status: 422 });
+      const canPlayType = vi
+        .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+        .mockImplementation((type: string) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+
+      try {
+        const { container } = render(<VideoPlayer videoId="native-422" src={original} hlsUrl={manifest} />);
+        const video = getVideo(container);
+        await waitFor(() => expect(video.getAttribute('src')).toBe(manifest));
+
+        fireEvent.error(video);
+
+        await waitFor(() => expect(video.getAttribute('src')).toBe(`${original}/720p.mp4`));
+      } finally {
+        canPlayType.mockRestore();
+      }
+    });
   });
 
   it('keeps the poster visible until HLS has frame data', async () => {

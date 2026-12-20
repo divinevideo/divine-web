@@ -522,11 +522,8 @@ export function shouldDropHandledMediaHttpClientEvent(event: SentryEventLike): b
     return true;
   }
 
+  // Not every video has an HLS copy (404) or can be converted to one (422).
+  // The player then uses the MP4.
   const method = toSafeString(event.request?.method)?.toUpperCase();
-
-  if (statusCode === 404) {
-    return (method === 'GET' || method === 'HEAD') && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
-  }
-
-  return method === 'HEAD' && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
+  return (method === 'GET' || method === 'HEAD') && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
 }

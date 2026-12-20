@@ -44,7 +44,7 @@ import { buildVideoNavigationUrl, type VideoNavigationContext } from '@/hooks/us
 import { useToast } from '@/hooks/useToast';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
-import { getInitialHlsUrl, isClassicVineVideo } from '@/lib/divineMediaUrls';
+import { getInitialHlsUrl, isClassicVineVideo, isHlsUnavailable } from '@/lib/divineMediaUrls';
 import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
@@ -187,10 +187,10 @@ export function VideoCard({
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
   const [mp4Failed, setMp4Failed] = useState(false);
   // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
-  const hlsFallbackUrl = mp4Failed && video.videoUrl?.includes('media.divine.video')
+  const hlsFallbackUrl = video.videoUrl?.includes('media.divine.video')
     ? video.hlsUrl || getOptimalVideoUrl(video.videoUrl)
     : undefined;
-  const effectiveHlsUrl = getInitialHlsUrl(video) || hlsFallbackUrl;
+  const effectiveHlsUrl = getInitialHlsUrl(video) || (mp4Failed ? hlsFallbackUrl : undefined);
   const { user: currentUser } = useCurrentUser();
   // Determine layout: use prop if provided, otherwise always vertical (text below video)
   const effectiveLayout = layout ?? 'vertical';
@@ -532,7 +532,7 @@ export function VideoCard({
   const handleVideoError = () => {
     setShowThumbnailDuringStartup(false);
     // If MP4 failed and we haven't tried HLS yet, retry with HLS fallback
-    if (!mp4Failed && !effectiveHlsUrl && video.videoUrl?.includes('media.divine.video')) {
+    if (!mp4Failed && !effectiveHlsUrl && hlsFallbackUrl && !isHlsUnavailable(hlsFallbackUrl)) {
       setMp4Failed(true);
     } else {
       setVideoError(true);

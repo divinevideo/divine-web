@@ -412,6 +412,10 @@ its rendition is ready.
 The feed player and its prefetch try the faststart 480p MP4 first for migrated
 Vine archive clips (720p for modern Divine uploads), falling back to the
 original blob and remembering unavailable renditions for ten minutes.
+An HLS playlist the media server refuses with a 422 cannot be made, so players
+skip it for ten minutes too, unless the video has no other source.
+`checkMediaAuth` shares concurrent checks of a URL and reuses failed answers for
+ten minutes and successful ones for one.
 The feed warms upcoming progressive videos one request at a time once its active
 player has started, paused, or reached a playback error or age gate. The warmer
 tracks the active playback ID so inline and fullscreen players cannot release each

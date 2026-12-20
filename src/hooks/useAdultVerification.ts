@@ -4,6 +4,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useProtectedMinorStatus } from '@/hooks/useProtectedMinorStatus';
+import { createExpiringCache } from '@/lib/expiringCache';
 import { createMediaViewerAuthHeader } from '@/lib/mediaViewerAuth';
 
 const STORAGE_KEY = 'adult-verification-confirmed';
@@ -154,10 +155,45 @@ export function useAdultVerification(): AdultVerificationState {
   };
 }
 
+interface MediaAuthResult {
+  authorized: boolean;
+  status: number;
+}
+
+const FAILED_CHECK_TTL_MS = 10 * 60 * 1000;
+/** Short, so that a video that becomes age-restricted soon shows its age check. */
+const PASSED_CHECK_TTL_MS = 60 * 1000;
+
+const recentMediaChecks = createExpiringCache<MediaAuthResult>(500);
+const mediaChecksInFlight = new Map<string, Promise<MediaAuthResult>>();
+
 /**
- * Check if a URL returned a 401/403 by making a HEAD request
+ * Check if a URL returned a 401/403 by making a HEAD request.
+ *
+ * Checks of the same URL share one request and reuse a recent answer. The
+ * request carries no credentials, so signing in does not change the answer.
  */
-export async function checkMediaAuth(url: string): Promise<{ authorized: boolean; status: number }> {
+export async function checkMediaAuth(url: string): Promise<MediaAuthResult> {
+  const recent = recentMediaChecks.get(url);
+  if (recent) return recent;
+
+  const inFlight = mediaChecksInFlight.get(url);
+  if (inFlight) return inFlight;
+
+  const check = requestMediaAuth(url)
+    .then((result) => {
+      // Status 0 is a network error, which says nothing about the media.
+      if (result.status !== 0) {
+        recentMediaChecks.set(url, result, result.authorized ? PASSED_CHECK_TTL_MS : FAILED_CHECK_TTL_MS);
+      }
+      return result;
+    })
+    .finally(() => mediaChecksInFlight.delete(url));
+  mediaChecksInFlight.set(url, check);
+  return check;
+}
+
+async function requestMediaAuth(url: string): Promise<MediaAuthResult> {
   try {
     const response = await fetch(url, {
       method: 'HEAD',

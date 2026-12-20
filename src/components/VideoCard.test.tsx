@@ -8,6 +8,7 @@ import type {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nip19 } from 'nostr-tools';
 import type { ParsedVideoData } from '@/types/video';
+import { markHlsUnavailable } from '@/lib/divineMediaUrls';
 import { initializeI18n } from '@/lib/i18n';
 import { VideoCard } from './VideoCard';
 
@@ -939,6 +940,23 @@ describe('VideoCard', () => {
     render(<VideoCard video={video} />);
 
     expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', video.videoUrl);
+  });
+
+  it('falls back to HLS when the MP4 fails, unless that stream is known to be missing', () => {
+    const videoUrl = `https://media.divine.video/${'5e'.repeat(32)}`;
+    const hlsUrl = `${videoUrl}/hls/master.m3u8`;
+    const video = makeVideo({ videoUrl, hlsUrl, duration: 6 });
+    const fail = () => fireEvent.click(screen.getByRole('button', { name: `fail-video-${video.id}` }));
+
+    const first = render(<VideoCard video={video} />);
+    fail();
+    expect(screen.getByTestId(`video-player-${video.id}`)).toHaveAttribute('data-hls-url', hlsUrl);
+    first.unmount();
+
+    markHlsUnavailable(hlsUrl);
+    render(<VideoCard video={video} />);
+    fail();
+    expect(screen.queryByTestId(`video-player-${video.id}`)).not.toBeInTheDocument();
   });
 
   it('renders the native playback total instead of raw loop count', () => {
