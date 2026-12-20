@@ -149,6 +149,19 @@ describe('useFollowing', () => {
     expect(result.current.error).toEqual(new Error('Follow-list search unavailable'));
   });
 
+  it('waits 15 seconds for a page rather than the shared 5-second timeout', async () => {
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
+    try {
+      global.fetch = vi.fn(async () => Response.json({ following: ['b'.repeat(64)], total: 1 })) as unknown as typeof fetch;
+      const { result } = renderHook(() => useFollowing(PUBKEY), { wrapper });
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      expect(timeoutSpy.mock.calls).toEqual([[15_000]]);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
   it('closes the circuit when its request is the recovery probe', async () => {
     const apiUrl = API_CONFIG.funnelcake.baseUrl;
     const outageStart = Date.now() - 60_000;

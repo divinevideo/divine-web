@@ -8,6 +8,9 @@ import { funnelcakeRequest } from '@/lib/funnelcakeClient';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
 
 const PAGE_SIZE = 50;
+// A page can take several seconds, and a timeout counts against the shared
+// circuit breaker, so wait longer than the default 5 seconds
+const FOLLOW_LIST_TIMEOUT_MS = 15_000;
 
 interface FollowersResponse {
   pubkeys: string[];
@@ -33,7 +36,7 @@ async function fetchUserFollowers(
     limit: options.limit || undefined,
     offset: options.offset || undefined,
     q: options.query || undefined,
-  }, signal);
+  }, signal, FOLLOW_LIST_TIMEOUT_MS);
 
   // Handle different response formats
   const data: FollowListPayload = Array.isArray(payload) ? { pubkeys: payload } : payload;

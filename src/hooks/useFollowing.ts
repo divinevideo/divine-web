@@ -27,6 +27,9 @@ type FollowListPayload = Partial<Omit<FollowingResponse, 'has_more'>> & { follow
  * on screen to say so.
  */
 const FOLLOWING_PAGE_SIZE = 100;
+// A page can take several seconds, and a timeout counts against the shared
+// circuit breaker, so wait longer than the default 5 seconds
+const FOLLOW_LIST_TIMEOUT_MS = 15_000;
 
 async function fetchFollowingPage(
   apiUrl: string,
@@ -39,7 +42,7 @@ async function fetchFollowingPage(
     limit: FOLLOWING_PAGE_SIZE,
     offset,
     q: query || undefined,
-  }, signal);
+  }, signal, FOLLOW_LIST_TIMEOUT_MS);
 
   // Handle different response formats
   const data: FollowListPayload = Array.isArray(payload) ? { pubkeys: payload } : payload;
