@@ -83,10 +83,14 @@ function accountForm(platform: string, identity: string): string {
 }
 
 /**
- * Whether two spellings name one account, as the verifier decides when it
- * checks whether a list still holds a sign-in (listHoldsClaim in its
+ * Whether two spellings name one account. It follows the verifier's check of
+ * whether a list still holds a sign-in (listHoldsClaim in its
  * src/oauth/unlink-proof.ts): a leading @ dropped where it drops one, a YouTube
- * handle given its @, and letter case ignored.
+ * handle given its @, and letter case ignored. A YouTube channel is read as
+ * tidyYouTubeIdentity reads it, which also matches spellings the verifier keeps
+ * apart (an older channel/UC… entry, a link without https://). It holds no
+ * sign-in record under those, so treating them as one account clears nothing
+ * it would have cleared.
  */
 export function namesSameAccount(platform: string, a: string, b: string): boolean {
   const name = canonicalPlatform(platform);
