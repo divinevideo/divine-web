@@ -17,7 +17,7 @@ const OTHER_RELAYS_GRACE_MS = 1_000;
 /** A relay sends only the newest this many per filter, so a full page means there may be more. */
 const PAGE_SIZE = 100;
 const MAX_PAGES = 10;
-const LIKE_CONTENTS = ['+', '❤️', '👍'];
+const LIKE_CONTENTS = ['', '+', '❤️', '👍'];
 
 export interface InteractionSource {
   nostr: RelaySource & {
@@ -156,6 +156,11 @@ function interactionFilters(userPubkey: string, videos: InteractionTarget[]): No
 
 function isAbout(event: NostrEvent, video: InteractionTarget): boolean {
   const reference = referenceOf(video);
+  if (event.kind === 7) {
+    const targetId = event.tags.filter(([name]) => name === 'e').pop()?.[1];
+    return targetId === video.id || (!!video.vineId && event.tags.some(([name, value]) =>
+      name === 'a' && value === reference));
+  }
   return event.tags.some(([name, value]) =>
     (name === 'e' && value === video.id) || (name === 'a' && value === reference));
 }

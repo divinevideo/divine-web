@@ -73,6 +73,15 @@ describe('readVideoInteractions', () => {
     expect(interactions.get('v2')).toEqual({ ...NONE, hasLiked: true, likeEventId: 'like-2' });
   });
 
+  it('counts a reaction only for the final event tag, not the thread ancestor', async () => {
+    const interactions = await read(makeSource({ main: [
+      event('reply-like', 7, [['e', 'v1'], ['e', 'v2'], ['p', VIEWER]]),
+    ] }));
+
+    expect(interactions.get('v1')).toEqual(NONE);
+    expect(interactions.get('v2')?.likeEventId).toBe('reply-like');
+  });
+
   it('ignores deleted likes and reactions that are not likes', async () => {
     const interactions = await read(makeSource({ main: [
       event('like-1', 7, [['e', 'v1']]),

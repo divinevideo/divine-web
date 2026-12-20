@@ -622,9 +622,9 @@ describe('useOptimisticLike', () => {
     expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'signed-like-id' });
   });
 
-  it('only fills in the heart when the check finds the video is already liked', async () => {
+  it.each(['+', ''])('fills in the heart without republishing an existing %j like', async (content) => {
     const { queryClient, Wrapper } = createHarness();
-    mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
+    mainRelay.read.mockImplementation(ofKind(7, [{ ...likeOnRelay, content }]));
     const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
 
     await act(async () => { await result.current.toggleLike(TAP); });
