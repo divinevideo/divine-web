@@ -507,4 +507,171 @@ describe('ssrVideoHandoff', () => {
     expect(document.querySelector('[data-divine-ssr-video-park="true"]')).toBeNull();
     expect(peekSsrVideoHandoff()).toBeNull();
   });
+
+  it('resumes a previously playing parked clip muted before a lazy route resolves when appendChild pauses synchronously or asynchronously, catches refusals, keeps paused clips paused, and removes listeners on adoption/disposal', async () => {
+    vi.useFakeTimers();
+
+    // 1. Synchronous pause during appendChild while lazy route is still downloading
+    const rootSync = document.createElement('div');
+    const syncVideo = document.createElement('video');
+    syncVideo.id = 'divine-ssr-video';
+    syncVideo.setAttribute('data-video-id', 'video-sync-pause');
+    syncVideo.src = 'https://media.divine.video/sync-pause/720p.mp4';
+    syncVideo.muted = false;
+    let syncPaused = false;
+    Object.defineProperty(syncVideo, 'paused', { get: () => syncPaused, configurable: true });
+    let syncPlayCalls = 0;
+    let mutedWhenPlayCalled: boolean | null = null;
+    syncVideo.play = () => {
+      syncPlayCalls += 1;
+      mutedWhenPlayCalled = syncVideo.muted;
+      syncPaused = false;
+      // Reject to prove refusal while parked is caught without unhandled rejection
+      return Promise.reject(new DOMException('Blocked', 'NotAllowedError'));
+    };
+    rootSync.appendChild(syncVideo);
+    document.body.appendChild(rootSync);
+
+    const origAppend = Element.prototype.appendChild;
+    const appendSpy = vi.spyOn(Element.prototype, 'appendChild').mockImplementation(function <T extends Node>(this: Element, child: T): T {
+      if (child === (syncVideo as unknown as Node)) {
+        syncPaused = true;
+      }
+      return origAppend.call(this, child) as T;
+    });
+
+    let resolveSyncLazy!: (mod: { default: React.ComponentType }) => void;
+    const SyncLazyRoute = lazy(
+      () => new Promise<{ default: React.ComponentType }>((resolve) => {
+        resolveSyncLazy = resolve;
+      }),
+    );
+
+    try {
+      captureSsrVideoHandoff(rootSync);
+    } finally {
+      appendSpy.mockRestore();
+    }
+
+    const { unmount: unmountSync } = render(
+      React.createElement(
+        Suspense,
+        { fallback: React.createElement(SsrVideoHandoffFallback) },
+        React.createElement(SyncLazyRoute),
+      ),
+    );
+
+    // Resumed muted while still parked BEFORE lazy import resolves
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(syncPlayCalls).toBe(1);
+    expect(mutedWhenPlayCalled).toBe(true);
+
+    // Resolve and claim -> no lingering pause listener
+    const claimedSync = claimSsrVideoHandoff(
+      ['https://media.divine.video/sync-pause/720p.mp4'],
+      'video-sync-pause',
+    );
+    expect(claimedSync?.handoff.element).toBe(syncVideo);
+    syncPaused = true;
+    syncVideo.dispatchEvent(new Event('pause'));
+    expect(syncPlayCalls).toBe(1);
+
+    await act(async () => {
+      resolveSyncLazy({ default: () => null });
+      await Promise.resolve();
+    });
+    unmountSync();
+
+    // 2. Asynchronous pause fired after appendChild while lazy route is still downloading
+    const rootAsync = document.createElement('div');
+    const asyncVideo = document.createElement('video');
+    asyncVideo.id = 'divine-ssr-video';
+    asyncVideo.setAttribute('data-video-id', 'video-async-pause');
+    asyncVideo.src = 'https://media.divine.video/async-pause/720p.mp4';
+    asyncVideo.muted = false;
+    let asyncPaused = false;
+    Object.defineProperty(asyncVideo, 'paused', { get: () => asyncPaused, configurable: true });
+    let asyncPlayCalls = 0;
+    let asyncMutedWhenPlayed: boolean | null = null;
+    asyncVideo.play = () => {
+      asyncPlayCalls += 1;
+      asyncMutedWhenPlayed = asyncVideo.muted;
+      asyncPaused = false;
+      return Promise.resolve();
+    };
+    rootAsync.appendChild(asyncVideo);
+    document.body.appendChild(rootAsync);
+
+    captureSsrVideoHandoff(rootAsync);
+
+    let resolveAsyncLazy!: (mod: { default: React.ComponentType }) => void;
+    const AsyncLazyRoute = lazy(
+      () => new Promise<{ default: React.ComponentType }>((resolve) => {
+        resolveAsyncLazy = resolve;
+      }),
+    );
+    const { unmount: unmountAsync } = render(
+      React.createElement(
+        Suspense,
+        { fallback: React.createElement(SsrVideoHandoffFallback) },
+        React.createElement(AsyncLazyRoute),
+      ),
+    );
+
+    expect(asyncPlayCalls).toBe(0);
+    // Browser asynchronously pauses the reparented clip before lazy import resolves
+    asyncPaused = true;
+    asyncVideo.dispatchEvent(new Event('pause'));
+    expect(asyncPlayCalls).toBe(1);
+    expect(asyncMutedWhenPlayed).toBe(true);
+
+    // Adoption removes listener; subsequent user pause must not trigger parked resume
+    claimSsrVideoHandoff(['https://media.divine.video/async-pause/720p.mp4'], 'video-async-pause');
+    asyncPaused = true;
+    asyncVideo.dispatchEvent(new Event('pause'));
+    expect(asyncPlayCalls).toBe(1);
+
+    await act(async () => {
+      resolveAsyncLazy({ default: () => null });
+      await Promise.resolve();
+    });
+    unmountAsync();
+
+    // 3. Previously paused clip stays paused and never calls play() while parked
+    const rootPaused = document.createElement('div');
+    const pausedVideo = document.createElement('video');
+    pausedVideo.id = 'divine-ssr-video';
+    pausedVideo.src = 'https://media.divine.video/already-paused/720p.mp4';
+    Object.defineProperty(pausedVideo, 'paused', { value: true, configurable: true });
+    const pausedPlaySpy = vi.fn(() => Promise.resolve());
+    pausedVideo.play = pausedPlaySpy;
+    rootPaused.appendChild(pausedVideo);
+    document.body.appendChild(rootPaused);
+
+    captureSsrVideoHandoff(rootPaused);
+    pausedVideo.dispatchEvent(new Event('pause'));
+    expect(pausedPlaySpy).not.toHaveBeenCalled();
+
+    // 4. Disposal detaches async pause listener before pausing/tearing down
+    const rootDispose = document.createElement('div');
+    const disposeVideo = document.createElement('video');
+    disposeVideo.id = 'divine-ssr-video';
+    disposeVideo.src = 'https://media.divine.video/dispose-listener/720p.mp4';
+    let disposePaused = false;
+    Object.defineProperty(disposeVideo, 'paused', { get: () => disposePaused, configurable: true });
+    const disposePlaySpy = vi.fn(() => Promise.resolve());
+    disposeVideo.play = disposePlaySpy;
+    disposeVideo.pause = () => {
+      disposePaused = true;
+      disposeVideo.dispatchEvent(new Event('pause'));
+    };
+    rootDispose.appendChild(disposeVideo);
+    document.body.appendChild(rootDispose);
+
+    captureSsrVideoHandoff(rootDispose);
+    releaseSsrVideoHandoff();
+    expect(disposePlaySpy).not.toHaveBeenCalled();
+  });
 });

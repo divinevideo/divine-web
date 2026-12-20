@@ -28,11 +28,35 @@ let activeHandoff: SsrVideoHandoff | null = null;
 let orphanCleanupTimer: ReturnType<typeof setTimeout> | null = null;
 let parkingHost: HTMLDivElement | null = null;
 let pendingRouteLoads = 0;
+let cleanupParkedResumeListener: (() => void) | null = null;
 
 function clearOrphanTimer(): void {
   if (orphanCleanupTimer !== null) {
     clearTimeout(orphanCleanupTimer);
     orphanCleanupTimer = null;
+  }
+}
+
+function clearParkedResumeListener(): void {
+  if (cleanupParkedResumeListener) {
+    const cleanup = cleanupParkedResumeListener;
+    cleanupParkedResumeListener = null;
+    cleanup();
+  }
+}
+
+function tryResumeParkedVideo(video: HTMLVideoElement): void {
+  if (activeHandoff?.element !== video || video.error) return;
+  video.muted = true;
+  try {
+    const attempt = video.play?.();
+    if (attempt && typeof attempt.catch === 'function') {
+      attempt.catch(() => {
+        // Ignore playback refusal while parked; VideoPlayer handles recovery on adoption.
+      });
+    }
+  } catch {
+    // Ignore synchronous play() refusal / jsdom media errors.
   }
 }
 
@@ -188,6 +212,28 @@ export function captureSsrVideoHandoff(rootEl: HTMLElement): SsrVideoHandoff | n
     window.__DIVINE_SSR_VIDEO_HANDOFF__ = metadata;
   }
 
+  if (host && !paused) {
+    if (ssrVideo.paused) {
+      // Browsers without moveBefore (e.g. Safari/Firefox) synchronously pause
+      // <video> on appendChild reparenting; resume muted while still parked so
+      // playback continues during a lazy route download.
+      tryResumeParkedVideo(ssrVideo);
+    } else {
+      // Some engines dispatch the reparenting pause asynchronously; listen once
+      // while parked and detach immediately on adoption or disposal.
+      const onParkedPause = () => {
+        clearParkedResumeListener();
+        if (activeHandoff?.element === ssrVideo && ssrVideo.paused) {
+          tryResumeParkedVideo(ssrVideo);
+        }
+      };
+      ssrVideo.addEventListener('pause', onParkedPause, { once: true });
+      cleanupParkedResumeListener = () => {
+        ssrVideo.removeEventListener('pause', onParkedPause);
+      };
+    }
+  }
+
   scheduleOrphanCleanup(ORPHAN_CLEANUP_MS);
   return activeHandoff;
 }
@@ -231,6 +277,7 @@ export function claimSsrVideoHandoff(
   if (!candidate || urlIndex < 0) return null;
 
   clearOrphanTimer();
+  clearParkedResumeListener();
   const liveCurrentTime = candidate.element && Number.isFinite(candidate.element.currentTime)
     ? candidate.element.currentTime
     : candidate.currentTime;
@@ -251,6 +298,7 @@ export function claimSsrVideoHandoff(
 }
 
 export function reparkSsrVideoElement(handoff: SsrVideoHandoff): void {
+  clearParkedResumeListener();
   if (!handoff.element) return;
   const liveSrc = resolveHandoffSrc(handoff);
   if (handoff.element.error || liveSrc.startsWith('blob:')) {
@@ -292,6 +340,7 @@ export function reparkSsrVideoElement(handoff: SsrVideoHandoff): void {
 
 export function releaseSsrVideoHandoff(): void {
   clearOrphanTimer();
+  clearParkedResumeListener();
   const current = activeHandoff;
   activeHandoff = null;
   if (typeof window !== 'undefined') {
