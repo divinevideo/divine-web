@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { getJWTExpiration } from '@/lib/jwtDecode';
 import { setJwtCookie } from '@/lib/crossSubdomainAuth';
-import { msUntilDivineRenewal, refreshDivineSession } from '@/lib/divineLogin';
+import { msUntilDivineRenewal, refreshDivineSession, RENEWAL_WAIT_MS } from '@/lib/divineLogin';
 
 // Legacy key names stay in place so existing hosted-login sessions survive this rename.
 const TOKEN_KEY = 'keycast_jwt_token';
@@ -35,6 +35,10 @@ export interface DivineSessionState {
   needsReauth: boolean;
 }
 
+function isRenewalNear(msUntilRenewal: number | null): boolean {
+  return msUntilRenewal !== null && msUntilRenewal <= RENEWAL_WAIT_MS;
+}
+
 export function useDivineSession() {
   const [token, setToken] = useLocalStorage<string | null>(TOKEN_KEY, null);
   const [expiration, setExpiration] = useLocalStorage<number | null>(
@@ -59,12 +63,14 @@ export function useDivineSession() {
     needsReauth: false,
   });
 
-  // The token whose last renewal attempt ended without a new one.
-  const [unrenewedToken, setUnrenewedToken] = useState<string | null>(null);
+  // The expired session whose renewal failed. It keeps the expiry too, because
+  // another tab's new token and its expiry arrive one after the other.
+  const [unrenewed, setUnrenewed] = useState<{ token: string; expiration: number } | null>(null);
   // The token has expired, but its renewal is running or about to start. Worked
   // out while rendering, so a component that mounts meanwhile agrees at once.
   const isRenewing = !!token && !!expiration && !rememberMe && Date.now() > expiration
-    && unrenewedToken !== token && msUntilDivineRenewal() === 0;
+    && !(unrenewed?.token === token && unrenewed.expiration === expiration)
+    && isRenewalNear(msUntilDivineRenewal());
 
   // Update state when storage values change
   useEffect(() => {
@@ -228,6 +234,12 @@ export function useDivineSession() {
     let inFlight = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
+    // A token that is still valid stays usable whatever its renewal did, and
+    // gets another attempt once it has expired.
+    const stopWaiting = () => {
+      if (!cancelled && Date.now() > expiration) setUnrenewed({ token, expiration });
+    };
+
     const attemptRefresh = async () => {
       // Guard against overlapping attempts (e.g. the timer firing while a
       // visibility-triggered attempt is still in flight, or rapid tab toggles).
@@ -236,8 +248,11 @@ export function useDivineSession() {
       }
       inFlight = true;
       clearTimeout(timer);
+      // The request goes on, since its answer may hold the only valid refresh token.
+      const waitTimer = setTimeout(stopWaiting, RENEWAL_WAIT_MS);
+      let newToken: string | null = null;
       try {
-        const newToken = await refreshDivineSession();
+        newToken = await refreshDivineSession();
         if (cancelled) return;
         if (newToken && newToken !== token) {
           refreshSession(newToken);
@@ -247,11 +262,13 @@ export function useDivineSession() {
         // Refresh unavailable or failed — leave the existing session untouched.
       } finally {
         inFlight = false;
+        clearTimeout(waitTimer);
       }
       if (cancelled) return;
-      setUnrenewedToken(token);
       // A refresh token that could not be checked rests before its next attempt.
+      // If that is moments away, as when this token expired while resting, wait for it.
       const msUntilRetry = msUntilDivineRenewal();
+      if (newToken || !msUntilRetry || !isRenewalNear(msUntilRetry)) stopWaiting();
       if (msUntilRetry) {
         timer = setTimeout(() => { void attemptRefresh(); }, msUntilRetry);
       }

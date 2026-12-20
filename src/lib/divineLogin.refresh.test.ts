@@ -132,7 +132,13 @@ describe('refreshDivineSession against the real SDK (#818)', () => {
       vi.setSystemTime(Date.now() + 60_000);
       await expect(refreshDivineSession(vi.fn().mockResolvedValue(reply(503, { error: 'down' })))).resolves.toBeNull();
 
-      vi.setSystemTime(Date.now() + 60_000);
+      // Each failure in a row doubles the wait
+      const tooEarly = vi.fn();
+      vi.setSystemTime(Date.now() + 119_999);
+      await expect(refreshDivineSession(tooEarly)).resolves.toBeNull();
+      expect(tooEarly).not.toHaveBeenCalled();
+
+      vi.setSystemTime(Date.now() + 1);
       await expect(refreshDivineSession(vi.fn().mockResolvedValue(reply(200, {
         bunker_url: 'bunker://x', access_token: 'renewed', refresh_token: 'next', expires_in: 3600,
       })))).resolves.toBe('renewed');
@@ -160,6 +166,65 @@ describe('refreshDivineSession against the real SDK (#818)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('waits at most ten minutes between attempts', async () => {
+    await seedSession('long-outage');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const waits: Array<number | null> = [];
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        await refreshDivineSession(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+        const wait = msUntilDivineRenewal();
+        waits.push(wait);
+        vi.setSystemTime(Date.now() + (wait ?? 0));
+      }
+      expect(waits).toEqual([60_000, 120_000, 240_000, 480_000, 600_000, 600_000]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('no longer counts on a renewal that has had no answer for ten seconds', async () => {
+    await seedSession('hanging');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      let fail!: (error: Error) => void;
+      const hanging = refreshDivineSession(vi.fn().mockReturnValue(new Promise((_, reject) => { fail = reject; })));
+      vi.setSystemTime(Date.now() + 9_999);
+      expect(msUntilDivineRenewal()).toBe(0);
+      vi.setSystemTime(Date.now() + 1);
+      expect(msUntilDivineRenewal()).toBeNull();
+      fail(new TypeError('Failed to fetch'));
+      await hanging;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets tabs take turns, so the second one uses the session the first one renewed', async () => {
+    await seedSession('two-tabs');
+    let queue: Promise<unknown> = Promise.resolve();
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (_name: string, run: () => Promise<unknown>) => {
+          const turn = queue.then(run);
+          queue = turn.catch(() => undefined);
+          return turn;
+        },
+      },
+    });
+    vi.resetModules();
+    const otherTab = await import('./divineLogin');
+    const first = vi.fn().mockImplementation(async () => reply(200, {
+      bunker_url: 'bunker://x', access_token: 'winner', refresh_token: 'rotated', expires_in: 3600,
+    }));
+    const second = vi.fn().mockImplementation(async () => reply(400, { error: 'invalid_grant' }));
+
+    await expect(Promise.all([refreshDivineSession(first), otherTab.refreshDivineSession(second)]))
+      .resolves.toEqual(['winner', 'winner']);
+    expect(second).not.toHaveBeenCalled();
+    expect(data.get(sessionKey)).toContain('rotated');
   });
 
   it('renews a new sign-in at once even if the previous one is waiting to retry', async () => {

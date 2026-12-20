@@ -199,11 +199,26 @@ export async function exchangeDivineLoginCallback(
 // concurrent calls into one in-flight promise removes the within-tab herd. (Two
 // open tabs are separate module instances and still race — that's keycast#250.)
 let inFlightRefresh: Promise<string | null> | null = null;
+let inFlightSince = 0;
+
+/** How long an account is worth keeping on screen for a renewal. The request itself may take longer. */
+export const RENEWAL_WAIT_MS = 10 * 1000;
 
 // Every mounted useDivineSession asks for a renewal near expiry, so a refresh
-// token whose last attempt failed for a passing reason rests before it is retried.
+// token whose last attempt failed for a passing reason rests before it is retried,
+// twice as long after each failure in a row.
 const REFRESH_RETRY_DELAY_MS = 60 * 1000;
-let restingRefresh: { refreshToken: string; until: number } | null = null;
+const MAX_REFRESH_RETRY_DELAY_MS = 10 * 60 * 1000;
+let restingRefresh: { refreshToken: string; until: number; delay: number } | null = null;
+
+/**
+ * Refresh tokens work once, so tabs renew one after another: the next one finds
+ * the renewed session in storage and uses it without a request.
+ */
+async function inTurnWithOtherTabs<T>(renew: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks;
+  return locks ? await locks.request('divine-session-renewal', renew) : renew();
+}
 
 async function renewStoredSession(fetchImpl: typeof fetch = fetch): Promise<string | null> {
   let refreshStatus: number | undefined;
@@ -240,17 +255,21 @@ async function renewStoredSession(fetchImpl: typeof fetch = fetch): Promise<stri
   if (refreshStatus === 400 || refreshStatus === 401) {
     heldRemovals.forEach((key) => localStorage.removeItem(key));
   } else {
-    restingRefresh = { refreshToken: sentRefreshToken, until: Date.now() + REFRESH_RETRY_DELAY_MS };
+    const delay = restingRefresh?.refreshToken === sentRefreshToken
+      ? Math.min(restingRefresh.delay * 2, MAX_REFRESH_RETRY_DELAY_MS)
+      : REFRESH_RETRY_DELAY_MS;
+    restingRefresh = { refreshToken: sentRefreshToken, until: Date.now() + delay, delay };
   }
   return null;
 }
 
 /**
  * How long until the hosted session can be renewed: 0 when a renewal is running
- * or can start now, null when this origin has no refresh token to renew it with.
+ * or can start now, null when this origin has no refresh token to renew it with
+ * or the running renewal has taken too long to count on.
  */
 export function msUntilDivineRenewal(): number | null {
-  if (inFlightRefresh) return 0;
+  if (inFlightRefresh) return Date.now() - inFlightSince < RENEWAL_WAIT_MS ? 0 : null;
   const refreshToken = createClient().oauth.getSession()?.refreshToken;
   if (!refreshToken) return null;
   return restingRefresh?.refreshToken === refreshToken ? Math.max(0, restingRefresh.until - Date.now()) : 0;
@@ -262,7 +281,8 @@ export async function refreshDivineSession(
   if (inFlightRefresh) {
     return inFlightRefresh;
   }
-  inFlightRefresh = renewStoredSession(fetchImpl);
+  inFlightSince = Date.now();
+  inFlightRefresh = inTurnWithOtherTabs(() => renewStoredSession(fetchImpl));
   try {
     return await inFlightRefresh;
   } finally {

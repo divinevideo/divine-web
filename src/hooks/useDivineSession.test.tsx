@@ -9,6 +9,7 @@ const { mockMsUntilRenewal, mockRefreshDivineSession } = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/divineLogin', () => ({
+  RENEWAL_WAIT_MS: 10_000,
   msUntilDivineRenewal: mockMsUntilRenewal,
   refreshDivineSession: mockRefreshDivineSession,
 }));
@@ -177,6 +178,29 @@ describe('useDivineSession', () => {
     expect(result.current.session?.token).toBe(token);
     expect(result.current.isRenewing).toBe(false);
     await act(async () => { await Promise.resolve(); });
+  });
+
+  it('stops waiting for a renewal that gets no answer, but still takes a late one', async () => {
+    vi.useFakeTimers();
+    try {
+      const token = createToken(Math.floor(Date.now() / 1000) - 10);
+      const renewed = createToken(Math.floor(Date.now() / 1000) + 3600);
+      let answer!: (token: string) => void;
+      mockRefreshDivineSession.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      mockMsUntilRenewal.mockReturnValue(0);
+      const { result } = renderHook(() => useDivineSession());
+      act(() => result.current.saveSession(token, null, false));
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
+      expect(result.current.isRenewing).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(result.current.isRenewing).toBe(false);
+
+      await act(async () => answer(renewed));
+      expect(result.current.session?.token).toBe(renewed);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('getValidToken returns null on expiry without destroying the stored session', async () => {

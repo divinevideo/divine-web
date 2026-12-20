@@ -38,6 +38,7 @@ describe('waking a page whose hosted token expired', () => {
   let answerRenewal: (response: Response) => void;
   let failRenewal: (error: Error) => void;
   let renewals: number;
+  let stored: Map<string, string>;
 
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -57,6 +58,7 @@ describe('waking a page whose hosted token expired', () => {
         bunkerUrl: 'bunker://x', accessToken: token, refreshToken: `refresh-${Math.random()}`, expiresAt: start + HOUR_MS,
       })],
     ]);
+    stored = data;
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => data.get(key) ?? null,
       setItem: (key: string, value: string) => void data.set(key, value),
@@ -139,6 +141,52 @@ describe('waking a page whose hosted token expired', () => {
     await waitFor(() => expect(result.current).toBe('hosted account'));
     expect(seen).toEqual(['renewing', 'hosted account']);
     expect(renewals).toBe(1);
+  });
+
+  it('waits for the renewal even if an earlier attempt failed before the token expired', async () => {
+    logins.push({ id: 'other', type: 'nsec', pubkey: OTHER });
+    const { result, seen } = renderAccount();
+    await waitFor(() => expect(result.current).toBe('hosted account'));
+
+    vi.setSystemTime(start + HOUR_MS - 30_000);
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await act(async () => failRenewal(new TypeError('Failed to fetch')));
+    expect(result.current).toBe('hosted account');
+    seen.length = 0;
+
+    await wakeAfterExpiry('visibilitychange');
+    await waitFor(() => expect(renewals).toBe(2));
+    expect(result.current).toBe('renewing');
+    await act(async () => answerRenewal(renewedSession()));
+    await waitFor(() => expect(result.current).toBe('hosted account'));
+    expect(seen).toEqual(['renewing', 'hosted account']);
+  });
+
+  it('still waits for a later renewal after another tab renewed the session', async () => {
+    logins.push({ id: 'other', type: 'nsec', pubkey: OTHER });
+    const { result } = renderAccount();
+    await waitFor(() => expect(result.current).toBe('hosted account'));
+
+    // The other tab's token and its expiry arrive as two events, and the page
+    // can redraw in between, here just after the old token expired.
+    vi.setSystemTime(start + HOUR_MS + 1000);
+    const token = hostedToken(start + 3 * HOUR_MS, 'other-tab');
+    stored.set('divine_session', JSON.stringify({
+      bunkerUrl: 'bunker://x', accessToken: token, refreshToken: 'other-tab-refresh', expiresAt: start + 3 * HOUR_MS,
+    }));
+    const receive = async (key: string, value: unknown) => {
+      stored.set(key, JSON.stringify(value));
+      await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key, newValue: JSON.stringify(value) })); });
+    };
+    await receive('keycast_jwt_token', token);
+    await receive('keycast_jwt_expiration', start + 3 * HOUR_MS);
+    await waitFor(() => expect(result.current).toBe('hosted account'));
+    expect(renewals).toBe(0);
+
+    vi.setSystemTime(start + 4 * HOUR_MS);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await waitFor(() => expect(renewals).toBe(1));
+    expect(result.current).toBe('renewing');
   });
 
   it('does not show another account in a component that mounts during the renewal', async () => {
