@@ -196,8 +196,8 @@ export async function exchangeDivineLoginCallback(
 // refresh token: only the first POST wins, the losers fail and clear the stored
 // session (and reuse-detection can revoke the whole token family) — logging the
 // user out at the exact renewal this is meant to make seamless. Collapsing
-// concurrent calls into one in-flight promise removes the within-tab herd. (Two
-// open tabs are separate module instances and still race — that's keycast#250.)
+// concurrent calls into one in-flight promise removes the within-tab herd. Two
+// open tabs are separate module instances; inTurnWithOtherTabs() covers those.
 let inFlightRefresh: Promise<string | null> | null = null;
 let inFlightSince = 0;
 
@@ -213,11 +213,28 @@ let restingRefresh: { refreshToken: string; until: number; delay: number } | nul
 
 /**
  * Refresh tokens work once, so tabs renew one after another: the next one finds
- * the renewed session in storage and uses it without a request.
+ * the renewed session in storage and uses it without a request. A tab that gets
+ * no turn in time, because another one is stuck, goes ahead without it.
  */
 async function inTurnWithOtherTabs<T>(renew: () => Promise<T>): Promise<T> {
   const locks = globalThis.navigator?.locks;
-  return locks ? await locks.request('divine-session-renewal', renew) : renew();
+  if (!locks) return renew();
+
+  const queue = new AbortController();
+  const queueTimer = setTimeout(() => queue.abort(), RENEWAL_WAIT_MS);
+  let hasTurn = false;
+  try {
+    return await locks.request('divine-session-renewal', { signal: queue.signal }, () => {
+      hasTurn = true;
+      clearTimeout(queueTimer);
+      return renew();
+    });
+  } catch (error) {
+    if (hasTurn) throw error;
+    return renew();
+  } finally {
+    clearTimeout(queueTimer);
+  }
 }
 
 async function renewStoredSession(fetchImpl: typeof fetch = fetch): Promise<string | null> {
@@ -266,13 +283,15 @@ async function renewStoredSession(fetchImpl: typeof fetch = fetch): Promise<stri
 /**
  * How long until the hosted session can be renewed: 0 when a renewal is running
  * or can start now, null when this origin has no refresh token to renew it with
- * or the running renewal has taken too long to count on.
+ * or the running renewal has taken too long to count on. An attempt that finds
+ * nothing to send is in flight for a moment too, so that is checked last.
  */
 export function msUntilDivineRenewal(): number | null {
-  if (inFlightRefresh) return Date.now() - inFlightSince < RENEWAL_WAIT_MS ? 0 : null;
   const refreshToken = createClient().oauth.getSession()?.refreshToken;
   if (!refreshToken) return null;
-  return restingRefresh?.refreshToken === refreshToken ? Math.max(0, restingRefresh.until - Date.now()) : 0;
+  const msResting = restingRefresh?.refreshToken === refreshToken ? restingRefresh.until - Date.now() : 0;
+  if (msResting > 0) return msResting;
+  return inFlightRefresh && Date.now() - inFlightSince >= RENEWAL_WAIT_MS ? null : 0;
 }
 
 export async function refreshDivineSession(

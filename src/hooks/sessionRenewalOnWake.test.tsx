@@ -25,6 +25,7 @@ vi.mock('@/lib/DivineJWTSigner', () => ({
   }),
 }));
 
+import { refreshDivineSession } from '@/lib/divineLogin';
 import { useCurrentUser } from './useCurrentUser';
 import { useProtectedMinorStatus } from './useProtectedMinorStatus';
 
@@ -212,6 +213,32 @@ describe('waking a page whose hosted token expired', () => {
 
     await waitFor(() => expect(result.current).toBe('other account'));
     expect(seen).toEqual(['renewing', 'other account']);
+  });
+
+  it.each([
+    ['there is no refresh token', 'other account'],
+    ['there is no refresh token', 'signed out'],
+    ['the last attempt just failed', 'other account'],
+    ['the last attempt just failed', 'signed out'],
+  ] as const)('does not flash a renewal on mount when %s (%s)', async (reason, expected) => {
+    if (expected === 'other account') logins.push({ id: 'other', type: 'nsec', pubkey: OTHER });
+    vi.setSystemTime(start + 2 * HOUR_MS);
+    if (reason === 'there is no refresh token') {
+      stored.delete('divine_session');
+    } else {
+      const attempt = refreshDivineSession();
+      await waitFor(() => expect(renewals).toBe(1));
+      failRenewal(new TypeError('Failed to fetch'));
+      await attempt;
+    }
+    const sent = renewals;
+
+    const { result, seen } = renderAccount();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+
+    expect(result.current).toBe(expected);
+    expect(seen).toEqual([expected]);
+    expect(renewals).toBe(sent);
   });
 
   it('is signed out once the renewal fails and there is no other login', async () => {

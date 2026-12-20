@@ -96,7 +96,8 @@ stays pending; only when it fails, or takes over ten seconds, does the page act
 signed out or use another saved login. A refresh token the login server refuses
 is forgotten, and one that could not be checked is kept and tried again, after a
 minute at first and at most ten. Tabs renew one after another where the browser
-has Web Locks, because a refresh token works once. The extension check
+has Web Locks, because a refresh token works once; a tab kept waiting for ten
+seconds goes ahead. The extension check
 (`useNip07Availability`) is shared by the whole app and looks again on focus, on
 tab switch, and when a component mounts, so a slow extension still signs the
 page in. It ignores the app's own hosted signer, which is also installed as

@@ -18,6 +18,7 @@ const BUNKER_URL_KEY = 'keycast_bunker_url';
 const JWT_LIFETIME_MS = 24 * 60 * 60 * 1000; // 24 hours
 const REMEMBER_ME_DURATION_MS = 7 * 24 * 60 * 60 * 1000; // 1 week
 const EXPIRATION_WARNING_MS = 60 * 60 * 1000; // 1 hour before expiration
+const SAME_TOKEN_RETRY_MS = 60 * 1000;
 
 export interface DivineSession {
   token: string;
@@ -267,7 +268,8 @@ export function useDivineSession() {
       if (cancelled) return;
       // A refresh token that could not be checked rests before its next attempt.
       // If that is moments away, as when this token expired while resting, wait for it.
-      const msUntilRetry = msUntilDivineRenewal();
+      // If the SDK handed back the same token, its clock check does not see the expiry yet.
+      const msUntilRetry = newToken ? SAME_TOKEN_RETRY_MS : msUntilDivineRenewal();
       if (newToken || !msUntilRetry || !isRenewalNear(msUntilRetry)) stopWaiting();
       if (msUntilRetry) {
         timer = setTimeout(() => { void attemptRefresh(); }, msUntilRetry);

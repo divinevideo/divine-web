@@ -168,6 +168,23 @@ describe('refreshDivineSession against the real SDK (#818)', () => {
     }
   });
 
+  it('does not count an attempt that has nothing to send as a renewal', async () => {
+    const withoutRefreshToken = refreshDivineSession(vi.fn());
+    expect(msUntilDivineRenewal()).toBeNull();
+    await withoutRefreshToken;
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      await seedSession('resting');
+      await refreshDivineSession(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+      const whileResting = refreshDivineSession(vi.fn());
+      expect(msUntilDivineRenewal()).toBe(60_000);
+      await whileResting;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('waits at most ten minutes between attempts', async () => {
     await seedSession('long-outage');
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -207,7 +224,7 @@ describe('refreshDivineSession against the real SDK (#818)', () => {
     let queue: Promise<unknown> = Promise.resolve();
     vi.stubGlobal('navigator', {
       locks: {
-        request: (_name: string, run: () => Promise<unknown>) => {
+        request: (_name: string, _options: LockOptions, run: () => Promise<unknown>) => {
           const turn = queue.then(run);
           queue = turn.catch(() => undefined);
           return turn;
@@ -225,6 +242,31 @@ describe('refreshDivineSession against the real SDK (#818)', () => {
       .resolves.toEqual(['winner', 'winner']);
     expect(second).not.toHaveBeenCalled();
     expect(data.get(sessionKey)).toContain('rotated');
+  });
+
+  it('stops waiting for its turn after ten seconds when another tab is stuck', async () => {
+    await seedSession('stuck-tab');
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: (_name: string, { signal }: LockOptions) => new Promise((_, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason));
+        }),
+      },
+    });
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn().mockImplementation(async () => reply(200, {
+        bunker_url: 'bunker://x', access_token: 'renewed', refresh_token: 'next', expires_in: 3600,
+      }));
+      const renewal = refreshDivineSession(fetchMock);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(fetchMock).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await expect(renewal).resolves.toBe('renewed');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renews a new sign-in at once even if the previous one is waiting to retry', async () => {
