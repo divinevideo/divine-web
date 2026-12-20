@@ -716,4 +716,62 @@ describe('edge page templates', () => {
 
     expect(classicHtml).toContain('aspect-ratio:1;max-width:calc(70vh * 1);');
   });
+
+  it('reveals a keyboard-accessible Play button when pre-hydration autoplay is rejected and starts playback on activation', async () => {
+    const hash = '7'.repeat(64);
+    const html = renderVideoPage({
+      videoId: 'vid-autoplay-blocked',
+      video: {
+        id: 'vid-autoplay-blocked',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        d_tag: 'vid-autoplay-blocked',
+        title: 'Blocked autoplay clip',
+        thumbnail: 'https://media.divine.video/blocked-thumb.jpg',
+        video_url: `https://media.divine.video/${hash}`,
+        created_at: 1700000000,
+      },
+    });
+
+    const scriptMatch = html.match(/<video id="divine-ssr-video"[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    const thumbMatch = html.match(/<div class="divine-card-thumb">([\s\S]*?)<\/div>/);
+    expect(scriptMatch).not.toBeNull();
+    expect(thumbMatch).not.toBeNull();
+
+    document.body.innerHTML = thumbMatch[1];
+    const video = document.getElementById('divine-ssr-video');
+    const playBtn = document.getElementById('divine-ssr-play-btn');
+    expect(playBtn?.tagName).toBe('BUTTON');
+    expect(playBtn?.getAttribute('type')).toBe('button');
+    expect(playBtn?.getAttribute('aria-label')).toBe('Play video');
+    expect(playBtn?.hidden).toBe(true);
+
+    let playCalls = 0;
+    let isPaused = true;
+    Object.defineProperty(video, 'paused', { get: () => isPaused, configurable: true });
+    video.play = () => {
+      playCalls += 1;
+      if (playCalls === 1) {
+        return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      }
+      isPaused = false;
+      return Promise.resolve();
+    };
+
+    new Function(scriptMatch[1])();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(playCalls).toBe(1);
+    expect(playBtn?.hidden).toBe(false);
+
+    // Activating the keyboard-accessible button retries play() and hides the Play overlay
+    playBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(playCalls).toBe(2);
+    expect(playBtn?.hidden).toBe(true);
+    document.body.innerHTML = '';
+  });
 });

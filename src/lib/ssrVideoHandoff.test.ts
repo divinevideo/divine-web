@@ -223,6 +223,7 @@ describe('ssrVideoHandoff', () => {
     video.id = 'divine-ssr-video';
     video.setAttribute('data-video-id', 'video-suspense');
     video.src = 'https://media.divine.video/suspense/720p.mp4';
+    Object.defineProperty(video, 'currentTime', { value: 2.75, writable: true, configurable: true });
     const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {});
     root.appendChild(video);
     document.body.appendChild(root);
@@ -242,6 +243,7 @@ describe('ssrVideoHandoff', () => {
     };
 
     let adoptedNode: HTMLVideoElement | null = null;
+    let adoptedTime = 0;
     const AdopterRoute: React.FC = () => {
       const hostRef = useRef<HTMLDivElement | null>(null);
       useLayoutEffect(() => {
@@ -251,6 +253,7 @@ describe('ssrVideoHandoff', () => {
         );
         if (claimed?.handoff.element && hostRef.current) {
           adoptedNode = claimed.handoff.element;
+          adoptedTime = claimed.handoff.currentTime;
           hostRef.current.appendChild(claimed.handoff.element);
           cleanupEmptyParkingHost();
         }
@@ -275,12 +278,14 @@ describe('ssrVideoHandoff', () => {
     expect(document.body.contains(video)).toBe(true);
     expect(peekSsrVideoHandoff()?.element).toBe(video);
 
-    // Resolve the lazy route -> adopts live video before usePageContentReady runs
+    // Resolve the lazy route -> adopts live video with nonzero playback position preserved
     await act(async () => {
       resolveLazy({ default: AdopterRoute });
       await Promise.resolve();
     });
     expect(adoptedNode).toBe(video);
+    expect(adoptedTime).toBe(2.75);
+    expect(video.currentTime).toBe(2.75);
     expect(pauseSpy).not.toHaveBeenCalled();
     expect(document.querySelector('[data-divine-ssr-video-park="true"]')).toBeNull();
     unmount();

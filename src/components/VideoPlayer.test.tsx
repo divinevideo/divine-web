@@ -2074,8 +2074,87 @@ describe('VideoPlayer', () => {
 
         expect(container.querySelector('video')).toBe(ssrVideo);
         expect(ssrVideo.parentElement).toBe(parentBefore);
+        expect(refA).toHaveBeenCalledWith(null);
         expect(refB).toHaveBeenCalledWith(ssrVideo);
         expect(pauseSpy).not.toHaveBeenCalled();
+
+        // Also verify MutableRefObject swaps clear the previous object ref without detaching the live node
+        const objRefA = { current: null as HTMLVideoElement | null };
+        const objRefB = { current: null as HTMLVideoElement | null };
+        rerender(
+          <VideoPlayer
+            ref={objRefA}
+            videoId="adopted-ref-change"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+        expect(refB).toHaveBeenCalledWith(null);
+        expect(objRefA.current).toBe(ssrVideo);
+
+        rerender(
+          <VideoPlayer
+            ref={objRefB}
+            videoId="adopted-ref-change"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+        expect(objRefA.current).toBeNull();
+        expect(objRefB.current).toBe(ssrVideo);
+        expect(ssrVideo.parentElement).toBe(parentBefore);
+        expect(pauseSpy).not.toHaveBeenCalled();
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
+
+    it('adopts the second playable clip with preserved progress and pre-hydration Unmute when card 0 was skipped for a warning', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const setGlobalMuted = vi.fn();
+      const basePlayback = useVideoPlayback();
+
+      const hash = 'e'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/720p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'second-playable-clip');
+      ssrVideo.src = faststartUrl;
+      ssrVideo.muted = false; // User clicked pre-hydration Unmute on card 1
+      Object.defineProperty(ssrVideo, 'readyState', { value: 4, configurable: true });
+      Object.defineProperty(ssrVideo, 'paused', { value: false, configurable: true });
+      Object.defineProperty(ssrVideo, 'currentTime', { value: 2.35, writable: true, configurable: true });
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        await vi.mocked(useVideoPlayback).withImplementation(
+          () => ({ ...basePlayback, activeVideoId: 'second-playable-clip', globalMuted: true, setGlobalMuted }),
+          async () => {
+            const { container } = render(
+              <VideoPlayer
+                videoId="second-playable-clip"
+                src={originalUrl}
+                isPriority={true}
+              />,
+            );
+
+            expect(container.querySelector('video')).toBe(ssrVideo);
+            expect(ssrVideo.currentTime).toBe(2.35);
+            expect(ssrVideo.muted).toBe(false);
+            expect(setGlobalMuted).toHaveBeenCalledWith(false);
+          },
+        );
       } finally {
         releaseSsrVideoHandoff();
         root.remove();

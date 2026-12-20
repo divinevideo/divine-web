@@ -34,6 +34,7 @@ import type { PopularPeriod, PopularSource } from '@/hooks/useInfiniteVideosFunn
 import { trackEvent } from '@/lib/analytics';
 import { readWatchedVideos } from '@/lib/watchHistory';
 import { videoAddress } from '@/lib/videoAddress';
+import { requiresAgeVerification } from '@/lib/contentWarnings';
 
 type ViewMode = 'feed' | 'grid';
 
@@ -602,6 +603,16 @@ export function VideoFeed({
     );
   }
 
+  // Match Fastly edge preview eligibility (`canPreviewFeedVideo`): when top
+  // card(s) carry a content warning or age gate, grant priority to the first
+  // immediately playable clip so it adopts `#divine-ssr-video`.
+  const firstPlayableIndex = Math.max(
+    0,
+    filteredVideos.findIndex(
+      (v) => !requiresAgeVerification(v) && !(v.contentWarnings?.length),
+    ),
+  );
+
   // Feed mode uses full VideoCard components
   return (
     <div
@@ -641,7 +652,7 @@ export function VideoFeed({
                 index={index}
                 navigationIndex={navigationIndices.get(video.id)}
                 mode={mode}
-                isPriority={index === 0}
+                isPriority={index === firstPlayableIndex}
                 skipStatsFetch={dataSource === 'funnelcake' && feedType !== 'profile'}
                 showComments={showCommentsForVideo === video.id}
                 onOpenComments={() => handleOpenComments(video)}
