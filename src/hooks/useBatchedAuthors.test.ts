@@ -11,6 +11,7 @@ const mockReportFunnelcakeFallback = vi.fn();
 const mockIsFunnelcakeAvailable = vi.fn();
 const mockRecordFunnelcakeFailure = vi.fn();
 const mockRecordFunnelcakeSuccess = vi.fn();
+const mockReleaseFunnelcakeProbe = vi.fn();
 
 vi.mock('@/lib/debug', () => ({
   debugLog: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('@/lib/funnelcakeHealth', () => ({
   isFunnelcakeAvailable: mockIsFunnelcakeAvailable,
   recordFunnelcakeFailure: mockRecordFunnelcakeFailure,
   recordFunnelcakeSuccess: mockRecordFunnelcakeSuccess,
+  releaseFunnelcakeProbe: mockReleaseFunnelcakeProbe,
 }));
 
 vi.mock('@nostrify/react', () => ({
@@ -103,6 +105,7 @@ describe('useBatchedAuthors', () => {
 
     expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
     expect(mockRecordFunnelcakeFailure).not.toHaveBeenCalled();
+    expect(mockReleaseFunnelcakeProbe).toHaveBeenCalled();
     expect(mockNostrQuery).not.toHaveBeenCalled();
   });
 

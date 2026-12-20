@@ -242,8 +242,33 @@ describe('useProfileStats', () => {
     }));
   });
 
-  it('falls back to WebSocket when REST API returns null', async () => {
+  it('falls back to WebSocket without reporting a fallback error when REST API returns null (404)', async () => {
     fetchUserProfile.mockResolvedValueOnce(null);
+
+    mockNostrQuery.mockResolvedValue([{
+      kind: 3,
+      pubkey: TEST_PUBKEY,
+      created_at: 1700000000,
+      tags: [['p', 'following1']],
+      content: '',
+    }]);
+
+    const { result } = renderHook(
+      () => useProfileStats(TEST_PUBKEY, []),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockNostrQuery).toHaveBeenCalled();
+    expect(reportFunnelcakeFallback).not.toHaveBeenCalled();
+  });
+
+  it('reports a fallback with the error and falls back to WebSocket when REST profile fetch throws (#823)', async () => {
+    const serverError = new Error('Funnelcake API error: 500 Internal Server Error');
+    fetchUserProfile.mockRejectedValueOnce(serverError);
 
     mockNostrQuery.mockResolvedValue([{
       kind: 3,
@@ -265,7 +290,8 @@ describe('useProfileStats', () => {
     expect(mockNostrQuery).toHaveBeenCalled();
     expect(reportFunnelcakeFallback).toHaveBeenCalledWith(expect.objectContaining({
       source: 'useProfileStats',
-      reason: 'REST returned no profile',
+      reason: 'Funnelcake API error: 500 Internal Server Error',
+      error: serverError,
     }));
   });
 

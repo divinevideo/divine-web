@@ -14,6 +14,7 @@ const mockRecordFunnelcakeSuccess = vi.fn();
 
 vi.mock('@/lib/debug', () => ({
   debugLog: vi.fn(),
+  debugError: vi.fn(),
 }));
 
 vi.mock('@/lib/eventCache', () => ({
@@ -34,6 +35,7 @@ vi.mock('@/lib/funnelcakeHealth', () => ({
   isFunnelcakeAvailable: mockIsFunnelcakeAvailable,
   recordFunnelcakeFailure: mockRecordFunnelcakeFailure,
   recordFunnelcakeSuccess: mockRecordFunnelcakeSuccess,
+  releaseFunnelcakeProbe: vi.fn(),
 }));
 
 vi.mock('@nostrify/react', () => ({
@@ -82,7 +84,7 @@ describe('useAuthor', () => {
     expect(result.current.data?.metadata?.picture).toBe('https://example.com/avatar.jpg');
   });
 
-  it('reports a fallback and queries the relay when the REST call fails', async () => {
+  it('reports a fallback with the error and queries the relay when the REST call returns 500', async () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       ok: false,
       status: 500,
@@ -101,7 +103,59 @@ describe('useAuthor', () => {
 
     expect(mockReportFunnelcakeFallback).toHaveBeenCalledWith(expect.objectContaining({
       source: 'useAuthor',
-      reason: 'REST returned no profile',
+      reason: 'Funnelcake API error: 500 Internal Server Error',
+      error: expect.objectContaining({
+        name: 'FunnelcakeApiError',
+        statusCode: 500,
+      }),
+    }));
+    expect(mockNostrQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the relay on 404 without reporting a fallback error (#823)', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      statusText: 'Not Found',
+      text: () => Promise.resolve('User not found'),
+    });
+
+    const { result } = renderHook(
+      () => useAuthor('pubkey-missing'),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
+    expect(mockRecordFunnelcakeFailure).not.toHaveBeenCalled();
+    expect(mockNostrQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes transport errors through to fallback reporting and queries the relay (#823)', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new TypeError('Failed to fetch'),
+    );
+
+    const { result } = renderHook(
+      () => useAuthor('pubkey-offline'),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockReportFunnelcakeFallback).toHaveBeenCalledWith(expect.objectContaining({
+      source: 'useAuthor',
+      reason: 'Failed to fetch',
+      error: expect.objectContaining({
+        name: 'FunnelcakeApiError',
+        statusCode: null,
+        message: 'Failed to fetch',
+      }),
     }));
     expect(mockNostrQuery).toHaveBeenCalledTimes(1);
   });

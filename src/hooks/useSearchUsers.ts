@@ -9,7 +9,7 @@ import { API_CONFIG } from '@/config/api';
 import { debugLog } from '@/lib/debug';
 import { isAbortError, reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
-import { isUrlLikeQuery, looksLikeSecretKey } from '@/lib/searchUtils';
+import { hasSearchableCharacters, isUrlLikeQuery, looksLikeSecretKey } from '@/lib/searchUtils';
 import type { NostrMetadata, NostrEvent } from '@nostrify/nostrify';
 
 interface UseSearchUsersOptions {
@@ -172,11 +172,12 @@ export function useSearchUsers(options: UseSearchUsersOptions) {
   const debouncedQuery = useDebouncedValue(query, debounceMs);
   // Secret-key-looking input is never searched; the page shows a warning instead
   const isSecretKeyQuery = looksLikeSecretKey(debouncedQuery);
+  const hasSearchableQuery = hasSearchableCharacters(debouncedQuery);
 
   return useQuery({
     queryKey: ['search-users', debouncedQuery, limit],
     queryFn: async ({ signal }) => {
-      if (!debouncedQuery.trim() || isSecretKeyQuery) {
+      if (!hasSearchableQuery || isSecretKeyQuery) {
         return [];
       }
 
@@ -303,7 +304,7 @@ export function useSearchUsers(options: UseSearchUsersOptions) {
 
       return finalUsers;
     },
-    enabled: !!debouncedQuery.trim() && !isSecretKeyQuery,
+    enabled: hasSearchableQuery && !isSecretKeyQuery,
     staleTime: 60_000,
     gcTime: 300_000,
   });

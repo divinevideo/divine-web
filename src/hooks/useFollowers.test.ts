@@ -6,17 +6,15 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/lib/funnelcakeHealth', () => ({
-  isFunnelcakeAvailable: vi.fn().mockReturnValue(true),
-}));
-
 vi.mock('@/lib/debug', () => ({
   debugLog: vi.fn(),
   debugError: vi.fn(),
 }));
 
 import { getAllFollowerPubkeys, useFollowers } from './useFollowers';
+import { API_CONFIG } from '@/config/api';
 import { debugLog } from '@/lib/debug';
+import { canAttemptFunnelcake, getFunnelcakeStatus, recordFunnelcakeFailure, resetAllFunnelcakeCircuits } from '@/lib/funnelcakeHealth';
 import { SYNTHETIC_NSEC } from '@/test/secretKeyFixture';
 
 const PUBKEY = 'a'.repeat(64);
@@ -30,6 +28,7 @@ function wrapper({ children }: { children: ReactNode }) {
 
 describe('useFollowers', () => {
   beforeEach(() => {
+    resetAllFunnelcakeCircuits();
     vi.clearAllMocks();
   });
 
@@ -70,10 +69,26 @@ describe('useFollowers', () => {
 
     expect(result.current.error).toEqual(new Error('Follow-list search unavailable'));
   });
+
+  it('closes the circuit when its request is the recovery probe', async () => {
+    const apiUrl = API_CONFIG.funnelcake.baseUrl;
+    const outageStart = Date.now() - 60_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(outageStart);
+    for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+    expect(canAttemptFunnelcake(apiUrl)).toBe(false);
+    clock.mockRestore();
+
+    global.fetch = vi.fn(async () => Response.json({ followers: ['b'.repeat(64)], total: 1 })) as unknown as typeof fetch;
+    const { result } = renderHook(() => useFollowers(PUBKEY), { wrapper });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(getFunnelcakeStatus(apiUrl)).toMatchObject({ available: true, errorCount: 0 });
+  });
 });
 
 describe('useFollowers with a search that looks like a secret key', () => {
   beforeEach(() => {
+    resetAllFunnelcakeCircuits();
     vi.clearAllMocks();
   });
 

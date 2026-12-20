@@ -14,7 +14,7 @@ import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { debugLog } from '@/lib/debug';
 import { transformToVideoPage } from '@/lib/funnelcakeTransform';
 import { isAbortError, reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
-import { isUrlLikeQuery, looksLikeSecretKey } from '@/lib/searchUtils';
+import { hasSearchableCharacters, isUrlLikeQuery, looksLikeSecretKey } from '@/lib/searchUtils';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import {
   nextSortedOffset,
@@ -83,15 +83,8 @@ function parseSearchQuery(query: string, searchType: 'content' | 'author' | 'aut
     return { type: 'author', value: trimmedQuery };
   }
 
-  if (searchType === 'content') {
-    if (trimmedQuery.startsWith('#')) {
-      return { type: 'hashtag', value: trimmedQuery.slice(1).toLowerCase() };
-    }
-    return { type: 'content', value: trimmedQuery };
-  }
-
   if (trimmedQuery.startsWith('#')) {
-    return { type: 'hashtag', value: trimmedQuery.slice(1).toLowerCase() };
+    return { type: 'hashtag', value: trimmedQuery.replace(/^#+/, '').trim().toLowerCase() };
   }
 
   return { type: 'content', value: trimmedQuery };
@@ -210,11 +203,14 @@ export function useInfiniteSearchVideos({
   const debouncedQuery = useDebouncedValue(query, debounceMs);
   // Secret-key-looking input is never searched; the page shows a warning instead
   const isSecretKeyQuery = looksLikeSecretKey(debouncedQuery);
+  const parsedQuery = parseSearchQuery(debouncedQuery, searchType);
+  const hasSearchableQuery = parsedQuery.value.length > 0
+    && (parsedQuery.type !== 'author' || hasSearchableCharacters(parsedQuery.value));
 
   const queryResult = useInfiniteQuery<VideoPage, Error>({
     queryKey: ['infinite-search-videos', debouncedQuery, searchType, sortMode, pageSize],
     queryFn: async ({ pageParam, signal }) => {
-      if (!debouncedQuery.trim() || isSecretKeyQuery) {
+      if (!hasSearchableQuery || isSecretKeyQuery) {
         return { videos: [] };
       }
 
@@ -228,18 +224,16 @@ export function useInfiniteSearchVideos({
       const relayTimestamp = getRelayTimestamp(pageParam);
       const relayOffset = getRelayOffset(pageParam);
       const searchParams = parseSearchQuery(debouncedQuery, searchType);
-      const funnelcakeAvailable = isFunnelcakeAvailable(apiUrl);
       // Author search resolves pubkeys through Funnelcake and then pages the relay
       // chronologically, so it may re-enter Funnelcake on a relay-timestamp param.
       // A relay-offset param means we already fell over to the ranked window, which
       // has no timestamp cursor to resume from — re-entering there would rewind the
       // author feed to its newest page (#560).
-      const canUseFunnelcake = funnelcakeAvailable
-        && (
-          !isSearchPageParam(pageParam)
-          || pageParam.type === 'funnelcake-offset'
-          || (searchParams.type === 'author' && pageParam.type === 'relay-timestamp')
-        );
+      const pageUsesFunnelcake = !isSearchPageParam(pageParam)
+        || pageParam.type === 'funnelcake-offset'
+        || (searchParams.type === 'author' && pageParam.type === 'relay-timestamp');
+      // Ask the breaker last: after an outage, asking claims its one probe.
+      const canUseFunnelcake = pageUsesFunnelcake && isFunnelcakeAvailable(apiUrl);
       const requestContext = {
         query: debouncedQuery,
         parsedType: searchParams.type,
@@ -377,7 +371,7 @@ export function useInfiniteSearchVideos({
             },
           });
         }
-      } else if (!funnelcakeAvailable) {
+      } else if (pageUsesFunnelcake) {
         console.info('[search/videos] funnelcake unavailable, falling back to relay search', {
           ...requestContext,
           totalMs: Math.round(performance.now() - requestStartedAt),
@@ -470,7 +464,7 @@ export function useInfiniteSearchVideos({
     },
     getNextPageParam: lastPage => lastPage.nextPageParam,
     initialPageParam: undefined,
-    enabled: !!debouncedQuery.trim() && !isSecretKeyQuery && !!nostr,
+    enabled: hasSearchableQuery && !isSecretKeyQuery && !!nostr,
     staleTime: 60_000,
     gcTime: 300_000,
   });

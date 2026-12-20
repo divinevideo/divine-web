@@ -390,6 +390,28 @@ describe('useSearchUsers', () => {
       reason: 'profile search failed',
     }));
   }, 10000);
+
+  it.each([
+    ['bare #', '#'],
+    ['# with trailing spaces', '#   '],
+    ['repeated ###', '###'],
+    ['punctuation-only input', '...'],
+  ])('skips Funnelcake and relay requests for %s (#824)', async (_label, query) => {
+    const { result } = renderHook(
+      () => useSearchUsers({ query, limit: 20 }),
+      { wrapper: createWrapper() }
+    );
+
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+
+    expect(mockSearchProfiles).not.toHaveBeenCalled();
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+    expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(result.current.data).toBeUndefined();
+  });
 });
 
 describe('useSearchUsers with input that looks like a secret key', () => {

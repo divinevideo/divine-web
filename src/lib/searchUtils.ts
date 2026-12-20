@@ -34,3 +34,12 @@ export function isUrlLikeQuery(query: string): boolean {
 export function looksLikeSecretKey(text: string): boolean {
   return /nsec1/i.test(text);
 }
+
+/**
+ * Detect whether a search query contains at least one letter, number or
+ * emoji. Without one there is nothing to search for, and Funnelcake rejects some such
+ * input, like a bare "#", with HTTP 400 (#824).
+ */
+export function hasSearchableCharacters(query: string): boolean {
+  return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(query);
+}
