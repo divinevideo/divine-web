@@ -9,6 +9,7 @@ import {
   isValidBlueskyIdentity,
   isValidIdentity,
   isValidProof,
+  namesSameAccount,
   shouldKeepPublishedClaim,
   tidyIdentity,
   validateExternalIdentityClaim,
@@ -98,6 +99,24 @@ describe('tidyIdentity', () => {
     expect(tidyIdentity('bluesky', 'did:plc:abc')).toBe('did:plc:abc');
     expect(tidyIdentity('youtube', '@alice')).toBe('@alice');
     expect(tidyIdentity('bluesky', '@')).toBe('@');
+  });
+});
+
+describe('namesSameAccount', () => {
+  it('ignores what the verifier ignores when it matches a listed account', () => {
+    expect(namesSameAccount('twitter', 'alice', 'Alice')).toBe(true);
+    expect(namesSameAccount('x', '@alice', 'alice')).toBe(true);
+    expect(namesSameAccount('tiktok', '@alice', 'alice')).toBe(true);
+    expect(namesSameAccount('bluesky', '@Alice.bsky.social', 'alice.bsky.social')).toBe(true);
+    expect(namesSameAccount('youtube', 'alice', '@Alice')).toBe(true);
+    expect(namesSameAccount('github', ' alice ', 'ALICE')).toBe(true);
+  });
+
+  it('tells different accounts apart', () => {
+    expect(namesSameAccount('twitter', 'alice', 'bob')).toBe(false);
+    expect(namesSameAccount('twitter', '@', 'alice')).toBe(false);
+    // The verifier keeps a Mastodon @ in place: it is part of server/@user
+    expect(namesSameAccount('mastodon', 'mastodon.social/@alice', 'mastodon.social/alice')).toBe(false);
   });
 });
 

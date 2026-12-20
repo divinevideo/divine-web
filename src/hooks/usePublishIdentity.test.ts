@@ -419,6 +419,38 @@ describe('useAddIdentity', () => {
     expect(added.signIn).toBeNull();
   });
 
+  // The verifier matches accounts tidied and lowercased, so it would refuse
+  // with unlink_claim_listed and the page would warn that nothing was cleared.
+  it.each([
+    ['in another letter case', 'twitter', 'alice', 'Alice'],
+    ['with the @ another client kept', 'tiktok', '@alice', 'alice'],
+    ['in an older YouTube spelling', 'youtube', 'alice', '@alice'],
+  ])('asks the verifier nothing when an edit respells the account %s', async (_label, platform, saved, identity) => {
+    const { result } = await setupExisting([['i', `${platform}:${saved}`, 'old']]);
+
+    let added!: Awaited<ReturnType<typeof result.current.mutateAsync>>;
+    await act(async () => {
+      added = await result.current.mutateAsync({
+        platform, identity, proof: 'new', replaces: { platform, identity: saved },
+      });
+    });
+
+    expect(added.event.tags).toEqual([['i', `${platform}:${identity}`, 'new']]);
+    expect(mockRevoke).not.toHaveBeenCalled();
+    expect(added.signIn).toBeNull();
+  });
+
+  it('replaces a row that spells the same account differently instead of listing it twice', async () => {
+    const { result } = await setupExisting([['i', 'twitter:Alice', 'old'], ['i', 'github:alice', 'proof1']]);
+
+    let added!: Awaited<ReturnType<typeof result.current.mutateAsync>>;
+    await act(async () => {
+      added = await result.current.mutateAsync({ platform: 'twitter', identity: 'alice', proof: 'new' });
+    });
+
+    expect(added.event.tags).toEqual([['i', 'github:alice', 'proof1'], ['i', 'twitter:alice', 'new']]);
+  });
+
   it('asks the verifier nothing when publishing the update fails', async () => {
     const { result } = await setupExisting([['i', 'bluesky:alice.bsky.social', 'oauth']]);
     mockNostrEvent.mockRejectedValueOnce(new Error('relay down'));

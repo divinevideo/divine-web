@@ -10,6 +10,7 @@ import { clearAccountVerificationCache } from '@/lib/verificationCache';
 import { canonicalPlatform } from '@/lib/identityPlatform';
 import {
   isValidIdentity,
+  namesSameAccount,
   shouldKeepPublishedClaim,
   tidyIdentity,
   validateExternalIdentityClaim,
@@ -117,7 +118,7 @@ export function useAddIdentity() {
       const targetPlatform = canonicalPlatform(platform);
       const identity = tidyIdentity(targetPlatform, enteredIdentity);
       const isSameAccount = (other: { platform: string; identity: string }) =>
-        canonicalPlatform(other.platform) === targetPlatform && tidyIdentity(targetPlatform, other.identity) === identity;
+        canonicalPlatform(other.platform) === targetPlatform && namesSameAccount(targetPlatform, other.identity, identity);
       const validation = validateExternalIdentityClaim({
         platform: targetPlatform, identity, proof, pubkey: user?.pubkey,
       });

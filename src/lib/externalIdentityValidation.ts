@@ -2,6 +2,7 @@
 // ABOUTME: Used on write (publishing/self-healing) and read (pre-flight verification) paths
 
 import { canonicalPlatform } from '@/lib/identityPlatform';
+import { tidyYouTubeIdentity } from '@/lib/youtubeIdentity';
 
 /**
  * Platforms accepted by divine-identify-verification-service/src/utils/validation.ts.
@@ -69,6 +70,27 @@ function fitsStorageKeys(platform: string, identity: string, proof: string): boo
 export function tidyIdentity(platform: string, identity: string): string {
   const trimmed = identity.trim();
   return canonicalPlatform(platform) === 'bluesky' ? trimmed.replace(/^@(?=.)/, '') : trimmed;
+}
+
+// The platforms whose leading @ the verifier drops (AT_PREFIX in its src/utils/tidy-claim.ts).
+const AT_PREFIXED_PLATFORMS: ReadonlySet<string> = new Set(['twitter', 'bluesky', 'github', 'telegram', 'tiktok']);
+
+function accountForm(platform: string, identity: string): string {
+  const trimmed = identity.trim();
+  if (platform === 'youtube') return (tidyYouTubeIdentity(trimmed) ?? trimmed).toLowerCase();
+  const tidy = AT_PREFIXED_PLATFORMS.has(platform) ? trimmed.replace(/^@(?=.)/, '') : trimmed;
+  return tidy.toLowerCase();
+}
+
+/**
+ * Whether two spellings name one account, as the verifier decides when it
+ * checks whether a list still holds a sign-in (listHoldsClaim in its
+ * src/oauth/unlink-proof.ts): a leading @ dropped where it drops one, a YouTube
+ * handle given its @, and letter case ignored.
+ */
+export function namesSameAccount(platform: string, a: string, b: string): boolean {
+  const name = canonicalPlatform(platform);
+  return accountForm(name, a) === accountForm(name, b);
 }
 
 /**
