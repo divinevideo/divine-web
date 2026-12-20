@@ -282,11 +282,17 @@ describe('shouldDropHandledMediaHttpClientEvent', () => {
     expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(false);
   });
 
-  it('drops 422 responses to HLS HEAD probes', () => {
+  // Not every video can be converted to HLS; the player then uses the MP4.
+  it.each([
+    ['GET', 'master'],
+    ['HEAD', 'master'],
+    ['GET', 'stream_480p'],
+  ])('drops 422 responses to %s requests for the HLS playlist %s', (method, playlist) => {
     const event = createHttpClientEvent({
-      url: 'https://media.divine.video/f423713/hls/master.m3u8',
-      method: 'HEAD',
+      url: `https://media.divine.video/f423713/hls/${playlist}.m3u8`,
+      method,
       statusCode: 422,
+      mechanismType: 'auto.http.client.xhr',
     });
 
     expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(true);
@@ -307,7 +313,7 @@ describe('shouldDropHandledMediaHttpClientEvent', () => {
     expect(shouldDropHandledMediaHttpClientEvent(event)).toBe(false);
   });
 
-  it.each(['GET', undefined])('keeps HLS 422 events with request method %s', (method) => {
+  it.each(['POST', undefined])('keeps HLS 422 events with request method %s', (method) => {
     const event = createHttpClientEvent({
       url: 'https://media.divine.video/f423713/hls/master.m3u8',
       method,

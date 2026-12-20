@@ -6,6 +6,8 @@ import {
   buildPlaybackUrls,
   getProgressive480pUrl,
   getProgressive720pUrl,
+  isHlsUnavailable,
+  markHlsUnavailable,
   markProgressiveUnavailable,
 } from './divineMediaUrls';
 
@@ -111,5 +113,40 @@ describe('buildPlaybackUrls', () => {
     markProgressiveUnavailable(original);
 
     expect(buildPlaybackUrls(original)).toEqual([`${original}/720p.mp4`, original]);
+  });
+});
+
+describe('unavailable HLS playlists', () => {
+  const playlist = (char: string, name = 'master') => `https://media.divine.video/${hashOf(char)}/hls/${name}.m3u8`;
+
+  it('remembers a playlist for ten minutes', () => {
+    markHlsUnavailable(playlist('1'), 0);
+
+    expect(isHlsUnavailable(playlist('1'), 10 * 60 * 1000 - 1)).toBe(true);
+    expect(isHlsUnavailable(playlist('1'), 10 * 60 * 1000)).toBe(false);
+  });
+
+  it('ignores the query string', () => {
+    markHlsUnavailable(`${playlist('2')}?a=1`, 0);
+
+    expect(isHlsUnavailable(playlist('2'), 0)).toBe(true);
+  });
+
+  // The server can refuse master.m3u8 and still serve stream_480p.m3u8.
+  it('does not carry over to another playlist of the same video', () => {
+    markHlsUnavailable(playlist('3'), 0);
+
+    expect(isHlsUnavailable(playlist('3', 'stream_480p'), 0)).toBe(false);
+  });
+
+  it.each([
+    ['another host', `https://media-bunny.divine.video/${hashOf('4')}/hls/master.m3u8`],
+    ['an MP4', `https://media.divine.video/${hashOf('4')}/480p.mp4`],
+    ['an invalid URL', 'not a url'],
+    ['no URL', undefined],
+  ])('ignores %s', (_, url) => {
+    if (url) markHlsUnavailable(url, 0);
+
+    expect(isHlsUnavailable(url, 0)).toBe(false);
   });
 });
