@@ -7,8 +7,8 @@ import { MUTE_LIST_KIND } from '@/hooks/useModeration';
 import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { BADGE_READ_KINDS } from '@/lib/badges';
 import { VIDEO_KINDS } from '@/types/video';
-import { isReactionChange } from '@/lib/buildVideoLikeTags';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
+import { isReactionChange } from '@/lib/buildVideoLikeTags';
 
 export interface RoutingContext {
   relayUrl: string;
