@@ -24,7 +24,7 @@ export interface ViewEventPublishQueueOptions {
   taskDeadlineMs?: number;
 }
 
-/** The signal aborts when the publish misses its deadline, so it can't still go out later. */
+/** The signal aborts when the publish must not go out any more: too late, throttled or another account. */
 type PublishTask = (signal: AbortSignal) => Promise<void>;
 
 interface PendingPublish {
@@ -74,17 +74,15 @@ export function isRelayThrottleError(error: unknown): boolean {
   return collectErrorText(error).some((text) => THROTTLE_ERROR_PATTERN.test(text));
 }
 
-async function runWithDeadline(task: PublishTask, deadlineMs: number): Promise<void> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error('View event publish never settled'));
-      controller.abort();
-    }, deadlineMs);
+/** Settles as soon as the controller aborts, even if the task never does. */
+async function runWithDeadline(task: PublishTask, controller: AbortController, deadlineMs: number): Promise<void> {
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(new Error('View event publish never settled')), deadlineMs);
+  const aborted = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
   });
   try {
-    await Promise.race([task(controller.signal), deadline]);
+    await Promise.race([task(signal), aborted]);
   } finally {
     clearTimeout(timer);
   }
@@ -100,12 +98,12 @@ export class ViewEventPublishQueue {
 
   private owner: string | null = null;
   private pending: PendingPublish[] = [];
-  private activeCount = 0;
+  /** Publishes under way. One that is cancelled leaves at once, and its outcome no longer counts. */
+  private readonly active = new Set<AbortController>();
   private nextAllowedAt = 0;
   private backoffUntil = 0;
   private consecutiveThrottles = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private generation = 0;
   private pageHidden = false;
 
   constructor(options: ViewEventPublishQueueOptions = {}) {
@@ -118,11 +116,12 @@ export class ViewEventPublishQueue {
   }
 
   /**
-   * Views waiting for one account are dropped, never signed, once another is
-   * current. Pacing and any pause stay: the relay sees the same connection.
+   * Views of one account are dropped once another is current, also those still
+   * being signed. Pacing and any pause stay: the relay sees the same connection.
    */
   setOwner(owner: string | null): void {
     if (owner === this.owner) return;
+    this.cancelActive();
     this.dropPending();
     this.owner = owner;
   }
@@ -178,18 +177,34 @@ export class ViewEventPublishQueue {
     this.scheduleNext();
   }
 
-  /** Sends made ahead of the pace, or still in flight, use up the burst until time catches up with them. */
+  /** Sends in flight use up the burst, and so do finished ones until the pace has caught up with them. */
   private burstAllowance(): number {
     const owedMs = Math.max(0, this.nextAllowedAt - Date.now());
     const aheadOfPace = this.minIntervalMs > 0 ? Math.ceil(owedMs / this.minIntervalMs) : 0;
-    return Math.max(0, VIEW_EVENT_MAX_BURST_SIZE - Math.max(aheadOfPace, this.activeCount));
+    return Math.max(0, VIEW_EVENT_MAX_BURST_SIZE - this.active.size - aheadOfPace);
+  }
+
+  /**
+   * Counted when a send ends, not when it starts: signing can take many seconds,
+   * and what the relay limits is when events arrive.
+   */
+  private chargePace(sends: number): void {
+    this.nextAllowedAt = Math.max(this.nextAllowedAt, Date.now()) + sends * this.minIntervalMs;
+  }
+
+  private cancelActive(): void {
+    const controllers = [...this.active];
+    if (controllers.length === 0) return;
+    this.active.clear();
+    // Some may have reached the relay already
+    this.chargePace(controllers.length);
+    controllers.forEach((controller) => controller.abort());
   }
 
   reset(): void {
-    this.generation += 1;
     this.clearTimer();
     this.owner = null;
-    this.activeCount = 0;
+    this.cancelActive();
     this.nextAllowedAt = 0;
     this.backoffUntil = 0;
     this.consecutiveThrottles = 0;
@@ -202,7 +217,7 @@ export class ViewEventPublishQueue {
   }
 
   private scheduleNext(): void {
-    if (this.activeCount > 0 || this.timer !== null || this.pending.length === 0) {
+    if (this.active.size > 0 || this.timer !== null || this.pending.length === 0) {
       return;
     }
 
@@ -220,22 +235,21 @@ export class ViewEventPublishQueue {
   }
 
   private async execute(item: PendingPublish): Promise<void> {
-    const runGeneration = this.generation;
-    this.activeCount += 1;
-    this.nextAllowedAt = Math.max(this.nextAllowedAt, Date.now()) + this.minIntervalMs;
+    const controller = new AbortController();
+    this.active.add(controller);
 
     let published = false;
     let failure: unknown;
     try {
-      await runWithDeadline(item.task, this.taskDeadlineMs);
+      await runWithDeadline(item.task, controller, this.taskDeadlineMs);
       published = true;
     } catch (error) {
       failure = error;
       debugLog('[ViewEventQueue] View event publish failed:', error);
     }
 
-    if (runGeneration === this.generation) {
-      this.activeCount -= 1;
+    if (this.active.delete(controller)) {
+      this.chargePace(1);
       this.recordOutcome(published, failure);
       this.scheduleNext();
     }
@@ -243,19 +257,17 @@ export class ViewEventPublishQueue {
   }
 
   private recordOutcome(published: boolean, failure: unknown): void {
-    // Sends flushed together are answered together: one throttle counts once, and
-    // a success beside it does not end the wait it asked for.
-    if (this.isBackingOff()) return;
-
     if (published) {
       this.consecutiveThrottles = 0;
     } else if (isRelayThrottleError(failure)) {
       const backoffMs = Math.min(this.maxBackoffMs, this.baseBackoffMs * 2 ** this.consecutiveThrottles);
       this.consecutiveThrottles += 1;
+      this.clearTimer();
+      // Sends flushed together are throttled together, which counts as one throttle
+      this.cancelActive();
+      this.dropPending();
       this.backoffUntil = Date.now() + backoffMs;
       this.nextAllowedAt = Math.max(this.nextAllowedAt, this.backoffUntil);
-      this.clearTimer();
-      this.dropPending();
       debugLog('[ViewEventQueue] Relay is throttling view events, pausing', { backoffMs });
     } else {
       this.nextAllowedAt = Math.max(this.nextAllowedAt, Date.now() + this.failurePauseMs);

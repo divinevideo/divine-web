@@ -109,9 +109,10 @@ describe('ViewEventPublishQueue', () => {
     expect(maxConcurrent).toBe(1);
     expect(activeCount).toBe(1);
 
-    // The gap runs from the start of the slow publish, so the next one follows at once
+    // The gap runs from when the slow publish ended, which is when it reached the relay
     releaseFirst();
     await expect(first).resolves.toBe(true);
+    await vi.advanceTimersByTimeAsync(2_000);
     await expect(second).resolves.toBe(true);
     expect(maxConcurrent).toBe(1);
   });
@@ -251,7 +252,7 @@ describe('ViewEventPublishQueue', () => {
   });
 
   it('moves on when a publish never settles', async () => {
-    const queue = new ViewEventPublishQueue({ taskDeadlineMs: 10_000, failurePauseMs: 1_000 });
+    const queue = new ViewEventPublishQueue({ minIntervalMs: 0, taskDeadlineMs: 10_000, failurePauseMs: 1_000 });
 
     const stuck = queue.enqueue(() => new Promise<void>(() => {}));
     const next = queue.enqueue(async () => {});
@@ -309,6 +310,78 @@ describe('ViewEventPublishQueue', () => {
     expect(start).toHaveBeenCalledTimes(5);
   });
 
+  describe('when signing is slow', () => {
+    /** Adds views that reach the relay only once `sign` is called. */
+    function slowSigner(queue: ViewEventPublishQueue) {
+      const sent: number[] = [];
+      const signers: Array<() => void> = [];
+      const add = (n: number, reply: () => void = () => {}) => queue.enqueue(async (signal) => {
+        await new Promise<void>((resolve) => { signers.push(resolve); });
+        signal.throwIfAborted();
+        sent.push(n);
+        reply();
+      });
+      return { sent, add, signAll: () => signers.splice(0).forEach((sign) => sign()), signers };
+    }
+
+    it('keeps the pace after a burst that arrives late', async () => {
+      const queue = new ViewEventPublishQueue({ minIntervalMs: 2_000 });
+      const { sent, add, signAll, signers } = slowSigner(queue);
+      for (let i = 0; i < 6; i += 1) void add(i);
+      queue.flush();
+
+      await vi.advanceTimersByTimeAsync(15_000);
+      signAll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toHaveLength(5);
+
+      // Neither the waiting view nor another flush may join the five that just arrived
+      queue.flush();
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(signers).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signers).toHaveLength(1);
+    });
+
+    it('cancels views still being signed when the relay throttles one of them', async () => {
+      const queue = new ViewEventPublishQueue({ baseBackoffMs: 30_000 });
+      const { sent, add, signAll, signers } = slowSigner(queue);
+      const results = [
+        add(0, () => { throw new Error('rate-limited: slow down'); }),
+        ...[1, 2, 3, 4].map((n) => add(n)),
+      ];
+      queue.flush();
+
+      signers.shift()?.();
+      await vi.advanceTimersByTimeAsync(0);
+      signAll();
+      await expect(Promise.all(results)).resolves.toEqual(Array(5).fill(false));
+      expect(sent).toEqual([0]);
+
+      // One throttle: a single base pause, and then views go out again
+      await vi.advanceTimersByTimeAsync(30_000);
+      void add(9);
+      signAll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual([0, 9]);
+    });
+
+    it('cancels a view still being signed when the account changes, without a failure pause', async () => {
+      const queue = new ViewEventPublishQueue({ minIntervalMs: 2_000, failurePauseMs: 60_000 });
+      queue.setOwner('alice');
+      const { sent, add, signAll } = slowSigner(queue);
+      const old = add(1);
+
+      queue.setOwner('bob');
+      await expect(old).resolves.toBe(false);
+      void add(2);
+      await vi.advanceTimersByTimeAsync(2_000);
+      signAll();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual([2]);
+    });
+  });
+
   it('cancels a publish that misses its deadline', async () => {
     const queue = new ViewEventPublishQueue({ taskDeadlineMs: 10_000 });
     let signal: AbortSignal | undefined;
@@ -336,7 +409,7 @@ describe('ViewEventPublishQueue', () => {
     await expect(queue.enqueue(async () => {}, 'bob')).resolves.toBe(true);
   });
 
-  it('counts throttling of sends flushed together once, whatever else succeeded', async () => {
+  it('counts throttling of sends flushed together once, and gives up on the rest', async () => {
     const queue = new ViewEventPublishQueue({ minIntervalMs: 0, baseBackoffMs: 10_000 });
     let settleFirst!: () => void;
     const first = queue.enqueue(() => new Promise<void>((resolve) => { settleFirst = resolve; }));
@@ -344,8 +417,8 @@ describe('ViewEventPublishQueue', () => {
 
     queue.flush();
     await expect(Promise.all(throttled)).resolves.toEqual([false, false]);
+    await expect(first).resolves.toBe(false);
     settleFirst();
-    await expect(first).resolves.toBe(true);
 
     await vi.advanceTimersByTimeAsync(9_999);
     await expect(queue.enqueue(async () => {})).resolves.toBe(false);

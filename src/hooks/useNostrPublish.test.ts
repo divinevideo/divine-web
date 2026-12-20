@@ -1,5 +1,6 @@
 // ABOUTME: Tests for useNostrPublish — sign + relay publish with client tag rules
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ViewEventPublishQueue } from '@/lib/viewEventQueue';
 import { renderHook, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
@@ -412,5 +413,28 @@ describe('useNostrPublish', () => {
     expect(signal.aborted).toBe(false);
     controller.abort();
     expect(signal.aborted).toBe(true);
+  });
+
+  it('never sends queued views whose signatures arrive after the relay throttled another', async () => {
+    const queue = new ViewEventPublishQueue();
+    const signatures: Array<() => void> = [];
+    mockSignEvent.mockImplementation(() => new Promise((resolve) => { signatures.push(() => resolve(signedEvent)); }));
+    mockNostrEvent.mockRejectedValueOnce(new Error('rate-limited: slow down'));
+    const { result } = renderHook(() => useNostrPublish({ silent: true }), { wrapper: createWrapper() });
+
+    await act(async () => {
+      const views = [1, 2, 3].map((n) => queue.enqueue(async (signal) => {
+        await result.current.mutateAsync({ kind: 1, content: `view ${n}`, signal } as never);
+      }));
+      queue.flush();
+      await vi.waitFor(() => expect(signatures).toHaveLength(3));
+      signatures[0]();
+      await expect(views[0]).resolves.toBe(false);
+      signatures.forEach((sign) => sign());
+      await expect(Promise.all(views)).resolves.toEqual([false, false, false]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mockNostrEvent).toHaveBeenCalledTimes(1);
   });
 });
