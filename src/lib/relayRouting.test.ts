@@ -27,6 +27,17 @@ function makeEvent(kind: number, opts: Partial<NostrEvent> = {}): NostrEvent {
   };
 }
 
+describe('video reaction destinations', () => {
+  it.each([makeEvent(7), makeEvent(5, { tags: [['e', 'like'], ['k', '7']] })])(
+    'routes kind $kind only to enabled relays', (event) => {
+      const route = buildEventRouter({ ...ctx, disabledPresetUrls: [ctx.relayUrl] });
+      expect(route(event)).toEqual([PRESET_ONLY_URL]);
+      const disabled = buildEventRouter({ ...ctx, disabledPresetUrls: [ctx.relayUrl, PRESET_ONLY_URL] });
+      expect(() => disabled(event)).toThrow(/enabled relay/);
+    },
+  );
+});
+
 describe('buildEventRouter — mute list carve-out', () => {
   // Verbatim invariant test from main: mute lists must never fan out to
   // relays we don't read from. Kept alongside the stricter branch test below.

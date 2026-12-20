@@ -82,6 +82,19 @@ describe('readVideoInteractions', () => {
     expect(interactions.get('v2')?.likeEventId).toBe('reply-like');
   });
 
+  it('ignores ancestor coordinates and explicit non-video targets', async () => {
+    const ancestor = [['e', 'v1'], ['a', '34236:author:one']];
+    const interactions = await read(makeSource({ main: [
+      event('comment', 7, [...ancestor, ['e', 'reply'], ['k', '1111']]),
+      event('no-kind', 7, [...ancestor, ['e', 'reply']]),
+      event('comment-only', 7, [['e', 'reply'], ['a', '34236:author:one'], ['k', '1111']]),
+      event('second-video', 7, [...ancestor, ['e', 'v2'], ['a', '34236:author:two']]),
+    ] }));
+
+    expect(interactions.get('v1')).toEqual(NONE);
+    expect(interactions.get('v2')?.likeEventId).toBe('second-video');
+  });
+
   it('refuses to report an empty heart when all relays are disabled', async () => {
     const source = makeSource({});
     await expect(read({ ...source, mainRelayUrl: null, otherRelayUrls: [] })).rejects.toThrow(/relay/i);

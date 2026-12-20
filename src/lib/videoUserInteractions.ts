@@ -9,7 +9,7 @@ import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { videoReference } from '@/lib/buildVideoLikeTags';
 import { debugLog } from '@/lib/debug';
 import { getRecentLikeAction } from '@/lib/recentLikeActions';
-import type { UserInteractions } from '@/types/video';
+import { SHORT_VIDEO_KIND, type UserInteractions } from '@/types/video';
 
 const READ_TIMEOUT_MS = 5_000;
 /** How long the viewer's other relays may hold up an answer the main relay has given. */
@@ -157,9 +157,15 @@ function interactionFilters(userPubkey: string, videos: InteractionTarget[]): No
 function isAbout(event: NostrEvent, video: InteractionTarget): boolean {
   const reference = referenceOf(video);
   if (event.kind === 7) {
-    const targetId = event.tags.filter(([name]) => name === 'e').pop()?.[1];
-    return targetId === video.id || (!!video.vineId && event.tags.some(([name, value]) =>
-      name === 'a' && value === reference));
+    const targetKind = event.tags.filter(([name]) => name === 'k').pop()?.[1];
+    if (targetKind && targetKind !== String(SHORT_VIDEO_KIND)) return false;
+
+    const ids = event.tags.filter(([name]) => name === 'e');
+    if (ids.at(-1)?.[1] === video.id) return true;
+    // A threaded reaction can carry its ancestors' coordinates. Only use the
+    // coordinate across edits when there's no competing event reference.
+    if (!video.vineId || ids.length > 1) return false;
+    return event.tags.filter(([name]) => name === 'a').pop()?.[1] === reference;
   }
   return event.tags.some(([name, value]) =>
     (name === 'e' && value === video.id) || (name === 'a' && value === reference));

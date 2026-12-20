@@ -1210,7 +1210,10 @@ interaction reads and like changes stop. Every empty-heart tap checks the
 configured relays before publishing, even when the cached answer says the
 video has no like. A kind 7 reaction with empty
 content counts as a like. The final event reference identifies its target,
-and a video coordinate still matches across edits. When a relay sends a full page,
+and a video coordinate still matches across edits when there are no competing
+event references. Reactions targeting other kinds are ignored. The router skips
+disabled destinations for reactions and their deletions, which carry a kind 7
+target tag. When a relay sends a full page,
 it reads on until it has the oldest match. The other relays a person configured can
 add likes and deletions to that answer but hold up each of its two reads for at
 most a second. Cancelled reads cannot write partial answers into the cache. Enabled built-in

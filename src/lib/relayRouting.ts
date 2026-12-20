@@ -151,7 +151,11 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       ([name, kind]) => name === 'k' && LIST_KINDS.includes(Number(kind)),
     );
 
-    if ((isListEvent || isListDeletion) && disabled.has(ctx.relayUrl)) {
+    const isReactionChange = event.kind === 7 || (event.kind === 5 && event.tags.some(
+      ([name, kind]) => name === 'k' && kind === '7',
+    ));
+
+    if ((isListEvent || isListDeletion || isReactionChange) && disabled.has(ctx.relayUrl)) {
       allRelays.delete(ctx.relayUrl);
     }
 
@@ -184,6 +188,9 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       }
     }
 
+    if (isReactionChange && allRelays.size === 0) {
+      throw new Error('No enabled relays for reactions');
+    }
     const ranked = pick(ctx, [...allRelays], 5);
     if (isProfileOrList) {
       const destinations = Array.from(new Set([...ranked, ...profileRelayUrls]));

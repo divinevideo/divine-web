@@ -141,7 +141,7 @@ export function useOptimisticLike() {
             await publishEvent({
               kind: 5, // Delete event (NIP-09)
               content: 'Unliked',
-              tags: [['e', likeToRemove]],
+              tags: [['e', likeToRemove], ['k', '7']],
               expectedPubkey: userPubkey,
             });
           }

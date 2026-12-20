@@ -148,7 +148,7 @@ describe('useOptimisticLike', () => {
     expect(publishAsync).toHaveBeenCalledWith({
       kind: 5,
       content: 'Unliked',
-      tags: [['e', 'like-event-hex']],
+      tags: [['e', 'like-event-hex'], ['k', '7']],
       expectedPubkey: VIEWER_PK,
     });
     expect(toastFn).toHaveBeenCalledWith(
@@ -531,7 +531,7 @@ describe('useOptimisticLike', () => {
     expect(publishAsync).toHaveBeenNthCalledWith(2, {
       kind: 5,
       content: 'Unliked',
-      tags: [['e', 'real-like-event-id']],
+      tags: [['e', 'real-like-event-id'], ['k', '7']],
       expectedPubkey: VIEWER_PK,
     });
   });
@@ -604,6 +604,24 @@ describe('useOptimisticLike', () => {
   };
   const ofKind = (kind: number, events: unknown[]) => async ([filter]: { kinds: number[] }[]) =>
     filter.kinds.includes(kind) ? events : [];
+
+  it('likes and unlikes the video without deleting a reaction to a comment', async () => {
+    const { Wrapper } = createHarness();
+    mainRelay.read.mockImplementation(ofKind(7, [{
+      ...likeOnRelay,
+      tags: [['e', VIDEO_ID], ['a', `34236:${AUTHOR_PK}:${VINE_ID}`], ['e', 'comment'], ['k', '1111']],
+    }]));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(publishAsync).toHaveBeenCalledTimes(2);
+    expect(publishAsync).toHaveBeenNthCalledWith(1, expect.objectContaining({ kind: 7 }));
+    expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({
+      kind: 5, tags: [['e', 'signed-like-id'], ['k', '7']],
+    }));
+  });
 
   it('publishes one like when two buttons for the same video are tapped together', async () => {
     const { queryClient, Wrapper } = createHarness();
@@ -894,7 +912,7 @@ describe('useOptimisticLike', () => {
       expect(queryClient.getQueryData(editedKey)).toMatchObject({ hasLiked: true, likeEventId: 'signed-like-id' });
 
       await tap(EDITED_ID);
-      expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'signed-like-id']] }));
+      expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'signed-like-id'], ['k', '7']] }));
       // The first version still shows the like that is now gone
       await tap(VIDEO_ID);
       expect(publishAsync).toHaveBeenCalledTimes(2);
@@ -931,7 +949,7 @@ describe('useOptimisticLike', () => {
       await tap(EDITED_ID);
       await tap(EDITED_ID);
       await tap(VIDEO_ID);
-      expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'earlier-like']] }));
+      expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'earlier-like'], ['k', '7']] }));
     });
 
     it('keeps two videos without a coordinate apart', async () => {
@@ -965,7 +983,7 @@ describe('useOptimisticLike', () => {
 
     it('likes when the one they have was deleted, even if only the main relay knows', async () => {
       nostrQuery.mockImplementation(ofKind(7, [likeOnRelay]));
-      mainRelay.read.mockImplementation(ofKind(5, [{ ...likeOnRelay, id: 'deletion', kind: 5, tags: [['e', 'earlier-like']] }]));
+      mainRelay.read.mockImplementation(ofKind(5, [{ ...likeOnRelay, id: 'deletion', kind: 5, tags: [['e', 'earlier-like'], ['k', '7']] }]));
       const { tap } = setUp();
       await tap();
       expect(publishAsync).toHaveBeenCalledTimes(1);
