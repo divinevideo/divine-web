@@ -448,7 +448,7 @@ vi.mock('@/hooks/useAuthor', () => ({
 
 vi.mock('@/hooks/useBatchedVideoInteractions', () => ({
   useBatchedVideoInteractions: () => ({
-    interactions: new Map(),
+    interactions: likeHooks.batched,
   }),
 }));
 
@@ -471,10 +471,20 @@ vi.mock('@/hooks/useCurrentUser', () => ({
   }),
 }));
 
+const likeHooks = vi.hoisted(() => ({
+  toggleLike: vi.fn(),
+  batched: new Map<string, unknown>(),
+  own: undefined as unknown,
+  likeDelta: 0,
+}));
 vi.mock('@/hooks/useVideoSocialMetrics', () => ({
   useVideoSocialMetrics: () => ({
-    data: null,
+    data: { likeCount: likeHooks.likeDelta },
   }),
+  useVideoUserInteractions: () => ({ data: likeHooks.own }),
+}));
+vi.mock('@/hooks/useOptimisticLike', () => ({
+  useOptimisticLike: () => ({ toggleLike: likeHooks.toggleLike }),
 }));
 
 vi.mock('@tanstack/react-query', async () => {
@@ -511,6 +521,8 @@ vi.mock('@/components/VideoCard', () => ({
     loopPlayback,
     prepareMedia,
     maxPlaybackDuration,
+    isLiked,
+    likeCount,
   }: {
     video: { id: string };
     onLike?: () => void;
@@ -520,6 +532,8 @@ vi.mock('@/components/VideoCard', () => ({
     loopPlayback?: boolean;
     prepareMedia?: boolean;
     maxPlaybackDuration?: number;
+    isLiked?: boolean;
+    likeCount?: number;
   }) => {
     videoCardRenders.count += 1;
     return (
@@ -529,6 +543,8 @@ vi.mock('@/components/VideoCard', () => ({
       data-loop-playback={String(loopPlayback ?? true)}
       data-prepare-media={String(Boolean(prepareMedia))}
       data-max-playback={String(maxPlaybackDuration ?? 'default')}
+      data-is-liked={String(Boolean(isLiked))}
+      data-like-count={String(likeCount ?? 0)}
     >
       {video.id}
       <button aria-label="Like video" onClick={onLike} />
@@ -641,6 +657,9 @@ describe('VideoPage', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    likeHooks.batched = new Map();
+    likeHooks.own = undefined;
+    likeHooks.likeDelta = 0;
     Element.prototype.scrollIntoView = vi.fn();
     mockFetchNextFunnelcakePage.mockReset();
     autoPlayPagination.fetching = false;
@@ -1169,43 +1188,46 @@ describe('VideoPage', () => {
     expect(openLoginDialogMock).toHaveBeenCalledTimes(2);
   });
 
-  it('likes with the video coordinate so the reaction survives an edit', async () => {
+  it('hands a like to the shared like button, with what the page knows about the video', () => {
     currentUser.value = { pubkey: VIEWER_PK };
+    const known = { hasLiked: true, likeEventId: 'earlier-like', hasReposted: false, repostEventId: null };
+    likeHooks.batched = new Map([['video-2', known]]);
 
     renderPage('/video/video-2');
-
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-is-liked', 'true');
     fireEvent.click(screen.getByRole('button', { name: /like video/i }));
 
-    await waitFor(() => expect(publishAsyncMock).toHaveBeenCalledTimes(1));
-    expect(publishAsyncMock).toHaveBeenCalledWith({
-      kind: 7,
-      content: '+',
-      tags: [
-        ['e', 'video-2'],
-        ['a', `34236:${VIDEO_2_AUTHOR_PK}:vine-two`],
-        ['p', VIDEO_2_AUTHOR_PK],
-        ['k', '34236'],
-      ],
+    expect(likeHooks.toggleLike).toHaveBeenCalledWith({
+      videoId: 'video-2',
+      videoPubkey: VIDEO_2_AUTHOR_PK,
+      vineId: 'vine-two',
+      userPubkey: VIEWER_PK,
+      knownInteractions: known,
     });
   });
 
-  it('omits the coordinate when the video has no d tag to address it by', async () => {
+  it('passes an unread like state on as unknown, not as "not liked"', () => {
     currentUser.value = { pubkey: VIEWER_PK };
 
     renderPage('/video/video-1');
-
     fireEvent.click(screen.getByRole('button', { name: /like video/i }));
 
-    await waitFor(() => expect(publishAsyncMock).toHaveBeenCalledTimes(1));
-    expect(publishAsyncMock).toHaveBeenCalledWith({
-      kind: 7,
-      content: '+',
-      tags: [
-        ['e', 'video-1'],
-        ['p', VIDEO_1_AUTHOR_PK],
-        ['k', '34236'],
-      ],
-    });
+    expect(likeHooks.toggleLike).toHaveBeenCalledWith(expect.objectContaining({
+      videoId: 'video-1', knownInteractions: undefined,
+    }));
+  });
+
+  it('shows a like made since the page-wide read, and counts it', () => {
+    currentUser.value = { pubkey: VIEWER_PK };
+    likeHooks.batched = new Map([['video-2', { hasLiked: false, likeEventId: null, hasReposted: false, repostEventId: null }]]);
+    likeHooks.own = { hasLiked: true, likeEventId: 'just-now', hasReposted: false, repostEventId: null };
+    likeHooks.likeDelta = 1;
+
+    renderPage('/video/video-2');
+
+    const card = screen.getByTestId('video-card');
+    expect(card).toHaveAttribute('data-is-liked', 'true');
+    expect(card).toHaveAttribute('data-like-count', '1');
   });
 
   it('returns a video-list viewer to the exact list', () => {

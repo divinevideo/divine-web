@@ -22,7 +22,8 @@ import { useBatchedVideoInteractions } from '@/hooks/useBatchedVideoInteractions
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useRepostVideo } from '@/hooks/usePublishVideo';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useVideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
+import { useOptimisticLike } from '@/hooks/useOptimisticLike';
+import { useVideoSocialMetrics, useVideoUserInteractions } from '@/hooks/useVideoSocialMetrics';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
 import { useCompilationFullscreen } from '@/hooks/useCompilationFullscreen';
 import { requiresAgeVerification } from '@/lib/contentWarnings';
@@ -46,7 +47,6 @@ import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
 import { isSaveDataEnabled } from '@/lib/videoPreloader';
 import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
-import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
 import { SITE_ORIGIN } from '@/seo/pageSeo';
 import { NORMAL_VIDEO_KIND, supportsDivineVideoInteractions, type ParsedVideoData, type UserInteractions } from '@/types/video';
 import { hasYearInReviewVideoTag, YEAR_IN_REVIEW_MAX_PLAYBACK_SECONDS } from '@/lib/videoParser';
@@ -87,8 +87,6 @@ function mergeKnownRestrictions(
 }
 
 interface VideoPageCardActions {
-  handleLike: (video: ParsedVideoData) => Promise<unknown>;
-  handleUnlike: (id: string) => Promise<unknown>;
   handleRepost: (video: ParsedVideoData) => Promise<unknown>;
   handleUnrepost: (id: string) => Promise<unknown>;
   handleOpenComments: (video: ParsedVideoData) => void;
@@ -116,10 +114,25 @@ function VideoCardWithMetrics({ video, shareUrl, isPriority, prepareMedia, loopP
   const viewStartCount = Math.max(video.divineViewCount ?? 0, socialMetrics.data?.viewCount ?? 0);
   const displayCount = getVisiblePlaybackCount({ isVineMigrated: video.isVineMigrated, loopCount, viewStartCount });
   const videoForCard = useMemo(() => loopCount !== (video.loopCount ?? 0) ? { ...video, loopCount } : video, [loopCount, video]);
+  const { user } = useCurrentUser();
+  const { openLoginDialog } = useLoginDialog();
+  const { toggleLike } = useOptimisticLike();
+  // This video's own entry is the latest word: the page-wide read updates it,
+  // and so does the like button, here or in a feed.
+  const { data: ownInteractions } = useVideoUserInteractions(video.id, video.pubkey, video.vineId, user?.pubkey, { enabled: false });
+  const hasLiked = ownInteractions?.hasLiked ?? userInteractions?.hasLiked ?? false;
   const handleVideoLike = async () => {
-    if (userInteractions?.hasLiked) {
-      if (userInteractions.likeEventId) await actions.handleUnlike(userInteractions.likeEventId);
-    } else await actions.handleLike(video);
+    if (!user) {
+      openLoginDialog();
+      return;
+    }
+    await toggleLike({
+      videoId: video.id,
+      videoPubkey: video.pubkey,
+      vineId: video.vineId,
+      userPubkey: user.pubkey,
+      knownInteractions: userInteractions,
+    });
   };
   const handleVideoRepost = async () => {
     if (userInteractions?.hasReposted) {
@@ -130,8 +143,8 @@ function VideoCardWithMetrics({ video, shareUrl, isPriority, prepareMedia, loopP
     <VideoCard video={videoForCard} shareUrl={shareUrl} isPriority={isPriority} prepareMedia={prepareMedia} loopPlayback={loopPlayback} className="max-w-xl mx-auto" layout="vertical"
       onLike={handleVideoLike} onRepost={handleVideoRepost}
       onOpenComments={() => actions.handleOpenComments(video)} onCloseComments={actions.handleCloseComments}
-      isLiked={userInteractions?.hasLiked || false} isReposted={userInteractions?.hasReposted || false}
-      likeCount={video.likeCount ?? 0} repostCount={video.repostCount ?? 0} commentCount={video.commentCount ?? 0}
+      isLiked={hasLiked} isReposted={userInteractions?.hasReposted || false}
+      likeCount={(video.likeCount ?? 0) + (socialMetrics.data?.likeCount ?? 0)} repostCount={video.repostCount ?? 0} commentCount={video.commentCount ?? 0}
       viewCount={displayCount} showComments={showComments} navigationContext={navigationContext || undefined}
       onEnterFullscreen={onEnterFullscreen} onPlaybackStarted={onPlaybackStarted} onEnded={onEnded} maxPlaybackDuration={maxPlaybackDuration} />
   );
@@ -757,14 +770,16 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     wsVideos,
   ]);
 
-  // Batch fetch user interactions only for VISIBLE videos (not all)
+  // Batch fetch user interactions only for VISIBLE videos (not all), or for the
+  // one video of a direct link, where there is no list
   const videosForInteractions = useMemo(() => {
-    return (videos?.slice(renderStart, maxRendered) ?? []).filter(supportsDivineVideoInteractions).map(v => ({
+    const visible = videos?.length ? videos.slice(renderStart, maxRendered) : (currentVideo ? [currentVideo] : []);
+    return visible.filter(supportsDivineVideoInteractions).map(v => ({
       id: v.id,
       pubkey: v.pubkey,
       vineId: v.vineId,
     }));
-  }, [videos, renderStart, maxRendered]);
+  }, [videos, renderStart, maxRendered, currentVideo]);
 
   // Social interaction hooks
   const [showCommentsForVideo, setShowCommentsForVideo] = useState<string | null>(null);
@@ -890,48 +905,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   }, [effectiveNavigationContext, featuredTab?.slug, isFeaturedTargetOutOfRange, isRestorations, navigate, openedFromRestorationGrid]);
 
   // Social interaction handlers (same as VideoFeed)
-  const handleLike = useCallback(async (video: ParsedVideoData) => {
-    if (!user) {
-      openLoginDialog();
-      return;
-    }
-
-    debugLog('Like video:', video.id);
-    try {
-      await publishEvent({
-        kind: 7, // Reaction event
-        content: '+', // Positive reaction
-        tags: buildVideoLikeTags({
-          videoId: video.id,
-          videoPubkey: video.pubkey,
-          vineId: video.vineId,
-        }),
-      });
-
-      toast({
-        title: t('videoPage.likedTitle'),
-        description: t('videoPage.likedDescription'),
-      });
-
-      // Invalidate queries to refresh UI
-      queryClient.invalidateQueries({ queryKey: ['video-user-interactions', video.id] });
-      // Invalidate all variants of social metrics for this video
-      queryClient.invalidateQueries({
-        predicate: (query) =>
-          Array.isArray(query.queryKey) &&
-          query.queryKey[0] === 'video-social-metrics' &&
-          query.queryKey[1] === video.id
-      });
-    } catch (error) {
-      console.error('Failed to like video:', error);
-      toast({
-        title: t('videoPage.errorTitle'),
-        description: t('videoPage.likeFailedDescription'),
-        variant: 'destructive',
-      });
-    }
-  }, [user, t, openLoginDialog, publishEvent, toast, queryClient]);
-
   const handleRepost = useCallback(async (video: ParsedVideoData) => {
     if (!user) {
       openLoginDialog();
@@ -980,37 +953,6 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     }
   }, [user, t, openLoginDialog, repostVideo, isReposting, toast, queryClient]);
 
-  const handleUnlike = async (likeEventId: string) => {
-    if (!user) return;
-
-    debugLog('Unlike video, deleting event:', likeEventId);
-    try {
-      await publishEvent({
-        kind: 5, // Delete event (NIP-09)
-        content: 'Unliked', // Optional reason
-        tags: [
-          ['e', likeEventId], // Reference to the event being deleted
-        ],
-      });
-
-      toast({
-        title: t('videoPage.unlikedTitle'),
-        description: t('videoPage.unlikedDescription'),
-      });
-
-      // Invalidate queries to refresh UI
-      queryClient.invalidateQueries({ queryKey: ['video-user-interactions'] });
-      queryClient.invalidateQueries({ queryKey: ['video-social-metrics'] });
-    } catch (error) {
-      console.error('Failed to unlike video:', error);
-      toast({
-        title: t('videoPage.errorTitle'),
-        description: t('videoPage.unlikeFailedDescription'),
-        variant: 'destructive',
-      });
-    }
-  };
-
   const handleUnrepost = async (repostEventId: string) => {
     if (!user) return;
 
@@ -1050,7 +992,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     setShowCommentsForVideo(null);
   };
 
-  const videoCardActions = { handleLike, handleUnlike, handleRepost, handleUnrepost, handleOpenComments, handleCloseComments };
+  const videoCardActions = { handleRepost, handleUnrepost, handleOpenComments, handleCloseComments };
 
   // Ref for scrolling to the initial video and inline auto-play cards
   const initialVideoRef = useRef<HTMLDivElement>(null);

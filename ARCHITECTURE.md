@@ -1201,6 +1201,20 @@ requests whose `k` tag targets one of those list kinds. Other writes use
 read set and a user's populated list on a public relay is not
 clobbered by a web-side write that the web read path would never see.
 
+The viewer's own likes and reposts are read differently, because an empty heart
+shown after a failed read invites a second like.
+[`src/lib/videoUserInteractions.ts`](./src/lib/videoUserInteractions.ts) needs
+the main relay (or, with that turned off, the next enabled one) to
+finish its answer and otherwise reports an error. Other relays can add likes and
+deletions to that answer but hold up each of its two reads for at most a second.
+A page-wide read also updates each video's own record. Every like button goes through
+[`src/hooks/useOptimisticLike.ts`](./src/hooks/useOptimisticLike.ts), which
+reads first when the state is unknown, publishes nothing if that read fails, and
+allows one change per account and video at a time.
+[`src/lib/recentLikeActions.ts`](./src/lib/recentLikeActions.ts) keeps likes and
+unlikes made in the tab ahead of relay reads for ten minutes, since the relay
+serves a new event minutes after accepting it.
+
 ## Moderation Provenance
 
 The kind 10000 mute list is a flat set of p-tags, so web cannot tell an

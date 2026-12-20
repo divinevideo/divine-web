@@ -84,8 +84,7 @@ function VideoCardWithMetricsInner({
       videoPubkey: video.pubkey,
       vineId: video.vineId,
       userPubkey: user.pubkey,
-      isCurrentlyLiked: userInteractions.data?.hasLiked || false,
-      currentLikeEventId: userInteractions.data?.likeEventId || null,
+      knownInteractions: userInteractions.data,
     });
   };
 

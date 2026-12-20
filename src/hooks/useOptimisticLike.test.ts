@@ -6,6 +6,8 @@ import React from 'react';
 
 import type { VideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
 import type { UserInteractions } from '@/types/video';
+import { getRecentLikeAction, resetRecentLikeActions } from '@/lib/recentLikeActions';
+import { readVideoInteractions, type InteractionSource } from '@/lib/videoUserInteractions';
 
 const publishAsync = vi.hoisted(() => vi.fn());
 const toastFn = vi.hoisted(() => vi.fn());
@@ -20,6 +22,29 @@ vi.mock('@/hooks/useToast', () => ({
   useToast: () => ({
     toast: toastFn,
   }),
+}));
+
+const { mainRelay, nostrQuery, source } = vi.hoisted(() => {
+  const mainRelay = { read: vi.fn() };
+  const nostrQuery = vi.fn();
+  const nostr = {
+    query: nostrQuery,
+    relay: () => ({
+      async *req(filters: unknown) {
+        for (const event of await mainRelay.read(filters)) yield ['EVENT', 'sub', event];
+        yield ['EOSE', 'sub'];
+      },
+    }),
+  };
+  return { mainRelay, nostrQuery, source: { nostr, mainRelayUrl: 'wss://main.example', otherRelayUrls: [] as string[] } };
+});
+
+vi.mock('@/hooks/useInteractionSource', () => ({
+  useInteractionSource: () => source,
+}));
+
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 vi.mock('@/lib/debug', () => ({
@@ -57,7 +82,11 @@ describe('useOptimisticLike', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    publishAsync.mockResolvedValue({ id: 'signed-like-id' });
+    publishAsync.mockReset().mockResolvedValue({ id: 'signed-like-id' });
+    mainRelay.read.mockReset().mockResolvedValue([]);
+    nostrQuery.mockReset().mockResolvedValue([]);
+    source.otherRelayUrls = [];
+    resetRecentLikeActions();
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const mod = await import('./useOptimisticLike');
@@ -100,8 +129,6 @@ describe('useOptimisticLike', () => {
         videoPubkey: AUTHOR_PK,
         vineId: VINE_ID,
         userPubkey: VIEWER_PK,
-        isCurrentlyLiked: true,
-        currentLikeEventId: 'like-event-hex',
       });
     });
 
@@ -115,10 +142,11 @@ describe('useOptimisticLike', () => {
       kind: 5,
       content: 'Unliked',
       tags: [['e', 'like-event-hex']],
+      expectedPubkey: VIEWER_PK,
     });
     expect(toastFn).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'Unliked.',
+        title: 'videoPage.unlikedTitle',
       })
     );
   });
@@ -151,8 +179,6 @@ describe('useOptimisticLike', () => {
         videoPubkey: AUTHOR_PK,
         vineId: VINE_ID,
         userPubkey: VIEWER_PK,
-        isCurrentlyLiked: true,
-        currentLikeEventId: null,
       });
     });
 
@@ -187,8 +213,6 @@ describe('useOptimisticLike', () => {
         videoPubkey: AUTHOR_PK,
         vineId: VINE_ID,
         userPubkey: VIEWER_PK,
-        isCurrentlyLiked: true,
-        currentLikeEventId: 'orphan-like',
       });
     });
 
@@ -226,8 +250,6 @@ describe('useOptimisticLike', () => {
         videoPubkey: AUTHOR_PK,
         vineId: null,
         userPubkey: VIEWER_PK,
-        isCurrentlyLiked: false,
-        currentLikeEventId: null,
       });
     });
 
@@ -239,6 +261,7 @@ describe('useOptimisticLike', () => {
         ['p', AUTHOR_PK],
         ['k', '34236'],
       ],
+      expectedPubkey: VIEWER_PK,
     });
 
     expect(queryClient.getQueryData(iKey)).toMatchObject({
@@ -261,8 +284,6 @@ describe('useOptimisticLike', () => {
         videoPubkey: AUTHOR_PK,
         vineId: VINE_ID,
         userPubkey: VIEWER_PK,
-        isCurrentlyLiked: false,
-        currentLikeEventId: null,
       });
     });
 
@@ -275,6 +296,7 @@ describe('useOptimisticLike', () => {
         ['p', AUTHOR_PK],
         ['k', '34236'],
       ],
+      expectedPubkey: VIEWER_PK,
     });
   });
 
@@ -312,8 +334,6 @@ describe('useOptimisticLike', () => {
         videoPubkey: AUTHOR_PK,
         vineId: VINE_ID,
         userPubkey: VIEWER_PK,
-        isCurrentlyLiked: false,
-        currentLikeEventId: null,
       });
     });
 
@@ -322,7 +342,7 @@ describe('useOptimisticLike', () => {
     expect(toastFn).toHaveBeenCalledWith(
       expect.objectContaining({
         variant: 'destructive',
-        title: 'Error',
+        title: 'videoPage.errorTitle',
       })
     );
   });
@@ -361,8 +381,6 @@ describe('useOptimisticLike', () => {
         videoPubkey: AUTHOR_PK,
         vineId: VINE_ID,
         userPubkey: VIEWER_PK,
-        isCurrentlyLiked: true,
-        currentLikeEventId: 'lk-del',
       });
     });
 
@@ -371,8 +389,346 @@ describe('useOptimisticLike', () => {
     expect(toastFn).toHaveBeenCalledWith(
       expect.objectContaining({
         variant: 'destructive',
-        description: 'Failed to unlike video',
+        description: 'videoPage.unlikeFailedDescription',
       })
     );
+  });
+
+  it('ignores an unlike tap while a like publish is still in flight and never publishes ["e", "pending"]', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    const mKey = metricsKey(VINE_ID);
+    const iKey = interactionsKey();
+
+    queryClient.setQueryData(mKey, {
+      likeCount: 2,
+      repostCount: 0,
+      viewCount: 10,
+      loopCount: 0,
+      commentCount: 0,
+      likes: [],
+      reposts: [],
+    });
+    queryClient.setQueryData(iKey, {
+      hasLiked: false,
+      hasReposted: false,
+      likeEventId: null,
+      repostEventId: null,
+    });
+
+    let resolveLike!: (value: { id: string }) => void;
+    publishAsync
+      .mockImplementationOnce(
+        () => new Promise<{ id: string }>((resolve) => {
+          resolveLike = resolve;
+        })
+      )
+      .mockResolvedValueOnce({ id: 'delete-event-id' });
+
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    let likePromise!: Promise<void>;
+    act(() => {
+      likePromise = result.current.toggleLike({
+        videoId: VIDEO_ID,
+        videoPubkey: AUTHOR_PK,
+        vineId: VINE_ID,
+        userPubkey: VIEWER_PK,
+      });
+    });
+
+    expect(queryClient.getQueryData(iKey)).toMatchObject({
+      hasLiked: true,
+      likeEventId: 'pending',
+    });
+    expect(queryClient.getQueryData(mKey)).toMatchObject({ likeCount: 3 });
+
+    // Second tap arrives while the like publish is still in flight
+    await act(async () => {
+      await result.current.toggleLike({
+        videoId: VIDEO_ID,
+        videoPubkey: AUTHOR_PK,
+        vineId: VINE_ID,
+        userPubkey: VIEWER_PK,
+      });
+    });
+
+    // Must never publish a kind 5 delete referencing 'pending' or corrupt optimistic state
+    expect(publishAsync).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(iKey)).toMatchObject({
+      hasLiked: true,
+      likeEventId: 'pending',
+    });
+    expect(queryClient.getQueryData(mKey)).toMatchObject({ likeCount: 3 });
+
+    // Once the like resolves, the real event id is stored and unliking works normally
+    await act(async () => {
+      resolveLike({ id: 'real-like-event-id' });
+      await likePromise;
+    });
+
+    expect(queryClient.getQueryData(iKey)).toMatchObject({
+      hasLiked: true,
+      likeEventId: 'real-like-event-id',
+    });
+
+    await act(async () => {
+      await result.current.toggleLike({
+        videoId: VIDEO_ID,
+        videoPubkey: AUTHOR_PK,
+        vineId: VINE_ID,
+        userPubkey: VIEWER_PK,
+      });
+    });
+
+    expect(publishAsync).toHaveBeenCalledTimes(2);
+    expect(publishAsync).toHaveBeenNthCalledWith(2, {
+      kind: 5,
+      content: 'Unliked',
+      tags: [['e', 'real-like-event-id']],
+      expectedPubkey: VIEWER_PK,
+    });
+  });
+
+  it('ignores rapid duplicate like taps while the first like publish is in flight', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    const mKey = metricsKey(VINE_ID);
+    const iKey = interactionsKey();
+
+    queryClient.setQueryData(mKey, {
+      likeCount: 0,
+      repostCount: 0,
+      viewCount: 1,
+      loopCount: 0,
+      commentCount: 0,
+      likes: [],
+      reposts: [],
+    });
+    queryClient.setQueryData(iKey, {
+      hasLiked: false,
+      hasReposted: false,
+      likeEventId: null,
+      repostEventId: null,
+    });
+
+    let resolveLike!: (value: { id: string }) => void;
+    publishAsync.mockImplementationOnce(
+      () => new Promise<{ id: string }>((resolve) => {
+        resolveLike = resolve;
+      })
+    );
+
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    let firstPromise!: Promise<void>;
+    let secondPromise!: Promise<void>;
+    act(() => {
+      firstPromise = result.current.toggleLike({
+        videoId: VIDEO_ID,
+        videoPubkey: AUTHOR_PK,
+        vineId: VINE_ID,
+        userPubkey: VIEWER_PK,
+      });
+      secondPromise = result.current.toggleLike({
+        videoId: VIDEO_ID,
+        videoPubkey: AUTHOR_PK,
+        vineId: VINE_ID,
+        userPubkey: VIEWER_PK,
+      });
+    });
+
+    await act(async () => {
+      resolveLike({ id: 'single-like-id' });
+      await Promise.all([firstPromise, secondPromise]);
+    });
+
+    expect(publishAsync).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(mKey)).toMatchObject({ likeCount: 1 });
+    expect(queryClient.getQueryData(iKey)).toMatchObject({
+      hasLiked: true,
+      likeEventId: 'single-like-id',
+    });
+  });
+
+  const TAP = { videoId: VIDEO_ID, videoPubkey: AUTHOR_PK, vineId: VINE_ID, userPubkey: VIEWER_PK };
+  const NOT_LIKED: UserInteractions = { hasLiked: false, hasReposted: false, likeEventId: null, repostEventId: null };
+  const likeOnRelay = {
+    id: 'earlier-like', kind: 7, pubkey: VIEWER_PK, content: '+', tags: [['e', VIDEO_ID]], created_at: 1, sig: 's',
+  };
+  const ofKind = (kind: number, events: unknown[]) => async ([filter]: { kinds: number[] }[]) =>
+    filter.kinds.includes(kind) ? events : [];
+
+  it('publishes one like when two buttons for the same video are tapped together', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+    const card = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+    const fullscreen = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => {
+      await Promise.all([card.result.current.toggleLike(TAP), fullscreen.result.current.toggleLike(TAP)]);
+    });
+
+    expect(publishAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks first when it is not known whether the video is liked, then likes it', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(mainRelay.read).toHaveBeenCalled();
+    expect(publishAsync).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'signed-like-id' });
+  });
+
+  it('only fills in the heart when the check finds the video is already liked', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(publishAsync).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'earlier-like' });
+  });
+
+  it('publishes nothing and says so when the check fails, and works on the next tap', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    mainRelay.read.mockRejectedValueOnce(new Error('relay down'));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+    expect(publishAsync).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(interactionsKey())).toBeUndefined();
+    expect(toastFn).toHaveBeenCalledWith(expect.objectContaining({
+      variant: 'destructive', description: 'videoPage.likeFailedDescription',
+    }));
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+    expect(publishAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses the caller's answer when this video has none of its own, and goes back to it on failure", async () => {
+    const { queryClient, Wrapper } = createHarness();
+    publishAsync.mockRejectedValueOnce(new Error('relay error'));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+    const knownInteractions = { ...NOT_LIKED, hasReposted: true, repostEventId: 'r1' };
+
+    await act(async () => { await result.current.toggleLike({ ...TAP, knownInteractions }); });
+
+    expect(mainRelay.read).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(interactionsKey())).toEqual(knownInteractions);
+  });
+
+  it('keeps showing a like the relay does not serve yet, in single and page-wide reads', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+    const readAgain = async () => (await readVideoInteractions(
+      source as unknown as InteractionSource,
+      VIEWER_PK,
+      [{ id: VIDEO_ID, pubkey: AUTHOR_PK, vineId: VINE_ID }],
+      new AbortController().signal,
+    )).get(VIDEO_ID);
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+    await expect(readAgain()).resolves.toMatchObject({ hasLiked: true, likeEventId: 'signed-like-id' });
+
+    // And the other way round: an unlike the relay has not applied yet
+    mainRelay.read.mockImplementation(ofKind(7, [{ ...likeOnRelay, id: 'signed-like-id' }]));
+    await act(async () => { await result.current.toggleLike(TAP); });
+    await expect(readAgain()).resolves.toMatchObject({ hasLiked: false, likeEventId: null });
+  });
+
+  it('forgets a like whose publish failed', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+    publishAsync.mockRejectedValueOnce(new Error('relay error'));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(getRecentLikeAction(VIEWER_PK, VIDEO_ID)).toBeUndefined();
+  });
+
+  it('keeps accounts apart', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    const OTHER_PK = 'e3' + 'ab'.repeat(31);
+    queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+    await act(async () => { await result.current.toggleLike({ ...TAP, userPubkey: OTHER_PK }); });
+
+    expect(publishAsync.mock.calls.map(([event]) => [event.kind, event.expectedPubkey]))
+      .toEqual([[7, VIEWER_PK], [7, OTHER_PK]]);
+  });
+
+  describe('when the feed loaded no counts for the video', () => {
+    it('still moves the like count', async () => {
+      const { queryClient, Wrapper } = createHarness();
+      queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+      const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+      await act(async () => { await result.current.toggleLike(TAP); });
+
+      expect(queryClient.getQueryData(metricsKey(VINE_ID))).toMatchObject({ likeCount: 1, viewCount: 0, likes: [] });
+    });
+
+    it('moves it back when the publish fails', async () => {
+      const { queryClient, Wrapper } = createHarness();
+      queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+      publishAsync.mockRejectedValueOnce(new Error('relay error'));
+      const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+      await act(async () => { await result.current.toggleLike(TAP); });
+
+      expect(queryClient.getQueryData(metricsKey(VINE_ID))).toMatchObject({ likeCount: 0 });
+    });
+  });
+
+  it.each([
+    ['the button passes nothing', false],
+    ['the button passes that same record, as the cards do', true],
+  ])('checks first when only the repost state is known and %s', async (_name, passesRecord) => {
+    const { queryClient, Wrapper } = createHarness();
+    const repostOnly = { hasReposted: true, repostEventId: 'r1' };
+    queryClient.setQueryData(interactionsKey(), repostOnly);
+    mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike({ ...TAP, ...(passesRecord && { knownInteractions: repostOnly }) }); });
+
+    expect(publishAsync).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(interactionsKey())).toEqual({
+      hasLiked: true, likeEventId: 'earlier-like', hasReposted: true, repostEventId: 'r1',
+    });
+  });
+
+  it('checks once, without the retries a background read gets', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    queryClient.setDefaultOptions({ queries: { retry: 3, retryDelay: 0 } });
+    mainRelay.read.mockRejectedValue(new Error('relay down'));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(mainRelay.read).toHaveBeenCalledTimes(1);
+    expect(toastFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps counts that loaded while a failing like was being published', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+    publishAsync.mockImplementationOnce(async () => {
+      queryClient.setQueryData(metricsKey(VINE_ID), { likeCount: 0, repostCount: 1, viewCount: 500, loopCount: 90 });
+      throw new Error('relay error');
+    });
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(queryClient.getQueryData(metricsKey(VINE_ID)))
+      .toEqual({ likeCount: 0, repostCount: 1, viewCount: 500, loopCount: 90 });
   });
 });
