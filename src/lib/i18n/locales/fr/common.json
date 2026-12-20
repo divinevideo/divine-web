@@ -802,11 +802,11 @@
     "updateAccountButton": "Mettre à jour le compte",
     "linkAccountButton": "Lier le compte",
     "proofInstructions": {
-      "github": "Crée un Gist GitHub public contenant le texte ci-dessous, puis colle l'ID du Gist.",
-      "twitter": "Poste un tweet contenant le texte ci-dessous, puis colle l'ID du tweet depuis l'URL.",
-      "mastodon": "Poste un toot contenant le texte ci-dessous, puis colle l'ID du post depuis l'URL.",
+      "github": "Crée un Gist GitHub public contenant le texte ci-dessous, puis colle le lien du Gist.",
+      "twitter": "Poste un tweet contenant le texte ci-dessous, puis colle le lien du tweet.",
+      "mastodon": "Poste un toot contenant le texte ci-dessous, puis colle le lien du post.",
       "telegram": "Envoie un message dans un canal/groupe public contenant le texte ci-dessous, puis colle le chemin du message (ex. channelname/123).",
-      "bluesky": "Poste sur Bluesky avec le texte ci-dessous, puis colle la clé d'enregistrement (rkey) depuis l'URL du post.",
+      "bluesky": "Poste sur Bluesky avec le texte ci-dessous, puis colle le lien du post.",
       "discord": "Poste un message contenant le texte ci-dessous, puis fais un clic droit dessus et choisis « Copier le lien du message ». Une invitation à un serveur ne peut pas prouver à qui appartient un compte. Saisis ton nom d'utilisateur Discord : celui de ton profil, pas ton nom d'affichage."
     },
     "toastErrorTitle": "Erreur",
@@ -818,6 +818,7 @@
     "youtubeChannelPlaceholder": "@tachaine",
     "toastInvalidYouTubeChannel": "Saisis l’@identifiant de ta chaîne ou son ID de chaîne (UC suivi de 22 caractères).",
     "toastCannotDetermineUsername": "Impossible de déterminer le nom d'utilisateur depuis l'URL",
+    "toastProofRejected": "Ça ne colle pas. Vérifie le lien et le nom du compte, puis réessaie.",
     "toastVerifiedTitle": "Vérifié !",
     "toastLinkedTitle": "Lié",
     "toastUpdatedTitle": "Mis à jour",

@@ -8,13 +8,30 @@ import { useExternalIdentities } from './useExternalIdentities';
 import { revokeSignInLink, signInPlatform, type SignInRevokeResult } from '@/lib/signInRevoke';
 import { clearAccountVerificationCache } from '@/lib/verificationCache';
 import { canonicalPlatform } from '@/lib/identityPlatform';
+import {
+  isValidIdentity,
+  namesSameAccount,
+  shouldKeepPublishedClaim,
+  tidyIdentity,
+  validateExternalIdentityClaim,
+} from '@/lib/externalIdentityValidation';
 import type { NostrEvent } from '@nostrify/nostrify';
 
 export interface RemoveIdentityResult {
   /** The kind 10011 list that was published without the removed row. */
   event: NostrEvent;
-  /** The verifier's answer, or null when the platform has no sign-in. */
+  /** The verifier's answer, or null when there was nothing to ask it (see revocablePlatform). */
   signIn: SignInRevokeResult | null;
+}
+
+/**
+ * The verifier's name for an account's sign-in platform, or null when it can
+ * hold no sign-in record to clear: the platform has no sign-in, or the account
+ * fails the verifier's identity rules (proof text saved as the account, #825),
+ * which it answers with a 400 before looking for a record.
+ */
+function revocablePlatform(platform: string, identity: string) {
+  return isValidIdentity(identity) ? signInPlatform(platform) : null;
 }
 
 /**
@@ -91,7 +108,7 @@ export function useAddIdentity() {
   const { data: existingIdentities = [] } = useExternalIdentities(user?.pubkey);
 
   return useMutation({
-    mutationFn: async ({ platform, identity, proof, replaces }: {
+    mutationFn: async ({ platform, identity: enteredIdentity, proof, replaces }: {
       platform: string;
       identity: string;
       proof: string;
@@ -99,10 +116,17 @@ export function useAddIdentity() {
       replaces?: { platform: string; identity: string };
     }) => {
       const targetPlatform = canonicalPlatform(platform);
+      const identity = tidyIdentity(targetPlatform, enteredIdentity);
+      const isSameAccount = (other: { platform: string; identity: string }) =>
+        canonicalPlatform(other.platform) === targetPlatform && namesSameAccount(targetPlatform, other.identity, identity);
+      const validation = validateExternalIdentityClaim({
+        platform: targetPlatform, identity, proof, pubkey: user?.pubkey,
+      });
+      if (!validation.valid) throw new Error(validation.error);
       const replacedPlatform = replaces && canonicalPlatform(replaces.platform);
-      // Build tags: keep existing except the edited row, add new
+      // Build tags: keep existing except malformed claims and the edited row, add new
       const tags = existingIdentities
-        .filter((id) => !(id.platform === targetPlatform && id.identity === identity))
+        .filter((id) => shouldKeepPublishedClaim(id) && !isSameAccount(id))
         .filter((id) => !(replaces && id.platform === replacedPlatform && id.identity === replaces.identity))
         .map((id) => ['i', `${id.platform}:${id.identity}`, id.proof]);
 
@@ -114,10 +138,10 @@ export function useAddIdentity() {
       // so clear its sign-in record as Remove would. Its row is gone from the
       // list, so the page no longer offers Remove for it.
       const replaced = replaces && replacedPlatform
-        && !(replacedPlatform === targetPlatform && replaces.identity === identity)
+        && !isSameAccount(replaces)
         ? { platform: replacedPlatform, identity: replaces.identity }
         : null;
-      const signInName = replaced && signInPlatform(replaced.platform);
+      const signInName = replaced && revocablePlatform(replaced.platform, replaced.identity);
       const signIn = signInName && user
         ? await revokeSignInLink({ platform: signInName, identity: replaced.identity, pubkey: user.pubkey, list: event })
         : null;
@@ -140,6 +164,7 @@ export function useRemoveIdentity() {
     mutationFn: async ({ platform, identity }: { platform: string; identity: string }): Promise<RemoveIdentityResult> => {
       const targetPlatform = canonicalPlatform(platform);
       const tags = existingIdentities
+        .filter(shouldKeepPublishedClaim)
         .filter((id) => !(id.platform === targetPlatform && id.identity === identity))
         .map((id) => ['i', `${id.platform}:${id.identity}`, id.proof]);
 
@@ -147,7 +172,7 @@ export function useRemoveIdentity() {
 
       // Only after the new list is published: the verifier checks it before clearing.
       // A refusal never undoes the removal; revokeSignInLink does not reject.
-      const signInName = signInPlatform(platform);
+      const signInName = revocablePlatform(platform, identity);
       const signIn = signInName && user
         ? await revokeSignInLink({ platform: signInName, identity, pubkey: user.pubkey, list: event })
         : null;
