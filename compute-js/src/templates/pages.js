@@ -8,7 +8,8 @@ import {
   serializeJsonForScript,
 } from './shell.js';
 import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer, canPreviewFeedVideo } from './components.js';
-import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
+import { getDiscoveryMeta } from '../../../src/lib/discoveryMeta.ts';
+import { HOME_DESCRIPTION, HOME_TITLE } from '../siteCopy.js';
 import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
 
 /**
@@ -42,14 +43,10 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
   const tabMap = { trending: 'hot', recent: 'new', classics: 'classics', top: 'top' };
   const activeTab = tabMap[feedType] || 'hot';
 
-  const titleMap = {
-    trending: 'Trending Videos',
-    recent: 'New Videos',
-    classics: 'Classic Vines',
-    top: 'Top Videos',
-  };
-  const pageTitle = `${titleMap[feedType] || 'Videos'} - Divine`;
   const isHome = feedPagePath(pathname) === '/';
+  const { title, description } = isHome
+    ? { title: HOME_TITLE, description: HOME_DESCRIPTION }
+    : getDiscoveryMeta(pathname);
   const currentPath = isHome ? '/' : '/discovery';
 
   const accent = activeTab === 'hot' ? 'pink' : activeTab === 'classics' ? 'violet' : 'green';
@@ -84,8 +81,8 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
     : '';
 
   return renderShell({
-    title: isHome ? HOME_TITLE : pageTitle,
-    description: isHome ? HOME_DESCRIPTION : pathname.startsWith('/discovery') ? HOT_DESCRIPTION : undefined,
+    title,
+    description,
     ogUrl: `https://divine.video${isHome ? '/' : pathname}`,
     body,
     jsonInjection,

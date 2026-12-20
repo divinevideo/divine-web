@@ -429,8 +429,8 @@ as soon as Auto-play is on. Neither buffers early under Save-Data.
 The SPA updates discovery titles and canonical URLs on client navigation through
 `DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles and
 descriptions come from `src/lib/discoveryMeta.ts`, which Cloudflare's function
-and Fastly's `compute-js/src/crawlerHandlers.js` both share.
-On Fastly, the homepage copy and the feed template's discovery description come from
+and Fastly's crawler responses and feed template share.
+On Fastly, the homepage copy comes from
 [`compute-js/src/siteCopy.js`](./compute-js/src/siteCopy.js), which the feed
 templates, the shell defaults, and the apex crawler response in
 `compute-js/src/crawlerHandlers.js` share. The SPA fallback `index.html` repeats

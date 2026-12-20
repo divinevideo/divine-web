@@ -1,5 +1,4 @@
-// ABOUTME: Discovery page titles and description shared by the SPA, the Cloudflare function and Fastly's crawler responses
-// ABOUTME: Fastly's feed template takes its description from compute-js/src/siteCopy.js; a test keeps them equal
+// ABOUTME: Discovery page titles and description shared by the SPA, Cloudflare and Fastly
 
 const DISCOVERY_TITLES: ReadonlyMap<string, string> = new Map([
   ['hot', 'Trending Videos'],
