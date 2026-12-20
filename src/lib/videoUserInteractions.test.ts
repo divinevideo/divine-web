@@ -110,6 +110,35 @@ describe('readVideoInteractions', () => {
     expect((await reading).get('v1')?.hasLiked).toBe(true);
   });
 
+  it('rejects a cancelled read even if the main relay has answered', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const source = makeSource({ others: async () => [] });
+    let releaseOther!: () => void;
+    source.nostr.query = () => new Promise((resolve) => {
+      releaseOther = () => resolve([]);
+    });
+    let mainAnswered!: () => void;
+    const primaryRead = new Promise<void>((resolve) => { mainAnswered = resolve; });
+    source.nostr.relay = () => ({
+      async *req() {
+        try {
+          yield ['EOSE', 'sub'];
+        } finally {
+          mainAnswered();
+        }
+      },
+    });
+
+    const reading = readVideoInteractions(source, VIEWER, VIDEOS, controller.signal);
+    await primaryRead;
+    // Let the completed primary read return before cancelling the optional read.
+    await vi.advanceTimersByTimeAsync(0);
+    controller.abort();
+    releaseOther();
+    await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   it('prefers what the viewer just did, for ten minutes', async () => {
     vi.useFakeTimers();
     setRecentLikeAction(VIEWER, '34236:author:one', { hasLiked: true, likeEventId: 'just-now' });

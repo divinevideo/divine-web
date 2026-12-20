@@ -109,6 +109,7 @@ async function readOwnEvents(
     }
     graceTimer = setTimeout(() => others.abort(), OTHER_RELAYS_GRACE_MS);
     await fromOthers;
+    signal.throwIfAborted();
     return [...found.values()];
   } finally {
     clearTimeout(graceTimer);
