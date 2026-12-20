@@ -527,6 +527,29 @@ describe('VideoPlayer', () => {
       await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
     });
 
+    it('still waits when hls.js hands over to the MP4 during the media check', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const base = `https://media.divine.video/${'be'.repeat(32)}`;
+      const src = `${base}/720p.mp4`;
+      let answerCheck: (result: { authorized: boolean; status: number }) => void = () => {};
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      vi.mocked(checkMediaAuth).mockImplementation(() => new Promise((resolve) => { answerCheck = resolve; }));
+      const onError = vi.fn();
+      const { container } = render(
+        <VideoPlayer videoId="hls-fatal-during-check" src={src} hlsUrl={`${base}/hls/master.m3u8`} onError={onError} />
+      );
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const video = getVideo(container);
+
+      fireEvent.error(video);
+      act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { fatal: true }));
+      await waitFor(() => expect(video.getAttribute('src')).toBe(src));
+      await act(async () => answerCheck({ authorized: true, status: 200 }));
+
+      expect(onError).not.toHaveBeenCalled();
+      expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
+    });
+
     it('plays the MP4 and does not load HLS again after the server refuses it with a 422', async () => {
       hlsTestState.isSupported.mockReturnValue(true);
       const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');

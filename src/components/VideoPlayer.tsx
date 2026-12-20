@@ -945,6 +945,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       // Native HLS attaches the manifest to the element directly, so probe the
       // manifest that actually failed rather than the direct-URL fallback list.
       const failedElement = videoRef.current;
+      // Read before the auth probe below: hls.js may hand over to the MP4 while it runs.
+      const hlsWasAttached = !!hlsRef.current;
       const nativeHlsFailed = !!effectiveHlsUrl && !!failedElement &&
         (failedElement.currentSrc === effectiveHlsUrl || failedElement.getAttribute('src') === effectiveHlsUrl);
       if (nativeHlsFailed && isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
@@ -1018,7 +1020,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setCurrentUrlIndex(currentUrlIndex + 1);
         setIsLoading(true);
         setHasError(false);
-      } else if (hlsRef.current) {
+      } else if (hlsWasAttached) {
         // hls.js sees this media error too. It recovers, or reports a fatal error
         // whose handler plays the MP4.
         verboseLog(`[VideoPlayer ${videoId}] Media error while hls.js is attached, waiting for hls.js`);
