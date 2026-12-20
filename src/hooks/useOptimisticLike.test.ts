@@ -1,13 +1,18 @@
 // ABOUTME: Tests for optimistic like cache updates and Nostr publish calls
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 
+import { useOptimisticRepost } from './useOptimisticRepost';
+import { useBatchedVideoInteractions } from './useBatchedVideoInteractions';
 import type { VideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
 import type { UserInteractions } from '@/types/video';
 import { getRecentLikeAction, resetRecentLikeActions } from '@/lib/recentLikeActions';
 import { readVideoInteractions, type InteractionSource } from '@/lib/videoUserInteractions';
+
+const repostAsync = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/usePublishVideo', () => ({ useRepostVideo: () => ({ mutateAsync: repostAsync }) }));
 
 const publishAsync = vi.hoisted(() => vi.fn());
 const toastFn = vi.hoisted(() => vi.fn());
@@ -578,6 +583,7 @@ describe('useOptimisticLike', () => {
       });
     });
 
+    await waitFor(() => expect(publishAsync).toHaveBeenCalledTimes(1));
     await act(async () => {
       resolveLike({ id: 'single-like-id' });
       await Promise.all([firstPromise, secondPromise]);
@@ -646,6 +652,44 @@ describe('useOptimisticLike', () => {
     expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'earlier-like' });
   });
 
+  it('checks the relay again after a failed page-wide refresh of an empty heart', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    const videos = [{ id: VIDEO_ID, pubkey: AUTHOR_PK, vineId: VINE_ID }];
+    const batch = renderHook(() => useBatchedVideoInteractions(videos, VIEWER_PK), { wrapper: Wrapper });
+    await waitFor(() => expect(batch.result.current.interactions.get(VIDEO_ID)?.hasLiked).toBe(false));
+
+    mainRelay.read.mockRejectedValueOnce(new Error('refresh failed'));
+    await act(() => queryClient.refetchQueries({ queryKey: ['batched-video-interactions'] }));
+    mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+    const knownInteractions = batch.result.current.interactions.get(VIDEO_ID);
+    await act(async () => { await result.current.toggleLike({ ...TAP, knownInteractions }); });
+
+    expect(publishAsync).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ likeEventId: likeOnRelay.id });
+  });
+
+  it.each([true, false])('rechecks the empty heart after a failed refresh and repost (success %s)', async (success) => {
+    const { queryClient, Wrapper } = createHarness();
+    const queryKey = interactionsKey();
+    queryClient.setQueryData(queryKey, NOT_LIKED);
+    await expect(queryClient.fetchQuery({
+      queryKey, queryFn: async () => { throw new Error('refresh failed'); },
+    })).rejects.toThrow('refresh failed');
+    if (success) repostAsync.mockResolvedValueOnce({ id: 'repost' });
+    else repostAsync.mockRejectedValueOnce(new Error('repost failed'));
+    const repost = renderHook(() => useOptimisticRepost(), { wrapper: Wrapper });
+    await act(async () => {
+      await repost.result.current.toggleRepost({ ...TAP, isCurrentlyReposted: false, currentRepostEventId: null });
+    });
+    mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(publishAsync).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(queryKey)).toMatchObject({ likeEventId: likeOnRelay.id });
+  });
+
   it.each(['failed', 'liked', 'empty'])('rechecks a negative result after a failed refresh (%s)', async (answer) => {
     const { queryClient, Wrapper } = createHarness();
     const queryKey = interactionsKey();
@@ -680,7 +724,7 @@ describe('useOptimisticLike', () => {
     expect(publishAsync).toHaveBeenCalledTimes(1);
   });
 
-  it("uses the caller's answer when this video has none of its own, and goes back to it on failure", async () => {
+  it("rechecks the caller's empty heart and restores the caller's repost on failure", async () => {
     const { queryClient, Wrapper } = createHarness();
     publishAsync.mockRejectedValueOnce(new Error('relay error'));
     const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
@@ -688,7 +732,7 @@ describe('useOptimisticLike', () => {
 
     await act(async () => { await result.current.toggleLike({ ...TAP, knownInteractions }); });
 
-    expect(mainRelay.read).not.toHaveBeenCalled();
+    expect(mainRelay.read).toHaveBeenCalled();
     expect(queryClient.getQueryData(interactionsKey())).toEqual(knownInteractions);
   });
 

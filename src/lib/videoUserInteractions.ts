@@ -202,24 +202,19 @@ export async function readVideoInteractions(
   return new Map(videos.map((video) => [video.id, interactionsFrom(events, video, userPubkey)]));
 }
 
-/**
- * The id of a like that only a built-in relay kept, or null when none of them
- * answers with one within about a second. Rejects when there is one but the main
- * relay can't say whether it was deleted.
- */
-export async function findLikeOnBuiltInRelays(
+export async function findLikeBeforePublish(
   { nostr, mainRelayUrl, otherRelayUrls, builtInRelayUrls }: InteractionSource,
   video: InteractionTarget,
   userPubkey: string,
+  checkedConfiguredRelays: boolean,
 ): Promise<string | null> {
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
   const removedLikeIds = getRecentLikeAction(userPubkey, referenceOf(video))?.removedLikeIds ?? [];
-  const events = await readOwnEvents(
-    nostr, { main: null, others: builtInRelayUrls }, interactionFilters(userPubkey, [video]), signal,
-  );
+  const everywhere = { main: mainRelayUrl, others: [...otherRelayUrls, ...builtInRelayUrls] };
+  const remaining = checkedConfiguredRelays ? { main: null, others: builtInRelayUrls } : everywhere;
+  const events = await readOwnEvents(nostr, remaining, interactionFilters(userPubkey, [video]), signal);
   const likes = events.filter((event) => isLike(event) && isAbout(event, video) && !removedLikeIds.includes(event.id));
   // The deletion may have reached only the main relay.
-  const everywhere = { main: mainRelayUrl, others: [...otherRelayUrls, ...builtInRelayUrls] };
   return (await withoutDeleted(nostr, everywhere, userPubkey, likes, signal))[0]?.id ?? null;
 }
 

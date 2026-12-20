@@ -13,7 +13,7 @@ import { buildVideoLikeTags, videoReference } from '@/lib/buildVideoLikeTags';
 import { getRecentLikeAction, setRecentLikeAction, type RecentLikeAction } from '@/lib/recentLikeActions';
 import { emptySocialMetrics, type VideoSocialMetrics } from '@/lib/videoSocialMetrics';
 import {
-  findLikeOnBuiltInRelays,
+  findLikeBeforePublish,
   mergeWithNewerRecord,
   readOneVideoInteractions,
   videoUserInteractionsKey,
@@ -82,6 +82,7 @@ export function useOptimisticLike() {
         return;
       }
       if (!current?.hasLiked && (record?.status === 'error' || record?.isInvalidated)) current = undefined;
+      const checkedConfiguredRelays = !current;
       if (!current) {
         try {
           // Not the query the cards use: its retries would keep the tap waiting.
@@ -147,8 +148,8 @@ export function useOptimisticLike() {
           showAction(null);
           toast({ title: t('videoPage.unlikedTitle'), description: t('videoPage.unlikedDescription') });
         } else {
-          if (source.builtInRelayUrls.length > 0) {
-            const existingLikeId = await findLikeOnBuiltInRelays(source, video, userPubkey);
+          if (!checkedConfiguredRelays || source.builtInRelayUrls.length > 0) {
+            const existingLikeId = await findLikeBeforePublish(source, video, userPubkey, checkedConfiguredRelays);
             if (existingLikeId) {
               showAction(existingLikeId);
               restoreLikeCount();
