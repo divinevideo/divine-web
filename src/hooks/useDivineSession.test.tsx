@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useDivineSession } from './useDivineSession';
 
-const { mockRefreshDivineSession } = vi.hoisted(() => ({
+const { mockMsUntilRenewal, mockRefreshDivineSession } = vi.hoisted(() => ({
+  mockMsUntilRenewal: vi.fn<() => number | null>(),
   mockRefreshDivineSession: vi.fn<() => Promise<string | null>>(),
 }));
 
 vi.mock('@/lib/divineLogin', () => ({
+  RENEWAL_WAIT_MS: 10_000,
+  msUntilDivineRenewal: mockMsUntilRenewal,
   refreshDivineSession: mockRefreshDivineSession,
 }));
 
@@ -41,6 +44,8 @@ describe('useDivineSession', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     mockRefreshDivineSession.mockReset();
     mockRefreshDivineSession.mockResolvedValue(null);
+    mockMsUntilRenewal.mockReset();
+    mockMsUntilRenewal.mockReturnValue(null);
   });
 
   afterEach(() => {
@@ -142,6 +147,85 @@ describe('useDivineSession', () => {
     await waitFor(() => {
       expect(result.current.session?.token).toBe(renewed);
     });
+  });
+
+  it('tries again by itself once a failed renewal has rested', async () => {
+    const token = createToken(Math.floor(Date.now() / 1000) + 30);
+    const renewed = createToken(Math.floor(Date.now() / 1000) + 3600);
+    mockRefreshDivineSession.mockResolvedValueOnce(null).mockResolvedValue(renewed);
+    mockMsUntilRenewal.mockReturnValue(60_000);
+    vi.useFakeTimers();
+
+    try {
+      const { result } = renderHook(() => useDivineSession());
+      act(() => result.current.saveSession(token, null, false));
+      await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
+      expect(mockRefreshDivineSession).toHaveBeenCalledTimes(1);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(result.current.session?.token).toBe(renewed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tries again later when the login SDK still hands back the expired token', async () => {
+    // With a fast device clock the page sees the expiry before the SDK does.
+    const token = createToken(Math.floor(Date.now() / 1000) - 10);
+    const renewed = createToken(Math.floor(Date.now() / 1000) + 3600);
+    mockRefreshDivineSession.mockResolvedValue(token);
+    mockMsUntilRenewal.mockReturnValue(0);
+    vi.useFakeTimers();
+
+    try {
+      const { result } = renderHook(() => useDivineSession());
+      act(() => result.current.saveSession(token, null, false));
+      // Let the first answer settle, so the wait below starts from it
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(59_999); });
+      expect(result.current.isRenewing).toBe(false);
+      expect(mockRefreshDivineSession.mock.calls.length).toBeLessThanOrEqual(2);
+
+      mockRefreshDivineSession.mockResolvedValue(renewed);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(result.current.session?.token).toBe(renewed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not report a renewal for an expired session that cannot be renewed', async () => {
+    const token = createToken(Math.floor(Date.now() / 1000) - 10);
+    const { result } = renderHook(() => useDivineSession());
+
+    act(() => result.current.saveSession(token, null, false));
+
+    expect(result.current.session?.token).toBe(token);
+    expect(result.current.isRenewing).toBe(false);
+    await act(async () => { await Promise.resolve(); });
+  });
+
+  it('stops waiting for a renewal that gets no answer, but still takes a late one', async () => {
+    vi.useFakeTimers();
+    try {
+      const token = createToken(Math.floor(Date.now() / 1000) - 10);
+      const renewed = createToken(Math.floor(Date.now() / 1000) + 3600);
+      let answer!: (token: string) => void;
+      mockRefreshDivineSession.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      mockMsUntilRenewal.mockReturnValue(0);
+      const { result } = renderHook(() => useDivineSession());
+      act(() => result.current.saveSession(token, null, false));
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(9_999); });
+      expect(result.current.isRenewing).toBe(true);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(result.current.isRenewing).toBe(false);
+
+      await act(async () => answer(renewed));
+      expect(result.current.session?.token).toBe(renewed);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('getValidToken returns null on expiry without destroying the stored session', async () => {

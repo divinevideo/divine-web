@@ -395,10 +395,13 @@ describe('useInfiniteSearchVideos', () => {
       expect(result.current.hasNextPage).toBe(true);
     });
 
+    mockIsFunnelcakeAvailable.mockClear();
     await act(async () => {
       await result.current.fetchNextPage();
     });
 
+    // A relay page makes no REST request, so it must not claim the breaker's probe
+    expect(mockIsFunnelcakeAvailable).not.toHaveBeenCalled();
     expect(mockNostrQuery.mock.calls.map(call => call[0][0])).toEqual([
       expect.objectContaining({ search: 'jack', limit: 2 }),
       expect.objectContaining({ search: 'jack', limit: 4 }),
@@ -618,6 +621,103 @@ describe('useInfiniteSearchVideos', () => {
     });
 
     expect(result.current.hasNextPage).toBe(false);
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['bare #', 'auto', '#'],
+    ['# with trailing spaces', 'auto', '#   '],
+    ['repeated ###', 'content', '###'],
+    ['bare # in author mode', 'author', '#'],
+  ] as const)('skips Funnelcake and relay requests for %s (#824)', async (_label, searchType, query) => {
+    const { result } = renderHook(
+      () => useInfiniteSearchVideos({ query, searchType, sortMode: 'relevance', pageSize: 20 }),
+      { wrapper: createWrapper() }
+    );
+
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    });
+
+    expect(mockSearchVideos).not.toHaveBeenCalled();
+    expect(mockSearchProfiles).not.toHaveBeenCalled();
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+    expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
+    expect(result.current.fetchStatus).toBe('idle');
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it('normalizes leading hashes and spaces when a hashtag term is present (#824)', async () => {
+    mockSearchVideos.mockResolvedValueOnce({ videos: [], has_more: false });
+    mockTransformToVideoPage.mockReturnValueOnce({
+      videos: [],
+      nextCursor: undefined,
+      hasMore: false,
+    });
+
+    const { result } = renderHook(
+      () => useInfiniteSearchVideos({ query: '#  Funny ', sortMode: 'relevance', pageSize: 20 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockSearchVideos).toHaveBeenCalledWith(
+      'https://api.divine.video',
+      expect.objectContaining({
+        tag: 'funny',
+        query: undefined,
+      }),
+    );
+  });
+
+  // Funnelcake answers these with HTTP 400 "Search query is empty after
+  // cleanup", or with 503 for words made only of "-_.@"
+  it.each([
+    ['emoji-only content', 'auto', '🔥', { search: '🔥' }],
+    ['punctuation-only content', 'content', '...', { search: '...' }],
+    ['a lone @', 'auto', '@', { search: '@' }],
+    ['an emoji-only author', 'author', '🔥', { search: '🔥' }],
+  ] as const)('searches relays directly for %s, which Funnelcake cannot search (#824)', async (_label, searchType, query, relayFilter) => {
+    mockNostrQuery.mockResolvedValue([]);
+    mockParseVideoEvents.mockReturnValue([]);
+
+    const { result } = renderHook(
+      () => useInfiniteSearchVideos({ query, searchType, sortMode: 'relevance', pageSize: 20 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockSearchVideos).not.toHaveBeenCalled();
+    expect(mockSearchProfiles).not.toHaveBeenCalled();
+    // No REST request follows, so the breaker's recovery probe must not be claimed
+    expect(mockIsFunnelcakeAvailable).not.toHaveBeenCalled();
+    expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
+    expect(mockNostrQuery.mock.calls[0]?.[0]).toEqual([expect.objectContaining(relayFilter)]);
+  });
+
+  it('keeps emoji hashtags on Funnelcake, whose /api/videos takes any tag', async () => {
+    mockSearchVideos.mockResolvedValueOnce({ videos: [], has_more: false });
+    mockTransformToVideoPage.mockReturnValueOnce({ videos: [], nextCursor: undefined, hasMore: false });
+
+    const { result } = renderHook(
+      () => useInfiniteSearchVideos({ query: '#🔥', sortMode: 'relevance', pageSize: 20 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockSearchVideos).toHaveBeenCalledWith(
+      'https://api.divine.video',
+      expect.objectContaining({ tag: '🔥', query: undefined }),
+    );
     expect(mockNostrQuery).not.toHaveBeenCalled();
   });
 });

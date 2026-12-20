@@ -85,6 +85,79 @@ describe('useProtectedMinorStatus', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('stops asking with a token the login server refused, and stays restricted (#818)', async () => {
+    mockUseDivineSession.mockReturnValue({ session: { token: 'refused' } });
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: false, status: 401 });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
+    const { result, rerender } = renderHook(() => useProtectedMinorStatus(), { wrapper });
+    await waitFor(() => expect(result.current.isChecking).toBe(false));
+    expect(result.current.state).toBe('unknown');
+
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Asking for a retry checks once more, and so does a renewed token
+    await act(async () => { await client.resetQueries({ queryKey: ['protected-minor'] }); });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    mockUseDivineSession.mockReturnValue({ session: { token: 'renewed' } });
+    rerender();
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(3));
+  });
+
+  it('never sends an expired token, and keeps a known minor protected (#818)', async () => {
+    const token = makeJwt('minor-1');
+    localStorage.setItem('protected_minor_sticky_minor-1', 'protected');
+    mockUseDivineSession.mockReturnValue({ session: { token, expiresAt: Date.now() - 1 } });
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const { result } = renderHook(() => useProtectedMinorStatus(), { wrapper: makeWrapper() });
+
+    expect(result.current.state).toBe('protected');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['not protected', false, 'not_protected', 'unknown'],
+    ['protected', true, 'protected', 'protected'],
+  ])('when the token expires after a "%s" answer, only a protected one is kept (#818)', async (_name, verifiedMinor, before, after) => {
+    vi.useFakeTimers();
+    // Shaped like the login server's tokens: no `sub`, so nothing is remembered for the account
+    mockUseDivineSession.mockReturnValue({ session: { token: 'no-sub', expiresAt: Date.now() + 60_000 } });
+    const fetchSpy = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ verified_minor: verifiedMinor }) });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const { result } = renderHook(() => useProtectedMinorStatus(), { wrapper: makeWrapper() });
+    await act(async () => { await vi.advanceTimersByTimeAsync(59_000); });
+    expect(result.current.state).toBe(before);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(result.current.state).toBe(after);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a "not protected" answer on return to a page whose token expired during sleep (#818)', async () => {
+    vi.useFakeTimers();
+    const expiresAt = Date.now() + 60_000;
+    mockUseDivineSession.mockReturnValue({ session: { token: 'no-sub', expiresAt } });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ verified_minor: false }) }));
+    const { result } = renderHook(() => useProtectedMinorStatus(), { wrapper: makeWrapper() });
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.state).toBe('not_protected');
+
+    // Asleep: the clock moved on, but no timer ran
+    vi.setSystemTime(expiresAt + 1);
+    act(() => { window.dispatchEvent(new Event('focus')); });
+
+    expect(result.current.state).toBe('unknown');
+  });
+
   it('does not rerender settled observers for background fetching transitions', async () => {
     vi.useFakeTimers();
     mockUseDivineSession.mockReturnValue({ session: { token: 'test-session' } });

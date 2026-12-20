@@ -4,11 +4,26 @@ import { nip19 } from 'nostr-tools';
 import {
   addressableVideoLookup,
   isAddressableVideoRouteId,
+  isValidAuthorPubkey,
   matchesVideoLookup,
   parseImetaTag,
   progressive720pUrl,
   transformVideoApiResponse,
 } from './videoMetadata.js';
+
+describe('isValidAuthorPubkey', () => {
+  it('accepts 64-character hex pubkeys in any case', () => {
+    expect(isValidAuthorPubkey('a'.repeat(64))).toBe(true);
+    expect(isValidAuthorPubkey('A'.repeat(64))).toBe(true);
+  });
+
+  it.each([null, undefined, '', 'abc', 'g'.repeat(64), 'a'.repeat(63), 'a'.repeat(65)])(
+    'rejects invalid author param %s',
+    (value) => {
+      expect(isValidAuthorPubkey(value)).toBe(false);
+    },
+  );
+});
 
 describe('isAddressableVideoRouteId', () => {
   it('does not submit encoded Nostr references as bare d tags to the API', () => {

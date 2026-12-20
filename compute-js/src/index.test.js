@@ -6,10 +6,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { extractStaticAssetsFromHtml, getStaticAssetCacheKey } from './staticContent.js';
 
 const kv = vi.hoisted(() => new Map());
+const secrets = vi.hoisted(() => new Map());
 const publisher = vi.hoisted(() => ({ serveRequest: async () => null }));
 
 vi.mock('fastly:env', () => ({ env: () => 'test' }));
-vi.mock('fastly:secret-store', () => ({ SecretStore: class {} }));
+vi.mock('fastly:secret-store', () => ({
+  SecretStore: class {
+    async get(key) {
+      const value = secrets.get(key);
+      return value == null ? null : { plaintext: () => value };
+    }
+  },
+}));
 vi.mock('fastly:kv-store', () => ({
   KVStore: class {
     async get(key) {
@@ -49,8 +57,9 @@ function seedKv() {
   kv.set('user:gone', JSON.stringify({ status: 'reserved', pubkey: ALICE_PUBKEY }));
 }
 
-async function dispatch(path, host, headers = {}, waitUntilTasks = null) {
+async function dispatch(path, host, headers = {}, waitUntilTasks = null, requestInit = {}) {
   const request = new Request(`https://divine-web.edgecompute.app${path}`, {
+    ...requestInit,
     headers: { 'X-Original-Host': host, 'X-Forwarded-Host': host, ...headers },
   });
   let responsePromise;
@@ -93,6 +102,7 @@ afterAll(() => {
 
 beforeEach(() => {
   seedKv();
+  secrets.clear();
   publisher.serveRequest = async () => null;
 });
 
@@ -166,6 +176,9 @@ describe('original classic video paths', () => {
     ['Twitterbot/1.0', 'legacy12345', ''],
     ['Mozilla/5.0', '%6Cegacy12345', '/?utm_source=archive'],
     ['Twitterbot/1.0', '%6Cegacy12345', '/'],
+    // An archive link names the original clip, so ?author= has no say in it.
+    ['Mozilla/5.0', 'legacy12345', `?author=${'c'.repeat(64)}`],
+    ['Twitterbot/1.0', 'legacy12345', `?author=${'c'.repeat(64)}`],
   ])(
     'looks up the original clip ID and serves video metadata for %s at %s%s',
     async (userAgent, encodedId, suffix) => {
@@ -1187,5 +1200,315 @@ describe('author-named video links', () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+
+  // Other clients of the bare ID may already have cached another author's page.
+  function cacheWrongAuthorPage(key) {
+    kv.set(key, JSON.stringify({
+      html: '<html><title>Wrong Author Cached Video</title></html>',
+      timestamp: Math.floor(Date.now() / 1000),
+      assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+      ageRestricted: false,
+    }));
+  }
+
+  it.each([
+    ['d tag', dTag, author],
+    ['event ID', eventId, author],
+    ['d tag and an uppercase author', dTag, author.toUpperCase()],
+  ])('previews the named author\'s video for ?author= with its %s (#778)', async (_name, id, authorParam) => {
+    const fetchSpy = mockFunnelcake(id, videoPayload());
+    try {
+      const html = await crawlerHtml(`/video/${id}?author=${authorParam}`);
+      expect(html).toContain('property="og:title" content="Red algae"');
+      expect(html).toContain('property="og:image" content="https://media.example/algae.jpg"');
+      expect(html).toContain(`property="og:url" content="https://divine.video/video/${id}?author=${author}"`);
+      expect(html).toContain(`name="twitter:player" content="https://divine.video/embed/${id}?author=${author}"`);
+
+      const embed = await dispatch(`/embed/${id}?author=${authorParam}`, 'divine.video');
+      expect(embed.status).toBe(200);
+      expect(await embed.text()).toContain('https://media.example/algae.mp4');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['another author', { pubkey: otherAuthor }],
+    ['the same author with a different video ID', { d: 'd'.repeat(64) }],
+  ])('rejects a response from %s for ?author= (#778)', async (_reason, eventOverrides) => {
+    publisher.serveRequest = async () => new Response(INDEX_HTML, {
+      status: 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+    cacheWrongAuthorPage(`page:video:${dTag}`);
+    const fetchSpy = mockFunnelcake(dTag, videoPayload(eventOverrides));
+    try {
+      const card = await crawlerHtml(`/video/${dTag}?author=${author}`);
+      expect(card).toContain('property="og:title" content="Video on Divine"');
+      expect(card).toContain(`property="og:url" content="https://divine.video/video/${dTag}?author=${author}"`);
+      expect(card).not.toContain('https://media.example/algae');
+
+      for (const agent of ['Mozilla/5.0', 'Googlebot/2.1']) {
+        const page = await dispatch(`/video/${dTag}?author=${author}`, 'divine.video', { 'User-Agent': agent });
+        expect(page.status).toBe(200);
+        expect(await page.text()).toBe(INDEX_HTML);
+      }
+
+      const embed = await dispatch(`/embed/${dTag}?author=${author}`, 'divine.video');
+      expect(embed.status).toBe(404);
+      expect(embed.headers.get('Cache-Control')).toBe('no-store');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('renders and caches an author-held page apart from the plain video page (#778)', async () => {
+    cacheWrongAuthorPage(`page:video:${dTag}`);
+    const bareEntry = kv.get(`page:video:${dTag}`);
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    try {
+      const page = await dispatch(`/video/${dTag}?author=${author}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' }, []);
+      const html = await page.text();
+      expect(html).toContain('Red algae');
+      expect(html).not.toContain('Wrong Author Cached Video');
+      expect(html).toContain(`rel="canonical" href="https://divine.video/video/${dTag}?author=${author}"`);
+      expect(html).toContain(`property="og:url" content="https://divine.video/video/${dTag}?author=${author}"`);
+      expect(html).toContain(`"embedUrl":"https://divine.video/embed/${dTag}?author=${author}"`);
+      expect(kv.get(`page:video:${dTag}`)).toBe(bareEntry);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('never serves one author\'s cached page for another author\'s link (#778)', async () => {
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    const open = (pubkey) => dispatch(`/video/${dTag}?author=${pubkey}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' }, []);
+    try {
+      expect(await (await open(author)).text()).toContain('Red algae');
+      expect(await (await open(otherAuthor)).text()).not.toContain('Red algae');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('ignores an invalid ?author= value and keeps resolving the bare video id', async () => {
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    try {
+      const html = await crawlerHtml(`/video/${dTag}?author=not-a-hex-pubkey`);
+      expect(html).toContain('property="og:title" content="Red algae"');
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('lets an naddr route author win over ?author=', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, videoPayload({ pubkey: author }));
+    try {
+      const html = await crawlerHtml(`/video/${naddr}?author=${otherAuthor}`);
+      expect(html).toContain('property="og:title" content="Red algae"');
+      expect(html).toContain('property="og:image" content="https://media.example/algae.jpg"');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
+describe('discovery route OG metadata (#667)', () => {
+  it.each([
+    ['/discovery', 'Discover Videos - Divine', 'https://divine.video/discovery'],
+    ['/discovery/hot', 'Trending Videos - Divine', 'https://divine.video/discovery/hot'],
+    ['/discovery/classics', 'Classic Vines - Divine', 'https://divine.video/discovery/classics'],
+    ['/discovery/hashtags', 'Videos by Hashtag - Divine', 'https://divine.video/discovery/hashtags'],
+    ['/discovery/foryou', 'For You Videos - Divine', 'https://divine.video/discovery/foryou'],
+  ])('emits aligned OG title and canonical URL for %s', async (path, expectedTitle, expectedUrl) => {
+    const response = await dispatch(path, 'divine.video', { 'User-Agent': 'Slackbot-LinkExpanding 1.0' });
+
+    expect(response.status).toBe(200);
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    expect(page.title).toBe(expectedTitle);
+    expect(page.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe(expectedTitle);
+    expect(page.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(expectedUrl);
+    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(expectedUrl);
+  });
+});
+
+describe('creator subdomain infrastructure routes (#817)', () => {
+  it('routes POST /api/report on a creator subdomain to handleReport and returns JSON', async () => {
+    secrets.set('ZENDESK_SUBDOMAIN', 'divine');
+    secrets.set('ZENDESK_API_EMAIL', 'ops@divine.video');
+    secrets.set('ZENDESK_API_TOKEN', 'tok');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ ticket: { id: 9876 } }, { status: 201 }),
+    );
+    try {
+      const response = await dispatch(
+        '/api/report',
+        'alice.divine.video',
+        {
+          Origin: 'https://alice.divine.video',
+          'Content-Type': 'application/json',
+        },
+        null,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            contentType: 'video',
+            reason: 'spam',
+            timestamp: Date.now(),
+            eventId: 'e'.repeat(64),
+            reporterPubkey: 'a'.repeat(64),
+          }),
+        },
+      );
+
+      expect(response.status).toBe(201);
+      expect(response.headers.get('Content-Type')).toContain('application/json');
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://alice.divine.video');
+      expect(await response.json()).toEqual({ success: true, ticketId: 9876 });
+      expectHostVary(response);
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://divine.zendesk.com/api/v2/tickets.json',
+        expect.objectContaining({ method: 'POST', backend: 'zendesk' }),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('handles OPTIONS preflight and rejects disallowed origins on subdomain /api/report without HTML', async () => {
+    const preflight = await dispatch(
+      '/api/report',
+      'alice.divine.video',
+      { Origin: 'https://alice.divine.video' },
+      null,
+      { method: 'OPTIONS' },
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe('https://alice.divine.video');
+    expectHostVary(preflight);
+
+    const rejected = await dispatch(
+      '/api/report',
+      'alice.divine.video',
+      { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      null,
+      { method: 'POST', body: '{}' },
+    );
+    expect(rejected.status).toBe(403);
+    expect(rejected.headers.get('Content-Type')).toContain('application/json');
+    expect(await rejected.json()).toEqual({ error: 'Origin not allowed' });
+    expectNotStorable(rejected);
+    expectHostVary(rejected);
+  });
+
+  it('routes /api/auth/persist-cookie on a creator subdomain to the cookie handler', async () => {
+    const response = await dispatch(
+      '/api/auth/persist-cookie',
+      'alice.divine.video',
+      { 'Content-Type': 'application/json' },
+      null,
+      {
+        method: 'POST',
+        body: JSON.stringify({ name: 'nostr_login', value: 'eyJ0ZXN0IjoxfQ==' }),
+      },
+    );
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Set-Cookie')).toContain('nostr_login=eyJ0ZXN0IjoxfQ==');
+    expect(response.headers.get('Set-Cookie')).toContain('Domain=.divine.video');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expectHostVary(response);
+  });
+
+  it('serves /sw.js on a creator subdomain with no-cache', async () => {
+    publisher.serveRequest = async () => new Response('self.addEventListener("install", () => {});', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/javascript',
+        'Vary': 'X-Publisher-Server-Collection',
+      },
+    });
+
+    const response = await dispatch('/sw.js', 'alice.divine.video');
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toContain('application/javascript');
+    expect(response.headers.get('Cache-Control')).toBe('no-cache');
+    expect(varyTokens(response)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+  });
+});
+
+describe('missing /assets/* chunks return 404 instead of SPA HTML (#816)', () => {
+  it.each(['divine.video', 'alice.divine.video'])(
+    'returns uncacheable 404 when publisher falls back to text/html for a missing asset on %s',
+    async (host) => {
+      publisher.serveRequest = async () => new Response(INDEX_HTML, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+
+      const response = await dispatch('/assets/AuthenticityPage-stale123.js', host);
+
+      expect(response.status).toBe(404);
+      expect(response.headers.get('Content-Type')).not.toContain('text/html');
+      expectNotStorable(response);
+      expectHostVary(response);
+    },
+  );
+
+  it.each(['divine.video', 'alice.divine.video'])(
+    'returns uncacheable 404 when publisher returns null for a missing asset on %s',
+    async (host) => {
+      publisher.serveRequest = async () => null;
+
+      const response = await dispatch('/assets/MissingChunk-abc.css', host);
+
+      expect(response.status).toBe(404);
+      expectNotStorable(response);
+      expectHostVary(response);
+    },
+  );
+});
+
+describe('conditional requests for files that may be missing (#816)', () => {
+  // Like the publisher: preconditions are answered before anything names the
+  // file served, so a 304 for the SPA fallback looks like one for a real file.
+  function publishOnly(files) {
+    publisher.serveRequest = async (request) => {
+      if (request.headers.has('If-None-Match') || request.headers.has('If-Modified-Since')) {
+        return new Response(null, { status: 304, headers: { ETag: '"etag"' } });
+      }
+      const type = files[new URL(request.url).pathname];
+      return type
+        ? new Response('file', { status: 200, headers: { 'Content-Type': type } })
+        : new Response(INDEX_HTML, { status: 200, headers: { 'Content-Type': 'text/html' } });
+    };
+  }
+
+  describe.each(['divine.video', 'alice.divine.video'])('on %s', (host) => {
+    it.each([
+      ['/assets/Gone-abc.js', { 'If-None-Match': '*' }],
+      ['/assets/Gone-abc.css', { 'If-Modified-Since': 'Sun, 20 Dec 2026 00:00:00 GMT' }],
+      ['/sw.js', { 'If-None-Match': '"etag"' }],
+    ])('answers 404, uncached, for a missing %s', async (path, headers) => {
+      publishOnly({});
+      const response = await dispatch(path, host, headers);
+      expect(response.status).toBe(404);
+      expect(response.headers.get('Cache-Control')).toContain('no-store');
+    });
+
+    it.each(['/assets/page-abc.js', '/sw.js'])('still answers 304 for an unchanged %s', async (path) => {
+      publishOnly({ '/assets/page-abc.js': 'text/javascript', '/sw.js': 'text/javascript' });
+      const response = await dispatch(path, host, { 'If-None-Match': '"etag"' });
+      expect(response.status).toBe(304);
+    });
   });
 });

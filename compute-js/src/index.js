@@ -25,6 +25,7 @@ import {
 } from './crawlerHandlers.js';
 import {
   addressableVideoLookup,
+  authorVideoLookup,
   decodeRouteId,
   matchesVideoLookup,
   transformVideoApiResponse,
@@ -108,7 +109,7 @@ const EXTERNAL_REDIRECTS = {
 
 addEventListener("fetch", (event) => event.respondWith(handleRequest(event)));
 
-// The subdomain branch below answers every path, so every response depends on
+// The subdomain branch below answers almost every path, so responses depend on
 // the visitor's host. Vary on the host headers everywhere so a shared cache
 // keyed on the backend Host never serves one host's response to another.
 async function handleRequest(event) {
@@ -156,6 +157,33 @@ async function routeRequest(event) {
   const wwwRedirect = buildWwwRedirectResponse(url, hostnameToUse);
   if (wwwRedirect) {
     return wwwRedirect;
+  }
+
+  // 1a. Shared routes that must work on both apex and creator vanity subdomains (#817).
+  // Serve sw.js with no-cache so browsers always get the latest service worker.
+  if (url.pathname === '/sw.js') {
+    const response = await publisherServer.serveRequest(request);
+    if (response != null && !await isSpaFallback(request, response)) {
+      const headers = applyStaticResponseHeaders(response.headers, { isHtml: false });
+      headers.set('Cache-Control', 'no-cache');
+      return withNoStoreOnError(new Response(response.body, {
+        status: response.status,
+        headers,
+      }));
+    }
+    return uncacheableHostResponse('Not Found', 404);
+  }
+
+  // Content report API (creates Zendesk tickets).
+  if (url.pathname === '/api/report') {
+    return withNoStoreOnError(await handleReport(request));
+  }
+
+  // Server-set cross-subdomain auth cookie. Browsers handle Set-Cookie far
+  // more reliably than client-side document.cookie writes, which silently fail
+  // in some contexts (Brave, Firefox ETP-Strict, etc). Same-origin so no CORS.
+  if (url.pathname === '/api/auth/persist-cookie') {
+    return withNoStoreOnError(await handleAuthPersistCookie(request, hostnameToUse));
   }
 
   // 2. Check if this is a subdomain request (e.g., alice.dvine.video)
@@ -232,6 +260,7 @@ async function routeRequest(event) {
       try {
         videoMeta = await fetchVideoMetadata(videoId, undefined, {
           verifyExactEvent: !/^[0-9a-f]{64}$/i.test(decodeRouteId(videoId)),
+          author: url.searchParams.get('author'),
         });
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
@@ -265,12 +294,17 @@ async function routeRequest(event) {
   const useVideoPageTemplate = (!isCrawler && !isContextualFeedBrowserRequest) || isSearchEngine;
   const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
   const isLegacyAlias = url.pathname.startsWith('/v/');
+  // A plain video ID can match another author's video, so ?author=<hex> holds
+  // the page and preview to that author (#778).
+  const author = videoId && !isLegacyAlias
+    ? authorVideoLookup(videoId, url.searchParams.get('author'))?.pubkey ?? null
+    : null;
   const videoPageAssets = videoId && useVideoPageTemplate ? await getStaticAssets() : null;
   if (videoId && videoPageAssets) {
     console.log('Handling video page, id:', videoId);
     try {
       const videoPageResponse = await handleVideoPage(event, request, {
-        videoId, isLegacyAlias, staticAssets: videoPageAssets, funnelcakeTarget,
+        videoId, isLegacyAlias, author, staticAssets: videoPageAssets, funnelcakeTarget,
       });
       if (videoPageResponse) {
         return videoPageResponse;
@@ -285,7 +319,7 @@ async function routeRequest(event) {
   if (isCrawler && !serveSearchFeed) {
     if (videoId && (!useVideoPageTemplate || isLegacyAlias)) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
-      const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
+      const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget, author);
       if (ogResponse) {
         return ogResponse;
       }
@@ -320,39 +354,14 @@ async function routeRequest(event) {
     const hasRestorationPageMetadata = /^\/discovery\/classics\/restored\/?$/.test(url.pathname);
     if (!hasRestorationPageMetadata && (url.pathname === '/discovery' || url.pathname.startsWith('/discovery/'))) {
       const type = url.pathname === '/discovery'
-        ? 'trending'
+        ? ''
         : url.pathname.slice('/discovery/'.length).split('?')[0];
       const ogResponse = await handleDiscoveryOgTags(type);
       if (ogResponse) return ogResponse;
     }
   }
 
-  // 7. Serve sw.js with no-cache to ensure browsers always get the latest service worker
-  if (url.pathname === '/sw.js') {
-    const response = await publisherServer.serveRequest(request);
-    if (response != null) {
-      const headers = applyStaticResponseHeaders(response.headers, { isHtml: false });
-      headers.set('Cache-Control', 'no-cache');
-      return new Response(response.body, {
-        status: response.status,
-        headers,
-      });
-    }
-  }
-
-  // 8. Content report API (creates Zendesk tickets)
-  if (url.pathname === '/api/report') {
-    return await handleReport(request);
-  }
-
-  // 8a. Server-set cross-subdomain auth cookie. Browsers handle Set-Cookie far
-  // more reliably than client-side document.cookie writes, which silently fail
-  // in some contexts (Brave, Firefox ETP-Strict, etc). Same-origin so no CORS.
-  if (url.pathname === '/api/auth/persist-cookie') {
-    return await handleAuthPersistCookie(request, hostnameToUse);
-  }
-
-  // 8b. Proxy RSS feed requests to the relay backend (serves application/rss+xml)
+  // 7. Proxy RSS feed requests to the relay backend (serves application/rss+xml)
   if (url.pathname.startsWith('/feed/') || url.pathname === '/feed') {
     console.log('Proxying RSS feed request to relay:', url.pathname);
     return fetchFromFunnelcake(funnelcakeTarget, `${url.pathname}${url.search}`, {
@@ -460,9 +469,31 @@ async function routeRequest(event) {
   return new Response('Not Found', { status: 404 });
 }
 
+/**
+ * Whether the publisher answered for index.html because the file is missing. A
+ * 304 doesn't say which file it is about, so ask again without the conditions.
+ */
+async function isSpaFallback(request, response) {
+  let answer = response;
+  if (response.status === 304) {
+    const headers = new Headers(request.headers);
+    headers.delete('If-None-Match');
+    headers.delete('If-Modified-Since');
+    answer = await publisherServer.serveRequest(new Request(request.url, { method: request.method, headers }));
+  }
+  return answer == null || (answer.headers.get('Content-Type')?.includes('text/html') ?? false);
+}
+
 async function servePublisherResponse(request) {
   const response = await publisherServer.serveRequest(request);
-  if (response == null) return null;
+  const isAssetPath = new URL(request.url).pathname.startsWith('/assets/');
+  if (response == null) {
+    return isAssetPath ? uncacheableHostResponse('Not Found', 404) : null;
+  }
+  // Never serve the SPA index.html fallback for a missing hashed asset chunk (#816).
+  if (isAssetPath && await isSpaFallback(request, response)) {
+    return uncacheableHostResponse('Not Found', 404);
+  }
   const isHtmlResponse = response.headers.get('Content-Type')?.includes('text/html') ?? false;
   const headers = applyStaticResponseHeaders(response.headers, { isHtml: isHtmlResponse });
   return new Response(response.body, {
@@ -697,15 +728,19 @@ async function handleReport(req) {
     'https://divine.video',
     'https://www.divine.video',
     'https://staging.divine.video',
+    'https://dvine.video',
     'http://localhost:5173',
     'http://localhost:4173',
     'http://localhost:8080',
     'https://localhost:8080',
   ];
   const PAGES_PREVIEW_RE = /^https:\/\/[a-z0-9-]+\.divine-web-fm8\.pages\.dev$/;
+  const CREATOR_SUBDOMAIN_RE = /^https:\/\/[a-z0-9-]+\.(?:divine|dvine)\.video$/;
 
   const origin = req.headers.get('Origin') || '';
-  const isAllowed = REPORT_ALLOWED_ORIGINS.includes(origin) || PAGES_PREVIEW_RE.test(origin);
+  const isAllowed = REPORT_ALLOWED_ORIGINS.includes(origin)
+    || PAGES_PREVIEW_RE.test(origin)
+    || CREATOR_SUBDOMAIN_RE.test(origin);
 
   const corsHeaders = {
     'Access-Control-Allow-Origin': isAllowed ? origin : '',
@@ -1176,11 +1211,13 @@ function fetchArchiveModeration(url) {
 async function fetchVideoMetadataWithStatus(
   videoId,
   funnelcakeTarget = getFunnelcakeOriginForApiHost(),
-  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias, requireArchiveMedia = false } = {},
+  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias, requireArchiveMedia = false, author = null } = {},
 ) {
   // An naddr1, nevent1, note1 or kind:pubkey:d route is looked up by its d tag
-  // or event ID, and kept only when the event is the one the route names.
-  const lookup = addressableVideoLookup(videoId);
+  // or event ID, and kept only when the event is the one the route names. A
+  // plain ID with an `author` is kept only when the event is by that author.
+  const lookup = addressableVideoLookup(videoId)
+    ?? (isLegacyAlias ? null : authorVideoLookup(videoId, author));
   if (lookup && (isLegacyAlias || !lookup.lookupId)) return { status: 'not_found' };
   const lookupId = lookup ? encodeURIComponent(lookup.lookupId) : videoId;
   try {
@@ -1275,12 +1312,12 @@ async function fetchCategoriesMetadata(funnelcakeTarget = getFunnelcakeOriginFor
  * Handle video page requests for social media crawlers
  * Injects dynamic OG meta tags with video-specific content
  */
-async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget) {
+async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget, author = null) {
   try {
     // Fetch video metadata from Funnelcake
     let videoMeta = null;
     try {
-      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { isLegacyAlias });
+      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { isLegacyAlias, author });
     } catch (e) {
       console.error('Failed to fetch video metadata:', e.message);
     }
@@ -1291,7 +1328,9 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
     const thumbnail = isAgeRestricted ? DEFAULT_OG_IMAGE : (videoMeta?.thumbnail || DEFAULT_OG_IMAGE);
     const authorName = videoMeta?.authorName || '';
-    const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
+    // Keep the author in the card's links: the plain ID can open another account's video.
+    const authorQuery = author ? `?author=${author}` : '';
+    const pageUrl = `${videoPageCanonicalUrl(videoId, isLegacyAlias)}${authorQuery}`;
     // The archive page itself needs no alternate, however its ID is spelled.
     const isOwnArchivePage = isLegacyAlias && decodeRouteId(videoId) === videoMeta?.originExternalId;
     const archiveUrl = videoMeta?.originExternalId && !isOwnArchivePage
@@ -1304,7 +1343,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       type: videoMeta.videoMime || 'video/mp4',
       width: videoMeta.videoWidth || 720,
       height: videoMeta.videoHeight || 1280,
-      embedUrl: `https://divine.video/embed/${videoId}`,
+      embedUrl: `https://divine.video/embed/${videoId}${authorQuery}`,
     } : null;
 
     console.log('Generating OG HTML for video:', videoId, 'title:', title, 'player:', hasPlayableVideo);
@@ -1347,14 +1386,16 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
  * Handle video page requests — serve full edge-templated HTML for all visitors.
  * Falls back to SPA shell on error.
  */
-function handleVideoPage(event, request, { videoId, isLegacyAlias, staticAssets, funnelcakeTarget }) {
+function handleVideoPage(event, request, { videoId, isLegacyAlias, author, staticAssets, funnelcakeTarget }) {
   return resolveCachedVideoPage({
     videoId,
     isLegacyAlias,
+    author,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
     fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, {
       isLegacyAlias,
+      author,
       requireArchiveMedia: true,
     }),
     renderVideoPage,

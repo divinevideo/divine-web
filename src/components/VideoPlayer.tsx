@@ -22,7 +22,14 @@ import { SubtitleOverlay } from '@/components/SubtitleOverlay';
 import { VideoStickerOverlay } from '@/components/VideoStickerOverlay';
 import { isInteractiveVideoSticker } from '@/lib/videoStickerActions';
 import { bandwidthTracker } from '@/lib/bandwidthTracker';
-import { buildPlaybackUrls, isProgressiveRenditionOf, markProgressiveUnavailable } from '@/lib/divineMediaUrls';
+import {
+  buildPlaybackUrls,
+  isHlsUnavailable,
+  isProgressiveRenditionOf,
+  markHlsUnavailable,
+  markProgressiveUnavailable,
+} from '@/lib/divineMediaUrls';
+import { isHlsVideoUrl } from '@/lib/videoParser';
 import {
   applyBunnyHlsUrl,
   applyBunnyPlaybackSelection,
@@ -81,6 +88,9 @@ function isAuthRefusal(
 ): authResult is { authorized: false; status: 401 | 403 } {
   return !!authResult && !authResult.authorized && (authResult.status === 401 || authResult.status === 403);
 }
+
+/** The media server's answer for a video it cannot convert to HLS. Asking again does not help. */
+const HLS_UNAVAILABLE_STATUS = 422;
 
 interface VideoPlayerProps {
   videoId: string;
@@ -301,10 +311,16 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       () => (activeBunnyPaths.size === 0 ? baseUrls : applyBunnyPlaybackSelection(baseUrls, activeBunnyPaths)),
       [baseUrls, activeBunnyPaths]
     );
-    const effectiveHlsUrl = useMemo(
+    const availableHlsUrl = useMemo(
       () => (bunnyHlsFailed ? hlsUrl : applyBunnyHlsUrl(hlsUrl, activeBunnyPaths)),
       [bunnyHlsFailed, hlsUrl, activeBunnyPaths]
     );
+    const [refusedHlsUrl, setRefusedHlsUrl] = useState<string | null>(null);
+    const hasDirectUrl = useMemo(() => allUrls.some((url) => url !== hlsUrl && !isHlsVideoUrl(url)), [allUrls, hlsUrl]);
+    // Without a direct URL the stream is all there is, so it is always tried.
+    const skipHls = hasDirectUrl && !!hlsUrl && availableHlsUrl === hlsUrl &&
+      refusedHlsUrl === hlsUrl;
+    const effectiveHlsUrl = skipHls ? undefined : availableHlsUrl;
 
     // Mobile-specific state
     const [touchState, setTouchState] = useState<TouchState | null>(null);
@@ -422,6 +438,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     );
     const isBunnySelectionPendingRef = useRef(isBunnySelectionPending);
     isBunnySelectionPendingRef.current = isBunnySelectionPending;
+    // Also set when HLS is refused and the MP4 takes over.
     const deferredPlayForBunnyRef = useRef(false);
 
     useEffect(() => {
@@ -924,6 +941,23 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       onLoadedData?.();
     };
 
+    /**
+     * Drops a refused HLS stream so the source effect loads the MP4 instead.
+     * A refusal of the playlist itself can also be remembered for later players.
+     * Returns false if the stream is all this video has.
+     */
+    const leaveRefusedHls = useCallback((refusedUrl: string, rememberRefusal = true): boolean => {
+      if (rememberRefusal) markHlsUnavailable(refusedUrl);
+      if (!hasDirectUrl) return false;
+      verboseLog(`[VideoPlayer ${videoId}] No HLS for this video, playing the MP4`);
+      // Without this the MP4 would load but wait for another play request.
+      deferredPlayForBunnyRef.current = shouldBePlayingRef.current;
+      setRefusedHlsUrl(refusedUrl);
+      setIsLoading(true);
+      setHasError(false);
+      return true;
+    }, [videoId, hasDirectUrl]);
+
     const handleError = useCallback(async () => {
       debugError(`[VideoPlayer ${videoId}] Error loading video from URL index ${currentUrlIndex}: ${allUrls[currentUrlIndex]}`);
 
@@ -972,6 +1006,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           }
           return;
         }
+
+        if (nativeHlsFailed && authResult?.status === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
+          return;
+        }
       }
 
       if (hasImmediateOriginalFallback) {
@@ -1004,7 +1042,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setHasError(true);
         onError?.();
       }
-    }, [videoId, currentUrlIndex, allUrls, effectiveHlsUrl, hlsUrl, src, triedHls, isAdultVerified, onError]);
+    }, [videoId, currentUrlIndex, allUrls, effectiveHlsUrl, hlsUrl, leaveRefusedHls, src, triedHls, isAdultVerified, onError]);
 
     const handleEnded = () => {
       verboseLog(
@@ -1447,6 +1485,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         return;
       }
 
+      // An off-screen player may have mounted before another player learned the
+      // refusal. Consult the cache when preparing media, then latch the choice.
+      if (effectiveHlsUrl && isHlsUnavailable(effectiveHlsUrl) && leaveRefusedHls(effectiveHlsUrl, false)) {
+        return;
+      }
+
       // Cleanup previous HLS instance
       if (hlsRef.current) {
         verboseLog(`[VideoPlayer ${videoId}] Destroying previous HLS instance`);
@@ -1474,6 +1518,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         // before ever requesting the protected blob.
         checkMediaAuth(urlToCheck).then((authResult) => {
           if (abortController.signal.aborted) return;
+          if (effectiveHlsUrl && authResult?.status === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
+            return;
+          }
           handleProbeResult(authResult);
           if (!isAuthRefusal(authResult)) {
             loadVideoSource();
@@ -1601,6 +1648,14 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     hls.destroy();
                     hlsRef.current = null;
                     setFailedBunnyHlsUrl(hlsUrl);
+                    return;
+                  }
+                  if (
+                    data.response?.code === HLS_UNAVAILABLE_STATUS &&
+                    leaveRefusedHls(effectiveHlsUrl, data.details === HlsModule.ErrorDetails.MANIFEST_LOAD_ERROR)
+                  ) {
+                    hls.destroy();
+                    hlsRef.current = null;
                     return;
                   }
                   debugError(`[VideoPlayer ${videoId}] Fatal HLS error, falling back to direct playback`);
@@ -1838,7 +1893,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
       };
 
-    }, [effectiveHlsUrl, hlsUrl, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending, useAdoptedSlot]); // React to HLS URL, fallback, visibility, Bunny selection, adoption fallback, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
+    }, [effectiveHlsUrl, hlsUrl, leaveRefusedHls, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending, useAdoptedSlot]); // React to HLS URL, fallback, visibility, Bunny selection, adoption fallback, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
 
     // Cleanup on unmount
     useEffect(() => {

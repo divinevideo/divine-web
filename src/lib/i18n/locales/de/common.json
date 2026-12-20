@@ -795,11 +795,11 @@
     "updateAccountButton": "Account aktualisieren",
     "linkAccountButton": "Account verknüpfen",
     "proofInstructions": {
-      "github": "Erstelle einen öffentlichen GitHub-Gist mit dem Text unten und füge dann die Gist-ID ein.",
-      "twitter": "Poste einen Tweet mit dem Text unten und füge dann die Tweet-ID aus der URL ein.",
-      "mastodon": "Poste einen Toot mit dem Text unten und füge dann die Post-ID aus der URL ein.",
+      "github": "Erstelle einen öffentlichen GitHub-Gist mit dem Text unten und füge dann den Link zum Gist ein.",
+      "twitter": "Poste einen Tweet mit dem Text unten und füge dann den Link zum Tweet ein.",
+      "mastodon": "Poste einen Toot mit dem Text unten und füge dann den Link zum Post ein.",
       "telegram": "Sende eine Nachricht in einem öffentlichen Kanal/einer Gruppe mit dem Text unten und füge dann den Nachrichtenpfad ein (z. B. kanalname/123).",
-      "bluesky": "Poste auf Bluesky mit dem Text unten und füge dann den Record Key (rkey) aus der Post-URL ein.",
+      "bluesky": "Poste auf Bluesky mit dem Text unten und füge dann den Link zum Post ein.",
       "discord": "Poste eine Nachricht mit dem Text unten, klicke sie dann mit der rechten Maustaste an und wähle „Nachrichtenlink kopieren“. Eine Servereinladung kann nicht beweisen, wem ein Konto gehört. Gib deinen Discord-Benutzernamen ein — den in deinem Profil, nicht deinen Anzeigenamen."
     },
     "toastErrorTitle": "Fehler",
@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@deinkanal",
     "toastInvalidYouTubeChannel": "Gib das @Handle deines Kanals ein oder seine Kanal-ID (UC gefolgt von 22 Zeichen).",
     "toastCannotDetermineUsername": "Nutzername konnte nicht aus der URL ermittelt werden",
+    "toastProofRejected": "Das passt nicht. Prüfe den Link und den Accountnamen und versuch es dann noch mal.",
     "toastVerifiedTitle": "Verifiziert!",
     "toastLinkedTitle": "Verknüpft",
     "toastUpdatedTitle": "Aktualisiert",

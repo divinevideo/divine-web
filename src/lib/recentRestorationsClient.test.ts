@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getFunnelcakeStatus, recordFunnelcakeFailure, resetFunnelcakeCircuit } from './funnelcakeHealth';
+import {
+  getFunnelcakeStatus,
+  isFunnelcakeAvailable,
+  recordFunnelcakeFailure,
+  resetFunnelcakeCircuit,
+} from './funnelcakeHealth';
 import { fetchRecentRestorations, RestorationFeedError } from './recentRestorationsClient';
 
 const API_URL = 'https://api.divine.video';
@@ -56,5 +61,21 @@ describe('fetchRecentRestorations', () => {
     await expect(fetchRecentRestorations(API_URL, null, new AbortController().signal))
       .rejects.toThrow('Funnelcake circuit open');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves the recovery probe for a request that reports back to the breaker', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (let i = 0; i < 3; i++) recordFunnelcakeFailure(API_URL, 'down');
+      vi.setSystemTime(Date.now() + 30_000);
+      fetchMock.mockResolvedValueOnce(Response.json({ batch, next_offset: null, data: [] }));
+
+      await fetchRecentRestorations(API_URL, null, new AbortController().signal);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

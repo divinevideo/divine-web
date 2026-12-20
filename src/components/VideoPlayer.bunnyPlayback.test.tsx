@@ -2,11 +2,11 @@
 // ABOUTME: Verifies Bunny URL rewrite, automatic canonical fallback, HLS fallback, and age-restricted isolation
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, waitFor } from '@testing-library/react';
 import { VideoPlayer } from './VideoPlayer';
 import { resetBunnyPlaybackSelectionCache, selectBunnyPlaybackPaths } from '@/lib/bunnyPlayback';
 import { useVideoPrefetch } from '@/hooks/useVideoPrefetch';
-import { buildPlaybackUrls } from '@/lib/divineMediaUrls';
+import { buildPlaybackUrls, markHlsUnavailable } from '@/lib/divineMediaUrls';
 import { notifyActiveVideoBuffering, resetVideoPreloader } from '@/lib/videoPreloader';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -198,6 +198,26 @@ describe('VideoPlayer Bunny playback integration', () => {
       expect(hlsMockState.instances).toHaveLength(2);
       expect(hlsMockState.instances[1].loadSource).toHaveBeenCalledWith(canonicalHls);
     });
+  });
+
+  it('tries approved Bunny HLS while a canonical playlist refusal is cached', async () => {
+    const hash = '2f'.repeat(32);
+    const canonicalOriginal = `https://media.divine.video/${hash}`;
+    const canonicalHls = `${canonicalOriginal}/hls/master.m3u8`;
+    const bunnyHls = `https://media-bunny.divine.video/${hash}/hls/master.m3u8`;
+    markHlsUnavailable(canonicalHls);
+    hlsMockState.isSupported.mockReturnValue(true);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(selectionResponse([`/${hash}/hls/master.m3u8`])));
+
+    const { container } = render(<VideoPlayer videoId="bunny-refused-canonical" src={canonicalOriginal} hlsUrl={canonicalHls} isPriority />);
+    await waitFor(() => {
+      expect(hlsMockState.instances).toHaveLength(1);
+      expect(hlsMockState.instances[0].loadSource).toHaveBeenCalledWith(bunnyHls);
+    });
+
+    act(() => hlsMockState.instances[0].handlers.hlsError.forEach((handler) => handler('hlsError', { fatal: true })));
+    await waitFor(() => expect(container.querySelector('video')?.src).toBe(`${canonicalOriginal}/720p.mp4`));
+    expect(hlsMockState.instances).toHaveLength(1);
   });
 
   it('never calls Bunny selection for known age-restricted videos', async () => {
