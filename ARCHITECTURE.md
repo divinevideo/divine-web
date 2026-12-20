@@ -1205,12 +1205,15 @@ The viewer's own likes and reposts are read differently, because an empty heart
 shown after a failed read invites a second like.
 [`src/lib/videoUserInteractions.ts`](./src/lib/videoUserInteractions.ts) needs
 the main relay (or, with that turned off, the next enabled one) to
-finish its answer and otherwise reports an error. Other relays can add likes and
-deletions to that answer but hold up each of its two reads for at most a second.
+finish its answer and otherwise reports an error. When a relay sends a full page,
+it reads on until it has the oldest match. Other relays, including the enabled
+built-in ones that likes are also sent to, can add likes and deletions to that
+answer but hold up each of its two reads for at most a second.
 A page-wide read also updates each video's own record. Every like button goes through
 [`src/hooks/useOptimisticLike.ts`](./src/hooks/useOptimisticLike.ts), which
 reads first when the state is unknown, publishes nothing if that read fails, and
-allows one change per account and video at a time.
+allows one change per account and video at a time. Versions of an edited video
+count as one video, by coordinate.
 [`src/lib/recentLikeActions.ts`](./src/lib/recentLikeActions.ts) keeps likes and
 unlikes made in the tab ahead of relay reads for ten minutes, since the relay
 serves a new event minutes after accepting it.

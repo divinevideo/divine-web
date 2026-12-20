@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import { matchFilter } from 'nostr-tools';
 
 import { getRecentLikeAction, resetRecentLikeActions, setRecentLikeAction } from './recentLikeActions';
 import { readVideoInteractions, type InteractionSource } from './videoUserInteractions';
@@ -104,12 +105,59 @@ describe('readVideoInteractions', () => {
 
   it('prefers what the viewer just did, for ten minutes', async () => {
     vi.useFakeTimers();
-    setRecentLikeAction(VIEWER, 'v1', { hasLiked: true, likeEventId: 'just-now' });
+    setRecentLikeAction(VIEWER, '34236:author:one', { hasLiked: true, likeEventId: 'just-now' });
 
     expect((await read(makeSource({}))).get('v1')).toEqual({ ...NONE, hasLiked: true, likeEventId: 'just-now' });
-    expect(getRecentLikeAction('someone-else', 'v1')).toBeUndefined();
+    expect(getRecentLikeAction('someone-else', '34236:author:one')).toBeUndefined();
 
     vi.advanceTimersByTime(10 * 60 * 1000 + 1);
     expect((await read(makeSource({}))).get('v1')).toEqual(NONE);
+  });
+
+  it('gives a like by coordinate to every version of the video', async () => {
+    const versions = ['before-edit', 'after-edit'].map((id) => ({ id, pubkey: 'author', vineId: 'one' }));
+    const source = makeSource({ main: [event('like', 7, [['e', 'before-edit'], ['a', '34236:author:one']])] });
+    const interactions = await readVideoInteractions(source, VIEWER, versions, new AbortController().signal);
+    expect([...interactions.values()].map(({ likeEventId }) => likeEventId)).toEqual(['like', 'like']);
+  });
+
+  describe('when there is more than the relay sends at once', () => {
+    const at = (created_at: number, found: NostrEvent) => ({ ...found, created_at });
+    const dislikes = Array.from({ length: 250 }, (_, i) => at(1_000 + i, event(`dislike-${i}`, 7, [['e', 'v2']], '-')));
+    const oldLike = at(1, event('old-like', 7, [['e', 'v1']]));
+    /** Like a relay: the newest matches of each filter, up to its limit. */
+    const answer = (events: NostrEvent[], filters: NostrFilter[]) => [...new Set(filters.flatMap((filter) =>
+      events.filter((candidate) => matchFilter(filter, candidate))
+        .sort((a, b) => b.created_at - a.created_at)
+        .slice(0, filter.limit)))];
+
+    function limitedSource(main: NostrEvent[], other?: NostrEvent[]): InteractionSource {
+      return {
+        mainRelayUrl: 'wss://main.example',
+        otherRelayUrls: other ? ['wss://empty.example', 'wss://other.example'] : [],
+        nostr: {
+          query: vi.fn(async (filters, options) =>
+            options?.relays?.includes('wss://other.example') ? answer(other ?? [], filters) : []),
+          relay: () => ({
+            async *req(filters) {
+              for (const found of answer(main, filters)) yield ['EVENT', 'sub', found];
+              yield ['EOSE', 'sub'];
+            },
+          }),
+        },
+      };
+    }
+
+    it('keeps reading until it reaches an older like', async () => {
+      expect((await read(limitedSource([...dislikes, oldLike]))).get('v1')?.likeEventId).toBe('old-like');
+    });
+
+    it('does so on the other relays too', async () => {
+      expect((await read(limitedSource([], [...dislikes, oldLike]))).get('v1')?.likeEventId).toBe('old-like');
+    });
+
+    it('fails instead of guessing when it cannot get past one moment', async () => {
+      await expect(read(limitedSource([...dislikes.map((found) => at(5, found)), oldLike]))).rejects.toThrow();
+    });
   });
 });

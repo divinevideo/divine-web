@@ -648,7 +648,7 @@ describe('useOptimisticLike', () => {
 
     await act(async () => { await result.current.toggleLike(TAP); });
 
-    expect(getRecentLikeAction(VIEWER_PK, VIDEO_ID)).toBeUndefined();
+    expect(getRecentLikeAction(VIEWER_PK, `34236:${AUTHOR_PK}:${VINE_ID}`)).toBeUndefined();
   });
 
   it('keeps accounts apart', async () => {
@@ -730,5 +730,66 @@ describe('useOptimisticLike', () => {
 
     expect(queryClient.getQueryData(metricsKey(VINE_ID)))
       .toEqual({ likeCount: 0, repostCount: 1, viewCount: 500, loopCount: 90 });
+  });
+
+  it('trusts the like it found over a "not liked" that arrived while it was looking', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    mainRelay.read.mockImplementation(async (filters) => {
+      queryClient.setQueryData(interactionsKey(), { ...NOT_LIKED, hasReposted: true, repostEventId: 'r1' });
+      return ofKind(7, [likeOnRelay])(filters);
+    });
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(publishAsync).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(interactionsKey())).toEqual({
+      hasLiked: true, likeEventId: 'earlier-like', hasReposted: true, repostEventId: 'r1',
+    });
+  });
+
+  describe('when an edited video is on screen in two versions', () => {
+    const EDITED_ID = '02' + 'ab'.repeat(31);
+    const editedKey = ['video-user-interactions', EDITED_ID, VIEWER_PK];
+
+    function setUp() {
+      const { queryClient, Wrapper } = createHarness();
+      queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+      queryClient.setQueryData(editedKey, NOT_LIKED);
+      const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+      const tap = (videoId: string, vineId: string | null = VINE_ID) =>
+        act(async () => { await result.current.toggleLike({ ...TAP, videoId, vineId }); });
+      return { queryClient, result, tap };
+    }
+
+    it('publishes one like when both are tapped together', async () => {
+      const { result } = setUp();
+      await act(async () => {
+        await Promise.all([result.current.toggleLike(TAP), result.current.toggleLike({ ...TAP, videoId: EDITED_ID })]);
+      });
+      expect(publishAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it('only fills in the other heart when that one is tapped later, and can then unlike', async () => {
+      const { queryClient, tap } = setUp();
+      await tap(VIDEO_ID);
+      await tap(EDITED_ID);
+      expect(publishAsync).toHaveBeenCalledTimes(1);
+      expect(queryClient.getQueryData(editedKey)).toMatchObject({ hasLiked: true, likeEventId: 'signed-like-id' });
+
+      await tap(EDITED_ID);
+      expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'signed-like-id']] }));
+      // The first version still shows the like that is now gone
+      await tap(VIDEO_ID);
+      expect(publishAsync).toHaveBeenCalledTimes(2);
+      expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: false, likeEventId: null });
+    });
+
+    it('keeps two videos without a coordinate apart', async () => {
+      const { tap } = setUp();
+      await tap(VIDEO_ID, null);
+      await tap(EDITED_ID, null);
+      expect(publishAsync).toHaveBeenCalledTimes(2);
+    });
   });
 });

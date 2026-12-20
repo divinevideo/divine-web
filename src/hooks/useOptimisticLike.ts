@@ -9,7 +9,7 @@ import { useInteractionSource } from '@/hooks/useInteractionSource';
 import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useToast } from '@/hooks/useToast';
 import { debugLog } from '@/lib/debug';
-import { buildVideoLikeTags } from '@/lib/buildVideoLikeTags';
+import { buildVideoLikeTags, videoReference } from '@/lib/buildVideoLikeTags';
 import { getRecentLikeAction, setRecentLikeAction, type RecentLikeAction } from '@/lib/recentLikeActions';
 import { emptySocialMetrics, type VideoSocialMetrics } from '@/lib/videoSocialMetrics';
 import { readOneVideoInteractions, videoUserInteractionsKey } from '@/lib/videoUserInteractions';
@@ -47,7 +47,9 @@ export function useOptimisticLike() {
     userPubkey,
     knownInteractions,
   }: OptimisticLikeParams) => {
-    const lockKey = `${userPubkey}:${videoId}`;
+    // Versions of an edited video share their likes, so they share the lock and the last action too.
+    const reference = videoReference({ videoId, videoPubkey, vineId });
+    const lockKey = `${userPubkey}:${reference}`;
     if (inFlightToggles.has(lockKey)) {
       debugLog('Ignoring like toggle while one is in flight:', videoId);
       return;
@@ -57,7 +59,7 @@ export function useOptimisticLike() {
     const metricsKey = ['video-social-metrics', videoId, videoPubkey, vineId];
 
     const show = (interactions: UserInteractions, action: RecentLikeAction | undefined) => {
-      setRecentLikeAction(userPubkey, videoId, action);
+      setRecentLikeAction(userPubkey, reference, action);
       queryClient.setQueryData<UserInteractions>(interactionsKey, (latest) => ({
         ...(latest ?? interactions),
         hasLiked: interactions.hasLiked,
@@ -80,7 +82,11 @@ export function useOptimisticLike() {
           const found = await readOneVideoInteractions(
             source, { id: videoId, pubkey: videoPubkey, vineId }, userPubkey,
           );
-          current = queryClient.setQueryData<UserInteractions>(interactionsKey, (latest) => ({ ...found, ...latest })) ?? found;
+          current = queryClient.setQueryData<UserInteractions>(interactionsKey, (latest) => {
+            // Another read may have finished meanwhile. A like either of them found is there.
+            const liked = [found, latest].find((read) => read?.hasLiked);
+            return { ...found, ...latest, hasLiked: !!liked, likeEventId: liked?.likeEventId ?? null };
+          }) ?? found;
         } catch (error) {
           debugLog('Not liking: could not find out whether the video is already liked', error);
           showFailure(false);
@@ -91,7 +97,12 @@ export function useOptimisticLike() {
       }
 
       const before = current;
-      const previousAction = getRecentLikeAction(userPubkey, videoId);
+      const previousAction = getRecentLikeAction(userPubkey, reference);
+      if (previousAction && previousAction.hasLiked !== before.hasLiked) {
+        // Already done on another version of this video. Only this heart was behind.
+        show({ ...before, ...previousAction }, previousAction);
+        return;
+      }
       const previousMetrics = queryClient.getQueryData<VideoSocialMetrics>(metricsKey);
       const showAction = (action: RecentLikeAction) => show({ ...before, ...action }, action);
 

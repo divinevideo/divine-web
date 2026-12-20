@@ -13,17 +13,18 @@ export interface RecentLikeAction {
 
 const recentActions = new Map<string, RecentLikeAction & { at: number }>();
 
-function actionKey(userPubkey: string, videoId: string): string {
-  return `${userPubkey}:${videoId}`;
+// Keyed by `videoReference`, so every version of an edited video shares one action.
+function actionKey(userPubkey: string, videoRef: string): string {
+  return `${userPubkey}:${videoRef}`;
 }
 
 /** Record the viewer's latest action on a video, or forget it when there is none. */
 export function setRecentLikeAction(
   userPubkey: string,
-  videoId: string,
+  videoRef: string,
   action: RecentLikeAction | undefined,
 ): void {
-  const key = actionKey(userPubkey, videoId);
+  const key = actionKey(userPubkey, videoRef);
   if (action) {
     recentActions.set(key, { ...action, at: Date.now() });
   } else {
@@ -31,8 +32,8 @@ export function setRecentLikeAction(
   }
 }
 
-export function getRecentLikeAction(userPubkey: string, videoId: string): RecentLikeAction | undefined {
-  const key = actionKey(userPubkey, videoId);
+export function getRecentLikeAction(userPubkey: string, videoRef: string): RecentLikeAction | undefined {
+  const key = actionKey(userPubkey, videoRef);
   const action = recentActions.get(key);
   if (!action) return undefined;
   if (Date.now() - action.at > REMEMBER_MS) {
@@ -45,10 +46,10 @@ export function getRecentLikeAction(userPubkey: string, videoId: string): Recent
 /** What a relay read says, corrected by what the viewer just did here. */
 export function withRecentLikeAction(
   userPubkey: string,
-  videoId: string,
+  videoRef: string,
   interactions: UserInteractions,
 ): UserInteractions {
-  return { ...interactions, ...getRecentLikeAction(userPubkey, videoId) };
+  return { ...interactions, ...getRecentLikeAction(userPubkey, videoRef) };
 }
 
 export function resetRecentLikeActions(): void {

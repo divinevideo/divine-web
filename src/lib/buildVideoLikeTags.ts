@@ -12,6 +12,16 @@ interface VideoLikeTarget {
   vineId: string | null;
 }
 
+/** The coordinate every version of a video shares. */
+function videoCoordinate(videoPubkey: string, vineId: string): string {
+  return `${SHORT_VIDEO_KIND}:${videoPubkey}:${vineId}`;
+}
+
+/** What tells one video from another: its coordinate, or its event id when it has none. */
+export function videoReference({ videoId, videoPubkey, vineId }: VideoLikeTarget): string {
+  return vineId ? videoCoordinate(videoPubkey, vineId) : videoId;
+}
+
 /**
  * Build the NIP-25 tag array for a like on a video.
  *
@@ -29,7 +39,7 @@ export function buildVideoLikeTags({
 }: VideoLikeTarget): string[][] {
   return [
     ['e', videoId],
-    ...(vineId ? [['a', `${SHORT_VIDEO_KIND}:${videoPubkey}:${vineId}`]] : []),
+    ...(vineId ? [['a', videoCoordinate(videoPubkey, vineId)]] : []),
     ['p', videoPubkey],
     ['k', SHORT_VIDEO_KIND.toString()],
   ];

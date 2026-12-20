@@ -3,15 +3,20 @@
 
 import { queryOptions } from '@tanstack/react-query';
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import { matchFilter } from 'nostr-tools';
 
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
+import { videoReference } from '@/lib/buildVideoLikeTags';
 import { debugLog } from '@/lib/debug';
 import { withRecentLikeAction } from '@/lib/recentLikeActions';
-import { SHORT_VIDEO_KIND, type UserInteractions } from '@/types/video';
+import type { UserInteractions } from '@/types/video';
 
 const READ_TIMEOUT_MS = 5_000;
 /** How long the viewer's other relays may hold up an answer the main relay has given. */
 const OTHER_RELAYS_GRACE_MS = 1_000;
+/** A relay sends only the newest this many per filter, so a full page means there may be more. */
+const PAGE_SIZE = 100;
+const MAX_PAGES = 10;
 const LIKE_CONTENTS = ['+', '❤️', '👍'];
 
 export interface InteractionSource {
@@ -34,25 +39,52 @@ export function noInteractions(): UserInteractions {
   return { hasLiked: false, hasReposted: false, likeEventId: null, repostEventId: null };
 }
 
+/** Adds every match to `found`, page by page. Rejects when it could not reach the oldest. */
+async function readAllPages(
+  readPage: (filters: NostrFilter[]) => Promise<NostrEvent[]>,
+  filters: NostrFilter[],
+  found: Map<string, NostrEvent>,
+  signal: AbortSignal,
+): Promise<void> {
+  const seen = new Set<string>();
+  let remaining = filters.map((filter): NostrFilter => ({ ...filter, limit: PAGE_SIZE }));
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    signal.throwIfAborted();
+    const events = await readPage(remaining);
+    const isNew = events.some((event) => !seen.has(event.id));
+    for (const event of events) {
+      seen.add(event.id);
+      found.set(event.id, event);
+    }
+    remaining = remaining.flatMap((filter) => {
+      const times = events.filter((event) => matchFilter(filter, event)).map((event) => event.created_at);
+      return times.length < PAGE_SIZE ? [] : [{ ...filter, until: Math.min(...times) }];
+    });
+    if (remaining.length === 0) return;
+    if (!isNew) break;
+  }
+  throw new Error('Too many events to read them all');
+}
+
 async function readOwnEvents(
   { nostr, mainRelayUrl, otherRelayUrls }: InteractionSource,
   filters: NostrFilter[],
   signal: AbortSignal,
 ): Promise<NostrEvent[]> {
+  const found = new Map<string, NostrEvent>();
   const others = new AbortController();
+  const othersSignal = AbortSignal.any([signal, others.signal]);
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
-  const fromOthers = otherRelayUrls.length === 0
-    ? Promise.resolve([])
-    : nostr.query(filters, {
-      relays: otherRelayUrls,
-      signal: AbortSignal.any([signal, others.signal]),
-    }).catch((): NostrEvent[] => []);
+  // Each on its own, because a page merged from several relays can't show which of them has more.
+  const fromOthers = Promise.allSettled(otherRelayUrls.map((url) => readAllPages(
+    (page) => nostr.query(page, { relays: [url], signal: othersSignal }), filters, found, othersSignal,
+  )));
 
   try {
-    const fromMain = await readUntilEose(nostr, mainRelayUrl, filters, signal);
+    await readAllPages((page) => readUntilEose(nostr, mainRelayUrl, page, signal), filters, found, signal);
     graceTimer = setTimeout(() => others.abort(), OTHER_RELAYS_GRACE_MS);
-    const events = [...fromMain, ...await fromOthers];
-    return [...new Map(events.map((event) => [event.id, event])).values()];
+    await fromOthers;
+    return [...found.values()];
   } finally {
     clearTimeout(graceTimer);
     others.abort();
@@ -73,7 +105,6 @@ async function readLiveOwnEvents(
     kinds: [5],
     authors: [userPubkey],
     '#e': events.map((event) => event.id),
-    limit: Math.max(20, events.length),
   }], signal);
   const deletedIds = new Set(
     deletions.flatMap((deletion) => deletion.tags.filter(([name]) => name === 'e').map(([, id]) => id)),
@@ -81,16 +112,8 @@ async function readLiveOwnEvents(
   return events.filter((event) => !deletedIds.has(event.id));
 }
 
-function videoCoordinate(video: InteractionTarget): string {
-  return `${SHORT_VIDEO_KIND}:${video.pubkey}:${video.vineId}`;
-}
-
-function findTargetId(event: NostrEvent, idsByReference: ReadonlyMap<string, string>): string | undefined {
-  for (const [name, value] of event.tags) {
-    const id = name === 'e' || name === 'a' ? idsByReference.get(value) : undefined;
-    if (id) return id;
-  }
-  return undefined;
+function referenceOf({ id, pubkey, vineId }: InteractionTarget): string {
+  return videoReference({ videoId: id, videoPubkey: pubkey, vineId });
 }
 
 /** What the viewer did with each video. Rejects when that could not be established. */
@@ -101,35 +124,31 @@ export async function readVideoInteractions(
   signal: AbortSignal,
 ): Promise<Map<string, UserInteractions>> {
   const addressable = videos.filter((video) => video.vineId);
-  const limit = Math.max(10, videos.length * 2);
   const filters: NostrFilter[] = [
-    { kinds: [7], authors: [userPubkey], '#e': videos.map((video) => video.id), limit },
+    { kinds: [7], authors: [userPubkey], '#e': videos.map((video) => video.id) },
   ];
   if (addressable.length > 0) {
-    filters.push({ kinds: [16, 7], authors: [userPubkey], '#a': addressable.map(videoCoordinate), limit });
+    filters.push({ kinds: [16, 7], authors: [userPubkey], '#a': [...new Set(addressable.map(referenceOf))] });
   }
   const events = await readLiveOwnEvents(source, userPubkey, filters, signal);
 
-  const idsByReference = new Map<string, string>([
-    ...addressable.map((video): [string, string] => [videoCoordinate(video), video.id]),
-    ...videos.map((video): [string, string] => [video.id, video.id]),
-  ]);
-  const interactions = new Map(videos.map((video) => [video.id, noInteractions()]));
-  for (const event of events) {
-    const current = interactions.get(findTargetId(event, idsByReference) ?? '');
-    if (!current) continue;
-    if (event.kind === 7 && LIKE_CONTENTS.includes(event.content)) {
-      current.hasLiked = true;
-      current.likeEventId = event.id;
-    } else if (event.kind === 16) {
-      current.hasReposted = true;
-      current.repostEventId = event.id;
+  return new Map(videos.map((video) => {
+    const reference = referenceOf(video);
+    const found = noInteractions();
+    for (const event of events) {
+      const isAboutVideo = event.tags.some(([name, value]) =>
+        (name === 'e' && value === video.id) || (name === 'a' && value === reference));
+      if (!isAboutVideo) continue;
+      if (event.kind === 7 && LIKE_CONTENTS.includes(event.content)) {
+        found.hasLiked = true;
+        found.likeEventId = event.id;
+      } else if (event.kind === 16) {
+        found.hasReposted = true;
+        found.repostEventId = event.id;
+      }
     }
-  }
-  for (const [videoId, found] of interactions) {
-    interactions.set(videoId, withRecentLikeAction(userPubkey, videoId, found));
-  }
-  return interactions;
+    return [video.id, withRecentLikeAction(userPubkey, reference, found)];
+  }));
 }
 
 export function videoUserInteractionsKey(videoId: string, userPubkey: string | undefined) {
