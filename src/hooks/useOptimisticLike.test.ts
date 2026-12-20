@@ -207,7 +207,7 @@ describe('useOptimisticLike', () => {
     expect(publishAsync).not.toHaveBeenCalled();
   });
 
-  it('floors likeCount at 0 when unliking with zero likes in cache', async () => {
+  it('decrements the like delta when unliking an already-counted like and restores it on relike', async () => {
     const { queryClient, Wrapper } = createHarness();
     const mKey = metricsKey(VINE_ID);
     const iKey = interactionsKey();
@@ -238,8 +238,20 @@ describe('useOptimisticLike', () => {
       });
     });
 
+    expect(queryClient.getQueryData(mKey)).toMatchObject({ likeCount: -1 });
+    expect(publishAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: 5 }));
+
+    await act(async () => {
+      await result.current.toggleLike({
+        videoId: VIDEO_ID,
+        videoPubkey: AUTHOR_PK,
+        vineId: VINE_ID,
+        userPubkey: VIEWER_PK,
+      });
+    });
+
     expect(queryClient.getQueryData(mKey)).toMatchObject({ likeCount: 0 });
-    expect(publishAsync).toHaveBeenCalled();
+    expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 7 }));
   });
 
   it('likes optimistically without an addressable tag when vineId is missing', async () => {

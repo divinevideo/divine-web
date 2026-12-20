@@ -125,7 +125,7 @@ export function useOptimisticLike() {
       showAction(null, videoId);
       queryClient.setQueryData<VideoSocialMetrics>(metricsKey, (old = emptySocialMetrics()) => ({
         ...old,
-        likeCount: Math.max(0, (old.likeCount || 0) + (before.hasLiked ? -1 : 1)),
+        likeCount: (old.likeCount || 0) + (before.hasLiked ? -1 : 1),
       }));
 
       try {

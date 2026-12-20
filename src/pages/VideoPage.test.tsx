@@ -1230,6 +1230,15 @@ describe('VideoPage', () => {
     expect(card).toHaveAttribute('data-like-count', '1');
   });
 
+  it('never shows a negative like total while the embedded count catches up', () => {
+    currentUser.value = { pubkey: VIEWER_PK };
+    likeHooks.likeDelta = -1;
+
+    renderPage('/video/video-2');
+
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-like-count', '0');
+  });
+
   it('returns a video-list viewer to the exact list', () => {
     renderPage(`/video/video-2?source=video-list&pubkey=${'a'.repeat(64)}&listId=favorites&listName=Six+seconds+of+joy`);
 

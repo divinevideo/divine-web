@@ -204,7 +204,7 @@ function FullscreenVideoWithMetrics({
       onDownload={handleDownload}
       isLiked={userInteractions.data?.hasLiked || false}
       isReposted={userInteractions.data?.hasReposted || false}
-      likeCount={(video.likeCount ?? 0) + (socialMetrics.data?.likeCount ?? 0)}
+      likeCount={Math.max(0, (video.likeCount ?? 0) + (socialMetrics.data?.likeCount ?? 0))}
       repostCount={(video.repostCount ?? 0) + (socialMetrics.data?.repostCount ?? 0)}
       commentCount={(video.commentCount ?? 0) + (socialMetrics.data?.commentCount ?? 0)}
       viewCount={displayCount}

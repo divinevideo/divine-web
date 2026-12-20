@@ -144,7 +144,7 @@ function VideoCardWithMetrics({ video, shareUrl, isPriority, prepareMedia, loopP
       onLike={handleVideoLike} onRepost={handleVideoRepost}
       onOpenComments={() => actions.handleOpenComments(video)} onCloseComments={actions.handleCloseComments}
       isLiked={hasLiked} isReposted={userInteractions?.hasReposted || false}
-      likeCount={(video.likeCount ?? 0) + (socialMetrics.data?.likeCount ?? 0)} repostCount={video.repostCount ?? 0} commentCount={video.commentCount ?? 0}
+      likeCount={Math.max(0, (video.likeCount ?? 0) + (socialMetrics.data?.likeCount ?? 0))} repostCount={video.repostCount ?? 0} commentCount={video.commentCount ?? 0}
       viewCount={displayCount} showComments={showComments} navigationContext={navigationContext || undefined}
       onEnterFullscreen={onEnterFullscreen} onPlaybackStarted={onPlaybackStarted} onEnded={onEnded} maxPlaybackDuration={maxPlaybackDuration} />
   );

@@ -1218,7 +1218,8 @@ allows one change per account and video at a time. Versions of an edited video
 count as one video, by coordinate.
 [`src/lib/recentLikeActions.ts`](./src/lib/recentLikeActions.ts) keeps likes and
 unlikes made in the tab ahead of relay reads for ten minutes, since the relay
-serves a new event minutes after accepting it.
+serves a new event minutes after accepting it. Like counts use signed optimistic
+deltas on top of embedded totals, with the displayed total floored at zero.
 
 ## Moderation Provenance
 
