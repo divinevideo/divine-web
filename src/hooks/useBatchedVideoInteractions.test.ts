@@ -7,7 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 
 import { useBatchedVideoInteractions } from './useBatchedVideoInteractions';
-import { resetRecentLikeActions } from '@/lib/recentLikeActions';
+import { resetRecentLikeActions, setRecentLikeAction } from '@/lib/recentLikeActions';
 import { videoUserInteractionsKey } from '@/lib/videoUserInteractions';
 
 const { read, source } = vi.hoisted(() => {
@@ -57,15 +57,43 @@ describe('useBatchedVideoInteractions', () => {
     expect(queryClient.getQueryData(KEY)).toMatchObject({ hasLiked: true, likeEventId: 'like-1' });
   });
 
-  it('keeps what changed while it was reading', async () => {
-    const newer = { hasLiked: false, hasReposted: true, likeEventId: null, repostEventId: 'r1' };
+  it('keeps a repost made while it was reading, and still adds the like it found', async () => {
     read.mockImplementation(async ([filter]) => {
-      queryClient.setQueryData(KEY, newer, { updatedAt: Date.now() + 1_000 });
+      queryClient.setQueryData(KEY, { ...NOT_LIKED, hasReposted: true, repostEventId: 'r1' }, { updatedAt: Date.now() + 1_000 });
       return filter.kinds.includes(7) ? [LIKE] : [];
     });
     const { result } = renderBatch();
 
     await waitFor(() => expect(result.current.interactions.size).toBe(1));
-    expect(queryClient.getQueryData(KEY)).toEqual(newer);
+    expect(queryClient.getQueryData(KEY)).toEqual({
+      hasLiked: true, likeEventId: 'like-1', hasReposted: true, repostEventId: 'r1',
+    });
+  });
+
+  it('does not bring back a like taken back while it was reading', async () => {
+    queryClient.setQueryData(KEY, { ...NOT_LIKED, hasLiked: true, likeEventId: 'like-1' });
+    read.mockImplementation(async ([filter]) => {
+      setRecentLikeAction(VIEWER, `34236:${VIDEO.pubkey}:${VIDEO.vineId}`, {
+        hasLiked: false, likeEventId: null, removedLikeIds: ['like-1'],
+      });
+      queryClient.setQueryData(KEY, NOT_LIKED, { updatedAt: Date.now() + 1_000 });
+      return filter.kinds.includes(7) ? [LIKE] : [];
+    });
+    const { result } = renderBatch();
+
+    await waitFor(() => expect(result.current.interactions.size).toBe(1));
+    expect(queryClient.getQueryData(KEY)).toEqual(NOT_LIKED);
+  });
+
+  it('keeps a like another read found while this one found none', async () => {
+    const liked = { ...NOT_LIKED, hasLiked: true, likeEventId: 'elsewhere' };
+    read.mockImplementation(async () => {
+      queryClient.setQueryData(KEY, liked, { updatedAt: Date.now() + 1_000 });
+      return [];
+    });
+    const { result } = renderBatch();
+
+    await waitFor(() => expect(result.current.interactions.size).toBe(1));
+    expect(queryClient.getQueryData(KEY)).toEqual(liked);
   });
 });

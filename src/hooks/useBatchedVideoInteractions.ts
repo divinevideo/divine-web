@@ -5,7 +5,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useInteractionSource } from '@/hooks/useInteractionSource';
 import type { UserInteractions } from '@/types/video';
 import { debugLog } from '@/lib/debug';
-import { readVideoInteractions, videoUserInteractionsKey, type InteractionTarget } from '@/lib/videoUserInteractions';
+import {
+  mergeWithNewerRecord,
+  readVideoInteractions,
+  videoUserInteractionsKey,
+  type InteractionTarget,
+} from '@/lib/videoUserInteractions';
 
 export interface BatchedVideoInteractionsResult {
   /** Has no entry for a video whose interactions are still loading or could not be read. */
@@ -44,11 +49,11 @@ export function useBatchedVideoInteractions(
       const interactions = await readVideoInteractions(source, userPubkey, videos, signal);
 
       // Each video's own record is what its like button reads, so bring it up to
-      // date, except for anything changed there while this was reading.
+      // date, without losing what changed there while this was reading.
       for (const [videoId, found] of interactions) {
         const key = videoUserInteractionsKey(videoId, userPubkey);
         const isNewer = (queryClient.getQueryState(key)?.dataUpdatedAt ?? 0) > startedAt;
-        queryClient.setQueryData<UserInteractions>(key, (own) => (isNewer ? { ...found, ...own } : found));
+        queryClient.setQueryData<UserInteractions>(key, (own) => (isNewer ? mergeWithNewerRecord(found, own) : found));
       }
       return interactions;
     },

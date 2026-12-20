@@ -1208,8 +1208,8 @@ the main relay (or, with that turned off, the next enabled one) to
 finish its answer and otherwise reports an error. When a relay sends a full page,
 it reads on until it has the oldest match. The other relays a person configured can
 add likes and deletions to that answer but hold up each of its two reads for at
-most a second. Likes are also sent to the enabled built-in relays. Feeds don't ask
-those, so they are not told what is on screen; a tap on an empty heart does, just
+most a second. Likes are also sent to the enabled built-in relays. While a
+configured relay is on, feeds don't ask those, so they are not told what is on screen; a tap on an empty heart does, just
 before the like goes out.
 A page-wide read also updates each video's own record. Every like button goes through
 [`src/hooks/useOptimisticLike.ts`](./src/hooks/useOptimisticLike.ts), which

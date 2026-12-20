@@ -12,7 +12,12 @@ import { debugLog } from '@/lib/debug';
 import { buildVideoLikeTags, videoReference } from '@/lib/buildVideoLikeTags';
 import { getRecentLikeAction, setRecentLikeAction, type RecentLikeAction } from '@/lib/recentLikeActions';
 import { emptySocialMetrics, type VideoSocialMetrics } from '@/lib/videoSocialMetrics';
-import { findLikeOnBuiltInRelays, readOneVideoInteractions, videoUserInteractionsKey } from '@/lib/videoUserInteractions';
+import {
+  findLikeOnBuiltInRelays,
+  mergeWithNewerRecord,
+  readOneVideoInteractions,
+  videoUserInteractionsKey,
+} from '@/lib/videoUserInteractions';
 
 // Shared by every like button: the same video can be on screen in more than one place.
 const inFlightToggles = new Set<string>();
@@ -79,11 +84,9 @@ export function useOptimisticLike() {
         try {
           // Not the query the cards use: its retries would keep the tap waiting.
           const found = await readOneVideoInteractions(source, video, userPubkey);
-          current = queryClient.setQueryData<UserInteractions>(interactionsKey, (latest) => {
-            // Another read may have finished meanwhile. A like either of them found is there.
-            const liked = [found, latest].find((read) => read?.hasLiked);
-            return { ...found, ...latest, hasLiked: !!liked, likeEventId: liked?.likeEventId ?? null };
-          }) ?? found;
+          current = queryClient.setQueryData<UserInteractions>(
+            interactionsKey, (latest) => mergeWithNewerRecord(found, latest),
+          ) ?? found;
         } catch (error) {
           debugLog('Not liking: could not find out whether the video is already liked', error);
           showFailure(false);

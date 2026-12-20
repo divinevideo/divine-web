@@ -216,6 +216,20 @@ export async function findLikeOnBuiltInRelays(
   return (await withoutDeleted(nostr, everywhere, userPubkey, likes, signal))[0]?.id ?? null;
 }
 
+/**
+ * Combines what a read found with a record that changed while it was reading. A
+ * like in either one is there: reads already leave out likes taken back in this
+ * tab, so a "not liked" beside it is only older. Reposts have no such memory, so
+ * there the record wins.
+ */
+export function mergeWithNewerRecord(
+  found: UserInteractions,
+  record: Partial<UserInteractions> | undefined,
+): UserInteractions {
+  const liked = [found, record].find((interactions) => interactions?.hasLiked);
+  return { ...found, ...record, hasLiked: !!liked, likeEventId: liked?.likeEventId ?? null };
+}
+
 export function videoUserInteractionsKey(videoId: string, userPubkey: string | undefined) {
   return ['video-user-interactions', videoId, userPubkey] as const;
 }
