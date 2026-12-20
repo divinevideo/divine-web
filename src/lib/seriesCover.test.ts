@@ -6,9 +6,9 @@ import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import { FunnelcakeApiError } from '@/lib/funnelcakeClient';
 import { fetchSeriesCoverEpisode, getSeriesCoverImageUrl } from './seriesCover';
 
-const { mockFetchVideoById, mockIsFunnelcakeAvailable, mockFetchListVideos } = vi.hoisted(() => ({
+const { mockFetchVideoById, mockCanAttemptFunnelcake, mockFetchListVideos } = vi.hoisted(() => ({
   mockFetchVideoById: vi.fn(),
-  mockIsFunnelcakeAvailable: vi.fn(),
+  mockCanAttemptFunnelcake: vi.fn(),
   mockFetchListVideos: vi.fn(),
 }));
 
@@ -16,7 +16,7 @@ vi.mock('@/lib/funnelcakeClient', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/funnelcakeClient')>(),
   fetchVideoById: mockFetchVideoById,
 }));
-vi.mock('@/lib/funnelcakeHealth', () => ({ isFunnelcakeAvailable: mockIsFunnelcakeAvailable }));
+vi.mock('@/lib/funnelcakeHealth', () => ({ canAttemptFunnelcake: mockCanAttemptFunnelcake }));
 vi.mock('@/lib/listVideos', () => ({ fetchListVideos: mockFetchListVideos }));
 
 const API = 'https://api.divine.video';
@@ -62,7 +62,7 @@ function video(overrides: Partial<ParsedVideoData> = {}): ParsedVideoData {
 describe('fetchSeriesCoverEpisode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockIsFunnelcakeAvailable.mockReturnValue(true);
+    mockCanAttemptFunnelcake.mockReturnValue(true);
     mockFetchListVideos.mockResolvedValue([]);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
       sha256: MEDIA_HASH,
@@ -106,7 +106,7 @@ describe('fetchSeriesCoverEpisode', () => {
   });
 
   it('falls back to the relay while Funnelcake is unavailable', async () => {
-    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockCanAttemptFunnelcake.mockReturnValue(false);
     mockFetchListVideos.mockResolvedValue([video()]);
 
     const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
@@ -116,7 +116,7 @@ describe('fetchSeriesCoverEpisode', () => {
   });
 
   it('checks relay-sourced covers against the moderation service before drawing them', async () => {
-    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockCanAttemptFunnelcake.mockReturnValue(false);
     mockFetchListVideos.mockResolvedValue([video()]);
 
     const episode = await fetchSeriesCoverEpisode(API, nostr, COVER, signal);
@@ -133,7 +133,7 @@ describe('fetchSeriesCoverEpisode', () => {
     { action: 'DELETE', status: 'delete', age_restricted: false, blocked: false },
     { action: 'PERMANENT_BAN', status: 'permanent_ban', age_restricted: false, blocked: true },
   ])('keeps a relay cover hidden for a $action moderation decision', async (decision) => {
-    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockCanAttemptFunnelcake.mockReturnValue(false);
     mockFetchListVideos.mockResolvedValue([video()]);
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({
       sha256: MEDIA_HASH,
@@ -148,7 +148,7 @@ describe('fetchSeriesCoverEpisode', () => {
   });
 
   it('keeps a relay cover hidden when its blob cannot be identified or the answer is malformed', async () => {
-    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockCanAttemptFunnelcake.mockReturnValue(false);
     mockFetchListVideos.mockResolvedValue([video()]);
     vi.mocked(fetch).mockResolvedValueOnce(new Response('not json'));
     expect(await fetchSeriesCoverEpisode(API, nostr, COVER, signal)).toBeNull();
@@ -160,7 +160,7 @@ describe('fetchSeriesCoverEpisode', () => {
   });
 
   it('fails, so it is retried, when the moderation check itself fails', async () => {
-    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockCanAttemptFunnelcake.mockReturnValue(false);
     mockFetchListVideos.mockResolvedValue([video()]);
 
     vi.mocked(fetch).mockResolvedValueOnce(new Response('Unavailable', { status: 503 }));
@@ -205,7 +205,7 @@ describe('fetchSeriesCoverEpisode', () => {
       return controller.signal;
     });
     try {
-      mockIsFunnelcakeAvailable.mockReturnValue(false);
+      mockCanAttemptFunnelcake.mockReturnValue(false);
       mockFetchListVideos.mockImplementation((_nostr, _members, relaySignal: AbortSignal) =>
         new Promise((resolve) => relaySignal.addEventListener('abort', () => resolve([]), { once: true })));
 
@@ -226,7 +226,7 @@ describe('fetchSeriesCoverEpisode', () => {
     { kind: 34235 },
     { vineId: 'wrong-episode' },
   ])('rejects a relay answer that does not match the chosen address (%j)', async (overrides) => {
-    mockIsFunnelcakeAvailable.mockReturnValue(false);
+    mockCanAttemptFunnelcake.mockReturnValue(false);
     mockFetchListVideos.mockResolvedValue([video(overrides)]);
 
     await expect(fetchSeriesCoverEpisode(API, nostr, COVER, signal)).resolves.toBeNull();

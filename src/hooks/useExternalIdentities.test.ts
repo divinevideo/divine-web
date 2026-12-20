@@ -24,16 +24,17 @@ vi.mock('@/lib/verificationCache', () => ({
   setCachedVerification: (...args: unknown[]) => mockSetCached(...args),
 }));
 
-// Mock API config
+// Mock API config; the service is off unless a test turns it on
+const service = vi.hoisted(() => ({ baseUrl: '' }));
 vi.mock('@/config/api', () => ({
   API_CONFIG: {
     verificationService: {
-      baseUrl: '',
+      get baseUrl() { return service.baseUrl; },
       timeout: 10000,
       endpoints: { verify: '/api/verify' },
     },
   },
-  getFeatureFlag: () => false,
+  getFeatureFlag: () => service.baseUrl !== '',
 }));
 
 import {
@@ -415,7 +416,7 @@ describe('verifyIdentityClaim', () => {
     for (const platform of platforms) {
       const identity: ExternalIdentity = {
         platform,
-        identity: 'test',
+        identity: platform === 'bluesky' ? 'test.bsky.social' : 'test',
         proof: '123',
         profileUrl: `https://example.com/${platform}`,
         proofUrl: 'https://example.com/proof',
@@ -541,6 +542,77 @@ describe('verifyIdentityClaim', () => {
       TEST_PUBKEY,
       expect.objectContaining({ verified: expect.any(Boolean) }),
     );
+  });
+});
+
+describe('verifyIdentityClaim with the verification service', () => {
+  const github: ExternalIdentity = {
+    platform: 'github',
+    identity: 'alice',
+    proof: 'abc123',
+    profileUrl: 'https://github.com/alice',
+    proofUrl: 'https://gist.github.com/alice/abc123',
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    service.baseUrl = 'https://verifier.example';
+    global.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    service.baseUrl = '';
+  });
+
+  it('treats malformed claims as unverified without a request (#825)', async () => {
+    const malformed = [
+      { ...github, identity: '' },
+      { ...github, proof: '<script>' },
+      { ...github, platform: 'bluesky', identity: 'Verifying that I control this key' },
+    ];
+
+    for (const claim of malformed) {
+      const result = await verifyIdentityClaim(claim, TEST_PUBKEY);
+      expect(result.verified).toBe(false);
+      expect(result.error).not.toBe('manual');
+    }
+
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it('caches a 400 as a definitive rejection instead of falling back or asking again (#825)', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: false, status: 400 });
+
+    const result = await verifyIdentityClaim(github, TEST_PUBKEY);
+
+    expect(result.verified).toBe(false);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    expect(mockSetCached).toHaveBeenCalledWith('github', 'alice', 'abc123', TEST_PUBKEY, result);
+
+    // The next view uses the saved answer
+    mockGetCached.mockReturnValueOnce(result);
+    await expect(verifyIdentityClaim(github, TEST_PUBKEY)).resolves.toEqual(result);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('still checks a Bluesky handle published with its @', async () => {
+    vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({ verified: true }));
+
+    const result = await verifyIdentityClaim({
+      ...github, platform: 'bluesky', identity: '@alice.bsky.social', proof: 'oauth',
+    }, TEST_PUBKEY);
+
+    expect(result.verified).toBe(true);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not cache an outage as a rejection', async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ok: false, status: 503 });
+
+    const result = await verifyIdentityClaim({ ...github, platform: 'twitter' }, TEST_PUBKEY);
+
+    expect(result.error).toBe('manual');
+    expect(mockSetCached).not.toHaveBeenCalled();
   });
 });
 

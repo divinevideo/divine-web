@@ -1,4 +1,5 @@
 import { API_CONFIG } from '@/config/api';
+import { getLightningAddressApiUrl } from '@/config/wallet';
 import { DIVINE_LOGIN_ORIGIN } from '@/lib/divineLoginOrigin';
 
 type SentryExceptionValue = {
@@ -58,6 +59,7 @@ const OPTIONAL_PREVIEW_PATH_SEGMENT_RE = /\/(?:poster|preview|thumbnail|thumb)(?
 const SUBTITLE_PATH_RE = /(?:\/vtt(?:\/|$)|\.vtt$)/i;
 const HLS_MANIFEST_PATH_RE = /\/hls\/[^/]+\.m3u8$/i;
 const NIP05_WELL_KNOWN_PATH = '/.well-known/nostr.json';
+const LIGHTNING_WALLET_PATH = '/api/lightning/wallet';
 
 /**
  * Returns true only for Divine-owned public production hostnames
@@ -374,6 +376,18 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
     return true;
   }
 
+  // The app removes the Lightning address registration of an account marked
+  // as a minor and tries again every two minutes until the name server takes
+  // it. Two refusals are expected and handled: 401 from a device whose clock
+  // is wrong, and 429. Reported, they could repeat for as long as the tab
+  // stays open. Keep unexpected responses visible for diagnosis.
+  if (
+    isLightningAddressRemoval(parsedUrl, toSafeString(event.request?.method))
+    && (statusCode === 401 || statusCode === 429)
+  ) {
+    return true;
+  }
+
   return false;
 }
 
@@ -411,6 +425,43 @@ export function shouldDropHandledKeyExportHttpClientEvent(event: SentryEventLike
     || statusCode === 403
     || statusCode === 404
     || statusCode === 429;
+}
+
+/** The request that removes an account's Lightning address registration. */
+function isLightningAddressRemoval(url: URL, method: string | null): boolean {
+  const lightningOrigin = getLightningAddressApiUrl();
+  return !!lightningOrigin
+    && url.origin === lightningOrigin
+    && normalizePathname(url.pathname) === LIGHTNING_WALLET_PATH
+    && method?.toUpperCase() === 'DELETE';
+}
+
+export function getLightningAddressRemovalHttpClientDetails(event: SentryEventLike) {
+  const url = parseHttpClientEventUrl(event);
+  if (!url || !isLightningAddressRemoval(url, toSafeString(event.request?.method))) {
+    return null;
+  }
+  return {
+    request: { url: url.origin + LIGHTNING_WALLET_PATH, method: 'DELETE' },
+    statusCode: extractStatusCode(event),
+  };
+}
+
+/**
+ * Only an account marked as a minor sends the removal, so a breadcrumb for it
+ * says whose session this is on every later event from the tab, each of which
+ * carries the account. Dropped whatever the answer was.
+ */
+export function shouldDropLightningAddressRemovalBreadcrumb(breadcrumb: BreadcrumbLike): boolean {
+  const requestUrl = toSafeString(breadcrumb.data?.url);
+  if (!requestUrl) return false;
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(requestUrl);
+  } catch {
+    return false;
+  }
+  return isLightningAddressRemoval(parsedUrl, toSafeString(breadcrumb.data?.method));
 }
 
 export function shouldDropKeyExportBreadcrumb(breadcrumb: BreadcrumbLike): boolean {

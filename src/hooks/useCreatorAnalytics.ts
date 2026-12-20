@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { API_CONFIG } from '@/config/api';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
-import { reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
+import { isAbortError, reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import {
   fetchUserProfile,
   fetchCreatorAnalytics,
@@ -52,21 +52,25 @@ export function useCreatorAnalytics(
 
       const [analytics, profile] = await Promise.all([
         fetchCreatorAnalytics(apiUrl, pubkey, signer, { window, signal }),
-        fetchUserProfile(apiUrl, pubkey, signal),
+        fetchUserProfile(apiUrl, pubkey, signal).catch((err) => {
+          if (isAbortError(err)) {
+            throw err;
+          }
+          debugLog(`[useCreatorAnalytics] Profile fetch failed for ${pubkey}:`, err);
+          // The Sentry HTTP filter drops raw /api/users/{pubkey} events; report
+          // unexpected failures here so they keep a single signal (#467, #823).
+          const reason = err instanceof Error ? err.message : String(err);
+          reportFunnelcakeFallback({
+            source: 'useCreatorAnalytics',
+            apiUrl,
+            reason,
+            error: err,
+            dedupeKey: `useCreatorAnalytics:${pubkey}:${reason}`,
+            context: { pubkey },
+          });
+          return null;
+        }),
       ]);
-
-      // fetchUserProfile swallows request errors and returns null, and the
-      // Sentry filter drops the raw /api/users/{pubkey} HTTP event; report
-      // here so this failure keeps a single signal (#467)
-      if (!profile) {
-        reportFunnelcakeFallback({
-          source: 'useCreatorAnalytics',
-          apiUrl,
-          reason: 'REST returned no profile',
-          dedupeKey: `useCreatorAnalytics:${pubkey}:no-profile`,
-          context: { pubkey },
-        });
-      }
 
       debugLog(
         `[useCreatorAnalytics] Got analytics: ${analytics.summary.video_count ?? 0} videos, ${analytics.top_posts.length} top posts`,

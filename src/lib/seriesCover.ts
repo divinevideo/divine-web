@@ -4,7 +4,7 @@
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { ArchiveLookupRejectedError, checkArchiveMedia, divineMediaHash } from '@/lib/archiveMedia';
 import { fetchVideoById, FunnelcakeApiError, isDefinitiveLookupFailure } from '@/lib/funnelcakeClient';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
+import { canAttemptFunnelcake } from '@/lib/funnelcakeHealth';
 import { transformFunnelcakeVideo } from '@/lib/funnelcakeTransform';
 import { sanitizeImageUrl } from '@/lib/imageUtils';
 import { fetchListVideos } from '@/lib/listVideos';
@@ -55,7 +55,9 @@ export async function fetchSeriesCoverEpisode(
   if (!address) return null;
   const pubkey = address.pubkey.toLowerCase();
 
-  if (isFunnelcakeAvailable(apiUrl)) {
+  // A read-only lookup must not claim the half-open probe, which it would
+  // never answer or give back.
+  if (canAttemptFunnelcake(apiUrl)) {
     try {
       const raw = await fetchVideoById(apiUrl, address.dTag, undefined, signal, COVER_LOOKUP_OPTIONS);
       const video = raw ? transformFunnelcakeVideo(raw) : null;

@@ -80,11 +80,12 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
         }
       }
 
-      const reportFallback = (reason: string) => {
+      const reportFallback = (reason: string, error?: unknown) => {
         reportFunnelcakeFallback({
           source: 'useAuthor',
           apiUrl,
           reason,
+          error,
           dedupeKey: `useAuthor:${pubkey}:${reason}`,
           context: { pubkey },
         });
@@ -112,7 +113,10 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
             return { metadata };
           }
 
-          reportFallback('REST returned no profile');
+          // HTTP 404. Funnelcake itself answers 200 with `profile: null` for a
+          // pubkey it has no profile for, so that case returned above.
+          // Check WebSocket without reporting a Sentry warning (#823).
+          debugLog(`[useAuthor] REST returned 404 (no profile) for ${pubkey}, checking WebSocket`);
         } catch (err) {
           // Cancelled queries are not failures — surface the abort to
           // React Query without reporting or falling back (#459)
@@ -120,7 +124,7 @@ export function useAuthor(pubkey: string | undefined, options?: UseAuthorOptions
             throw err;
           }
           debugLog(`[useAuthor] REST failed for ${pubkey}, falling back to WebSocket:`, err);
-          reportFallback(err instanceof Error ? err.message : String(err));
+          reportFallback(err instanceof Error ? err.message : String(err), err);
         }
       } else {
         reportFallback('Funnelcake unavailable or circuit breaker open');

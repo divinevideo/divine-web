@@ -3,12 +3,12 @@ import { NSecSigner, type NostrEvent, type NostrFilter, type NostrSigner } from 
 import { hexToBytes } from '@noble/hashes/utils';
 
 import { lockedXOnlyKey, walletPubkeyXOnly } from './keys';
-import type { LightningAddressApi, LightningQuote, LightningQuoteRef, LightningRegistration, RegisterOutcome } from './lightningAddress';
+import { createLightningAddressApi, LightningAddressError, type LightningAddressApi, type LightningQuote, type LightningQuoteRef, type LightningRegistration, type RegisterOutcome } from './lightningAddress';
 import { MintRefusedError, MintUnreachableError, UnsupportedMintError, type BeforeSend, type DepositStatus, type MeltResult, type MintOps, type ProofState, type QuoteState, type SavedOutputs } from './mint';
 import { KIND_NUTZAP, KIND_NUTZAP_INFO, KIND_TOKEN, KIND_WALLET, encodeWalletContent, parseTokenContent, parseWalletContent, sumProofs, type WireProof } from './nip60';
 import { parseNutzapInfo } from './nip61';
 import * as v from './testVectors';
-import { CashuWallet, type WalletNostrClient } from './wallet';
+import { CashuWallet, type CashuWalletDeps, type WalletNostrClient } from './wallet';
 import { retractNutzapInfo } from './nutzapRetraction';
 import { createMemoryWalletStore, type WalletStore } from './walletStore';
 
@@ -414,13 +414,24 @@ class FakeLightningServer implements LightningAddressApi {
     return this.registration;
   }
 
+  /** Called when a registration request leaves; the request waits for it. */
+  onRegister: () => void | Promise<void> = () => {};
+
   async register(mintUrl: string, walletPubkey: string): Promise<RegisterOutcome> {
     this.calls.push(`register ${mintUrl}`);
+    await this.onRegister();
     if (!this.enabled) return { status: 'unavailable' };
     if (!this.allowedMints.includes(mintUrl)) return { status: 'mint-not-allowed' };
     if (!this.hasUsername) return { status: 'no-username' };
     this.registration = { mintUrl, walletPubkey, address: 'alice@divine.video' };
     return { status: 'registered', registration: this.registration };
+  }
+
+  async unregister() {
+    this.calls.push('unregister');
+    const removed = this.registration !== null;
+    this.registration = null;
+    return removed;
   }
 
   async listQuotes(cursor?: string) {
@@ -762,6 +773,42 @@ describe('wallet creation', () => {
 
     await s.wallet.addMint(MINT);
     expect(s.wallet.getSnapshot().status).toBe('ready');
+  });
+
+  it.each(['relay lookup', 'signing'])('does not create a wallet after manual sign-in replaces the hosted wallet during %s', async (step) => {
+    let released = false;
+    const hosted = setup({ released: () => released });
+    let reachedStep = () => {};
+    let resume = () => {};
+    const started = new Promise<void>((resolve) => { reachedStep = resolve; });
+    const paused = new Promise<void>((resolve) => { resume = resolve; });
+    if (step === 'relay lookup') {
+      const read = hosted.relay.readComplete.getMockImplementation()!;
+      hosted.relay.readComplete.mockImplementationOnce(async (...args) => {
+        reachedStep();
+        await paused;
+        return read(...args);
+      });
+    } else {
+      const sign = hosted.signer.signEvent.bind(hosted.signer);
+      vi.spyOn(hosted.signer, 'signEvent').mockImplementationOnce(async (event) => {
+        reachedStep();
+        await paused;
+        return sign(event);
+      });
+    }
+
+    const opening = hosted.wallet.load();
+    await started;
+    released = true;
+    const manual = setup({ autoCreate: false, relay: hosted.relay, store: hosted.store });
+    resume();
+    await opening;
+    await manual.wallet.load();
+
+    expect(hosted.relay.ofKind(KIND_WALLET)).toHaveLength(0);
+    expect((await hosted.store.read()).walletEvent).toBeUndefined();
+    expect(manual.wallet.getSnapshot().status).toBe('needs-mint');
   });
 
   describe('looking for a wallet the account already has elsewhere', () => {
@@ -3510,6 +3557,178 @@ describe('Lightning address', () => {
       await olderSync;
 
       expect(server.registration?.walletPubkey).toBe(newerKey);
+    });
+
+    it('does not put a registration back when the account stops being allowed to receive mid-registration', async () => {
+      const relay = new FakeRelay();
+      const mint = new FakeMint();
+      const server = new FakeLightningServer();
+      let mayNotReceive = false;
+      const settled = vi.fn();
+      const s = setup({ relay, mint, lightningAddress: server, paused: () => mayNotReceive, lightningRegistrationSettled: settled });
+      await s.wallet.load();
+
+      // Hold the first registration at its mint check.
+      let reached = () => {};
+      const atCanReceive = new Promise<void>((resolve) => { reached = resolve; });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const canReceive = mint.canReceive.bind(mint);
+      let holdOnce = true;
+      mint.canReceive = async (url) => {
+        if (holdOnce) {
+          holdOnce = false;
+          reached();
+          await held;
+        }
+        return canReceive(url);
+      };
+      const sync = s.wallet.syncLightningAddress();
+      await atCanReceive;
+
+      // The account is marked, and its registration is removed, while that check waits.
+      mayNotReceive = true;
+      await server.unregister();
+      release();
+      await sync;
+
+      expect(server.registration).toBeNull();
+      expect(server.calls.some((call) => call.startsWith('register'))).toBe(false);
+      // Nothing was sent, so there is nothing for the app to remove.
+      expect(settled).not.toHaveBeenCalled();
+    });
+
+    it('reports a registration that lands, and never removes one itself', async () => {
+      const server = new FakeLightningServer();
+      const settled = vi.fn();
+      let mayNotReceive = false;
+      const s = setup({ lightningAddress: server, paused: () => mayNotReceive, lightningRegistrationSettled: settled });
+      await s.wallet.load();
+
+      // The registration request is on its way when the account loses the
+      // right to receive. Whether that calls for a removal is the app's call:
+      // only a marked minor's registration is removed.
+      server.onRegister = () => {
+        expect(settled).not.toHaveBeenCalled();
+        mayNotReceive = true;
+      };
+      await s.wallet.syncLightningAddress();
+
+      expect(settled).toHaveBeenCalledTimes(1);
+      expect(server.registration).not.toBeNull();
+      expect(server.calls).not.toContain('unregister');
+    });
+
+    it('reports a registration request whose answer was lost', async () => {
+      const server = new FakeLightningServer();
+      const settled = vi.fn();
+      const s = setup({ lightningAddress: server, lightningRegistrationSettled: settled });
+      await s.wallet.load();
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      server.onRegister = () => {
+        throw new LightningAddressError('The Lightning address server could not be reached');
+      };
+
+      await s.wallet.syncLightningAddress();
+
+      expect(settled).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not register once the app has let go of the wallet', async () => {
+      const server = new FakeLightningServer();
+      const s = setup({ lightningAddress: server, released: () => true });
+      await s.wallet.load();
+
+      await s.wallet.syncLightningAddress();
+
+      expect(server.registration).toBeNull();
+      expect(server.calls.some((call) => call.startsWith('register'))).toBe(false);
+    });
+
+    describe('when the account stops being allowed to receive while the signer answers', () => {
+      /** A wallet whose registration request is being signed when `stop` runs. */
+      async function signingWhen(stop: () => void, deps: Pick<CashuWalletDeps, 'paused' | 'released'>) {
+        const signer = signerFor(v.NOSTR_PRIVKEY);
+        const sign = signer.signEvent.bind(signer);
+        vi.spyOn(signer, 'signEvent').mockImplementation(async (event) => {
+          const signed = await sign(event);
+          if (event.kind === 27235 && event.tags.some(([name, value]) => name === 'method' && value === 'PUT')) stop();
+          return signed;
+        });
+        const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          if (init?.method === 'PUT') return Response.json({ ok: false }, { status: 503 });
+          if (String(input).endsWith('/wallet')) return Response.json({ ok: false }, { status: 404 });
+          return Response.json({ ok: true, quotes: [], next_cursor: null });
+        });
+        const lightningAddress = createLightningAddressApi({ baseUrl: 'https://names.example', signer, fetch: fetchFn });
+        const settled = vi.fn();
+        const s = setup({ signer, lightningAddress, lightningRegistrationSettled: settled, ...deps });
+        await s.wallet.load();
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await s.wallet.syncLightningAddress();
+        return { fetchFn, settled, warn, signer };
+      }
+      const sentARegistration = expect.objectContaining({ method: 'PUT' });
+      const signedARegistration = expect.objectContaining({
+        kind: 27235,
+        tags: expect.arrayContaining([['method', 'PUT']]),
+      });
+
+      it('does not send the registration, and that is not a failure', async () => {
+        let mayNotReceive = false;
+        const { fetchFn, settled, warn, signer } = await signingWhen(() => { mayNotReceive = true; }, { paused: () => mayNotReceive });
+
+        expect(signer.signEvent).toHaveBeenCalledWith(signedARegistration);
+        expect(fetchFn).not.toHaveBeenCalledWith(expect.anything(), sentARegistration);
+        expect(settled).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalled();
+      });
+
+      it('does not send it either when the app let go of the wallet meanwhile', async () => {
+        let released = false;
+        const { fetchFn, settled, signer } = await signingWhen(() => { released = true; }, { released: () => released });
+
+        expect(signer.signEvent).toHaveBeenCalledWith(signedARegistration);
+        expect(fetchFn).not.toHaveBeenCalledWith(expect.anything(), sentARegistration);
+        expect(settled).not.toHaveBeenCalled();
+      });
+
+      it('sends it when nothing changed', async () => {
+        const { fetchFn, settled } = await signingWhen(() => {}, {});
+
+        expect(fetchFn).toHaveBeenCalledWith(expect.anything(), sentARegistration);
+        expect(settled).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it.each([true, false])('registers again after a late removal only if Lightning sync is still allowed (%s)', async (allowed) => {
+      const server = new FakeLightningServer();
+      let lightningSyncAllowed = true;
+      const s = setup({ lightningAddress: server, lightningSyncAllowed: () => lightningSyncAllowed });
+      await s.wallet.load();
+
+      let reached = () => {};
+      const atListQuotes = new Promise<void>((resolve) => { reached = resolve; });
+      let release = () => {};
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      const listQuotes = server.listQuotes.bind(server);
+      vi.spyOn(server, 'listQuotes').mockImplementationOnce(async (cursor) => {
+        reached();
+        await held;
+        return listQuotes(cursor);
+      });
+      const sync = s.wallet.syncLightningAddress();
+      await atListQuotes;
+      expect(server.registration).not.toBeNull();
+
+      await server.unregister();
+      const restore = s.wallet.syncLightningAddress({ afterCurrent: true });
+      lightningSyncAllowed = allowed;
+      release();
+      await sync;
+      await restore;
+
+      expect(server.registration !== null).toBe(allowed);
     });
 
     it('refreshes cached collection keys when another tab already reconciled a replacement wallet', async () => {

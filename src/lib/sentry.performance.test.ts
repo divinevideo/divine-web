@@ -9,6 +9,7 @@ const privateFragment = 'synthetic-fragment';
 const privateUser = 'synthetic-user';
 const pagePath = `/profile/${privatePath}?q=${privateQuery}#${privateFragment}`;
 const resourceUrl = `https://${privateHost}${pagePath}`;
+const removalUrl = 'https://names.example/api/lightning/wallet';
 
 afterAll(async () => {
   await Sentry.close(1_000);
@@ -24,9 +25,12 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
   vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.invalid/1');
   vi.stubEnv('VITE_SENTRY_ENVIRONMENT', 'production');
+  vi.stubEnv('VITE_CASHU_WALLET_ENABLED', 'true');
+  vi.stubEnv('VITE_CASHU_LIGHTNING_ADDRESS_API', 'https://names.example');
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
   window.history.replaceState(null, '', pagePath);
   initializeSentry();
+  expect(Sentry.getClient()?.getIntegrationByName('Replay')).toBeUndefined();
 
   Sentry.withScope(scope => {
     scope.setUser({ id: privateUser });
@@ -52,6 +56,11 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
         span_id: 'c'.repeat(16), trace_id: 'a'.repeat(32),
         parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
         data: { 'url.full': resourceUrl, 'http.response.status_code': 200 },
+      }, {
+        op: 'http.client', description: `DELETE ${removalUrl}`,
+        span_id: 'd'.repeat(16), trace_id: 'a'.repeat(32),
+        parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
+        data: { 'url.full': removalUrl, 'http.request.method': 'DELETE', 'http.response.status_code': 503 },
       }],
     });
   });
@@ -83,7 +92,7 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(sent).toHaveLength(3);
   expect(sent.map(request => request.referrerPolicy)).toEqual(Array(3).fill('no-referrer'));
   const performance = sent.map(request => request.body).join('\n');
-  for (const value of [privateHost, privatePath, privateQuery, privateFragment, privateUser]) {
+  for (const value of [privateHost, privatePath, privateQuery, privateFragment, privateUser, removalUrl, 'DELETE']) {
     expect(performance).not.toContain(value);
   }
   expect(performance).toContain('"transaction":"/profile/:npub"');
@@ -91,4 +100,27 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(performance).toContain('"inp":{"value":45,"unit":"millisecond"}');
   expect(performance).toContain('"http.response.status_code":200');
   expect(performance).toContain('"content.outcome":"ready"');
+
+  const earlierId = Sentry.captureMessage('Earlier browser diagnostic');
+  const removalId = Sentry.captureEvent({
+    type: undefined,
+    message: 'HTTP Client Error with status code: 503',
+    request: { url: removalUrl, method: 'DELETE' },
+    contexts: { response: { status_code: 503 } },
+  });
+  expect(await Sentry.flush(1_000)).toBe(true);
+  const laterId = Sentry.captureMessage('Later browser diagnostic');
+  expect(await Sentry.flush(1_000)).toBe(true);
+
+  const bodies = fetch.mock.calls.map(([, options]) => {
+    const body = options?.body;
+    return body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body);
+  });
+  const removal = bodies.find((body) => body.startsWith(`{"event_id":"${removalId}"`));
+  const later = bodies.find((body) => body.startsWith(`{"event_id":"${laterId}"`));
+  expect(removal).toContain(removalUrl);
+  expect(removal).toContain('"status_code":503');
+  expect(later).toContain('Later browser diagnostic');
+  expect(later).toContain(earlierId);
+  expect(later).not.toContain(removalId);
 });

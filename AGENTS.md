@@ -264,7 +264,10 @@ POST /api/videos/bulk
 The app uses a circuit breaker for Funnelcake API calls:
 - After 3 consecutive failures, circuit opens for 30 seconds
 - Automatic fallback to WebSocket queries when circuit is open
-- Use `isFunnelcakeAvailable()` to check status
+- After the cooldown one request goes through as a probe; its outcome closes the circuit or starts another cooldown
+- 4xx responses other than 429 don't count as failures
+- Call `isFunnelcakeAvailable()` only right before a request that reports its outcome to the breaker (`funnelcakeRequest()` and the `fetchBulk*` requests do): it can claim the probe
+- Use `canAttemptFunnelcake()` everywhere else, such as a query's `enabled`
 
 ## Nostr Protocol Essentials
 
