@@ -136,20 +136,17 @@ export function buildReqRouter(ctx: RoutingContext): ReqRouter {
   };
 }
 
-/**
- * Views go to one relay, so the others don't learn what someone watched: the main
- * relay when it is a Divine one, else the Divine relay, which counts them. With
- * that one turned off they go to the main relay, as they always have.
- */
-function viewEventRelay(ctx: RoutingContext, disabled: ReadonlySet<string>): string {
-  if (hasFunnelcake(ctx.relayUrl) || disabled.has(PRIMARY_RELAY.url)) return ctx.relayUrl;
-  return PRIMARY_RELAY.url;
+function viewEventRelays(ctx: RoutingContext, disabled: ReadonlySet<string>): string[] {
+  const candidates = hasFunnelcake(ctx.relayUrl)
+    ? [ctx.relayUrl, PRIMARY_RELAY.url]
+    : [PRIMARY_RELAY.url, ctx.relayUrl];
+  return enabledUrls(candidates, disabled).slice(0, 1);
 }
 
 export function buildEventRouter(ctx: RoutingContext): EventRouter {
   return (event) => {
     const disabled = new Set(ctx.disabledPresetUrls ?? []);
-    if (event.kind === VIEW_EVENT_KIND) return [viewEventRelay(ctx, disabled)];
+    if (event.kind === VIEW_EVENT_KIND) return viewEventRelays(ctx, disabled);
 
     const allRelays = new Set<string>([ctx.relayUrl]);
     const profileRelayUrls = enabledUrls(getRelayUrls(PROFILE_RELAYS), disabled);

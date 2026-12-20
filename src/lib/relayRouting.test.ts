@@ -110,6 +110,11 @@ describe('buildEventRouter — mute list carve-out', () => {
 describe('buildEventRouter — view events (#826)', () => {
   const DIVINE_URL = 'wss://relay.divine.video';
 
+  it('drops a view when the disabled preset is also the main relay', () => {
+    const route = buildEventRouter({ ...ctx, relayUrl: DIVINE_URL, disabledPresetUrls: [DIVINE_URL] });
+    expect(route(makeEvent(VIEW_EVENT_KIND))).toEqual([]);
+  });
+
   it.each([
     ['a Divine relay', { ...ctx, customRelayUrls: [CUSTOM_URL] }, DIVINE_URL],
     ['a staging Divine relay', { ...ctx, relayUrl: 'wss://relay.staging.divine.video' }, 'wss://relay.staging.divine.video'],
