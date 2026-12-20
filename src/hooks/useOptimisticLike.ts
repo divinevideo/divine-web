@@ -89,11 +89,11 @@ export function useOptimisticLike() {
         try {
           // Not the query the cards use: its retries would keep the tap waiting.
           const found = await readOneVideoInteractions(source, video, userPubkey);
-          rememberLikedVersion(queryClient, userPubkey, video, found);
           current = queryClient.setQueryData<UserInteractions>(
             interactionsKey, (latest) => mergeWithNewerRecord(found, latest),
             { updatedAt: record?.isInvalidated ? 0 : record?.dataUpdatedAt },
           ) ?? found;
+          rememberLikedVersion(queryClient, userPubkey, video, found);
         } catch (error) {
           debugLog('Not liking: could not find out whether the video is already liked', error);
           showFailure(false);

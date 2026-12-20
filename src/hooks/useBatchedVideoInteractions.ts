@@ -59,10 +59,10 @@ export function useBatchedVideoInteractions(
         const videoId = video.id;
         const found = interactions.get(videoId);
         if (!found) continue;
-        rememberLikedVersion(queryClient, userPubkey, video, found);
         const record = recordOf(videoId);
         const newer = record === before.get(videoId) ? undefined : record;
         writeLike(queryClient, videoId, userPubkey, mergeWithNewerRecord(found, newer));
+        rememberLikedVersion(queryClient, userPubkey, video, found);
       }
       return interactions;
     },

@@ -1,7 +1,7 @@
 // ABOUTME: Tests for optimistic like cache updates and Nostr publish calls
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import React from 'react';
 import { getEventHash } from 'nostr-tools';
 
@@ -964,6 +964,27 @@ describe('useOptimisticLike', () => {
       await tap(VIDEO_ID);
       expect(publishAsync).toHaveBeenCalledTimes(1);
       expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'earlier-like'], ['k', '7']] }));
+    });
+
+    it('keeps the original ID-only like while its record is still observed past cache expiry', async () => {
+      vi.useFakeTimers();
+      const { queryClient, tap } = setUp();
+      const video = { id: VIDEO_ID, pubkey: AUTHOR_PK, vineId: VINE_ID };
+      const query = videoUserInteractionsQuery(source as unknown as InteractionSource, video, VIEWER_PK);
+      const stop = new QueryObserver(queryClient, { ...query, enabled: false }).subscribe(() => {});
+      try {
+        mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
+        await queryClient.fetchQuery({ ...query, staleTime: 0 });
+        await vi.advanceTimersByTimeAsync(300_001);
+        expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true });
+        mainRelay.read.mockResolvedValue([]);
+        await tap(EDITED_ID);
+        expect(publishAsync).not.toHaveBeenCalled();
+        expect(queryClient.getQueryData(editedKey)).toMatchObject({ likeEventId: 'earlier-like' });
+      } finally {
+        stop();
+        vi.useRealTimers();
+      }
     });
 
     it('does not reuse a deleted event ID when liking again within the same second', async () => {

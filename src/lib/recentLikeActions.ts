@@ -28,7 +28,11 @@ export function setRecentLikeAction(
 ): void {
   const key = actionKey(userPubkey, videoRef);
   if (action) {
-    recentActions.set(key, { ...action, at: Date.now() });
+    const now = Date.now();
+    for (const [ref, previous] of recentActions) {
+      if (now - previous.at > REMEMBER_MS) recentActions.delete(ref);
+    }
+    recentActions.set(key, { ...action, at: now });
   } else {
     recentActions.delete(key);
   }

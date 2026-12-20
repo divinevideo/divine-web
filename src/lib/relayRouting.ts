@@ -9,6 +9,7 @@ import { BADGE_READ_KINDS } from '@/lib/badges';
 import { VIDEO_KINDS } from '@/types/video';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
 import { isReactionChange } from '@/lib/buildVideoLikeTags';
+import { reactionRelayCandidates, REACTION_RELAY_LIMIT } from '@/lib/reactionRelays';
 
 export interface RoutingContext {
   relayUrl: string;
@@ -147,14 +148,18 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       profileRelayUrls.forEach((url) => allRelays.add(url));
     }
 
+    if (isReactionChange(event)) {
+      const urls = reactionRelayCandidates(ctx);
+      if (urls.length === 0) throw new Error('No enabled relays for reactions');
+      return pick(ctx, urls, REACTION_RELAY_LIMIT);
+    }
+
     const isListEvent = LIST_KINDS.includes(event.kind);
     const isListDeletion = event.kind === 5 && event.tags.some(
       ([name, kind]) => name === 'k' && LIST_KINDS.includes(Number(kind)),
     );
 
-    const reaction = isReactionChange(event);
-
-    if ((isListEvent || isListDeletion || reaction) && disabled.has(ctx.relayUrl)) {
+    if ((isListEvent || isListDeletion) && disabled.has(ctx.relayUrl)) {
       allRelays.delete(ctx.relayUrl);
     }
 
@@ -187,9 +192,6 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       }
     }
 
-    if (reaction && allRelays.size === 0) {
-      throw new Error('No enabled relays for reactions');
-    }
     const ranked = pick(ctx, [...allRelays], 5);
     if (isProfileOrList) {
       const destinations = Array.from(new Set([...ranked, ...profileRelayUrls]));

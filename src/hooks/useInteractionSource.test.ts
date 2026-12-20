@@ -31,6 +31,13 @@ describe('useInteractionSource', () => {
     expect(result.current).toMatchObject({ mainRelayUrl, otherRelayUrls, builtInRelayUrls });
   });
 
+  it.each([3, 4, 5])('limits extra lookups to remaining write slots with %i custom relays', count => {
+    const customRelayUrls = Array.from({ length: count }, (_, i) => `wss://custom-${i}.example`);
+    config.value = { relayUrl: MAIN, relayUrls: [MAIN], customRelayUrls };
+    const { result } = renderHook(() => useInteractionSource());
+    expect(result.current.builtInRelayUrls).toEqual(count === 3 ? [PRESETS[1]] : []);
+  });
+
   it('asks a built-in relay with the default settings and the main relay off', () => {
     config.value = { relayUrl: MAIN, relayUrls: [MAIN], disabledPresetUrls: [MAIN] };
     const { result } = renderHook(() => useInteractionSource());

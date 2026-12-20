@@ -243,25 +243,29 @@ export function videoUserInteractionsKey(videoId: string, userPubkey: string | u
 }
 
 // ID-only reactions cannot be found by querying the coordinate after an edit.
-// Keep a pointer, so the original record's refresh or eviction still takes effect.
-function likedVersionKey(userPubkey: string, video: InteractionTarget) {
-  return ['liked-video-version', userPubkey, referenceOf(video)] as const;
-}
+// Tie each coordinate to the query itself so the association lives exactly
+// as long as the original record, including while an observer keeps it alive.
+const likedVersions = new WeakMap<object, string>();
 
 export function rememberLikedVersion(
   client: QueryClient, userPubkey: string, video: InteractionTarget, found: UserInteractions,
 ): void {
-  if (video.vineId && found.hasLiked && found.likeEventId) {
-    client.setQueryData(likedVersionKey(userPubkey, video), video.id);
-  }
+  if (!video.vineId || !found.hasLiked || !found.likeEventId) return;
+  const query = client.getQueryCache().find({ queryKey: videoUserInteractionsKey(video.id, userPubkey) });
+  if (query) likedVersions.set(query, referenceOf(video));
 }
 
 export function likeOnAnotherVersion(client: QueryClient, userPubkey: string, video: InteractionTarget) {
   if (!video.vineId) return null;
-  const id = client.getQueryData<string>(likedVersionKey(userPubkey, video));
-  if (!id || id === video.id) return null;
-  const other = client.getQueryData<UserInteractions>(videoUserInteractionsKey(id, userPubkey));
-  return other?.hasLiked ? other.likeEventId : null;
+  const reference = referenceOf(video);
+  const queries = client.getQueryCache().findAll({ queryKey: ['video-user-interactions'] });
+  for (const query of queries) {
+    const [, id, viewer] = query.queryKey;
+    if (viewer !== userPubkey || id === video.id || likedVersions.get(query) !== reference) continue;
+    const other = query.state.data as UserInteractions | undefined;
+    if (other?.hasLiked && other.likeEventId) return other.likeEventId;
+  }
+  return null;
 }
 
 /**
