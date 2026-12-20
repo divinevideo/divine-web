@@ -43,3 +43,14 @@ export function looksLikeSecretKey(text: string): boolean {
 export function hasSearchableCharacters(query: string): boolean {
   return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(query);
 }
+
+/**
+ * Detect whether Funnelcake's search can use a query. Its cleanup
+ * (`normalize_search_query`) drops every word that contains ":", and every
+ * character other than a letter, a number and "-_.@". Without a letter or
+ * number in a word it keeps, such as for emoji alone, it rejects the query with
+ * HTTP 400, fails with 503 or finds nothing, so search it on relays only (#824).
+ */
+export function hasFunnelcakeSearchTerms(query: string): boolean {
+  return query.split(/\s+/).some(word => !word.includes(':') && /[\p{Alphabetic}\p{N}]/u.test(word));
+}

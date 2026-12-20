@@ -9,7 +9,7 @@ import { API_CONFIG } from '@/config/api';
 import { debugLog } from '@/lib/debug';
 import { isAbortError, reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
-import { hasSearchableCharacters, isUrlLikeQuery, looksLikeSecretKey } from '@/lib/searchUtils';
+import { hasFunnelcakeSearchTerms, hasSearchableCharacters, isUrlLikeQuery, looksLikeSecretKey } from '@/lib/searchUtils';
 import type { NostrMetadata, NostrEvent } from '@nostrify/nostrify';
 
 interface UseSearchUsersOptions {
@@ -197,7 +197,11 @@ export function useSearchUsers(options: UseSearchUsersOptions) {
         debounceMs,
       });
 
-      if (isFunnelcakeAvailable(apiUrl)) {
+      // Input such as emoji alone goes straight to the relay: Funnelcake rejects it (#824)
+      const funnelcakeCanSearch = hasFunnelcakeSearchTerms(debouncedQuery);
+
+      // Ask the breaker only when a request follows: after an outage, asking claims its one probe
+      if (funnelcakeCanSearch && isFunnelcakeAvailable(apiUrl)) {
         try {
           const apiStartedAt = performance.now();
           const profiles = await searchProfiles(
@@ -257,7 +261,7 @@ export function useSearchUsers(options: UseSearchUsersOptions) {
             },
           });
         }
-      } else {
+      } else if (funnelcakeCanSearch) {
         console.info('[search/users] funnelcake unavailable, falling back to relay search', {
           ...requestContext,
           totalMs: Math.round(performance.now() - requestStartedAt),

@@ -672,6 +672,35 @@ describe('useInfiniteSearchVideos', () => {
       }),
     );
   });
+
+  // Funnelcake answers these with HTTP 400 "Search query is empty after
+  // cleanup", or with 503 for words made only of "-_.@"
+  it.each([
+    ['emoji-only content', 'auto', '🔥', { search: '🔥' }],
+    ['punctuation-only content', 'content', '...', { search: '...' }],
+    ['a lone @', 'auto', '@', { search: '@' }],
+    ['an emoji-only hashtag', 'auto', '#🔥', { '#t': ['🔥'] }],
+    ['an emoji-only author', 'author', '🔥', { search: '🔥' }],
+  ] as const)('searches relays directly for %s, which Funnelcake cannot search (#824)', async (_label, searchType, query, relayFilter) => {
+    mockNostrQuery.mockResolvedValue([]);
+    mockParseVideoEvents.mockReturnValue([]);
+
+    const { result } = renderHook(
+      () => useInfiniteSearchVideos({ query, searchType, sortMode: 'relevance', pageSize: 20 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockSearchVideos).not.toHaveBeenCalled();
+    expect(mockSearchProfiles).not.toHaveBeenCalled();
+    // No REST request follows, so the breaker's recovery probe must not be claimed
+    expect(mockIsFunnelcakeAvailable).not.toHaveBeenCalled();
+    expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
+    expect(mockNostrQuery.mock.calls[0]?.[0]).toEqual([expect.objectContaining(relayFilter)]);
+  });
 });
 
 describe('useInfiniteSearchVideos with input that looks like a secret key', () => {

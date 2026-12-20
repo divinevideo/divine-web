@@ -14,7 +14,7 @@ import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { debugLog } from '@/lib/debug';
 import { transformToVideoPage } from '@/lib/funnelcakeTransform';
 import { isAbortError, reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
-import { hasSearchableCharacters, isUrlLikeQuery, looksLikeSecretKey } from '@/lib/searchUtils';
+import { hasFunnelcakeSearchTerms, hasSearchableCharacters, isUrlLikeQuery, looksLikeSecretKey } from '@/lib/searchUtils';
 import { FEED_PAGE_SIZE } from '@/config/feed';
 import {
   nextSortedOffset,
@@ -228,10 +228,13 @@ export function useInfiniteSearchVideos({
       // chronologically, so it may re-enter Funnelcake on a relay-timestamp param.
       // A relay-offset param means we already fell over to the ranked window, which
       // has no timestamp cursor to resume from — re-entering there would rewind the
-      // author feed to its newest page (#560).
-      const pageUsesFunnelcake = !isSearchPageParam(pageParam)
+      // author feed to its newest page (#560). Input such as emoji alone goes
+      // straight to relays: Funnelcake rejects it (#824).
+      const pageUsesFunnelcake = hasFunnelcakeSearchTerms(searchParams.value) && (
+        !isSearchPageParam(pageParam)
         || pageParam.type === 'funnelcake-offset'
-        || (searchParams.type === 'author' && pageParam.type === 'relay-timestamp');
+        || (searchParams.type === 'author' && pageParam.type === 'relay-timestamp')
+      );
       // Ask the breaker last: after an outage, asking claims its one probe.
       const canUseFunnelcake = pageUsesFunnelcake && isFunnelcakeAvailable(apiUrl);
       const requestContext = {
@@ -387,7 +390,7 @@ export function useInfiniteSearchVideos({
           },
         });
       } else {
-        debugLog('[useInfiniteSearchVideos] Continuing relay pagination for search fallback', pageParam);
+        debugLog('[useInfiniteSearchVideos] Searching relays only: a relay page, or input Funnelcake cannot search', pageParam);
       }
 
       const filter: NIP50Filter = {

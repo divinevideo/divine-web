@@ -412,6 +412,34 @@ describe('useSearchUsers', () => {
     expect(result.current.fetchStatus).toBe('idle');
     expect(result.current.data).toBeUndefined();
   });
+
+  it.each(['🔥', '❤️', '🇳🇿', '©', '12:30'])(
+    'searches the relay directly for "%s", which Funnelcake rejects with HTTP 400 (#824)',
+    async (query) => {
+      mockNostrQuery.mockResolvedValue([
+        { pubkey: 'relay-user', content: JSON.stringify({ name: 'relay user' }) },
+      ]);
+
+      const { result } = renderHook(
+        () => useSearchUsers({ query, limit: 20 }),
+        { wrapper: createWrapper() }
+      );
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+      expect(mockSearchProfiles).not.toHaveBeenCalled();
+      // No REST request follows, so the breaker's recovery probe must not be claimed
+      expect(mockIsFunnelcakeAvailable).not.toHaveBeenCalled();
+      expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
+      expect(mockNostrQuery).toHaveBeenCalledWith(
+        [expect.objectContaining({ kinds: [0], search: query })],
+        expect.anything(),
+      );
+      expect(result.current.data).toEqual([
+        { pubkey: 'relay-user', metadata: { name: 'relay user' } },
+      ]);
+    },
+  );
 });
 
 describe('useSearchUsers with input that looks like a secret key', () => {
