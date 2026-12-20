@@ -4,9 +4,9 @@
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { MUTE_LIST_KIND } from '@/hooks/useModeration';
-import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
+import { BADGE_RELAYS, PRIMARY_RELAY, PROFILE_RELAYS, getRelayUrls, hasFunnelcake } from '@/config/relays';
 import { BADGE_READ_KINDS } from '@/lib/badges';
-import { VIDEO_KINDS } from '@/types/video';
+import { VIDEO_KINDS, VIEW_EVENT_KIND } from '@/types/video';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
 
 export interface RoutingContext {
@@ -136,9 +136,21 @@ export function buildReqRouter(ctx: RoutingContext): ReqRouter {
   };
 }
 
+/**
+ * Views go to one relay, so the others don't learn what someone watched: the main
+ * relay when it is a Divine one, else the Divine relay, which counts them. With
+ * that one turned off they go to the main relay, as they always have.
+ */
+function viewEventRelay(ctx: RoutingContext, disabled: ReadonlySet<string>): string {
+  if (hasFunnelcake(ctx.relayUrl) || disabled.has(PRIMARY_RELAY.url)) return ctx.relayUrl;
+  return PRIMARY_RELAY.url;
+}
+
 export function buildEventRouter(ctx: RoutingContext): EventRouter {
   return (event) => {
     const disabled = new Set(ctx.disabledPresetUrls ?? []);
+    if (event.kind === VIEW_EVENT_KIND) return [viewEventRelay(ctx, disabled)];
+
     const allRelays = new Set<string>([ctx.relayUrl]);
     const profileRelayUrls = enabledUrls(getRelayUrls(PROFILE_RELAYS), disabled);
 

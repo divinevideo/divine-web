@@ -1,0 +1,265 @@
+// ABOUTME: Rate-limited publish queue for best-effort Kind 22236 video view events
+// ABOUTME: Enforces pacing, a bounded backlog, and backoff when the relay throttles
+
+import { debugLog } from '@/lib/debug';
+
+export const VIEW_EVENT_MIN_INTERVAL_MS = 2_000;
+export const VIEW_EVENT_MAX_QUEUE_SIZE = 10;
+/** How much of the backlog goes out at once when the page is hidden. Likes and comments share the relay's burst allowance. */
+export const VIEW_EVENT_MAX_FLUSH_SIZE = 5;
+export const VIEW_EVENT_BASE_BACKOFF_MS = 30_000;
+export const VIEW_EVENT_MAX_BACKOFF_MS = 300_000;
+export const VIEW_EVENT_FAILURE_PAUSE_MS = 5_000;
+/** Longer than a signer prompt plus a publish; a publish that never settles must not block the rest. */
+export const VIEW_EVENT_TASK_DEADLINE_MS = 75_000;
+
+const THROTTLE_ERROR_PATTERN = /rate[- ]?limit|too many|banned|slow down|\b429\b/i;
+
+export interface ViewEventPublishQueueOptions {
+  minIntervalMs?: number;
+  maxQueueSize?: number;
+  baseBackoffMs?: number;
+  maxBackoffMs?: number;
+  failurePauseMs?: number;
+  taskDeadlineMs?: number;
+}
+
+interface PendingPublish {
+  task: () => Promise<void>;
+  resolve: (published: boolean) => void;
+}
+
+function collectErrorText(error: unknown, seen = new Set<unknown>(), depth = 0): string[] {
+  if (error == null || depth > 4 || seen.has(error)) {
+    return [];
+  }
+  if (typeof error === 'string') {
+    return [error];
+  }
+  if (typeof error !== 'object') {
+    return [];
+  }
+
+  seen.add(error);
+  const parts: string[] = [];
+  const record = error as {
+    name?: unknown;
+    message?: unknown;
+    errors?: unknown;
+    cause?: unknown;
+  };
+
+  if (typeof record.name === 'string' && record.name.length > 0) {
+    parts.push(record.name);
+  }
+  if (typeof record.message === 'string' && record.message.length > 0) {
+    parts.push(record.message);
+  }
+  if (Array.isArray(record.errors)) {
+    for (const nested of record.errors) {
+      parts.push(...collectErrorText(nested, seen, depth + 1));
+    }
+  }
+  if (record.cause !== undefined) {
+    parts.push(...collectErrorText(record.cause, seen, depth + 1));
+  }
+
+  return parts;
+}
+
+export function isRelayThrottleError(error: unknown): boolean {
+  return collectErrorText(error).some((text) => THROTTLE_ERROR_PATTERN.test(text));
+}
+
+async function runWithDeadline(task: () => Promise<void>, deadlineMs: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('View event publish never settled')), deadlineMs);
+  });
+  try {
+    await Promise.race([task(), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function isPageHidden(): boolean {
+  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+export class ViewEventPublishQueue {
+  private readonly minIntervalMs: number;
+  private readonly maxQueueSize: number;
+  private readonly baseBackoffMs: number;
+  private readonly maxBackoffMs: number;
+  private readonly failurePauseMs: number;
+  private readonly taskDeadlineMs: number;
+
+  private owner: string | null = null;
+  private pending: PendingPublish[] = [];
+  private activeCount = 0;
+  private nextAllowedAt = 0;
+  private backoffUntil = 0;
+  private consecutiveThrottles = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private generation = 0;
+
+  constructor(options: ViewEventPublishQueueOptions = {}) {
+    this.minIntervalMs = Math.max(0, options.minIntervalMs ?? VIEW_EVENT_MIN_INTERVAL_MS);
+    this.maxQueueSize = Math.max(1, options.maxQueueSize ?? VIEW_EVENT_MAX_QUEUE_SIZE);
+    this.baseBackoffMs = Math.max(0, options.baseBackoffMs ?? VIEW_EVENT_BASE_BACKOFF_MS);
+    this.maxBackoffMs = Math.max(this.baseBackoffMs, options.maxBackoffMs ?? VIEW_EVENT_MAX_BACKOFF_MS);
+    this.failurePauseMs = Math.max(0, options.failurePauseMs ?? VIEW_EVENT_FAILURE_PAUSE_MS);
+    this.taskDeadlineMs = options.taskDeadlineMs ?? VIEW_EVENT_TASK_DEADLINE_MS;
+  }
+
+  /**
+   * Views waiting for one account are dropped, never signed, once another is
+   * current. Pacing and any pause stay: the relay sees the same connection.
+   */
+  setOwner(owner: string | null): void {
+    if (owner === this.owner) return;
+    this.dropPending();
+    this.owner = owner;
+  }
+
+  enqueue(task: () => Promise<void>, owner: string | null = this.owner): Promise<boolean> {
+    if (owner !== this.owner) {
+      debugLog('[ViewEventQueue] Skipping view event from a previous account');
+      return Promise.resolve(false);
+    }
+    if (this.isBackingOff()) {
+      debugLog('[ViewEventQueue] Skipping view event during backoff cooldown');
+      return Promise.resolve(false);
+    }
+
+    return new Promise<boolean>((resolve) => {
+      while (this.pending.length >= this.maxQueueSize) {
+        this.pending.shift()?.resolve(false);
+        debugLog('[ViewEventQueue] Dropped oldest queued view event due to queue limit');
+      }
+
+      this.pending.push({ task, resolve });
+      if (isPageHidden()) {
+        this.flush();
+      } else {
+        this.scheduleNext();
+      }
+    });
+  }
+
+  /**
+   * Send the newest of the backlog now instead of pacing it, and drop the rest.
+   * For a page being hidden, which may never run another timer. The skipped gaps
+   * are owed before the next paced send.
+   */
+  flush(): void {
+    if (this.isBackingOff()) {
+      this.dropPending();
+      return;
+    }
+    this.clearTimer();
+    const newest = this.pending.splice(-VIEW_EVENT_MAX_FLUSH_SIZE);
+    this.dropPending();
+    newest.forEach((item) => void this.execute(item));
+  }
+
+  reset(): void {
+    this.generation += 1;
+    this.clearTimer();
+    this.owner = null;
+    this.activeCount = 0;
+    this.nextAllowedAt = 0;
+    this.backoffUntil = 0;
+    this.consecutiveThrottles = 0;
+    this.dropPending();
+  }
+
+  private isBackingOff(): boolean {
+    return Date.now() < this.backoffUntil;
+  }
+
+  private scheduleNext(): void {
+    if (this.activeCount > 0 || this.timer !== null || this.pending.length === 0) {
+      return;
+    }
+
+    const delay = this.nextAllowedAt - Date.now();
+    if (delay > 0) {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.scheduleNext();
+      }, delay);
+      return;
+    }
+
+    const next = this.pending.shift();
+    if (next) void this.execute(next);
+  }
+
+  private async execute(item: PendingPublish): Promise<void> {
+    const runGeneration = this.generation;
+    this.activeCount += 1;
+    this.nextAllowedAt = Math.max(this.nextAllowedAt, Date.now()) + this.minIntervalMs;
+
+    let published = false;
+    let failure: unknown;
+    try {
+      await runWithDeadline(item.task, this.taskDeadlineMs);
+      published = true;
+    } catch (error) {
+      failure = error;
+      debugLog('[ViewEventQueue] View event publish failed:', error);
+    }
+
+    if (runGeneration === this.generation) {
+      this.activeCount -= 1;
+      this.recordOutcome(published, failure);
+      this.scheduleNext();
+    }
+    item.resolve(published);
+  }
+
+  private recordOutcome(published: boolean, failure: unknown): void {
+    // Sends flushed together are answered together: one throttle counts once, and
+    // a success beside it does not end the wait it asked for.
+    if (this.isBackingOff()) return;
+
+    if (published) {
+      this.consecutiveThrottles = 0;
+    } else if (isRelayThrottleError(failure)) {
+      const backoffMs = Math.min(this.maxBackoffMs, this.baseBackoffMs * 2 ** this.consecutiveThrottles);
+      this.consecutiveThrottles += 1;
+      this.backoffUntil = Date.now() + backoffMs;
+      this.nextAllowedAt = Math.max(this.nextAllowedAt, this.backoffUntil);
+      this.clearTimer();
+      this.dropPending();
+      debugLog('[ViewEventQueue] Relay is throttling view events, pausing', { backoffMs });
+    } else {
+      this.nextAllowedAt = Math.max(this.nextAllowedAt, Date.now() + this.failurePauseMs);
+    }
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== null) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private dropPending(): void {
+    this.pending.splice(0).forEach((item) => item.resolve(false));
+  }
+}
+
+export const viewEventPublishQueue = new ViewEventPublishQueue();
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (isPageHidden()) viewEventPublishQueue.flush();
+  });
+}
+
+export function resetViewEventPublishQueue(): void {
+  viewEventPublishQueue.reset();
+}

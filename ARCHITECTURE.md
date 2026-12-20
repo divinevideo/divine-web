@@ -1146,6 +1146,13 @@ lists do not enter Trending or membership badges through this change.
 Membership badges share one recent-lists query across video cards.
 Disabled relays are excluded from list reads and writes. Non-list reads retain
 their existing last-resort primary fallback, matching non-list publication.
+Video view events (kind 22236) go to one relay only: the main relay when it is a
+Divine one, otherwise the Divine relay, or the main relay after all when the
+Divine one is turned off. They pass through
+[`src/lib/viewEventQueue.ts`](./src/lib/viewEventQueue.ts), which sends at most
+one every two seconds, keeps the ten newest waiting, pauses when the relay
+throttles, and sends the newest five at once when the page is hidden. `AppRouter`
+tells it who is signed in, and it drops what is waiting when that changes.
 [`src/lib/cachedNostr.ts`](./src/lib/cachedNostr.ts) checks matching list
 addresses and event IDs for owner-authored kind-5 deletion requests before
 returning list events. Deletion queries target only returned list addresses

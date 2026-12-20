@@ -5,8 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 
 const mockNostrEvent = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const mockDebugLog = vi.hoisted(() => vi.fn());
 const config = vi.hoisted(() => ({ disabledPresetUrls: [] as string[] }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config }) }));
+vi.mock('@/lib/debug', () => ({ debugLog: mockDebugLog }));
 
 const signedEvent = {
   id: 'ab'.repeat(32),
@@ -346,5 +348,36 @@ describe('useNostrPublish', () => {
         'relay unavailable'
       );
     });
+
+    expect(console.error).toHaveBeenCalledWith('Failed to publish event:', expect.any(Error));
+  });
+
+  it('uses debugLog instead of console.error and console.log when silent is true', async () => {
+    const relayError = new Error('rate-limited: too many events, slow down');
+    mockNostrEvent.mockRejectedValueOnce(relayError);
+
+    const { result } = renderHook(() => useNostrPublish({ silent: true }), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await expect(result.current.mutateAsync({ kind: 22236, content: '', tags: [] })).rejects.toThrow(
+        'rate-limited'
+      );
+    });
+
+    expect(console.error).not.toHaveBeenCalled();
+    expect(mockDebugLog).toHaveBeenCalledWith('Failed to publish event:', relayError);
+
+    mockDebugLog.mockClear();
+    mockNostrEvent.mockResolvedValueOnce(undefined);
+
+    await act(async () => {
+      await result.current.mutateAsync({ kind: 22236, content: '', tags: [] });
+    });
+
+    expect(console.log).not.toHaveBeenCalled();
+    expect(mockDebugLog).toHaveBeenCalledWith(
+      'Event published successfully:',
+      expect.objectContaining({ id: signedEvent.id }),
+    );
   });
 });

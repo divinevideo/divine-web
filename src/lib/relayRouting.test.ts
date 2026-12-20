@@ -3,6 +3,7 @@ import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { buildEventRouter, buildReqRouter, type RoutingContext } from './relayRouting';
 import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { MUTE_LIST_KIND } from '@/hooks/useModeration';
+import { VIEW_EVENT_KIND } from '@/types/video';
 
 const PRESET_ONLY_URL = 'wss://test-preset-only.example.com';
 const CUSTOM_URL = 'wss://custom.example.com';
@@ -103,6 +104,19 @@ describe('buildEventRouter — mute list carve-out', () => {
       undefined,
     );
     expect(targets).toEqual([ctx.relayUrl, CUSTOM_URL, PRESET_ONLY_URL]);
+  });
+});
+
+describe('buildEventRouter — view events (#826)', () => {
+  const DIVINE_URL = 'wss://relay.divine.video';
+
+  it.each([
+    ['a Divine relay', { ...ctx, customRelayUrls: [CUSTOM_URL] }, DIVINE_URL],
+    ['a staging Divine relay', { ...ctx, relayUrl: 'wss://relay.staging.divine.video' }, 'wss://relay.staging.divine.video'],
+    ['another relay', { ...ctx, relayUrl: CUSTOM_URL }, DIVINE_URL],
+    ['another relay with the Divine one turned off', { ...ctx, relayUrl: CUSTOM_URL, disabledPresetUrls: [DIVINE_URL] }, CUSTOM_URL],
+  ])('goes to one relay when the main relay is %s', (_name, routing, expected) => {
+    expect(buildEventRouter(routing)(makeEvent(VIEW_EVENT_KIND))).toEqual([expected]);
   });
 });
 

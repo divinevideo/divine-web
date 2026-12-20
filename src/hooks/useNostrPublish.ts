@@ -11,7 +11,12 @@ import type { NostrEvent } from "@nostrify/nostrify";
 
 type PublishTemplate = Omit<NostrEvent, 'id' | 'pubkey' | 'sig'> & { expectedPubkey?: string };
 
-export function useNostrPublish(): UseMutationResult<NostrEvent> {
+export interface UseNostrPublishOptions {
+  silent?: boolean;
+}
+
+export function useNostrPublish(options: UseNostrPublishOptions = {}): UseMutationResult<NostrEvent> {
+  const { silent = false } = options;
   const { nostr } = useNostr();
   const { user, signer } = useCurrentUser();
   const { config } = useAppContext();
@@ -58,9 +63,17 @@ export function useNostrPublish(): UseMutationResult<NostrEvent> {
       }
     },
     onError: (error) => {
+      if (silent) {
+        debugLog("Failed to publish event:", error);
+        return;
+      }
       console.error("Failed to publish event:", error);
     },
     onSuccess: (data) => {
+      if (silent) {
+        debugLog("Event published successfully:", data);
+        return;
+      }
       console.log("Event published successfully:", data);
     },
   });
