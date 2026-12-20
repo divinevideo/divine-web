@@ -1726,13 +1726,17 @@ describe('funnelcakeClient', () => {
         const health = await import('./funnelcakeHealth');
         const timedOut = new AbortController();
         timedOut.abort(new DOMException('Timed out', 'TimeoutError'));
-        vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timedOut.signal);
+        const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timedOut.signal);
         (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new DOMException('Aborted', 'AbortError'));
 
-        await expect(client[name](API_URL, ['a'.repeat(64)], new AbortController().signal))
-          .rejects.toMatchObject({ name: 'FunnelcakeApiError', isTimeout: true });
-        expect(health.recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
-        expect(health.releaseFunnelcakeProbe).not.toHaveBeenCalled();
+        try {
+          await expect(client[name](API_URL, ['a'.repeat(64)], new AbortController().signal))
+            .rejects.toMatchObject({ name: 'FunnelcakeApiError', isTimeout: true });
+          expect(health.recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+          expect(health.releaseFunnelcakeProbe).not.toHaveBeenCalled();
+        } finally {
+          timeoutSpy.mockRestore();
+        }
       },
     );
 

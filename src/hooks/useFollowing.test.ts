@@ -166,9 +166,12 @@ describe('useFollowing', () => {
     const apiUrl = API_CONFIG.funnelcake.baseUrl;
     const outageStart = Date.now() - 60_000;
     const clock = vi.spyOn(Date, 'now').mockReturnValue(outageStart);
-    for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
-    expect(canAttemptFunnelcake(apiUrl)).toBe(false);
-    clock.mockRestore();
+    try {
+      for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      expect(canAttemptFunnelcake(apiUrl)).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
 
     global.fetch = vi.fn(async () => Response.json({ following: ['b'.repeat(64)], total: 1 })) as unknown as typeof fetch;
     const { result } = renderHook(() => useFollowing(PUBKEY), { wrapper });
