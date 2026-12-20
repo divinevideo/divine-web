@@ -217,7 +217,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [authCheckPending, setAuthCheckPending] = useState(() => videoData?.ageRestricted === true); // Only block poster while probing known age-restricted media
     const [authRetryCount, setAuthRetryCount] = useState(0);
     const [currentUrlIndex, setCurrentUrlIndex] = useState(0);
-    const [triedHls, setTriedHls] = useState(false); // Track if we've fallen back to HLS
     const [discoveredAgeRestricted, setDiscoveredAgeRestricted] = useState(false);
     const isChangingMuteState = useRef(false);
     const authenticatedDownloadRef = useRef<AbortController | null>(null);
@@ -1014,19 +1013,13 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setCurrentUrlIndex(currentUrlIndex + 1);
         setIsLoading(true);
         setHasError(false);
-      } else if (effectiveHlsUrl && !triedHls) {
-        // All direct URLs failed, try HLS as last resort
-        verboseLog(`[VideoPlayer ${videoId}] All direct URLs failed, trying HLS as fallback: ${effectiveHlsUrl}`);
-        setTriedHls(true);
-        setIsLoading(true);
-        setHasError(false);
       } else {
         debugError(`[VideoPlayer ${videoId}] All URLs failed, no more fallbacks`);
         setIsLoading(false);
         setHasError(true);
         onError?.();
       }
-    }, [videoId, currentUrlIndex, allUrls, effectiveHlsUrl, hlsUrl, leaveRefusedHls, src, triedHls, isAdultVerified, onError]);
+    }, [videoId, currentUrlIndex, allUrls, effectiveHlsUrl, hlsUrl, leaveRefusedHls, src, isAdultVerified, onError]);
 
     const handleEnded = () => {
       verboseLog(
@@ -1358,7 +1351,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     return;
                   }
                   debugError(`[VideoPlayer ${videoId}] Fatal HLS error, falling back to direct playback`);
-                  setTriedHls(true);
                   hls.destroy();
                   hlsRef.current = null;
                   // Fall back to direct src playback

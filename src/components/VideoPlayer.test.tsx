@@ -719,6 +719,21 @@ describe('VideoPlayer', () => {
       await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
       expect(screen.getByText('Failed to load video')).toBeInTheDocument();
     });
+
+    it('reports the failure when the MP4 fails and this browser cannot play HLS', async () => {
+      const onError = vi.fn();
+      const { container } = render(
+        <VideoPlayer videoId="no-hls-support" src="https://example.com/video.mp4"
+          hlsUrl="https://example.com/video.m3u8" onError={onError} />
+      );
+      const video = getVideo(container);
+      await waitFor(() => expect(video.getAttribute('src')).toBe('https://example.com/video.mp4'));
+
+      fireEvent.error(video);
+
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('Failed to load video')).toBeInTheDocument();
+    });
   });
 
   it('keeps the poster visible until HLS has frame data', async () => {
