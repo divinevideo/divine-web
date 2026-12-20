@@ -44,6 +44,28 @@ function sanitizeAgeRestrictedTags(tags) {
   return tags.filter((tag) => Array.isArray(tag) && AGE_RESTRICTED_SAFE_TAGS.has(tag[0]));
 }
 
+const DEFAULT_OG_IMAGE_URL = 'https://divine.video/og.png';
+
+function buildHydrationSingleVideo(video, isAgeRestricted) {
+  if (isAgeRestricted) {
+    return buildAgeRestrictedPublicVideo(video);
+  }
+  const hasRealThumbnail = video.rawThumbnail !== undefined
+    ? Boolean(video.rawThumbnail)
+    : Boolean(video.thumbnail && video.thumbnail !== DEFAULT_OG_IMAGE_URL);
+  const realThumbnail = video.rawThumbnail !== undefined
+    ? (video.rawThumbnail || undefined)
+    : (hasRealThumbnail ? video.thumbnail : undefined);
+  const realTitle = video.rawTitle !== undefined
+    ? (video.rawTitle || undefined)
+    : video.title;
+  const { rawTitle: _rawTitle, rawThumbnail: _rawThumbnail, ...rest } = video;
+  return {
+    ...rest,
+    title: realTitle,
+    thumbnail: realThumbnail,
+  };
+}
 function buildAgeRestrictedPublicVideo(video) {
   return {
     id: video.id,
@@ -196,16 +218,14 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
     isAgeRestricted
     || video.has_content_warning === true
     || hasAnyContentWarning(video.tags || video.event?.tags);
-  const publicVideo = isAgeRestricted
-    ? buildAgeRestrictedPublicVideo(video)
-    : video;
+  const publicVideo = buildHydrationSingleVideo(video, isAgeRestricted);
   // Warn-only content warnings keep public crawler metadata, while omitting
   // inline video and unblurred poster media from the browser body until the
   // app renders the viewer reveal step.
   const detailVideo = hasContentWarning
     ? { ...publicVideo, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
     : publicVideo;
-  const thumbnail = publicVideo.thumbnail || 'https://divine.video/og.png';
+  const thumbnail = (!isAgeRestricted && video.thumbnail) || DEFAULT_OG_IMAGE_URL;
   // renderShell escapes ogUrl once when writing meta/canonical attributes.
   const ogUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
 

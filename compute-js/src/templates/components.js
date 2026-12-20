@@ -146,7 +146,7 @@ function parseAspectRatio(video, feedType = '') {
 export function navbar({ currentPath = '/', apexDomain = 'divine.video', isSubdomain = false } = {}) {
   const isActive = (path) => currentPath === path ? ' divine-nav-link--active' : '';
   const homeHref = `https://${escapeHtml(apexDomain)}/`;
-  const loginHref = isSubdomain ? homeHref : '/#login';
+  const loginHref = isSubdomain ? homeHref : '#signin';
   const loginLabel = isSubdomain ? 'Log in on Divine' : 'Log in';
   const discoverActive = currentPath === '/discovery' || currentPath.startsWith('/discovery/');
   const isHome = currentPath === '/';
@@ -219,7 +219,7 @@ export function classicVinersRow() {
     const name = escapeHtml(viner.name);
     const picture = escapeHtml(viner.picture || '/user-avatar.png');
     return `<a href="${profileHref}" class="divine-viner-item">
-      <div class="divine-viner-avatar"><img src="${picture}" alt="${name}" loading="lazy" fetchpriority="low" decoding="async" /></div>
+      <div class="divine-viner-avatar"><img src="${picture}" alt="" loading="lazy" fetchpriority="low" decoding="async" /></div>
       <span class="divine-viner-name">${name}</span>
     </a>`;
   }).join('\n    ');
@@ -302,8 +302,9 @@ export function videoCard(video, {
   const { preferredUrl, fallbackUrl } = (canPreview && enableInstantVideo)
     ? getPreferredEdgeVideoUrl(video, { feedType })
     : { preferredUrl: '', fallbackUrl: '' };
+  const isProgressiveEdgeUrl = Boolean(preferredUrl) && !/\.m3u8(?:$|\?)/i.test(preferredUrl);
 
-  const thumbContent = preferredUrl
+  const thumbContent = isProgressiveEdgeUrl
     ? `<video id="divine-ssr-video" class="divine-ssr-video" data-video-id="${videoId}" data-src="${escapeHtml(preferredUrl)}" data-fallback-src="${escapeHtml(fallbackUrl)}"${thumbnail ? ` poster="${thumbnail}"` : ''} autoplay muted playsinline loop preload="auto" crossorigin="anonymous" style="object-fit:${objectFit};"></video>${thumbnail ? `<noscript>${thumbImg}</noscript>` : ''}<button id="divine-ssr-mute-btn" type="button" class="divine-ssr-mute-btn" aria-label="Unmute video">${VOLUME_X_ICON_SVG}<span data-mute-label="true">Unmute</span></button>${buildSsrVideoBootstrapScript({ skipWhenLoggedIn, skipWhenFiltered })}`
     : `<a href="${href}">${thumbImg}<span class="divine-card-play">${PLAY_ICON_SVG}</span></a>`;
 

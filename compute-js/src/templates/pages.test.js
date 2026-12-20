@@ -550,14 +550,54 @@ describe('edge page templates', () => {
     expect(legacyHtml).not.toContain('<video');
   });
 
-  it('points vanity subdomain Log in links at the apex domain rather than a relative hash', () => {
-    const html = renderProfilePage({
+  it('points vanity subdomain Log in links at the apex domain and apex Log in links at in-place #signin', () => {
+    const subdomainHtml = renderProfilePage({
       profile: { subdomain: 'alice', apexDomain: 'divine.video', displayName: 'Alice' },
       videos: [],
     });
 
-    expect(html).toContain('href="https://divine.video/" class="divine-sticker-btn">Log in on Divine</a>');
-    expect(html).not.toContain('href="/#login"');
+    expect(subdomainHtml).toContain('href="https://divine.video/" class="divine-sticker-btn">Log in on Divine</a>');
+    expect(subdomainHtml).not.toContain('href="#signin"');
+    expect(subdomainHtml).not.toContain('href="/#login"');
+
+    const apexHtml = renderFeedPage({
+      videos: [],
+      feedType: 'trending',
+      pathname: '/discovery/hot',
+    });
+    expect(apexHtml).toContain('href="#signin" class="divine-sticker-btn">Log in</a>');
+    expect(apexHtml).not.toContain('href="/#login"');
+  });
+
+  it('keeps synthetic OG fallback title and og.png out of single-video hydration JSON and poster preloads', () => {
+    const html = renderVideoPage({
+      videoId: 'untitled-1',
+      video: {
+        id: 'untitled-1',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        d_tag: 'untitled-1',
+        title: 'Video on Divine',
+        rawTitle: null,
+        thumbnail: 'https://divine.video/og.png',
+        rawThumbnail: null,
+        video_url: 'https://media.divine.video/clip.mp4',
+        created_at: 1700000000,
+      },
+    });
+
+    // OG tags still receive the fallback metadata
+    expect(html).toContain('property="og:image" content="https://divine.video/og.png"');
+    expect(html).toContain('<title>Video on Divine - Divine</title>');
+    // No poster preload or video poster attribute for synthetic og.png
+    expect(html).not.toContain('rel="preload" href="https://divine.video/og.png"');
+    expect(html).not.toContain('poster="https://divine.video/og.png"');
+    // Hydration JSON omits synthetic og.png and fallback title
+    const feedMatch = html.match(/window\.__DIVINE_FEED__=([^;]+);window\.__DIVINE_FEED_TYPE__="single"/);
+    expect(feedMatch).not.toBeNull();
+    const hydrated = JSON.parse(feedMatch[1]);
+    expect(hydrated.videos[0].thumbnail).toBeUndefined();
+    expect(hydrated.videos[0].title).toBeUndefined();
   });
 
   it('does not leak media tags, hashes, or secondary media fields inside window.__DIVINE_FEED__ for age-restricted video pages', () => {

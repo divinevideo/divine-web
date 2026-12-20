@@ -195,7 +195,7 @@ export function reparkSsrVideoElement(handoff: SsrVideoHandoff): void {
     return;
   }
 
-  const unmutedBeforeRepark = handoff.element.muted === false || handoff.unmutedBeforeHandoff === true;
+  const unmutedBeforeRepark = handoff.element.muted === false;
   // Mute immediately while parked so real unmounts never emit offscreen audio.
   handoff.element.muted = true;
   moveDomNode(host, handoff.element);

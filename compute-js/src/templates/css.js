@@ -16,6 +16,7 @@ export const CRITICAL_CSS = `
   --dv-fg-muted: rgba(7, 36, 27, 0.72);
   --dv-border: #E5DFDC;
   --dv-brand: #27C58B;
+  --dv-brand-text: #0D7A50;
   --dv-brand-ink: #07241B;
   --dv-brand-light-green: #D0FBCB;
   --dv-sticker-ink: #07241B;
@@ -30,6 +31,7 @@ export const CRITICAL_CSS = `
   --dv-fg: #F9F7F6;
   --dv-fg-muted: rgba(249, 247, 246, 0.72);
   --dv-border: #1D4D3D;
+  --dv-brand-text: #27C58B;
   --dv-brand-light-green: #0E3A2C;
   --dv-sticker-ink: #F9F7F6;
 }
@@ -41,6 +43,7 @@ export const CRITICAL_CSS = `
     --dv-fg: #F9F7F6;
     --dv-fg-muted: rgba(249, 247, 246, 0.72);
     --dv-border: #1D4D3D;
+    --dv-brand-text: #27C58B;
     --dv-brand-light-green: #0E3A2C;
     --dv-sticker-ink: #F9F7F6;
   }
@@ -134,7 +137,7 @@ img, video { max-width: 100%; display: block; }
   font-size: 12px; color: var(--dv-fg-muted);
 }
 .divine-bottom-nav-item svg { width: 20px; height: 20px; }
-.divine-bottom-nav-item--active { color: var(--dv-brand); font-weight: 500; }
+.divine-bottom-nav-item--active { color: var(--dv-brand-text); font-weight: 600; }
 
 .divine-content {
   display: flex; flex-direction: column; flex: 1; min-height: 100vh;

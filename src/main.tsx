@@ -2,10 +2,13 @@
  * If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-import { requestRegistrationDialog } from '@/lib/registrationDialogRequest';
+import { requestRegistrationDialog, requestSignInDialog } from '@/lib/registrationDialogRequest';
 
 if (window.location.hash === '#signup' || window.location.hash === '#login') {
   requestRegistrationDialog();
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+} else if (window.location.hash === '#signin') {
+  requestSignInDialog();
   history.replaceState(null, '', window.location.pathname + window.location.search);
 }
 

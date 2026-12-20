@@ -10,7 +10,7 @@ import { useLoggedInAccounts } from '@/hooks/useLoggedInAccounts';
 import { AccountSwitcher } from './AccountSwitcher';
 import { cn } from '@/lib/utils';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
-import { consumeRegistrationDialogRequest } from '@/lib/registrationDialogRequest';
+import { consumeRegistrationDialogRequest, consumeSignInDialogRequest } from '@/lib/registrationDialogRequest';
 
 export interface LoginAreaProps {
   className?: string;
@@ -26,6 +26,9 @@ export function LoginArea({ className }: LoginAreaProps) {
   useEffect(() => {
     if (consumeRegistrationDialogRequest()) {
       setLocalInitialTab('register');
+      setLocalLoginDialogOpen(true);
+    } else if (consumeSignInDialogRequest()) {
+      setLocalInitialTab('signin');
       setLocalLoginDialogOpen(true);
     }
   }, []);
