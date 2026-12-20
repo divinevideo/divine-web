@@ -389,6 +389,19 @@ describe('LinkedAccountsSettingsPage accounts named by their proof link', () => 
         platform: 'telegram', identity: 'alice', proof: 'othergroup/7', replaces,
       }));
     });
+
+    it('keeps the account when a t.me message link is pasted', async () => {
+      const user = userEvent.setup();
+      const proofField = await startEdit(user);
+      await user.clear(proofField);
+      await user.type(proofField, 'https://t.me/othergroup/7');
+      expect(screen.getByText('alice', { selector: '.text-green-600 span' })).toBeInTheDocument();
+      await user.click(update());
+
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({
+        platform: 'telegram', identity: 'alice', proof: 'othergroup/7', replaces,
+      }));
+    });
   });
 
   it('does not take the "i" in an x.com/i/status link for an account', async () => {

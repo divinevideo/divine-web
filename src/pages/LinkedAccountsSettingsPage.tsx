@@ -128,9 +128,10 @@ function extractFromUrl(
         }
         return { proof: parts.pop() || trimmed };
       case 'telegram':
-        // https://t.me/channel/123 → identity=channel, proof=channel/123
+        // https://t.me/channel/123 → identity=channel, proof=channel/123.
+        // Like a bare message path, the channel never replaces a saved account.
         if (parts.length >= 2) {
-          return { identity: parts[0], proof: parts.join('/') };
+          return { identity: savedAccount || parts[0], proof: parts.join('/') };
         }
         if (parts.length === 1) {
           return { identity: parts[0], proof: parts[0] };
