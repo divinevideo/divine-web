@@ -915,14 +915,14 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     };
 
     /**
-     * Drops a refused HLS stream so the source effect loads the MP4 instead.
+     * Drops a refused or failed HLS stream so the source effect loads the MP4 instead.
      * A refusal of the playlist itself can also be remembered for later players.
      * Returns false if the stream is all this video has.
      */
     const leaveRefusedHls = useCallback((refusedUrl: string, rememberRefusal = true): boolean => {
       if (rememberRefusal) markHlsUnavailable(refusedUrl);
       if (!hasDirectUrl) return false;
-      verboseLog(`[VideoPlayer ${videoId}] No HLS for this video, playing the MP4`);
+      verboseLog(`[VideoPlayer ${videoId}] Leaving HLS for this player, playing the MP4`);
       // Without this the MP4 would load but wait for another play request.
       deferredPlayForBunnyRef.current = shouldBePlayingRef.current;
       setRefusedHlsUrl(refusedUrl);
@@ -983,6 +983,17 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         if (nativeHlsFailed && authResult?.status === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
           return;
         }
+      }
+
+      if (nativeHlsFailed) {
+        // The source effect attaches the stream whatever the URL index is, so moving
+        // down the list would only load it again. Leave it, as hls.js does on a fatal error.
+        if (leaveRefusedHls(effectiveHlsUrl, false)) return;
+        debugError(`[VideoPlayer ${videoId}] HLS failed and this video has nothing else to play`);
+        setIsLoading(false);
+        setHasError(true);
+        onError?.();
+        return;
       }
 
       if (hasImmediateOriginalFallback) {

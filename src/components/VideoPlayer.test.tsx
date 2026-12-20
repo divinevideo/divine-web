@@ -659,6 +659,66 @@ describe('VideoPlayer', () => {
         canPlayType.mockRestore();
       }
     });
+
+    // jsdom has no MediaSource, so this sends HLS down the browser's built-in path.
+    const mockBuiltInHls = () => vi
+      .spyOn(HTMLMediaElement.prototype, 'canPlayType')
+      .mockImplementation((type: string) => (type === 'application/vnd.apple.mpegurl' ? 'maybe' : ''));
+
+    it.each([[500, '5e'], [200, '6e']])('plays the MP4 after built-in HLS fails and the check answers %i', async (status, hashByte) => {
+      const original = `https://media.divine.video/${hashByte.repeat(32)}`;
+      const manifest = `${original}/hls/master.m3u8`;
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: status === 200, status });
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const playback = useVideoPlayback();
+      mockBuiltInHls();
+      const onError = vi.fn();
+      const videoId = `native-${status}`;
+
+      await vi.mocked(useVideoPlayback).withImplementation(() => ({ ...playback, activeVideoId: videoId }), async () => {
+        const { container, unmount } = render(
+          <VideoPlayer videoId={videoId} src={original} hlsUrl={manifest} onError={onError} />
+        );
+        const video = getVideo(container);
+        await waitFor(() => expect(video.getAttribute('src')).toBe(manifest));
+        const play = vi.spyOn(video, 'play');
+
+        fireEvent.error(video);
+        await waitFor(() => expect(video.getAttribute('src')).toBe(`${original}/720p.mp4`));
+        expect(play).toHaveBeenCalled();
+
+        fireEvent.error(video);
+        await waitFor(() => expect(video.getAttribute('src')).toBe(original));
+        fireEvent.error(video);
+        await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+        expect(video.getAttribute('src')).toBe(original);
+        unmount();
+      });
+
+      // Only a 422 is remembered, so a later player tries the stream again.
+      const { container } = render(<VideoPlayer videoId={`${videoId}-again`} src={original} hlsUrl={manifest} />);
+      await waitFor(() => expect(getVideo(container).getAttribute('src')).toBe(manifest));
+    });
+
+    it.each([[422, '7e'], [500, '8e'], [200, '9e']])('reports the failure when built-in HLS fails for a video with only a stream (check answers %i)', async (status, hashByte) => {
+      const manifest = `https://media.divine.video/${hashByte.repeat(32)}/hls/master.m3u8`;
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      vi.mocked(checkMediaAuth).mockResolvedValue({ authorized: status === 200, status });
+      mockBuiltInHls();
+      const onError = vi.fn();
+
+      const { container } = render(
+        <VideoPlayer videoId={`native-only-${status}`} src={manifest} hlsUrl={manifest} onError={onError} />
+      );
+      const video = getVideo(container);
+      await waitFor(() => expect(video.getAttribute('src')).toBe(manifest));
+
+      fireEvent.error(video);
+
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+      expect(screen.getByText('Failed to load video')).toBeInTheDocument();
+    });
   });
 
   it('keeps the poster visible until HLS has frame data', async () => {

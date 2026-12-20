@@ -417,7 +417,9 @@ skip it for ten minutes too, unless the video has no other source or an approved
 CDN mirror of the playlist can play instead. When the MP4 fails, a video card
 still offers the stream while that mirror lookup is pending. The cache is
 checked when preparing media. A child playlist or segment error from hls.js
-does not mark the main playlist as unavailable.
+does not mark the main playlist as unavailable. Any other playlist failure falls
+back to the MP4 without being remembered, and a video with only a stream shows
+its playback error.
 `checkMediaAuth` shares concurrent checks of a URL. It reuses answers about the
 media itself (401, 403, 404, 410, 422) for ten minutes, and every other answer,
 including successes and server errors, for one, so an age gate behind them is
