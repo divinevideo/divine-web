@@ -129,4 +129,12 @@ describe('hasFunnelcakeSearchTerms', () => {
       expect(hasFunnelcakeSearchTerms(input)).toBe(true);
     },
   );
+
+  it('returns false past the 500-byte limit Funnelcake rejects with HTTP 400', () => {
+    expect(hasFunnelcakeSearchTerms('a'.repeat(500))).toBe(true);
+    expect(hasFunnelcakeSearchTerms('a'.repeat(501))).toBe(false);
+    // The limit counts UTF-8 bytes: each of these characters takes 3
+    expect(hasFunnelcakeSearchTerms('日'.repeat(166))).toBe(true);
+    expect(hasFunnelcakeSearchTerms('日'.repeat(167))).toBe(false);
+  });
 });

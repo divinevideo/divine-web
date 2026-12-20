@@ -44,6 +44,9 @@ export function hasSearchableCharacters(query: string): boolean {
   return /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u.test(query);
 }
 
+// Funnelcake rejects a longer search query, counted in UTF-8 bytes, with HTTP 400
+const FUNNELCAKE_SEARCH_MAX_BYTES = 500;
+
 /**
  * Detect whether Funnelcake's search can use a query. Its cleanup
  * (`normalize_search_query`) drops every word that contains ":", and every
@@ -52,5 +55,6 @@ export function hasSearchableCharacters(query: string): boolean {
  * HTTP 400, fails with 503 or finds nothing, so search it on relays only (#824).
  */
 export function hasFunnelcakeSearchTerms(query: string): boolean {
-  return query.split(/\s+/).some(word => !word.includes(':') && /[\p{Alphabetic}\p{N}]/u.test(word));
+  return new TextEncoder().encode(query).length <= FUNNELCAKE_SEARCH_MAX_BYTES
+    && query.split(/\s+/).some(word => !word.includes(':') && /[\p{Alphabetic}\p{N}]/u.test(word));
 }
