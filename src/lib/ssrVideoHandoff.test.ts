@@ -1,9 +1,10 @@
 // ABOUTME: Unit tests for live edge-rendered <video> DOM handoff across React boot
 import React, { Suspense, lazy, useLayoutEffect, useRef } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { SsrVideoHandoffFallback } from '@/components/SsrVideoHandoffFallback';
+import { SsrVideoHandoffFallback, SsrVideoHandoffWatcher } from '@/components/SsrVideoHandoffFallback';
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import {
   beginSsrRoutePending,
@@ -206,15 +207,57 @@ describe('ssrVideoHandoff', () => {
 
   it('classifies adoptable SSR video routes vs routes that should immediately release parked clips', () => {
     expect(isSsrVideoAdoptablePath('/')).toBe(true);
-    expect(isSsrVideoAdoptablePath('/index.html')).toBe(true);
     expect(isSsrVideoAdoptablePath('/discovery')).toBe(true);
     expect(isSsrVideoAdoptablePath('/discovery/classics')).toBe(true);
+    expect(isSsrVideoAdoptablePath('/discovery/classics/play')).toBe(true);
     expect(isSsrVideoAdoptablePath('/video/abc123')).toBe(true);
 
+    expect(isSsrVideoAdoptablePath('/index.html')).toBe(false);
+    expect(isSsrVideoAdoptablePath('/discovery/a/b/c')).toBe(false);
+    expect(isSsrVideoAdoptablePath('/video/a/b')).toBe(false);
     expect(isSsrVideoAdoptablePath('/home')).toBe(false);
     expect(isSsrVideoAdoptablePath('/search')).toBe(false);
     expect(isSsrVideoAdoptablePath('/profile/npub1abc')).toBe(false);
     expect(isSsrVideoAdoptablePath('/v/hBFP5LFKUOU')).toBe(false);
+  });
+
+  it('releases the parked overlay immediately on a real routed /index.html path instead of covering NotFound for 15s', () => {
+    const root = document.createElement('div');
+    const video = document.createElement('video');
+    video.id = 'divine-ssr-video';
+    video.src = 'https://media.divine.video/index-html/480p.mp4';
+    video.getBoundingClientRect = () => ({
+      left: 100, top: 80, width: 360, height: 360, right: 460, bottom: 440, x: 100, y: 80, toJSON: () => ({}),
+    });
+    const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {});
+    root.appendChild(video);
+    document.body.appendChild(root);
+
+    captureSsrVideoHandoff(root);
+    expect(document.querySelector('[data-divine-ssr-video-park="true"]')).not.toBeNull();
+
+    const { unmount } = render(
+      React.createElement(
+        MemoryRouter,
+        { initialEntries: ['/index.html'] },
+        React.createElement(SsrVideoHandoffWatcher),
+        React.createElement(
+          Routes,
+          null,
+          React.createElement(Route, {
+            path: '/:nip19',
+            element: React.createElement('div', null, '404 - Page Not Found'),
+          }),
+        ),
+      ),
+    );
+
+    expect(screen.getByText('404 - Page Not Found')).toBeTruthy();
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(document.body.contains(video)).toBe(false);
+    expect(document.querySelector('[data-divine-ssr-video-park="true"]')).toBeNull();
+    expect(peekSsrVideoHandoff()).toBeNull();
+    unmount();
   });
 
   it('survives a 20s delayed React.lazy route across nested AppRouter + AppLayout Suspense boundaries and disposes immediately on route decline or ErrorBoundary catch', async () => {

@@ -2,7 +2,7 @@
  * If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-import { lazy, Suspense, useEffect, useRef } from "react";
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, useLocation } from "react-router-dom";
 import { SentryRoutes } from '@/components/SentryRoutes';
 import { PagePerformanceProvider } from '@/components/PagePerformanceProvider';
@@ -16,11 +16,7 @@ import { getSubdomainUser } from "./hooks/useSubdomainUser";
 import { useCurrentUser } from "./hooks/useCurrentUser";
 import { classifyInvitePath } from "@/lib/chat/invitePath";
 import { ChatInviteProvider } from "@/contexts/ChatInviteProvider";
-import {
-  isSsrVideoAdoptablePath,
-  releaseSsrVideoHandoff,
-} from "@/lib/ssrVideoHandoff";
-import { SsrVideoHandoffFallback } from "@/components/SsrVideoHandoffFallback";
+import { SsrVideoHandoffFallback, SsrVideoHandoffWatcher } from "@/components/SsrVideoHandoffFallback";
 
 import Index from "./pages/Index";
 import DiscoveryPage from "./pages/DiscoveryPage";
@@ -135,24 +131,6 @@ function LegacyHashtagRedirect() {
 function RedirectKeepingQuery({ to }: { to: string }) {
   const { search, hash } = useLocation();
   return <Navigate to={{ pathname: to, search, hash }} replace />;
-}
-
-/**
- * Releases any parked edge-rendered <video> immediately when the initial route
- * does not adopt SSR video playback or when the user navigates to another route.
- */
-function SsrVideoHandoffWatcher() {
-  const { pathname, search } = useLocation();
-  const initialRouteRef = useRef(`${pathname}${search}`);
-
-  useEffect(() => {
-    const currentRoute = `${pathname}${search}`;
-    if (!isSsrVideoAdoptablePath(pathname) || currentRoute !== initialRouteRef.current) {
-      releaseSsrVideoHandoff();
-    }
-  }, [pathname, search]);
-
-  return null;
 }
 
 export function AppRouter() {
