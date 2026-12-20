@@ -286,7 +286,16 @@ img, video { max-width: 100%; display: block; }
 }
 .divine-card-play svg { width: 52px; height: 52px; fill: #F9F7F6; }
 
-/* Pre-hydration player overlay button (matches VideoCard unmute pill) */
+/* Pre-hydration player overlay buttons (play fallback + unmute pill) */
+.divine-ssr-play-btn {
+  position: absolute; inset: 0; z-index: 25;
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%; border: 0; padding: 0;
+  background: rgba(7, 36, 27, 0.28); color: #F9F7F6; cursor: pointer;
+}
+.divine-ssr-play-btn[hidden] { display: none; }
+.divine-ssr-play-btn svg { width: 56px; height: 56px; fill: #F9F7F6; }
+.divine-ssr-play-btn:focus-visible { outline: 3px solid var(--dv-brand); outline-offset: -3px; }
 .divine-ssr-mute-btn {
   position: absolute; right: 12px; bottom: 12px; z-index: 30;
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -316,7 +325,8 @@ img, video { max-width: 100%; display: block; }
 .divine-card-action {
   display: inline-flex; align-items: center; gap: 4px;
   height: 36px; padding: 0 8px; border-radius: 6px;
-  font-size: 12px; color: var(--dv-fg-muted);
+  border: 0; background: transparent; font: inherit;
+  font-size: 12px; color: var(--dv-fg-muted); cursor: default;
 }
 .divine-card-action svg { width: 16px; height: 16px; flex-shrink: 0; }
 

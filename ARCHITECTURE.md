@@ -424,14 +424,18 @@ and direct `/video/:id` routes, the edge renders an instant autoplaying
 `#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
 aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
 `#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
-`HTMLVideoElement` outside `#root` (muted while parked, using `moveBefore` when available) so
-[`VideoPlayer`](./src/components/VideoPlayer.tsx) adopts the exact playing DOM element without
-reloading `src`, losing buffered frames, or re-muting a viewer who already unmuted.
+`HTMLVideoElement` outside `#root` at its captured viewport box (muted while parked, using
+`moveBefore` when available) and holds it across lazy route downloads via `AppRouter` and
+`AppLayout`'s nested `Suspense` fallbacks so [`VideoPlayer`](./src/components/VideoPlayer.tsx)
+adopts the exact playing DOM element without reloading `src`, losing buffered frames, or re-muting
+a viewer who already unmuted.
 [`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge
 single-video payload (`window.__DIVINE_FEED_TYPE__ === 'single'`) as initial query data on
 ordinary `/video/:id` loads so `VideoCard` mounts on the first tick while revalidating in the
 background (strict `/v/` archive lookups with `distinguishNotFound` still withhold playback
-until client verification completes). Unclaimed parked videos are paused and disposed automatically.
+until client verification completes). Unclaimed parked videos are paused and disposed immediately
+when the route settles without adopting them (`usePageContentReady`), navigates away, lands on a
+non-adoptable route, or hits `ErrorBoundary` (with a fallback safety timer if a mount never settles).
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
 `/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
 preview bots continue to receive compact OG responses, with the hot route's own

@@ -1,6 +1,7 @@
 // ABOUTME: Vitest unit tests for parseImetaTag and transformVideoApiResponse
 import { describe, expect, it } from 'vitest';
 import { nip19 } from 'nostr-tools';
+import { extractVideoMetadata } from '../../src/lib/videoParser';
 import {
   addressableVideoLookup,
   isAddressableVideoRouteId,
@@ -147,6 +148,22 @@ describe('parseImetaTag', () => {
   it('skips entries without a value', () => {
     const tag = ['imeta', 'url', 'm video/mp4'];
     expect(parseImetaTag(tag)).toEqual({ m: 'video/mp4' });
+  });
+
+  it('parses separate key/value elements (Format 2) including multiword alt values', () => {
+    const tag = [
+      'imeta',
+      'url', 'https://media.example/video.mp4',
+      'm', 'video/mp4',
+      'image', 'https://media.example/thumb.jpg',
+      'alt', 'A fun multiword alt description',
+    ];
+    expect(parseImetaTag(tag)).toEqual({
+      url: 'https://media.example/video.mp4',
+      m: 'video/mp4',
+      image: 'https://media.example/thumb.jpg',
+      alt: 'A fun multiword alt description',
+    });
   });
 });
 
@@ -339,6 +356,150 @@ describe('transformVideoApiResponse', () => {
 
     expect(result?.created_at).toBe(1700000123);
     expect(result?.age_restricted).toBe(true);
+  });
+
+  it('ranks MP4 above an earlier WebM imeta to match client extractVideoMetadata', () => {
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://media.example/clip.webm', 'm video/webm', 'dim 720x1280', 'blurhash L123'],
+          ['imeta', 'url https://media.example/clip.mp4', 'm video/mp4'],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://media.example/clip.mp4');
+    expect(result?.video_url).toBe('https://media.example/clip.mp4');
+    expect(result?.videoMime).toBe('video/mp4');
+    // Backfills missing non-URL metadata from other imeta tags
+    expect(result?.dim).toBe('720x1280');
+    expect(result?.blurhash).toBe('L123');
+  });
+
+  it('prefers the second MP4 imeta when only it carries a poster image (matching client ranking)', () => {
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://media.example/first.mp4', 'm video/mp4', 'dim 1080x1920'],
+          ['imeta', 'url https://media.example/second.mp4', 'm video/mp4', 'image https://media.example/poster.jpg'],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://media.example/second.mp4');
+    expect(result?.video_url).toBe('https://media.example/second.mp4');
+    expect(result?.thumbnail).toBe('https://media.example/poster.jpg');
+    expect(result?.dim).toBe('1080x1920');
+  });
+
+  it('skips audio/* and vine.co imeta entries completely without backfilling poster, dim, blurhash, or hash', () => {
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          [
+            'imeta',
+            'url https://vine.co/v/dead.mp4',
+            'm video/mp4',
+            'image https://vine.co/dead-poster.jpg',
+            'dim 480x480',
+            'blurhash LDead123',
+            `x ${'b'.repeat(64)}`,
+          ],
+          ['imeta', 'url https://media.example/audio.mp4', 'm audio/mp4', `x ${'a'.repeat(64)}`],
+          ['imeta', 'url https://media.example/playable.mp4', 'm video/mp4'],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://media.example/playable.mp4');
+    expect(result?.thumbnail).toBeNull();
+    expect(result?.dim).toBeNull();
+    expect(result?.blurhash).toBeNull();
+    expect(result?.sha256).toBeNull();
+  });
+
+  it('picks Format 2 MP4 with multiword alt over an earlier Format 1 WebM (matching client extractVideoMetadata)', () => {
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://media.example/clip.webm', 'm video/webm'],
+          ['imeta', 'url', 'https://media.example/clip.mp4', 'm', 'video/mp4', 'alt', 'A multiword caption here'],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://media.example/clip.mp4');
+    expect(result?.video_url).toBe('https://media.example/clip.mp4');
+    expect(result?.videoMime).toBe('video/mp4');
+  });
+
+  it('keeps MIME type and x hash tied to the selected URL instead of copying from an alternate HLS or WebM imeta', () => {
+    const altHash = 'c'.repeat(64);
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://cdn.example/clip.mp4'],
+          [
+            'imeta',
+            'url https://cdn.example/stream.m3u8',
+            'm application/vnd.apple.mpegurl',
+            `x ${altHash}`,
+            'image https://cdn.example/poster.jpg',
+            'dim 720x1280',
+          ],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://cdn.example/clip.mp4');
+    expect(result?.videoMime).toBeNull();
+    expect(result?.sha256).toBeNull();
+    // Shared visual metadata still backfills cleanly
+    expect(result?.thumbnail).toBe('https://cdn.example/poster.jpg');
+    expect(result?.dim).toBe('720x1280');
+  });
+
+  it.each([
+    [
+      'Format 2 MP4 with empty optional alt',
+      [
+        ['imeta', 'url https://media.example/clip.webm', 'm video/webm'],
+        ['imeta', 'url', 'https://media.example/clip.mp4', 'm', 'video/mp4', 'alt', ''],
+      ],
+      'video/mp4',
+    ],
+    [
+      'Format 2 MP4 with parameterized codecs MIME',
+      [
+        ['imeta', 'url https://media.example/clip.webm', 'm video/webm'],
+        ['imeta', 'url', 'https://media.example/clip.mp4', 'm', 'video/mp4; codecs="avc1.42E01E"'],
+      ],
+      'video/mp4; codecs="avc1.42E01E"',
+    ],
+  ])('matches client extractVideoMetadata for WebM followed by %s', (_label, tags, expectedMime) => {
+    const event = {
+      ...baseEvent,
+      created_at: 1700000000,
+      sig: '0'.repeat(128),
+      tags,
+    };
+    const clientMeta = extractVideoMetadata(event);
+    const edgeMeta = transformVideoApiResponse({ event, stats: {} });
+
+    expect(clientMeta?.url).toBe('https://media.example/clip.mp4');
+    expect(edgeMeta?.videoUrl).toBe(clientMeta?.url);
+    expect(edgeMeta?.video_url).toBe(clientMeta?.url);
+    expect(edgeMeta?.videoMime).toBe(expectedMime);
   });
 });
 

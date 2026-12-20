@@ -75,15 +75,30 @@ function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true, skipWhenFiltere
   const video = document.getElementById('divine-ssr-video');
   if (!video) return;
   const muteBtn = document.getElementById('divine-ssr-mute-btn');
+  const playBtn = document.getElementById('divine-ssr-play-btn');
 
   ${filterGuard}${loginGuard}const source = video.getAttribute('data-src');
   const fallback = video.getAttribute('data-fallback-src');
   if (!source) return;
 
-  function play() {
-    video.play()?.catch(() => {});
+  function showPlayBtn() {
+    if (playBtn && video.id === 'divine-ssr-video') playBtn.hidden = false;
+  }
+  function hidePlayBtn() {
+    if (playBtn) playBtn.hidden = true;
   }
 
+  function play() {
+    const attempt = video.play?.();
+    if (attempt && typeof attempt.then === 'function') {
+      attempt.then(hidePlayBtn, showPlayBtn);
+    }
+  }
+
+  video.addEventListener('playing', hidePlayBtn);
+  video.addEventListener('pause', () => {
+    if (video.id === 'divine-ssr-video') showPlayBtn();
+  });
   video.addEventListener('error', () => {
     // Disarm once React adopts the live element (captureSsrVideoHandoff strips id).
     if (video.id !== 'divine-ssr-video') return;
@@ -94,6 +109,18 @@ function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true, skipWhenFiltere
   }, { once: true });
   video.src = source;
   play();
+
+  if (playBtn) {
+    playBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (video.paused) {
+        play();
+      } else {
+        video.pause();
+      }
+    });
+  }
 
   if (muteBtn) {
     muteBtn.addEventListener('click', (e) => {
@@ -142,7 +169,7 @@ function parseAspectRatio(video, feedType = '') {
   if (video?.videoWidth > 0 && video?.videoHeight > 0) {
     return Math.min(2.2, Math.max(0.45, Number((video.videoWidth / video.videoHeight).toFixed(4))));
   }
-  return 1;
+  return 9 / 16;
 }
 
 /**
@@ -310,7 +337,7 @@ export function videoCard(video, {
   const isProgressiveEdgeUrl = Boolean(preferredUrl) && !/\.m3u8(?:$|\?)/i.test(preferredUrl);
 
   const thumbContent = isProgressiveEdgeUrl
-    ? `<video id="divine-ssr-video" class="divine-ssr-video" data-video-id="${videoId}" data-src="${escapeHtml(preferredUrl)}" data-fallback-src="${escapeHtml(fallbackUrl)}"${thumbnail ? ` poster="${thumbnail}"` : ''} autoplay muted playsinline loop preload="auto" crossorigin="anonymous" style="object-fit:${objectFit};"></video>${thumbnail ? `<noscript>${thumbImg}</noscript>` : ''}<button id="divine-ssr-mute-btn" type="button" class="divine-ssr-mute-btn" aria-label="Unmute video">${VOLUME_X_ICON_SVG}<span data-mute-label="true">Unmute</span></button>${buildSsrVideoBootstrapScript({ skipWhenLoggedIn, skipWhenFiltered })}`
+    ? `<video id="divine-ssr-video" class="divine-ssr-video" data-video-id="${videoId}" data-src="${escapeHtml(preferredUrl)}" data-fallback-src="${escapeHtml(fallbackUrl)}"${thumbnail ? ` poster="${thumbnail}"` : ''} autoplay muted playsinline loop preload="auto" crossorigin="anonymous" style="object-fit:${objectFit};"></video>${thumbnail ? `<noscript>${thumbImg}</noscript>` : ''}<button id="divine-ssr-play-btn" type="button" class="divine-ssr-play-btn" aria-label="Play video" hidden>${PLAY_ICON_SVG}</button><button id="divine-ssr-mute-btn" type="button" class="divine-ssr-mute-btn" aria-label="Unmute video">${VOLUME_X_ICON_SVG}<span data-mute-label="true">Unmute</span></button>${buildSsrVideoBootstrapScript({ skipWhenLoggedIn, skipWhenFiltered })}`
     : `<a href="${href}">${thumbImg}<span class="divine-card-play">${PLAY_ICON_SVG}</span></a>`;
 
   const accentClass = accent === 'pink'
@@ -336,11 +363,11 @@ export function videoCard(video, {
   </div>
   ${playbackCount ? `<div class="divine-card-meta">${EYE_ICON_SVG}<a href="${href}">${playbackCount}</a></div>` : ''}
   <div class="divine-card-actions" role="group" aria-label="Video actions">
-    <a href="${href}" class="divine-card-action" aria-label="${reactions > 0 ? `Like (${formatCount(reactions)})` : 'Like'}">${HEART_ICON_SVG}${reactions > 0 ? `<span>${formatCount(reactions)}</span>` : ''}</a>
-    <a href="${href}" class="divine-card-action" aria-label="${reposts > 0 ? `Repost (${formatCount(reposts)})` : 'Repost'}">${REPOST_ICON_SVG}${reposts > 0 ? `<span>${formatCount(reposts)}</span>` : ''}</a>
-    <a href="${href}" class="divine-card-action" aria-label="${comments > 0 ? `Comment (${formatCount(comments)})` : 'Comment'}">${COMMENT_ICON_SVG}${comments > 0 ? `<span>${formatCount(comments)}</span>` : ''}</a>
-    <a href="${href}" class="divine-card-action" aria-label="Share">${SHARE_ICON_SVG}</a>
-    <a href="${href}" class="divine-card-action" aria-label="Download">${DOWNLOAD_ICON_SVG}</a>
+    <button type="button" class="divine-card-action" disabled aria-label="${reactions > 0 ? `Like (${formatCount(reactions)})` : 'Like'}">${HEART_ICON_SVG}${reactions > 0 ? `<span>${formatCount(reactions)}</span>` : ''}</button>
+    <button type="button" class="divine-card-action" disabled aria-label="${reposts > 0 ? `Repost (${formatCount(reposts)})` : 'Repost'}">${REPOST_ICON_SVG}${reposts > 0 ? `<span>${formatCount(reposts)}</span>` : ''}</button>
+    <button type="button" class="divine-card-action" disabled aria-label="${comments > 0 ? `Comment (${formatCount(comments)})` : 'Comment'}">${COMMENT_ICON_SVG}${comments > 0 ? `<span>${formatCount(comments)}</span>` : ''}</button>
+    <button type="button" class="divine-card-action" disabled aria-label="Share">${SHARE_ICON_SVG}</button>
+    <button type="button" class="divine-card-action" disabled aria-label="Download">${DOWNLOAD_ICON_SVG}</button>
   </div>
 </article>`;
 }

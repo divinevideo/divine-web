@@ -435,7 +435,7 @@ describe('edge page templates', () => {
           thumbnail: 'https://media.divine.video/thumb-align.jpg',
           video_url: `https://media.divine.video/${hash}`,
           platform: 'vine',
-          author_name: 'KingBach',
+          author_name: 'SampleCreator',
         },
       ],
       feedType: 'classics',
@@ -457,12 +457,14 @@ describe('edge page templates', () => {
     // Video carries data-video-id for strict DOM adoption matching
     expect(html).toContain('data-video-id="vid-align"');
 
-    // Action links always carry accessible names (even at zero counts)
-    expect(html).toContain('aria-label="Like"');
-    expect(html).toContain('aria-label="Repost"');
-    expect(html).toContain('aria-label="Comment"');
-    expect(html).toContain('aria-label="Share"');
-    expect(html).toContain('aria-label="Download"');
+    // Pre-hydration action controls are inert disabled buttons (never reload links) with accessible names
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Like">');
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Repost">');
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Comment">');
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Share">');
+    expect(html).toContain('<button type="button" class="divine-card-action" disabled aria-label="Download">');
+    expect(html).not.toContain('class="divine-card-action" href=');
+    expect(html).not.toMatch(/<a[^>]+class="divine-card-action"/);
 
     // Pre-hydration Unmute button works before React loads
     const scriptMatch = html.match(/<video id="divine-ssr-video"[\s\S]*?<script>([\s\S]*?)<\/script>/);
@@ -680,5 +682,96 @@ describe('edge page templates', () => {
     expect(html).not.toContain('secret-r.mp4');
     expect(html).toContain('safe-tag');
     expect(html).not.toContain('id="divine-ssr-video"');
+  });
+
+  it('matches React VideoCard 9/16 fallback aspect ratio for modern videos missing dimensions while keeping Classics 1:1', () => {
+    const modernHtml = renderFeedPage({
+      videos: [
+        {
+          id: 'modern-no-dim',
+          title: 'Modern clip without dim',
+          thumbnail: 'https://media.divine.video/modern.jpg',
+          video_url: 'https://media.divine.video/modern.mp4',
+        },
+      ],
+      feedType: 'trending',
+      pathname: '/discovery/hot',
+    });
+
+    expect(modernHtml).toContain('aspect-ratio:0.5625;max-width:calc(70vh * 0.5625);');
+
+    const classicHtml = renderFeedPage({
+      videos: [
+        {
+          id: 'classic-no-dim',
+          title: 'Classic clip without dim',
+          thumbnail: 'https://media.divine.video/classic.jpg',
+          video_url: 'https://media.divine.video/classic.mp4',
+          platform: 'vine',
+        },
+      ],
+      feedType: 'classics',
+      pathname: '/discovery/classics',
+    });
+
+    expect(classicHtml).toContain('aspect-ratio:1;max-width:calc(70vh * 1);');
+  });
+
+  it('reveals a keyboard-accessible Play button when pre-hydration autoplay is rejected and starts playback on activation', async () => {
+    const hash = '7'.repeat(64);
+    const html = renderVideoPage({
+      videoId: 'vid-autoplay-blocked',
+      video: {
+        id: 'vid-autoplay-blocked',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        d_tag: 'vid-autoplay-blocked',
+        title: 'Blocked autoplay clip',
+        thumbnail: 'https://media.divine.video/blocked-thumb.jpg',
+        video_url: `https://media.divine.video/${hash}`,
+        created_at: 1700000000,
+      },
+    });
+
+    const scriptMatch = html.match(/<video id="divine-ssr-video"[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    const thumbMatch = html.match(/<div class="divine-card-thumb">([\s\S]*?)<\/div>/);
+    expect(scriptMatch).not.toBeNull();
+    expect(thumbMatch).not.toBeNull();
+
+    document.body.innerHTML = thumbMatch[1];
+    const video = document.getElementById('divine-ssr-video');
+    const playBtn = document.getElementById('divine-ssr-play-btn');
+    expect(playBtn?.tagName).toBe('BUTTON');
+    expect(playBtn?.getAttribute('type')).toBe('button');
+    expect(playBtn?.getAttribute('aria-label')).toBe('Play video');
+    expect(playBtn?.hidden).toBe(true);
+
+    let playCalls = 0;
+    let isPaused = true;
+    Object.defineProperty(video, 'paused', { get: () => isPaused, configurable: true });
+    video.play = () => {
+      playCalls += 1;
+      if (playCalls === 1) {
+        return Promise.reject(new DOMException('Autoplay blocked', 'NotAllowedError'));
+      }
+      isPaused = false;
+      return Promise.resolve();
+    };
+
+    new Function(scriptMatch[1])();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(playCalls).toBe(1);
+    expect(playBtn?.hidden).toBe(false);
+
+    // Activating the keyboard-accessible button retries play() and hides the Play overlay
+    playBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(playCalls).toBe(2);
+    expect(playBtn?.hidden).toBe(true);
+    document.body.innerHTML = '';
   });
 });

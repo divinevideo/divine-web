@@ -1247,10 +1247,25 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       currentUrlIndex,
     };
 
+    const assignForwardedRef = (
+      forwardedRef: React.ForwardedRef<HTMLVideoElement> | null | undefined,
+      node: HTMLVideoElement | null,
+    ) => {
+      if (!forwardedRef) return;
+      if (typeof forwardedRef === 'function') {
+        forwardedRef(node);
+      } else if ('current' in forwardedRef) {
+        (forwardedRef as React.MutableRefObject<HTMLVideoElement | null>).current = node;
+      }
+    };
+
+    const refRef = useRef(ref);
+    refRef.current = ref;
     const setRefsRef = useRef(setRefs);
     setRefsRef.current = setRefs;
     const registeredAdoptedRef = useRef(false);
     const lastSyncedSetRefsRef = useRef<typeof setRefs | null>(null);
+    const lastForwardedRefRef = useRef<React.ForwardedRef<HTMLVideoElement> | null>(null);
 
     useLayoutEffect(() => {
       if (!useAdoptedSlot) return;
@@ -1333,6 +1348,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
       setRefsRef.current(adoptedEl);
       lastSyncedSetRefsRef.current = setRefsRef.current;
+      lastForwardedRefRef.current = refRef.current;
       registeredAdoptedRef.current = true;
       if (initialHasStickers) {
         setStickerVideoElement(adoptedEl);
@@ -1426,6 +1442,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
         registeredAdoptedRef.current = false;
         lastSyncedSetRefsRef.current = null;
+        lastForwardedRefRef.current = null;
         setRefsRef.current(null);
         reparkSsrVideoElement(handoff);
       };
@@ -1437,9 +1454,14 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       const adoptedEl = adoptedVideoRef.current;
       if (!useAdoptedSlot || !adoptedEl || !registeredAdoptedRef.current) return;
       if (lastSyncedSetRefsRef.current === setRefs) return;
+      const prevForwardedRef = lastForwardedRefRef.current;
+      if (prevForwardedRef && prevForwardedRef !== ref) {
+        assignForwardedRef(prevForwardedRef, null);
+      }
       lastSyncedSetRefsRef.current = setRefs;
+      lastForwardedRefRef.current = ref;
       setRefs(adoptedEl);
-    }, [useAdoptedSlot, setRefs]);
+    }, [useAdoptedSlot, setRefs, ref]);
 
     useEffect(() => {
       const adoptedEl = adoptedVideoRef.current;
