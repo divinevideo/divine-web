@@ -297,7 +297,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       [bunnyHlsFailed, hlsUrl, activeBunnyPaths]
     );
     const [refusedHlsUrl, setRefusedHlsUrl] = useState<string | null>(null);
-    const hasDirectUrl = useMemo(() => allUrls.some((url) => !isHlsVideoUrl(url)), [allUrls]);
+    const hasDirectUrl = useMemo(() => allUrls.some((url) => url !== hlsUrl && !isHlsVideoUrl(url)), [allUrls, hlsUrl]);
     // Without a direct URL the stream is all there is, so it is always tried.
     const skipHls = hasDirectUrl && !!hlsUrl && availableHlsUrl === hlsUrl &&
       refusedHlsUrl === hlsUrl;

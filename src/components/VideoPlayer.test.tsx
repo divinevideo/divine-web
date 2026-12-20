@@ -600,6 +600,19 @@ describe('VideoPlayer', () => {
       await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
     });
 
+    it('still tries an extensionless HLS-only source when playback preparation restarts', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const manifest = 'https://media.example/stream';
+      const props = { videoId: 'extensionless-hls-only', src: manifest, hlsUrl: manifest, manageVisibility: false };
+      const { rerender } = render(<VideoPlayer {...props} prepareMedia />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      refuseManifest();
+
+      rerender(<VideoPlayer {...props} prepareMedia={false} />);
+      rerender(<VideoPlayer {...props} prepareMedia />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
+    });
+
     it('does not load HLS when the age check of a restricted video already answers 422', async () => {
       hlsTestState.isSupported.mockReturnValue(true);
       const original = `https://media.divine.video/${'6f'.repeat(32)}`;
