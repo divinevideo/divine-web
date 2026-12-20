@@ -104,29 +104,15 @@ export async function handleDiscoveryOgTags(feedType) {
 }
 
 export async function handleApexOgTags() {
-  let topThumbnail = null;
-  try {
-    const r = await fetch(`https://relay.divine.video/api/videos?sort=trending&limit=1`, {
-      backend: 'funnelcake',
-      method: 'GET',
-      headers: { 'Accept': 'application/json', 'Host': 'relay.divine.video' },
-    });
-    if (r.ok) {
-      const data = await r.json();
-      topThumbnail = data.videos?.[0]?.thumbnail || null;
-    }
-  } catch (e) {
-    console.error('handleApexOgTags funnelcake error:', e.message);
-  }
   const html = buildCrawlerHtml({
     title: HOME_TITLE,
     description: HOME_DESCRIPTION,
-    image: topThumbnail || DEFAULT_OG_IMAGE,
+    image: DEFAULT_OG_IMAGE,
     url: 'https://divine.video/',
     ogType: 'website',
     twitterCard: 'summary_large_image',
-    imageWidth: topThumbnail ? null : 1200,
-    imageHeight: topThumbnail ? null : 630,
+    imageWidth: 1200,
+    imageHeight: 630,
   });
   return new Response(html, {
     status: 200,

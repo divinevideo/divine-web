@@ -30,37 +30,22 @@ describe('handleApexOgTags', () => {
     vi.unstubAllGlobals();
   });
 
-  it('builds homepage OG with top trending thumbnail', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ videos: [{ thumbnail: 'https://x/hero.jpg' }] }),
-    }));
+  it('builds homepage OG with the brand image and no request', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
     const result = await handleApexOgTags();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(result.headers.get('Cache-Control')).toBe('public, max-age=300');
-    const html = await result!.text();
-    expect(html).toContain('Divine: Watch Classic Vines and New Short Videos');
-    expect(html).toContain('Watch classic Vines and new short videos on Divine.');
-    expect(html).toContain('https://x/hero.jpg');
-    expect(html).toContain('https://divine.video/');
-    // When using a fetched thumbnail, dimensions should be omitted
-    expect(html).not.toContain('og:image:width');
-  });
-
-  it('falls back to brand image with 1200x630 dimensions on API failure', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    const result = await handleApexOgTags();
-    const html = await result!.text();
-    expect(html).toContain('https://divine.video/og.png');
-    expect(html).toContain('og:image:width');
-    expect(html).toContain('content="1200"');
-  });
-
-  it('falls back gracefully when fetch throws', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
-    const result = await handleApexOgTags();
-    const html = await result!.text();
-    expect(html).toContain('Divine: Watch Classic Vines and New Short Videos');
-    expect(html).toContain('https://divine.video/og.png');
+    const page = new DOMParser().parseFromString(await result.text(), 'text/html');
+    const content = (property: string) => page.querySelector(`meta[property="${property}"]`)?.getAttribute('content');
+    expect(page.title).toBe('Divine: Watch Classic Vines and New Short Videos');
+    expect(content('og:description')).toBe(
+      "Watch classic Vines and new short videos on Divine. Browse on the web without signing in. Get the app when you're ready.",
+    );
+    expect(content('og:url')).toBe('https://divine.video/');
+    expect(content('og:image')).toBe('https://divine.video/og.png');
+    expect(content('og:image:width')).toBe('1200');
+    expect(content('og:image:height')).toBe('630');
   });
 });
 
