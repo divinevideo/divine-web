@@ -402,6 +402,18 @@ describe('LinkedAccountsSettingsPage accounts named by their proof link', () => 
         platform: 'telegram', identity: 'alice', proof: 'othergroup/7', replaces,
       }));
     });
+
+    it('keeps the account when a t.me link names only a channel', async () => {
+      const user = userEvent.setup();
+      const proofField = await startEdit(user);
+      await user.clear(proofField);
+      await user.type(proofField, 'https://t.me/somegroup');
+      await user.click(update());
+
+      await waitFor(() => expect(mockAdd).toHaveBeenCalledWith({
+        platform: 'telegram', identity: 'alice', proof: 'somegroup', replaces,
+      }));
+    });
   });
 
   it('does not take the "i" in an x.com/i/status link for an account', async () => {
