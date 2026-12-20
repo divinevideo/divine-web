@@ -32,6 +32,11 @@ function consumeEdgeSingleVideo(
   }
 
   const edgeData = window.__DIVINE_FEED__;
+  // Consume the single-video page-load global once even if unusable/mismatched
+  // so stale initial data never leaks onto a later in-session video navigation.
+  delete window.__DIVINE_FEED__;
+  delete window.__DIVINE_FEED_TYPE__;
+
   const rawVideos = Array.isArray(edgeData)
     ? edgeData
     : (Array.isArray(edgeData.videos) ? edgeData.videos : []);
@@ -49,8 +54,6 @@ function consumeEdgeSingleVideo(
   const video = transformFunnelcakeVideo(raw, { allowRegularVideos });
   if (!video || !isTarget(video)) return undefined;
 
-  delete window.__DIVINE_FEED__;
-  delete window.__DIVINE_FEED_TYPE__;
   return { status: 'matched', video };
 }
 

@@ -248,6 +248,18 @@ describe('transformVideoApiResponse', () => {
     });
   });
 
+  it('keeps embedded_reposts separate from stats.reposts so totals are not double-counted', () => {
+    const result = transformVideoApiResponse({
+      event: baseEvent,
+      stats: {
+        embedded_reposts: 45,
+      },
+    });
+
+    expect(result?.reposts).toBe(0);
+    expect(result?.embedded_reposts).toBe(45);
+  });
+
   it('falls back to loop tags when embedded loop stats are absent', () => {
     const result = transformVideoApiResponse({
       event: {

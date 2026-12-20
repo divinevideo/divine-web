@@ -556,8 +556,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Update playing state based on active status and control video playback
     useEffect(() => {
       verboseLog(`[VideoPlayer ${videoId}] Active status changed: ${isActive}`);
-      setIsPlaying(isActive && !isUserPaused);
-      if (!isActive) playbackStartedRef.current = false;
+      setIsPlaying(isEffectivelyActive && !isUserPaused);
+      if (!isEffectivelyActive) playbackStartedRef.current = false;
 
       // Actually control the video element
       if (videoRef.current) {
@@ -1204,6 +1204,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       currentUrlIndex,
     };
 
+    const setRefsRef = useRef(setRefs);
+    setRefsRef.current = setRefs;
+    const registeredAdoptedRef = useRef(false);
+
     useLayoutEffect(() => {
       if (!useAdoptedSlot) return;
       const host = adoptedHostRef.current;
@@ -1276,7 +1280,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       adoptedEl.addEventListener('pause', onPauseEv);
       adoptedEl.addEventListener('click', onClickEv);
 
-      setRefs(adoptedEl);
+      setRefsRef.current(adoptedEl);
+      registeredAdoptedRef.current = true;
       if (initialHasStickers) {
         setStickerVideoElement(adoptedEl);
       }
@@ -1338,9 +1343,18 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         if (adoptedVideoRef.current === adoptedEl) {
           adoptedVideoRef.current = null;
         }
-        setRefs(null);
+        registeredAdoptedRef.current = false;
+        setRefsRef.current(null);
         reparkSsrVideoElement(handoff);
       };
+    }, [useAdoptedSlot]);
+
+    // Re-sync forwarded / observer refs if setRefs identity changes without
+    // detaching or reparking the live adopted <video> DOM node.
+    useLayoutEffect(() => {
+      const adoptedEl = adoptedVideoRef.current;
+      if (!useAdoptedSlot || !adoptedEl || !registeredAdoptedRef.current) return;
+      setRefs(adoptedEl);
     }, [useAdoptedSlot, setRefs]);
 
     useEffect(() => {
@@ -1763,7 +1777,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
       };
 
-    }, [effectiveHlsUrl, hlsUrl, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending]); // React to HLS URL, fallback, visibility, Bunny selection, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
+    }, [effectiveHlsUrl, hlsUrl, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending, useAdoptedSlot]); // React to HLS URL, fallback, visibility, Bunny selection, adoption fallback, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
 
     // Cleanup on unmount
     useEffect(() => {

@@ -37,7 +37,6 @@ const AGE_RESTRICTED_SAFE_TAGS = new Set([
   'loops',
   'loop_count',
   'series',
-  'text_track_ref',
   'author',
 ]);
 

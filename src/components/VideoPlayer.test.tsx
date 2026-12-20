@@ -1853,6 +1853,113 @@ describe('VideoPlayer', () => {
         root.remove();
       }
     });
+
+    it('keeps the live adopted <video> attached without reparking or pausing when the forwarded ref identity changes', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const hash = 'c'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/480p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-ref-change');
+      ssrVideo.src = faststartUrl;
+      Object.defineProperty(ssrVideo, 'readyState', { value: 4, configurable: true });
+      Object.defineProperty(ssrVideo, 'paused', { value: false, configurable: true });
+      const pauseSpy = vi.spyOn(ssrVideo, 'pause').mockImplementation(() => {});
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      const refA = vi.fn();
+      const refB = vi.fn();
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        const { container, rerender } = render(
+          <VideoPlayer
+            ref={refA}
+            videoId="adopted-ref-change"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+        expect(container.querySelector('video')).toBe(ssrVideo);
+        expect(refA).toHaveBeenCalledWith(ssrVideo);
+
+        const parentBefore = ssrVideo.parentElement;
+        rerender(
+          <VideoPlayer
+            ref={refB}
+            videoId="adopted-ref-change"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+
+        expect(container.querySelector('video')).toBe(ssrVideo);
+        expect(ssrVideo.parentElement).toBe(parentBefore);
+        expect(refB).toHaveBeenCalledWith(ssrVideo);
+        expect(pauseSpy).not.toHaveBeenCalled();
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
+
+    it('attaches src to the fallback <video> if the SSR handoff expires before adoption claims it', async () => {
+      const { captureSsrVideoHandoff, claimSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const hash = 'd'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/480p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-expired');
+      ssrVideo.src = faststartUrl;
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        // Simulate a sibling/timer claiming the handoff between initial state peek and layout effect:
+        // render two competing priority players; the second falls back from the adopted slot.
+        const { container } = render(
+          <>
+            <VideoPlayer
+              videoId="adopted-expired"
+              src={originalUrl}
+              isPriority={true}
+              videoData={{ isVineMigrated: true } as never}
+            />
+            <VideoPlayer
+              videoId="adopted-expired"
+              src={originalUrl}
+              isPriority={true}
+              videoData={{ isVineMigrated: true } as never}
+            />
+          </>,
+        );
+
+        // Ensure handoff was consumed
+        expect(claimSsrVideoHandoff([faststartUrl], 'adopted-expired')).toBeNull();
+        const videos = container.querySelectorAll('video');
+        expect(videos).toHaveLength(2);
+        expect(videos[0]).toBe(ssrVideo);
+        // The second player fell back to a fresh JSX <video> and STILL received its src
+        expect(videos[1]).not.toBe(ssrVideo);
+        expect(videos[1].src).toBe(faststartUrl);
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
   });
 
   describe('next-video warming gate', () => {
