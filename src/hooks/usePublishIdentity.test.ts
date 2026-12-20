@@ -141,6 +141,78 @@ describe('useAddIdentity', () => {
     expect(mockNostrEvent).not.toHaveBeenCalled();
   });
 
+  it('refuses to publish proof text in the identity slot', async () => {
+    const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await expect(result.current.mutateAsync({
+        platform: 'bluesky',
+        identity: `Verifying that I control the following Nostr public key: ${TEST_PUBKEY}`,
+        proof: '',
+      })).rejects.toThrow('Invalid Bluesky handle');
+    });
+
+    expect(mockSignEvent).not.toHaveBeenCalled();
+    expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
+  it('drops malformed claims on republish but keeps valid and unsupported-platform ones', async () => {
+    mockNostrQuery.mockResolvedValue([{
+      id: 'existing', kind: 10011, pubkey: TEST_PUBKEY, created_at: 1700000000, content: '', sig: 'sig',
+      tags: [
+        ['i', 'github:semisol', 'abc123'],
+        ['i', 'bluesky:alice.bsky.social', ''],
+        ['i', 'bluesky:Verifying that I control this key', ''],
+        ['i', 'twitter:alice', ''],
+        ['i', 'reddit:alice', 'post1'],
+      ],
+    }]);
+    const queryClient = newClient();
+    const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper(queryClient) });
+    await waitFor(() => {
+      expect(queryClient.getQueryData<unknown[]>(['external-identities', TEST_PUBKEY])).toHaveLength(5);
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ platform: 'telegram', identity: '12345', proof: 'channel/1' });
+    });
+
+    expect(mockSignEvent.mock.calls[0][0].tags).toEqual([
+      ['i', 'github:semisol', 'abc123'],
+      ['i', 'bluesky:alice.bsky.social', ''],
+      ['i', 'reddit:alice', 'post1'],
+      ['i', 'telegram:12345', 'channel/1'],
+    ]);
+  });
+
+  it('publishes a Bluesky handle without its @ and replaces the row that had one', async () => {
+    mockNostrQuery.mockResolvedValue([{
+      id: 'existing', kind: 10011, pubkey: TEST_PUBKEY, created_at: 1700000000, content: '', sig: 'sig',
+      tags: [['i', 'bluesky:@alice.bsky.social', 'old'], ['i', 'github:semisol', 'abc123']],
+    }]);
+    const queryClient = newClient();
+    const { result } = renderHook(() => useAddIdentity(), { wrapper: createWrapper(queryClient) });
+    await waitFor(() => {
+      expect(queryClient.getQueryData<unknown[]>(['external-identities', TEST_PUBKEY])).toHaveLength(2);
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({
+        platform: 'bluesky',
+        identity: '@alice.bsky.social',
+        proof: 'new',
+        replaces: { platform: 'bluesky', identity: '@alice.bsky.social' },
+      });
+    });
+
+    expect(mockSignEvent.mock.calls[0][0].tags).toEqual([
+      ['i', 'github:semisol', 'abc123'],
+      ['i', 'bluesky:alice.bsky.social', 'new'],
+    ]);
+    // Same account, so its sign-in record stays
+    expect(mockRevoke).not.toHaveBeenCalled();
+  });
+
   it('throws when sign event fails', async () => {
     mockSignEvent.mockRejectedValueOnce(new Error('Signing failed'));
 
@@ -474,6 +546,28 @@ describe('useRemoveIdentity', () => {
     // Should publish with only the twitter identity remaining
     const signedArgs = mockSignEvent.mock.calls[0][0];
     expect(signedArgs.tags).toEqual([['i', 'twitter:alice', 'proof2']]);
+  });
+
+  it('drops malformed claims when removing another account, and keeps handles with an @', async () => {
+    mockNostrQuery.mockResolvedValue([{
+      id: 'existing', kind: 10011, pubkey: TEST_PUBKEY, created_at: 1700000000, content: '', sig: 'sig',
+      tags: [
+        ['i', 'github:semisol', 'abc123'],
+        ['i', 'bluesky:@alice.bsky.social', ''],
+        ['i', 'bluesky:Verifying that I control this key', ''],
+      ],
+    }]);
+    const queryClient = newClient();
+    const { result } = renderHook(() => useRemoveIdentity(), { wrapper: createWrapper(queryClient) });
+    await waitFor(() => {
+      expect(queryClient.getQueryData<unknown[]>(['external-identities', TEST_PUBKEY])).toHaveLength(3);
+    });
+
+    await act(async () => {
+      await result.current.mutateAsync({ platform: 'github', identity: 'semisol' });
+    });
+
+    expect(mockSignEvent.mock.calls[0][0].tags).toEqual([['i', 'bluesky:@alice.bsky.social', '']]);
   });
 
   it('removes a row whose platform is space-padded in the published list', async () => {

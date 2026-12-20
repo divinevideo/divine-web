@@ -795,11 +795,11 @@
     "updateAccountButton": "Uppdatera konto",
     "linkAccountButton": "Länka konto",
     "proofInstructions": {
-      "github": "Skapa en publik GitHub Gist som innehåller texten nedan, och klistra sedan in Gist-ID:t.",
-      "twitter": "Posta en tweet som innehåller texten nedan, och klistra sedan in Tweet-ID:t från URL:en.",
-      "mastodon": "Posta en toot som innehåller texten nedan, och klistra sedan in Post-ID:t från URL:en.",
+      "github": "Skapa en publik GitHub Gist som innehåller texten nedan, och klistra sedan in länken till din Gist.",
+      "twitter": "Posta en tweet som innehåller texten nedan, och klistra sedan in länken till tweeten.",
+      "mastodon": "Posta en toot som innehåller texten nedan, och klistra sedan in länken till inlägget.",
       "telegram": "Skicka ett meddelande i en publik kanal/grupp som innehåller texten nedan, och klistra sedan in meddelandesökvägen (t.ex. channelname/123).",
-      "bluesky": "Posta på Bluesky med texten nedan, och klistra sedan in record key (rkey) från inläggets URL.",
+      "bluesky": "Posta på Bluesky med texten nedan, och klistra sedan in länken till inlägget.",
       "discord": "Posta ett meddelande som innehåller texten nedan, högerklicka sedan på det och välj ”Kopiera meddelandelänk”. En serverinbjudan kan inte bevisa vem som äger ett konto. Ange ditt Discord-användarnamn — det som står på din profil, inte ditt visningsnamn."
     },
     "toastErrorTitle": "Fel",

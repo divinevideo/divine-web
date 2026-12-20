@@ -802,11 +802,11 @@
     "updateAccountButton": "Aggiorna account",
     "linkAccountButton": "Collega account",
     "proofInstructions": {
-      "github": "Crea un Gist GitHub pubblico contenente il testo qui sotto, poi incolla l'ID del Gist.",
-      "twitter": "Pubblica un tweet contenente il testo qui sotto, poi incolla l'ID del Tweet dall'URL.",
-      "mastodon": "Pubblica un toot contenente il testo qui sotto, poi incolla l'ID del Post dall'URL.",
+      "github": "Crea un Gist GitHub pubblico contenente il testo qui sotto, poi incolla il link del Gist.",
+      "twitter": "Pubblica un tweet contenente il testo qui sotto, poi incolla il link del tweet.",
+      "mastodon": "Pubblica un toot contenente il testo qui sotto, poi incolla il link del post.",
       "telegram": "Invia un messaggio in un canale/gruppo pubblico contenente il testo qui sotto, poi incolla il percorso del messaggio (es. nomecanale/123).",
-      "bluesky": "Pubblica su Bluesky un post contenente il testo qui sotto, poi incolla la chiave del record (rkey) dall'URL del post.",
+      "bluesky": "Pubblica su Bluesky un post contenente il testo qui sotto, poi incolla il link del post.",
       "discord": "Pubblica un messaggio contenente il testo qui sotto, poi fai clic con il tasto destro sul messaggio e scegli «Copia il link del messaggio». Un invito a un server non può dimostrare a chi appartiene un account. Inserisci il tuo nome utente Discord: quello sul tuo profilo, non il tuo nome visualizzato."
     },
     "toastErrorTitle": "Errore",

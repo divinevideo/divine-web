@@ -795,11 +795,11 @@
     "updateAccountButton": "Kemas Kini Akaun",
     "linkAccountButton": "Paut Akaun",
     "proofInstructions": {
-      "github": "Cipta GitHub Gist awam yang mengandungi teks di bawah, kemudian tampal ID Gist.",
-      "twitter": "Poskan tweet yang mengandungi teks di bawah, kemudian tampal ID Tweet daripada URL.",
-      "mastodon": "Poskan toot yang mengandungi teks di bawah, kemudian tampal ID Pos daripada URL.",
+      "github": "Cipta GitHub Gist awam yang mengandungi teks di bawah, kemudian tampal pautan Gist.",
+      "twitter": "Poskan tweet yang mengandungi teks di bawah, kemudian tampal pautan tweet.",
+      "mastodon": "Poskan toot yang mengandungi teks di bawah, kemudian tampal pautan pos.",
       "telegram": "Hantar mesej dalam saluran/kumpulan awam yang mengandungi teks di bawah, kemudian tampal laluan mesej (cth. namasaluran/123).",
-      "bluesky": "Pos di Bluesky yang mengandungi teks di bawah, kemudian tampal kunci rekod (rkey) daripada URL pos.",
+      "bluesky": "Pos di Bluesky yang mengandungi teks di bawah, kemudian tampal pautan pos.",
       "discord": "Poskan mesej yang mengandungi teks di bawah, kemudian klik kanan mesej itu dan pilih “Copy Message Link” (salin pautan mesej). Jemputan pelayan tidak dapat membuktikan siapa pemilik sesuatu akaun. Masukkan nama pengguna Discord anda — yang ada pada profil anda, bukan nama paparan anda (Display Name)."
     },
     "toastErrorTitle": "Ralat",

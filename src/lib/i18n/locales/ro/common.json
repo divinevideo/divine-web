@@ -802,11 +802,11 @@
     "updateAccountButton": "Actualizează contul",
     "linkAccountButton": "Conectează contul",
     "proofInstructions": {
-      "github": "Creează un Gist GitHub public care să conțină textul de mai jos, apoi lipește ID-ul Gist-ului.",
-      "twitter": "Postează un tweet care să conțină textul de mai jos, apoi lipește ID-ul tweet-ului din URL.",
-      "mastodon": "Postează un toot care să conțină textul de mai jos, apoi lipește ID-ul postării din URL.",
+      "github": "Creează un Gist GitHub public care să conțină textul de mai jos, apoi lipește link-ul Gist-ului.",
+      "twitter": "Postează un tweet care să conțină textul de mai jos, apoi lipește link-ul tweet-ului.",
+      "mastodon": "Postează un toot care să conțină textul de mai jos, apoi lipește link-ul postării.",
       "telegram": "Trimite un mesaj într-un canal/grup public care să conțină textul de mai jos, apoi lipește calea mesajului (ex. nume_canal/123).",
-      "bluesky": "Postează pe Bluesky un mesaj care să conțină textul de mai jos, apoi lipește cheia înregistrării (rkey) din URL-ul postării.",
+      "bluesky": "Postează pe Bluesky un mesaj care să conțină textul de mai jos, apoi lipește link-ul postării.",
       "discord": "Postează un mesaj care să conțină textul de mai jos, apoi dă clic dreapta pe el și alege „Copiază link-ul mesajului”. O invitație pe un server nu poate dovedi cine deține un cont. Introdu numele tău de utilizator Discord — cel de pe profilul tău, nu numele afișat."
     },
     "toastErrorTitle": "Eroare",

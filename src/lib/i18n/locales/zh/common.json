@@ -795,11 +795,11 @@
     "updateAccountButton": "更新账号",
     "linkAccountButton": "关联账号",
     "proofInstructions": {
-      "github": "创建一个包含以下文字的公开 GitHub Gist，然后粘贴 Gist ID。",
-      "twitter": "发一条包含以下文字的推文，然后从 URL 中粘贴推文 ID。",
-      "mastodon": "发一条包含以下文字的嘟文，然后从 URL 中粘贴帖子 ID。",
+      "github": "创建一个包含以下文字的公开 GitHub Gist，然后粘贴 Gist 链接。",
+      "twitter": "发一条包含以下文字的推文，然后粘贴推文链接。",
+      "mastodon": "发一条包含以下文字的嘟文，然后粘贴帖子链接。",
       "telegram": "在公开频道/群组发一条包含以下文字的消息，然后粘贴消息路径（例如 channelname/123）。",
-      "bluesky": "在 Bluesky 上发一条包含以下文字的帖子，然后从帖子 URL 中粘贴记录键（rkey）。",
+      "bluesky": "在 Bluesky 上发一条包含以下文字的帖子，然后粘贴帖子链接。",
       "discord": "发一条包含以下文字的消息，然后右键点击该消息并选择“复制消息链接”。服务器邀请链接无法证明账号归谁所有。请输入你的 Discord 用户名（个人资料上的用户名，不是昵称）。"
     },
     "toastErrorTitle": "出错",

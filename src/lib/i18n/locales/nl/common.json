@@ -795,11 +795,11 @@
     "updateAccountButton": "Account bijwerken",
     "linkAccountButton": "Account koppelen",
     "proofInstructions": {
-      "github": "Maak een openbare GitHub Gist met de onderstaande tekst en plak vervolgens de Gist-ID.",
-      "twitter": "Plaats een tweet met de onderstaande tekst en plak vervolgens de Tweet-ID uit de URL.",
-      "mastodon": "Plaats een toot met de onderstaande tekst en plak vervolgens de Post-ID uit de URL.",
+      "github": "Maak een openbare GitHub Gist met de onderstaande tekst en plak vervolgens de link naar de Gist.",
+      "twitter": "Plaats een tweet met de onderstaande tekst en plak vervolgens de link naar de tweet.",
+      "mastodon": "Plaats een toot met de onderstaande tekst en plak vervolgens de link naar de post.",
       "telegram": "Stuur een bericht in een openbaar kanaal/groep met de onderstaande tekst en plak vervolgens het berichtpad (bijv. channelname/123).",
-      "bluesky": "Post op Bluesky met de onderstaande tekst en plak vervolgens de record key (rkey) uit de post-URL.",
+      "bluesky": "Post op Bluesky met de onderstaande tekst en plak vervolgens de link naar de post.",
       "discord": "Plaats een bericht met de onderstaande tekst, klik er dan met de rechtermuisknop op en kies ‘Kopieer berichtenlink’. Een serveruitnodiging kan niet bewijzen van wie een account is. Vul je Discord-gebruikersnaam in — die op je profiel, niet je weergavenaam."
     },
     "toastErrorTitle": "Fout",
