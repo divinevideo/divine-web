@@ -8,6 +8,7 @@ import { BottomNav } from '@/components/BottomNav';
 import { AppSidebar } from '@/components/AppSidebar';
 import { Button } from '@/components/ui/button';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { SsrVideoHandoffFallback } from '@/components/SsrVideoHandoffFallback';
 import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
@@ -295,7 +296,7 @@ export function AppLayout() {
 
         {/* Main content */}
         <main className="flex-1 pb-safe-offset-16 md:pb-0">
-          <Suspense fallback={null}>
+          <Suspense fallback={<SsrVideoHandoffFallback />}>
             <Outlet />
           </Suspense>
         </main>

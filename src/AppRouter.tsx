@@ -2,7 +2,7 @@
  * If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { BrowserRouter, Navigate, Outlet, Route, useLocation } from "react-router-dom";
 import { SentryRoutes } from '@/components/SentryRoutes';
 import { PagePerformanceProvider } from '@/components/PagePerformanceProvider';
@@ -17,10 +17,10 @@ import { useCurrentUser } from "./hooks/useCurrentUser";
 import { classifyInvitePath } from "@/lib/chat/invitePath";
 import { ChatInviteProvider } from "@/contexts/ChatInviteProvider";
 import {
-  beginSsrRoutePending,
   isSsrVideoAdoptablePath,
   releaseSsrVideoHandoff,
 } from "@/lib/ssrVideoHandoff";
+import { SsrVideoHandoffFallback } from "@/components/SsrVideoHandoffFallback";
 
 import Index from "./pages/Index";
 import DiscoveryPage from "./pages/DiscoveryPage";
@@ -155,15 +155,6 @@ function SsrVideoHandoffWatcher() {
   return null;
 }
 
-/**
- * Keeps a parked edge-rendered <video> alive and visible while a lazy route
- * chunk (such as VideoPage) is still downloading over a slow connection.
- */
-function SsrVideoHandoffSuspenseFallback() {
-  useLayoutEffect(() => beginSsrRoutePending(), []);
-  return null;
-}
-
 export function AppRouter() {
   const { user, isAuthPending, isRenewingSession } = useCurrentUser();
 
@@ -273,7 +264,7 @@ export function AppRouter() {
       <AnalyticsUserTracker />
       <AnalyticsPageTracker />
       <PagePerformanceProvider>
-      <Suspense fallback={<SsrVideoHandoffSuspenseFallback />}>
+      <Suspense fallback={<SsrVideoHandoffFallback />}>
       <SentryRoutes>
         {/* Marketing/informational pages - no app layout */}
         {/* /about redirects to about.divine.video via _redirects (301) */}

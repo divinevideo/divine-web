@@ -1,7 +1,9 @@
 // ABOUTME: Unit tests for live edge-rendered <video> DOM handoff across React boot
 import React, { Suspense, lazy, useLayoutEffect, useRef } from 'react';
-import { act, render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { SsrVideoHandoffFallback } from '@/components/SsrVideoHandoffFallback';
 import { usePageContentReady } from '@/hooks/usePageContentReady';
 import {
   beginSsrRoutePending,
@@ -215,7 +217,7 @@ describe('ssrVideoHandoff', () => {
     expect(isSsrVideoAdoptablePath('/v/hBFP5LFKUOU')).toBe(false);
   });
 
-  it('survives a delayed React.lazy route download via Suspense fallback and disposes immediately on route decline', async () => {
+  it('survives a 20s delayed React.lazy route across nested AppRouter + AppLayout Suspense boundaries and disposes immediately on route decline or ErrorBoundary catch', async () => {
     vi.useFakeTimers();
 
     const root = document.createElement('div');
@@ -237,11 +239,6 @@ describe('ssrVideoHandoff', () => {
       }),
     );
 
-    const SuspenseFallback: React.FC = () => {
-      useLayoutEffect(() => beginSsrRoutePending(), []);
-      return null;
-    };
-
     let adoptedNode: HTMLVideoElement | null = null;
     let adoptedTime = 0;
     const AdopterRoute: React.FC = () => {
@@ -262,17 +259,26 @@ describe('ssrVideoHandoff', () => {
       return React.createElement('div', { ref: hostRef, 'data-testid': 'adopted-slot' });
     };
 
+    // Mirrors AppRouter outer Suspense wrapping AppLayout inner Suspense around Outlet
     const { unmount } = render(
       React.createElement(
         Suspense,
-        { fallback: React.createElement(SuspenseFallback) },
-        React.createElement(LazyVideoRoute),
+        { fallback: React.createElement(SsrVideoHandoffFallback) },
+        React.createElement(
+          'div',
+          { 'data-testid': 'app-layout-shell' },
+          React.createElement(
+            Suspense,
+            { fallback: React.createElement(SsrVideoHandoffFallback) },
+            React.createElement(LazyVideoRoute),
+          ),
+        ),
       ),
     );
 
-    // Advance well past 1.5s while the lazy route chunk is still downloading
+    // Advance 20s (past the 15s fallback timer) while inner AppLayout Suspense holds the lazy chunk
     await act(async () => {
-      vi.advanceTimersByTime(6000);
+      vi.advanceTimersByTime(20000);
     });
     expect(pauseSpy).not.toHaveBeenCalled();
     expect(document.body.contains(video)).toBe(true);
@@ -290,7 +296,7 @@ describe('ssrVideoHandoff', () => {
     expect(document.querySelector('[data-divine-ssr-video-park="true"]')).toBeNull();
     unmount();
 
-    // Now verify a route that settles with usePageContentReady without adopting disposes immediately
+    // Verify a route that settles with usePageContentReady without adopting disposes immediately
     const root2 = document.createElement('div');
     const declinedVideo = document.createElement('video');
     declinedVideo.id = 'divine-ssr-video';
@@ -309,6 +315,54 @@ describe('ssrVideoHandoff', () => {
     expect(document.body.contains(declinedVideo)).toBe(false);
     expect(peekSsrVideoHandoff()).toBeNull();
     unmountDeclined();
+
+    // Verify a rejected offline lazy route caught by ErrorBoundary disposes the parked host immediately (no 15s ghost overlay)
+    const root3 = document.createElement('div');
+    const failedVideo = document.createElement('video');
+    failedVideo.id = 'divine-ssr-video';
+    failedVideo.src = 'https://media.divine.video/offline/720p.mp4';
+    failedVideo.getBoundingClientRect = () => ({
+      left: 50, top: 50, width: 320, height: 568, right: 370, bottom: 618, x: 50, y: 50, toJSON: () => ({}),
+    });
+    const failedPauseSpy = vi.spyOn(failedVideo, 'pause').mockImplementation(() => {});
+    root3.appendChild(failedVideo);
+    document.body.appendChild(root3);
+
+    captureSsrVideoHandoff(root3);
+    expect(document.querySelector('[data-divine-ssr-video-park="true"]')).not.toBeNull();
+
+    let rejectLazy!: (err: Error) => void;
+    const OfflineLazyRoute = lazy(
+      () => new Promise<{ default: React.ComponentType }>((_, reject) => {
+        rejectLazy = reject;
+      }),
+    );
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { unmount: unmountError } = render(
+      React.createElement(
+        ErrorBoundary,
+        null,
+        React.createElement(
+          Suspense,
+          { fallback: React.createElement(SsrVideoHandoffFallback) },
+          React.createElement(OfflineLazyRoute),
+        ),
+      ),
+    );
+
+    await act(async () => {
+      rejectLazy(new Error('Offline chunk failure'));
+      await Promise.resolve();
+    });
+
+    // ErrorBoundary retry UI is visible and parked host/video were disposed immediately (without waiting 15s)
+    expect(screen.getByText('Something went wrong')).toBeTruthy();
+    expect(failedPauseSpy).toHaveBeenCalledTimes(1);
+    expect(document.body.contains(failedVideo)).toBe(false);
+    expect(document.querySelector('[data-divine-ssr-video-park="true"]')).toBeNull();
+    expect(peekSsrVideoHandoff()).toBeNull();
+    consoleErrorSpy.mockRestore();
+    unmountError();
   });
 
   it('supports synchronous StrictMode re-claim via reparkSsrVideoElement and disposes on real unmount', () => {

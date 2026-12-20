@@ -174,28 +174,53 @@ export function videoPageCanonicalUrl(videoId, isLegacyAlias) {
   return `https://divine.video/${isLegacyAlias ? 'v' : 'video'}/${videoId}`;
 }
 
+const NO_SPACE_VALUE_IMETA_KEYS = new Set([
+  'url',
+  'm',
+  'dim',
+  'image-dim',
+  'image',
+  'blurhash',
+  'x',
+  'hls',
+  'duration',
+  'size',
+]);
+
+function isFormat2Imeta(tag) {
+  if (tag.length < 3 || (tag.length - 1) % 2 !== 0) return false;
+  if (typeof tag[1] !== 'string' || !tag[1] || tag[1].includes(' ')) return false;
+  for (let i = 1; i < tag.length; i += 2) {
+    const key = tag[i];
+    const value = tag[i + 1];
+    if (typeof key !== 'string' || !key || key.includes(' ')) return false;
+    if (typeof value !== 'string' || !value) return false;
+    if (NO_SPACE_VALUE_IMETA_KEYS.has(key) && value.includes(' ')) return false;
+  }
+  return true;
+}
+
 export function parseImetaTag(tag) {
   if (!Array.isArray(tag) || tag[0] !== 'imeta') return {};
   const out = {};
-  const hasSpacePair = tag.slice(1).some((entry) => typeof entry === 'string' && entry.includes(' '));
-  if (hasSpacePair) {
-    for (let i = 1; i < tag.length; i++) {
-      const entry = tag[i];
-      if (typeof entry !== 'string') continue;
-      const space = entry.indexOf(' ');
-      if (space === -1) continue;
-      const key = entry.slice(0, space);
-      const value = entry.slice(space + 1);
-      if (!key || !value) continue;
+  if (isFormat2Imeta(tag)) {
+    // Format 2: separate key, value elements (e.g. ['imeta', 'url', 'https://...', 'alt', 'A fun clip'])
+    for (let i = 1; i < tag.length; i += 2) {
+      const key = tag[i];
+      const value = tag[i + 1];
+      if (typeof key !== 'string' || typeof value !== 'string' || !key || !value) continue;
       out[key] = value;
     }
     return out;
   }
-  // Format 2: separate key, value elements (e.g. ['imeta', 'url', 'https://...', 'm', 'video/mp4'])
-  for (let i = 1; i < tag.length; i += 2) {
-    const key = tag[i];
-    const value = tag[i + 1];
-    if (typeof key !== 'string' || typeof value !== 'string' || !key || !value) continue;
+  for (let i = 1; i < tag.length; i++) {
+    const entry = tag[i];
+    if (typeof entry !== 'string') continue;
+    const space = entry.indexOf(' ');
+    if (space === -1) continue;
+    const key = entry.slice(0, space);
+    const value = entry.slice(space + 1);
+    if (!key || !value) continue;
     out[key] = value;
   }
   return out;
@@ -267,6 +292,10 @@ function selectVideoImeta(tags) {
   const merged = best ? { ...best } : {};
   for (const imeta of parsedImetas) {
     if (typeof imeta.m === 'string' && imeta.m.toLowerCase().startsWith('audio/')) continue;
+    // Mirror src/lib/videoParser.ts: rejected/invalid video URLs (e.g. retired vine.co)
+    // are ignored completely and never backfill poster, dim, blurhash, or hash.
+    if (imeta.url !== undefined && !isValidVideoUrl(imeta.url)) continue;
+    if (best && !isValidVideoUrl(imeta.url)) continue;
     if (!merged.m && imeta.m) merged.m = imeta.m;
     if (!merged.dim && imeta.dim) merged.dim = imeta.dim;
     if (!merged['image-dim'] && imeta['image-dim']) merged['image-dim'] = imeta['image-dim'];

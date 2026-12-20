@@ -149,12 +149,19 @@ describe('parseImetaTag', () => {
     expect(parseImetaTag(tag)).toEqual({ m: 'video/mp4' });
   });
 
-  it('parses separate key/value elements (Format 2)', () => {
-    const tag = ['imeta', 'url', 'https://media.example/video.mp4', 'm', 'video/mp4', 'image', 'https://media.example/thumb.jpg'];
+  it('parses separate key/value elements (Format 2) including multiword alt values', () => {
+    const tag = [
+      'imeta',
+      'url', 'https://media.example/video.mp4',
+      'm', 'video/mp4',
+      'image', 'https://media.example/thumb.jpg',
+      'alt', 'A fun multiword alt description',
+    ];
     expect(parseImetaTag(tag)).toEqual({
       url: 'https://media.example/video.mp4',
       m: 'video/mp4',
       image: 'https://media.example/thumb.jpg',
+      alt: 'A fun multiword alt description',
     });
   });
 });
@@ -388,13 +395,21 @@ describe('transformVideoApiResponse', () => {
     expect(result?.dim).toBe('1080x1920');
   });
 
-  it('skips audio/* and vine.co imeta entries when selecting primary video URL', () => {
+  it('skips audio/* and vine.co imeta entries completely without backfilling poster, dim, blurhash, or hash', () => {
     const result = transformVideoApiResponse({
       event: {
         ...baseEvent,
         tags: [
-          ['imeta', 'url https://vine.co/v/dead.mp4', 'm video/mp4'],
-          ['imeta', 'url https://media.example/audio.mp4', 'm audio/mp4', 'x ' + 'a'.repeat(64)],
+          [
+            'imeta',
+            'url https://vine.co/v/dead.mp4',
+            'm video/mp4',
+            'image https://vine.co/dead-poster.jpg',
+            'dim 480x480',
+            'blurhash LDead123',
+            `x ${'b'.repeat(64)}`,
+          ],
+          ['imeta', 'url https://media.example/audio.mp4', 'm audio/mp4', `x ${'a'.repeat(64)}`],
           ['imeta', 'url https://media.example/playable.mp4', 'm video/mp4'],
         ],
       },
@@ -402,7 +417,27 @@ describe('transformVideoApiResponse', () => {
     });
 
     expect(result?.videoUrl).toBe('https://media.example/playable.mp4');
+    expect(result?.thumbnail).toBeNull();
+    expect(result?.dim).toBeNull();
+    expect(result?.blurhash).toBeNull();
     expect(result?.sha256).toBeNull();
+  });
+
+  it('picks Format 2 MP4 with multiword alt over an earlier Format 1 WebM (matching client extractVideoMetadata)', () => {
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://media.example/clip.webm', 'm video/webm'],
+          ['imeta', 'url', 'https://media.example/clip.mp4', 'm', 'video/mp4', 'alt', 'A multiword caption here'],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://media.example/clip.mp4');
+    expect(result?.video_url).toBe('https://media.example/clip.mp4');
+    expect(result?.videoMime).toBe('video/mp4');
   });
 });
 
