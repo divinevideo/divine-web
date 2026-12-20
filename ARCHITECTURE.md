@@ -947,8 +947,14 @@ that is suspended, banned or closed, can neither send nor receive zaps.
 - **Sending.** `useZaps` checks the account's standing before it tries any way
   of paying, so a restricted account cannot zap through Nostr Wallet Connect,
   WebLN or a QR invoice either. It asks once more before an outside wallet
-  pays, since only the built-in wallet asks for itself, and a built-in wallet
-  that answers "paused" ends the zap. The zap is marked as in progress before
+  pays, since only the built-in wallet asks for itself, and again before WebLN
+  when Nostr Wallet Connect was tried and failed. A built-in wallet that
+  answers "paused" ends the zap. Each check reads the minor verdict as it is
+  at that moment, not as it was when the zap began. A check made after the zap
+  dialog has gone, or after the account or its signer changed (a hosted
+  session renewal replaces the signer), answers that the account could not be
+  checked, so the zap is refused rather than paid on an old verdict. The zap
+  is marked as in progress before
   the first check, so a second tap on that button cannot start a second
   payment. The zap then opens the wallet as it is now; it waits only for a
   wallet's first load, for four seconds at most, and never looks again for a
