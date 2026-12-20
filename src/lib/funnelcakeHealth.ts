@@ -12,6 +12,9 @@ const CIRCUIT_BREAKER_RESET_MS = 30000;  // Auto-retry after 30 seconds
 // In-memory health status (one per API base URL)
 const healthStatusByUrl = new Map<string, FunnelcakeHealthStatus>();
 
+// The `lastChecked` each claimed, unanswered half-open probe replaced
+const claimedProbes = new Map<string, number>();
+
 /**
  * Get current health status for a Funnelcake API endpoint
  */
@@ -30,20 +33,41 @@ export function getFunnelcakeStatus(apiUrl: string): FunnelcakeHealthStatus {
 }
 
 /**
+ * Whether a Funnelcake request would currently be allowed, without claiming the
+ * half-open probe. Use this during render (e.g. a query's `enabled`); call
+ * `isFunnelcakeAvailable` right before making the request.
+ */
+export function canAttemptFunnelcake(apiUrl: string): boolean {
+  const status = getFunnelcakeStatus(apiUrl);
+  return status.errorCount < CIRCUIT_BREAKER_THRESHOLD
+    || Date.now() - status.lastChecked >= CIRCUIT_BREAKER_RESET_MS;
+}
+
+/**
  * Check if Funnelcake API is available (circuit is closed)
- * Returns false if circuit is open (too many failures)
+ * Returns false if circuit is open (too many failures). Once the cooldown has
+ * passed, the first caller claims the single half-open probe, so only call this
+ * when a request follows that records its outcome or gives the probe back, as
+ * `funnelcakeRequest` and the bulk requests do. Anything else should use `canAttemptFunnelcake`.
  */
 export function isFunnelcakeAvailable(apiUrl: string): boolean {
   const status = getFunnelcakeStatus(apiUrl);
 
   // Circuit is open - check if enough time has passed for retry
   if (status.errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
-    const timeSinceLastCheck = Date.now() - status.lastChecked;
+    const now = Date.now();
+    const timeSinceLastCheck = now - status.lastChecked;
     if (timeSinceLastCheck < CIRCUIT_BREAKER_RESET_MS) {
       debugLog(`[FunnelcakeHealth] Circuit open for ${apiUrl}, waiting ${Math.round((CIRCUIT_BREAKER_RESET_MS - timeSinceLastCheck) / 1000)}s for retry`);
       return false;
     }
-    // Enough time has passed to let requests probe recovery.
+    // Enough time has passed, allow a single half-open probe retry and
+    // advance lastChecked so concurrent callers wait for the probe result.
+    claimedProbes.set(apiUrl, status.lastChecked);
+    healthStatusByUrl.set(apiUrl, {
+      ...status,
+      lastChecked: now,
+    });
     debugLog(`[FunnelcakeHealth] Circuit half-open for ${apiUrl}, allowing retry`);
     return true;
   }
@@ -52,10 +76,26 @@ export function isFunnelcakeAvailable(apiUrl: string): boolean {
 }
 
 /**
+ * Give back a claimed half-open probe whose request was cancelled before it
+ * said anything about the API, so the next caller can probe straight away.
+ * Requests don't carry an owner, so a cancelled request that never claimed the
+ * probe can also give it back. Each such cancellation while the probe is out
+ * lets one more request through while recovering.
+ */
+export function releaseFunnelcakeProbe(apiUrl: string): void {
+  const previousLastChecked = claimedProbes.get(apiUrl);
+  if (previousLastChecked === undefined) return;
+
+  claimedProbes.delete(apiUrl);
+  healthStatusByUrl.set(apiUrl, { ...getFunnelcakeStatus(apiUrl), lastChecked: previousLastChecked });
+}
+
+/**
  * Record a successful Funnelcake API call
  * Resets error count and closes circuit
  */
 export function recordFunnelcakeSuccess(apiUrl: string): void {
+  claimedProbes.delete(apiUrl);
   const status = getFunnelcakeStatus(apiUrl);
 
   if (status.errorCount > 0) {
@@ -75,6 +115,7 @@ export function recordFunnelcakeSuccess(apiUrl: string): void {
  * Increments error count and may open circuit
  */
 export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
+  claimedProbes.delete(apiUrl);
   const status = getFunnelcakeStatus(apiUrl);
   const newErrorCount = status.errorCount + 1;
 
@@ -106,6 +147,7 @@ export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
  */
 export function resetFunnelcakeCircuit(apiUrl: string): void {
   healthStatusByUrl.delete(apiUrl);
+  claimedProbes.delete(apiUrl);
   debugLog(`[FunnelcakeHealth] Circuit reset for ${apiUrl}`);
 }
 
@@ -114,6 +156,7 @@ export function resetFunnelcakeCircuit(apiUrl: string): void {
  */
 export function resetAllFunnelcakeCircuits(): void {
   healthStatusByUrl.clear();
+  claimedProbes.clear();
   debugLog(`[FunnelcakeHealth] All circuits reset`);
 }
 

@@ -2,7 +2,7 @@
 // ABOUTME: Shows main nav, login/signup, expandable Divine links section
 
 import { Link, useLocation } from 'react-router-dom';
-import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle } from '@phosphor-icons/react';
+import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, Gear, Wallet, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCategories } from '@/hooks/useCategories';
@@ -30,6 +30,8 @@ import { getTranslatedCategoryLabel } from '@/lib/constants/categoryLabels';
 import { getSupportDmConversationPath } from '@/lib/dmAccessPolicy';
 import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/mobileStoreLinks';
 import { SmartLink } from '@/components/SmartLink';
+import { SidebarWalletEntry } from '@/components/SidebarWalletEntry';
+import { isCashuWalletEnabled } from '@/config/wallet';
 
 type NavItemProps = {
   icon: React.ReactNode;
@@ -37,13 +39,31 @@ type NavItemProps = {
   isActive?: boolean;
 } & ({ to: string; onClick?: never } | { to?: never; onClick: () => void });
 
-function NavItem({ icon, label, onClick, isActive, to }: NavItemProps) {
-  const className = cn(
+function navItemClassName(isActive?: boolean) {
+  return cn(
     "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] transition-all duration-150",
     isActive
       ? "bg-primary text-primary-foreground font-medium brand-offset-shadow-sm-dark"
       : "text-muted-foreground font-normal hover:bg-muted hover:text-foreground hover:font-medium"
   );
+}
+
+/**
+ * The account the wallet entry is for: the signed-in account, held while a hosted session
+ * renews. `useCurrentUser` reports nobody for that round trip, and without the hold the entry
+ * and a panel opened from it would be torn down and rebuilt. Any other change goes through at
+ * once, a sign-in still being looked up included, so a panel opened for one account is never
+ * carried into the next.
+ */
+function useWalletAccount(pubkey: string | undefined, isRenewingSession: boolean): string | undefined {
+  const [account, setAccount] = useState(pubkey);
+  const renewing = isRenewingSession && !pubkey;
+  if (!renewing && account !== pubkey) setAccount(pubkey);
+  return account;
+}
+
+function NavItem({ icon, label, onClick, isActive, to }: NavItemProps) {
+  const className = navItemClassName(isActive);
   const content = (
     <>
       <span className={cn(
@@ -82,7 +102,8 @@ export function AppSidebar({ className }: { className?: string }) {
   const { t } = useTranslation();
   const subdomainUser = getSubdomainUser();
   const { displayTheme, setTheme } = useTheme();
-  const { user } = useCurrentUser();
+  const { user, isRenewingSession } = useCurrentUser();
+  const walletAccount = useWalletAccount(user?.pubkey, isRenewingSession);
   const { canUseDirectMessages } = useDmCapability();
   const { data: unreadCount } = useUnreadNotificationCount();
   const { data: unreadDmCount } = useUnreadDmCount();
@@ -112,6 +133,7 @@ export function AppSidebar({ className }: { className?: string }) {
   const isChatActive = () =>
     location.pathname === '/chat' || location.pathname.startsWith('/chat/');
   const isCategoryActive = (name: string) => location.pathname === `/category/${name}`;
+  const isSettingsActive = () => location.pathname.startsWith('/settings/');
 
   const toggleTheme = () => {
     setTheme(displayTheme === 'dark' ? 'light' : 'dark');
@@ -145,6 +167,37 @@ export function AppSidebar({ className }: { className?: string }) {
 
       {/* Scrollable Content Area */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden">
+        {/* Account - first, so the account menu (profile, settings, wallet, log out)
+            is in view when the page opens. One place for signed-in and signed-out
+            alike: moving it between the two would rebuild it mid sign-in. It scrolls
+            with the rest because a browser-only account shows a tall backup notice here.
+            The top padding keeps the Log in button's hover lift and focus ring clear of
+            the scroll area's edge, which clips them: 2px of lift plus a 4px ring. */}
+        <div className="px-4 pt-1.5 pb-4">
+          {subdomainUser ? (
+            <a
+              href={`https://${subdomainUser.apexDomain}/`}
+              className="flex w-full items-center justify-center rounded-lg border border-border h-11 text-[15px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+            >
+              {t('auth.logInOnDivine')}
+            </a>
+          ) : (
+            <LoginArea
+              className={cn(
+                "flex-col gap-2.5 w-full",
+                // Layout only: fill sidebar width, center, tweak height/type.
+                // Do NOT override the button's border/radius here — the sticker
+                // variant (the Divine brand-compliant hero treatment) provides
+                // its own 2px dark-green border, 14px radius, and offset shadow.
+                // Forcing a plain rounded-lg or border-border here would clobber
+                // the brand look (and did, until 2026-04-17).
+                "[&>button]:w-full [&>button]:justify-center [&>button]:h-11 [&>button]:text-[15px]",
+                "[&_.account-switcher]:w-full"
+              )}
+            />
+          )}
+        </div>
+
         {/* App Store Badges */}
         <div className="flex flex-col gap-2 px-5 pb-2">
           <a
@@ -299,6 +352,26 @@ export function AppSidebar({ className }: { className?: string }) {
               isActive={isActive('/analytics')}
             />
           )}
+
+          {walletAccount && isCashuWalletEnabled() && (
+            // Keyed by account: switching accounts rebuilds the entry, and discards what an open
+            // panel held for the previous one.
+            <SidebarWalletEntry key={walletAccount} className={navItemClassName()}>
+              <span className="transition-transform duration-150 group-hover:scale-105">
+                <Wallet className="h-[18px] w-[18px]" weight="bold" />
+              </span>
+              <span>{t('walletModal.lightningWalletTitle')}</span>
+            </SidebarWalletEntry>
+          )}
+
+          {user && (
+            <NavItem
+              icon={<Gear className="h-[18px] w-[18px]" weight={isSettingsActive() ? 'fill' : 'bold'} />}
+              label={t('accountSwitcher.settings')}
+              onClick={() => navigate('/settings/moderation')}
+              isActive={isSettingsActive()}
+            />
+          )}
         </nav>
 
         {/* Categories */}
@@ -410,32 +483,6 @@ export function AppSidebar({ className }: { className?: string }) {
         </div>
 
         <LanguageMenu variant="sidebar" className="mt-4" />
-
-        {/* Auth Buttons - on subdomains, link to apex domain for login */}
-        <div className="mt-6 px-4">
-          {subdomainUser ? (
-            <a
-              href={`https://${subdomainUser.apexDomain}/`}
-              className="flex w-full items-center justify-center rounded-lg border border-border h-11 text-[15px] font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
-            >
-              {t('auth.logInOnDivine')}
-            </a>
-          ) : (
-            <LoginArea
-              className={cn(
-                "flex-col gap-2.5 w-full",
-                // Layout only: fill sidebar width, center, tweak height/type.
-                // Do NOT override the button's border/radius here — the sticker
-                // variant (the Divine brand-compliant hero treatment) provides
-                // its own 2px dark-green border, 14px radius, and offset shadow.
-                // Forcing a plain rounded-lg or border-border here would clobber
-                // the brand look (and did, until 2026-04-17).
-                "[&>button]:w-full [&>button]:justify-center [&>button]:h-11 [&>button]:text-[15px]",
-                "[&_.account-switcher]:w-full"
-              )}
-            />
-          )}
-        </div>
 
         {/* Social media — visible on every page, not just About/ProofMode. */}
         <SocialLinks className="mt-6 px-4 flex-wrap gap-y-2" iconClassName="dark:invert" />

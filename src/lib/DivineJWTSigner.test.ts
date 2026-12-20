@@ -132,6 +132,7 @@ describe('DivineJWTSigner', () => {
   });
 
   it('self-heals the cached pubkey when the remote signer returns a different pubkey', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const stalePubkey = 'a'.repeat(64);
     const freshPubkey = 'b'.repeat(64);
     const unsignedEvent = {
@@ -163,6 +164,9 @@ describe('DivineJWTSigner', () => {
     // First sign uses the stale cached pubkey on the unsigned event,
     // but returns a signed event whose pubkey is the fresh one.
     await expect(signer.signEvent(unsignedEvent)).resolves.toEqual(signedEvent);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0].join(' ')).not.toContain(stalePubkey);
+    expect(warn.mock.calls[0].join(' ')).not.toContain(freshPubkey);
 
     // The cache must now reflect the fresh pubkey, even though we never
     // re-fetched it from get_public_key.

@@ -160,7 +160,7 @@ export function AppHeader({ className }: AppHeaderProps) {
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align="end"
-              className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-56 overflow-y-auto"
+              className="w-56"
             >
               {isChatEnabled() && (
                 <DropdownMenuItem onClick={() => navigate('/chat')} className="cursor-pointer hover:bg-muted focus:bg-muted">

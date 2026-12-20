@@ -1,5 +1,5 @@
 import { API_CONFIG } from '@/config/api';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
+import { canAttemptFunnelcake } from '@/lib/funnelcakeHealth';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 
 export interface RestorationPageParam {
@@ -44,7 +44,7 @@ export async function fetchRecentRestorations(
   page: RestorationPageParam | null,
   signal: AbortSignal,
 ): Promise<RestorationPageRaw> {
-  if (!isFunnelcakeAvailable(apiUrl)) {
+  if (!canAttemptFunnelcake(apiUrl)) {
     throw new Error('Funnelcake circuit open');
   }
   const url = new URL(`${apiUrl}/api/videos/recent-restorations`);

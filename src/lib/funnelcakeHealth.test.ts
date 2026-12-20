@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockAddBreadcrumb = vi.fn();
 const mockCaptureMessage = vi.fn();
@@ -17,9 +17,12 @@ vi.mock('./sentry', () => ({
 }));
 
 import {
+  canAttemptFunnelcake,
+  getFunnelcakeStatus,
   isFunnelcakeAvailable,
   recordFunnelcakeFailure,
   recordFunnelcakeSuccess,
+  releaseFunnelcakeProbe,
   resetAllFunnelcakeCircuits,
 } from './funnelcakeHealth';
 
@@ -107,5 +110,106 @@ describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
       error: 'HTTP 502',
     });
     expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('funnelcakeHealth circuit breaker half-open recovery (#815)', () => {
+  const apiUrl = 'https://api.divine.video';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+    resetAllFunnelcakeCircuits();
+    mockAddBreadcrumb.mockReset();
+    mockCaptureMessage.mockReset();
+    mockDebugError.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('allows a single half-open probe after cooldown and recovers on success', () => {
+    recordFunnelcakeFailure(apiUrl, '500 #1');
+    recordFunnelcakeFailure(apiUrl, '500 #2');
+    recordFunnelcakeFailure(apiUrl, '500 #3');
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+    // Still open just before the 30s cooldown elapses
+    vi.advanceTimersByTime(29_999);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+    // Cooldown elapsed -> allow one half-open probe retry
+    vi.advanceTimersByTime(1);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+
+    // Concurrent callers while the probe is in flight stay off Funnelcake
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+    // Probe succeeds -> circuit closes and stays available
+    recordFunnelcakeSuccess(apiUrl);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+    expect(getFunnelcakeStatus(apiUrl)).toMatchObject({
+      available: true,
+      errorCount: 0,
+    });
+  });
+
+  it('lets render-time checks look without using up the half-open probe', () => {
+    for (let i = 1; i <= 3; i += 1) recordFunnelcakeFailure(apiUrl, `500 #${i}`);
+    expect(canAttemptFunnelcake(apiUrl)).toBe(false);
+
+    vi.advanceTimersByTime(30_000);
+    expect(canAttemptFunnelcake(apiUrl)).toBe(true);
+    expect(canAttemptFunnelcake(apiUrl)).toBe(true);
+
+    // The request itself still gets the probe, and only one request does
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+    expect(canAttemptFunnelcake(apiUrl)).toBe(false);
+  });
+
+  it('lets the next caller probe at once when a probe is cancelled before it answers', () => {
+    for (let i = 1; i <= 3; i += 1) recordFunnelcakeFailure(apiUrl, `500 #${i}`);
+    vi.advanceTimersByTime(30_000);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+    releaseFunnelcakeProbe(apiUrl);
+
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+  });
+
+  it('does not shorten the cooldown when a request without a probe is cancelled', () => {
+    for (let i = 1; i <= 3; i += 1) recordFunnelcakeFailure(apiUrl, `500 #${i}`);
+    vi.advanceTimersByTime(30_000);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+    recordFunnelcakeFailure(apiUrl, '503 probe failed');
+
+    releaseFunnelcakeProbe(apiUrl);
+
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+  });
+
+  it('re-opens cleanly for another cooldown without duplicate Sentry warnings when a half-open probe fails', () => {
+    recordFunnelcakeFailure(apiUrl, '500 #1');
+    recordFunnelcakeFailure(apiUrl, '500 #2');
+    recordFunnelcakeFailure(apiUrl, '500 #3');
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+
+    // Advance past cooldown -> probe allowed
+    vi.advanceTimersByTime(30_000);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+
+    // Probe fails -> remains open for another full 30s, no duplicate Sentry message
+    recordFunnelcakeFailure(apiUrl, '503 probe failed');
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+    vi.advanceTimersByTime(29_999);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
+
+    vi.advanceTimersByTime(1);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
   });
 });

@@ -27,6 +27,10 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
+Only a failure that reaches a boundary reloads the page. Background prefetches
+and code that handles a failed `import()` itself do not, because a reload would
+discard what the person is typing; that is why there is no global
+`vite:preloadError` listener.
 Lazily loaded video card dialogs show a loading dialog while their chunks
 arrive. Their error boundaries run the same recovery and offer a dismissible
 reload prompt if the dialog cannot open. The fullscreen feed's error boundary
@@ -435,13 +439,17 @@ five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
 divine-router sends the apex and every vanity subdomain to this worker under
 one backend `Host`, passing the visitor's host in `X-Original-Host` and
-`X-Forwarded-Host`. The subdomain branch answers every path, so `index.js`
+`X-Forwarded-Host`. `/sw.js`, `/api/report` and `/api/auth/persist-cookie` are
+answered before the subdomain branch, so they work the same on every host. The
+subdomain branch then answers every other path, so `index.js`
 adds both headers to `Vary` on every response
 ([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
 keeping any tokens already there. Every subdomain response with a 4xx or 5xx
 status, such as `Profile not found`, is `private, no-store` so a shared cache
 never serves it at `/` on the apex. `.well-known` misses on any host and
-errors that escape a handler get the same `no-store` 404 or 500.
+errors that escape a handler get the same `no-store` 404 or 500. So does a
+missing file under `/assets/`, which must never fall back to the app's HTML: a
+tab left open across a deploy would load that HTML as a script.
 `compute-js/src/index.test.js` sends
 requests through the worker entry point to pin both rules.
 Templates with distinct crawler responses vary by host, user agent and the
@@ -631,13 +639,16 @@ sets `VITE_CASHU_WALLET_ENABLED=true`. With the variable unset, the wallet
 engine, the Cashu library and the zap button are not in the production build,
 and no wallet code loads at startup: the wallet panel and the zap dialog are
 emitted as their own chunks, which nothing requests. Keep it that way. The
-account menu loads the panel with `lazy()`, and video cards take their zap
-target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts), which
-holds no Lightning or network code.
+account menu loads the panel with `lazy()` and, for a signed-in user, fetches
+its code once the page is idle. The desktop sidebar's wallet entry
+([`src/components/SidebarWalletEntry.tsx`](./src/components/SidebarWalletEntry.tsx))
+fetches it on the first click if that has not happened yet, and video cards
+take their zap target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts),
+which holds no Lightning or network code.
 
 | Build variable | Effect |
 |---|---|
-| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu and the zap button on video cards. |
+| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu, a wallet entry in the desktop sidebar's navigation, and the zap button on video cards. |
 | `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. When set, a hosted account gets a wallet with these mints at sign-in, but only once every relay that might hold a wallet for it has answered that it holds none (see below); otherwise, and for any other account, the first mint is prefilled in the add-mint form. |
 | `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint, publishes the account's kind 10019 so others can send them, and collects incoming ones. Keep off until the Divine relay accepts kind 9321: until then a nutzap cannot be delivered there, and advertising a wallet would invite ecash that never arrives. |
 | `VITE_CASHU_LIGHTNING_ADDRESS_API` | Origin of the name server's Lightning address API, over https (or loopback http in Vite dev). Unset by default, and then the wallet never contacts that server. When set, a loaded wallet registers its key there and collects what was paid to the account's Lightning address. Keep unset for real funds until `divine-name-server` enables Lightning addresses and adds conditional registration writes (`PUT`/`DELETE` preconditions). |
@@ -724,8 +735,8 @@ holds no Lightning or network code.
   build drops it from the zap dialog's chunk. The build still emits the `mint`
   and `cashu-ts` chunks for the wallet's own lazy import.
 - [`src/lib/cashu/lightningAddress.ts`](./src/lib/cashu/lightningAddress.ts)
-  is the client for the name server's Lightning address API (4 endpoints:
-  `GET`/`PUT /api/lightning/wallet`, `GET /api/lightning/quotes`,
+  is the client for the name server's Lightning address API (5 endpoints:
+  `GET`/`PUT`/`DELETE /api/lightning/wallet`, `GET /api/lightning/quotes`,
   `POST /api/lightning/quotes/collected`), and
   `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
   invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
@@ -769,6 +780,68 @@ holds no Lightning or network code.
   Extension and bunker accounts are left out for now: every run signs at least
   two requests, and those signers would ask the user to approve each one.
   Nothing shows the address in the app yet.
+- [`src/hooks/useLightningAddressRetraction.ts`](./src/hooks/useLightningAddressRetraction.ts)
+  removes the registration of an account Keycast marks as a minor. The name
+  server also removes registrations and rejects subsequent writes when it
+  receives the mark through its own registry. The web hook covers an account
+  whose hosted session learns of the mark before the name server does. The
+  hook runs at the app root, needs no wallet, and sends one signed `DELETE`
+  when it sees the mark, repeating every two minutes only while that fails.
+  It acts only when the current account is the hosted account the mark
+  belongs to: with an expired hosted session the app falls back to another
+  stored login while the mark is still remembered, and that login's
+  registration must not be touched. The signed request must also match the
+  marked account, and a mark lifted during signing cancels the removal.
+  The hook is the web client's only sender of removal requests. It removes
+  again whenever something changes: the mark, the account, its signer, or a
+  wallet reporting (through
+  [`lightningRegistrationSignal.ts`](./src/lib/cashu/lightningRegistrationSignal.ts))
+  that a registration request for that account was answered or lost. The
+  last case is a registration already on its way when the mark arrived: the
+  removal can reach the server first, and the registration then lands behind
+  it. The wallet does not remove it itself, because the wallet may be out of
+  date by then: the app drops a wallet, without pausing it, when its account
+  signs out or another signs in. A dropped wallet is told so and registers
+  nothing more. A wallet is kept while a sign-in is still being looked up,
+  which is how a zap dialog or wallet panel starts each time it opens under a
+  hosted session, and how a session renewal looks: the account keeps the one
+  wallet, so a restriction that arrives with the renewal pauses it. A
+  registration signed and sent inside the renewal itself, before the renewed
+  session is known, is removed by the hook like any other.
+  The wallet also checks it is not paused before preparing and again after
+  signing a registration request. A registration request whose answer never
+  reaches the browser, or one sent by another client, can still leave a
+  registration until the hook next runs or the name server receives the mark.
+  If the mark is lifted while a
+  removal is on its way, the wallet registers again after a successful or
+  unanswered removal if the same hosted account is still current and allowed
+  to receive. Recovery waits for the same hosted account's wallet to become
+  available without opening a wallet or initiating a standing check of its
+  own. Switching between a manual and hosted login replaces the wallet
+  instance so it uses the current login's wallet creation policy. A hosted
+  session renewal for the same key keeps its wallet. A released instance
+  cannot start saving an automatically created wallet. A wallet write already
+  submitted may finish. When Lightning is
+  configured, changing whether the signer prompts replaces the wallet
+  instance so background work cannot invoke the prompting signer. Resuming
+  a paused hosted wallet queues a fresh registration sync after any sync already running,
+  in case the removal finished while the wallet was paused.
+  If the account context changes while a zap is opening the wallet, the zap
+  stops before falling back to an outside wallet without checking earlier
+  nutzap payments.
+  Sentry drops expected 401 and 429 responses and omits breadcrumbs for the
+  removal request and its error report. Development builds with the
+  Lightning API configured also disable Sentry Replay to prevent the
+  recording from linking to the removal report.
+  Unexpected removal responses retain the HTTP diagnostic without account
+  identifiers or session context.
+  The hook is mounted only where the wallet is switched on
+  (`VITE_CASHU_WALLET_ENABLED`), so switching the web wallet off also stops
+  the removal.
+  It applies to the mark alone: a suspended or banned account keeps its
+  registration, which the server refuses to resolve while the restriction
+  lasts. The web hook takes effect when the account opens the wallet-enabled
+  web app. Name-server enforcement is independent of web usage.
 
 Wallet state is the user's own NIP-60 events on the Divine relay (kind 17375,
 encrypted to self, and kind 10019 when nutzaps are on), plus a per-account
@@ -1383,8 +1456,8 @@ image. A missing hash, an invalid result, or restricted or
 removed media leaves the fallback in place; a moderation check that fails or
 times out fails the lookup, so it is retried and not remembered as a series
 without a cover. A cover lookup reads the shared circuit breaker but never
-writes to it, like the featured tabs, so a card's decoration cannot push the
-core feeds onto the relay. A relay timeout without a matching episode is
+writes to it or claims its recovery probe, like the featured tabs, so a card's
+decoration cannot push the core feeds onto the relay. A relay timeout without a matching episode is
 retryable. The hook is
 [`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). The edit dialog
 hides the image URL field when an episode is chosen

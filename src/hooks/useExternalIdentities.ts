@@ -10,6 +10,7 @@ import { API_CONFIG, getFeatureFlag } from '@/config/api';
 import { isDiscordMessageLink } from '@/lib/discordProof';
 import { isYouTubeChannelId } from '@/lib/youtubeIdentity';
 import { canonicalPlatform } from '@/lib/identityPlatform';
+import { cleanProofId, validateExternalIdentityClaim } from '@/lib/externalIdentityValidation';
 
 export interface ExternalIdentity {
   platform: string;
@@ -252,40 +253,6 @@ export function useExternalIdentities(pubkey: string | undefined) {
 }
 
 /**
- * Extract just the proof ID if someone stored a full URL as the proof.
- * e.g. "https://gist.github.com/rabble/abc123" → "abc123"
- */
-function cleanProofId(platform: string, proof: string): string {
-  if (!proof.startsWith('http')) return proof;
-  try {
-    const url = new URL(proof);
-    const parts = url.pathname.split('/').filter(Boolean);
-    switch (platform) {
-      case 'github': return parts.pop() || proof;
-      case 'twitter': return parts.pop() || proof;
-      case 'mastodon': return parts.pop() || proof;
-      case 'bluesky': return parts.pop() || proof;
-      case 'telegram': return parts.slice(-2).join('/') || proof;
-      // The verifier parses the message URL itself, and a message id is
-      // meaningless without its channel. Reducing it to a bare id made the
-      // service fall back to its own configured channel and 404 everywhere else.
-      case 'discord': return proof.trim();
-      case 'youtube': {
-        if (url.hostname.includes('youtu.be')) return parts[0] || proof;
-        if (parts[0] === 'watch') return url.searchParams.get('v') || proof;
-        if (parts[0] === 'shorts' || parts[0] === 'live') return parts[1] || proof;
-        return parts.pop() || proof;
-      }
-      case 'tiktok':
-        return parts.pop() || proof;
-      default: return proof;
-    }
-  } catch {
-    return proof;
-  }
-}
-
-/**
  * Verify an external identity claim by fetching the proof URL and checking for npub.
  * Checks localStorage cache first, then tries external verification service,
  * then falls back to browser-based verification (GitHub only).
@@ -310,6 +277,12 @@ export async function verifyIdentityClaim(
   // Rebuild proofUrl from cleaned proof if needed
   if (cleanedProof !== identity.proof) {
     cleanedIdentity.proofUrl = config.proofUrl(identity.identity, cleanedProof);
+  }
+
+  // The service answers these with a 400 every time, so don't ask (#825)
+  const validation = validateExternalIdentityClaim({ ...cleanedIdentity, pubkey });
+  if (!validation.valid) {
+    return { verified: false, error: validation.error };
   }
 
   // Check localStorage cache first (skip 'manual' so verifyer service gets a chance)
@@ -408,6 +381,11 @@ async function verifyViaService(
       signal: AbortSignal.timeout(API_CONFIG.verificationService.timeout),
     });
 
+    // A 400 is the service rejecting the claim itself, not an outage. Returning
+    // it as a result lets the caller cache it instead of asking on every view.
+    if (response.status === 400) {
+      return { verified: false, error: 'Claim rejected by the verification service' };
+    }
     if (!response.ok) return null;
 
     const data = await response.json();

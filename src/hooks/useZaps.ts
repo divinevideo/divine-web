@@ -229,6 +229,7 @@ export function useZaps(
       // The wallet as it is now. The one this was rendered with may predate
       // the check above, when the account had no wallet yet.
       const wallet = await openWallet();
+      if (wallet === 'account-changed') return refuse('unknown');
 
       // An earlier nutzap to this target that was never heard back from comes
       // first, whatever the balance is now: it may already have gone through.
@@ -371,6 +372,7 @@ export function useZaps(
       }
       if (target) {
         const wallet = await openWallet();
+        if (wallet === 'account-changed') return refuse('unknown');
         const earlier = wallet ? await wallet.settleEarlierNutzap(target) : null;
         if (earlier?.status === 'paid') {
           setIssuedInvoice(null);

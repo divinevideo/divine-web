@@ -3,11 +3,14 @@
 
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { API_CONFIG } from '@/config/api';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
-import { debugLog } from '@/lib/debug';
+import { canAttemptFunnelcake, isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
+import { funnelcakeRequest } from '@/lib/funnelcakeClient';
 import { looksLikeSecretKey } from '@/lib/searchUtils';
 
 const PAGE_SIZE = 50;
+// A page can take several seconds, and a timeout counts against the shared
+// circuit breaker, so wait longer than the default 5 seconds
+const FOLLOW_LIST_TIMEOUT_MS = 15_000;
 
 interface FollowersResponse {
   pubkeys: string[];
@@ -16,6 +19,9 @@ interface FollowersResponse {
   has_more: boolean;
   query?: string;
 }
+
+/** The list arrives as `pubkeys`, as `followers`, or as a bare array. */
+type FollowListPayload = Partial<Omit<FollowersResponse, 'has_more'>> & { followers?: string[] };
 
 /**
  * Fetch followers for a user with pagination
@@ -26,27 +32,15 @@ async function fetchUserFollowers(
   options: { limit?: number; offset?: number; query?: string },
   signal?: AbortSignal
 ): Promise<FollowersResponse> {
-  const params = new URLSearchParams();
-  if (options.limit) params.set('limit', String(options.limit));
-  if (options.offset) params.set('offset', String(options.offset));
-  if (options.query) params.set('q', options.query);
-
-  const url = `${apiUrl}/api/users/${pubkey}/followers?${params}`;
-  debugLog(`[useFollowers] Fetching: ${url}`);
-
-  const response = await fetch(url, {
-    signal,
-    headers: { 'Accept': 'application/json' },
-  });
-
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
-  }
-
-  const data = await response.json();
+  const payload = await funnelcakeRequest<string[] | FollowListPayload>(apiUrl, `/api/users/${pubkey}/followers`, {
+    limit: options.limit || undefined,
+    offset: options.offset || undefined,
+    q: options.query || undefined,
+  }, signal, FOLLOW_LIST_TIMEOUT_MS);
 
   // Handle different response formats
-  const pubkeys = Array.isArray(data) ? data : (data.pubkeys || data.followers || []);
+  const data: FollowListPayload = Array.isArray(payload) ? { pubkeys: payload } : payload;
+  const pubkeys = data.pubkeys || data.followers || [];
 
   if (options.query && data.query !== options.query) {
     throw new Error('Follow-list search unavailable');
@@ -95,7 +89,7 @@ export function useFollowers(pubkey: string, query = '') {
       return totalFetched;
     },
     initialPageParam: 0,
-    enabled: !!pubkey && !isSecretKeyQuery && isFunnelcakeAvailable(apiUrl),
+    enabled: !!pubkey && !isSecretKeyQuery && canAttemptFunnelcake(apiUrl),
     staleTime: 60000, // 1 minute
     gcTime: 300000, // 5 minutes
   });
