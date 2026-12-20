@@ -701,6 +701,27 @@ describe('VideoPlayer', () => {
       await waitFor(() => expect(getVideo(container).getAttribute('src')).toBe(manifest));
     });
 
+    it('skips the failed primary HLS URL when an alternate MP4 is available', async () => {
+      const manifest = 'https://example.com/primary.m3u8';
+      const mp4 = 'https://example.com/alternate.mp4';
+      const onError = vi.fn();
+      mockBuiltInHls();
+
+      const { container } = render(
+        <VideoPlayer videoId="native-alternate-mp4" src={manifest} hlsUrl={manifest}
+          fallbackUrls={[mp4]} onError={onError} />
+      );
+      const video = getVideo(container);
+      await waitFor(() => expect(video.getAttribute('src')).toBe(manifest));
+
+      fireEvent.error(video);
+
+      await waitFor(() => expect(video.getAttribute('src')).toBe(mp4));
+      expect(onError).not.toHaveBeenCalled();
+      fireEvent.error(video);
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    });
+
     it.each([[422, '7e'], [500, '8e'], [200, '9e']])('reports the failure when built-in HLS fails for a video with only a stream (check answers %i)', async (status, hashByte) => {
       const manifest = `https://media.divine.video/${hashByte.repeat(32)}/hls/master.m3u8`;
       const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
