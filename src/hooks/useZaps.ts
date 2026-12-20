@@ -313,7 +313,9 @@ export function useZaps(
       if (stillAllowed !== 'allowed') return refuse(stillAllowed);
 
       const nwcConnection = getActiveConnection();
+      let triedNwc = false;
       if (nwcConnection?.connectionString && nwcConnection.isConnected) {
+        triedNwc = true;
         try {
           await sendPayment(nwcConnection, newInvoice);
           return succeed(t('zapDialog.zappedDescription', { amount }));
@@ -330,6 +332,12 @@ export function useZaps(
       }
 
       if (webln) {
+        // NWC can take a while to fail, and the account may have been
+        // restricted meanwhile, so the answer above is checked again.
+        if (triedNwc) {
+          const allowedAfterNwc = await confirmStanding();
+          if (allowedAfterNwc !== 'allowed') return refuse(allowedAfterNwc);
+        }
         try {
           await webln.sendPayment(newInvoice);
           return succeed(t('zapDialog.zappedDescription', { amount }));

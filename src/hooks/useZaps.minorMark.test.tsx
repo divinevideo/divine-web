@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebLNProvider } from 'webln';
 
 import { resetCashuWallets } from '@/hooks/useCashuWallet';
+import { NwcPaymentError } from '@/lib/zaps/nwcOutcome';
 import { useZaps } from './useZaps';
 
 const CREATOR = 'cc'.repeat(32);
@@ -196,6 +197,46 @@ describe('a zap under way when the account is marked as a minor', () => {
     expect(onSuccess).not.toHaveBeenCalled();
     // Refused as a check that could not be made: the verdict was not readable.
     expect(toastTitles()).toEqual(['zapDialog.checkFailedTitle']);
+  });
+
+  it('pays nothing through WebLN when the mark arrives while NWC tries and fails', async () => {
+    const nwc = hold(undefined);
+    mocks.nwcSendPayment.mockImplementation(async () => {
+      await nwc.step();
+      throw new NwcPaymentError('Insufficient balance in connected wallet.', 'failed', 'INSUFFICIENT_BALANCE');
+    });
+    const webln = { sendPayment: vi.fn(async () => ({ preimage: 'pre' })) } as unknown as WebLNProvider;
+    const { result, rerender, onSuccess } = setup(webln);
+
+    let zapping!: Promise<void>;
+    act(() => {
+      zapping = result.current.zap(21, '');
+    });
+    await waitFor(() => expect(nwc.reached).toHaveBeenCalled());
+    mocks.minor = { isKnown: true, state: 'protected' };
+    rerender();
+    await act(async () => {
+      nwc.release();
+      await zapping;
+    });
+
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(result.current.invoice).toBeNull();
+    expect(toastTitles()).toEqual(['zapDialog.nwcFailedTitle', 'zapDialog.pausedTitle']);
+  });
+
+  it('still moves on to WebLN after NWC fails when nothing has changed', async () => {
+    mocks.nwcSendPayment.mockRejectedValue(
+      new NwcPaymentError('Insufficient balance in connected wallet.', 'failed', 'INSUFFICIENT_BALANCE'),
+    );
+    const webln = { sendPayment: vi.fn(async () => ({ preimage: 'pre' })) } as unknown as WebLNProvider;
+    const { result, onSuccess } = setup(webln);
+
+    await act(() => result.current.zap(21, ''));
+
+    expect(webln.sendPayment).toHaveBeenCalledWith('lnbc1invoice');
+    expect(onSuccess).toHaveBeenCalled();
   });
 
   it('pays nothing through WebLN on a retry when the mark arrives between its two checks', async () => {
