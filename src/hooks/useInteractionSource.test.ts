@@ -20,20 +20,15 @@ vi.mock('@/hooks/useAppContext', () => ({
 
 describe('useInteractionSource', () => {
   it.each([
-    ['asks the main relay first', [], MAIN, [SECOND, CUSTOM, PRESETS[1], PRESETS[2]]],
-    ['asks the next enabled relay when the main one is off', [MAIN], SECOND, [CUSTOM, PRESETS[1], PRESETS[2]]],
-    ['asks a built-in relay when every configured one is off', [MAIN, SECOND, CUSTOM], PRESETS[1], [PRESETS[2]]],
-    ['falls back to the main relay when every relay is off', [SECOND, CUSTOM, ...PRESETS], MAIN, []],
-  ])('%s', (_name, disabledPresetUrls, mainRelayUrl, otherRelayUrls) => {
+    ['asks the main relay first', [], MAIN, [SECOND, CUSTOM], [PRESETS[1], PRESETS[2]]],
+    ['asks the next enabled relay when the main one is off', [MAIN], SECOND, [CUSTOM], [PRESETS[1], PRESETS[2]]],
+    ['leaves out a built-in relay that is off', [PRESETS[1]], MAIN, [SECOND, CUSTOM], [PRESETS[2]]],
+    ['asks a built-in relay when every configured one is off', [MAIN, SECOND, CUSTOM], PRESETS[1], [PRESETS[2]], []],
+    ['falls back to the main relay when every relay is off', [SECOND, CUSTOM, ...PRESETS], MAIN, [], []],
+  ])('%s', (_name, disabledPresetUrls, mainRelayUrl, otherRelayUrls, builtInRelayUrls) => {
     config.value = { relayUrl: MAIN, relayUrls: [MAIN, SECOND], customRelayUrls: [CUSTOM], disabledPresetUrls };
     const { result } = renderHook(() => useInteractionSource());
-    expect(result.current).toMatchObject({ mainRelayUrl, otherRelayUrls });
-  });
-
-  it('also reads the built-in relays with the default settings, since likes are sent there', () => {
-    config.value = { relayUrl: MAIN, relayUrls: [MAIN], disabledPresetUrls: [PRESETS[2]] };
-    const { result } = renderHook(() => useInteractionSource());
-    expect(result.current).toMatchObject({ mainRelayUrl: MAIN, otherRelayUrls: [PRESETS[1]] });
+    expect(result.current).toMatchObject({ mainRelayUrl, otherRelayUrls, builtInRelayUrls });
   });
 
   it('asks a built-in relay with the default settings and the main relay off', () => {

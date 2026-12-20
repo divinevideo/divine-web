@@ -13,10 +13,13 @@ export function useInteractionSource(): InteractionSource {
 
   return useMemo(() => {
     const disabled = new Set(disabledPresetUrls ?? []);
-    // Likes are also sent to the built-in relays, and any one of them may be the only one to accept.
-    const urls = [relayUrl, ...(relayUrls ?? []), ...(customRelayUrls ?? []), ...(presetRelays ?? []).map(({ url }) => url)];
-    const enabledUrls = [...new Set(urls)].filter((url) => !disabled.has(url));
-    const [mainRelayUrl = relayUrl, ...otherRelayUrls] = enabledUrls;
-    return { nostr, mainRelayUrl, otherRelayUrls };
+    const enabled = (urls: string[]) => [...new Set(urls)].filter((url) => !disabled.has(url));
+    const configuredUrls = enabled([relayUrl, ...(relayUrls ?? []), ...(customRelayUrls ?? [])]);
+    const builtInUrls = enabled((presetRelays ?? []).map(({ url }) => url));
+    // With all configured ones off, likes still go to the built-in relays, so ask there.
+    const readUrls = configuredUrls.length > 0 ? configuredUrls : builtInUrls;
+    const [mainRelayUrl = relayUrl, ...otherRelayUrls] = readUrls;
+    const builtInRelayUrls = builtInUrls.filter((url) => !readUrls.includes(url));
+    return { nostr, mainRelayUrl, otherRelayUrls, builtInRelayUrls };
   }, [nostr, relayUrl, relayUrls, customRelayUrls, disabledPresetUrls, presetRelays]);
 }

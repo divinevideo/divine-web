@@ -12,9 +12,7 @@ import { debugLog } from '@/lib/debug';
 import { buildVideoLikeTags, videoReference } from '@/lib/buildVideoLikeTags';
 import { getRecentLikeAction, setRecentLikeAction, type RecentLikeAction } from '@/lib/recentLikeActions';
 import { emptySocialMetrics, type VideoSocialMetrics } from '@/lib/videoSocialMetrics';
-import { readOneVideoInteractions, videoUserInteractionsKey } from '@/lib/videoUserInteractions';
-
-const PENDING_LIKE_EVENT_ID = 'pending';
+import { findLikeOnBuiltInRelays, readOneVideoInteractions, videoUserInteractionsKey } from '@/lib/videoUserInteractions';
 
 // Shared by every like button: the same video can be on screen in more than one place.
 const inFlightToggles = new Set<string>();
@@ -49,6 +47,7 @@ export function useOptimisticLike() {
   }: OptimisticLikeParams) => {
     // Versions of an edited video share their likes, so they share the lock and the last action too.
     const reference = videoReference({ videoId, videoPubkey, vineId });
+    const video = { id: videoId, pubkey: videoPubkey, vineId };
     const lockKey = `${userPubkey}:${reference}`;
     if (inFlightToggles.has(lockKey)) {
       debugLog('Ignoring like toggle while one is in flight:', videoId);
@@ -79,9 +78,7 @@ export function useOptimisticLike() {
       if (!current) {
         try {
           // Not the query the cards use: its retries would keep the tap waiting.
-          const found = await readOneVideoInteractions(
-            source, { id: videoId, pubkey: videoPubkey, vineId }, userPubkey,
-          );
+          const found = await readOneVideoInteractions(source, video, userPubkey);
           current = queryClient.setQueryData<UserInteractions>(interactionsKey, (latest) => {
             // Another read may have finished meanwhile. A like either of them found is there.
             const liked = [found, latest].find((read) => read?.hasLiked);
@@ -97,16 +94,35 @@ export function useOptimisticLike() {
       }
 
       const before = current;
-      const previousAction = getRecentLikeAction(userPubkey, reference);
-      if (previousAction && previousAction.hasLiked !== before.hasLiked) {
-        // Already done on another version of this video. Only this heart was behind.
-        show({ ...before, ...previousAction }, previousAction);
+      const recent = getRecentLikeAction(userPubkey, reference);
+      const removedLikeIds = recent?.removedLikeIds ?? [];
+      const isAlreadyDone = before.hasLiked
+        ? !recent?.hasLiked && !!before.likeEventId && removedLikeIds.includes(before.likeEventId)
+        : recent?.hasLiked;
+      if (recent && isAlreadyDone) {
+        // Done on another version of this video. Only this heart was behind.
+        show({ ...before, hasLiked: recent.hasLiked, likeEventId: recent.likeEventId }, recent);
         return;
       }
-      const previousMetrics = queryClient.getQueryData<VideoSocialMetrics>(metricsKey);
-      const showAction = (action: RecentLikeAction) => show({ ...before, ...action }, action);
 
-      showAction({ hasLiked: !before.hasLiked, likeEventId: before.hasLiked ? null : PENDING_LIKE_EVENT_ID });
+      const likeToRemove = before.hasLiked ? (recent?.likeEventId ?? before.likeEventId) : null;
+      const previousMetrics = queryClient.getQueryData<VideoSocialMetrics>(metricsKey);
+      const showAction = (likeEventId: string | null, pendingOn?: string) => {
+        const action = {
+          hasLiked: !before.hasLiked,
+          likeEventId,
+          pendingOn,
+          removedLikeIds: likeToRemove ? [...removedLikeIds, likeToRemove] : removedLikeIds,
+        };
+        show({ ...before, hasLiked: action.hasLiked, likeEventId }, action);
+      };
+      // Only the like: other counts may have loaded or changed since.
+      const restoreLikeCount = () => queryClient.setQueryData<VideoSocialMetrics>(
+        metricsKey,
+        (latest = emptySocialMetrics()) => ({ ...latest, likeCount: previousMetrics?.likeCount ?? 0 }),
+      );
+
+      showAction(null, videoId);
       queryClient.setQueryData<VideoSocialMetrics>(metricsKey, (old = emptySocialMetrics()) => ({
         ...old,
         likeCount: Math.max(0, (old.likeCount || 0) + (before.hasLiked ? -1 : 1)),
@@ -114,33 +130,38 @@ export function useOptimisticLike() {
 
       try {
         if (before.hasLiked) {
-          if (before.likeEventId) {
+          if (likeToRemove) {
             await publishEvent({
               kind: 5, // Delete event (NIP-09)
               content: 'Unliked',
-              tags: [['e', before.likeEventId]],
+              tags: [['e', likeToRemove]],
               expectedPubkey: userPubkey,
             });
           }
+          showAction(null);
           toast({ title: t('videoPage.unlikedTitle'), description: t('videoPage.unlikedDescription') });
         } else {
+          if (source.builtInRelayUrls.length > 0) {
+            const existingLikeId = await findLikeOnBuiltInRelays(source, video, userPubkey);
+            if (existingLikeId) {
+              showAction(existingLikeId);
+              restoreLikeCount();
+              return;
+            }
+          }
           const event = await publishEvent({
             kind: 7, // Reaction event
             content: '+',
             tags: buildVideoLikeTags({ videoId, videoPubkey, vineId }),
             expectedPubkey: userPubkey,
           });
-          showAction({ hasLiked: true, likeEventId: event.id });
+          showAction(event.id);
           toast({ title: t('videoPage.likedTitle'), description: t('videoPage.likedDescription') });
         }
       } catch (error) {
         console.error('Failed to toggle like:', error);
-        show(before, previousAction);
-        // Only the like: other counts may have loaded or changed since.
-        queryClient.setQueryData<VideoSocialMetrics>(metricsKey, (latest = emptySocialMetrics()) => ({
-          ...latest,
-          likeCount: previousMetrics?.likeCount ?? 0,
-        }));
+        show(before, recent);
+        restoreLikeCount();
         showFailure(before.hasLiked);
       }
     } finally {

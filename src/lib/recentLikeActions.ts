@@ -1,14 +1,16 @@
 // ABOUTME: Remembers the likes and unlikes made in this tab for a few minutes
 // ABOUTME: The relay serves a new event minutes after accepting it, so reads alone would undo them
 
-import type { UserInteractions } from '@/types/video';
-
 /** Comfortably longer than the relay takes to serve an event it has accepted (about 150 s). */
 const REMEMBER_MS = 10 * 60 * 1000;
 
 export interface RecentLikeAction {
   hasLiked: boolean;
   likeEventId: string | null;
+  /** The video whose button is still publishing this. Other versions of it ignore the action until it is done. */
+  pendingOn?: string;
+  /** Likes taken back in this tab, which the relay may still serve. */
+  removedLikeIds?: string[];
 }
 
 const recentActions = new Map<string, RecentLikeAction & { at: number }>();
@@ -40,16 +42,7 @@ export function getRecentLikeAction(userPubkey: string, videoRef: string): Recen
     recentActions.delete(key);
     return undefined;
   }
-  return { hasLiked: action.hasLiked, likeEventId: action.likeEventId };
-}
-
-/** What a relay read says, corrected by what the viewer just did here. */
-export function withRecentLikeAction(
-  userPubkey: string,
-  videoRef: string,
-  interactions: UserInteractions,
-): UserInteractions {
-  return { ...interactions, ...getRecentLikeAction(userPubkey, videoRef) };
+  return action;
 }
 
 export function resetRecentLikeActions(): void {

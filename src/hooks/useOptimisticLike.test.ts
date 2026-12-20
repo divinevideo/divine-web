@@ -36,7 +36,7 @@ const { mainRelay, nostrQuery, source } = vi.hoisted(() => {
       },
     }),
   };
-  return { mainRelay, nostrQuery, source: { nostr, mainRelayUrl: 'wss://main.example', otherRelayUrls: [] as string[] } };
+  return { mainRelay, nostrQuery, source: { nostr, mainRelayUrl: 'wss://main.example', otherRelayUrls: [] as string[], builtInRelayUrls: [] as string[] } };
 });
 
 vi.mock('@/hooks/useInteractionSource', () => ({
@@ -86,6 +86,7 @@ describe('useOptimisticLike', () => {
     mainRelay.read.mockReset().mockResolvedValue([]);
     nostrQuery.mockReset().mockResolvedValue([]);
     source.otherRelayUrls = [];
+    source.builtInRelayUrls = [];
     resetRecentLikeActions();
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -438,7 +439,7 @@ describe('useOptimisticLike', () => {
 
     expect(queryClient.getQueryData(iKey)).toMatchObject({
       hasLiked: true,
-      likeEventId: 'pending',
+      likeEventId: null,
     });
     expect(queryClient.getQueryData(mKey)).toMatchObject({ likeCount: 3 });
 
@@ -456,7 +457,7 @@ describe('useOptimisticLike', () => {
     expect(publishAsync).toHaveBeenCalledTimes(1);
     expect(queryClient.getQueryData(iKey)).toMatchObject({
       hasLiked: true,
-      likeEventId: 'pending',
+      likeEventId: null,
     });
     expect(queryClient.getQueryData(mKey)).toMatchObject({ likeCount: 3 });
 
@@ -785,11 +786,85 @@ describe('useOptimisticLike', () => {
       expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: false, likeEventId: null });
     });
 
+    const readEdited = async () => (await readVideoInteractions(
+      source as unknown as InteractionSource,
+      VIEWER_PK,
+      [{ id: EDITED_ID, pubkey: AUTHOR_PK, vineId: VINE_ID }],
+      new AbortController().signal,
+    )).get(EDITED_ID)!;
+
+    it.each([
+      ['goes through', true],
+      ['fails', false],
+    ])('does not show a like on the other version until it %s', async (_name, succeeds) => {
+      const { queryClient, tap } = setUp();
+      publishAsync.mockImplementationOnce(async () => {
+        queryClient.setQueryData(editedKey, await readEdited());
+        if (!succeeds) throw new Error('relay error');
+        return { id: 'signed-like-id' };
+      });
+
+      await tap(VIDEO_ID);
+
+      expect(queryClient.getQueryData(editedKey)).toEqual(NOT_LIKED);
+      await expect(readEdited()).resolves.toMatchObject({ hasLiked: succeeds, likeEventId: succeeds ? 'signed-like-id' : null });
+    });
+
+    it('can still unlike an older like that only names the first version', async () => {
+      const { queryClient, tap } = setUp();
+      queryClient.setQueryData(interactionsKey(), { ...NOT_LIKED, hasLiked: true, likeEventId: 'earlier-like' });
+      await tap(EDITED_ID);
+      await tap(EDITED_ID);
+      await tap(VIDEO_ID);
+      expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'earlier-like']] }));
+    });
+
     it('keeps two videos without a coordinate apart', async () => {
       const { tap } = setUp();
       await tap(VIDEO_ID, null);
       await tap(EDITED_ID, null);
       expect(publishAsync).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('when likes are also sent to built-in relays that feeds do not read', () => {
+    function setUp() {
+      const { queryClient, Wrapper } = createHarness();
+      source.builtInRelayUrls = ['wss://built-in.example'];
+      queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+      queryClient.setQueryData(metricsKey(VINE_ID), { likeCount: 4 });
+      const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+      return { queryClient, tap: () => act(async () => { await result.current.toggleLike(TAP); }) };
+    }
+
+    it('asks them before liking, and only fills in the heart when one has the like', async () => {
+      nostrQuery.mockImplementation(ofKind(7, [likeOnRelay]));
+      const { queryClient, tap } = setUp();
+      await tap();
+
+      expect(nostrQuery.mock.calls[0][1]).toMatchObject({ relays: ['wss://built-in.example'] });
+      expect(publishAsync).not.toHaveBeenCalled();
+      expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'earlier-like' });
+      expect(queryClient.getQueryData(metricsKey(VINE_ID))).toMatchObject({ likeCount: 4 });
+    });
+
+    it('likes when the one they have was deleted, even if only the main relay knows', async () => {
+      nostrQuery.mockImplementation(ofKind(7, [likeOnRelay]));
+      mainRelay.read.mockImplementation(ofKind(5, [{ ...likeOnRelay, id: 'deletion', kind: 5, tags: [['e', 'earlier-like']] }]));
+      const { tap } = setUp();
+      await tap();
+      expect(publishAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it('likes when they fail, and shows the like while it asks', async () => {
+      const { queryClient, tap } = setUp();
+      nostrQuery.mockImplementation(async () => {
+        expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true });
+        throw new Error('down');
+      });
+      await tap();
+      expect(nostrQuery).toHaveBeenCalled();
+      expect(publishAsync).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -33,6 +33,7 @@ function makeSource(options: {
   return {
     mainRelayUrl: 'wss://main.example',
     otherRelayUrls: options.others ? ['wss://other.example'] : [],
+    builtInRelayUrls: [],
     nostr: {
       query: vi.fn(async (filters) => matching(await options.others?.() ?? [], filters)),
       relay: () => ({
@@ -135,6 +136,7 @@ describe('readVideoInteractions', () => {
       return {
         mainRelayUrl: 'wss://main.example',
         otherRelayUrls: other ? ['wss://empty.example', 'wss://other.example'] : [],
+        builtInRelayUrls: [],
         nostr: {
           query: vi.fn(async (filters, options) =>
             options?.relays?.includes('wss://other.example') ? answer(other ?? [], filters) : []),
@@ -150,6 +152,15 @@ describe('readVideoInteractions', () => {
 
     it('keeps reading until it reaches an older like', async () => {
       expect((await read(limitedSource([...dislikes, oldLike]))).get('v1')?.likeEventId).toBe('old-like');
+    });
+
+    it('misses none when a like can match by id, by coordinate or both', async () => {
+      const videos = Array.from({ length: 160 }, (_, i) => ({ id: `video-${i}`, pubkey: 'author', vineId: `vine-${i}` }));
+      const likes = videos.map(({ id, vineId }, i) => at(1_000 - i, event(`like-${i}`, 7, [
+        ['e', id], ...(i % 5 === 0 ? [] : [['a', `34236:author:${vineId}`]]),
+      ])));
+      const interactions = await readVideoInteractions(limitedSource(likes), VIEWER, videos, new AbortController().signal);
+      expect([...interactions].filter(([, { hasLiked }]) => !hasLiked)).toEqual([]);
     });
 
     it('does so on the other relays too', async () => {

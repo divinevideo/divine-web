@@ -21,7 +21,7 @@ const { read, source } = vi.hoisted(() => {
       },
     }),
   };
-  return { read, source: { nostr, mainRelayUrl: 'wss://main.example', otherRelayUrls: [] } };
+  return { read, source: { nostr, mainRelayUrl: 'wss://main.example', otherRelayUrls: [], builtInRelayUrls: [] } };
 });
 
 vi.mock('@/hooks/useInteractionSource', () => ({ useInteractionSource: () => source }));

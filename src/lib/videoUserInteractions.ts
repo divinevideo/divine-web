@@ -8,7 +8,7 @@ import { matchFilter } from 'nostr-tools';
 import { readUntilEose, type RelaySource } from '@/lib/cashu/relayRead';
 import { videoReference } from '@/lib/buildVideoLikeTags';
 import { debugLog } from '@/lib/debug';
-import { withRecentLikeAction } from '@/lib/recentLikeActions';
+import { getRecentLikeAction } from '@/lib/recentLikeActions';
 import type { UserInteractions } from '@/types/video';
 
 const READ_TIMEOUT_MS = 5_000;
@@ -27,6 +27,14 @@ export interface InteractionSource {
   mainRelayUrl: string;
   /** Relays that can add what the main one is missing, but are not waited for. */
   otherRelayUrls: string[];
+  /** More relays that likes are sent to. Asked only before a like goes out, not told what a feed shows. */
+  builtInRelayUrls: string[];
+}
+
+/** Where to read. With a null `main`, nothing decides and every relay only adds what it has. */
+interface ReadRelays {
+  main: string | null;
+  others: string[];
 }
 
 export interface InteractionTarget {
@@ -39,49 +47,66 @@ export function noInteractions(): UserInteractions {
   return { hasLiked: false, hasReposted: false, likeEventId: null, repostEventId: null };
 }
 
-/** Adds every match to `found`, page by page. Rejects when it could not reach the oldest. */
-async function readAllPages(
-  readPage: (filters: NostrFilter[]) => Promise<NostrEvent[]>,
-  filters: NostrFilter[],
-  found: Map<string, NostrEvent>,
-  signal: AbortSignal,
-): Promise<void> {
+type ReadPage = (filters: NostrFilter[]) => Promise<NostrEvent[]>;
+
+/** Reads one filter page by page. Rejects when it could not reach the oldest match. */
+async function readToOldest(filter: NostrFilter, readPage: ReadPage): Promise<void> {
   const seen = new Set<string>();
-  let remaining = filters.map((filter): NostrFilter => ({ ...filter, limit: PAGE_SIZE }));
+  let until = filter.until;
   for (let page = 0; page < MAX_PAGES; page += 1) {
-    signal.throwIfAborted();
-    const events = await readPage(remaining);
-    const isNew = events.some((event) => !seen.has(event.id));
-    for (const event of events) {
-      seen.add(event.id);
-      found.set(event.id, event);
-    }
-    remaining = remaining.flatMap((filter) => {
-      const times = events.filter((event) => matchFilter(filter, event)).map((event) => event.created_at);
-      return times.length < PAGE_SIZE ? [] : [{ ...filter, until: Math.min(...times) }];
-    });
-    if (remaining.length === 0) return;
-    if (!isNew) break;
+    const events = await readPage([until === undefined ? filter : { ...filter, until }]);
+    if (events.length < PAGE_SIZE) return;
+    if (events.every((event) => seen.has(event.id))) break;
+    events.forEach((event) => seen.add(event.id));
+    until = Math.min(...events.map((event) => event.created_at));
   }
   throw new Error('Too many events to read them all');
 }
 
+/** Adds every match on one relay to `found`. */
+async function readAll(
+  readPage: ReadPage,
+  filters: NostrFilter[],
+  found: Map<string, NostrEvent>,
+  signal: AbortSignal,
+): Promise<void> {
+  const readInto: ReadPage = async (page) => {
+    signal.throwIfAborted();
+    const events = await readPage(page);
+    events.forEach((event) => found.set(event.id, event));
+    return events;
+  };
+
+  const limited = filters.map((filter): NostrFilter => ({ ...filter, limit: PAGE_SIZE }));
+  const events = await readInto(limited);
+  // One request is nearly always enough. Where it isn't, each filter is read on its own: in a
+  // shared answer, matches of one filter hide how far the relay got with another.
+  for (const filter of limited) {
+    const isFull = events.filter((event) => matchFilter(filter, event)).length >= PAGE_SIZE;
+    if (isFull) await readToOldest(filter, readInto);
+  }
+}
+
 async function readOwnEvents(
-  { nostr, mainRelayUrl, otherRelayUrls }: InteractionSource,
+  nostr: InteractionSource['nostr'],
+  relays: ReadRelays,
   filters: NostrFilter[],
   signal: AbortSignal,
 ): Promise<NostrEvent[]> {
+  const { main } = relays;
   const found = new Map<string, NostrEvent>();
   const others = new AbortController();
   const othersSignal = AbortSignal.any([signal, others.signal]);
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
   // Each on its own, because a page merged from several relays can't show which of them has more.
-  const fromOthers = Promise.allSettled(otherRelayUrls.map((url) => readAllPages(
+  const fromOthers = Promise.allSettled(relays.others.map((url) => readAll(
     (page) => nostr.query(page, { relays: [url], signal: othersSignal }), filters, found, othersSignal,
   )));
 
   try {
-    await readAllPages((page) => readUntilEose(nostr, mainRelayUrl, page, signal), filters, found, signal);
+    if (main) {
+      await readAll((page) => readUntilEose(nostr, main, page, signal), filters, found, signal);
+    }
     graceTimer = setTimeout(() => others.abort(), OTHER_RELAYS_GRACE_MS);
     await fromOthers;
     return [...found.values()];
@@ -91,17 +116,17 @@ async function readOwnEvents(
   }
 }
 
-/** The viewer's reactions and reposts matching the filters, without the ones they deleted. */
-async function readLiveOwnEvents(
-  source: InteractionSource,
+/** The events the viewer has not deleted, as far as these relays know. */
+async function withoutDeleted(
+  nostr: InteractionSource['nostr'],
+  relays: ReadRelays,
   userPubkey: string,
-  filters: NostrFilter[],
+  events: NostrEvent[],
   signal: AbortSignal,
 ): Promise<NostrEvent[]> {
-  const events = await readOwnEvents(source, filters, signal);
   if (events.length === 0) return [];
 
-  const deletions = await readOwnEvents(source, [{
+  const deletions = await readOwnEvents(nostr, relays, [{
     kinds: [5],
     authors: [userPubkey],
     '#e': events.map((event) => event.id),
@@ -116,39 +141,83 @@ function referenceOf({ id, pubkey, vineId }: InteractionTarget): string {
   return videoReference({ videoId: id, videoPubkey: pubkey, vineId });
 }
 
+/** The viewer's reactions to and reposts of these videos. */
+function interactionFilters(userPubkey: string, videos: InteractionTarget[]): NostrFilter[] {
+  const filters: NostrFilter[] = [
+    { kinds: [7], authors: [userPubkey], '#e': videos.map((video) => video.id) },
+  ];
+  const coordinates = videos.filter((video) => video.vineId).map(referenceOf);
+  if (coordinates.length > 0) {
+    filters.push({ kinds: [16, 7], authors: [userPubkey], '#a': [...new Set(coordinates)] });
+  }
+  return filters;
+}
+
+function isAbout(event: NostrEvent, video: InteractionTarget): boolean {
+  const reference = referenceOf(video);
+  return event.tags.some(([name, value]) =>
+    (name === 'e' && value === video.id) || (name === 'a' && value === reference));
+}
+
+function isLike(event: NostrEvent): boolean {
+  return event.kind === 7 && LIKE_CONTENTS.includes(event.content);
+}
+
+/** What the events say about one video, corrected by what the viewer just did in this tab. */
+function interactionsFrom(events: NostrEvent[], video: InteractionTarget, userPubkey: string): UserInteractions {
+  const recent = getRecentLikeAction(userPubkey, referenceOf(video));
+  const action = recent?.pendingOn && recent.pendingOn !== video.id ? undefined : recent;
+  const found = noInteractions();
+  for (const event of events) {
+    if (!isAbout(event, video) || action?.removedLikeIds?.includes(event.id)) continue;
+    if (isLike(event)) {
+      found.hasLiked = true;
+      found.likeEventId = event.id;
+    } else if (event.kind === 16) {
+      found.hasReposted = true;
+      found.repostEventId = event.id;
+    }
+  }
+  return action?.hasLiked ? { ...found, hasLiked: true, likeEventId: action.likeEventId } : found;
+}
+
 /** What the viewer did with each video. Rejects when that could not be established. */
 export async function readVideoInteractions(
-  source: InteractionSource,
+  { nostr, mainRelayUrl, otherRelayUrls }: InteractionSource,
   userPubkey: string,
   videos: InteractionTarget[],
   signal: AbortSignal,
 ): Promise<Map<string, UserInteractions>> {
-  const addressable = videos.filter((video) => video.vineId);
-  const filters: NostrFilter[] = [
-    { kinds: [7], authors: [userPubkey], '#e': videos.map((video) => video.id) },
-  ];
-  if (addressable.length > 0) {
-    filters.push({ kinds: [16, 7], authors: [userPubkey], '#a': [...new Set(addressable.map(referenceOf))] });
-  }
-  const events = await readLiveOwnEvents(source, userPubkey, filters, signal);
+  const relays = { main: mainRelayUrl, others: otherRelayUrls };
+  const events = await withoutDeleted(
+    nostr, relays, userPubkey, await readOwnEvents(nostr, relays, interactionFilters(userPubkey, videos), signal), signal,
+  );
+  return new Map(videos.map((video) => [video.id, interactionsFrom(events, video, userPubkey)]));
+}
 
-  return new Map(videos.map((video) => {
-    const reference = referenceOf(video);
-    const found = noInteractions();
-    for (const event of events) {
-      const isAboutVideo = event.tags.some(([name, value]) =>
-        (name === 'e' && value === video.id) || (name === 'a' && value === reference));
-      if (!isAboutVideo) continue;
-      if (event.kind === 7 && LIKE_CONTENTS.includes(event.content)) {
-        found.hasLiked = true;
-        found.likeEventId = event.id;
-      } else if (event.kind === 16) {
-        found.hasReposted = true;
-        found.repostEventId = event.id;
-      }
-    }
-    return [video.id, withRecentLikeAction(userPubkey, reference, found)];
-  }));
+/**
+ * The id of a like that only a built-in relay kept, if there is one. Takes about a
+ * second at most when there is none, and says null when it can't find out.
+ */
+export async function findLikeOnBuiltInRelays(
+  { nostr, mainRelayUrl, otherRelayUrls, builtInRelayUrls }: InteractionSource,
+  video: InteractionTarget,
+  userPubkey: string,
+): Promise<string | null> {
+  const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+  const removedLikeIds = getRecentLikeAction(userPubkey, referenceOf(video))?.removedLikeIds ?? [];
+  try {
+    const events = await readOwnEvents(
+      nostr, { main: null, others: builtInRelayUrls }, interactionFilters(userPubkey, [video]), signal,
+    );
+    const likes = events.filter((event) => isLike(event) && isAbout(event, video) && !removedLikeIds.includes(event.id));
+    // The deletion may have reached only the main relay.
+    const everywhere = { main: mainRelayUrl, others: [...otherRelayUrls, ...builtInRelayUrls] };
+    return (await withoutDeleted(nostr, everywhere, userPubkey, likes, signal))[0]?.id ?? null;
+  } catch (error) {
+    debugLog('[videoUserInteractions] Could not check the built-in relays for a like:', error);
+    return null;
+  }
 }
 
 export function videoUserInteractionsKey(videoId: string, userPubkey: string | undefined) {
