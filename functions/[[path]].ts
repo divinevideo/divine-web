@@ -165,8 +165,8 @@ function injectMetaTags(html: string, meta: PageMeta, url: URL): string {
     videoId
     && path.startsWith('/video/')
     && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))
-    // Only advertise oEmbed for an author-scoped URL when its metadata resolved.
-    && (!authorParam(url) || meta.ogType === 'video.other')
+    // The oEmbed API ignores author hints and can resolve another account's d tag.
+    && !authorParam(url)
   ) {
     const videoUrl = `https://divine.video/video/${videoId}`;
     const oembedUrl = `https://relay.divine.video/api/oembed?url=${encodeURIComponent(videoUrl)}`;

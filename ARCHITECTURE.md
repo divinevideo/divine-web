@@ -294,9 +294,10 @@ both edges and in the app: the video the API returns for the event ID or `d`
 tag is used only when the named author published it. Otherwise Fastly sends
 crawlers the "Video on Divine" card and browsers the SPA shell, Cloudflare
 serves the shell, and `/embed/<id>?author=<hex>` is a 404. Fastly caches these
-pages under their own key, apart from the plain `/video/<id>` page. Any other
-`author` value is ignored, as is the parameter on `/v/` and on routes that
-already name their author.
+pages under their own key, apart from the plain `/video/<id>` page. Cloudflare
+omits the oEmbed alternate for author-held links because the oEmbed API cannot
+hold the lookup to an author. Any other `author` value is ignored, as is the
+parameter on `/v/` and on routes that already name their author.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves
