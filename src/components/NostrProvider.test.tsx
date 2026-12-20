@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => {
   const relayInstances = new Map<string, { close: ReturnType<typeof vi.fn> }>();
   // Messages the mocked NRelay1.req generator yields, in order.
   const reqScript: unknown[][] = [['EOSE']];
+  const published: number[] = [];
   const appContext = {
     config: {
       theme: 'system',
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => {
     ],
   };
 
-  return { appContext, relayInstances, resetQueries, reqScript };
+  return { appContext, relayInstances, resetQueries, reqScript, published };
 });
 
 vi.mock('@nostrify/nostrify', async (importOriginal) => {
@@ -30,7 +31,8 @@ vi.mock('@nostrify/nostrify', async (importOriginal) => {
 
   class NRelay1 {
     close = vi.fn();
-    socket = { readyState: 0, addEventListener: vi.fn() };
+    send = vi.fn();
+    socket = { readyState: 0, addEventListener: vi.fn(), removeEventListener: vi.fn() };
 
     constructor(public url: string) {
       mocks.relayInstances.set(url, this);
@@ -42,8 +44,8 @@ vi.mock('@nostrify/nostrify', async (importOriginal) => {
       }
     }
 
-    async event() {
-      return undefined;
+    async event({ kind }: { kind: number }) {
+      mocks.published.push(kind);
     }
   }
 
@@ -77,6 +79,7 @@ describe('NostrProvider', () => {
   beforeEach(() => {
     mocks.relayInstances.clear();
     mocks.resetQueries.mockClear();
+    mocks.published.length = 0;
     mocks.reqScript.length = 0;
     mocks.reqScript.push(['EOSE']);
     relayHealth.reset();
@@ -263,5 +266,28 @@ describe('NostrProvider', () => {
     const snap = relayHealth.snapshot().find((s) => s.url === 'wss://relay.divine.video');
     expect(snap?.errorCount).toBe(1);
     expect(snap?.successCount ?? 0).toBe(0);
+  });
+
+  it('keeps a view event out of the send buffer while disconnected, but not a like', async () => {
+    vi.useFakeTimers();
+    render(
+      <NostrProvider>
+        <div />
+      </NostrProvider>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    const relay = mocks.relayInstances.get('wss://relay.divine.video') as unknown as {
+      event: (event: { kind: number }, opts?: { signal?: AbortSignal }) => Promise<void>;
+    };
+    const controller = new AbortController();
+
+    const view = relay.event({ kind: 22236 }, { signal: controller.signal });
+    await relay.event({ kind: 7 });
+    controller.abort(new Error('too late'));
+
+    await expect(view).rejects.toThrow('too late');
+    expect(mocks.published).toEqual([7]);
   });
 });

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { NPool, NRelay1 } from '@nostrify/nostrify';
+import { NPool, type NostrEvent } from '@nostrify/nostrify';
 import { WebsocketEvent } from 'websocket-ts';
 import { NostrContext } from '@nostrify/react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,8 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { debugLog, verboseLog } from '@/lib/debug';
 import { createCachedNostr } from '@/lib/cachedNostr';
 import { buildEventRouter, buildReqRouter } from '@/lib/relayRouting';
+import { AwaitableRelay } from '@/lib/relaySocket';
+import { VIEW_EVENT_KIND } from '@/types/video';
 import {
   pickTopN,
   recordClose,
@@ -153,7 +155,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
     pool.current = new NPool({
       open(url: string) {
         verboseLog('[NostrProvider] Opening relay connection to:', url);
-        const relay = new NRelay1(url, {
+        const relay = new AwaitableRelay(url, {
           idleTimeout: false, // Disable idle timeout to prevent premature connection closure
           // Disabled to reduce console noise - enable for debugging relay issues
           // log: (log) => verboseLog(`[NRelay1:${log.ns}]`, log),
@@ -207,10 +209,13 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
 
         const innerEvent = relay.event.bind(relay);
         (relay as { event: typeof innerEvent }).event = async (
-          event: Parameters<typeof innerEvent>[0],
-          opts?: Parameters<typeof innerEvent>[1],
+          event: NostrEvent,
+          opts?: { signal?: AbortSignal },
         ) => {
           try {
+            // Views have a pace and a deadline. The socket's buffer knows neither, and
+            // would send every view given up on at once when the connection is back.
+            if (event.kind === VIEW_EVENT_KIND) await relay.waitUntilOpen(opts?.signal);
             await innerEvent(event, opts);
             recordPublish(url, true);
           } catch (error) {

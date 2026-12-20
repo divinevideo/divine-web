@@ -1152,7 +1152,10 @@ Divine one is turned off. They pass through
 [`src/lib/viewEventQueue.ts`](./src/lib/viewEventQueue.ts), which sends at most
 one every two seconds, keeps the ten newest waiting, pauses when the relay
 throttles, and sends up to five of the newest at once when the page is hidden. `AppRouter`
-tells it who is signed in, and it drops what is waiting when that changes.
+tells it who is signed in, and it drops what is waiting or under way when that changes.
+While the relay is disconnected, a view waits for the connection
+([`src/lib/relaySocket.ts`](./src/lib/relaySocket.ts)) instead of going into the socket's
+buffer, which would send every view already given up on at once.
 [`src/lib/cachedNostr.ts`](./src/lib/cachedNostr.ts) checks matching list
 addresses and event IDs for owner-authored kind-5 deletion requests before
 returning list events. Deletion queries target only returned list addresses
