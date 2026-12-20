@@ -165,19 +165,28 @@ export function findMatchingSsrHandoffIndex(
 export function claimSsrVideoHandoff(
   candidateUrls: readonly string[],
   videoId?: string,
+  options?: { disposeElement?: boolean },
 ): { handoff: SsrVideoHandoff; urlIndex: number } | null {
   const candidate = peekSsrVideoHandoff();
   const urlIndex = findMatchingSsrHandoffIndex(candidate, candidateUrls, videoId);
   if (!candidate || urlIndex < 0) return null;
 
   clearOrphanTimer();
+  const liveCurrentTime = candidate.element && Number.isFinite(candidate.element.currentTime)
+    ? candidate.element.currentTime
+    : candidate.currentTime;
   const claimed: SsrVideoHandoff = {
     ...candidate,
     src: resolveHandoffSrc(candidate),
+    currentTime: liveCurrentTime,
   };
   activeHandoff = null;
   if (typeof window !== 'undefined') {
     delete window.__DIVINE_SSR_VIDEO_HANDOFF__;
+  }
+  if (options?.disposeElement && claimed.element) {
+    disposeVideoElement(claimed.element);
+    delete claimed.element;
   }
   return { handoff: claimed, urlIndex };
 }

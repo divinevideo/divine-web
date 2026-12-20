@@ -1837,7 +1837,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               !isKnownAgeRestricted &&
               !requiresAuth
             ) {
-              const claimed = claimSsrVideoHandoff([currentUrl], videoId);
+              const claimed = claimSsrVideoHandoff([currentUrl], videoId, { disposeElement: true });
               const handoff = claimed?.handoff;
               if (handoff) {
                 if (Number.isFinite(handoff.currentTime) && handoff.currentTime > 0.1) {

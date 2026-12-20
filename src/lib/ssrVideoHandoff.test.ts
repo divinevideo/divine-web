@@ -251,4 +251,39 @@ describe('ssrVideoHandoff', () => {
       appendSpy.mockRestore();
     }
   });
+
+  it('disposes the parked <video> and parking host on metadata-only claim ({ disposeElement: true })', () => {
+    const root = document.createElement('div');
+    const video = document.createElement('video');
+    video.id = 'divine-ssr-video';
+    video.setAttribute('data-video-id', 'video-meta-only');
+    video.src = 'https://media.divine.video/meta-only/720p.mp4';
+    let time = 1.25;
+    Object.defineProperty(video, 'currentTime', { get: () => time, configurable: true });
+    Object.defineProperty(video, 'paused', { value: false, configurable: true });
+    const pauseSpy = vi.spyOn(video, 'pause').mockImplementation(() => {});
+    const loadSpy = vi.spyOn(video, 'load').mockImplementation(() => {});
+    root.appendChild(video);
+    document.body.appendChild(root);
+
+    captureSsrVideoHandoff(root);
+    // Simulate playback advancing while parked before the fallback player claims metadata
+    time = 2.4;
+
+    const claimed = claimSsrVideoHandoff(
+      ['https://media.divine.video/meta-only/720p.mp4'],
+      'video-meta-only',
+      { disposeElement: true },
+    );
+
+    expect(claimed).not.toBeNull();
+    expect(claimed?.handoff.currentTime).toBe(2.4);
+    expect(claimed?.handoff.element).toBeUndefined();
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+    expect(video.getAttribute('src')).toBeNull();
+    expect(document.body.contains(video)).toBe(false);
+    expect(document.querySelector('[data-divine-ssr-video-park="true"]')).toBeNull();
+    expect(peekSsrVideoHandoff()).toBeNull();
+  });
 });

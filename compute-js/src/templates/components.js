@@ -109,7 +109,12 @@ function buildSsrVideoBootstrapScript({ skipWhenLoggedIn = true, skipWhenFiltere
 }
 
 export function canPreviewFeedVideo(video) {
-  if (!video || video.age_restricted === true || video.moderation_status === 'age_restricted') {
+  if (
+    !video
+    || video.age_restricted === true
+    || video.moderation_status === 'age_restricted'
+    || video.has_content_warning === true
+  ) {
     return false;
   }
   if (!Array.isArray(video.tags)) return true;
