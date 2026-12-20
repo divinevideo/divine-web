@@ -1724,6 +1724,132 @@ describe('VideoPlayer', () => {
         delete (window as Window & { __DIVINE_SSR_VIDEO_HANDOFF__?: unknown }).__DIVINE_SSR_VIDEO_HANDOFF__;
       }
     });
+
+    it('adopts the live edge #divine-ssr-video DOM element without reloading src or re-muting an unmuted viewer', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const { useVideoPlayback } = await import('@/hooks/useVideoPlayback');
+      const setGlobalMutedSpy = vi.fn();
+      (useVideoPlayback as ReturnType<typeof vi.fn>).mockReturnValue({
+        activeVideoId: null,
+        userPausedVideoId: null,
+        setUserPaused: mockSetUserPaused,
+        registerVideo: mockRegisterVideo,
+        unregisterVideo: mockUnregisterVideo,
+        updateVideoVisibility: mockUpdateVideoVisibility,
+        globalMuted: true,
+        setGlobalMuted: setGlobalMutedSpy,
+      });
+
+      const hash = 'a'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+      const faststartUrl = `${originalUrl}/480p.mp4`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-video-1');
+      ssrVideo.src = faststartUrl;
+      ssrVideo.muted = false;
+      Object.defineProperty(ssrVideo, 'readyState', { value: 4, configurable: true });
+      Object.defineProperty(ssrVideo, 'paused', { value: false, configurable: true });
+      Object.defineProperty(ssrVideo, 'currentTime', { value: 1.4, writable: true, configurable: true });
+      const pauseSpy = vi.spyOn(ssrVideo, 'pause').mockImplementation(() => {});
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      const srcSetterSpy = vi.fn();
+      const origSrcDescriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+      Object.defineProperty(ssrVideo, 'src', {
+        get: () => faststartUrl,
+        set: (val: string) => {
+          srcSetterSpy(val);
+          origSrcDescriptor?.set?.call(ssrVideo, val);
+        },
+        configurable: true,
+      });
+
+      const onPlaybackStarted = vi.fn();
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        const { container } = render(
+          <VideoPlayer
+            videoId="adopted-video-1"
+            src={originalUrl}
+            poster="https://media.divine.video/poster.jpg"
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+            onPlaybackStarted={onPlaybackStarted}
+          />,
+        );
+
+        // React adopted the exact live DOM element instead of creating a new <video>
+        const renderedVideo = container.querySelector('video');
+        expect(renderedVideo).toBe(ssrVideo);
+        expect(renderedVideo?.id).toBe('');
+
+        // Never reassigned src, paused, or rewound currentTime
+        expect(srcSetterSpy).not.toHaveBeenCalled();
+        expect(pauseSpy).not.toHaveBeenCalled();
+        expect(ssrVideo.currentTime).toBe(1.4);
+
+        // Preserved viewer's pre-hydration unmute choice
+        expect(setGlobalMutedSpy).toHaveBeenCalledWith(false);
+        expect(ssrVideo.muted).toBe(false);
+
+        // Immediately marked loaded & playing so poster overlay stays hidden
+        const posterImg = container.querySelector('img[aria-hidden="true"]');
+        expect(posterImg?.className).toContain('opacity-0');
+        expect(onPlaybackStarted).toHaveBeenCalledTimes(1);
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
+
+    it('adopts a live #divine-ssr-video that already fell back to the original blob URL without resetting to 480p', async () => {
+      const { captureSsrVideoHandoff, releaseSsrVideoHandoff } = await import('@/lib/ssrVideoHandoff');
+      const hash = 'b'.repeat(64);
+      const originalUrl = `https://media.divine.video/${hash}`;
+
+      const root = document.createElement('div');
+      const ssrVideo = document.createElement('video');
+      ssrVideo.id = 'divine-ssr-video';
+      ssrVideo.setAttribute('data-video-id', 'adopted-fallback-1');
+      ssrVideo.src = originalUrl;
+      Object.defineProperty(ssrVideo, 'readyState', { value: 3, configurable: true });
+      Object.defineProperty(ssrVideo, 'paused', { value: false, configurable: true });
+      root.appendChild(ssrVideo);
+      document.body.appendChild(root);
+
+      const srcSetterSpy = vi.fn();
+      Object.defineProperty(ssrVideo, 'src', {
+        get: () => originalUrl,
+        set: srcSetterSpy,
+        configurable: true,
+      });
+
+      try {
+        captureSsrVideoHandoff(root);
+        root.innerHTML = '';
+
+        const { container } = render(
+          <VideoPlayer
+            videoId="adopted-fallback-1"
+            src={originalUrl}
+            isPriority={true}
+            videoData={{ isVineMigrated: true } as never}
+          />,
+        );
+
+        expect(container.querySelector('video')).toBe(ssrVideo);
+        expect(srcSetterSpy).not.toHaveBeenCalled();
+      } finally {
+        releaseSsrVideoHandoff();
+        root.remove();
+      }
+    });
   });
 
   describe('next-video warming gate', () => {

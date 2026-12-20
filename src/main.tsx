@@ -33,6 +33,7 @@ if (!syncI18n) {
 }
 
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { captureSsrVideoHandoff } from '@/lib/ssrVideoHandoff';
 import App from './App.tsx';
 import './index.css';
 
@@ -43,28 +44,6 @@ if ('serviceWorker' in navigator || 'caches' in window) {
   window.addEventListener('load', () => {
     void cleanupServiceWorkersAndCaches();
   });
-}
-
-interface DivineSsrVideoHandoff {
-  src: string;
-  currentTime: number;
-  paused: boolean;
-}
-
-type WindowWithSsrVideoHandoff = Window & {
-  __DIVINE_SSR_VIDEO_HANDOFF__?: DivineSsrVideoHandoff;
-};
-
-function captureSsrVideoHandoff(rootEl: HTMLElement): void {
-  const ssrVideo = rootEl.querySelector<HTMLVideoElement>('#divine-ssr-video');
-  if (!ssrVideo) return;
-  const src = ssrVideo.currentSrc || ssrVideo.src;
-  if (!src) return;
-  (window as WindowWithSsrVideoHandoff).__DIVINE_SSR_VIDEO_HANDOFF__ = {
-    src,
-    currentTime: Number.isFinite(ssrVideo.currentTime) ? ssrVideo.currentTime : 0,
-    paused: ssrVideo.paused,
-  };
 }
 
 function renderApp(): void {

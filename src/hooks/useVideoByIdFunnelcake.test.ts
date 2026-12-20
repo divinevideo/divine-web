@@ -1203,4 +1203,59 @@ describe('useVideoByIdFunnelcake', () => {
     expect(result.current.windowOffset).toBe(24);
     expect(result.current.videos?.map((video) => video.id)).not.toContain('video-0');
   });
+
+  it('hydrates immediately from edge window.__DIVINE_FEED__ on single-video pages and consumes it once', async () => {
+    const pubkey = 'b'.repeat(64);
+    const videoId = 'c'.repeat(64);
+    mockFetchVideoById.mockResolvedValueOnce({
+      id: videoId,
+      pubkey,
+      d_tag: 'edge-clip',
+    });
+
+    window.__DIVINE_FEED__ = {
+      videos: [{ id: videoId, pubkey, d_tag: 'edge-clip' }],
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'single';
+
+    try {
+      const { result } = renderHook(
+        () => useVideoByIdFunnelcake({ videoId }),
+        { wrapper: createWrapper() },
+      );
+
+      // Available synchronously on tick 1 with no loading skeleton
+      expect(result.current.video?.id).toBe(videoId);
+      expect(result.current.isLoading).toBe(false);
+      expect(window.__DIVINE_FEED__).toBeUndefined();
+      expect(window.__DIVINE_FEED_TYPE__).toBeUndefined();
+    } finally {
+      delete window.__DIVINE_FEED__;
+      delete window.__DIVINE_FEED_TYPE__;
+    }
+  });
+
+  it('skips edge hydration when distinguishNotFound is set for strict archive verification', () => {
+    const pubkey = 'b'.repeat(64);
+    const videoId = 'legacy-vine-id';
+    mockFetchVideoById.mockReturnValue(new Promise(() => {}));
+
+    window.__DIVINE_FEED__ = {
+      videos: [{ id: 'd'.repeat(64), pubkey, d_tag: videoId }],
+    } as never;
+    window.__DIVINE_FEED_TYPE__ = 'single';
+
+    try {
+      const { result } = renderHook(
+        () => useVideoByIdFunnelcake({ videoId, distinguishNotFound: true }),
+        { wrapper: createWrapper() },
+      );
+
+      expect(result.current.video).toBeNull();
+      expect(result.current.isInitialLookupPending).toBe(true);
+    } finally {
+      delete window.__DIVINE_FEED__;
+      delete window.__DIVINE_FEED_TYPE__;
+    }
+  });
 });

@@ -7,9 +7,26 @@ import {
   renderShell,
   serializeJsonForScript,
 } from './shell.js';
-import { navbar, discoveryTabs, videoFeed, videoGrid, videoDetail, profileHeader, footer, canPreviewFeedVideo } from './components.js';
+import {
+  navbar,
+  discoveryTabs,
+  classicVinersRow,
+  videoFeed,
+  videoGrid,
+  videoDetail,
+  profileHeader,
+  footer,
+  canPreviewFeedVideo,
+} from './components.js';
 import { HOME_DESCRIPTION, HOME_TITLE, HOT_DESCRIPTION } from '../siteCopy.js';
 import { hasAgeRestrictedContentWarning, hasAnyContentWarning, videoPageCanonicalUrl } from '../videoMetadata.js';
+
+const AGE_RESTRICTED_MEDIA_TAGS = new Set(['imeta', 'url', 'thumb', 'image', 'preview']);
+
+function sanitizeAgeRestrictedTags(tags) {
+  if (!Array.isArray(tags)) return undefined;
+  return tags.filter((tag) => Array.isArray(tag) && !AGE_RESTRICTED_MEDIA_TAGS.has(tag[0]));
+}
 
 /**
  * The path a feed page is rendered and cached under. `/index.html` is the
@@ -50,7 +67,8 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
   };
   const pageTitle = `${titleMap[feedType] || 'Videos'} - Divine`;
   const isHome = feedPagePath(pathname) === '/';
-  const currentPath = isHome ? '/' : '/discovery';
+  const currentPath = isHome ? '/' : pathname;
+  const isClassics = activeTab === 'classics';
 
   const accent = activeTab === 'hot' ? 'pink' : activeTab === 'classics' ? 'violet' : 'green';
 
@@ -60,11 +78,27 @@ export function renderFeedPage({ videos, feedType = 'trending', pathname, feedJs
     <main class="divine-main">
       <div class="divine-feed-column">
         <header class="divine-page-header">
-          <h1 class="divine-page-title">Discover</h1>
-          <p class="divine-page-subtitle">Explore videos from the network</p>
+          <div>
+            <h1 class="divine-page-title">Discover</h1>
+            <p class="divine-page-subtitle">Explore videos from the network</p>
+          </div>
+          <div class="divine-page-filters" aria-hidden="true">
+            <div class="divine-filter-row">
+              <div class="divine-filter-item">
+                <span class="divine-switch"><span class="divine-switch-thumb"></span></span>
+                <span>Verified Only</span>
+              </div>
+              ${isClassics ? `<div class="divine-filter-item">
+                <span class="divine-switch"><span class="divine-switch-thumb"></span></span>
+                <span>Unwatched only</span>
+              </div>` : ''}
+            </div>
+            ${isClassics ? '<p class="divine-filter-hint">Skip Classics you\'ve already watched</p>' : ''}
+          </div>
         </header>
         ${discoveryTabs({ activeTab })}
-        ${videoFeed(videos || [], { accent, feedType })}
+        ${isClassics ? classicVinersRow() : ''}
+        ${videoFeed(videos || [], { accent, feedType, skipWhenLoggedIn: isHome })}
       </div>
     </main>
     ${footer()}
@@ -117,7 +151,15 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
     || video.has_content_warning === true
     || hasAnyContentWarning(video.tags || video.event?.tags);
   const publicVideo = isAgeRestricted
-    ? { ...video, thumbnail: undefined, video_url: undefined, videoUrl: undefined }
+    ? {
+        ...video,
+        thumbnail: undefined,
+        video_url: undefined,
+        videoUrl: undefined,
+        blurhash: undefined,
+        sha256: undefined,
+        tags: sanitizeAgeRestrictedTags(video.tags),
+      }
     : video;
   // Warn-only content warnings keep public crawler metadata, while omitting
   // inline video and unblurred poster media from the browser body until the
@@ -133,7 +175,7 @@ export function renderVideoPage({ video, videoId, isLegacyAlias = false, staticA
   ${navbar({ currentPath: '/video' })}
   <div class="divine-content">
     <main class="divine-main">
-      ${videoDetail(detailVideo)}
+      ${videoDetail(detailVideo, { videoId })}
     </main>
     ${footer()}
   </div>

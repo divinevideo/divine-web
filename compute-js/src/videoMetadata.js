@@ -7,6 +7,12 @@ import { cleanText, truncateText } from './ogTags.js';
 
 const DIVINE_ORIGINAL_BLOB_URL = /^https:\/\/media\.divine\.video\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
 const WARN_ONLY_CONTENT_WARNING_LABELS = new Set(['flashing-lights', 'spoiler', 'misleading']);
+const OMITTED_HYDRATION_TAGS = new Set(['proofmode', 'device_attestation']);
+
+function compactEventTagsForHydration(tags) {
+  if (!Array.isArray(tags)) return [];
+  return tags.filter((tag) => Array.isArray(tag) && !OMITTED_HYDRATION_TAGS.has(tag[0]));
+}
 
 export function hasAnyContentWarning(tags) {
   if (!Array.isArray(tags)) return false;
@@ -231,26 +237,53 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
     || stats.moderation_status === 'age_restricted'
     || hasAgeRestrictedContentWarning(event.tags);
 
+  const authorName = cleanText(getTag('author')) || cleanText(stats.author_name) || '';
+  const authorAvatar = cleanText(stats.author_avatar) || '';
+  const originExternalId = getVineExternalId(event);
+  const platformTag = getTag('platform');
+  const dTag = getTag('d') || null;
+  const embeddedLikes = parsePositiveCount(stats.embedded_likes);
+  const embeddedComments = parsePositiveCount(stats.embedded_comments);
+  const embeddedReposts = parsePositiveCount(stats.embedded_reposts);
+  const views = parsePositiveCount(stats.views);
+
   return {
     id: typeof event.id === 'string' ? event.id : null,
+    pubkey: typeof event.pubkey === 'string' ? event.pubkey : null,
+    kind: typeof event.kind === 'number' ? event.kind : SHORT_VIDEO_KIND,
+    d_tag: dTag,
     title: title || 'Video on Divine',
+    content: typeof event.content === 'string' ? event.content : '',
     description,
     thumbnail: imeta.image || defaultOgImage,
-    authorName: cleanText(getTag('author')) || cleanText(stats.author_name) || '',
-    authorAvatar: cleanText(stats.author_avatar) || '',
+    authorName,
+    authorAvatar,
+    author_name: authorName,
+    author_avatar: authorAvatar,
     reactions: stats.reactions || 0,
     comments: stats.comments || 0,
-    reposts: parsePositiveCount(stats.reposts) || parsePositiveCount(stats.embedded_reposts),
+    reposts: parsePositiveCount(stats.reposts) || embeddedReposts,
+    embedded_likes: embeddedLikes,
+    embedded_comments: embeddedComments,
+    embedded_reposts: embeddedReposts,
+    views,
     loops: parsePositiveCount(stats.embedded_loops) || parsePositiveCount(stats.loops) || parsePositiveCount(getTag('loops')) || parsePositiveCount(getTag('loop_count')),
     videoUrl: imeta.url || null,
+    video_url: imeta.url || null,
     videoMime: imeta.m || null,
     videoWidth: videoWidth || null,
     videoHeight: videoHeight || null,
     imageWidth: imageW || null,
     imageHeight: imageH || null,
-    originExternalId: getVineExternalId(event),
+    dim: imeta.dim || null,
+    blurhash: imeta.blurhash || null,
+    sha256: imeta.x || null,
+    platform: platformTag || (originExternalId ? 'vine' : undefined),
+    classic: originExternalId ? true : undefined,
+    originExternalId,
     created_at: createdAt,
     age_restricted: ageRestricted,
     has_content_warning: hasAnyContentWarning(event.tags),
+    tags: compactEventTagsForHydration(event.tags),
   };
 }

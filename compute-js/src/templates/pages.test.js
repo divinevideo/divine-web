@@ -424,4 +424,108 @@ describe('edge page templates', () => {
 
     document.body.innerHTML = '';
   });
+
+  it('aligns feed chrome with the real app (sidebar login & badges, ClassicVinersRow, mobile bottom nav, and working pre-hydration mute toggle)', () => {
+    const hash = '5'.repeat(64);
+    const html = renderFeedPage({
+      videos: [
+        {
+          id: 'vid-align',
+          title: 'Aligned clip',
+          thumbnail: 'https://media.divine.video/thumb-align.jpg',
+          video_url: `https://media.divine.video/${hash}`,
+          platform: 'vine',
+          author_name: 'KingBach',
+        },
+      ],
+      feedType: 'classics',
+      pathname: '/',
+    });
+
+    // Desktop sidebar matches AppSidebar: top Log in sticker + App Store / Play badges
+    expect(html).toContain('class="divine-sidebar-account"');
+    expect(html).toContain('/store-badges/app-store-badge.svg');
+    expect(html).toContain('/store-badges/google-play-badge.png');
+    // Mobile bottom nav matches BottomNav
+    expect(html).toContain('class="divine-bottom-nav"');
+    // Classics renders ClassicVinersRow with low-priority lazy avatars
+    expect(html).toContain('class="divine-viners"');
+    expect(html).toContain('Classic Viners');
+    expect(html).toContain('fetchpriority="low"');
+    // Media box caps height at 70vh matching VideoCard
+    expect(html).toContain('max-width:calc(70vh * 1)');
+    // Video carries data-video-id for strict DOM adoption matching
+    expect(html).toContain('data-video-id="vid-align"');
+
+    // Pre-hydration Unmute button works before React loads
+    const scriptMatch = html.match(/<video id="divine-ssr-video"[\s\S]*?<script>([\s\S]*?)<\/script>/);
+    const thumbMatch = html.match(/<div class="divine-card-thumb">([\s\S]*?)<\/div>/);
+    expect(scriptMatch).not.toBeNull();
+    expect(thumbMatch).not.toBeNull();
+
+    document.cookie = 'nostr_login=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    document.cookie = 'divine_jwt=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    localStorage.setItem('nostr:login', '[]');
+    localStorage.setItem('keycast_jwt_token', 'null');
+    document.body.innerHTML = thumbMatch[1];
+    const video = document.getElementById('divine-ssr-video');
+    const muteBtn = document.getElementById('divine-ssr-mute-btn');
+    video.play = () => Promise.resolve();
+    video.muted = true;
+
+    new Function(scriptMatch[1])();
+    muteBtn.click();
+    expect(video.muted).toBe(false);
+    expect(muteBtn.textContent).toContain('Mute');
+
+    document.body.innerHTML = '';
+  });
+
+  it('renders single video pages with the matching VideoCard layout and instant autoplaying #divine-ssr-video (including for logged-in visitors)', () => {
+    const hash = '6'.repeat(64);
+    const html = renderVideoPage({
+      videoId: 'vid-single',
+      video: {
+        id: 'vid-single',
+        pubkey: 'a'.repeat(64),
+        kind: 34236,
+        d_tag: 'single-d',
+        title: 'Single clip',
+        description: 'Clip description',
+        thumbnail: 'https://media.divine.video/single-thumb.jpg',
+        video_url: `https://media.divine.video/${hash}`,
+        author_name: 'Alice',
+        reactions: 12,
+        comments: 3,
+      },
+    });
+
+    expect(html).toContain('class="divine-video-page"');
+    expect(html).toContain('id="divine-ssr-video"');
+    expect(html).toContain(`data-src="https://media.divine.video/${hash}/720p.mp4"`);
+    expect(html).toContain('data-video-id="vid-single"');
+    // Single-video pages always play even when logged in
+    expect(html).not.toContain('(nostr_login|divine_jwt)=');
+  });
+
+  it('does not leak media tags inside window.__DIVINE_FEED__ for age-restricted video pages', () => {
+    const html = renderVideoPage({
+      videoId: 'restricted-2',
+      video: {
+        id: 'restricted-2',
+        title: 'Gated clip',
+        thumbnail: 'https://media.divine.video/secret-thumb-2.jpg',
+        video_url: 'https://media.divine.video/secret-video-2.mp4',
+        age_restricted: true,
+        tags: [
+          ['d', 'restricted-2'],
+          ['imeta', 'url https://media.divine.video/secret-video-2.mp4', 'image https://media.divine.video/secret-thumb-2.jpg'],
+        ],
+      },
+    });
+
+    expect(html).not.toContain('secret-thumb-2.jpg');
+    expect(html).not.toContain('secret-video-2.mp4');
+    expect(html).not.toContain('id="divine-ssr-video"');
+  });
 });

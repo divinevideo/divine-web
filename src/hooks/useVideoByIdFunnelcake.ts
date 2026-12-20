@@ -18,8 +18,33 @@ import { debugLog } from '@/lib/debug';
 import { videoAddress } from '@/lib/videoAddress';
 import { matchesVideoRoute, matchesVideoTarget, type VideoRouteTarget } from '@/lib/videoRoute';
 import type { ParsedVideoData } from '@/types/video';
+import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import type { SortMode } from '@/types/nostr';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
+
+function consumeEdgeSingleVideo(
+  isTarget: (video: ParsedVideoData) => boolean,
+  allowRegularVideos: boolean,
+): SingleVideoLookupResult | undefined {
+  if (typeof window === 'undefined') return undefined;
+  if (window.__DIVINE_FEED_TYPE__ !== 'single' || !window.__DIVINE_FEED__) {
+    return undefined;
+  }
+
+  const edgeData = window.__DIVINE_FEED__;
+  const rawVideos = Array.isArray(edgeData)
+    ? edgeData
+    : (Array.isArray(edgeData.videos) ? edgeData.videos : []);
+  const raw = rawVideos[0] as FunnelcakeVideoRaw | undefined;
+  if (!raw || typeof raw !== 'object') return undefined;
+
+  const video = transformFunnelcakeVideo(raw, { allowRegularVideos });
+  if (!video || !isTarget(video)) return undefined;
+
+  delete window.__DIVINE_FEED__;
+  delete window.__DIVINE_FEED_TYPE__;
+  return { status: 'matched', video };
+}
 
 interface UseVideoByIdOptions {
   videoId: string;
@@ -500,6 +525,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   // filtered, but the detail fallback intentionally stays unfiltered.
   const singleVideoQuery = useQuery({
     queryKey: singleVideoQueryKey,
+    initialData: () => {
+      if (!shouldLookupSingleVideo || distinguishNotFound) return undefined;
+      return consumeEdgeSingleVideo(isTarget, Boolean(routeTarget));
+    },
+    initialDataUpdatedAt: 0,
     queryFn: async ({ signal }): Promise<SingleVideoLookupResult> => {
       debugLog(`[useVideoByIdFunnelcake] Fetching single video ${videoId}${author ? ` by ${author}` : ''}`);
       // With an author named, no pubkey goes to fetchVideoById: its own
