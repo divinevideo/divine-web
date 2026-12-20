@@ -439,6 +439,34 @@ describe('transformVideoApiResponse', () => {
     expect(result?.video_url).toBe('https://media.example/clip.mp4');
     expect(result?.videoMime).toBe('video/mp4');
   });
+
+  it('keeps MIME type and x hash tied to the selected URL instead of copying from an alternate HLS or WebM imeta', () => {
+    const altHash = 'c'.repeat(64);
+    const result = transformVideoApiResponse({
+      event: {
+        ...baseEvent,
+        tags: [
+          ['imeta', 'url https://cdn.example/clip.mp4'],
+          [
+            'imeta',
+            'url https://cdn.example/stream.m3u8',
+            'm application/vnd.apple.mpegurl',
+            `x ${altHash}`,
+            'image https://cdn.example/poster.jpg',
+            'dim 720x1280',
+          ],
+        ],
+      },
+      stats: {},
+    });
+
+    expect(result?.videoUrl).toBe('https://cdn.example/clip.mp4');
+    expect(result?.videoMime).toBeNull();
+    expect(result?.sha256).toBeNull();
+    // Shared visual metadata still backfills cleanly
+    expect(result?.thumbnail).toBe('https://cdn.example/poster.jpg');
+    expect(result?.dim).toBe('720x1280');
+  });
 });
 
 describe('progressive720pUrl', () => {

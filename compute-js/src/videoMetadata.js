@@ -296,12 +296,16 @@ function selectVideoImeta(tags) {
     // are ignored completely and never backfill poster, dim, blurhash, or hash.
     if (imeta.url !== undefined && !isValidVideoUrl(imeta.url)) continue;
     if (best && !isValidVideoUrl(imeta.url)) continue;
-    if (!merged.m && imeta.m) merged.m = imeta.m;
+    // Keep MIME type and blob SHA-256 hash strictly tied to the selected URL so
+    // an alternate rendition (e.g. HLS or WebM) never mislabels or mis-hashes
+    // the chosen progressive MP4 in embed or hydration output.
+    const sameUrl = !best || imeta.url === best.url;
+    if (sameUrl && !merged.m && imeta.m) merged.m = imeta.m;
+    if (sameUrl && !merged.x && imeta.x) merged.x = imeta.x;
     if (!merged.dim && imeta.dim) merged.dim = imeta.dim;
     if (!merged['image-dim'] && imeta['image-dim']) merged['image-dim'] = imeta['image-dim'];
     if (!merged.blurhash && imeta.blurhash) merged.blurhash = imeta.blurhash;
     if (!merged.image && imeta.image) merged.image = imeta.image;
-    if (!merged.x && imeta.x) merged.x = imeta.x;
   }
   return merged;
 }
