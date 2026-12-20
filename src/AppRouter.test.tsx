@@ -4,6 +4,7 @@ import { createHead, UnheadProvider } from '@unhead/react/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getProductAnalyticsUtm } from '@/lib/analyticsClient';
+import { viewEventPublishQueue } from '@/lib/viewEventQueue';
 import { initializeI18n } from '@/lib/i18n';
 import { consumeRegistrationDialogRequest } from '@/lib/registrationDialogRequest';
 import AppRouter from './AppRouter';
@@ -300,6 +301,9 @@ describe('AppRouter', () => {
 
     expect(screen.getByRole('status', { name: 'Verifying...' })).toBeInTheDocument();
     expect(screen.queryByTestId('home-page')).not.toBeInTheDocument();
+    const send = vi.fn();
+    await expect(viewEventPublishQueue.enqueue(send, 'a'.repeat(64))).resolves.toBe(false);
+    expect(send).not.toHaveBeenCalled();
 
     mockUseCurrentUser.mockReturnValue({
       user: { pubkey: 'b'.repeat(64) },
