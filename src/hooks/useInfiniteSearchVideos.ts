@@ -228,9 +228,12 @@ export function useInfiniteSearchVideos({
       // chronologically, so it may re-enter Funnelcake on a relay-timestamp param.
       // A relay-offset param means we already fell over to the ranked window, which
       // has no timestamp cursor to resume from — re-entering there would rewind the
-      // author feed to its newest page (#560). Input such as emoji alone goes
-      // straight to relays: Funnelcake rejects it (#824).
-      const pageUsesFunnelcake = hasFunnelcakeSearchTerms(searchParams.value) && (
+      // author feed to its newest page (#560). Content and author input such as
+      // emoji alone goes straight to relays: Funnelcake's search rejects it (#824).
+      // Hashtag pages use /api/videos, which takes any tag.
+      const funnelcakeCanSearch = searchParams.type === 'hashtag'
+        || hasFunnelcakeSearchTerms(searchParams.value);
+      const pageUsesFunnelcake = funnelcakeCanSearch && (
         !isSearchPageParam(pageParam)
         || pageParam.type === 'funnelcake-offset'
         || (searchParams.type === 'author' && pageParam.type === 'relay-timestamp')

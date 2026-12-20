@@ -679,7 +679,6 @@ describe('useInfiniteSearchVideos', () => {
     ['emoji-only content', 'auto', '🔥', { search: '🔥' }],
     ['punctuation-only content', 'content', '...', { search: '...' }],
     ['a lone @', 'auto', '@', { search: '@' }],
-    ['an emoji-only hashtag', 'auto', '#🔥', { '#t': ['🔥'] }],
     ['an emoji-only author', 'author', '🔥', { search: '🔥' }],
   ] as const)('searches relays directly for %s, which Funnelcake cannot search (#824)', async (_label, searchType, query, relayFilter) => {
     mockNostrQuery.mockResolvedValue([]);
@@ -700,6 +699,26 @@ describe('useInfiniteSearchVideos', () => {
     expect(mockIsFunnelcakeAvailable).not.toHaveBeenCalled();
     expect(mockReportFunnelcakeFallback).not.toHaveBeenCalled();
     expect(mockNostrQuery.mock.calls[0]?.[0]).toEqual([expect.objectContaining(relayFilter)]);
+  });
+
+  it('keeps emoji hashtags on Funnelcake, whose /api/videos takes any tag', async () => {
+    mockSearchVideos.mockResolvedValueOnce({ videos: [], has_more: false });
+    mockTransformToVideoPage.mockReturnValueOnce({ videos: [], nextCursor: undefined, hasMore: false });
+
+    const { result } = renderHook(
+      () => useInfiniteSearchVideos({ query: '#🔥', sortMode: 'relevance', pageSize: 20 }),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+
+    expect(mockSearchVideos).toHaveBeenCalledWith(
+      'https://api.divine.video',
+      expect.objectContaining({ tag: '🔥', query: undefined }),
+    );
+    expect(mockNostrQuery).not.toHaveBeenCalled();
   });
 });
 
