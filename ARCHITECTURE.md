@@ -631,13 +631,16 @@ sets `VITE_CASHU_WALLET_ENABLED=true`. With the variable unset, the wallet
 engine, the Cashu library and the zap button are not in the production build,
 and no wallet code loads at startup: the wallet panel and the zap dialog are
 emitted as their own chunks, which nothing requests. Keep it that way. The
-account menu loads the panel with `lazy()`, and video cards take their zap
-target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts), which
-holds no Lightning or network code.
+account menu loads the panel with `lazy()` and, for a signed-in user, fetches
+its code once the page is idle. The desktop sidebar's wallet entry
+([`src/components/SidebarWalletEntry.tsx`](./src/components/SidebarWalletEntry.tsx))
+fetches it on the first click if that has not happened yet, and video cards
+take their zap target from [`src/lib/zaps/zapTarget.ts`](./src/lib/zaps/zapTarget.ts),
+which holds no Lightning or network code.
 
 | Build variable | Effect |
 |---|---|
-| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu and the zap button on video cards. |
+| `VITE_CASHU_WALLET_ENABLED` | Shows the wallet panel in the account menu, a wallet entry in the desktop sidebar's navigation, and the zap button on video cards. |
 | `VITE_CASHU_DEFAULT_MINTS` | Comma-separated mint URLs. Empty by default: a mint holds users' funds, so none is assumed, and a wallet is created when the user adds one. When set, a hosted account gets a wallet with these mints at sign-in, but only once every relay that might hold a wallet for it has answered that it holds none (see below); otherwise, and for any other account, the first mint is prefilled in the add-mint form. |
 | `VITE_CASHU_NUTZAPS_ENABLED` | Sends zaps as NIP-61 nutzaps where the recipient shares a mint, publishes the account's kind 10019 so others can send them, and collects incoming ones. Keep off until the Divine relay accepts kind 9321: until then a nutzap cannot be delivered there, and advertising a wallet would invite ecash that never arrives. |
 | `VITE_CASHU_LIGHTNING_ADDRESS_API` | Origin of the name server's Lightning address API, over https (or loopback http in Vite dev). Unset by default, and then the wallet never contacts that server. When set, a loaded wallet registers its key there and collects what was paid to the account's Lightning address. Keep unset for real funds until `divine-name-server` enables Lightning addresses and adds conditional registration writes (`PUT`/`DELETE` preconditions). |
