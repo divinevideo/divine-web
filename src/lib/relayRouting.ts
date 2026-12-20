@@ -7,6 +7,7 @@ import { MUTE_LIST_KIND } from '@/hooks/useModeration';
 import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { BADGE_READ_KINDS } from '@/lib/badges';
 import { VIDEO_KINDS } from '@/types/video';
+import { isReactionChange } from '@/lib/buildVideoLikeTags';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
 
 export interface RoutingContext {
@@ -151,11 +152,9 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       ([name, kind]) => name === 'k' && LIST_KINDS.includes(Number(kind)),
     );
 
-    const isReactionChange = event.kind === 7 || (event.kind === 5 && event.tags.some(
-      ([name, kind]) => name === 'k' && kind === '7',
-    ));
+    const reaction = isReactionChange(event);
 
-    if ((isListEvent || isListDeletion || isReactionChange) && disabled.has(ctx.relayUrl)) {
+    if ((isListEvent || isListDeletion || reaction) && disabled.has(ctx.relayUrl)) {
       allRelays.delete(ctx.relayUrl);
     }
 
@@ -188,7 +187,7 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       }
     }
 
-    if (isReactionChange && allRelays.size === 0) {
+    if (reaction && allRelays.size === 0) {
       throw new Error('No enabled relays for reactions');
     }
     const ranked = pick(ctx, [...allRelays], 5);

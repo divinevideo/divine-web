@@ -3,13 +3,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
+import { getEventHash } from 'nostr-tools';
 
 import { useOptimisticRepost } from './useOptimisticRepost';
 import { useBatchedVideoInteractions } from './useBatchedVideoInteractions';
 import type { VideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
 import type { UserInteractions } from '@/types/video';
 import { getRecentLikeAction, resetRecentLikeActions } from '@/lib/recentLikeActions';
-import { readVideoInteractions, type InteractionSource } from '@/lib/videoUserInteractions';
+import { readVideoInteractions, videoUserInteractionsQuery, type InteractionSource } from '@/lib/videoUserInteractions';
 
 const repostAsync = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/usePublishVideo', () => ({ useRepostVideo: () => ({ mutateAsync: repostAsync }) }));
@@ -893,7 +894,7 @@ describe('useOptimisticLike', () => {
       const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
       const tap = (videoId: string, vineId: string | null = VINE_ID) =>
         act(async () => { await result.current.toggleLike({ ...TAP, videoId, vineId }); });
-      return { queryClient, result, tap };
+      return { queryClient, result, tap, Wrapper };
     }
 
     it('publishes one like when both are tapped together', async () => {
@@ -943,13 +944,51 @@ describe('useOptimisticLike', () => {
       await expect(readEdited()).resolves.toMatchObject({ hasLiked: succeeds, likeEventId: succeeds ? 'signed-like-id' : null });
     });
 
-    it('can still unlike an older like that only names the first version', async () => {
-      const { queryClient, tap } = setUp();
-      queryClient.setQueryData(interactionsKey(), { ...NOT_LIKED, hasLiked: true, likeEventId: 'earlier-like' });
+    it.each(['single', 'batch'])('finds an ID-only like loaded on the original before liking an edit (%s)', async mode => {
+      const { queryClient, tap, Wrapper } = setUp();
+      const video = { id: VIDEO_ID, pubkey: AUTHOR_PK, vineId: VINE_ID };
+      mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
+      if (mode === 'single') {
+        await queryClient.fetchQuery({
+          ...videoUserInteractionsQuery(source as unknown as InteractionSource, video, VIEWER_PK), staleTime: 0,
+        });
+      } else {
+        renderHook(() => useBatchedVideoInteractions([video], VIEWER_PK), { wrapper: Wrapper });
+      }
+      await waitFor(() => expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true }));
+      mainRelay.read.mockResolvedValue([]);
       await tap(EDITED_ID);
+      expect(publishAsync).not.toHaveBeenCalled();
+      expect(queryClient.getQueryData(editedKey)).toMatchObject({ hasLiked: true, likeEventId: 'earlier-like' });
       await tap(EDITED_ID);
       await tap(VIDEO_ID);
+      expect(publishAsync).toHaveBeenCalledTimes(1);
       expect(publishAsync).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 5, tags: [['e', 'earlier-like'], ['k', '7']] }));
+    });
+
+    it('does not reuse a deleted event ID when liking again within the same second', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(1700000000100);
+      try {
+        const { result } = setUp();
+        const ids: string[] = [];
+        publishAsync.mockImplementation(async template => {
+          const id = getEventHash({ pubkey: VIEWER_PK, created_at: Math.floor(Date.now() / 1000), ...template });
+          if (template.kind === 7) ids.push(id);
+          return { id };
+        });
+        await act(async () => {
+          await result.current.toggleLike(TAP);
+          await result.current.toggleLike(TAP);
+          const relike = result.current.toggleLike(TAP);
+          await vi.advanceTimersByTimeAsync(1000);
+          await relike;
+        });
+        expect(ids).toHaveLength(2);
+        expect(ids[1]).not.toEqual(ids[0]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('keeps two videos without a coordinate apart', async () => {

@@ -1,6 +1,7 @@
 // ABOUTME: Pure NIP-25 (kind 7) tag construction for a like on an addressable video
 // ABOUTME: Shared by the VideoPage and useOptimisticLike callsites so they cannot drift
 
+import type { NostrEvent } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND } from '@/types/video';
 
 interface VideoLikeTarget {
@@ -43,4 +44,11 @@ export function buildVideoLikeTags({
     ['p', videoPubkey],
     ['k', SHORT_VIDEO_KIND.toString()],
   ];
+}
+
+/** A reaction and its deletion need the same destinations and acknowledgement rules. */
+export function isReactionChange(event: Pick<NostrEvent, 'kind' | 'tags'>): boolean {
+  return event.kind === 7 || (event.kind === 5 && event.tags.some(
+    ([name, kind]) => name === 'k' && kind === '7',
+  ));
 }

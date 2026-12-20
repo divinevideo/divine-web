@@ -242,6 +242,28 @@ export function videoUserInteractionsKey(videoId: string, userPubkey: string | u
   return ['video-user-interactions', videoId, userPubkey] as const;
 }
 
+// ID-only reactions cannot be found by querying the coordinate after an edit.
+// Keep a pointer, so the original record's refresh or eviction still takes effect.
+function likedVersionKey(userPubkey: string, video: InteractionTarget) {
+  return ['liked-video-version', userPubkey, referenceOf(video)] as const;
+}
+
+export function rememberLikedVersion(
+  client: QueryClient, userPubkey: string, video: InteractionTarget, found: UserInteractions,
+): void {
+  if (video.vineId && found.hasLiked && found.likeEventId) {
+    client.setQueryData(likedVersionKey(userPubkey, video), video.id);
+  }
+}
+
+export function likeOnAnotherVersion(client: QueryClient, userPubkey: string, video: InteractionTarget) {
+  if (!video.vineId) return null;
+  const id = client.getQueryData<string>(likedVersionKey(userPubkey, video));
+  if (!id || id === video.id) return null;
+  const other = client.getQueryData<UserInteractions>(videoUserInteractionsKey(id, userPubkey));
+  return other?.hasLiked ? other.likeEventId : null;
+}
+
 /**
  * Writes the like in a video's record. That says nothing about the repost, so a
  * record that was due for another read still is.
@@ -290,6 +312,7 @@ export function videoUserInteractionsQuery(
       try {
         const found = await readOneVideoInteractions(source, video, userPubkey, context.signal);
         const record = context.client.getQueryData<UserInteractions>(context.queryKey);
+        rememberLikedVersion(context.client, userPubkey, video, found);
         if (!record || record === before) return found;
         // A tap on the heart or a page-wide read changes the record but not its repost.
         const { hasReposted, repostEventId } = before ?? noInteractions();

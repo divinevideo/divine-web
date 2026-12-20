@@ -1225,7 +1225,11 @@ preserve the age of that record so stale reposts can be refreshed. Every like bu
 [`src/hooks/useOptimisticLike.ts`](./src/hooks/useOptimisticLike.ts), which
 reads first when the state is unknown, publishes nothing if that read fails, and
 allows one change per account and video at a time. Versions of an edited video
-count as one video, by coordinate.
+count as one video, by coordinate. For older likes that name only an event ID, a
+cached pointer lets the button check the liked version's record across edits.
+After a relay acknowledges a reaction or its deletion, a local cache write failure
+cannot undo it. A rapid relike waits for the next second to avoid recreating
+the deleted event ID.
 [`src/lib/recentLikeActions.ts`](./src/lib/recentLikeActions.ts) keeps likes and
 unlikes made in the tab ahead of relay reads for ten minutes, since the relay
 serves a new event minutes after accepting it. Like counts use signed optimistic

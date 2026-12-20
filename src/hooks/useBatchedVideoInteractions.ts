@@ -8,6 +8,7 @@ import { debugLog } from '@/lib/debug';
 import {
   mergeWithNewerRecord,
   readVideoInteractions,
+  rememberLikedVersion,
   videoUserInteractionsKey,
   writeLike,
   type InteractionTarget,
@@ -54,7 +55,11 @@ export function useBatchedVideoInteractions(
       // Each video's own record is what its like button reads, so bring its like up to
       // date, without losing what changed there while this was reading. Whether it was
       // reposted stays as it is, since the relay may not serve a recent repost yet.
-      for (const [videoId, found] of interactions) {
+      for (const video of videos) {
+        const videoId = video.id;
+        const found = interactions.get(videoId);
+        if (!found) continue;
+        rememberLikedVersion(queryClient, userPubkey, video, found);
         const record = recordOf(videoId);
         const newer = record === before.get(videoId) ? undefined : record;
         writeLike(queryClient, videoId, userPubkey, mergeWithNewerRecord(found, newer));

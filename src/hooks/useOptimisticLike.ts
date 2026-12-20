@@ -14,7 +14,9 @@ import { getRecentLikeAction, setRecentLikeAction, type RecentLikeAction } from 
 import { emptySocialMetrics, type VideoSocialMetrics } from '@/lib/videoSocialMetrics';
 import {
   findLikeBeforePublish,
+  likeOnAnotherVersion,
   mergeWithNewerRecord,
+  rememberLikedVersion,
   readOneVideoInteractions,
   videoUserInteractionsKey,
   writeLike,
@@ -87,6 +89,7 @@ export function useOptimisticLike() {
         try {
           // Not the query the cards use: its retries would keep the tap waiting.
           const found = await readOneVideoInteractions(source, video, userPubkey);
+          rememberLikedVersion(queryClient, userPubkey, video, found);
           current = queryClient.setQueryData<UserInteractions>(
             interactionsKey, (latest) => mergeWithNewerRecord(found, latest),
             { updatedAt: record?.isInvalidated ? 0 : record?.dataUpdatedAt },
@@ -155,6 +158,17 @@ export function useOptimisticLike() {
               restoreLikeCount();
               return;
             }
+          }
+          // An identical reaction in the same whole second would reuse the deleted ID.
+          if (recent && removedLikeIds.length) {
+            const remaining = (Math.floor(recent.at / 1000) + 1) * 1000 - Date.now();
+            if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+          }
+          const earlier = likeOnAnotherVersion(queryClient, userPubkey, video);
+          if (earlier && !removedLikeIds.includes(earlier)) {
+            showAction(earlier);
+            restoreLikeCount();
+            return;
           }
           const event = await publishEvent({
             kind: 7, // Reaction event

@@ -34,7 +34,7 @@ export function setRecentLikeAction(
   }
 }
 
-export function getRecentLikeAction(userPubkey: string, videoRef: string): RecentLikeAction | undefined {
+export function getRecentLikeAction(userPubkey: string, videoRef: string): (RecentLikeAction & { at: number }) | undefined {
   const key = actionKey(userPubkey, videoRef);
   const action = recentActions.get(key);
   if (!action) return undefined;
