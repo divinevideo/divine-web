@@ -15,6 +15,7 @@ const mockReleaseFunnelcakeProbe = vi.fn();
 
 vi.mock('@/lib/debug', () => ({
   debugLog: vi.fn(),
+  debugError: vi.fn(),
 }));
 
 vi.mock('@/lib/funnelcakeFallbackReporting', async (importOriginal) => ({
