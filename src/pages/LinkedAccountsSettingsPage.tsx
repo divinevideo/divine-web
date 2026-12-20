@@ -20,7 +20,7 @@ import { useToast } from '@/hooks/useToast';
 import { nip19 } from 'nostr-tools';
 import { isDiscordMessageLink } from '@/lib/discordProof';
 import { tidyYouTubeIdentity } from '@/lib/youtubeIdentity';
-import { isValidVerifierPlatform, tidyIdentity } from '@/lib/externalIdentityValidation';
+import { isValidIdentity, isValidVerifierPlatform, tidyIdentity } from '@/lib/externalIdentityValidation';
 import { canonicalPlatform } from '@/lib/identityPlatform';
 
 // X/Twitter icon (simple)
@@ -185,10 +185,12 @@ function extractFromUrl(
 /**
  * The account a saved entry names. An entry whose account equals its proof was
  * saved by an older version of this page that put the proof in both slots, so it
- * names none and the page asks again.
+ * names none and the page asks again. So does an account the verifier would
+ * refuse, such as proof text saved in its place (#825).
  */
 function savedAccountOf(entry: ExternalIdentity): string {
-  return entry.identity === entry.proof ? '' : entry.identity;
+  if (entry.identity === entry.proof) return '';
+  return isValidIdentity(entry.identity, entry.platform) ? entry.identity : '';
 }
 
 const PROOF_INSTRUCTIONS: Record<string, string> = {

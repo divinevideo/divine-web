@@ -441,6 +441,24 @@ describe('LinkedAccountsSettingsPage accounts named by their proof link', () => 
       platform: 'github', identity: 'alice', proof: '0a1b2c', replaces: { platform: 'github', identity: 'alice' },
     }));
   });
+
+  it('asks for the post link when the saved account is malformed', async () => {
+    const user = userEvent.setup();
+    // An older page saved proof text as the account (#825)
+    const malformed = 'Verifying that I control this key';
+    state.identities = [{ platform: 'bluesky', identity: malformed, proof: '', profileUrl: '', proofUrl: '' }];
+    renderPage();
+
+    await user.click(screen.getByTitle('linkedAccountsSettings.editTooltip'));
+    expect(screen.queryByText(malformed, { selector: '.text-green-600 span' })).not.toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('https://bsky.app/profile/you/post/abc123'), '3kabc');
+    await user.click(screen.getByRole('button', { name: /linkedAccountsSettings.updateAccountButton/i }));
+
+    expect(mockAdd).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({
+      description: 'linkedAccountsSettings.toastCannotDetermineUsername',
+    }));
+  });
 });
 
 const BLUESKY_ROW = {
