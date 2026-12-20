@@ -18,7 +18,7 @@ export function useInteractionSource(): InteractionSource {
     const builtInUrls = enabled((presetRelays ?? []).map(({ url }) => url));
     // With all configured ones off, likes still go to the built-in relays, so ask there.
     const readUrls = configuredUrls.length > 0 ? configuredUrls : builtInUrls;
-    const [mainRelayUrl = relayUrl, ...otherRelayUrls] = readUrls;
+    const [mainRelayUrl = null, ...otherRelayUrls] = readUrls;
     const builtInRelayUrls = builtInUrls.filter((url) => !readUrls.includes(url));
     return { nostr, mainRelayUrl, otherRelayUrls, builtInRelayUrls };
   }, [nostr, relayUrl, relayUrls, customRelayUrls, disabledPresetUrls, presetRelays]);

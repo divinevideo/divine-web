@@ -82,6 +82,11 @@ describe('readVideoInteractions', () => {
     expect(interactions.get('v2')?.likeEventId).toBe('reply-like');
   });
 
+  it('refuses to report an empty heart when all relays are disabled', async () => {
+    const source = makeSource({});
+    await expect(read({ ...source, mainRelayUrl: null, otherRelayUrls: [] })).rejects.toThrow(/relay/i);
+  });
+
   it('ignores deleted likes and reactions that are not likes', async () => {
     const interactions = await read(makeSource({ main: [
       event('like-1', 7, [['e', 'v1']]),

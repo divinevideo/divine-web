@@ -36,7 +36,7 @@ const { mainRelay, nostrQuery, source } = vi.hoisted(() => {
       },
     }),
   };
-  return { mainRelay, nostrQuery, source: { nostr, mainRelayUrl: 'wss://main.example', otherRelayUrls: [] as string[], builtInRelayUrls: [] as string[] } };
+  return { mainRelay, nostrQuery, source: { nostr, mainRelayUrl: 'wss://main.example' as string | null, otherRelayUrls: [] as string[], builtInRelayUrls: [] as string[] } };
 });
 
 vi.mock('@/hooks/useInteractionSource', () => ({
@@ -85,6 +85,7 @@ describe('useOptimisticLike', () => {
     publishAsync.mockReset().mockResolvedValue({ id: 'signed-like-id' });
     mainRelay.read.mockReset().mockResolvedValue([]);
     nostrQuery.mockReset().mockResolvedValue([]);
+    source.mainRelayUrl = 'wss://main.example';
     source.otherRelayUrls = [];
     source.builtInRelayUrls = [];
     resetRecentLikeActions();
@@ -611,6 +612,18 @@ describe('useOptimisticLike', () => {
     expect(publishAsync).toHaveBeenCalledTimes(1);
   });
 
+  it('does not use a cached answer to publish with every relay disabled', async () => {
+    source.mainRelayUrl = null;
+    const { queryClient, Wrapper } = createHarness();
+    queryClient.setQueryData(interactionsKey(), NOT_LIKED);
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike(TAP); });
+
+    expect(mainRelay.read).not.toHaveBeenCalled();
+    expect(publishAsync).not.toHaveBeenCalled();
+  });
+
   it('checks first when it is not known whether the video is liked, then likes it', async () => {
     const { queryClient, Wrapper } = createHarness();
     const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
@@ -631,6 +644,24 @@ describe('useOptimisticLike', () => {
 
     expect(publishAsync).not.toHaveBeenCalled();
     expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'earlier-like' });
+  });
+
+  it.each(['failed', 'liked', 'empty'])('rechecks a negative result after a failed refresh (%s)', async (answer) => {
+    const { queryClient, Wrapper } = createHarness();
+    const queryKey = interactionsKey();
+    queryClient.setQueryData(queryKey, NOT_LIKED, { updatedAt: Date.now() - 45_000 });
+    await expect(queryClient.fetchQuery({
+      queryKey, queryFn: async () => { throw new Error('refresh failed'); },
+    })).rejects.toThrow('refresh failed');
+    if (answer === 'failed') mainRelay.read.mockRejectedValueOnce(new Error('still offline'));
+    if (answer === 'liked') mainRelay.read.mockImplementation(ofKind(7, [likeOnRelay]));
+    const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+    await act(async () => { await result.current.toggleLike({ ...TAP, knownInteractions: NOT_LIKED }); });
+
+    expect(mainRelay.read).toHaveBeenCalled();
+    expect(publishAsync).toHaveBeenCalledTimes(answer === 'empty' ? 1 : 0);
+    if (answer === 'liked') expect(queryClient.getQueryData(queryKey)).toMatchObject({ likeEventId: likeOnRelay.id });
   });
 
   it('publishes nothing and says so when the check fails, and works on the next tap', async () => {

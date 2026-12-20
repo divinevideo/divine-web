@@ -75,14 +75,20 @@ export function useOptimisticLike() {
 
     inFlightToggles.add(lockKey);
     try {
-      const cached = queryClient.getQueryData<Partial<UserInteractions>>(interactionsKey);
-      let current = [cached, knownInteractions].find(knowsLike);
+      const record = queryClient.getQueryState<Partial<UserInteractions>>(interactionsKey);
+      let current = [record?.data, knownInteractions].find(knowsLike);
+      if (source.mainRelayUrl === null) {
+        showFailure(!!current?.hasLiked);
+        return;
+      }
+      if (!current?.hasLiked && (record?.status === 'error' || record?.isInvalidated)) current = undefined;
       if (!current) {
         try {
           // Not the query the cards use: its retries would keep the tap waiting.
           const found = await readOneVideoInteractions(source, video, userPubkey);
           current = queryClient.setQueryData<UserInteractions>(
             interactionsKey, (latest) => mergeWithNewerRecord(found, latest),
+            { updatedAt: record?.isInvalidated ? 0 : record?.dataUpdatedAt },
           ) ?? found;
         } catch (error) {
           debugLog('Not liking: could not find out whether the video is already liked', error);

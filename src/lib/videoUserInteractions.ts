@@ -24,7 +24,7 @@ export interface InteractionSource {
     query(filters: NostrFilter[], options?: { signal?: AbortSignal; relays?: string[] }): Promise<NostrEvent[]>;
   };
   /** The relay whose answer decides whether something is there. */
-  mainRelayUrl: string;
+  mainRelayUrl: string | null;
   /** Relays that can add what the main one is missing, but are not waited for. */
   otherRelayUrls: string[];
   /** More relays that likes are sent to. Asked only before a like goes out, not told what a feed shows. */
@@ -194,6 +194,7 @@ export async function readVideoInteractions(
   videos: InteractionTarget[],
   signal: AbortSignal,
 ): Promise<Map<string, UserInteractions>> {
+  if (!mainRelayUrl) throw new Error('No enabled relay for video interactions');
   const relays = { main: mainRelayUrl, others: otherRelayUrls };
   const events = await withoutDeleted(
     nostr, relays, userPubkey, await readOwnEvents(nostr, relays, interactionFilters(userPubkey, videos), signal), signal,

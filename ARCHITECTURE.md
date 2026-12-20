@@ -1205,7 +1205,9 @@ The viewer's own likes and reposts are read differently, because an empty heart
 shown after a failed read invites a second like.
 [`src/lib/videoUserInteractions.ts`](./src/lib/videoUserInteractions.ts) needs
 the main relay (or, with that turned off, the next enabled one) to
-finish its answer and otherwise reports an error. A kind 7 reaction with empty
+finish its answer and otherwise reports an error. With no enabled relay,
+interaction reads and like changes stop. After a failed refresh, a tap on an
+empty heart checks again before publishing. A kind 7 reaction with empty
 content counts as a like. The final event reference identifies its target,
 and a video coordinate still matches across edits. When a relay sends a full page,
 it reads on until it has the oldest match. The other relays a person configured can
