@@ -36,7 +36,10 @@ function buildCallbackUrl(): string {
   return new URL('/auth/callback', window.location.origin).toString();
 }
 
-function createClient(fetchImpl?: typeof fetch) {
+function createClient(
+  fetchImpl?: typeof fetch,
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = localStorage,
+) {
   return createDivineClient({
     serverUrl: DIVINE_LOGIN_ORIGIN,
     clientId: DIVINE_LOGIN_CLIENT_ID,
@@ -47,7 +50,7 @@ function createClient(fetchImpl?: typeof fetch) {
     // localStorage survives cross-origin redirects more reliably than sessionStorage,
     // which can be lost if the browser opens a new tab or browsing context changes.
     // The SDK cleans up PKCE material after exchangeCode completes.
-    storage: localStorage,
+    storage,
   });
 }
 
@@ -183,7 +186,8 @@ export async function exchangeDivineLoginCallback(
  * this origin at login time. Delegates rotation + storage to the SDK
  * (`getSessionWithRefresh` refreshes within ~5 min of expiry). Returns the fresh
  * access token, or null when there is no stored session on this origin (e.g. a
- * subdomain) or the refresh failed.
+ * subdomain) or the refresh failed. A refresh token the server refuses is
+ * forgotten; one that could not be checked is kept for a later attempt.
  */
 // Module-level singleflight. useCurrentUser() -> useDivineSession() mounts in
 // ~55 places, each running its own pre-expiry refresh timer + visibilitychange
@@ -196,17 +200,58 @@ export async function exchangeDivineLoginCallback(
 // open tabs are separate module instances and still race — that's keycast#250.)
 let inFlightRefresh: Promise<string | null> | null = null;
 
+// Every mounted useDivineSession asks for a renewal near expiry, so a refresh
+// token whose last attempt failed for a passing reason rests before it is retried.
+const REFRESH_RETRY_DELAY_MS = 60 * 1000;
+let restingRefresh: { refreshToken: string; until: number } | null = null;
+
+async function renewStoredSession(fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  let refreshStatus: number | undefined;
+  // The SDK deletes the stored session on any failed refresh, a dropped
+  // connection included. Hold the deletion until we know the token is dead.
+  const heldRemovals: string[] = [];
+  const client = createClient(
+    async (input, init) => {
+      const response = await fetchImpl(input, init);
+      refreshStatus = response.status;
+      return response;
+    },
+    {
+      getItem: (key) => localStorage.getItem(key),
+      setItem: (key, value) => localStorage.setItem(key, value),
+      removeItem: (key) => { heldRemovals.push(key); },
+    },
+  );
+
+  const sentRefreshToken = client.oauth.getSession()?.refreshToken;
+  if (sentRefreshToken && restingRefresh?.refreshToken === sentRefreshToken && Date.now() < restingRefresh.until) {
+    return null;
+  }
+
+  const credentials = await client.oauth.getSessionWithRefresh();
+  if (credentials) return credentials.accessToken ?? null;
+  if (!sentRefreshToken || heldRemovals.length === 0) return null;
+
+  // Refresh tokens are single-use, so losing a race with another tab also reads
+  // as a refusal. If that tab has already stored the renewed session, use it.
+  const stored = client.oauth.getSession();
+  if (stored && stored.refreshToken !== sentRefreshToken) return stored.accessToken ?? null;
+
+  if (refreshStatus === 400 || refreshStatus === 401) {
+    heldRemovals.forEach((key) => localStorage.removeItem(key));
+  } else {
+    restingRefresh = { refreshToken: sentRefreshToken, until: Date.now() + REFRESH_RETRY_DELAY_MS };
+  }
+  return null;
+}
+
 export async function refreshDivineSession(
   fetchImpl?: typeof fetch,
 ): Promise<string | null> {
   if (inFlightRefresh) {
     return inFlightRefresh;
   }
-  inFlightRefresh = (async () => {
-    const client = createClient(fetchImpl);
-    const credentials = await client.oauth.getSessionWithRefresh();
-    return credentials?.accessToken ?? null;
-  })();
+  inFlightRefresh = renewStoredSession(fetchImpl);
   try {
     return await inFlightRefresh;
   } finally {

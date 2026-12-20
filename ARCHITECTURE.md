@@ -88,7 +88,12 @@ A hosted session renewing its token is pending too, for the account already on
 screen, and also sets `isRenewingSession`; the routes keep the page mounted
 through that so it keeps what it holds. A new token counts as a renewal only
 when it names the same account as the last one (the audience of keycast's UCAN
-access token). The extension check
+access token). An expired hosted session is kept, so the account's minor status
+still fails closed (a "not protected" answer stops counting once the token
+expires), but its token is no longer sent: the status check and the hosted signer
+both stop until a renewal brings a new one. A refresh token the
+login server refuses is forgotten, and one that could not be checked is kept and
+tried again no sooner than a minute later. The extension check
 (`useNip07Availability`) is shared by the whole app and looks again on focus, on
 tab switch, and when a component mounts, so a slow extension still signs the
 page in. It ignores the app's own hosted signer, which is also installed as

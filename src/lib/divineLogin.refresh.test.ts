@@ -1,13 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const getSessionWithRefresh = vi.fn();
+const useRealSdk = vi.hoisted(() => ({ value: false }));
 
-vi.mock('@divinevideo/login', () => ({
-  createDivineClient: () => ({
-    oauth: { getSessionWithRefresh },
-    createRpc: () => null,
-  }),
-}));
+vi.mock('@divinevideo/login', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@divinevideo/login')>();
+  return {
+    ...actual,
+    createDivineClient: (config: Parameters<typeof actual.createDivineClient>[0]) => useRealSdk.value
+      ? actual.createDivineClient(config)
+      : { oauth: { getSession: () => null, getSessionWithRefresh }, createRpc: () => null },
+  };
+});
 
 import { refreshDivineSession } from './divineLogin';
 
@@ -64,5 +68,117 @@ describe('refreshDivineSession', () => {
     getSessionWithRefresh.mockResolvedValueOnce({ accessToken: 'token-2' });
     await expect(refreshDivineSession()).resolves.toBe('token-2');
     expect(getSessionWithRefresh).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('refreshDivineSession against the real SDK (#818)', () => {
+  const data = new Map<string, string>();
+  let sessionKey: string;
+
+  const storedSession = (refreshToken: string, accessToken = 'old-token') => JSON.stringify({
+    bunkerUrl: 'bunker://x', accessToken, refreshToken, expiresAt: Date.now() - 1000,
+  });
+  const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+
+  beforeEach(() => {
+    useRealSdk.value = true;
+    data.clear();
+    sessionKey = '';
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('localStorage', {
+      // Learn the SDK's private session key from the first read
+      getItem: (key: string) => {
+        sessionKey ||= key;
+        return data.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => void data.set(key, value),
+      removeItem: (key: string) => void data.delete(key),
+    });
+  });
+
+  afterEach(() => {
+    useRealSdk.value = false;
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function seedSession(refreshToken: string) {
+    await refreshDivineSession(vi.fn());
+    expect(sessionKey).not.toBe('');
+    data.set(sessionKey, storedSession(refreshToken));
+  }
+
+  it.each([400, 401])('forgets the stored session when the refresh token is refused with %i', async (status) => {
+    await seedSession('dead');
+    const fetchMock = vi.fn().mockResolvedValue(reply(status, { error_description: 'Invalid or expired refresh token' }));
+
+    await expect(refreshDivineSession(fetchMock)).resolves.toBeNull();
+    expect(data.has(sessionKey)).toBe(false);
+
+    // Nothing left to send, so the dead token is never posted again
+    await expect(refreshDivineSession(fetchMock)).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the refresh token through network failures and server errors, and spaces out retries', async () => {
+    await seedSession('still-good');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const offline = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+      await expect(refreshDivineSession(offline)).resolves.toBeNull();
+      await expect(refreshDivineSession(offline)).resolves.toBeNull();
+      expect(offline).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(Date.now() + 60_000);
+      await expect(refreshDivineSession(vi.fn().mockResolvedValue(reply(503, { error: 'down' })))).resolves.toBeNull();
+
+      vi.setSystemTime(Date.now() + 60_000);
+      await expect(refreshDivineSession(vi.fn().mockResolvedValue(reply(200, {
+        bunker_url: 'bunker://x', access_token: 'renewed', refresh_token: 'next', expires_in: 3600,
+      })))).resolves.toBe('renewed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('renews a new sign-in at once even if the previous one is waiting to retry', async () => {
+    await seedSession('first-sign-in');
+    await refreshDivineSession(vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    data.set(sessionKey, storedSession('second-sign-in'));
+    await expect(refreshDivineSession(vi.fn().mockResolvedValue(reply(200, {
+      bunker_url: 'bunker://x', access_token: 'renewed', refresh_token: 'next', expires_in: 3600,
+    })))).resolves.toBe('renewed');
+  });
+
+  it('uses the session another tab renewed when it loses the refresh race', async () => {
+    await seedSession('shared');
+    const fetchMock = vi.fn().mockImplementation(async () => {
+      data.set(sessionKey, storedSession('rotated', 'from-other-tab'));
+      return reply(400, { error: 'invalid_grant' });
+    });
+
+    await expect(refreshDivineSession(fetchMock)).resolves.toBe('from-other-tab');
+    expect(data.has(sessionKey)).toBe(true);
+  });
+
+  it('keeps the session another tab is renewing when this tab is refused first', async () => {
+    await seedSession('raced');
+    vi.resetModules();
+    const otherTab = await import('./divineLogin');
+    let answerOtherTab!: (response: Response) => void;
+    const otherRenewal = otherTab.refreshDivineSession(
+      vi.fn().mockReturnValue(new Promise<Response>((resolve) => { answerOtherTab = resolve; })),
+    );
+
+    await expect(refreshDivineSession(
+      vi.fn().mockResolvedValue(reply(400, { error: 'invalid_grant' })),
+    )).resolves.toBeNull();
+
+    answerOtherTab(reply(200, {
+      bunker_url: 'bunker://x', access_token: 'winner', refresh_token: 'rotated', expires_in: 3600,
+    }));
+    await expect(otherRenewal).resolves.toBe('winner');
+    expect(data.get(sessionKey)).toContain('rotated');
   });
 });
