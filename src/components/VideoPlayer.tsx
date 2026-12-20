@@ -296,13 +296,11 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       () => (bunnyHlsFailed ? hlsUrl : applyBunnyHlsUrl(hlsUrl, activeBunnyPaths)),
       [bunnyHlsFailed, hlsUrl, activeBunnyPaths]
     );
-    // Read once per URL: an entry that expires must not swap the source of a playing video.
-    const wasHlsUnavailable = useMemo(() => isHlsUnavailable(hlsUrl), [hlsUrl]);
     const [refusedHlsUrl, setRefusedHlsUrl] = useState<string | null>(null);
     const hasDirectUrl = useMemo(() => allUrls.some((url) => !isHlsVideoUrl(url)), [allUrls]);
     // Without a direct URL the stream is all there is, so it is always tried.
     const skipHls = hasDirectUrl && !!hlsUrl && availableHlsUrl === hlsUrl &&
-      (wasHlsUnavailable || refusedHlsUrl === hlsUrl);
+      refusedHlsUrl === hlsUrl;
     const effectiveHlsUrl = skipHls ? undefined : availableHlsUrl;
 
     // Mobile-specific state
@@ -920,8 +918,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
      * Remembers a refused HLS stream and drops it, which makes the source effect load
      * the MP4 instead. Returns false if the stream is all this video has.
      */
-    const leaveRefusedHls = useCallback((refusedUrl: string): boolean => {
-      markHlsUnavailable(refusedUrl);
+    const leaveRefusedHls = useCallback((refusedUrl: string, fromCache = false): boolean => {
+      if (!fromCache) markHlsUnavailable(refusedUrl);
       if (!hasDirectUrl) return false;
       verboseLog(`[VideoPlayer ${videoId}] No HLS for this video, playing the MP4`);
       // Without this the MP4 would load but wait for another play request.
@@ -1171,6 +1169,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       // Skip if already showing auth required (prevent loops)
       if (requiresAuth) {
         verboseLog(`[VideoPlayer ${videoId}] Skipping source setup - auth required`);
+        return;
+      }
+
+      // An off-screen player may have mounted before another player learned the
+      // refusal. Consult the cache when preparing media, then latch the choice.
+      if (effectiveHlsUrl && isHlsUnavailable(effectiveHlsUrl) && leaveRefusedHls(effectiveHlsUrl, true)) {
         return;
       }
 

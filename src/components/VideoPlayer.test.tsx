@@ -531,6 +531,25 @@ describe('VideoPlayer', () => {
       expect(hlsTestState.instances).toHaveLength(1);
     });
 
+    it('skips a refusal learned after a deferred player mounted', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const original = `https://media.divine.video/${'7a'.repeat(32)}`;
+      const props = { src: original, hlsUrl: `${original}/hls/master.m3u8` };
+      const deferred = render(<VideoPlayer videoId="deferred-422" {...props} manageVisibility={false} />);
+      await act(async () => { await vi.dynamicImportSettled(); });
+      expect(hlsTestState.instances).toHaveLength(0);
+
+      const first = render(<VideoPlayer videoId="first-422" {...props} />);
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      refuseManifest();
+      await waitFor(() => expect(getVideo(first.container).src).toBe(`${original}/720p.mp4`));
+      first.unmount();
+
+      deferred.rerender(<VideoPlayer videoId="deferred-422" {...props} manageVisibility={false} prepareMedia />);
+      await waitFor(() => expect(getVideo(deferred.container).src).toBe(`${original}/720p.mp4`));
+      expect(hlsTestState.instances).toHaveLength(1);
+    });
+
     it('loads HLS again in a later player after a server error', async () => {
       hlsTestState.isSupported.mockReturnValue(true);
       const original = `https://media.divine.video/${'2b'.repeat(32)}`;
