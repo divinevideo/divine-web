@@ -19,6 +19,7 @@ vi.mock('fastly:kv-store', () => {
   return { KVStore: MockKVStore };
 });
 
+import * as crawlerHandlers from './crawlerHandlers.js';
 import { handleAtUsernameOg, handleHashtagOgTags, handleSearchOgTags, handleDiscoveryOgTags, handleApexOgTags } from './crawlerHandlers.js';
 
 const HEX64 = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -168,54 +169,74 @@ describe('handleHashtagOgTags', () => {
   });
 });
 
+describe('unused video lookup exports (#771)', () => {
+  it('does not export unused fetchVideoMetadata or handleVideoOgTags copies', () => {
+    expect('fetchVideoMetadata' in crawlerHandlers).toBe(false);
+    expect('handleVideoOgTags' in crawlerHandlers).toBe(false);
+  });
+});
+
 describe('handleDiscoveryOgTags', () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('builds OG for trending feed by default', async () => {
+  it('builds OG for /discovery by default', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({ videos: [{ thumbnail: 'https://x/top.jpg' }] }),
     }));
-    const result = await handleDiscoveryOgTags('trending');
+    const result = await handleDiscoveryOgTags('');
     expect(result.headers.get('Cache-Control')).toBe('public, max-age=300');
-    const html = await result!.text();
-    expect(html).toContain('Trending videos on Divine');
-    expect(html).toContain('https://x/top.jpg');
-    expect(html).toContain('https://divine.video/discovery');
-    expect(html).not.toContain('og:image:width');
+    const page = new DOMParser().parseFromString(await result.text(), 'text/html');
+    expect(page.title).toBe('Discover Videos - Divine');
+    expect(page.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('https://x/top.jpg');
+    expect(page.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe('https://divine.video/discovery');
+    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://divine.video/discovery');
+    expect(page.querySelector('meta[property="og:image:width"]')).toBeNull();
   });
 
-  it('keeps the hot route canonical and metadata aligned with the watchable page', async () => {
+  it.each([
+    ['hot', 'Trending Videos - Divine', 'https://divine.video/discovery/hot'],
+    ['classics', 'Classic Vines - Divine', 'https://divine.video/discovery/classics'],
+    ['hashtags', 'Videos by Hashtag - Divine', 'https://divine.video/discovery/hashtags'],
+    ['foryou', 'For You Videos - Divine', 'https://divine.video/discovery/foryou'],
+    // Retired slugs name the page the app redirects them to.
+    ['new', 'Trending Videos - Divine', 'https://divine.video/discovery/hot'],
+    ['top', 'Classic Vines - Divine', 'https://divine.video/discovery/classics'],
+  ])('emits aligned title, description, and canonical URL for /discovery/%s', async (slug, expectedTitle, expectedUrl) => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    const result = await handleDiscoveryOgTags('hot');
+    const result = await handleDiscoveryOgTags(slug);
     const page = new DOMParser().parseFromString(await result.text(), 'text/html');
 
-    expect(page.title).toBe('Trending Videos - Divine');
-    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://divine.video/discovery/hot');
+    expect(page.title).toBe(expectedTitle);
+    expect(page.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe(expectedTitle);
+    expect(page.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(expectedUrl);
+    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(expectedUrl);
     expect(page.querySelector('meta[property="og:description"]')?.getAttribute('content')).toBe('Watch classic Vines and new short videos on Divine.');
   });
 
-  it('handles unknown feed type by falling back to trending', async () => {
+  it('normalizes casing and trailing slashes in discovery slugs', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    const result = await handleDiscoveryOgTags('foobar');
-    const html = await result!.text();
-    expect(html).toContain('Trending videos on Divine');
+    const result = await handleDiscoveryOgTags('Classics/');
+    const page = new DOMParser().parseFromString(await result.text(), 'text/html');
+
+    expect(page.title).toBe('Classic Vines - Divine');
+    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://divine.video/discovery/classics');
   });
 
-  it('honors specific feed types', async () => {
+  it('handles unknown feed type by falling back to /discovery', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    const result = await handleDiscoveryOgTags('recent');
-    const html = await result!.text();
-    expect(html).toContain('Recent videos on Divine');
-    expect(html).toContain('https://divine.video/discovery/recent');
+    const result = await handleDiscoveryOgTags('foobar');
+    const page = new DOMParser().parseFromString(await result.text(), 'text/html');
+    expect(page.title).toBe('Discover Videos - Divine');
+    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://divine.video/discovery');
   });
 
   it('includes og:image dimensions for the default brand image', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
-    const result = await handleDiscoveryOgTags('popular');
-    const html = await result!.text();
+    const result = await handleDiscoveryOgTags('classics');
+    const html = await result.text();
     expect(html).toContain('https://divine.video/og.png');
     expect(html).toContain('og:image:width');
     expect(html).toContain('content="1200"');
@@ -223,9 +244,9 @@ describe('handleDiscoveryOgTags', () => {
 
   it('falls back gracefully when fetch throws', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network')));
-    const result = await handleDiscoveryOgTags('loops');
-    const html = await result!.text();
-    expect(html).toContain('Top loops on Divine');
+    const result = await handleDiscoveryOgTags('classics');
+    const html = await result.text();
+    expect(html).toContain('Classic Vines - Divine');
     expect(html).toContain('https://divine.video/og.png');
   });
 });

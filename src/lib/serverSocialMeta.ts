@@ -53,6 +53,7 @@ export interface PageMeta {
 export interface VideoApiResponse {
   event: {
     id: string;
+    pubkey?: string;
     content: string;
     tags: string[][];
   };

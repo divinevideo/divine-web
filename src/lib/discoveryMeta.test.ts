@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HOT_DESCRIPTION, HOT_TITLE } from '../../compute-js/src/siteCopy.js';
+import { HOT_DESCRIPTION } from '../../compute-js/src/siteCopy.js';
 import { getDiscoveryMeta } from './discoveryMeta';
 
 describe('getDiscoveryMeta', () => {
@@ -23,6 +23,6 @@ describe('getDiscoveryMeta', () => {
   });
 
   it('matches the hot-route copy the Fastly worker serves', () => {
-    expect(getDiscoveryMeta('/discovery/hot')).toMatchObject({ title: HOT_TITLE, description: HOT_DESCRIPTION });
+    expect(getDiscoveryMeta('/discovery/hot')).toMatchObject({ title: 'Trending Videos - Divine', description: HOT_DESCRIPTION });
   });
 });

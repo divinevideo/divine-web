@@ -273,7 +273,6 @@ run_check() {
         ;;
       og_url_matches_path)
         local og_url
-        local alternate_og_url=""
         og_url=$(extract_meta "$body" "og:url")
         if is_table_route "$path"; then
           # Static files always name the production URL, whatever host serves
@@ -286,12 +285,6 @@ run_check() {
             echo "          got:      ${og_url:-<missing>}"
           fi
         else
-          case "$path" in
-            /discovery/hot|/discovery/classics)
-              # TODO(#667): Remove after Fastly emits metadata for the current discovery slugs.
-              alternate_og_url="https://divine.video/discovery"
-              ;;
-          esac
           if [[ -z "$og_url" ]]; then
             all_passed=false
             echo "    FAIL: missing og:url tag"
@@ -301,9 +294,7 @@ run_check() {
             echo "          got: ${og_url}"
           elif [[ "$og_url" != "${BASE_URL}${path}" \
             && "$og_url" != "${BASE_URL}${path}/" \
-            && "$og_url" != "${BASE_URL}/" \
-            && "$og_url" != "$alternate_og_url" \
-            && "$og_url" != "${alternate_og_url}/" ]]; then
+            && "$og_url" != "${BASE_URL}/" ]]; then
             all_passed=false
             echo "    FAIL: og:url does not match expected path"
             echo "          expected: ${BASE_URL}${path}"

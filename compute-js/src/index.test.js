@@ -1188,4 +1188,133 @@ describe('author-named video links', () => {
       fetchSpy.mockRestore();
     }
   });
+
+  // Other clients of the bare ID may already have cached another author's page.
+  function cacheWrongAuthorPage(key) {
+    kv.set(key, JSON.stringify({
+      html: '<html><title>Wrong Author Cached Video</title></html>',
+      timestamp: Math.floor(Date.now() / 1000),
+      assetKey: getStaticAssetCacheKey(extractStaticAssetsFromHtml(INDEX_HTML)),
+      ageRestricted: false,
+    }));
+  }
+
+  it.each([
+    ['d tag', dTag, author],
+    ['event ID', eventId, author],
+    ['d tag and an uppercase author', dTag, author.toUpperCase()],
+  ])('previews the named author\'s video for ?author= with its %s (#778)', async (_name, id, authorParam) => {
+    const fetchSpy = mockFunnelcake(id, videoPayload());
+    try {
+      const html = await crawlerHtml(`/video/${id}?author=${authorParam}`);
+      expect(html).toContain('property="og:title" content="Red algae"');
+      expect(html).toContain('property="og:image" content="https://media.example/algae.jpg"');
+      expect(html).toContain(`property="og:url" content="https://divine.video/video/${id}?author=${author}"`);
+      expect(html).toContain(`name="twitter:player" content="https://divine.video/embed/${id}?author=${author}"`);
+
+      const embed = await dispatch(`/embed/${id}?author=${authorParam}`, 'divine.video');
+      expect(embed.status).toBe(200);
+      expect(await embed.text()).toContain('https://media.example/algae.mp4');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('never shows another author\'s video for ?author= (#778)', async () => {
+    publisher.serveRequest = async () => new Response(INDEX_HTML, {
+      status: 200,
+      headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    });
+    cacheWrongAuthorPage(`page:video:${dTag}`);
+    const fetchSpy = mockFunnelcake(dTag, videoPayload({ pubkey: otherAuthor }));
+    try {
+      const card = await crawlerHtml(`/video/${dTag}?author=${author}`);
+      expect(card).toContain('property="og:title" content="Video on Divine"');
+      expect(card).toContain(`property="og:url" content="https://divine.video/video/${dTag}?author=${author}"`);
+      expect(card).not.toContain('https://media.example/algae');
+
+      for (const agent of ['Mozilla/5.0', 'Googlebot/2.1']) {
+        const page = await dispatch(`/video/${dTag}?author=${author}`, 'divine.video', { 'User-Agent': agent });
+        expect(page.status).toBe(200);
+        expect(await page.text()).toBe(INDEX_HTML);
+      }
+
+      const embed = await dispatch(`/embed/${dTag}?author=${author}`, 'divine.video');
+      expect(embed.status).toBe(404);
+      expect(embed.headers.get('Cache-Control')).toBe('no-store');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('renders and caches an author-held page apart from the plain video page (#778)', async () => {
+    cacheWrongAuthorPage(`page:video:${dTag}`);
+    const bareEntry = kv.get(`page:video:${dTag}`);
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    try {
+      const page = await dispatch(`/video/${dTag}?author=${author}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' }, []);
+      const html = await page.text();
+      expect(html).toContain('Red algae');
+      expect(html).not.toContain('Wrong Author Cached Video');
+      expect(html).toContain(`rel="canonical" href="https://divine.video/video/${dTag}?author=${author}"`);
+      expect(html).toContain(`property="og:url" content="https://divine.video/video/${dTag}?author=${author}"`);
+      expect(html).toContain(`"embedUrl":"https://divine.video/embed/${dTag}?author=${author}"`);
+      expect(kv.get(`page:video:${dTag}`)).toBe(bareEntry);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('never serves one author\'s cached page for another author\'s link (#778)', async () => {
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    const open = (pubkey) => dispatch(`/video/${dTag}?author=${pubkey}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' }, []);
+    try {
+      expect(await (await open(author)).text()).toContain('Red algae');
+      expect(await (await open(otherAuthor)).text()).not.toContain('Red algae');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('ignores an invalid ?author= value and keeps resolving the bare video id', async () => {
+    const fetchSpy = mockFunnelcake(dTag, videoPayload());
+    try {
+      const html = await crawlerHtml(`/video/${dTag}?author=not-a-hex-pubkey`);
+      expect(html).toContain('property="og:title" content="Red algae"');
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('lets an naddr route author win over ?author=', async () => {
+    const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
+    const fetchSpy = mockFunnelcake(dTag, videoPayload({ pubkey: author }));
+    try {
+      const html = await crawlerHtml(`/video/${naddr}?author=${otherAuthor}`);
+      expect(html).toContain('property="og:title" content="Red algae"');
+      expect(html).toContain('property="og:image" content="https://media.example/algae.jpg"');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});
+
+describe('discovery route OG metadata (#667)', () => {
+  it.each([
+    ['/discovery', 'Discover Videos - Divine', 'https://divine.video/discovery'],
+    ['/discovery/hot', 'Trending Videos - Divine', 'https://divine.video/discovery/hot'],
+    ['/discovery/classics', 'Classic Vines - Divine', 'https://divine.video/discovery/classics'],
+    ['/discovery/hashtags', 'Videos by Hashtag - Divine', 'https://divine.video/discovery/hashtags'],
+    ['/discovery/foryou', 'For You Videos - Divine', 'https://divine.video/discovery/foryou'],
+  ])('emits aligned OG title and canonical URL for %s', async (path, expectedTitle, expectedUrl) => {
+    const response = await dispatch(path, 'divine.video', { 'User-Agent': 'Slackbot-LinkExpanding 1.0' });
+
+    expect(response.status).toBe(200);
+    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+    expect(page.title).toBe(expectedTitle);
+    expect(page.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe(expectedTitle);
+    expect(page.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(expectedUrl);
+    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(expectedUrl);
+  });
 });

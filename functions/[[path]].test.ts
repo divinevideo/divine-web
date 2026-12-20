@@ -553,6 +553,79 @@ describe('functions/[[path]]', () => {
     expect(requested.some(url => url.includes('/api/videos/'))).toBe(false);
   });
 
+  describe('links that name an author (#778)', () => {
+    const author = 'b'.repeat(64);
+    const eventId = 'c'.repeat(64);
+    const dTag = 'shared-d-tag';
+
+    function stubVideoBy(pubkey: string) {
+      const fallback = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+        const url = String(input instanceof Request ? input.url : input);
+        return url.includes('/api/videos/')
+          ? Response.json({
+            event: {
+              id: eventId, pubkey, content: '',
+              tags: [['d', dTag], ['title', 'Red algae'], ['imeta', 'url https://media.example/algae.mp4', 'm video/mp4']],
+            },
+          })
+          : fallback(input);
+      }));
+    }
+
+    const get = (path: string) => onRequest({
+      request: new Request(`https://divine.video${path}`),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    it.each([
+      ['d tag', dTag, author],
+      ['event ID', eventId, author],
+      ['d tag and an uppercase author', dTag, author.toUpperCase()],
+    ])('previews and embeds the author\'s video by %s', async (_name, id, param) => {
+      stubVideoBy(author);
+
+      const html = await (await get(`/video/${id}?author=${param}`)).text();
+      expect(html).toContain('<title>Red algae</title>');
+      expect(html).toContain(`https://divine.video/video/${id}?author=${author}`);
+      expect(html).toContain('application/json+oembed');
+
+      const embed = await get(`/embed/${id}?author=${param}`);
+      expect(embed.status).toBe(200);
+      expect(await embed.text()).toContain('https://media.example/algae.mp4');
+    });
+
+    it('never previews or embeds another author\'s video', async () => {
+      stubVideoBy('d'.repeat(64));
+
+      const response = await get(`/video/${dTag}?author=${author}`);
+      const html = await response.text();
+      expect(response.status).toBe(200);
+      expect(html).toContain(`<title>${SHELL_TITLE}</title>`);
+      expect(html).not.toContain('Red algae');
+      expect(html).not.toContain('application/json+oembed');
+
+      const embed = await get(`/embed/${dTag}?author=${author}`);
+      expect(embed.status).toBe(404);
+      expect(embed.headers.get('cache-control')).toBe('no-store');
+    });
+  });
+
+  it('ignores an invalid ?author= query param on /video/<id> and resolves the bare video id', async () => {
+    const response = await onRequest({
+      request: new Request('https://divine.video/video/abc123?author=not-a-hex-pubkey'),
+      next: async () => new Response('not found', { status: 404 }),
+      env: {},
+    });
+
+    const html = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(html).toContain('<title>Bangkok rooftop</title>');
+    expect(html).toContain('application/json+oembed');
+  });
+
   it('falls back to the generic shell when video metadata is unavailable', async () => {
     const response = await onRequest({
       request: new Request('https://divine.video/video/missing'),
