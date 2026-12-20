@@ -380,4 +380,37 @@ describe('useNostrPublish', () => {
       expect.objectContaining({ id: signedEvent.id }),
     );
   });
+
+  it('never sends an event whose signature arrives after the caller gave up', async () => {
+    const controller = new AbortController();
+    let sign!: (event: typeof signedEvent) => void;
+    mockSignEvent.mockImplementationOnce(() => new Promise((resolve) => { sign = resolve; }));
+    const { result } = renderHook(() => useNostrPublish(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      const publishing = result.current.mutateAsync({ kind: 1, content: 'late', signal: controller.signal } as never);
+      const refused = expect(publishing).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.waitFor(() => expect(mockSignEvent).toHaveBeenCalled());
+      controller.abort();
+      sign(signedEvent);
+      await refused;
+    });
+
+    expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting for the relay when the caller gives up, and keeps the signal out of the event", async () => {
+    const controller = new AbortController();
+    const { result } = renderHook(() => useNostrPublish(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await result.current.mutateAsync({ kind: 1, content: 'hi', signal: controller.signal } as never);
+    });
+
+    expect(mockSignEvent.mock.calls[0][0]).not.toHaveProperty('signal');
+    const { signal } = mockNostrEvent.mock.calls[0][1] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    controller.abort();
+    expect(signal.aborted).toBe(true);
+  });
 });

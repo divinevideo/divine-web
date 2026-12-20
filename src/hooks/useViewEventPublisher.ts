@@ -100,7 +100,7 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
       ['client', CLIENT_ID],
     ];
 
-    return viewEventPublishQueue.enqueue(async () => {
+    return viewEventPublishQueue.enqueue(async (signal) => {
       debugLog('[ViewEventPublisher] Publishing view event', {
         videoId: video.id,
         watchedSeconds: endSeconds - startSeconds,
@@ -114,6 +114,7 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
         tags,
         // Queued events can outlive an account switch; never sign them as someone else.
         expectedPubkey: user.pubkey,
+        signal,
       });
 
       debugLog('[ViewEventPublisher] View event published successfully');

@@ -278,14 +278,50 @@ describe('ViewEventPublishQueue', () => {
     await expect(later).resolves.toBe(true);
   });
 
-  it('flushes only the newest few, so it stays inside the burst the relay allows', async () => {
-    const queue = new ViewEventPublishQueue();
+  it('shares one burst of five between a flush and views added after it, and paces the rest', async () => {
+    const queue = new ViewEventPublishQueue({ minIntervalMs: 2_000 });
     const sent: number[] = [];
-    const results = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => queue.enqueue(async () => { sent.push(n); }));
+    const add = (n: number) => queue.enqueue(async () => { sent.push(n); });
+    const results = [0, 1, 2, 3, 4, 5, 6, 7].map(add);
+
+    // The one already sent counts towards the five
+    queue.flush();
+    expect(sent).toEqual([0, 4, 5, 6, 7]);
+    results.push(add(8));
+    queue.flush();
+    expect(sent).toHaveLength(5);
+
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(sent).toHaveLength(5);
+    await vi.advanceTimersByTimeAsync(1 + 3 * 2_000);
+    await expect(Promise.all(results)).resolves.toEqual(Array(9).fill(true));
+    expect(sent).toEqual([0, 4, 5, 6, 7, 1, 2, 3, 8]);
+  });
+
+  it('counts sends still in flight towards the burst', async () => {
+    const queue = new ViewEventPublishQueue({ minIntervalMs: 2_000 });
+    const start = vi.fn(() => new Promise<void>(() => {}));
+    for (let i = 0; i < 9; i += 1) void queue.enqueue(start);
 
     queue.flush();
-    await expect(Promise.all(results)).resolves.toEqual([true, false, false, true, true, true, true, true]);
-    expect(sent).toEqual([0, 3, 4, 5, 6, 7]);
+    await vi.advanceTimersByTimeAsync(20_000);
+    queue.flush();
+    expect(start).toHaveBeenCalledTimes(5);
+  });
+
+  it('cancels a publish that misses its deadline', async () => {
+    const queue = new ViewEventPublishQueue({ taskDeadlineMs: 10_000 });
+    let signal: AbortSignal | undefined;
+    const stuck = queue.enqueue((given) => {
+      signal = given;
+      return new Promise<void>(() => {});
+    });
+
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(signal?.aborted).toBe(true);
+    await expect(stuck).resolves.toBe(false);
   });
 
   it('keeps a rate-limit pause when the account changes', async () => {
@@ -367,9 +403,25 @@ describe('viewEventPublishQueue when the page is hidden', () => {
     const waiting = viewEventPublishQueue.enqueue(async () => {});
 
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    document.dispatchEvent(new Event('visibilitychange'));
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
 
     await expect(waiting).resolves.toBe(true);
     await expect(viewEventPublishQueue.enqueue(async () => {})).resolves.toBe(true);
+  });
+
+  it('sends the last view of the video on screen, even with a full backlog', async () => {
+    const sent: string[] = [];
+    const add = (name: string) => viewEventPublishQueue.enqueue(async () => { sent.push(name); });
+    for (let i = 0; i < 9; i += 1) void add(`waiting-${i}`);
+    // Players report their last view from their own listener for the same event
+    const report = () => { void add('on-screen'); };
+    document.addEventListener('visibilitychange', report);
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    document.removeEventListener('visibilitychange', report);
+
+    expect(sent).toHaveLength(5);
+    expect(sent).toContain('on-screen');
   });
 });

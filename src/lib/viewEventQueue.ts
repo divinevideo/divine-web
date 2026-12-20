@@ -5,8 +5,8 @@ import { debugLog } from '@/lib/debug';
 
 export const VIEW_EVENT_MIN_INTERVAL_MS = 2_000;
 export const VIEW_EVENT_MAX_QUEUE_SIZE = 10;
-/** How much of the backlog goes out at once when the page is hidden. Likes and comments share the relay's burst allowance. */
-export const VIEW_EVENT_MAX_FLUSH_SIZE = 5;
+/** The most views in one burst when the page is hidden. Likes and comments share the relay's burst allowance. */
+export const VIEW_EVENT_MAX_BURST_SIZE = 5;
 export const VIEW_EVENT_BASE_BACKOFF_MS = 30_000;
 export const VIEW_EVENT_MAX_BACKOFF_MS = 300_000;
 export const VIEW_EVENT_FAILURE_PAUSE_MS = 5_000;
@@ -24,8 +24,11 @@ export interface ViewEventPublishQueueOptions {
   taskDeadlineMs?: number;
 }
 
+/** The signal aborts when the publish misses its deadline, so it can't still go out later. */
+type PublishTask = (signal: AbortSignal) => Promise<void>;
+
 interface PendingPublish {
-  task: () => Promise<void>;
+  task: PublishTask;
   resolve: (published: boolean) => void;
 }
 
@@ -71,13 +74,17 @@ export function isRelayThrottleError(error: unknown): boolean {
   return collectErrorText(error).some((text) => THROTTLE_ERROR_PATTERN.test(text));
 }
 
-async function runWithDeadline(task: () => Promise<void>, deadlineMs: number): Promise<void> {
+async function runWithDeadline(task: PublishTask, deadlineMs: number): Promise<void> {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error('View event publish never settled')), deadlineMs);
+    timer = setTimeout(() => {
+      reject(new Error('View event publish never settled'));
+      controller.abort();
+    }, deadlineMs);
   });
   try {
-    await Promise.race([task(), deadline]);
+    await Promise.race([task(controller.signal), deadline]);
   } finally {
     clearTimeout(timer);
   }
@@ -123,7 +130,7 @@ export class ViewEventPublishQueue {
     this.owner = owner;
   }
 
-  enqueue(task: () => Promise<void>, owner: string | null = this.owner): Promise<boolean> {
+  enqueue(task: PublishTask, owner: string | null = this.owner): Promise<boolean> {
     if (owner !== this.owner) {
       debugLog('[ViewEventQueue] Skipping view event from a previous account');
       return Promise.resolve(false);
@@ -149,19 +156,27 @@ export class ViewEventPublishQueue {
   }
 
   /**
-   * Send the newest of the backlog now instead of pacing it, and drop the rest.
-   * For a page being hidden, which may never run another timer. The skipped gaps
-   * are owed before the next paced send.
+   * Send the newest of the backlog now instead of pacing it, as far as the burst
+   * allowance goes. For a page being hidden, which may never run another timer.
+   * The rest stays paced, after the gaps this skipped.
    */
   flush(): void {
     if (this.isBackingOff()) {
       this.dropPending();
       return;
     }
-    this.clearTimer();
-    const newest = this.pending.splice(-VIEW_EVENT_MAX_FLUSH_SIZE);
-    this.dropPending();
+    const count = Math.min(this.burstAllowance(), this.pending.length);
+    const newest = this.pending.splice(this.pending.length - count);
+    if (newest.length > 0) this.clearTimer();
     newest.forEach((item) => void this.execute(item));
+    this.scheduleNext();
+  }
+
+  /** Sends made ahead of the pace, or still in flight, use up the burst until time catches up with them. */
+  private burstAllowance(): number {
+    const owedMs = Math.max(0, this.nextAllowedAt - Date.now());
+    const aheadOfPace = this.minIntervalMs > 0 ? Math.ceil(owedMs / this.minIntervalMs) : 0;
+    return Math.max(0, VIEW_EVENT_MAX_BURST_SIZE - Math.max(aheadOfPace, this.activeCount));
   }
 
   reset(): void {
@@ -254,8 +269,10 @@ export class ViewEventPublishQueue {
 
 export const viewEventPublishQueue = new ViewEventPublishQueue();
 
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
+if (typeof window !== 'undefined') {
+  // On window, so it runs after the players' own listeners on document have
+  // added the view of what was on screen.
+  window.addEventListener('visibilitychange', () => {
     if (isPageHidden()) viewEventPublishQueue.flush();
   });
 }

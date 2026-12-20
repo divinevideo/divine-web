@@ -9,7 +9,11 @@ import { debugLog } from '@/lib/debug';
 
 import type { NostrEvent } from "@nostrify/nostrify";
 
-type PublishTemplate = Omit<NostrEvent, 'id' | 'pubkey' | 'sig'> & { expectedPubkey?: string };
+type PublishTemplate = Omit<NostrEvent, 'id' | 'pubkey' | 'sig'> & {
+  expectedPubkey?: string;
+  /** Aborting stops the event from being signed or sent, even when a signer answers later. */
+  signal?: AbortSignal;
+};
 
 export interface UseNostrPublishOptions {
   silent?: boolean;
@@ -39,6 +43,7 @@ export function useNostrPublish(options: UseNostrPublishOptions = {}): UseMutati
           tags.push(["client", location.hostname]);
         }
 
+        t.signal?.throwIfAborted();
         const event = await signer.signEvent({
           kind: t.kind,
           content: t.content ?? "",
@@ -50,12 +55,15 @@ export function useNostrPublish(options: UseNostrPublishOptions = {}): UseMutati
           throw new Error('Signer returned an event for another account');
         }
 
+        t.signal?.throwIfAborted();
+
         if (requiresPrimary) {
           await publishListToPrimary(nostr, event);
           void nostr.event(event, { signal: AbortSignal.timeout(5000) })
             .catch(error => debugLog('[useNostrPublish] Backup replication failed:', error));
         } else {
-          await nostr.event(event, { signal: AbortSignal.timeout(5000) });
+          const timeout = AbortSignal.timeout(5000);
+          await nostr.event(event, { signal: t.signal ? AbortSignal.any([t.signal, timeout]) : timeout });
         }
         return event;
       } else {
