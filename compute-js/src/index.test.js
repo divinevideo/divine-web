@@ -6,10 +6,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { extractStaticAssetsFromHtml, getStaticAssetCacheKey } from './staticContent.js';
 
 const kv = vi.hoisted(() => new Map());
+const secrets = vi.hoisted(() => new Map());
 const publisher = vi.hoisted(() => ({ serveRequest: async () => null }));
 
 vi.mock('fastly:env', () => ({ env: () => 'test' }));
-vi.mock('fastly:secret-store', () => ({ SecretStore: class {} }));
+vi.mock('fastly:secret-store', () => ({
+  SecretStore: class {
+    async get(key) {
+      const value = secrets.get(key);
+      return value == null ? null : { plaintext: () => value };
+    }
+  },
+}));
 vi.mock('fastly:kv-store', () => ({
   KVStore: class {
     async get(key) {
@@ -49,8 +57,9 @@ function seedKv() {
   kv.set('user:gone', JSON.stringify({ status: 'reserved', pubkey: ALICE_PUBKEY }));
 }
 
-async function dispatch(path, host, headers = {}, waitUntilTasks = null) {
+async function dispatch(path, host, headers = {}, waitUntilTasks = null, requestInit = {}) {
   const request = new Request(`https://divine-web.edgecompute.app${path}`, {
+    ...requestInit,
     headers: { 'X-Original-Host': host, 'X-Forwarded-Host': host, ...headers },
   });
   let responsePromise;
@@ -93,6 +102,7 @@ afterAll(() => {
 
 beforeEach(() => {
   seedKv();
+  secrets.clear();
   publisher.serveRequest = async () => null;
 });
 
@@ -1188,4 +1198,147 @@ describe('author-named video links', () => {
       fetchSpy.mockRestore();
     }
   });
+});
+
+describe('creator subdomain infrastructure routes (#817)', () => {
+  it('routes POST /api/report on a creator subdomain to handleReport and returns JSON', async () => {
+    secrets.set('ZENDESK_SUBDOMAIN', 'divine');
+    secrets.set('ZENDESK_API_EMAIL', 'ops@divine.video');
+    secrets.set('ZENDESK_API_TOKEN', 'tok');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ ticket: { id: 9876 } }, { status: 201 }),
+    );
+    try {
+      const response = await dispatch(
+        '/api/report',
+        'alice.divine.video',
+        {
+          Origin: 'https://alice.divine.video',
+          'Content-Type': 'application/json',
+        },
+        null,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            contentType: 'video',
+            reason: 'spam',
+            timestamp: Date.now(),
+            eventId: 'e'.repeat(64),
+            reporterPubkey: 'a'.repeat(64),
+          }),
+        },
+      );
+
+      expect(response.status).toBe(201);
+      expect(response.headers.get('Content-Type')).toContain('application/json');
+      expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://alice.divine.video');
+      expect(await response.json()).toEqual({ success: true, ticketId: 9876 });
+      expectHostVary(response);
+      expect(fetchSpy).toHaveBeenCalledWith(
+        'https://divine.zendesk.com/api/v2/tickets.json',
+        expect.objectContaining({ method: 'POST', backend: 'zendesk' }),
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('handles OPTIONS preflight and rejects disallowed origins on subdomain /api/report without HTML', async () => {
+    const preflight = await dispatch(
+      '/api/report',
+      'alice.divine.video',
+      { Origin: 'https://alice.divine.video' },
+      null,
+      { method: 'OPTIONS' },
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('Access-Control-Allow-Origin')).toBe('https://alice.divine.video');
+    expectHostVary(preflight);
+
+    const rejected = await dispatch(
+      '/api/report',
+      'alice.divine.video',
+      { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      null,
+      { method: 'POST', body: '{}' },
+    );
+    expect(rejected.status).toBe(403);
+    expect(rejected.headers.get('Content-Type')).toContain('application/json');
+    expect(await rejected.json()).toEqual({ error: 'Origin not allowed' });
+    expectNotStorable(rejected);
+    expectHostVary(rejected);
+  });
+
+  it('routes /api/auth/persist-cookie on a creator subdomain to the cookie handler', async () => {
+    const response = await dispatch(
+      '/api/auth/persist-cookie',
+      'alice.divine.video',
+      { 'Content-Type': 'application/json' },
+      null,
+      {
+        method: 'POST',
+        body: JSON.stringify({ name: 'nostr_login', value: 'eyJ0ZXN0IjoxfQ==' }),
+      },
+    );
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Set-Cookie')).toContain('nostr_login=eyJ0ZXN0IjoxfQ==');
+    expect(response.headers.get('Set-Cookie')).toContain('Domain=.divine.video');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expectHostVary(response);
+  });
+
+  it('serves /sw.js on a creator subdomain with no-cache', async () => {
+    publisher.serveRequest = async () => new Response('self.addEventListener("install", () => {});', {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/javascript',
+        'Vary': 'X-Publisher-Server-Collection',
+      },
+    });
+
+    const response = await dispatch('/sw.js', 'alice.divine.video');
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toContain('application/javascript');
+    expect(response.headers.get('Cache-Control')).toBe('no-cache');
+    expect(varyTokens(response)).toEqual([
+      'X-Publisher-Server-Collection',
+      'X-Original-Host',
+      'X-Forwarded-Host',
+      'Accept-Encoding',
+    ]);
+  });
+});
+
+describe('missing /assets/* chunks return 404 instead of SPA HTML (#816)', () => {
+  it.each(['divine.video', 'alice.divine.video'])(
+    'returns uncacheable 404 when publisher falls back to text/html for a missing asset on %s',
+    async (host) => {
+      publisher.serveRequest = async () => new Response(INDEX_HTML, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+
+      const response = await dispatch('/assets/AuthenticityPage-stale123.js', host);
+
+      expect(response.status).toBe(404);
+      expect(response.headers.get('Content-Type')).not.toContain('text/html');
+      expectNotStorable(response);
+      expectHostVary(response);
+    },
+  );
+
+  it.each(['divine.video', 'alice.divine.video'])(
+    'returns uncacheable 404 when publisher returns null for a missing asset on %s',
+    async (host) => {
+      publisher.serveRequest = async () => null;
+
+      const response = await dispatch('/assets/MissingChunk-abc.css', host);
+
+      expect(response.status).toBe(404);
+      expectNotStorable(response);
+      expectHostVary(response);
+    },
+  );
 });

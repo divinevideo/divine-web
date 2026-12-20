@@ -5,10 +5,17 @@ type RecoveryBrowser = {
 };
 
 const RELOAD_KEY = `divine:module-load-reload:${__BUILD_TIME__}`;
-const MODULE_LOAD_FAILURE = /^(?:Importing a module script failed\.?$|Failed to fetch dynamically imported module(?::|$)|error loading dynamically imported module(?::|$))/;
+const MODULE_LOAD_FAILURE = /^(?:Importing a module script failed\.?$|Failed to fetch dynamically imported module(?::|$)|error loading dynamically imported module(?::|$)|.+ is not a valid JavaScript MIME type(?:$|\.|\s))/;
+// Vite throws a plain Error when a lazy module's stylesheet is missing.
+const STYLESHEET_LOAD_FAILURE = /^Unable to preload CSS for /;
+
+function isModuleLoadFailure(error: Error): boolean {
+  return (error instanceof TypeError && MODULE_LOAD_FAILURE.test(error.message))
+    || STYLESHEET_LOAD_FAILURE.test(error.message);
+}
 
 export function reloadAfterModuleLoadFailure(error: Error, browser: RecoveryBrowser): void {
-  if (!(error instanceof TypeError) || !MODULE_LOAD_FAILURE.test(error.message) || !browser.navigator.onLine) {
+  if (!isModuleLoadFailure(error) || !browser.navigator.onLine) {
     return;
   }
 

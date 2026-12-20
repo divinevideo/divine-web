@@ -27,6 +27,10 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
+Only a failure that reaches a boundary reloads the page. Background prefetches
+and code that handles a failed `import()` itself do not, because a reload would
+discard what the person is typing; that is why there is no global
+`vite:preloadError` listener.
 Lazily loaded video card dialogs show a loading dialog while their chunks
 arrive. Their error boundaries run the same recovery and offer a dismissible
 reload prompt if the dialog cannot open. The fullscreen feed's error boundary
@@ -435,13 +439,17 @@ five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
 divine-router sends the apex and every vanity subdomain to this worker under
 one backend `Host`, passing the visitor's host in `X-Original-Host` and
-`X-Forwarded-Host`. The subdomain branch answers every path, so `index.js`
+`X-Forwarded-Host`. `/sw.js`, `/api/report` and `/api/auth/persist-cookie` are
+answered before the subdomain branch, so they work the same on every host. The
+subdomain branch then answers every other path, so `index.js`
 adds both headers to `Vary` on every response
 ([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
 keeping any tokens already there. Every subdomain response with a 4xx or 5xx
 status, such as `Profile not found`, is `private, no-store` so a shared cache
 never serves it at `/` on the apex. `.well-known` misses on any host and
-errors that escape a handler get the same `no-store` 404 or 500.
+errors that escape a handler get the same `no-store` 404 or 500. So does a
+missing file under `/assets/`, which must never fall back to the app's HTML: a
+tab left open across a deploy would load that HTML as a script.
 `compute-js/src/index.test.js` sends
 requests through the worker entry point to pin both rules.
 Templates with distinct crawler responses vary by host, user agent and the
