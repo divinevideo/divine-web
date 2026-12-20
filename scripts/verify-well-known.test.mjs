@@ -64,6 +64,9 @@ describe('verify-well-known universal link guard', () => {
     expect(claimsPath('/u//')).toBe(false);
     expect(claimsPath('/u/alice//')).toBe(false);
     expect(claimsPath('/u/alice/play')).toBe(false);
+    expect(claimsPath('/u/alice?play=compilation')).toBe(false);
+    expect(claimsPath('/u/alice/?sort=recent&play=compilation#2')).toBe(false);
+    expect(claimsPath('/u/alice?play=other')).toBe(true);
     expect(claimsPath('/u/alice/videos')).toBe(false);
     expect(claimsPath('/u/alice.primal.net')).toBe(false);
     expect(claimsPath('/u/jacky.dvine.video')).toBe(false);
@@ -110,6 +113,7 @@ describe('verify-well-known universal link guard', () => {
       { '/': '/u/*@*', exclude: true },
       { '/': '/u/*%*', exclude: true },
       { '/': '/u/*_*', exclude: true },
+      { '/': '/u/*', '?': { play: 'compilation' }, exclude: true },
       { '/': '/u/*' },
     ])).toBe(false);
   });

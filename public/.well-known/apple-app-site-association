@@ -54,6 +54,12 @@
           },
           {
             "/": "/u/*",
+            "?": { "play": "compilation" },
+            "exclude": true,
+            "comment": "Keep profile compilations in the browser"
+          },
+          {
+            "/": "/u/*",
             "comment": "Divine username and npub profile deep links"
           },
           {

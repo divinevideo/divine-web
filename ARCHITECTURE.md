@@ -148,7 +148,7 @@ catch-all fallback.
 
 The Apple association (`public/.well-known/apple-app-site-association`) maps
 `/u/*` to the Divine app ID while excluding `/u/`, `/u//*`, `/u/*/?*` (profile
-subpaths such as `/u/<id>/play`), `/u/*.*` (dotted NIP-05 names such as
+subpaths such as `/u/<id>/play`), `/u/<id>?play=compilation`, `/u/*.*` (dotted NIP-05 names such as
 `/u/alice.primal.net` and `/u/jacky.dvine.video`), `/u/*@*` (email-style
 NIP-05 names), `/u/*%*` (percent-encoded identifiers), and `/u/*_*`
 (underscore NIP-05 local parts) so those links remain web-routed. The

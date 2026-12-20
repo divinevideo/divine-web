@@ -17,11 +17,18 @@ export function componentClaimsExit(pattern) {
 }
 
 export function componentsClaimPath(components, candidatePath) {
+  const { pathname, searchParams } = new URL(candidatePath, 'https://divine.video');
   for (const component of components) {
     const pattern = typeof component === 'string' ? component : component?.['/'];
-    if (typeof pattern !== 'string' || !componentPatternMatchesPath(pattern, candidatePath)) {
+    if (typeof pattern !== 'string' || !componentPatternMatchesPath(pattern, pathname)) {
       continue;
     }
+
+    const query = component?.['?'];
+    if (query && typeof query === 'object' && !Object.entries(query).every(([name, value]) => {
+      const items = searchParams.getAll(name);
+      return items.length > 0 && items.every(item => componentPatternMatchesPath(value, item));
+    })) continue;
 
     return typeof component === 'object' ? component.exclude !== true : true;
   }
@@ -66,6 +73,7 @@ const UNSUPPORTED_USERNAME_AASA_PATHS = Object.freeze([
   '/u//',
   '/u/alice//',
   '/u/alice/play',
+  '/u/alice?play=compilation',
   '/u/alice/videos',
   '/u/alice.primal.net',
   '/u/jacky.dvine.video',
@@ -123,7 +131,7 @@ async function verifyWellKnown() {
   }
   if (declaredComponentGroups.some((components) => declaredComponentsClaimUnsupportedUsernamePaths(components))) {
     throw new Error(
-      'apple-app-site-association must exclude empty, subpath (such as /play), percent-encoded, underscore, and dotted/email NIP-05 /u/* links',
+      'apple-app-site-association must exclude empty, subpath, compilation, percent-encoded, underscore, and dotted/email NIP-05 /u/* links',
     );
   }
 
