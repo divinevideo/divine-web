@@ -409,19 +409,34 @@ describe('viewEventPublishQueue when the page is hidden', () => {
     await expect(viewEventPublishQueue.enqueue(async () => {})).resolves.toBe(true);
   });
 
-  it('sends the last view of the video on screen, even with a full backlog', async () => {
+  it.each([
+    ['nothing waiting', 0],
+    ['a full backlog', 10],
+  ])('sends the view of the newest of many players, with %s', async (_name, waiting) => {
     const sent: string[] = [];
     const add = (name: string) => viewEventPublishQueue.enqueue(async () => { sent.push(name); });
-    for (let i = 0; i < 9; i += 1) void add(`waiting-${i}`);
-    // Players report their last view from their own listener for the same event
-    const report = () => { void add('on-screen'); };
-    document.addEventListener('visibilitychange', report);
+    for (let i = 0; i < waiting; i += 1) void add(`waiting-${i}`);
+    // Every mounted player reports from its own listener, in the order they mounted
+    const players = [...Array(7).keys()].map((i) => () => { void add(`player-${i}`); });
+    players.forEach((report) => document.addEventListener('visibilitychange', report));
 
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
-    document.removeEventListener('visibilitychange', report);
+    players.forEach((report) => document.removeEventListener('visibilitychange', report));
 
     expect(sent).toHaveLength(5);
-    expect(sent).toContain('on-screen');
+    expect(sent.slice(1)).toEqual(['player-3', 'player-4', 'player-5', 'player-6']);
+  });
+
+  it('paces views again once the page is back', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    visibility.mockReturnValue('visible');
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+
+    const send = vi.fn(async () => {});
+    void viewEventPublishQueue.enqueue(send);
+    void viewEventPublishQueue.enqueue(send);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

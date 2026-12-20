@@ -90,10 +90,6 @@ async function runWithDeadline(task: PublishTask, deadlineMs: number): Promise<v
   }
 }
 
-function isPageHidden(): boolean {
-  return typeof document !== 'undefined' && document.visibilityState === 'hidden';
-}
-
 export class ViewEventPublishQueue {
   private readonly minIntervalMs: number;
   private readonly maxQueueSize: number;
@@ -110,6 +106,7 @@ export class ViewEventPublishQueue {
   private consecutiveThrottles = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private generation = 0;
+  private pageHidden = false;
 
   constructor(options: ViewEventPublishQueueOptions = {}) {
     this.minIntervalMs = Math.max(0, options.minIntervalMs ?? VIEW_EVENT_MIN_INTERVAL_MS);
@@ -147,12 +144,21 @@ export class ViewEventPublishQueue {
       }
 
       this.pending.push({ task, resolve });
-      if (isPageHidden()) {
+      if (this.pageHidden) {
         this.flush();
       } else {
         this.scheduleNext();
       }
     });
+  }
+
+  /**
+   * Call once every player has reported the view it was holding. Until then those
+   * only wait, so the first to report can't use up the burst meant for the newest.
+   */
+  setPageHidden(hidden: boolean): void {
+    this.pageHidden = hidden;
+    if (hidden) this.flush();
   }
 
   /**
@@ -187,6 +193,7 @@ export class ViewEventPublishQueue {
     this.nextAllowedAt = 0;
     this.backoffUntil = 0;
     this.consecutiveThrottles = 0;
+    this.pageHidden = false;
     this.dropPending();
   }
 
@@ -270,10 +277,9 @@ export class ViewEventPublishQueue {
 export const viewEventPublishQueue = new ViewEventPublishQueue();
 
 if (typeof window !== 'undefined') {
-  // On window, so it runs after the players' own listeners on document have
-  // added the view of what was on screen.
+  // On window, so it runs after the players' own listeners on document.
   window.addEventListener('visibilitychange', () => {
-    if (isPageHidden()) viewEventPublishQueue.flush();
+    viewEventPublishQueue.setPageHidden(document.visibilityState === 'hidden');
   });
 }
 
