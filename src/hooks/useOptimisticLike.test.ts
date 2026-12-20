@@ -161,6 +161,10 @@ describe('useOptimisticLike', () => {
       { updatedAt },
     );
     await queryClient.invalidateQueries({ queryKey: interactionsKey() });
+    const pendingRead = queryClient.fetchQuery({
+      queryKey: interactionsKey(),
+      queryFn: () => new Promise<UserInteractions>(() => {}),
+    }).catch(() => undefined);
     const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
 
     await act(async () => {
@@ -170,7 +174,10 @@ describe('useOptimisticLike', () => {
     });
 
     expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'signed-like-id' });
-    expect(queryClient.getQueryState(interactionsKey())).toMatchObject({ dataUpdatedAt: updatedAt, isInvalidated: true });
+    await queryClient.cancelQueries({ queryKey: interactionsKey() });
+    await pendingRead;
+    expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: 'signed-like-id' });
+    expect(queryClient.getQueryState(interactionsKey())?.dataUpdatedAt).toBeLessThanOrEqual(Date.now() - 30_000);
   });
 
   it('does not publish when unliking without a stored like event id', async () => {

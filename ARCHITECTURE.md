@@ -1211,7 +1211,8 @@ add likes and deletions to that answer but hold up each of its two reads for at
 most a second. Cancelled reads cannot write partial answers into the cache. Likes are also sent to the enabled built-in relays. While a
 configured relay is on, feeds don't ask those, so they are not told what is on
 screen; a tap on an empty heart does, just before the like goes out.
-A page-wide read also updates the like in each video's own record. Every like button goes through
+A page-wide read also updates the like in each video's own record. Like writes
+preserve the age of that record so stale reposts can be refreshed. Every like button goes through
 [`src/hooks/useOptimisticLike.ts`](./src/hooks/useOptimisticLike.ts), which
 reads first when the state is unknown, publishes nothing if that read fails, and
 allows one change per account and video at a time. Versions of an edited video

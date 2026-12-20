@@ -251,9 +251,8 @@ export function writeLike(
   queryClient.setQueryData<UserInteractions>(
     queryKey,
     { ...interactions, ...record?.data, hasLiked, likeEventId },
-    { updatedAt: record?.data && record.dataUpdatedAt },
+    { updatedAt: record?.isInvalidated ? 0 : record?.data && record.dataUpdatedAt },
   );
-  if (record?.isInvalidated) void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' });
 }
 
 /** What the viewer did with one video. Rejects when that could not be established within five seconds. */
