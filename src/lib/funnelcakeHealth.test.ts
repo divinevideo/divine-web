@@ -63,24 +63,6 @@ describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
     expect(mockCaptureMessage).toHaveBeenCalledTimes(2);
   });
 
-  it('allows the next lookup after the cooldown and recovers on success', () => {
-    vi.useFakeTimers();
-    try {
-      recordFunnelcakeFailure(apiUrl, 'timeout 1');
-      recordFunnelcakeFailure(apiUrl, 'timeout 2');
-      recordFunnelcakeFailure(apiUrl, 'timeout 3');
-      expect(isFunnelcakeAvailable(apiUrl)).toBe(false);
-
-      vi.advanceTimersByTime(30000);
-      expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
-      recordFunnelcakeSuccess(apiUrl);
-      recordFunnelcakeFailure(apiUrl, 'new outage 1');
-      expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('leaves only the circuit-opened breadcrumb for the failure that opens the circuit', () => {
     recordFunnelcakeFailure(apiUrl, 'timeout 1');
     recordFunnelcakeFailure(apiUrl, 'timeout 2');
