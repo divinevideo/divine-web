@@ -763,6 +763,23 @@ describe('VideoPlayer', () => {
       expect(screen.getByText('Failed to load video')).toBeInTheDocument();
     });
 
+    it('reports the first built-in HLS failure when every URL of the video is a playlist', async () => {
+      const base = `https://media.divine.video/${'ae'.repeat(32)}/hls`;
+      mockBuiltInHls();
+      const onError = vi.fn();
+
+      const { container } = render(
+        <VideoPlayer videoId="native-playlists-only" src={`${base}/master.m3u8`} hlsUrl={`${base}/master.m3u8`}
+          fallbackUrls={[`${base}/stream_480p.m3u8`]} onError={onError} />
+      );
+      const video = getVideo(container);
+      await waitFor(() => expect(video.getAttribute('src')).toBe(`${base}/master.m3u8`));
+
+      fireEvent.error(video);
+
+      await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    });
+
     it('reports the failure when the MP4 fails and this browser cannot play HLS', async () => {
       const onError = vi.fn();
       const { container } = render(
