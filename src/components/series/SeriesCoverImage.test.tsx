@@ -1,9 +1,9 @@
 // ABOUTME: Tests chosen covers, the series' own image held behind its episode, content warnings, age restrictions and image failures
 
 import type { ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ParsedVideoData } from '@/types/video';
 import { SeriesCoverImage } from './SeriesCoverImage';
 
@@ -54,8 +54,13 @@ async function coverLoaded() {
   });
 }
 
-function renderCover(listImage?: string) {
-  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function newQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+/** Renders with a cache of its own, unless given one to reopen a series already looked up. */
+function renderCover(listImage?: string, client = newQueryClient()) {
+  queryClient = client;
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
   );
@@ -128,6 +133,77 @@ describe('SeriesCoverImage', () => {
     renderCover('https://media.divine.video/series.jpg');
     await coverLoaded();
     expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+  });
+
+  describe('reopened after its episode went stale', () => {
+    const image = 'https://media.divine.video/series.jpg';
+
+    /** Looks a public episode up, closes the series, and lets the cached answer go stale. */
+    async function openThenGoStale(listImage?: string) {
+      mockFetchSeriesCoverEpisode.mockResolvedValue(episode());
+      const opened = renderCover(listImage);
+      expect(await screen.findByTestId('series-cover-image')).toBeInTheDocument();
+      opened.unmount();
+      const now = Date.now();
+      vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+    }
+
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ['its episode\'s thumbnail', undefined],
+      ['the series\' own image', image],
+    ])('holds back %s while the refresh runs and after it fails', async (_name, listImage) => {
+      await openThenGoStale(listImage);
+
+      let failRefresh!: (error: Error) => void;
+      mockFetchSeriesCoverEpisode.mockReturnValue(new Promise((_resolve, reject) => { failRefresh = reject; }));
+      renderCover(listImage, queryClient);
+      expect(mockFetchSeriesCoverEpisode).toHaveBeenCalledTimes(2);
+      expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+
+      failRefresh(new Error('moderation check timed out'));
+      await waitFor(() => {
+        const [query] = queryClient.getQueryCache().findAll({ queryKey: ['series-cover'] });
+        expect(query.state.status).toBe('error');
+        expect(query.state.data).toBeDefined();
+      });
+      expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+      expect(screen.getByText('no cover')).toBeInTheDocument();
+    });
+
+    it('holds the cover back while the refresh waits for a connection', async () => {
+      await openThenGoStale(image);
+
+      onlineManager.setOnline(false);
+      try {
+        renderCover(image, queryClient);
+        expect(mockFetchSeriesCoverEpisode).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+      } finally {
+        onlineManager.setOnline(true);
+      }
+    });
+
+    it('draws the cover again once the refresh clears the episode', async () => {
+      await openThenGoStale(image);
+
+      renderCover(image, queryClient);
+      expect(screen.queryByTestId('series-cover-image')).not.toBeInTheDocument();
+      expect(await screen.findByTestId('series-cover-image')).toHaveAttribute('src', image);
+      expect(mockFetchSeriesCoverEpisode).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('draws a cover looked up moments ago right away when its series is reopened', async () => {
+    mockFetchSeriesCoverEpisode.mockResolvedValue(episode());
+    const opened = renderCover();
+    await screen.findByTestId('series-cover-image');
+    opened.unmount();
+
+    renderCover(undefined, queryClient);
+    expect(screen.getByTestId('series-cover-image')).toHaveAttribute('src', THUMBNAIL);
+    expect(mockFetchSeriesCoverEpisode).toHaveBeenCalledTimes(1);
   });
 
   it('shows the fallback when the episode cannot be found or its image breaks', async () => {

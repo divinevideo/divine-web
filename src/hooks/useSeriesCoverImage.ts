@@ -17,6 +17,10 @@ function seriesCoverQueryKey(apiUrl: string, coordinate: string) {
  * else the thumbnail of the episode at `coordinate`. Undefined while that
  * episode loads, when it cannot be found, and when its warnings or age
  * restriction keep it covered.
+ *
+ * Also undefined while a stale episode is being looked up again, and after that
+ * lookup fails: the query keeps the old answer, but the episode may since have
+ * gained a warning or been restricted.
  */
 export function useSeriesCoverImage(coordinate: string, listImage?: string): string | undefined {
   const { nostr } = useNostr();
@@ -24,12 +28,13 @@ export function useSeriesCoverImage(coordinate: string, listImage?: string): str
   const apiUrl = getFunnelcakeUrl(config.relayUrl) || getFunnelcakeBaseUrl();
   const discoveredAgeRestrictedIds = useDiscoveredAgeRestrictedIds();
 
-  const { data: episode } = useQuery({
+  const { data: episode, isSuccess, fetchStatus } = useQuery({
     queryKey: seriesCoverQueryKey(apiUrl, coordinate),
     queryFn: ({ signal }) => fetchSeriesCoverEpisode(apiUrl, nostr, coordinate, signal),
     staleTime: 60000,
     gcTime: 300000,
   });
 
+  if (!isSuccess || fetchStatus !== 'idle') return undefined;
   return getSeriesCoverImageUrl(episode, discoveredAgeRestrictedIds, listImage);
 }

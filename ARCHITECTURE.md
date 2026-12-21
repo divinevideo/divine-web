@@ -1494,7 +1494,9 @@ the cover from that episode on list cards and the series page, ahead of any
 `image` tag. A series without a chosen cover draws its first episode the same
 way. If it has an `image` tag, that image is drawn in place of the episode's
 thumbnail (`getSeriesCoverListImage`), but as in the app only once the episode
-is found and not covered, since a creator's image may show it.
+is found and not covered, since a creator's image may show it. Two places draw
+that `image` without waiting: a series with no episodes of its own, which has no
+cover episode, and the preview in the owner's edit dialog.
 [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
 from Funnelcake, falling back to the relay on lookup misses or outages. A
 permanently removed or denied episode has no cover. It shows no thumbnail for an
@@ -1508,8 +1510,10 @@ times out fails the lookup, so it is retried and not remembered as a series
 without a cover. A cover lookup reads the shared circuit breaker but never
 writes to it or claims its recovery probe, like the featured tabs, so a card's
 decoration cannot push the core feeds onto the relay. A relay timeout without a
-matching episode is retryable. The hook is
-[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). The edit dialog
+matching episode is retryable. The hook,
+[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts), draws nothing while
+a stale episode is being looked up again or after that lookup fails, since the
+cached answer may predate a warning or restriction. The edit dialog
 hides the image URL field when an episode is chosen
 (`getSeriesChosenCoverCoordinate`), keeps the `thumbnail` tag on save and
 drops any stale `image` tag, as the app does; a first episode that merely
