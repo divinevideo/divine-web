@@ -553,6 +553,67 @@ describe('funnelcakeClient', () => {
       );
     });
 
+    it('takes a 404 as proof the API is answering, not as a breaker failure', async () => {
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('not found', { status: 404, statusText: 'Not Found' }));
+      await expect(fetchVideoById(API_URL, 'missing')).resolves.toBeNull();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+      expect(recordFunnelcakeSuccess).toHaveBeenCalled();
+    });
+
+    it('gives back no recovery probe when a caller that only reads the breaker cancels', async () => {
+      const health = await import('./funnelcakeHealth');
+      vi.mocked(health.releaseFunnelcakeProbe).mockClear();
+      const controller = new AbortController();
+      vi.mocked(global.fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }));
+
+      const request = fetchVideoById(API_URL, 'episode', undefined, controller.signal, { healthReadOnly: true });
+      await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
+      controller.abort();
+      await request.catch(() => undefined);
+
+      expect(health.releaseFunnelcakeProbe).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an answer', () => Promise.resolve(Response.json({}))],
+      ['a miss (404)', () => Promise.resolve(new Response('not found', { status: 404 }))],
+      ['a denial (403)', () => Promise.resolve(new Response('Denied', { status: 403 }))],
+      ['a server error (503)', () => Promise.resolve(new Response('down', { status: 503 }))],
+      ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
+    ])('leaves the circuit breaker alone on %s when the caller only reads it', async (_name, respond) => {
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+      vi.mocked(global.fetch).mockImplementationOnce(respond);
+
+      await expect(fetchVideoById(API_URL, 'episode', undefined, undefined, { healthReadOnly: true })).resolves.toBeNull();
+
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+    });
+
+    it('can distinguish a permanently removed video from an ordinary lookup miss', async () => {
+      const gone = () => new Response('Gone', { status: 410 });
+      vi.mocked(global.fetch).mockResolvedValueOnce(gone());
+      await expect(fetchVideoById(API_URL, 'removed')).resolves.toBeNull();
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(gone());
+      await expect(fetchVideoById(API_URL, 'removed', undefined, undefined, {
+        throwOnGone: true,
+      })).rejects.toMatchObject({ statusCode: 410 });
+    });
+
+    it.each([401, 403, 451])('reports a definitive denial (%s) to a caller that asks for errors', async (status) => {
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Denied', { status }));
+      await expect(fetchVideoById(API_URL, 'denied', undefined, undefined, {
+        throwOnError: true,
+      })).rejects.toMatchObject({ statusCode: status });
+    });
+
     it.each(['.', '..'])('skips the direct API path for the identifier %s', async (identifier) => {
       await expect(fetchVideoById(API_URL, identifier)).resolves.toBeNull();
       expect(global.fetch).not.toHaveBeenCalled();
@@ -599,6 +660,23 @@ describe('funnelcakeClient', () => {
       if (!raw) throw new Error('expected the direct lookup to succeed');
       const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
       expect(transformFunnelcakeVideo(raw)?.hasYearInReviewTag).toBe(expected);
+    });
+
+    it.each(['image', 'thumb'])('keeps an episode thumbnail from a standalone %s tag', async (tag) => {
+      const thumbnail = 'https://media.example/episode.jpg';
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id: 'c'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [
+            ['d', 'episode'],
+            ['imeta', 'url https://media.example/episode.mp4', 'm video/mp4'],
+            [tag, thumbnail],
+          ],
+        },
+        stats: {},
+      }));
+
+      await expect(fetchVideoById(API_URL, 'episode')).resolves.toMatchObject({ thumbnail });
     });
 
     it('allows the route lookup to use the mobile-parity timeout', async () => {

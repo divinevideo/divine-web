@@ -116,6 +116,22 @@ export function getSeriesEpisodeCoordinates(list: VideoList): string[] {
 }
 
 /**
+ * The episode the creator chose as the series' cover, as its address, or null.
+ *
+ * The app stores the choice in the list's `thumbnail` tag as the episode's
+ * address (the older `thumbnail-event` name is read the same way) and
+ * publishes no `image` for it, so the cover is drawn from the
+ * episode and carries that episode's content warnings. Only one of the series'
+ * own episodes counts: a chosen episode that left the series, an event id, or
+ * another creator's video leaves the series without a chosen cover.
+ */
+export function getSeriesCoverCoordinate(list: VideoList): string | null {
+  const chosen = list.thumbnailEventId;
+  if (!chosen || !isSeriesList(list)) return null;
+  return getSeriesEpisodeCoordinates(list).includes(chosen) ? chosen : null;
+}
+
+/**
  * Locate a video's 1-based episode number, total episode count, and 0-based
  * index in `list.members`. Returns null if the list is not a series or does
  * not contain the video as a same-author episode.

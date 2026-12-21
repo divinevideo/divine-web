@@ -1485,6 +1485,30 @@ the list it last read or published, and is dated after the revision it
 replaces. The signing account must match the viewer who initiated the update.
 The creator gets no bell on their own series.
 
+A creator's chosen cover is the series list's `thumbnail` tag holding one of
+the series' own episode addresses (`34236:<creator>:<d-tag>`); the app
+publishes no `image` for it. `getSeriesCoverCoordinate` in
+[`series.ts`](./src/lib/series.ts) accepts only such an address, and
+[`SeriesCoverImage`](./src/components/series/SeriesCoverImage.tsx) draws the
+cover from that episode on list cards and the series page, ahead of any
+`image` tag. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
+from Funnelcake, falling back to the relay on lookup misses or outages. A
+permanently removed or denied episode has no cover. It shows no thumbnail for an
+episode that is age-restricted or carries a content warning, the same rule as
+the episode strip. An episode read from the relay must also receive a public
+media moderation result for its recognized Divine video blob before its cover
+can be drawn. A missing hash, an invalid result, or restricted or
+removed media leaves the fallback in place; a moderation check that fails or
+times out fails the lookup, so it is retried and not remembered as a series
+without a cover. A cover lookup reads the shared circuit breaker but never
+writes to it or claims its recovery probe, like the featured tabs, so a card's
+decoration cannot push the core feeds onto the relay. A relay timeout without a
+matching episode is retryable. The hook is
+[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). The edit dialog
+hides the image URL field when an episode is chosen, keeps the `thumbnail` tag
+on save and drops any stale `image` tag, as the app does. Every other list
+keeps drawing its `image` tag.
+
 ## Unwatched Classics
 
 Discovery's Classics tab offers an optional “Unwatched videos only” switch in
