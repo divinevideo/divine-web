@@ -166,7 +166,7 @@
   },
   "vineBadge": {
     "archived": "Arquivado",
-    "tooltip": "Arquivo original do Vine preservado pelo Internet Archive"
+    "tooltip": "Arquivo original do Vine"
   },
   "videoCard": {
     "ariaHideSubtitles": "Ocultar legendas",

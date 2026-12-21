@@ -166,7 +166,7 @@
   },
   "vineBadge": {
     "archived": "보관됨",
-    "tooltip": "Internet Archive에서 보존된 오리지널 Vine 아카이브"
+    "tooltip": "오리지널 Vine 아카이브"
   },
   "videoCard": {
     "ariaHideSubtitles": "자막 숨기기",
