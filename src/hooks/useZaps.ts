@@ -255,6 +255,11 @@ export function useZaps(
           freshNutzapInfo = null;
         }
         if (freshNutzapInfo && wallet.canNutzap(freshNutzapInfo, amount)) {
+          // Asked again after the routing refresh, which can take seconds. The
+          // wallet stops itself only when paused, which a renewed signer, another
+          // account signing in or the dialog going away never sets.
+          const allowedToNutzap = await confirmStanding();
+          if (allowedToNutzap !== 'allowed') return refuse(allowedToNutzap);
           const sent = await wallet.sendNutzap(freshNutzapInfo, amount, target, comment, { refreshRouting });
           if (sent.status === 'paid') {
             return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
@@ -300,15 +305,18 @@ export function useZaps(
       // before NWC, WebLN, or the manual invoice fallback.
       const balance = wallet?.getSnapshot();
       if (nutzapStorageError === undefined && wallet && balance?.status === 'ready' && balance.total > amount) {
+        // Asked again after the invoice fetch, for the same reason as before a nutzap.
+        const allowedToPay = await confirmStanding();
+        if (allowedToPay !== 'allowed') return refuse(allowedToPay);
         const paid = await wallet.payInvoice(newInvoice, { maxAmount: amount });
         if (paid.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
         if (paid.status === 'unknown') return stopAsPending();
         if (paid.reason === 'paused') return stopAsPaused();
       }
 
-      // The built-in wallet asks whether the account may still pay each time it
-      // is used. An outside wallet does not, so it is asked once more here. The
-      // answer comes from the last check unless that is over a minute old.
+      // An outside wallet never asks whether the account may still pay, so it is
+      // asked here, after any attempt by the built-in wallet. The answer comes
+      // from the last check unless that is over a minute old.
       const stillAllowed = await confirmStanding();
       if (stillAllowed !== 'allowed') return refuse(stillAllowed);
 

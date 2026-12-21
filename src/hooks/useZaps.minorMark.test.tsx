@@ -1,5 +1,5 @@
 // ABOUTME: A zap under way when the account is marked as a minor, with the real useCashuWallet standing checks
-// ABOUTME: An outside wallet (NWC or WebLN) must not pay once the mark has arrived, however late in the zap
+// ABOUTME: No wallet, built-in or outside, may pay once the mark has arrived, however late in the zap
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,8 +14,11 @@ import { useZaps } from './useZaps';
 const CREATOR = 'cc'.repeat(32);
 const TARGET = { pubkey: CREATOR, event: { id: 'dd'.repeat(32), kind: 34236, dTag: 'loop-1' } };
 
+const ACCOUNT = 'bb'.repeat(32);
+
 const mocks = vi.hoisted(() => ({
   minor: { isKnown: true, state: 'not_protected' } as { isKnown: boolean; state: string },
+  account: '',
   signer: {} as object,
   toast: vi.fn(),
   nwcSendPayment: vi.fn(async () => ({ preimage: '00' })),
@@ -23,6 +26,13 @@ const mocks = vi.hoisted(() => ({
     null | { connectionString: string; isConnected: boolean },
   fetchZapInvoice: vi.fn(async () => 'lnbc1invoice'),
   settleEarlierNutzap: vi.fn(async (): Promise<object | null> => null),
+  // The built-in wallet: empty unless a test funds it, and nutzaps off unless a test turns them on.
+  walletTotal: 0,
+  nutzapSend: false,
+  payInvoice: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({ status: 'paid' })),
+  canNutzap: vi.fn(() => true),
+  sendNutzap: vi.fn<(...args: unknown[]) => Promise<object>>(async () => ({ status: 'paid', delivered: 21 })),
+  fetchRouting: vi.fn(async (): Promise<object | null> => ({ mints: [] })),
   // Hooks hand back the same objects on every render, as the real ones do.
   nostr: {},
   enforcement: { state: 'clear', failed: false, confirm: async () => 'clear' },
@@ -34,7 +44,7 @@ vi.mock('@/config/wallet', () => ({
   getDefaultCashuMints: () => [],
   getLightningAddressApiUrl: () => null,
   isCashuWalletEnabled: () => true,
-  isNutzapSendEnabled: () => false,
+  isNutzapSendEnabled: () => mocks.nutzapSend,
 }));
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
 vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
@@ -48,7 +58,7 @@ vi.mock('@/hooks/useAuthor', () => ({
 }));
 vi.mock('@/hooks/useCurrentUser', () => ({
   useCurrentUser: () => ({
-    user: { pubkey: 'bb'.repeat(32) },
+    user: { pubkey: mocks.account },
     signer: mocks.signer,
     isHostedAccount: true,
     isAuthPending: false,
@@ -65,10 +75,16 @@ vi.mock('@/lib/zaps/zapRequest', async (importOriginal) => ({
   resolveZapEndpoint: async () => 'https://pay.example.com/cb',
   fetchZapInvoice: mocks.fetchZapInvoice,
 }));
-// A built-in wallet that holds nothing, so the zap goes on to an outside wallet.
+vi.mock('@/lib/zaps/nutzapInfo', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/zaps/nutzapInfo')>()),
+  fetchVerifiedNutzapInfo: mocks.fetchRouting,
+}));
+// A built-in wallet holding `walletTotal`. Empty, the zap goes on to an outside wallet.
+// Like the real one, it refuses to pay while the app has paused it.
 vi.mock('@/lib/cashu/wallet', () => ({
   CashuWallet: class {
-    private snapshot = { status: 'ready', total: 0, mints: [] };
+    constructor(private readonly deps: { paused: () => boolean }) {}
+    private snapshot = { status: 'ready', total: mocks.walletTotal, mints: [] };
     subscribe = () => () => {};
     getSnapshot = () => this.snapshot;
     load = async () => {};
@@ -77,7 +93,13 @@ vi.mock('@/lib/cashu/wallet', () => ({
     claimNutzaps = async () => 0;
     syncLightningAddress = async () => 0;
     settleEarlierNutzap = mocks.settleEarlierNutzap;
-    payInvoice = vi.fn();
+    payInvoice = (...args: unknown[]) => (this.deps.paused()
+      ? Promise.resolve({ status: 'failed', reason: 'paused' })
+      : mocks.payInvoice(...args));
+    canNutzap = mocks.canNutzap;
+    sendNutzap = (...args: unknown[]) => (this.deps.paused()
+      ? Promise.resolve({ status: 'failed', reason: 'paused' })
+      : mocks.sendNutzap(...args));
   },
 }));
 vi.mock('@/lib/cashu/mint', () => ({ createMintOps: vi.fn() }));
@@ -113,16 +135,47 @@ function hold<T>(value: T) {
 
 const toastTitles = () => mocks.toast.mock.calls.map(([options]) => options.title);
 
+/** What changes while a zap waits on a slow step. */
+type MidZapChange = 'mark' | 'unmount' | 'renew' | 'switch';
+
+function changeMidZap(change: MidZapChange, { rerender, unmount }: { rerender: () => void; unmount: () => void }) {
+  if (change === 'unmount') return unmount();
+  if (change === 'mark') mocks.minor = { isKnown: true, state: 'protected' };
+  // Same account, new signer: the account's verdict has to be read again.
+  if (change === 'renew') mocks.signer = { signEvent: async (event: object) => event };
+  if (change === 'switch') {
+    mocks.account = 'ee'.repeat(32);
+    mocks.signer = { signEvent: async (event: object) => event };
+  }
+  rerender();
+}
+
+// The mark is refused as such. Every other change leaves no verdict for the
+// account the zap was for, so it is refused as a check that could not be made.
+const MID_ZAP_CHANGES = [
+  ['the mark arrives', 'mark', 'zapDialog.pausedTitle'],
+  ['the zap button goes away', 'unmount', 'zapDialog.checkFailedTitle'],
+  ['the hosted session is renewed', 'renew', 'zapDialog.checkFailedTitle'],
+  ['another account signs in', 'switch', 'zapDialog.checkFailedTitle'],
+] as const;
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   resetCashuWallets();
   mocks.minor = { isKnown: true, state: 'not_protected' };
-  mocks.signer = { signEvent: async (event: object) => ({ ...event, id: 'id', pubkey: 'bb'.repeat(32), sig: 'sig' }) };
+  mocks.account = ACCOUNT;
+  mocks.signer = { signEvent: async (event: object) => ({ ...event, id: 'id', pubkey: ACCOUNT, sig: 'sig' }) };
   mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
   mocks.nwcSendPayment.mockResolvedValue({ preimage: '00' });
   mocks.fetchZapInvoice.mockResolvedValue('lnbc1invoice');
   mocks.settleEarlierNutzap.mockResolvedValue(null);
+  mocks.walletTotal = 0;
+  mocks.nutzapSend = false;
+  mocks.payInvoice.mockResolvedValue({ status: 'paid' });
+  mocks.canNutzap.mockReturnValue(true);
+  mocks.sendNutzap.mockResolvedValue({ status: 'paid', delivered: 21 });
+  mocks.fetchRouting.mockResolvedValue({ mints: [] });
 });
 
 describe('a zap under way when the account is marked as a minor', () => {
@@ -268,5 +321,94 @@ describe('a zap under way when the account is marked as a minor', () => {
     expect(sendPayment).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
     expect(toastTitles()).toEqual(['zapDialog.pausedTitle']);
+  });
+});
+
+describe('a zap under way with a funded built-in wallet', () => {
+  beforeEach(() => {
+    mocks.walletTotal = 1000;
+  });
+
+  it('pays from the built-in wallet when nothing changes while the invoice is fetched', async () => {
+    const invoice = hold('lnbc1invoice');
+    mocks.fetchZapInvoice.mockImplementation(invoice.step);
+    const { result, onSuccess } = setup();
+
+    let zapping!: Promise<void>;
+    act(() => {
+      zapping = result.current.zap(21, '');
+    });
+    await waitFor(() => expect(invoice.reached).toHaveBeenCalled());
+    await act(async () => {
+      invoice.release();
+      await zapping;
+    });
+
+    expect(mocks.payInvoice).toHaveBeenCalledWith('lnbc1invoice', { maxAmount: 21 });
+    expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalled();
+  });
+
+  it.each(MID_ZAP_CHANGES)('pays nothing from it when %s while the invoice is fetched', async (_label, change, title) => {
+    const invoice = hold('lnbc1invoice');
+    mocks.fetchZapInvoice.mockImplementation(invoice.step);
+    const { result, rerender, unmount, onSuccess } = setup();
+
+    let zapping!: Promise<void>;
+    act(() => {
+      zapping = result.current.zap(21, '');
+    });
+    await waitFor(() => expect(invoice.reached).toHaveBeenCalled());
+    changeMidZap(change, { rerender, unmount });
+    await act(async () => {
+      invoice.release();
+      await zapping;
+    });
+
+    expect(mocks.payInvoice).not.toHaveBeenCalled();
+    expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual([title]);
+  });
+
+  /** Starts a zap with nutzaps on, held while it refreshes the recipient's routing. */
+  async function zapHeldAtRouting() {
+    mocks.nutzapSend = true;
+    const rendered = setup();
+    // The dialog reads the routing once when it opens; the zap reads it again.
+    await waitFor(() => expect(mocks.fetchRouting).toHaveBeenCalledTimes(1));
+    const routing = hold({ mints: [] });
+    mocks.fetchRouting.mockImplementationOnce(routing.step);
+    let zapping!: Promise<void>;
+    act(() => {
+      zapping = rendered.result.current.zap(21, '');
+    });
+    await waitFor(() => expect(routing.reached).toHaveBeenCalled());
+    const finish = () => act(async () => {
+      routing.release();
+      await zapping;
+    });
+    return { ...rendered, finish };
+  }
+
+  it('sends a nutzap when nothing changes while the routing is refreshed', async () => {
+    const { finish, onSuccess } = await zapHeldAtRouting();
+    await finish();
+
+    expect(mocks.sendNutzap).toHaveBeenCalledTimes(1);
+    expect(mocks.fetchZapInvoice).not.toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalled();
+  });
+
+  it.each(MID_ZAP_CHANGES)('sends no nutzap when %s while the routing is refreshed', async (_label, change, title) => {
+    const { finish, rerender, unmount, onSuccess } = await zapHeldAtRouting();
+    changeMidZap(change, { rerender, unmount });
+    await finish();
+
+    expect(mocks.sendNutzap).not.toHaveBeenCalled();
+    expect(mocks.payInvoice).not.toHaveBeenCalled();
+    expect(mocks.nwcSendPayment).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual([title]);
   });
 });
