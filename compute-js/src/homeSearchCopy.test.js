@@ -31,12 +31,15 @@ describe('homepage search copy', () => {
       .toBe(fallback.querySelector('meta[name="description"]')?.getAttribute('content'));
   });
 
-  it('keeps discovery metadata and canonical separate from the homepage', () => {
-    const html = renderFeedPage({ videos: [], feedType: 'trending', pathname: '/discovery/hot' });
+  it.each([
+    ['trending', '/discovery/hot', 'Trending Videos - Divine'],
+    ['classics', '/discovery/classics', 'Classic Vines - Divine'],
+  ])('keeps %s discovery metadata and canonical separate from the homepage', (feedType, pathname, title) => {
+    const html = renderFeedPage({ videos: [], feedType, pathname });
     const page = new DOMParser().parseFromString(html, 'text/html');
 
-    expect(page.title).toBe('Trending Videos - Divine');
-    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe('https://divine.video/discovery/hot');
+    expect(page.title).toBe(title);
+    expect(page.querySelector('link[rel="canonical"]')?.getAttribute('href')).toBe(`https://divine.video${pathname}`);
     expect(page.querySelector('meta[name="description"]')?.getAttribute('content')).toBe('Watch classic Vines and new short videos on Divine.');
   });
 });

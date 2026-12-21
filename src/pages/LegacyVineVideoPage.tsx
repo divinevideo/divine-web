@@ -8,6 +8,7 @@ import { usePageContentReady } from '@/hooks/usePageContentReady';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
 import { mergeDuplicateRestrictions } from '@/lib/funnelcakeTransform';
 import { decodeRouteIdentifier } from '@/lib/nostrCoordinates';
+import { releaseSsrVideoHandoff } from '@/lib/ssrVideoHandoff';
 import { videoAddress } from '@/lib/videoAddress';
 import { parseVideoRouteId } from '@/lib/videoRoute';
 import NotFound from '@/pages/NotFound';
@@ -85,6 +86,12 @@ export function LegacyVineVideoPage() {
   }, [archiveEventId, isDefinitiveNotFound]);
 
   const { state: fullscreenState, exitFullscreen, setVideosForFullscreen } = useFullscreenFeed();
+  useEffect(() => {
+    if (isDefinitiveNotFound || isLookupFailed) {
+      releaseSsrVideoHandoff();
+    }
+  }, [isDefinitiveNotFound, isLookupFailed]);
+
   useEffect(() => {
     if (!isDefinitiveNotFound) return;
     const removedEventId = lastHeldEventIdRef.current;

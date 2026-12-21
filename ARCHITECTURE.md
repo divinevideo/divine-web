@@ -92,7 +92,16 @@ A hosted session renewing its token is pending too, for the account already on
 screen, and also sets `isRenewingSession`; the routes keep the page mounted
 through that so it keeps what it holds. A new token counts as a renewal only
 when it names the same account as the last one (the audience of keycast's UCAN
-access token). The extension check
+access token). An expired hosted session is kept, so the account's minor status
+still fails closed (a "not protected" answer stops counting once the token
+expires), but its token is no longer sent: the status check and the hosted signer
+both stop until a renewal brings a new one. While that renewal runs, the account
+stays pending; only when it fails, or takes over ten seconds, does the page act
+signed out or use another saved login. A refresh token the login server refuses
+is forgotten, and one that could not be checked is kept and tried again, after a
+minute at first and at most ten. Tabs renew one after another where the browser
+has Web Locks, because a refresh token works once; a tab kept waiting for ten
+seconds goes ahead. The extension check
 (`useNip07Availability`) is shared by the whole app and looks again on focus, on
 tab switch, and when a component mounts, so a slow extension still signs the
 page in. It ignores the app's own hosted signer, which is also installed as
@@ -293,6 +302,16 @@ author or kind hint the `nevent` carries. It does not
 scan the author's videos as `VideoPage` does, so when another account's video
 answers for the `d` tag, crawlers get the "Video on Divine" card and browsers
 the SPA shell. Fastly keeps generic metadata for these routes under `/v/`.
+Links of the older form `/video/<id>?author=<hex>` are held to that author on
+both edges and in the app: the video the API returns for the event ID or `d`
+tag is used only when the named author published it. Otherwise Fastly sends
+social crawlers the "Video on Divine" card and browsers and search crawlers the
+SPA shell, Cloudflare serves the shell, and `/embed/<id>?author=<hex>` is a 404.
+Fastly caches these pages under their own key, apart from the plain
+`/video/<id>` page. Cloudflare
+omits the oEmbed alternate for author-held links because the oEmbed API cannot
+hold the lookup to an author. Any other `author` value is ignored, as is the
+parameter on `/v/` and on routes that already name their author.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves
@@ -397,6 +416,26 @@ once scrolled past (or if pre-burn data is absent). Stale KV entries are served 
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
+Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mirror the
+real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
+Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s
+`max-h-[70vh]` media box and action bar on feed and single-video routes. On public feed Card #1
+and direct `/video/:id` routes, the edge renders an instant autoplaying
+`#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
+aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
+`#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
+`HTMLVideoElement` outside `#root` at its captured viewport box (muted while parked, using
+`moveBefore` when available) and holds it across lazy route downloads via `AppRouter` and
+`AppLayout`'s nested `Suspense` fallbacks so [`VideoPlayer`](./src/components/VideoPlayer.tsx)
+adopts the exact playing DOM element without reloading `src`, losing buffered frames, or re-muting
+a viewer who already unmuted.
+[`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge
+single-video payload (`window.__DIVINE_FEED_TYPE__ === 'single'`) as initial query data on
+ordinary `/video/:id` loads so `VideoCard` mounts on the first tick while revalidating in the
+background (strict `/v/` archive lookups with `distinguishNotFound` still withhold playback
+until client verification completes). Unclaimed parked videos are paused and disposed immediately
+when the route settles without adopting them (`usePageContentReady`), navigates away, lands on a
+non-adoptable route, or hits `ErrorBoundary` (with a fallback safety timer if a mount never settles).
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
 `/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
 preview bots continue to receive compact OG responses, with the hot route's own
@@ -412,6 +451,16 @@ its rendition is ready.
 The feed player and its prefetch try the faststart 480p MP4 first for migrated
 Vine archive clips (720p for modern Divine uploads), falling back to the
 original blob and remembering unavailable renditions for ten minutes.
+An HLS playlist the media server refuses with a 422 cannot be made, so players
+skip it for ten minutes too, unless the video has no other source or an approved
+CDN mirror of the playlist can play instead. When the MP4 fails, a video card
+still offers the stream while that mirror lookup is pending. The cache is
+checked when preparing media. A child playlist or segment error from hls.js
+does not mark the main playlist as unavailable.
+`checkMediaAuth` shares concurrent checks of a URL. It reuses answers about the
+media itself (401, 403, 404, 410, 422) for ten minutes, and every other answer,
+including successes and server errors, for one, so an age gate behind them is
+soon noticed. Network errors are not kept.
 The feed warms upcoming progressive videos one request at a time once its active
 player has started, paused, or reached a playback error or age gate. The warmer
 tracks the active playback ID so inline and fullscreen players cannot release each
@@ -423,11 +472,12 @@ on, the next clip buffers early so the advance is instant: in fullscreen once
 the active clip has loaded or started, and in the video page's scrolling feed
 as soon as Auto-play is on. Neither buffers early under Save-Data.
 The SPA updates discovery titles and canonical URLs on client navigation through
-`DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
-from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.
-On Fastly, the homepage and hot-route copy comes from
+`DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles and
+descriptions come from `src/lib/discoveryMeta.ts`, which Cloudflare's function
+and Fastly's crawler responses and feed template share.
+On Fastly, the homepage copy comes from
 [`compute-js/src/siteCopy.js`](./compute-js/src/siteCopy.js), which the feed
-templates, the shell defaults, and the crawler responses in
+templates, the shell defaults, and the apex crawler response in
 `compute-js/src/crawlerHandlers.js` share. The SPA fallback `index.html` repeats
 it, and Cloudflare's `functions/[[path]].ts` uses `getDefaultPageMeta` in
 `src/lib/serverSocialMeta.ts` for the homepage and generic fallback; tests keep

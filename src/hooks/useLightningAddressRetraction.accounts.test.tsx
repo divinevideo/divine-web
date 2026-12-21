@@ -29,7 +29,11 @@ vi.mock('@nostrify/react/login', async () => {
   };
 });
 vi.mock('./useAuthor.ts', () => ({ useAuthor: () => ({ data: {} }) }));
-vi.mock('@/lib/divineLogin', () => ({ refreshDivineSession: async () => null }));
+vi.mock('@/lib/divineLogin', () => ({
+  RENEWAL_WAIT_MS: 10_000,
+  msUntilDivineRenewal: () => null,
+  refreshDivineSession: async () => null,
+}));
 vi.mock('@/config/wallet', () => ({
   getLightningAddressApiUrl: () => 'https://names.example',
   isCashuWalletEnabled: () => true,
