@@ -135,7 +135,7 @@ function OriginalVineDetails({ video }: { video: ParsedVideoData }) {
       </p>
 
       <p className="text-muted-foreground">
-        Vine shut down in 2017. Divine has restored 125 million of its videos, and this video is part of that archive.
+        Vine shut down in 2017. Divine has since restored 125 million original Vines, and this video is part of that archive.
       </p>
 
       {typeof video.loopCount === 'number' && video.loopCount > 0 && (

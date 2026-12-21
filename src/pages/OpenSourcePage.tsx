@@ -384,7 +384,7 @@ export function OpenSourcePage() {
             <p className="text-muted-foreground">
               Gratitude to ArchiveTeam and the Internet Archive for preserving part of Vine before
               Twitter's platform shutdown. Their dedication
-              to digital preservation ensures these creative moments live on.
+              to digital preservation helps internet culture live on.
             </p>
           </CardContent>
         </Card>
