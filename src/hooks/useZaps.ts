@@ -351,6 +351,7 @@ export function useZaps(
         }
       }
 
+      let triedWebln = false;
       if (webln) {
         // NWC can take a while to fail, and the account may have been
         // restricted meanwhile, so the answer above is checked again.
@@ -358,6 +359,7 @@ export function useZaps(
           const allowedAfterNwc = await confirmStanding();
           if (allowedAfterNwc !== 'allowed') return refuse(allowedAfterNwc);
         }
+        triedWebln = true;
         try {
           await webln.sendPayment(newInvoice);
           return succeed(t('zapDialog.zappedDescription', { amount }));
@@ -372,7 +374,13 @@ export function useZaps(
         }
       }
 
-      // 4. No wallet paid it: show the invoice to pay by hand.
+      // 4. No wallet paid it: show the invoice to pay by hand. That is a way of
+      // paying too, and an outside wallet can take a while to fail, so after
+      // one was tried the account is asked about once more.
+      if (triedNwc || triedWebln) {
+        const allowedToShowInvoice = await confirmStanding();
+        if (allowedToShowInvoice !== 'allowed') return refuse(allowedToShowInvoice);
+      }
       setIssuedInvoice({ bolt11: newInvoice, amount });
     } catch (error) {
       console.error('Zap error:', error);

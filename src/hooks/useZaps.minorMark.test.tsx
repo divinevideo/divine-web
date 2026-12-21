@@ -401,6 +401,85 @@ describe('a zap paid through NWC while its wallet tools load', () => {
   });
 });
 
+describe('a zap left with only the invoice after an outside wallet fails', () => {
+  // Trying a wallet can take seconds before it fails outright. The invoice to
+  // pay by hand is the last way of paying, so it too needs the account's leave.
+
+  /** Starts a zap whose NWC request is held, then fails outright. There is no WebLN. */
+  async function zapHeldInFailingNwc() {
+    const request = hold(undefined);
+    mocks.nwcPay.mockImplementation(async () => {
+      await request.step();
+      throw new NwcPaymentError('Insufficient balance in connected wallet.', 'failed', 'INSUFFICIENT_BALANCE');
+    });
+    const rendered = setup();
+    let zapping!: Promise<void>;
+    act(() => {
+      zapping = rendered.result.current.zap(21, '');
+    });
+    await waitFor(() => expect(request.reached).toHaveBeenCalled());
+    const finish = () => act(async () => {
+      request.release();
+      await zapping;
+    });
+    return { ...rendered, finish };
+  }
+
+  /** Starts a zap with no NWC whose WebLN prompt is held, then refused. */
+  async function zapHeldInRefusedWebln() {
+    mocks.nwcConnection = null;
+    const prompt = hold(undefined);
+    const webln = {
+      sendPayment: vi.fn(async () => {
+        await prompt.step();
+        throw new Error('User rejected');
+      }),
+    } as unknown as WebLNProvider;
+    const rendered = setup(webln);
+    let zapping!: Promise<void>;
+    act(() => {
+      zapping = rendered.result.current.zap(21, '');
+    });
+    await waitFor(() => expect(prompt.reached).toHaveBeenCalled());
+    const finish = () => act(async () => {
+      prompt.release();
+      await zapping;
+    });
+    return { ...rendered, finish };
+  }
+
+  it.each([
+    ['NWC fails', zapHeldInFailingNwc, 'zapDialog.nwcFailedTitle'],
+    ['WebLN is refused', zapHeldInRefusedWebln, 'zapDialog.weblnFailedTitle'],
+  ] as const)('shows the invoice when nothing changes while %s', async (_label, start, failedTitle) => {
+    const { finish, result } = await start();
+    await finish();
+
+    expect(result.current.invoice).toBe('lnbc1invoice');
+    expect(toastTitles()).toEqual([failedTitle]);
+  });
+
+  it.each(MID_ZAP_CHANGES)('shows no invoice when %s while NWC fails', async (_label, change, title) => {
+    const { finish, rerender, unmount, result, onSuccess } = await zapHeldInFailingNwc();
+    changeMidZap(change, { rerender, unmount });
+    await finish();
+
+    expect(result.current.invoice).toBeNull();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual(['zapDialog.nwcFailedTitle', title]);
+  });
+
+  it.each(MID_ZAP_CHANGES)('shows no invoice when %s while WebLN asks and is refused', async (_label, change, title) => {
+    const { finish, rerender, unmount, result, onSuccess } = await zapHeldInRefusedWebln();
+    changeMidZap(change, { rerender, unmount });
+    await finish();
+
+    expect(result.current.invoice).toBeNull();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual(['zapDialog.weblnFailedTitle', title]);
+  });
+});
+
 describe('a zap under way with a funded built-in wallet', () => {
   beforeEach(() => {
     mocks.walletTotal = 1000;
