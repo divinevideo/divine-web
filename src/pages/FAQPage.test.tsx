@@ -148,6 +148,7 @@ describe('FAQPage', () => {
       /they're from the Internet Archive/i,
       /imported these\s+archived videos/i,
       /rescued a huge share of Vine/i,
+      /could only save what was reachable/i,
     ];
 
     render(
@@ -160,6 +161,7 @@ describe('FAQPage', () => {
       screen.getByRole('button', { name: /what happened to videos from the original vine platform\?/i }),
     );
     expect(screen.getByText(/permanent home on the decentralized web/i)).toBeInTheDocument();
+    expect(document.body.textContent ?? '').toMatch(/preserved part of Vine through Internet Archive efforts/i);
     for (const claim of sourceClaims) {
       expect(document.body.textContent ?? '').not.toMatch(claim);
     }
@@ -172,6 +174,14 @@ describe('FAQPage', () => {
       expect(document.body.textContent ?? '').not.toMatch(claim);
     }
 
+    fireEvent.click(
+      screen.getByRole('button', { name: /where is a specific video i'm looking for\?/i }),
+    );
+    expect(screen.getByText(/finished importing our preserved Vine archive/i)).toBeInTheDocument();
+    for (const claim of sourceClaims) {
+      expect(document.body.textContent ?? '').not.toMatch(claim);
+    }
+
     const prerenderedFaq = readFileSync(
       join(process.cwd(), 'scripts/prerender-content/faq-content.html'),
       'utf8',
@@ -179,5 +189,6 @@ describe('FAQPage', () => {
     for (const claim of sourceClaims) {
       expect(prerenderedFaq).not.toMatch(claim);
     }
+    expect(prerenderedFaq).toMatch(/preserved part of Vine through Internet Archive efforts/i);
   });
 });

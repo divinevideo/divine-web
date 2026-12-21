@@ -133,7 +133,7 @@ export function FAQPage() {
                     <a href="https://wiki.archiveteam.org/index.php/Vine" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                       ArchiveTeam
                     </a>{' '}
-                    preserved many videos through Internet Archive efforts before they disappeared forever.
+                    preserved part of Vine through Internet Archive efforts.
                   </p>
                   <p>
                     Divine (an independent app with no affiliation to Vine or Twitter/X) has restored archived
@@ -242,7 +242,7 @@ export function FAQPage() {
                 <div className="text-muted-foreground space-y-2">
                   <p>
                     We've finished importing our preserved Vine archive—restoring 125 million classic Vines—but
-                    unfortunately volunteer archivists could only save what was reachable before Vine shut down.
+                    not every Vine ever posted survived to be restored.
                   </p>
                   <p>
                     <strong>Many videos are lost to history.</strong> Some may only exist on Twitter's
