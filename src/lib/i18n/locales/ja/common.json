@@ -166,7 +166,7 @@
   },
   "vineBadge": {
     "archived": "アーカイブ済み",
-    "tooltip": "Internet Archiveから保存されたオリジナルのVineアーカイブ"
+    "tooltip": "オリジナルのVineアーカイブ"
   },
   "videoCard": {
     "ariaHideSubtitles": "字幕を隠す",

@@ -166,8 +166,8 @@ The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
 The sidebar recovered-Vines count links to `/archive`, a dedicated page documenting
-the completed restoration of 125 million classic Vines preserved by ArchiveTeam and
-the Internet Archive. The legacy `/discovery/classics/restored` feed remains behind
+the completed restoration of 125 million classic Vines. The legacy
+`/discovery/classics/restored` feed remains behind
 `VITE_POPULAR_RESTORATIONS_ENABLED` for direct bookmarks, but the hourly "Popular
 restorations" links in the sidebar and Classics tab have been removed now that
 importing has stopped. The archive publisher ranks the last completed import hour

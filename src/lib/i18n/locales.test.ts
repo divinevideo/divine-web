@@ -262,6 +262,15 @@ describe('i18n locale resources', () => {
     }
   });
 
+  it('keeps the Vine badge tooltip from naming the Internet Archive as every video\'s source', () => {
+    for (const [locale, namespaces] of Object.entries(resources)) {
+      const vineBadge = (namespaces.common as { vineBadge?: Record<string, string> }).vineBadge ?? {};
+
+      expect(vineBadge.tooltip, `${locale}.common.vineBadge.tooltip`).toBeTruthy();
+      expect(vineBadge.tooltip, `${locale}.common.vineBadge.tooltip`).not.toMatch(/Internet Archive/i);
+    }
+  });
+
   it('preserves interpolation placeholders across every locale', () => {
     for (const [namespace, englishCatalog] of Object.entries(resources.en)) {
       const englishKeys = flattenKeys(englishCatalog).sort();

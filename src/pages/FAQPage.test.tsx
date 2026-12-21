@@ -123,7 +123,7 @@ describe('FAQPage', () => {
       }),
     );
 
-    expect(screen.getByText(/finished importing our preserved Vine archive/i)).toBeInTheDocument();
+    expect(screen.getByText(/finished restoring 125 million classic Vines/i)).toBeInTheDocument();
     expect(screen.queryByText(/actively working to load more archived videos/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/continue to search for and import recovered videos/i)).not.toBeInTheDocument();
 
@@ -140,5 +140,61 @@ describe('FAQPage', () => {
     expect(prerenderedFaq).not.toContain('98,572');
     expect(prerenderedFaq).not.toMatch(/recovery effort is ongoing/i);
     expect(prerenderedFaq).not.toMatch(/actively working to load more archived videos/i);
+  });
+
+  it('does not present ArchiveTeam or the Internet Archive as the source of the restored Vines in the SPA or prerendered FAQ', () => {
+    const sourceClaims = [
+      /from the preservation work of ArchiveTeam/i,
+      /they're from the Internet Archive/i,
+      /imported these\s+archived videos/i,
+      /rescued a huge share of Vine/i,
+      /could only save what was reachable/i,
+      /importing our preserved\s+Vine archive/i,
+      /never\s+preserved in the public archives/i,
+    ];
+
+    render(
+      <MemoryRouter>
+        <FAQPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /what happened to videos from the original vine platform\?/i }),
+    );
+    expect(screen.getByText(/permanent home on the decentralized web/i)).toBeInTheDocument();
+    expect(document.body.textContent ?? '').toMatch(/preserved part of Vine through Internet Archive efforts/i);
+    for (const claim of sourceClaims) {
+      expect(document.body.textContent ?? '').not.toMatch(claim);
+    }
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /how many archived videos have been restored\?/i }),
+    );
+    expect(screen.getByText(/125 million classic Vines/i)).toBeInTheDocument();
+    for (const claim of sourceClaims) {
+      expect(document.body.textContent ?? '').not.toMatch(claim);
+    }
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /where is a specific video i'm looking for\?/i }),
+    );
+    expect(screen.getByText(/finished restoring 125 million classic Vines/i)).toBeInTheDocument();
+    // Divine's set is not known to hold every Vine that survived, so a missing one may simply
+    // not be part of it.
+    expect(document.body.textContent ?? '').toMatch(/may not be part of\s+what we restored/i);
+    for (const claim of sourceClaims) {
+      expect(document.body.textContent ?? '').not.toMatch(claim);
+    }
+
+    const prerenderedFaq = readFileSync(
+      join(process.cwd(), 'scripts/prerender-content/faq-content.html'),
+      'utf8',
+    );
+    for (const claim of sourceClaims) {
+      expect(prerenderedFaq).not.toMatch(claim);
+    }
+    expect(prerenderedFaq).toMatch(/preserved part of Vine through Internet Archive efforts/i);
+    expect(prerenderedFaq).toMatch(/may not be part of\s+what we restored/i);
   });
 });
