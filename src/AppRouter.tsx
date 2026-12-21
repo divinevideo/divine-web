@@ -16,6 +16,7 @@ import { getSubdomainUser } from "./hooks/useSubdomainUser";
 import { useCurrentUser } from "./hooks/useCurrentUser";
 import { classifyInvitePath } from "@/lib/chat/invitePath";
 import { ChatInviteProvider } from "@/contexts/ChatInviteProvider";
+import { SsrVideoHandoffFallback, SsrVideoHandoffWatcher } from "@/components/SsrVideoHandoffFallback";
 
 import Index from "./pages/Index";
 import DiscoveryPage from "./pages/DiscoveryPage";
@@ -233,6 +234,7 @@ export function AppRouter() {
 
   return (
     <ChatInviteProvider account={user?.pubkey}><BrowserRouter>
+      <SsrVideoHandoffWatcher />
       <ScrollToTop />
       <PageSeoForRoute />
       {/* AnalyticsUserTracker first: it configures the analytics identity that
@@ -240,7 +242,7 @@ export function AppRouter() {
       <AnalyticsUserTracker />
       <AnalyticsPageTracker />
       <PagePerformanceProvider>
-      <Suspense fallback={null}>
+      <Suspense fallback={<SsrVideoHandoffFallback />}>
       <SentryRoutes>
         {/* Marketing/informational pages - no app layout */}
         {/* /about redirects to about.divine.video via _redirects (301) */}

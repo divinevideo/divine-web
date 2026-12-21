@@ -3,7 +3,7 @@
 
 import { debugLog, debugError } from './debug';
 import { API_CONFIG } from '@/config/api';
-import { recordFunnelcakeSuccess, recordFunnelcakeFailure, isFunnelcakeAvailable } from './funnelcakeHealth';
+import { canAttemptFunnelcake, recordFunnelcakeSuccess, recordFunnelcakeFailure, isFunnelcakeAvailable, releaseFunnelcakeProbe } from './funnelcakeHealth';
 import type {
   FunnelcakeVideoRaw,
   FunnelcakeResponse,
@@ -61,15 +61,54 @@ function isTimeoutRequestError(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as { name?: unknown }).name === 'TimeoutError';
 }
 
+export function isDefinitiveLookupFailure(status: number | null): boolean {
+  return status !== null && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/**
+ * Tell a request its caller cancelled from one that timed out. Some engines
+ * report both as a plain AbortError, so the signals decide before the name does.
+ */
+function classifyInterruption(
+  err: unknown,
+  signals: { caller?: AbortSignal; timeout: AbortSignal; combined: AbortSignal },
+): { cancelled: boolean; timedOut: boolean } {
+  const { caller, timeout, combined } = signals;
+  const signalTimedOut = isTimeoutRequestError(combined.reason);
+  const abortedByCaller = !!caller?.aborted && combined.reason === caller.reason && !signalTimedOut;
+  const timedOut = signalTimedOut || timeout.aborted || isTimeoutRequestError(err);
+  return { cancelled: abortedByCaller || (!timedOut && isAbortRequestError(err)), timedOut };
+}
+
+/**
+ * Record an error response against the shared circuit breaker. Only server,
+ * overload and transport failures count towards opening it. Any other 4xx (bad
+ * query, missing profile) proves Funnelcake is answering, so it also closes a
+ * half-open circuit (#815).
+ */
+function recordErrorResponse(
+  apiUrl: string,
+  statusCode: number | null,
+  message: string,
+  isInvalidJson: boolean = false,
+): void {
+  if (isInvalidJson || statusCode === null || statusCode >= 500 || statusCode === 429) {
+    recordFunnelcakeFailure(apiUrl, message);
+  } else {
+    recordFunnelcakeSuccess(apiUrl);
+  }
+}
+
 /**
  * Make a Funnelcake API request with error handling
  */
-async function funnelcakeRequest<T>(
+export async function funnelcakeRequest<T>(
   apiUrl: string,
   endpoint: string,
   params: Record<string, string | number | boolean | undefined> = {},
   signal?: AbortSignal,
-  timeoutMs: number = API_CONFIG.funnelcake.timeout
+  timeoutMs: number = API_CONFIG.funnelcake.timeout,
+  options: { healthReadOnly?: boolean } = {},
 ): Promise<T> {
   const url = buildUrl(apiUrl, endpoint, params);
 
@@ -81,6 +120,7 @@ async function funnelcakeRequest<T>(
     : timeoutSignal;
 
   try {
+    combinedSignal.throwIfAborted();
     const response = await fetch(url, {
       signal: combinedSignal,
       headers: {
@@ -109,7 +149,7 @@ async function funnelcakeRequest<T>(
       }
       throw jsonErr;
     }
-    recordFunnelcakeSuccess(apiUrl);
+    if (!options.healthReadOnly) recordFunnelcakeSuccess(apiUrl);
 
     debugLog(`[FunnelcakeClient] Response OK:`, {
       endpoint,
@@ -120,27 +160,27 @@ async function funnelcakeRequest<T>(
 
     return data as T;
   } catch (err) {
-    const signalTimedOut = isTimeoutRequestError(combinedSignal.reason);
-    const abortedByCaller = signal?.aborted
-      && combinedSignal.reason === signal.reason
-      && !signalTimedOut;
-    const timedOut = signalTimedOut || timeoutSignal.aborted || isTimeoutRequestError(err);
+    const { cancelled, timedOut } = classifyInterruption(
+      err, { caller: signal, timeout: timeoutSignal, combined: combinedSignal },
+    );
 
     // Aborted requests (e.g. user typing fast in search) are not backend failures —
     // don't let them trip the circuit breaker (fixes #167)
-    if (abortedByCaller || (!timedOut && isAbortRequestError(err))) {
+    if (cancelled) {
       debugLog(`[FunnelcakeClient] Request aborted (not a failure): ${endpoint}`);
+      // A read-only request claimed no probe, so it has none to give back.
+      if (!options.healthReadOnly) releaseFunnelcakeProbe(apiUrl);
       throw err;
     }
 
     // Don't double-record if it's already a FunnelcakeApiError
     if (err instanceof FunnelcakeApiError) {
-      recordFunnelcakeFailure(apiUrl, err.message);
+      if (!options.healthReadOnly) recordErrorResponse(apiUrl, err.statusCode, err.message, err.isInvalidJson);
       throw err;
     }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
-    recordFunnelcakeFailure(apiUrl, message);
+    if (!options.healthReadOnly) recordFunnelcakeFailure(apiUrl, message);
 
     debugError(`[FunnelcakeClient] Request failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
@@ -171,8 +211,8 @@ export async function checkFunnelcakeAvailable(
   apiUrl: string = API_CONFIG.funnelcake.baseUrl,
   activeCheck: boolean = false
 ): Promise<boolean> {
-  // First check circuit breaker state
-  if (!isFunnelcakeAvailable(apiUrl)) {
+  // Only an active check sends the request that a claimed probe needs
+  if (!(activeCheck ? isFunnelcakeAvailable(apiUrl) : canAttemptFunnelcake(apiUrl))) {
     return false;
   }
 
@@ -835,7 +875,18 @@ export async function fetchVideoById(
   identifier: string,
   pubkey?: string,
   signal?: AbortSignal,
-  options?: { throwOnError?: boolean; verifyArchiveMedia?: boolean },
+  options?: {
+    throwOnError?: boolean;
+    verifyArchiveMedia?: boolean;
+    /** Distinguish permanent removal (HTTP 410) from a lookup miss. */
+    throwOnGone?: boolean;
+    /**
+     * Leave the shared circuit breaker as it is: neither this lookup's answer
+     * nor its failure is recorded. For optional surfaces that must not move
+     * the core feeds between REST and the relay.
+     */
+    healthReadOnly?: boolean;
+  },
 ): Promise<FunnelcakeVideoRaw | null> {
   debugLog(`[FunnelcakeClient] fetchVideoById: ${identifier}, pubkey: ${pubkey || 'none'}`);
 
@@ -851,6 +902,7 @@ export async function fetchVideoById(
           {},
           signal,
           15000,
+          { healthReadOnly: options?.healthReadOnly },
         );
 
       if (
@@ -905,7 +957,7 @@ export async function fetchVideoById(
           d_tag: getTag('d') || '',
           title: getTag('title'),
           content: event.content,
-          thumbnail: metadata?.thumbnailUrl,
+          thumbnail: metadata ? metadata.thumbnailUrl || getTag('image') || getTag('thumb') : undefined,
           video_url: metadata?.url ?? '',
           hls_url: !verifyMedia || metadata?.hlsUrl === metadata?.url || divineMediaHash(metadata?.hlsUrl) === mediaHash
             ? metadata?.hlsUrl : undefined,
@@ -933,6 +985,7 @@ export async function fetchVideoById(
       }
       if (err instanceof FunnelcakeApiError && err.statusCode === 410) {
         debugLog(`[FunnelcakeClient] Video permanently removed (410): ${identifier}`);
+        if (options?.throwOnGone) throw err;
         return null;
       }
       if (options?.throwOnError && err instanceof FunnelcakeApiError && err.isInvalidJson) {
@@ -978,7 +1031,8 @@ export async function fetchVideoById(
     debugLog(`[FunnelcakeClient] Video not found: ${identifier}`);
     return null;
   } catch (err) {
-    if (isAbortRequestError(err) || options?.throwOnError) {
+    if (isAbortRequestError(err) || options?.throwOnError
+      || (options?.throwOnGone && err instanceof FunnelcakeApiError && err.statusCode === 410)) {
       throw err;
     }
 
@@ -1153,6 +1207,12 @@ export async function fetchUserProfile(
 ): Promise<FunnelcakeProfile | null> {
   debugLog(`[FunnelcakeClient] fetchUserProfile: ${pubkey}`);
 
+  if (signal?.aborted) {
+    // No request will follow to give back a probe the caller claimed
+    releaseFunnelcakeProbe(apiUrl);
+    throw signal.reason;
+  }
+
   const endpoint = API_CONFIG.funnelcake.endpoints.userProfile.replace('{pubkey}', pubkey);
 
   try {
@@ -1188,12 +1248,13 @@ export async function fetchUserProfile(
     debugLog(`[FunnelcakeClient] Got profile:`, profile);
     return profile;
   } catch (err) {
-    if (isAbortRequestError(err)) {
-      throw err;
+    if (err instanceof FunnelcakeApiError && err.statusCode === 404) {
+      debugLog(`[FunnelcakeClient] Profile not found (404): ${pubkey}`);
+      return null;
     }
 
     debugLog(`[FunnelcakeClient] Profile fetch failed:`, err);
-    return null;
+    throw err;
   }
 }
 
@@ -1319,7 +1380,7 @@ export async function fetchBulkUsers(
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'Unknown error');
-      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
+      recordErrorResponse(apiUrl, response.status, `HTTP ${response.status}`);
       throw new FunnelcakeApiError(
         `Funnelcake bulk users error: ${response.status} ${response.statusText}`,
         response.status,
@@ -1337,7 +1398,11 @@ export async function fetchBulkUsers(
       missing: data.missing || [],
     };
   } catch (err) {
-    if (isAbortRequestError(err)) {
+    const { cancelled, timedOut } = classifyInterruption(
+      err, { caller: signal, timeout: timeoutSignal, combined: combinedSignal },
+    );
+    if (cancelled) {
+      releaseFunnelcakeProbe(apiUrl);
       throw err;
     }
 
@@ -1348,7 +1413,7 @@ export async function fetchBulkUsers(
     const message = err instanceof Error ? err.message : 'Unknown error';
     recordFunnelcakeFailure(apiUrl, message);
     debugError(`[FunnelcakeClient] fetchBulkUsers failed: ${message}`);
-    throw new FunnelcakeApiError(message, null, undefined);
+    throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }
 }
 
@@ -1389,7 +1454,7 @@ export async function fetchBulkVideoStats(
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'Unknown error');
-      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
+      recordErrorResponse(apiUrl, response.status, `HTTP ${response.status}`);
       throw new FunnelcakeApiError(
         `Funnelcake bulk stats error: ${response.status} ${response.statusText}`,
         response.status,
@@ -1418,7 +1483,11 @@ export async function fetchBulkVideoStats(
       missing: data.missing || [],
     };
   } catch (err) {
-    if (isAbortRequestError(err)) {
+    const { cancelled, timedOut } = classifyInterruption(
+      err, { caller: signal, timeout: timeoutSignal, combined: combinedSignal },
+    );
+    if (cancelled) {
+      releaseFunnelcakeProbe(apiUrl);
       throw err;
     }
 
@@ -1429,7 +1498,7 @@ export async function fetchBulkVideoStats(
     const message = err instanceof Error ? err.message : 'Unknown error';
     recordFunnelcakeFailure(apiUrl, message);
     debugError(`[FunnelcakeClient] fetchBulkVideoStats failed: ${message}`);
-    throw new FunnelcakeApiError(message, null, undefined);
+    throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }
 }
 
@@ -1662,7 +1731,7 @@ export async function fetchBulkVideos(
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => 'Unknown error');
-      recordFunnelcakeFailure(apiUrl, `HTTP ${response.status}`);
+      recordErrorResponse(apiUrl, response.status, `HTTP ${response.status}`);
       throw new FunnelcakeApiError(
         `Funnelcake bulk videos error: ${response.status} ${response.statusText}`,
         response.status,
@@ -1680,12 +1749,18 @@ export async function fetchBulkVideos(
     };
   } catch (err) {
     if (err instanceof FunnelcakeApiError) throw err;
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    const { cancelled, timedOut } = classifyInterruption(
+      err, { caller: signal, timeout: timeoutSignal, combined: combinedSignal },
+    );
+    if (cancelled) {
+      releaseFunnelcakeProbe(apiUrl);
+      throw err;
+    }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
     recordFunnelcakeFailure(apiUrl, message);
     debugError(`[FunnelcakeClient] fetchBulkVideos failed: ${message}`);
-    throw new FunnelcakeApiError(message, null, undefined);
+    throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }
 }
 

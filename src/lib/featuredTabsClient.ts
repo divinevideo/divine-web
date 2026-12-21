@@ -1,5 +1,5 @@
 import { API_CONFIG } from '@/config/api';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
+import { canAttemptFunnelcake } from '@/lib/funnelcakeHealth';
 import { transformFeaturedTabVideosResponse } from '@/lib/featuredTabsTransform';
 import type { FunnelcakeResponse } from '@/types/funnelcake';
 import type { FeaturedTabsResponse, FeaturedTabVideosResponseRaw } from '@/types/featuredTabs';
@@ -31,7 +31,7 @@ async function featuredTabsRequest<T>(
   params: Record<string, string | number | undefined>,
   signal?: AbortSignal
 ): Promise<T> {
-  if (!isFunnelcakeAvailable(apiUrl)) {
+  if (!canAttemptFunnelcake(apiUrl)) {
     throw new Error('Funnelcake circuit open');
   }
 

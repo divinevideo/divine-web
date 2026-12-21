@@ -19,6 +19,8 @@ describe('module load recovery', () => {
     'Importing a module script failed.',
     'Failed to fetch dynamically imported module: https://example.test/assets/page.js',
     'error loading dynamically imported module: https://example.test/assets/page.js',
+    "'text/html' is not a valid JavaScript MIME type.",
+    "'text/html' is not a valid JavaScript MIME type for module script 'https://divine.video/assets/AuthenticityPage-abc123.js'.",
   ])('reloads for a browser module-loading failure: %s', message => {
     const browser = createBrowser();
 
@@ -26,6 +28,24 @@ describe('module load recovery', () => {
 
     expect(browser.location.reload).toHaveBeenCalledOnce();
   });
+
+  it('reloads when the stylesheet of a lazy module is missing', () => {
+    const browser = createBrowser();
+
+    reloadAfterModuleLoadFailure(new Error('Unable to preload CSS for /assets/page-abc123.css'), browser);
+
+    expect(browser.location.reload).toHaveBeenCalledOnce();
+  });
+
+  it.each([null, undefined, 'Unable to preload CSS for /assets/page.css', { message: 1 }])(
+    'ignores a thrown value that is not an error: %s',
+    thrown => {
+      const browser = createBrowser();
+
+      expect(() => reloadAfterModuleLoadFailure(thrown, browser)).not.toThrow();
+      expect(browser.location.reload).not.toHaveBeenCalled();
+    },
+  );
 
   it('limits automatic recovery across reloads of the same build', () => {
     const first = createBrowser();

@@ -1,21 +1,24 @@
 // ABOUTME: Picks the playback URL for videos hosted on media.divine.video
 // ABOUTME: Plays faststart progressive renditions (480p for classic Vines, 720p for modern videos) with original fallback
+// ABOUTME: Remembers renditions and HLS playlists that recently turned out to be unavailable
 
 import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
+import { createExpiringCache } from '@/lib/expiringCache';
 import { getPrimaryHlsUrl } from '@/lib/videoParser';
 import type { ParsedVideoData } from '@/types/video';
 
 const DIVINE_MEDIA_HOSTNAME = 'media.divine.video';
 const ORIGINAL_BLOB_PATH = /^\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
 const PROGRESSIVE_RENDITION_PATH = /^\/([0-9a-f]{64})\/(480p|720p)\.mp4$/i;
+const HLS_PLAYLIST_PATH = /^\/[0-9a-f]{64}\/hls\/[^/]+\.m3u8$/i;
 
 /**
- * How long a failed progressive rendition is skipped. A missing rendition makes the
- * media server start transcoding, so it is worth trying again later.
+ * How long a failed rendition or HLS playlist is skipped. A missing rendition makes
+ * the media server start transcoding, so it is worth trying again later.
  */
 const UNAVAILABLE_RETRY_MS = 10 * 60 * 1000;
 
-const unavailableSince = new Map<string, number>();
+const unavailableMedia = createExpiringCache<true>(500);
 
 type ProgressiveRendition = '480p' | '720p';
 
@@ -59,12 +62,23 @@ function matchProgressiveRendition(url: string): { hash: string; rendition: Prog
 }
 
 function isMarkedUnavailable(hash: string, rendition: ProgressiveRendition, now: number): boolean {
-  const key = unavailableKey(hash, rendition);
-  const failedAt = unavailableSince.get(key);
-  if (failedAt === undefined) return false;
-  if (now - failedAt < UNAVAILABLE_RETRY_MS) return true;
-  unavailableSince.delete(key);
-  return false;
+  return unavailableMedia.get(unavailableKey(hash, rendition), now) === true;
+}
+
+/**
+ * Each playlist has its own key: the server can refuse `master.m3u8` and still
+ * serve `stream_480p.m3u8` of the same video.
+ */
+function hlsPlaylistKey(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    const { hostname, pathname } = new URL(url);
+    return hostname === DIVINE_MEDIA_HOSTNAME && HLS_PLAYLIST_PATH.test(pathname)
+      ? pathname.toLowerCase()
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function isClassicVineVideo(video: Pick<ParsedVideoData, 'isVineMigrated' | 'originalVineTimestamp'>): boolean {
@@ -119,7 +133,24 @@ export function isProgressiveRenditionOf(renditionUrl: string, originalUrl: stri
  */
 export function markProgressiveUnavailable(url: string, now: number = Date.now()): void {
   const match = matchProgressiveRendition(url);
-  if (match) unavailableSince.set(unavailableKey(match.hash, match.rendition), now);
+  if (match) unavailableMedia.set(unavailableKey(match.hash, match.rendition), true, UNAVAILABLE_RETRY_MS, now);
+}
+
+/**
+ * Remembers that the media server cannot provide this HLS playlist, so the next
+ * playback goes straight to the MP4 for a while. Only for a 422 answer, which
+ * means the video cannot be converted; other errors may pass. URLs that are not
+ * Divine HLS playlists are ignored.
+ */
+export function markHlsUnavailable(url: string, now: number = Date.now()): void {
+  const key = hlsPlaylistKey(url);
+  if (key) unavailableMedia.set(key, true, UNAVAILABLE_RETRY_MS, now);
+}
+
+/** Returns true if the media server recently refused this HLS playlist for good. */
+export function isHlsUnavailable(url: string | undefined, now: number = Date.now()): boolean {
+  const key = hlsPlaylistKey(url);
+  return key !== undefined && unavailableMedia.get(key, now) === true;
 }
 
 /**

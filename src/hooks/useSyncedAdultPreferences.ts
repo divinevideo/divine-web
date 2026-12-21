@@ -122,7 +122,8 @@ export function useSyncedAdultPreferences(): SyncedAdultPreferencesState {
 
   const retry = useCallback(() => {
     if (isMinorUnknown) {
-      void queryClient.invalidateQueries({ queryKey: ['protected-minor'] });
+      // Reset rather than invalidate: a check the login server refused turns itself off
+      void queryClient.resetQueries({ queryKey: ['protected-minor'] });
     }
     if (snapshotQuery.isError) {
       void snapshotQuery.refetch();

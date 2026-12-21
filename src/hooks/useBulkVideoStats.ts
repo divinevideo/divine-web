@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { API_CONFIG } from '@/config/api';
 import { fetchBulkVideoStats } from '@/lib/funnelcakeClient';
-import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
+import { canAttemptFunnelcake, isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { debugLog } from '@/lib/debug';
 
 interface VideoStats {
@@ -63,7 +63,7 @@ export function useBulkVideoStats(eventIds: string[]) {
         missing: response.missing,
       };
     },
-    enabled: uniqueIds.length > 0 && isFunnelcakeAvailable(apiUrl),
+    enabled: uniqueIds.length > 0 && canAttemptFunnelcake(apiUrl),
     staleTime: 30000, // 30 seconds
     gcTime: 300000, // 5 minutes
   });

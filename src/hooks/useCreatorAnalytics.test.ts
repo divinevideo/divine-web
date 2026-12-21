@@ -63,6 +63,7 @@ function createWrapper() {
     defaultOptions: {
       queries: {
         retry: false,
+        retryDelay: 0,
       },
     },
   });
@@ -101,9 +102,21 @@ describe('useCreatorAnalytics', () => {
     fetchBulkVideos.mockResolvedValue({ videos: [], missing: [] });
   });
 
-  it('reports a fallback when the profile fetch returns null', async () => {
-    // fetchUserProfile swallows request errors and returns null (#467)
+  it('does not report a fallback when the profile fetch returns null (404) (#823)', async () => {
     fetchUserProfile.mockResolvedValue(null);
+
+    const { result } = renderHook(() => useCreatorAnalytics(TEST_PUBKEY), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    expect(reportFunnelcakeFallback).not.toHaveBeenCalled();
+  });
+
+  it('degrades gracefully and reports a fallback when the profile fetch throws (#467, #823)', async () => {
+    const serverError = new Error('Funnelcake API error: 502 Bad Gateway');
+    fetchUserProfile.mockRejectedValue(serverError);
 
     const { result } = renderHook(() => useCreatorAnalytics(TEST_PUBKEY), {
       wrapper: createWrapper(),
@@ -114,9 +127,24 @@ describe('useCreatorAnalytics', () => {
     expect(reportFunnelcakeFallback).toHaveBeenCalledWith(expect.objectContaining({
       source: 'useCreatorAnalytics',
       apiUrl: 'https://api.divine.video',
-      reason: 'REST returned no profile',
+      reason: 'Funnelcake API error: 502 Bad Gateway',
+      error: serverError,
       context: { pubkey: TEST_PUBKEY },
     }));
+  });
+
+  it('rethrows AbortError from cancelled profile fetches without reporting a fallback', async () => {
+    fetchUserProfile.mockRejectedValue(
+      new DOMException('signal is aborted without reason', 'AbortError'),
+    );
+
+    const { result } = renderHook(() => useCreatorAnalytics(TEST_PUBKEY), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+
+    expect(reportFunnelcakeFallback).not.toHaveBeenCalled();
   });
 
   it('does not report a fallback when the profile fetch succeeds', async () => {

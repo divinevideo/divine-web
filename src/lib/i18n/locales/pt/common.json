@@ -802,11 +802,11 @@
     "updateAccountButton": "Atualizar conta",
     "linkAccountButton": "Vincular conta",
     "proofInstructions": {
-      "github": "Crie um Gist público no GitHub com o texto abaixo, depois cole o ID do Gist.",
-      "twitter": "Poste um tweet com o texto abaixo, depois cole o ID do tweet pego da URL.",
-      "mastodon": "Poste um toot com o texto abaixo, depois cole o ID do post pego da URL.",
+      "github": "Crie um Gist público no GitHub com o texto abaixo, depois cole o link do Gist.",
+      "twitter": "Poste um tweet com o texto abaixo, depois cole o link do tweet.",
+      "mastodon": "Poste um toot com o texto abaixo, depois cole o link do post.",
       "telegram": "Mande uma mensagem em um canal/grupo público com o texto abaixo, depois cole o caminho da mensagem (ex: nomedocanal/123).",
-      "bluesky": "Poste no Bluesky com o texto abaixo, depois cole a record key (rkey) da URL do post.",
+      "bluesky": "Poste no Bluesky com o texto abaixo, depois cole o link do post.",
       "discord": "Poste uma mensagem com o texto abaixo, depois clique nela com o botão direito e escolha “Copiar link da mensagem”. Um convite de servidor não pode provar quem é o dono de uma conta. Digite seu nome de usuário do Discord — o que aparece no seu perfil, não seu nome exibido."
     },
     "toastErrorTitle": "Erro",
@@ -818,6 +818,7 @@
     "youtubeChannelPlaceholder": "@seucanal",
     "toastInvalidYouTubeChannel": "Digite o @identificador do seu canal ou o ID do canal (UC seguido de 22 caracteres).",
     "toastCannotDetermineUsername": "Não foi possível identificar o nome de usuário pela URL",
+    "toastProofRejected": "Isso não bateu. Confira o link e o nome da conta e tente de novo.",
     "toastVerifiedTitle": "Verificado!",
     "toastLinkedTitle": "Vinculado",
     "toastUpdatedTitle": "Atualizado",

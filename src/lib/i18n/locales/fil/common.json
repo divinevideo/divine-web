@@ -795,11 +795,11 @@
     "updateAccountButton": "I-update ang Account",
     "linkAccountButton": "I-link ang Account",
     "proofInstructions": {
-      "github": "Gumawa ng public GitHub Gist na may laman ng teksto sa baba, tapos i-paste ang Gist ID.",
-      "twitter": "Mag-post ng tweet na may laman ng teksto sa baba, tapos i-paste ang Tweet ID mula sa URL.",
-      "mastodon": "Mag-post ng toot na may laman ng teksto sa baba, tapos i-paste ang Post ID mula sa URL.",
+      "github": "Gumawa ng public GitHub Gist na may laman ng teksto sa baba, tapos i-paste ang link ng Gist.",
+      "twitter": "Mag-post ng tweet na may laman ng teksto sa baba, tapos i-paste ang link ng tweet.",
+      "mastodon": "Mag-post ng toot na may laman ng teksto sa baba, tapos i-paste ang link ng post.",
       "telegram": "Magpadala ng mensahe sa public channel/group na may laman ng teksto sa baba, tapos i-paste ang path ng mensahe (hal. channelname/123).",
-      "bluesky": "Mag-post sa Bluesky na may laman ng teksto sa baba, tapos i-paste ang record key (rkey) mula sa URL ng post.",
+      "bluesky": "Mag-post sa Bluesky na may laman ng teksto sa baba, tapos i-paste ang link ng post.",
       "discord": "Mag-post ng mensahe na may laman ng teksto sa baba, tapos i-right-click ito at piliin ang “Copy Message Link”. Hindi mapapatunayan ng server invite kung sino ang may-ari ng account. Ilagay ang iyong Discord username — ang nasa profile mo, hindi ang display name mo."
     },
     "toastErrorTitle": "May Problema",
@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "Ilagay ang @handle ng iyong channel, o ang channel ID nito (UC na sinusundan ng 22 character).",
     "toastCannotDetermineUsername": "Hindi matukoy ang username mula sa URL",
+    "toastProofRejected": "Hindi iyon pumasa. Tingnan ang link at ang pangalan ng account, tapos subukan ulit.",
     "toastVerifiedTitle": "Na-verify!",
     "toastLinkedTitle": "Na-link",
     "toastUpdatedTitle": "Na-update",

@@ -87,6 +87,35 @@ describe('EditListDialog', () => {
     }));
   });
 
+  it('hides the image editor for a series with a chosen cover and drops a stale image on save', async () => {
+    const cover = `34236:${OWNER}:episode`;
+    const image = 'https://example.com/old.jpg';
+    const list = buildList({
+      image,
+      thumbnailEventId: cover,
+      members: [{ type: 'a', value: cover }],
+      videoCoordinates: [cover],
+      sourceTags: [['series', 'true'], ['thumbnail', cover]],
+    });
+    render(<EditListDialog open onClose={vi.fn()} list={list} />);
+
+    expect(screen.queryByLabelText('editListDialog.imageLabel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /editListDialog\.saveButton/ }));
+    await waitFor(() => expect(mockUpdateList).toHaveBeenCalledWith(expect.objectContaining({
+      image: undefined,
+      thumbnailEventId: cover,
+    })));
+  });
+
+  it('keeps the image editor when a series has no valid chosen cover', () => {
+    render(<EditListDialog open onClose={vi.fn()} list={buildList({
+      sourceTags: [['series', 'true']],
+      thumbnailEventId: `34236:${OWNER}:removed`,
+    })} />);
+    expect(screen.getByLabelText('editListDialog.imageLabel')).toBeInTheDocument();
+  });
+
   it('adds no collaborators to a list that has none', async () => {
     render(<EditListDialog open onClose={vi.fn()} list={buildList()} />);
 

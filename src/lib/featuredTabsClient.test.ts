@@ -117,4 +117,20 @@ describe('featuredTabsClient', () => {
     const controller = new AbortController();
     await expect(fetchFeaturedTabs(API_URL, controller.signal)).rejects.toBe(abortError);
   });
+
+  it('leaves the recovery probe for a request that reports back to the breaker', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (let i = 0; i < 3; i++) recordFunnelcakeFailure(API_URL, 'down');
+      vi.setSystemTime(Date.now() + 30_000);
+      fetchMock.mockResolvedValueOnce(jsonResponse({ poll_interval_seconds: 300, featured_tabs: [] }));
+
+      await fetchFeaturedTabs(API_URL);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

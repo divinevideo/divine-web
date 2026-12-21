@@ -8,6 +8,8 @@ export interface ProtectedMinorStatus {
   isKnown: boolean;
   verifiedMinorAt: Date | null;
   isChecking?: boolean;
+  /** The login server refused this token (401), so asking again with it is pointless. */
+  tokenRejected?: boolean;
 }
 
 export type ProtectedMinorState = ProtectedMinorStatus['state'];
@@ -91,6 +93,9 @@ export async function fetchProtectedMinorStatus(
       headers: { Authorization: `Bearer ${token}` },
       signal: requestSignal,
     }), deadline]);
+    if (response.status === 401) {
+      return { ...UNKNOWN_PROTECTED_MINOR_STATUS, tokenRejected: true };
+    }
     if (!response.ok) return UNKNOWN_PROTECTED_MINOR_STATUS;
 
     const body = (await Promise.race([response.json(), deadline])) as unknown;
