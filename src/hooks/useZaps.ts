@@ -12,7 +12,7 @@ import { PRIMARY_RELAY } from '@/config/relays';
 import { isNutzapSendEnabled } from '@/config/wallet';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useAuthor } from '@/hooks/useAuthor';
-import { useCashuWallet } from '@/hooks/useCashuWallet';
+import { type AccountStanding, useCashuWallet } from '@/hooks/useCashuWallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
@@ -255,6 +255,11 @@ export function useZaps(
           freshNutzapInfo = null;
         }
         if (freshNutzapInfo && wallet.canNutzap(freshNutzapInfo, amount)) {
+          // Asked again after the routing refresh, which can take seconds. The
+          // wallet stops itself only when paused, which a renewed signer, another
+          // account signing in or the dialog going away never sets.
+          const allowedToNutzap = await confirmStanding();
+          if (allowedToNutzap !== 'allowed') return refuse(allowedToNutzap);
           const sent = await wallet.sendNutzap(freshNutzapInfo, amount, target, comment, { refreshRouting });
           if (sent.status === 'paid') {
             return succeed(t('zapDialog.zappedFromWalletDescription', { amount: sent.delivered ?? amount }));
@@ -300,24 +305,41 @@ export function useZaps(
       // before NWC, WebLN, or the manual invoice fallback.
       const balance = wallet?.getSnapshot();
       if (nutzapStorageError === undefined && wallet && balance?.status === 'ready' && balance.total > amount) {
+        // Asked again after the invoice fetch, for the same reason as before a nutzap.
+        const allowedToPay = await confirmStanding();
+        if (allowedToPay !== 'allowed') return refuse(allowedToPay);
         const paid = await wallet.payInvoice(newInvoice, { maxAmount: amount });
         if (paid.status === 'paid') return succeed(t('zapDialog.zappedFromWalletDescription', { amount }));
         if (paid.status === 'unknown') return stopAsPending();
         if (paid.reason === 'paused') return stopAsPaused();
       }
 
-      // The built-in wallet asks whether the account may still pay each time it
-      // is used. An outside wallet does not, so it is asked once more here. The
-      // answer comes from the last check unless that is over a minute old.
+      // An outside wallet never asks whether the account may still pay, so it is
+      // asked here, after any attempt by the built-in wallet. The answer comes
+      // from the last check unless that is over a minute old.
       const stillAllowed = await confirmStanding();
       if (stillAllowed !== 'allowed') return refuse(stillAllowed);
 
       const nwcConnection = getActiveConnection();
+      let triedNwc = false;
       if (nwcConnection?.connectionString && nwcConnection.isConnected) {
+        triedNwc = true;
+        // The first NWC payment after a page load fetches the wallet tools,
+        // which can take seconds, so NWC asks once more before it sends.
+        let standingAtNwc: AccountStanding | undefined;
         try {
-          await sendPayment(nwcConnection, newInvoice);
+          await sendPayment(nwcConnection, newInvoice, {
+            mayPay: async () => {
+              // Not permission until the check answers: one that fails leaves this unknown.
+              standingAtNwc = 'unknown';
+              standingAtNwc = await confirmStanding();
+              return standingAtNwc === 'allowed';
+            },
+          });
           return succeed(t('zapDialog.zappedDescription', { amount }));
         } catch (error) {
+          // Stopped before sending: no other wallet may pay instead.
+          if (standingAtNwc && standingAtNwc !== 'allowed') return refuse(standingAtNwc);
           console.error('NWC payment failed:', error);
           // Over a relay, most failures leave the outcome open. Only a definite one may fall through.
           if (!(error instanceof NwcPaymentError && error.outcome === 'failed')) return stopAsPending();
@@ -329,7 +351,15 @@ export function useZaps(
         }
       }
 
+      let triedWebln = false;
       if (webln) {
+        // NWC can take a while to fail, and the account may have been
+        // restricted meanwhile, so the answer above is checked again.
+        if (triedNwc) {
+          const allowedAfterNwc = await confirmStanding();
+          if (allowedAfterNwc !== 'allowed') return refuse(allowedAfterNwc);
+        }
+        triedWebln = true;
         try {
           await webln.sendPayment(newInvoice);
           return succeed(t('zapDialog.zappedDescription', { amount }));
@@ -344,7 +374,13 @@ export function useZaps(
         }
       }
 
-      // 4. No wallet paid it: show the invoice to pay by hand.
+      // 4. No wallet paid it: show the invoice to pay by hand. That is a way of
+      // paying too, and an outside wallet can take a while to fail, so after
+      // one was tried the account is asked about once more.
+      if (triedNwc || triedWebln) {
+        const allowedToShowInvoice = await confirmStanding();
+        if (allowedToShowInvoice !== 'allowed') return refuse(allowedToShowInvoice);
+      }
       setIssuedInvoice({ bolt11: newInvoice, amount });
     } catch (error) {
       console.error('Zap error:', error);

@@ -69,7 +69,7 @@ export default function HumanCreatedPage() {
               <div>
                 <h3 className="font-semibold mb-2">1. Archived Videos (Automatic)</h3>
                 <p className="text-muted-foreground">
-                  All videos preserved from Internet Archive (2013-2017 era) automatically display this badge.
+                  All restored original Vines (2013-2017 era) automatically display this badge.
                   These videos were created before modern AI video generation existed, making them verifiably
                   human-created.
                 </p>

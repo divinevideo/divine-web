@@ -166,8 +166,8 @@ The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
 The sidebar recovered-Vines count links to `/archive`, a dedicated page documenting
-the completed restoration of 125 million classic Vines preserved by ArchiveTeam and
-the Internet Archive. The legacy `/discovery/classics/restored` feed remains behind
+the completed restoration of 125 million classic Vines. The legacy
+`/discovery/classics/restored` feed remains behind
 `VITE_POPULAR_RESTORATIONS_ENABLED` for direct bookmarks, but the hourly "Popular
 restorations" links in the sidebar and Classics tab have been removed now that
 importing has stopped. The archive publisher ranks the last completed import hour
@@ -1004,9 +1004,23 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   plus the time the server's own answer may lag.
 - **Sending.** `useZaps` checks the account's standing before it tries any way
   of paying, so a restricted account cannot zap through Nostr Wallet Connect,
-  WebLN or a QR invoice either. It asks once more before an outside wallet
-  pays, since only the built-in wallet asks for itself, and a built-in wallet
-  that answers "paused" ends the zap. The zap is marked as in progress before
+  WebLN or a QR invoice either. It asks again just before the built-in wallet
+  sends a nutzap or pays an invoice: fetching the routing or the invoice can
+  take seconds, and the wallet stops by itself only when it is paused, which a
+  new signer or another account signing in does not do. It asks once more
+  before an outside wallet pays. Nostr Wallet Connect asks again right before
+  it sends, because the first payment after a page load has to fetch its
+  wallet tools first. The zap asks again before WebLN when Nostr Wallet Connect
+  was tried and failed, and before it shows the invoice to pay by hand when an
+  outside wallet was tried and failed. A refusal at any of these, or a check
+  that cannot answer, ends the zap, with no other way of paying instead. A
+  built-in wallet that answers "paused" ends the zap too. Each check reads the minor verdict as it is
+  at that moment, not as it was when the zap began. A check made after the zap
+  dialog has unmounted (closing it does not unmount it; the zap button hiding,
+  or leaving the page, does), or after the account or its signer changed (a
+  hosted session renewal replaces the signer), answers that the account could
+  not be checked, so the zap is refused rather than paid on an old verdict. The zap
+  is marked as in progress before
   the first check, so a second tap on that button cannot start a second
   payment. The zap then opens the wallet as it is now; it waits only for a
   wallet's first load, for four seconds at most, and never looks again for a
