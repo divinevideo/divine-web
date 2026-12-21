@@ -250,8 +250,8 @@ export function FAQPage() {
                     not all content was archived, and much of it disappeared permanently.
                   </p>
                   <p>
-                    If you're looking for a specific video that isn't on Divine, it likely didn't
-                    survive the shutdown. You can read more on{' '}
+                    If you're looking for a specific video that isn't on Divine, it may not have
+                    survived the shutdown, or it may not be part of what we restored. You can read more on{' '}
                     <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                       the Vine archive page
                     </Link>

@@ -180,6 +180,9 @@ describe('FAQPage', () => {
       screen.getByRole('button', { name: /where is a specific video i'm looking for\?/i }),
     );
     expect(screen.getByText(/finished restoring 125 million classic Vines/i)).toBeInTheDocument();
+    // Divine's set is not known to hold every Vine that survived, so a missing one may simply
+    // not be part of it.
+    expect(document.body.textContent ?? '').toMatch(/may not be part of\s+what we restored/i);
     for (const claim of sourceClaims) {
       expect(document.body.textContent ?? '').not.toMatch(claim);
     }
@@ -192,5 +195,6 @@ describe('FAQPage', () => {
       expect(prerenderedFaq).not.toMatch(claim);
     }
     expect(prerenderedFaq).toMatch(/preserved part of Vine through Internet Archive efforts/i);
+    expect(prerenderedFaq).toMatch(/may not be part of\s+what we restored/i);
   });
 });
