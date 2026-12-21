@@ -13,7 +13,7 @@ const mockUseFollowList = vi.fn();
 const mockUseSeriesCoverImage = vi.fn();
 
 vi.mock('@/hooks/useSeriesCoverImage', () => ({
-  useSeriesCoverImage: (coordinate: string) => mockUseSeriesCoverImage(coordinate),
+  useSeriesCoverImage: (coordinate: string, listImage?: string) => mockUseSeriesCoverImage(coordinate, listImage),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -146,7 +146,7 @@ describe('ListsPage', () => {
 
     renderPage();
 
-    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(chosen);
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(chosen, undefined);
     expect(screen.getByRole('img', { name: 'Midnight Kitchen' })).toHaveAttribute('src', 'https://media.divine.video/ep-2.jpg');
   });
 
@@ -175,5 +175,33 @@ describe('ListsPage', () => {
 
     expect(screen.getByText('Midnight Kitchen')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'Midnight Kitchen' })).not.toBeInTheDocument();
+  });
+
+  it('passes a series\' own image to its first episode\'s cover when none is chosen', () => {
+    const owner = 'a'.repeat(64);
+    const first = `34236:${owner}:ep-1`;
+    const second = `34236:${owner}:ep-2`;
+    const ownImage = 'https://media.divine.video/series-art.jpg';
+    mockUseSeriesCoverImage.mockImplementation((_coordinate: string, listImage?: string) => listImage);
+    mockUseVideoLists.mockReturnValue({
+      isLoading: false,
+      data: [{
+        id: 'midnight-kitchen',
+        name: 'Midnight Kitchen',
+        image: ownImage,
+        pubkey: owner,
+        createdAt: 100,
+        members: [{ type: 'a', value: first }, { type: 'a', value: second }],
+        memberCount: 2,
+        videoCoordinates: [first, second],
+        public: true,
+        sourceTags: [['d', 'midnight-kitchen'], ['series', 'true'], ['image', ownImage], ['a', first], ['a', second]],
+      }],
+    });
+
+    renderPage();
+
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(first, ownImage);
+    expect(screen.getByRole('img', { name: 'Midnight Kitchen' })).toHaveAttribute('src', ownImage);
   });
 });
