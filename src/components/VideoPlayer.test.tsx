@@ -527,6 +527,74 @@ describe('VideoPlayer', () => {
       await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
     });
 
+    it.each([
+      { name: 'with an MP4 fallback', withMp4: true },
+      { name: 'with only the stream', withMp4: false },
+    ])('settles a media error without an hls.js event $name', async ({ withMp4 }) => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const onError = vi.fn();
+      const hlsUrl = 'https://example.com/stalled-hls.m3u8';
+      const mp4 = 'https://example.com/stalled-hls.mp4';
+      const { container } = render(
+        <VideoPlayer videoId="stalled-hls" src={withMp4 ? mp4 : hlsUrl} hlsUrl={hlsUrl} onError={onError} />
+      );
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const video = getVideo(container);
+      Object.defineProperty(video, 'error', {
+        configurable: true,
+        value: { code: 4, message: 'No supported source' },
+      });
+
+      vi.useFakeTimers();
+      try {
+        fireEvent.error(video);
+        expect(onError).not.toHaveBeenCalled();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+
+        if (withMp4) {
+          expect(video.getAttribute('src')).toBe(mp4);
+          expect(onError).not.toHaveBeenCalled();
+        } else {
+          expect(onError).toHaveBeenCalledTimes(1);
+          expect(screen.getByText('Failed to load video')).toBeInTheDocument();
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps playing HLS when the element recovers during the grace period', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const onError = vi.fn();
+      const hlsUrl = 'https://example.com/recovering-hls.m3u8';
+      const { container } = render(
+        <VideoPlayer videoId="recovering-hls" src={hlsUrl} hlsUrl={hlsUrl} onError={onError} />
+      );
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const video = getVideo(container);
+      const hls = hlsTestState.instances[0];
+      Object.defineProperty(video, 'error', {
+        configurable: true,
+        value: { code: 3, message: 'Decode failed' },
+      });
+
+      vi.useFakeTimers();
+      try {
+        fireEvent.error(video);
+        Object.defineProperty(video, 'error', { configurable: true, value: null });
+        fireEvent.loadedData(video);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+        expect(hls.destroy).not.toHaveBeenCalled();
+        expect(onError).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('still waits when hls.js hands over to the MP4 during the media check', async () => {
       hlsTestState.isSupported.mockReturnValue(true);
       const base = `https://media.divine.video/${'be'.repeat(32)}`;

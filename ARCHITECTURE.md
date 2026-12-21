@@ -460,11 +460,11 @@ does not mark the main playlist as unavailable. Any other playlist failure falls
 back to the MP4 without being remembered, except an age-check refusal (401 or
 403), which shows the age gate, and a failing CDN mirror, which falls back to
 the canonical playlist first. The browser's built-in HLS player falls back on
-its first error. hls.js falls back when it reports a fatal error and is left to
-recover from nonfatal ones; a media error while it is attached moves to the
-next MP4 URL, which attaches the stream again, and at the last URL waits for
-hls.js. If the stream is the primary URL, progressive alternatives are tried
-directly. A video with only a stream shows its playback error.
+its first error. hls.js falls back when it reports a fatal error and can
+recover from nonfatal ones. A media error while hls.js is attached moves to
+the next MP4 URL and retries the stream. On the last URL, an element error
+gets one second to recover or receive a fatal callback before the player
+tries the MP4. A video with only the stream shows its playback error.
 `checkMediaAuth` shares concurrent checks of a URL. It reuses answers about the
 media itself (401, 403, 404, 410, 422) for ten minutes, and every other answer,
 including successes and server errors, for one, so an age gate behind them is

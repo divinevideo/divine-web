@@ -199,6 +199,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const adoptedHostRef = useRef<HTMLDivElement | null>(null);
     const adoptedVideoRef = useRef<HTMLVideoElement | null>(null);
     const hlsRef = useRef<Hls | null>(null);
+    const hlsMediaErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     // The <video> the sticker buttons follow, kept in state so they re-measure
     // once it is mounted. Only held for a video with stickers to open.
@@ -973,7 +974,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       // manifest that actually failed rather than the direct-URL fallback list.
       const failedElement = videoRef.current;
       // Read before the auth probe below: hls.js may hand over to the MP4 while it runs.
-      const hlsWasAttached = !!hlsRef.current;
+      const attachedHls = hlsRef.current;
       const nativeHlsFailed = !!effectiveHlsUrl && !!failedElement &&
         (failedElement.currentSrc === effectiveHlsUrl || failedElement.getAttribute('src') === effectiveHlsUrl);
       if (nativeHlsFailed && isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
@@ -991,6 +992,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         (nativeHlsFailed || !hasImmediateOriginalFallback)
       ) {
         const authResult = await checkMediaAuth(authProbeUrl);
+        if (attachedHls && hlsRef.current !== attachedHls) return;
         if (isAuthRefusal(authResult)) {
           debugError(`[VideoPlayer ${videoId}] Media auth required after load failure (${authResult.status})`);
 
@@ -1029,6 +1031,35 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         return;
       }
 
+      if (attachedHls && effectiveHlsUrl && failedElement && currentUrlIndex === allUrls.length - 1) {
+        // Give hls.js a chance to handle the error. A media element error
+        // alone does not guarantee a fatal callback from hls.js.
+        if (hlsMediaErrorTimer.current !== null) return;
+        const hadMediaError = failedElement.error !== null;
+        hlsMediaErrorTimer.current = setTimeout(() => {
+          hlsMediaErrorTimer.current = null;
+          if (
+            hlsRef.current !== attachedHls ||
+            videoRef.current !== failedElement ||
+            (!failedElement.error && (hadMediaError || failedElement.readyState >= 2))
+          ) return;
+
+          hlsRef.current = null;
+          attachedHls.destroy();
+          if (isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
+            setFailedBunnyHlsUrl(hlsUrl);
+            return;
+          }
+          if (leaveRefusedHls(effectiveHlsUrl, false)) return;
+          setIsLoading(false);
+          setHasError(true);
+          onError?.();
+        }, 1000);
+        setIsLoading(true);
+        setHasError(false);
+        return;
+      }
+
       if (hasImmediateOriginalFallback) {
         // The fallback doesn't wait for this probe, but the rendition is only hidden
         // for later mounts once the probe rules out an auth refusal.
@@ -1045,12 +1076,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       if (currentUrlIndex < allUrls.length - 1) {
         verboseLog(`[VideoPlayer ${videoId}] Trying fallback URL ${currentUrlIndex + 1}/${allUrls.length - 1}`);
         setCurrentUrlIndex(currentUrlIndex + 1);
-        setIsLoading(true);
-        setHasError(false);
-      } else if (hlsWasAttached) {
-        // hls.js sees this media error too. It recovers, or reports a fatal error
-        // whose handler plays the MP4.
-        verboseLog(`[VideoPlayer ${videoId}] Media error while hls.js is attached, waiting for hls.js`);
         setIsLoading(true);
         setHasError(false);
       } else {
@@ -1677,6 +1702,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     setRequiresAuth(true);
                   }
                   setIsLoading(false);
+                  hlsRef.current = null;
                   hls.destroy();
                   return;
                 }
@@ -1921,6 +1947,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
       // Cleanup on effect re-run or unmount
       return () => {
+        if (hlsMediaErrorTimer.current !== null) {
+          clearTimeout(hlsMediaErrorTimer.current);
+          hlsMediaErrorTimer.current = null;
+        }
         // Abort any in-flight fetch to prevent race conditions with blob URLs
         abortController.abort();
         if (authenticatedDownloadRef.current === abortController) authenticatedDownloadRef.current = null;
