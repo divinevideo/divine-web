@@ -586,10 +586,37 @@ describe('VideoPlayer', () => {
       try {
         fireEvent.error(video);
         await act(async () => {
-          await vi.advanceTimersByTimeAsync(1000);
+          await vi.advanceTimersByTimeAsync(3000);
         });
         expect(video.getAttribute('src')).toBe(mp4);
         expect(onError).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('shows the age gate when protected stream authorization answers after one second', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const hlsUrl = `https://media.divine.video/${'bc'.repeat(32)}/hls/master.m3u8`;
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const onError = vi.fn();
+      const { container } = render(
+        <VideoPlayer videoId="hls-slow-auth-refusal" src={hlsUrl} hlsUrl={hlsUrl} onError={onError} />
+      );
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const video = getVideo(container);
+      vi.mocked(checkMediaAuth).mockImplementationOnce(() => new Promise((resolve) => {
+        setTimeout(() => resolve({ authorized: false, status: 403 }), 1200);
+      }));
+
+      vi.useFakeTimers();
+      try {
+        fireEvent.error(video);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1200);
+        });
+        expect(onError).not.toHaveBeenCalled();
+        expect(screen.getByText(/age-restricted content/i)).toBeInTheDocument();
       } finally {
         vi.useRealTimers();
       }

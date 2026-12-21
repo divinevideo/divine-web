@@ -984,10 +984,15 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setHasError(false);
         return;
       }
+      const authProbeUrl = nativeHlsFailed ? effectiveHlsUrl : failedUrl;
+      const shouldProbeAuth = authProbeUrl &&
+        isProtectedDivineMediaUrl(authProbeUrl) &&
+        (nativeHlsFailed || !hasImmediateOriginalFallback);
       const waitForHls = attachedHls && effectiveHlsUrl && failedElement && currentUrlIndex === allUrls.length - 1;
       if (waitForHls) {
         // Give hls.js a chance to handle the error. A media element error
-        // alone does not guarantee a fatal callback from hls.js.
+        // alone does not guarantee a fatal callback from hls.js. Give
+        // protected media time to report an age-check refusal too.
         if (hlsMediaErrorTimer.current !== null) return;
         hlsMediaErrorTimer.current = setTimeout(() => {
           hlsMediaErrorTimer.current = null;
@@ -1007,18 +1012,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           setIsLoading(false);
           setHasError(true);
           onError?.();
-        }, 1000);
+        }, shouldProbeAuth ? 3000 : 1000);
         setIsLoading(true);
         setHasError(false);
       }
 
-      const authProbeUrl = nativeHlsFailed ? effectiveHlsUrl : failedUrl;
-
-      if (
-        authProbeUrl &&
-        isProtectedDivineMediaUrl(authProbeUrl) &&
-        (nativeHlsFailed || !hasImmediateOriginalFallback)
-      ) {
+      if (shouldProbeAuth) {
         const authResult = await checkMediaAuth(authProbeUrl);
         if (attachedHls && hlsRef.current !== attachedHls) return;
         if (isAuthRefusal(authResult)) {

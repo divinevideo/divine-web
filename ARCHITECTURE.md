@@ -464,7 +464,9 @@ its first error. hls.js falls back when it reports a fatal error and can
 recover from nonfatal ones. A media error while hls.js is attached moves to
 the next MP4 URL and retries the stream. On the last URL, an element error
 gets one second to recover or receive a fatal callback before the player
-tries the MP4. A video with only the stream shows its playback error.
+tries the MP4. Protected media gets three seconds so the authorization
+check can return an age refusal. A video with only the stream shows its
+playback error when the deadline runs out.
 `checkMediaAuth` shares concurrent checks of a URL. It reuses answers about the
 media itself (401, 403, 404, 410, 422) for ten minutes, and every other answer,
 including successes and server errors, for one, so an age gate behind them is
