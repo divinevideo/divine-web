@@ -12,7 +12,7 @@ import { PRIMARY_RELAY } from '@/config/relays';
 import { isNutzapSendEnabled } from '@/config/wallet';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useAuthor } from '@/hooks/useAuthor';
-import { useCashuWallet } from '@/hooks/useCashuWallet';
+import { type AccountStanding, useCashuWallet } from '@/hooks/useCashuWallet';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
 import { useNWC } from '@/hooks/useNWCContext';
 import { useToast } from '@/hooks/useToast';
@@ -324,10 +324,20 @@ export function useZaps(
       let triedNwc = false;
       if (nwcConnection?.connectionString && nwcConnection.isConnected) {
         triedNwc = true;
+        // The first NWC payment after a page load fetches the wallet tools,
+        // which can take seconds, so NWC asks once more before it sends.
+        let standingAtNwc: AccountStanding | undefined;
         try {
-          await sendPayment(nwcConnection, newInvoice);
+          await sendPayment(nwcConnection, newInvoice, {
+            mayPay: async () => {
+              standingAtNwc = await confirmStanding();
+              return standingAtNwc === 'allowed';
+            },
+          });
           return succeed(t('zapDialog.zappedDescription', { amount }));
         } catch (error) {
+          // Stopped before sending: no other wallet may pay instead.
+          if (standingAtNwc && standingAtNwc !== 'allowed') return refuse(standingAtNwc);
           console.error('NWC payment failed:', error);
           // Over a relay, most failures leave the outcome open. Only a definite one may fall through.
           if (!(error instanceof NwcPaymentError && error.outcome === 'failed')) return stopAsPending();

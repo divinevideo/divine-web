@@ -1008,9 +1008,12 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   sends a nutzap or pays an invoice: fetching the routing or the invoice can
   take seconds, and the wallet stops by itself only when it is paused, which a
   new signer or another account signing in does not do. It asks once more
-  before an outside wallet pays, and again before WebLN when Nostr Wallet
-  Connect was tried and failed. A built-in wallet that answers "paused" ends
-  the zap. Each check reads the minor verdict as it is
+  before an outside wallet pays. Nostr Wallet Connect asks again right before
+  it sends, because the first payment after a page load has to fetch its
+  wallet tools first, and the zap asks again before WebLN when Nostr Wallet
+  Connect was tried and failed. A refusal at any of these ends the zap, with no
+  other wallet paying instead. A built-in wallet that answers "paused" ends the
+  zap too. Each check reads the minor verdict as it is
   at that moment, not as it was when the zap began. A check made after the zap
   dialog has unmounted (closing it does not unmount it; the zap button hiding,
   or leaving the page, does), or after the account or its signer changed (a

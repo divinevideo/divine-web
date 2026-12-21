@@ -21,7 +21,15 @@ const mocks = vi.hoisted(() => ({
   account: '',
   signer: {} as object,
   toast: vi.fn(),
-  nwcSendPayment: vi.fn(async () => ({ preimage: '00' })),
+  // Stands for useNWC's sendPayment: it loads the wallet tools, asks `mayPay`
+  // if given, and only then sends the request (`nwcPay`). See useNWC.test.ts.
+  nwcSendPayment: vi.fn<(
+    connection: unknown,
+    invoice: string,
+    options?: { mayPay?: () => Promise<boolean> },
+  ) => Promise<{ preimage: string }>>(),
+  nwcToolsLoad: vi.fn(async () => {}),
+  nwcPay: vi.fn(async (_invoice: string) => ({ preimage: '00' })),
   nwcConnection: { connectionString: 'nostr+walletconnect://x', isConnected: true } as
     null | { connectionString: string; isConnected: boolean },
   fetchZapInvoice: vi.fn(async () => 'lnbc1invoice'),
@@ -167,7 +175,15 @@ beforeEach(() => {
   mocks.account = ACCOUNT;
   mocks.signer = { signEvent: async (event: object) => ({ ...event, id: 'id', pubkey: ACCOUNT, sig: 'sig' }) };
   mocks.nwcConnection = { connectionString: 'nostr+walletconnect://x', isConnected: true };
-  mocks.nwcSendPayment.mockResolvedValue({ preimage: '00' });
+  mocks.nwcToolsLoad.mockResolvedValue(undefined);
+  mocks.nwcPay.mockResolvedValue({ preimage: '00' });
+  mocks.nwcSendPayment.mockImplementation(async (_connection, invoice, options) => {
+    await mocks.nwcToolsLoad();
+    if (options?.mayPay && !(await options.mayPay().catch(() => false))) {
+      throw new NwcPaymentError('Payment stopped before it was sent', 'failed');
+    }
+    return mocks.nwcPay(invoice);
+  });
   mocks.fetchZapInvoice.mockResolvedValue('lnbc1invoice');
   mocks.settleEarlierNutzap.mockResolvedValue(null);
   mocks.walletTotal = 0;
@@ -194,7 +210,8 @@ describe('a zap under way when the account is marked as a minor', () => {
       await zapping;
     });
 
-    expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice');
+    expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice', expect.anything());
+    expect(mocks.nwcPay).toHaveBeenCalledWith('lnbc1invoice');
     expect(onSuccess).toHaveBeenCalled();
   });
 
@@ -254,7 +271,7 @@ describe('a zap under way when the account is marked as a minor', () => {
 
   it('pays nothing through WebLN when the mark arrives while NWC tries and fails', async () => {
     const nwc = hold(undefined);
-    mocks.nwcSendPayment.mockImplementation(async () => {
+    mocks.nwcPay.mockImplementation(async () => {
       await nwc.step();
       throw new NwcPaymentError('Insufficient balance in connected wallet.', 'failed', 'INSUFFICIENT_BALANCE');
     });
@@ -280,7 +297,7 @@ describe('a zap under way when the account is marked as a minor', () => {
   });
 
   it('still moves on to WebLN after NWC fails when nothing has changed', async () => {
-    mocks.nwcSendPayment.mockRejectedValue(
+    mocks.nwcPay.mockRejectedValue(
       new NwcPaymentError('Insufficient balance in connected wallet.', 'failed', 'INSUFFICIENT_BALANCE'),
     );
     const webln = { sendPayment: vi.fn(async () => ({ preimage: 'pre' })) } as unknown as WebLNProvider;
@@ -321,6 +338,46 @@ describe('a zap under way when the account is marked as a minor', () => {
     expect(sendPayment).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
     expect(toastTitles()).toEqual(['zapDialog.pausedTitle']);
+  });
+});
+
+describe('a zap paid through NWC while its wallet tools load', () => {
+  // The first NWC payment after a page load fetches the wallet tools, which can take seconds.
+  async function zapHeldAtNwcTools() {
+    const tools = hold(undefined);
+    mocks.nwcToolsLoad.mockImplementationOnce(tools.step);
+    const webln = { sendPayment: vi.fn(async () => ({ preimage: 'pre' })) } as unknown as WebLNProvider;
+    const rendered = setup(webln);
+    let zapping!: Promise<void>;
+    act(() => {
+      zapping = rendered.result.current.zap(21, '');
+    });
+    await waitFor(() => expect(tools.reached).toHaveBeenCalled());
+    const finish = () => act(async () => {
+      tools.release();
+      await zapping;
+    });
+    return { ...rendered, webln, finish };
+  }
+
+  it('pays once they have loaded when nothing changes', async () => {
+    const { finish, webln, onSuccess } = await zapHeldAtNwcTools();
+    await finish();
+
+    expect(mocks.nwcPay).toHaveBeenCalledWith('lnbc1invoice');
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalled();
+  });
+
+  it.each(MID_ZAP_CHANGES)('sends nothing, and leaves WebLN alone, when %s while they load', async (_label, change, title) => {
+    const { finish, rerender, unmount, webln, onSuccess } = await zapHeldAtNwcTools();
+    changeMidZap(change, { rerender, unmount });
+    await finish();
+
+    expect(mocks.nwcPay).not.toHaveBeenCalled();
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual([title]);
   });
 });
 

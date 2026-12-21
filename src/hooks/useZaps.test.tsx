@@ -203,7 +203,7 @@ describe('useZaps', () => {
 
     await act(() => result.current.zap(21, ''));
 
-    expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice');
+    expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice', { mayPay: expect.any(Function) });
     expect(onSuccess).toHaveBeenCalledTimes(1);
   });
 
@@ -611,7 +611,7 @@ describe('useZaps', () => {
 
       expect(mocks.wallet.sendNutzap).toHaveBeenCalledTimes(1);
       expect(mocks.wallet.payInvoice).not.toHaveBeenCalled();
-      expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice');
+      expect(mocks.nwcSendPayment).toHaveBeenCalledWith(mocks.nwcConnection, 'lnbc1invoice', { mayPay: expect.any(Function) });
       expect(onSuccess).toHaveBeenCalledTimes(1);
       expect(toastTitles()).toContain('zapDialog.zappedTitle');
     });
