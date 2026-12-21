@@ -528,9 +528,10 @@ describe('VideoPlayer', () => {
     });
 
     it.each([
-      { name: 'with an MP4 fallback', withMp4: true },
-      { name: 'with only the stream', withMp4: false },
-    ])('settles a media error without an hls.js event $name', async ({ withMp4 }) => {
+      { name: 'with an MP4 fallback', withMp4: true, clearsError: false },
+      { name: 'with only the stream', withMp4: false, clearsError: false },
+      { name: 'after a stalled recovery clears the element error', withMp4: true, clearsError: true },
+    ])('settles a media error without an hls.js event $name', async ({ withMp4, clearsError }) => {
       hlsTestState.isSupported.mockReturnValue(true);
       const onError = vi.fn();
       const hlsUrl = 'https://example.com/stalled-hls.m3u8';
@@ -549,6 +550,9 @@ describe('VideoPlayer', () => {
       try {
         fireEvent.error(video);
         expect(onError).not.toHaveBeenCalled();
+        if (clearsError) {
+          Object.defineProperty(video, 'error', { configurable: true, value: null });
+        }
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1000);
         });
@@ -584,6 +588,10 @@ describe('VideoPlayer', () => {
       try {
         fireEvent.error(video);
         Object.defineProperty(video, 'error', { configurable: true, value: null });
+        Object.defineProperty(video, 'readyState', {
+          configurable: true,
+          value: HTMLMediaElement.HAVE_CURRENT_DATA,
+        });
         fireEvent.loadedData(video);
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1000);

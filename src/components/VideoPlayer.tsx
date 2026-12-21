@@ -1035,13 +1035,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         // Give hls.js a chance to handle the error. A media element error
         // alone does not guarantee a fatal callback from hls.js.
         if (hlsMediaErrorTimer.current !== null) return;
-        const hadMediaError = failedElement.error !== null;
         hlsMediaErrorTimer.current = setTimeout(() => {
           hlsMediaErrorTimer.current = null;
           if (
             hlsRef.current !== attachedHls ||
             videoRef.current !== failedElement ||
-            (!failedElement.error && (hadMediaError || failedElement.readyState >= 2))
+            (!failedElement.error && failedElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
           ) return;
 
           hlsRef.current = null;
