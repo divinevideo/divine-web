@@ -36,7 +36,7 @@ export function ArchivePage() {
             125 Million Vines, Restored
           </h1>
           <p className="text-xl sm:text-2xl text-muted-foreground max-w-2xl mx-auto">
-            We finished importing the preserved Vine archive—giving 125 million six-second loops
+            We finished restoring the Vine archive—giving 125 million six-second loops
             from 2013 to 2017 a permanent home on the open web.
           </p>
           {formattedCount && (
@@ -50,7 +50,7 @@ export function ArchivePage() {
           <CardHeader>
             <CardTitle className="text-3xl flex items-center gap-3">
               <ClockCounterClockwise className="h-8 w-8 text-primary" />
-              How the Archive Was Saved
+              Bringing Vine Back
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 text-lg">
@@ -133,7 +133,7 @@ export function ArchivePage() {
             <CardContent className="space-y-3 text-muted-foreground">
               <p>
                 Restored Vines keep their original six-second loops, archived loop counts, captions,
-                and creator attribution wherever the archive captured them.
+                and creator attribution wherever that data survived.
               </p>
               <p>
                 The Archived badge identifies original Vines. Creator profiles with archived Vines
