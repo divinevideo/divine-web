@@ -25,6 +25,7 @@ import {
 } from './crawlerHandlers.js';
 import {
   addressableVideoLookup,
+  authorVideoLookup,
   decodeRouteId,
   matchesVideoLookup,
   transformVideoApiResponse,
@@ -259,6 +260,7 @@ async function routeRequest(event) {
       try {
         videoMeta = await fetchVideoMetadata(videoId, undefined, {
           verifyExactEvent: !/^[0-9a-f]{64}$/i.test(decodeRouteId(videoId)),
+          author: url.searchParams.get('author'),
         });
       } catch (e) {
         console.error('Embed: failed to fetch video metadata:', e.message);
@@ -292,12 +294,17 @@ async function routeRequest(event) {
   const useVideoPageTemplate = (!isCrawler && !isContextualFeedBrowserRequest) || isSearchEngine;
   const videoId = url.pathname.match(/^\/(?:video|v)\/([^/]+)\/?$/)?.[1];
   const isLegacyAlias = url.pathname.startsWith('/v/');
+  // A plain video ID can match another author's video, so ?author=<hex> holds
+  // the page and preview to that author (#778).
+  const author = videoId && !isLegacyAlias
+    ? authorVideoLookup(videoId, url.searchParams.get('author'))?.pubkey ?? null
+    : null;
   const videoPageAssets = videoId && useVideoPageTemplate ? await getStaticAssets() : null;
   if (videoId && videoPageAssets) {
     console.log('Handling video page, id:', videoId);
     try {
       const videoPageResponse = await handleVideoPage(event, request, {
-        videoId, isLegacyAlias, staticAssets: videoPageAssets, funnelcakeTarget,
+        videoId, isLegacyAlias, author, staticAssets: videoPageAssets, funnelcakeTarget,
       });
       if (videoPageResponse) {
         return videoPageResponse;
@@ -312,7 +319,7 @@ async function routeRequest(event) {
   if (isCrawler && !serveSearchFeed) {
     if (videoId && (!useVideoPageTemplate || isLegacyAlias)) {
       console.log('Handling video OG tags for crawler, path:', url.pathname);
-      const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget);
+      const ogResponse = await handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget, author);
       if (ogResponse) {
         return ogResponse;
       }
@@ -347,7 +354,7 @@ async function routeRequest(event) {
     const hasRestorationPageMetadata = /^\/discovery\/classics\/restored\/?$/.test(url.pathname);
     if (!hasRestorationPageMetadata && (url.pathname === '/discovery' || url.pathname.startsWith('/discovery/'))) {
       const type = url.pathname === '/discovery'
-        ? 'trending'
+        ? ''
         : url.pathname.slice('/discovery/'.length).split('?')[0];
       const ogResponse = await handleDiscoveryOgTags(type);
       if (ogResponse) return ogResponse;
@@ -1204,11 +1211,13 @@ function fetchArchiveModeration(url) {
 async function fetchVideoMetadataWithStatus(
   videoId,
   funnelcakeTarget = getFunnelcakeOriginForApiHost(),
-  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias, requireArchiveMedia = false } = {},
+  { isLegacyAlias = false, verifyExactEvent = isLegacyAlias, requireArchiveMedia = false, author = null } = {},
 ) {
   // An naddr1, nevent1, note1 or kind:pubkey:d route is looked up by its d tag
-  // or event ID, and kept only when the event is the one the route names.
-  const lookup = addressableVideoLookup(videoId);
+  // or event ID, and kept only when the event is the one the route names. A
+  // plain ID with an `author` is kept only when the event is by that author.
+  const lookup = addressableVideoLookup(videoId)
+    ?? (isLegacyAlias ? null : authorVideoLookup(videoId, author));
   if (lookup && (isLegacyAlias || !lookup.lookupId)) return { status: 'not_found' };
   const lookupId = lookup ? encodeURIComponent(lookup.lookupId) : videoId;
   try {
@@ -1303,12 +1312,12 @@ async function fetchCategoriesMetadata(funnelcakeTarget = getFunnelcakeOriginFor
  * Handle video page requests for social media crawlers
  * Injects dynamic OG meta tags with video-specific content
  */
-async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget) {
+async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarget, author = null) {
   try {
     // Fetch video metadata from Funnelcake
     let videoMeta = null;
     try {
-      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { isLegacyAlias });
+      videoMeta = await fetchVideoMetadata(videoId, funnelcakeTarget, { isLegacyAlias, author });
     } catch (e) {
       console.error('Failed to fetch video metadata:', e.message);
     }
@@ -1319,7 +1328,9 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
     const description = videoMeta?.description || `Watch this video on Divine. ${DEFAULT_SITE_DESCRIPTION}`;
     const thumbnail = isAgeRestricted ? DEFAULT_OG_IMAGE : (videoMeta?.thumbnail || DEFAULT_OG_IMAGE);
     const authorName = videoMeta?.authorName || '';
-    const pageUrl = videoPageCanonicalUrl(videoId, isLegacyAlias);
+    // Keep the author in the card's links: the plain ID can open another account's video.
+    const authorQuery = author ? `?author=${author}` : '';
+    const pageUrl = `${videoPageCanonicalUrl(videoId, isLegacyAlias)}${authorQuery}`;
     // The archive page itself needs no alternate, however its ID is spelled.
     const isOwnArchivePage = isLegacyAlias && decodeRouteId(videoId) === videoMeta?.originExternalId;
     const archiveUrl = videoMeta?.originExternalId && !isOwnArchivePage
@@ -1332,7 +1343,7 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
       type: videoMeta.videoMime || 'video/mp4',
       width: videoMeta.videoWidth || 720,
       height: videoMeta.videoHeight || 1280,
-      embedUrl: `https://divine.video/embed/${videoId}`,
+      embedUrl: `https://divine.video/embed/${videoId}${authorQuery}`,
     } : null;
 
     console.log('Generating OG HTML for video:', videoId, 'title:', title, 'player:', hasPlayableVideo);
@@ -1375,14 +1386,16 @@ async function handleVideoOgTags(request, videoId, isLegacyAlias, funnelcakeTarg
  * Handle video page requests — serve full edge-templated HTML for all visitors.
  * Falls back to SPA shell on error.
  */
-function handleVideoPage(event, request, { videoId, isLegacyAlias, staticAssets, funnelcakeTarget }) {
+function handleVideoPage(event, request, { videoId, isLegacyAlias, author, staticAssets, funnelcakeTarget }) {
   return resolveCachedVideoPage({
     videoId,
     isLegacyAlias,
+    author,
     staticAssets,
     contentStore: new KVStore('divine-web-content'),
     fetchVideoMetadataWithStatus: (id) => fetchVideoMetadataWithStatus(id, funnelcakeTarget, {
       isLegacyAlias,
+      author,
       requireArchiveMedia: true,
     }),
     renderVideoPage,

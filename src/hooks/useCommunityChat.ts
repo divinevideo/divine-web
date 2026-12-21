@@ -80,7 +80,7 @@ export function useCommunityChat(inviteUrl: string, signer: CommunitySigner, cha
         controlGeneration.current++;
         live.current = { session: undefined, channel: undefined, status: 'failure' };
         const control = foldCommunity(community, [...controlWraps.values()]);
-        requireCompleteCommunity(control);
+        requireCompleteCommunity(control, invite.linkSigner);
         const change = authorityChangeEvidence([...controlWraps.values()], watch, community, control);
         if (change) { pause(change); return; }
         setSession({ generation: controlGeneration.current, community, control, relays, pause, disconnected: failed, active: () => !paused && !disposed }); setStatus('ready'); setError(undefined);

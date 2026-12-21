@@ -2,6 +2,7 @@ import { Component, ErrorInfo, ReactNode } from 'react';
 import { trackError } from '@/lib/analytics';
 import { reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
 import { captureException } from '@/lib/sentry';
+import { releaseSsrVideoHandoff } from '@/lib/ssrVideoHandoff';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -46,6 +47,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    releaseSsrVideoHandoff();
     reloadAfterModuleLoadFailure(error, window);
 
     console.error('Error caught by ErrorBoundary:', error, errorInfo);

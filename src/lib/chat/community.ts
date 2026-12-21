@@ -61,6 +61,11 @@ export function readCommunityChat(wraps: NostrEvent[], channel: ChannelV2, commu
   }).messages.map(event => ({ id: event.rumorId, pubkey: event.author, kind: event.kind, content: event.content, tags: event.tags, created_at: event.createdAt }));
 }
 
-export function requireCompleteCommunity(control: FoldedControl): void {
-  if (control.incomplete.length || !control.metadata || !control.channels.size) throw new Error('The signed community state is incomplete.');
+export function requireCompleteCommunity(control: FoldedControl, inviteSigner: string): void {
+  // Channels can precede the first metadata edition. Only use the invite's
+  // display name when the signed registry recognizes this exact invite.
+  if (control.incomplete.length || !control.channels.size ||
+      (!control.metadata && !control.liveInviteLinks.has(inviteSigner))) {
+    throw new Error('The signed community state is incomplete.');
+  }
 }
