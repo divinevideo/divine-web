@@ -241,8 +241,8 @@ export function FAQPage() {
               <FAQQuestion value="missing-vine" question="Where is a specific video I'm looking for?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    We've finished importing our preserved Vine archive—restoring 125 million classic Vines—but
-                    not every Vine ever posted survived to be restored.
+                    We've finished restoring 125 million classic Vines, but not every Vine ever posted
+                    survived.
                   </p>
                   <p>
                     <strong>Many videos are lost to history.</strong> Some may only exist on Twitter's
@@ -250,8 +250,8 @@ export function FAQPage() {
                     not all content was archived, and much of it disappeared permanently.
                   </p>
                   <p>
-                    If you're looking for a specific video that isn't on Divine, it was likely never
-                    preserved in the public archives. You can read more on{' '}
+                    If you're looking for a specific video that isn't on Divine, it likely didn't
+                    survive the shutdown. You can read more on{' '}
                     <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                       the Vine archive page
                     </Link>

@@ -123,7 +123,7 @@ describe('FAQPage', () => {
       }),
     );
 
-    expect(screen.getByText(/finished importing our preserved Vine archive/i)).toBeInTheDocument();
+    expect(screen.getByText(/finished restoring 125 million classic Vines/i)).toBeInTheDocument();
     expect(screen.queryByText(/actively working to load more archived videos/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/continue to search for and import recovered videos/i)).not.toBeInTheDocument();
 
@@ -149,6 +149,8 @@ describe('FAQPage', () => {
       /imported these\s+archived videos/i,
       /rescued a huge share of Vine/i,
       /could only save what was reachable/i,
+      /importing our preserved\s+Vine archive/i,
+      /never\s+preserved in the public archives/i,
     ];
 
     render(
@@ -177,7 +179,7 @@ describe('FAQPage', () => {
     fireEvent.click(
       screen.getByRole('button', { name: /where is a specific video i'm looking for\?/i }),
     );
-    expect(screen.getByText(/finished importing our preserved Vine archive/i)).toBeInTheDocument();
+    expect(screen.getByText(/finished restoring 125 million classic Vines/i)).toBeInTheDocument();
     for (const claim of sourceClaims) {
       expect(document.body.textContent ?? '').not.toMatch(claim);
     }
