@@ -136,9 +136,9 @@ export function FAQPage() {
                     preserved many videos through Internet Archive efforts before they disappeared forever.
                   </p>
                   <p>
-                    Divine (an independent app with no affiliation to Vine or Twitter/X) has imported these
-                    archived videos, giving them a permanent home on the decentralized web. These videos are
-                    marked with a special badge to indicate they're from the Internet Archive.
+                    Divine (an independent app with no affiliation to Vine or Twitter/X) has restored archived
+                    Vines, giving them a permanent home on the decentralized web. These videos are marked with
+                    a special badge to show they're original Vines.
                   </p>
                 </div>
               </FAQQuestion>
@@ -146,8 +146,8 @@ export function FAQPage() {
               <FAQQuestion value="classic-vines" question="How many archived videos have been restored?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    We've finished our archive import run and restored <strong>125 million classic Vines</strong>{' '}
-                    from the preservation work of ArchiveTeam and the Internet Archive. Read more on{' '}
+                    We've finished our archive import run and restored <strong>125 million classic Vines</strong>.
+                    Read more on{' '}
                     <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                       the Vine archive page
                     </Link>
@@ -158,8 +158,7 @@ export function FAQPage() {
                     Why isn't every single Vine ever made in the archive?
                   </p>
                   <p>
-                    ArchiveTeam and the Internet Archive rescued a huge share of Vine before the 2017 shutdown,
-                    but not every video ever posted was reachable before the servers went dark.
+                    Not every video ever posted survived long enough to be restored.
                   </p>
 
                   <p className="font-semibold mt-4">

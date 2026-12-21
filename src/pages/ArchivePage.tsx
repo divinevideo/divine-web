@@ -74,10 +74,10 @@ export function ArchivePage() {
               >
                 Internet Archive
               </a>{' '}
-              raced to rescue the videos before the servers went dark.
+              raced to save part of Vine before the shutdown.
             </p>
             <p>
-              Divine imported those preserved archives and completed the restoration run at{' '}
+              Divine has since completed its own restoration run at{' '}
               <strong>125 million classic Vines</strong>. Because Divine is built on the open{' '}
               <a
                 href="https://nostr.org"
@@ -151,9 +151,8 @@ export function ArchivePage() {
             </CardHeader>
             <CardContent className="space-y-3 text-muted-foreground">
               <p>
-                Our archive import run is complete, though ArchiveTeam and the Internet Archive
-                could only preserve what was reachable before Vine shut down—so not every Vine ever
-                posted survived.
+                Our archive import run is complete, but not every Vine ever posted survived to be
+                restored.
               </p>
               <p>
                 Original creators who want to reclaim a restored profile or request removal of their
@@ -211,7 +210,7 @@ export function ArchivePage() {
             <div className="text-center pt-2">
               <p className="text-sm text-muted-foreground flex items-center justify-center gap-1.5">
                 <Heart className="h-4 w-4 text-primary" />
-                Preserved by ArchiveTeam and the Internet Archive. Restored for everyone.
+                With thanks to ArchiveTeam and the Internet Archive. Restored for everyone.
               </p>
             </div>
           </CardContent>

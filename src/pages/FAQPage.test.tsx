@@ -141,4 +141,43 @@ describe('FAQPage', () => {
     expect(prerenderedFaq).not.toMatch(/recovery effort is ongoing/i);
     expect(prerenderedFaq).not.toMatch(/actively working to load more archived videos/i);
   });
+
+  it('does not present ArchiveTeam or the Internet Archive as the source of the restored Vines in the SPA or prerendered FAQ', () => {
+    const sourceClaims = [
+      /from the preservation work of ArchiveTeam/i,
+      /they're from the Internet Archive/i,
+      /imported these\s+archived videos/i,
+      /rescued a huge share of Vine/i,
+    ];
+
+    render(
+      <MemoryRouter>
+        <FAQPage />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /what happened to videos from the original vine platform\?/i }),
+    );
+    expect(screen.getByText(/permanent home on the decentralized web/i)).toBeInTheDocument();
+    for (const claim of sourceClaims) {
+      expect(document.body.textContent ?? '').not.toMatch(claim);
+    }
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /how many archived videos have been restored\?/i }),
+    );
+    expect(screen.getByText(/125 million classic Vines/i)).toBeInTheDocument();
+    for (const claim of sourceClaims) {
+      expect(document.body.textContent ?? '').not.toMatch(claim);
+    }
+
+    const prerenderedFaq = readFileSync(
+      join(process.cwd(), 'scripts/prerender-content/faq-content.html'),
+      'utf8',
+    );
+    for (const claim of sourceClaims) {
+      expect(prerenderedFaq).not.toMatch(claim);
+    }
+  });
 });
