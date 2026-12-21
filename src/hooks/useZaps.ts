@@ -330,6 +330,8 @@ export function useZaps(
         try {
           await sendPayment(nwcConnection, newInvoice, {
             mayPay: async () => {
+              // Not permission until the check answers: one that fails leaves this unknown.
+              standingAtNwc = 'unknown';
               standingAtNwc = await confirmStanding();
               return standingAtNwc === 'allowed';
             },

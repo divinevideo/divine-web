@@ -43,7 +43,7 @@ const mocks = vi.hoisted(() => ({
   fetchRouting: vi.fn(async (): Promise<object | null> => ({ mints: [] })),
   // Hooks hand back the same objects on every render, as the real ones do.
   nostr: {},
-  enforcement: { state: 'clear', failed: false, confirm: async () => 'clear' },
+  enforcement: { state: 'clear', failed: false, confirm: vi.fn(async (): Promise<string> => 'clear') },
 }));
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -186,6 +186,9 @@ beforeEach(() => {
   });
   mocks.fetchZapInvoice.mockResolvedValue('lnbc1invoice');
   mocks.settleEarlierNutzap.mockResolvedValue(null);
+  // A test may make one check fail; that must not carry over to the next test.
+  mocks.enforcement.confirm.mockReset();
+  mocks.enforcement.confirm.mockResolvedValue('clear');
   mocks.walletTotal = 0;
   mocks.nutzapSend = false;
   mocks.payInvoice.mockResolvedValue({ status: 'paid' });
@@ -343,11 +346,11 @@ describe('a zap under way when the account is marked as a minor', () => {
 
 describe('a zap paid through NWC while its wallet tools load', () => {
   // The first NWC payment after a page load fetches the wallet tools, which can take seconds.
-  async function zapHeldAtNwcTools() {
+  async function zapHeldAtNwcTools({ withWebln = true } = {}) {
     const tools = hold(undefined);
     mocks.nwcToolsLoad.mockImplementationOnce(tools.step);
     const webln = { sendPayment: vi.fn(async () => ({ preimage: 'pre' })) } as unknown as WebLNProvider;
-    const rendered = setup(webln);
+    const rendered = setup(withWebln ? webln : null);
     let zapping!: Promise<void>;
     act(() => {
       zapping = rendered.result.current.zap(21, '');
@@ -378,6 +381,23 @@ describe('a zap paid through NWC while its wallet tools load', () => {
     expect(webln.sendPayment).not.toHaveBeenCalled();
     expect(onSuccess).not.toHaveBeenCalled();
     expect(toastTitles()).toEqual([title]);
+  });
+
+  it.each([
+    ['with WebLN to fall back on', true],
+    ['with no other wallet', false],
+  ] as const)('refuses when the check made once they have loaded cannot answer, %s', async (_label, withWebln) => {
+    const { finish, result, webln, onSuccess } = await zapHeldAtNwcTools({ withWebln });
+    // The check right before NWC sends fails, this once. Asked again, it would say clear.
+    mocks.enforcement.confirm.mockRejectedValueOnce(new Error('check failed'));
+    await finish();
+
+    expect(mocks.nwcPay).not.toHaveBeenCalled();
+    expect(webln.sendPayment).not.toHaveBeenCalled();
+    // Nor is the invoice left to pay by hand.
+    expect(result.current.invoice).toBeNull();
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(toastTitles()).toEqual(['zapDialog.checkFailedTitle']);
   });
 });
 
