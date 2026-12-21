@@ -569,6 +569,32 @@ describe('VideoPlayer', () => {
       }
     });
 
+    it('bounds HLS fallback when the media auth probe is still pending', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const base = `https://media.divine.video/${'bd'.repeat(32)}`;
+      const mp4 = `${base}/720p.mp4`;
+      const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
+      const onError = vi.fn();
+      const { container } = render(
+        <VideoPlayer videoId="hls-pending-auth" src={mp4} hlsUrl={`${base}/hls/master.m3u8`} onError={onError} />
+      );
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const video = getVideo(container);
+      vi.mocked(checkMediaAuth).mockImplementationOnce(() => new Promise(() => {}));
+
+      vi.useFakeTimers();
+      try {
+        fireEvent.error(video);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+        expect(video.getAttribute('src')).toBe(mp4);
+        expect(onError).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('keeps playing HLS when the element recovers during the grace period', async () => {
       hlsTestState.isSupported.mockReturnValue(true);
       const onError = vi.fn();

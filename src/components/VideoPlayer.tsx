@@ -984,6 +984,34 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setHasError(false);
         return;
       }
+      const waitForHls = attachedHls && effectiveHlsUrl && failedElement && currentUrlIndex === allUrls.length - 1;
+      if (waitForHls) {
+        // Give hls.js a chance to handle the error. A media element error
+        // alone does not guarantee a fatal callback from hls.js.
+        if (hlsMediaErrorTimer.current !== null) return;
+        hlsMediaErrorTimer.current = setTimeout(() => {
+          hlsMediaErrorTimer.current = null;
+          if (
+            hlsRef.current !== attachedHls ||
+            videoRef.current !== failedElement ||
+            (!failedElement.error && failedElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
+          ) return;
+
+          hlsRef.current = null;
+          attachedHls.destroy();
+          if (isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
+            setFailedBunnyHlsUrl(hlsUrl);
+            return;
+          }
+          if (leaveRefusedHls(effectiveHlsUrl, false)) return;
+          setIsLoading(false);
+          setHasError(true);
+          onError?.();
+        }, 1000);
+        setIsLoading(true);
+        setHasError(false);
+      }
+
       const authProbeUrl = nativeHlsFailed ? effectiveHlsUrl : failedUrl;
 
       if (
@@ -994,6 +1022,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         const authResult = await checkMediaAuth(authProbeUrl);
         if (attachedHls && hlsRef.current !== attachedHls) return;
         if (isAuthRefusal(authResult)) {
+          if (waitForHls && hlsMediaErrorTimer.current !== null) {
+            clearTimeout(hlsMediaErrorTimer.current);
+            hlsMediaErrorTimer.current = null;
+          }
           debugError(`[VideoPlayer ${videoId}] Media auth required after load failure (${authResult.status})`);
 
           setHasError(false);
@@ -1031,33 +1063,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         return;
       }
 
-      if (attachedHls && effectiveHlsUrl && failedElement && currentUrlIndex === allUrls.length - 1) {
-        // Give hls.js a chance to handle the error. A media element error
-        // alone does not guarantee a fatal callback from hls.js.
-        if (hlsMediaErrorTimer.current !== null) return;
-        hlsMediaErrorTimer.current = setTimeout(() => {
-          hlsMediaErrorTimer.current = null;
-          if (
-            hlsRef.current !== attachedHls ||
-            videoRef.current !== failedElement ||
-            (!failedElement.error && failedElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
-          ) return;
-
-          hlsRef.current = null;
-          attachedHls.destroy();
-          if (isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
-            setFailedBunnyHlsUrl(hlsUrl);
-            return;
-          }
-          if (leaveRefusedHls(effectiveHlsUrl, false)) return;
-          setIsLoading(false);
-          setHasError(true);
-          onError?.();
-        }, 1000);
-        setIsLoading(true);
-        setHasError(false);
-        return;
-      }
+      if (waitForHls) return;
 
       if (hasImmediateOriginalFallback) {
         // The fallback doesn't wait for this probe, but the rendition is only hidden
