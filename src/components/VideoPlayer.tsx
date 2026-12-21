@@ -1020,7 +1020,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
       if (nativeHlsFailed) {
         // The source effect attaches the stream whatever the URL index is, so moving
-        // down the list would only load it again. Leave it, as hls.js does on a fatal error.
+        // down the list would only load it again. Leave the stream so the MP4 loads instead.
         if (leaveRefusedHls(effectiveHlsUrl, false)) return;
         debugError(`[VideoPlayer ${videoId}] HLS failed and this video has nothing else to play`);
         setIsLoading(false);
