@@ -190,7 +190,9 @@ function interactionsFrom(events: NostrEvent[], video: InteractionTarget, userPu
       found.repostEventId = event.id;
     }
   }
-  return action?.hasLiked ? { ...found, hasLiked: true, likeEventId: action.likeEventId } : found;
+  return action?.hasLiked
+    ? { ...found, hasLiked: true, likeEventId: action.likeEventId ?? found.likeEventId }
+    : found;
 }
 
 /** What the viewer did with each video. Rejects when that could not be established. */
@@ -223,6 +225,8 @@ export async function findLikeBeforePublish(
     ? await readOwnEvents(nostr, remaining, interactionFilters(userPubkey, [video]), signal)
     : [];
   const ids = new Set(events.filter(event => isLike(event) && isAbout(event, video)).map(event => event.id));
+  const ownCached = client.getQueryData<UserInteractions>(videoUserInteractionsKey(video.id, userPubkey));
+  if (ownCached?.hasLiked && ownCached.likeEventId) ids.add(ownCached.likeEventId);
   for (const id of likesOnOtherVersions(client, userPubkey, video)) ids.add(id);
   for (const id of removedLikeIds) ids.delete(id);
   // The main relay may have a deletion even when only an older record knows the ID.
@@ -241,7 +245,10 @@ export function mergeWithNewerRecord(
   record: Partial<UserInteractions> | undefined,
 ): UserInteractions {
   const liked = [found, record].find((interactions) => interactions?.hasLiked);
-  return { ...found, ...record, hasLiked: !!liked, likeEventId: liked?.likeEventId ?? null };
+  const likeEventId = (found.hasLiked ? found.likeEventId : null)
+    ?? (record?.hasLiked ? record.likeEventId : null)
+    ?? null;
+  return { ...found, ...record, hasLiked: !!liked, likeEventId };
 }
 
 export function videoUserInteractionsKey(videoId: string, userPubkey: string | undefined) {

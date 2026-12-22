@@ -177,6 +177,14 @@ describe('readVideoInteractions', () => {
     expect((await read(makeSource({}))).get('v1')).toEqual(NONE);
   });
 
+  it('preserves a confirmed like id from the relay while a pending like on the same video has no id yet', async () => {
+    setRecentLikeAction(VIEWER, '34236:author:one', { hasLiked: true, likeEventId: null, pendingOn: 'v1' });
+
+    const interactions = await read(makeSource({ main: [event('confirmed-like', 7, [['e', 'v1']])] }));
+
+    expect(interactions.get('v1')).toEqual({ ...NONE, hasLiked: true, likeEventId: 'confirmed-like' });
+  });
+
   it('gives a like by coordinate to every version of the video', async () => {
     const versions = ['before-edit', 'after-edit'].map((id) => ({ id, pubkey: 'author', vineId: 'one' }));
     const source = makeSource({ main: [event('like', 7, [['e', 'before-edit'], ['a', '34236:author:one']])] });

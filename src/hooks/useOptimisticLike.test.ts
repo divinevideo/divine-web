@@ -1091,5 +1091,144 @@ describe('useOptimisticLike', () => {
       expect(nostrQuery).toHaveBeenCalled();
       expect(publishAsync).toHaveBeenCalledTimes(1);
     });
+
+    it.each([
+      ['single', VINE_ID],
+      ['batch', VINE_ID],
+      ['single', null],
+    ] as const)('keeps a confirmed like found by a concurrent %s read during an unknown-heart tap (vineId: %s)', async (mode, vineId) => {
+      const { queryClient, Wrapper } = createHarness();
+      source.builtInRelayUrls = ['wss://built-in.example'];
+      queryClient.setQueryData(metricsKey(vineId), { likeCount: 4 });
+      const video = { id: VIDEO_ID, pubkey: AUTHOR_PK, vineId };
+      const tapParams = { ...TAP, vineId };
+
+      // Initial check on tap sees no like yet; concurrent read later receives the existing like.
+      let mainReads = 0;
+      mainRelay.read.mockImplementation(async ([filter]) => {
+        if (filter.kinds.includes(7)) {
+          mainReads += 1;
+          return mainReads === 1 ? [] : [likeOnRelay];
+        }
+        return [];
+      });
+
+      let releaseBuiltIn!: () => void;
+      nostrQuery.mockImplementationOnce(
+        () => new Promise<unknown[]>((resolve) => {
+          releaseBuiltIn = () => resolve([]);
+        }),
+      );
+
+      const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+      let tapPromise!: Promise<void>;
+      act(() => {
+        tapPromise = result.current.toggleLike(tapParams);
+      });
+
+      await waitFor(() => expect(nostrQuery).toHaveBeenCalledTimes(1));
+      // Pending optimistic like is recorded with likeEventId: null while built-in check waits.
+      expect(queryClient.getQueryData(interactionsKey())).toMatchObject({ hasLiked: true, likeEventId: null });
+
+      // Concurrent read on the same video receives the existing kind 7 from the main relay.
+      if (mode === 'single') {
+        await act(async () => {
+          await queryClient.fetchQuery({
+            ...videoUserInteractionsQuery(source as unknown as InteractionSource, video, VIEWER_PK),
+            staleTime: 0,
+          });
+        });
+      } else {
+        renderHook(() => useBatchedVideoInteractions([video], VIEWER_PK), { wrapper: Wrapper });
+        await waitFor(() => expect(queryClient.getQueryData(interactionsKey())).toMatchObject({
+          hasLiked: true,
+          likeEventId: likeOnRelay.id,
+        }));
+      }
+
+      expect(queryClient.getQueryData(interactionsKey())).toMatchObject({
+        hasLiked: true,
+        likeEventId: likeOnRelay.id,
+      });
+
+      await act(async () => {
+        releaseBuiltIn();
+        await tapPromise;
+      });
+
+      expect(publishAsync).not.toHaveBeenCalled();
+      expect(queryClient.getQueryData(interactionsKey())).toMatchObject({
+        hasLiked: true,
+        likeEventId: likeOnRelay.id,
+      });
+      expect(queryClient.getQueryData(metricsKey(vineId))).toMatchObject({ likeCount: 4 });
+
+      // Unliking afterwards deletes the confirmed like id.
+      await act(async () => {
+        await result.current.toggleLike(tapParams);
+      });
+      expect(publishAsync).toHaveBeenCalledTimes(1);
+      expect(publishAsync).toHaveBeenCalledWith(expect.objectContaining({
+        kind: 5,
+        tags: [['e', likeOnRelay.id], ['k', '7']],
+      }));
+    });
+
+    it('still publishes when a concurrently cached same-video like was already deleted on the main relay', async () => {
+      const { queryClient, Wrapper } = createHarness();
+      source.builtInRelayUrls = ['wss://built-in.example'];
+      queryClient.setQueryData(metricsKey(VINE_ID), { likeCount: 4 });
+      const video = { id: VIDEO_ID, pubkey: AUTHOR_PK, vineId: VINE_ID };
+
+      let mainKind7Reads = 0;
+      let sawDeletion = false;
+      mainRelay.read.mockImplementation(async ([filter]) => {
+        if (filter.kinds.includes(7)) {
+          mainKind7Reads += 1;
+          return mainKind7Reads === 1 ? [] : [likeOnRelay];
+        }
+        if (filter.kinds.includes(5) && sawDeletion) {
+          return [{ ...likeOnRelay, id: 'del-1', kind: 5, tags: [['e', likeOnRelay.id], ['k', '7']] }];
+        }
+        return [];
+      });
+
+      let releaseBuiltIn!: () => void;
+      nostrQuery.mockImplementationOnce(
+        () => new Promise<unknown[]>((resolve) => {
+          releaseBuiltIn = () => resolve([]);
+        }),
+      );
+
+      const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+      let tapPromise!: Promise<void>;
+      act(() => {
+        tapPromise = result.current.toggleLike(TAP);
+      });
+
+      await waitFor(() => expect(nostrQuery).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        await queryClient.fetchQuery({
+          ...videoUserInteractionsQuery(source as unknown as InteractionSource, video, VIEWER_PK),
+          staleTime: 0,
+        });
+      });
+
+      // Now main relay reports a deletion for that cached like id before findLikeBeforePublish finishes.
+      sawDeletion = true;
+      await act(async () => {
+        releaseBuiltIn();
+        await tapPromise;
+      });
+
+      expect(publishAsync).toHaveBeenCalledTimes(1);
+      expect(publishAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: 7 }));
+      expect(queryClient.getQueryData(interactionsKey())).toMatchObject({
+        hasLiked: true,
+        likeEventId: 'signed-like-id',
+      });
+    });
   });
 });
