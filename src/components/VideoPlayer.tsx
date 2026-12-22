@@ -1,7 +1,7 @@
 // ABOUTME: Video player component for short-form feeds with configurable loop behavior
 // ABOUTME: Supports MP4 and GIF formats with preloading, seamless playback, and blurhash placeholders
 
-import { useRef, useEffect, useMemo, useState, forwardRef, useCallback } from 'react';
+import { useRef, useEffect, useLayoutEffect, useMemo, useState, forwardRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/lib/utils';
 import { useInView } from 'react-intersection-observer';
@@ -22,7 +22,14 @@ import { SubtitleOverlay } from '@/components/SubtitleOverlay';
 import { VideoStickerOverlay } from '@/components/VideoStickerOverlay';
 import { isInteractiveVideoSticker } from '@/lib/videoStickerActions';
 import { bandwidthTracker } from '@/lib/bandwidthTracker';
-import { buildPlaybackUrls, isProgressiveRenditionOf, markProgressiveUnavailable } from '@/lib/divineMediaUrls';
+import {
+  buildPlaybackUrls,
+  isHlsUnavailable,
+  isProgressiveRenditionOf,
+  markHlsUnavailable,
+  markProgressiveUnavailable,
+} from '@/lib/divineMediaUrls';
+import { isHlsVideoUrl } from '@/lib/videoParser';
 import {
   applyBunnyHlsUrl,
   applyBunnyPlaybackSelection,
@@ -35,6 +42,15 @@ import {
 } from '@/lib/bunnyPlayback';
 import { clearActiveVideoBuffering, notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { isProtectedDivineMediaUrl, useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
+import {
+  claimSsrVideoHandoff,
+  cleanupEmptyParkingHost,
+  findMatchingSsrHandoffIndex,
+  moveDomNode,
+  peekSsrVideoHandoff,
+  reparkSsrVideoElement,
+  type SsrVideoHandoff,
+} from '@/lib/ssrVideoHandoff';
 import type Hls from 'hls.js';
 
 // Maximum playback duration limit - videos loop back to start after this many seconds
@@ -72,6 +88,9 @@ function isAuthRefusal(
 ): authResult is { authorized: false; status: 401 | 403 } {
   return !!authResult && !authResult.authorized && (authResult.status === 401 || authResult.status === 403);
 }
+
+/** The media server's answer for a video it cannot convert to HLS. Asking again does not help. */
+const HLS_UNAVAILABLE_STATUS = 422;
 
 interface VideoPlayerProps {
   videoId: string;
@@ -130,16 +149,6 @@ interface TouchState {
   identifier: number;
 }
 
-interface DivineSsrVideoHandoff {
-  src: string;
-  currentTime: number;
-  paused: boolean;
-}
-
-type WindowWithSsrVideoHandoff = Window & {
-  __DIVINE_SSR_VIDEO_HANDOFF__?: DivineSsrVideoHandoff;
-};
-
 export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
   (
     {
@@ -187,31 +196,15 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
   ) => {
     const { t } = useTranslation();
     const videoRef = useRef<HTMLVideoElement | null>(null);
+    const adoptedHostRef = useRef<HTMLDivElement | null>(null);
+    const adoptedVideoRef = useRef<HTMLVideoElement | null>(null);
     const hlsRef = useRef<Hls | null>(null);
+    const hlsMediaErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const containerRef = useRef<HTMLDivElement | null>(null);
     // The <video> the sticker buttons follow, kept in state so they re-measure
     // once it is mounted. Only held for a video with stickers to open.
     const hasClickableStickers = showStickers && !!videoData?.stickers?.some(isInteractiveVideoSticker);
     const [stickerVideoElement, setStickerVideoElement] = useState<HTMLVideoElement | null>(null);
-    useEffect(() => {
-      setStickerVideoElement(hasClickableStickers ? videoRef.current : null);
-    }, [hasClickableStickers]);
-    const [isPlaying, setIsPlaying] = useState(false);
-    const [isLoading, setIsLoading] = useState(true);
-    const [showSlowSpinner, setShowSlowSpinner] = useState(false);
-    const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
-    const [posterLoadFailed, setPosterLoadFailed] = useState(false);
-    const [hasError, setHasError] = useState(false);
-    const [requiresAuth, setRequiresAuth] = useState(false);
-    const [authDeniedAfterVerification, setAuthDeniedAfterVerification] = useState(false);
-    const [authCheckPending, setAuthCheckPending] = useState(() => videoData?.ageRestricted === true); // Only block poster while probing known age-restricted media
-    const [authRetryCount, setAuthRetryCount] = useState(0);
-    const [currentUrlIndex, setCurrentUrlIndex] = useState(0);
-    const [triedHls, setTriedHls] = useState(false); // Track if we've fallen back to HLS
-    const [discoveredAgeRestricted, setDiscoveredAgeRestricted] = useState(false);
-    const isChangingMuteState = useRef(false);
-    const authenticatedDownloadRef = useRef<AbortController | null>(null);
-    const blobUrlRef = useRef<string | null>(null); // Track blob URL for cleanup to prevent memory leaks
 
     const fallbackUrlsKey = fallbackUrls?.join('\0') ?? '';
     const baseUrls = useMemo(
@@ -220,6 +213,46 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       }),
       [src, fallbackUrlsKey, videoData?.isVineMigrated]
     );
+
+    const [initialSsrMatch] = useState(() => {
+      if (!isPriority || videoData?.ageRestricted === true || hlsUrl) {
+        return { urlIndex: -1, hasElement: false, hasLoadedFrame: false, isPlayingNow: false };
+      }
+      const handoff = peekSsrVideoHandoff();
+      const urlIndex = findMatchingSsrHandoffIndex(handoff, baseUrls, videoId);
+      if (urlIndex < 0 || !handoff) {
+        return { urlIndex: -1, hasElement: false, hasLoadedFrame: false, isPlayingNow: false };
+      }
+      const el = handoff.element;
+      const hasLoadedFrame = Boolean(el && el.readyState >= 2);
+      const isPlayingNow = Boolean(el && hasLoadedFrame && !el.paused);
+      return { urlIndex, hasElement: Boolean(el), hasLoadedFrame, isPlayingNow };
+    });
+
+    const [useAdoptedSlot, setUseAdoptedSlot] = useState(() => initialSsrMatch.hasElement);
+    const [isPlaying, setIsPlaying] = useState(() => initialSsrMatch.isPlayingNow);
+    const [isLoading, setIsLoading] = useState(() => !initialSsrMatch.hasLoadedFrame);
+    const [showSlowSpinner, setShowSlowSpinner] = useState(false);
+    const [hasLoadedOnce, setHasLoadedOnce] = useState(() => initialSsrMatch.hasLoadedFrame);
+    const [posterLoadFailed, setPosterLoadFailed] = useState(false);
+    const [hasError, setHasError] = useState(false);
+    const [requiresAuth, setRequiresAuth] = useState(false);
+    const [authDeniedAfterVerification, setAuthDeniedAfterVerification] = useState(false);
+    const [authCheckPending, setAuthCheckPending] = useState(() => videoData?.ageRestricted === true); // Only block poster while probing known age-restricted media
+    const [authRetryCount, setAuthRetryCount] = useState(0);
+    const [currentUrlIndex, setCurrentUrlIndex] = useState(() =>
+      initialSsrMatch.urlIndex >= 0 ? initialSsrMatch.urlIndex : 0
+    );
+    const [discoveredAgeRestricted, setDiscoveredAgeRestricted] = useState(false);
+    const isChangingMuteState = useRef(false);
+    const preservePreHydrationUnmuteRef = useRef(false);
+    const adoptedResumeInFlightRef = useRef(false);
+    const authenticatedDownloadRef = useRef<AbortController | null>(null);
+    const blobUrlRef = useRef<string | null>(null); // Track blob URL for cleanup to prevent memory leaks
+
+    useEffect(() => {
+      setStickerVideoElement(hasClickableStickers ? videoRef.current : null);
+    }, [hasClickableStickers, useAdoptedSlot]);
 
     // Adult verification hook
     const { isVerified: isAdultVerified, getAuthHeader } = useAdultVerification();
@@ -251,11 +284,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       if (!bunnyParentHash) {
         return { parent: null, paths: EMPTY_BUNNY_PATHS, settled: true };
       }
-      const ssrHandoffSrc =
-        isPriority && !isKnownAgeRestricted && !requiresAuth && typeof window !== 'undefined'
-          ? (window as WindowWithSsrVideoHandoff).__DIVINE_SSR_VIDEO_HANDOFF__?.src
-          : undefined;
-      if (ssrHandoffSrc && ssrHandoffSrc === baseUrls[0]) {
+      if (initialSsrMatch.urlIndex >= 0) {
         // Latch SSR handoff once on mount so deleting the global handoff object
         // on the first effect run cannot flip selection back to pending.
         return { parent: bunnyParentHash, paths: EMPTY_BUNNY_PATHS, settled: true };
@@ -278,14 +307,25 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       ? bunnySelection.paths
       : EMPTY_BUNNY_PATHS;
 
-    const allUrls = useMemo(
+    const playbackUrls = useMemo(
       () => (activeBunnyPaths.size === 0 ? baseUrls : applyBunnyPlaybackSelection(baseUrls, activeBunnyPaths)),
       [baseUrls, activeBunnyPaths]
     );
-    const effectiveHlsUrl = useMemo(
+    const availableHlsUrl = useMemo(
       () => (bunnyHlsFailed ? hlsUrl : applyBunnyHlsUrl(hlsUrl, activeBunnyPaths)),
       [bunnyHlsFailed, hlsUrl, activeBunnyPaths]
     );
+    const [refusedHlsUrl, setRefusedHlsUrl] = useState<string | null>(null);
+    const directUrls = useMemo(
+      () => playbackUrls.filter((url) => url !== hlsUrl && !isHlsVideoUrl(url)),
+      [playbackUrls, hlsUrl]
+    );
+    const hasDirectUrl = directUrls.length > 0;
+    const allUrls = hlsUrl && hasDirectUrl ? directUrls : playbackUrls;
+    // Without a direct URL the stream is all there is, so it is always tried.
+    const skipHls = hasDirectUrl && !!hlsUrl && availableHlsUrl === hlsUrl &&
+      refusedHlsUrl === hlsUrl;
+    const effectiveHlsUrl = skipHls ? undefined : availableHlsUrl;
 
     // Mobile-specific state
     const [touchState, setTouchState] = useState<TouchState | null>(null);
@@ -403,6 +443,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     );
     const isBunnySelectionPendingRef = useRef(isBunnySelectionPending);
     isBunnySelectionPendingRef.current = isBunnySelectionPending;
+    // Also set when HLS is refused and the MP4 takes over.
     const deferredPlayForBunnyRef = useRef(false);
 
     useEffect(() => {
@@ -499,8 +540,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         // Register/unregister video with context using refs (stable references)
         if (node) {
           verboseLog(`[VideoPlayer ${videoId}] Registering video element`);
-          // Set initial muted state using ref
-          node.muted = globalMutedRef.current;
+          // Preserve a viewer's pre-hydration unmute choice until globalMuted commits
+          if (!preservePreHydrationUnmuteRef.current) {
+            node.muted = globalMutedRef.current;
+          }
           registerVideoRef.current(resolvedPlaybackId, node);
         } else {
           verboseLog(`[VideoPlayer ${videoId}] Unregistering video element`);
@@ -538,8 +581,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Update playing state based on active status and control video playback
     useEffect(() => {
       verboseLog(`[VideoPlayer ${videoId}] Active status changed: ${isActive}`);
-      setIsPlaying(isActive && !isUserPaused);
-      if (!isActive) playbackStartedRef.current = false;
+      setIsPlaying(isEffectivelyActive && !isUserPaused);
+      if (!isEffectivelyActive) playbackStartedRef.current = false;
 
       // Actually control the video element
       if (videoRef.current) {
@@ -562,7 +605,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               handlePlayRejection(error, () => handleAutoplayBlocked(handleError), handleError);
             });
           }
-        } else if (!isActive && getActiveVideoIdRef.current?.() !== resolvedPlaybackId) {
+        } else if (!isEffectivelyActive && getActiveVideoIdRef.current?.() !== resolvedPlaybackId) {
           // ALWAYS pause when not active, regardless of loading state
           // This ensures only one video can play at a time
           verboseLog(`[VideoPlayer ${videoId}] Stopping playback`);
@@ -572,7 +615,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           }
         }
       }
-    }, [isActive, isUserPaused, videoId, hasError]);
+    }, [isActive, isEffectivelyActive, isUserPaused, videoId, hasError]);
 
     // Paused, failed, and gated clips can warm their neighbors without firing `playing`.
     useEffect(() => {
@@ -584,6 +627,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Sync video muted state with global muted state
     useEffect(() => {
       if (videoRef.current) {
+        if (preservePreHydrationUnmuteRef.current) {
+          if (globalMuted) {
+            return;
+          }
+          preservePreHydrationUnmuteRef.current = false;
+        }
         const video = videoRef.current;
         const shouldBePlayingCheck = isActive && !isUserPaused && !hasError;
         let outerFrame: number | undefined;
@@ -897,6 +946,23 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       onLoadedData?.();
     };
 
+    /**
+     * Drops a refused or failed HLS stream so the source effect loads the MP4 instead.
+     * A refusal of the playlist itself can also be remembered for later players.
+     * Returns false if the stream is all this video has.
+     */
+    const leaveRefusedHls = useCallback((refusedUrl: string, rememberRefusal = true): boolean => {
+      if (rememberRefusal) markHlsUnavailable(refusedUrl);
+      if (!hasDirectUrl) return false;
+      verboseLog(`[VideoPlayer ${videoId}] Leaving HLS for this player, playing the MP4`);
+      // Without this the MP4 would load but wait for another play request.
+      deferredPlayForBunnyRef.current = shouldBePlayingRef.current;
+      setRefusedHlsUrl(refusedUrl);
+      setIsLoading(true);
+      setHasError(false);
+      return true;
+    }, [videoId, hasDirectUrl]);
+
     const handleError = useCallback(async () => {
       debugError(`[VideoPlayer ${videoId}] Error loading video from URL index ${currentUrlIndex}: ${allUrls[currentUrlIndex]}`);
 
@@ -907,6 +973,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       // Native HLS attaches the manifest to the element directly, so probe the
       // manifest that actually failed rather than the direct-URL fallback list.
       const failedElement = videoRef.current;
+      // Read before the auth probe below: hls.js may hand over to the MP4 while it runs.
+      const attachedHls = hlsRef.current;
       const nativeHlsFailed = !!effectiveHlsUrl && !!failedElement &&
         (failedElement.currentSrc === effectiveHlsUrl || failedElement.getAttribute('src') === effectiveHlsUrl);
       if (nativeHlsFailed && isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
@@ -917,14 +985,46 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         return;
       }
       const authProbeUrl = nativeHlsFailed ? effectiveHlsUrl : failedUrl;
-
-      if (
-        authProbeUrl &&
+      const shouldProbeAuth = authProbeUrl &&
         isProtectedDivineMediaUrl(authProbeUrl) &&
-        (nativeHlsFailed || !hasImmediateOriginalFallback)
-      ) {
+        (nativeHlsFailed || !hasImmediateOriginalFallback);
+      const waitForHls = attachedHls && effectiveHlsUrl && failedElement && currentUrlIndex === allUrls.length - 1;
+      if (waitForHls) {
+        // Give hls.js a chance to handle the error. A media element error
+        // alone does not guarantee a fatal callback from hls.js. Give
+        // protected media time to report an age-check refusal too.
+        if (hlsMediaErrorTimer.current !== null) return;
+        hlsMediaErrorTimer.current = setTimeout(() => {
+          hlsMediaErrorTimer.current = null;
+          if (
+            hlsRef.current !== attachedHls ||
+            videoRef.current !== failedElement ||
+            (!failedElement.error && failedElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
+          ) return;
+
+          hlsRef.current = null;
+          attachedHls.destroy();
+          if (isBunnyPlaybackUrl(effectiveHlsUrl) && hlsUrl && effectiveHlsUrl !== hlsUrl) {
+            setFailedBunnyHlsUrl(hlsUrl);
+            return;
+          }
+          if (leaveRefusedHls(effectiveHlsUrl, false)) return;
+          setIsLoading(false);
+          setHasError(true);
+          onError?.();
+        }, shouldProbeAuth ? 3000 : 1000);
+        setIsLoading(true);
+        setHasError(false);
+      }
+
+      if (shouldProbeAuth) {
         const authResult = await checkMediaAuth(authProbeUrl);
+        if (attachedHls && hlsRef.current !== attachedHls) return;
         if (isAuthRefusal(authResult)) {
+          if (waitForHls && hlsMediaErrorTimer.current !== null) {
+            clearTimeout(hlsMediaErrorTimer.current);
+            hlsMediaErrorTimer.current = null;
+          }
           debugError(`[VideoPlayer ${videoId}] Media auth required after load failure (${authResult.status})`);
 
           setHasError(false);
@@ -945,7 +1045,24 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           }
           return;
         }
+
+        if (nativeHlsFailed && authResult?.status === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
+          return;
+        }
       }
+
+      if (nativeHlsFailed) {
+        // The source effect attaches the stream whatever the URL index is, so moving
+        // down the list would only load it again. Leave the stream so the MP4 loads instead.
+        if (leaveRefusedHls(effectiveHlsUrl, false)) return;
+        debugError(`[VideoPlayer ${videoId}] HLS failed and this video has nothing else to play`);
+        setIsLoading(false);
+        setHasError(true);
+        onError?.();
+        return;
+      }
+
+      if (waitForHls) return;
 
       if (hasImmediateOriginalFallback) {
         // The fallback doesn't wait for this probe, but the rendition is only hidden
@@ -965,19 +1082,13 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setCurrentUrlIndex(currentUrlIndex + 1);
         setIsLoading(true);
         setHasError(false);
-      } else if (effectiveHlsUrl && !triedHls) {
-        // All direct URLs failed, try HLS as last resort
-        verboseLog(`[VideoPlayer ${videoId}] All direct URLs failed, trying HLS as fallback: ${effectiveHlsUrl}`);
-        setTriedHls(true);
-        setIsLoading(true);
-        setHasError(false);
       } else {
         debugError(`[VideoPlayer ${videoId}] All URLs failed, no more fallbacks`);
         setIsLoading(false);
         setHasError(true);
         onError?.();
       }
-    }, [videoId, currentUrlIndex, allUrls, effectiveHlsUrl, hlsUrl, src, triedHls, isAdultVerified, onError]);
+    }, [videoId, currentUrlIndex, allUrls, effectiveHlsUrl, hlsUrl, leaveRefusedHls, src, isAdultVerified, onError]);
 
     const handleEnded = () => {
       verboseLog(
@@ -1094,15 +1205,322 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
 
     // Reset URL index / error state when the computed URL list changes
+    const didInitUrlsRef = useRef(false);
     useEffect(() => {
       if (allUrls.length === 0) {
         debugError(`[VideoPlayer ${videoId}] No valid URLs provided!`);
         setHasError(true);
         return;
       }
+      if (!didInitUrlsRef.current) {
+        didInitUrlsRef.current = true;
+        verboseLog(`[VideoPlayer ${videoId}] Initialized with ${allUrls.length} URLs (primary: ${!!src}, fallbacks: ${fallbackUrls?.length || 0})`);
+        return;
+      }
+      const adoptedEl = adoptedVideoRef.current;
+      if (adoptedEl) {
+        const adoptedSrc = adoptedEl.currentSrc || adoptedEl.src;
+        const matchingIndex = adoptedSrc ? allUrls.indexOf(adoptedSrc) : -1;
+        if (matchingIndex >= 0) {
+          setCurrentUrlIndex(matchingIndex);
+          return;
+        }
+      }
       setCurrentUrlIndex(0);
       verboseLog(`[VideoPlayer ${videoId}] Initialized with ${allUrls.length} URLs (primary: ${!!src}, fallbacks: ${fallbackUrls?.length || 0})`);
     }, [allUrls, videoId, src, fallbackUrls?.length]);
+
+    const adoptedEventHandlersRef = useRef({
+      handleLoadStart,
+      handleLoadedData,
+      handleError,
+      handleEnded,
+      handleTimeUpdate,
+      handlePlay,
+      handlePlaying,
+      handleWaiting,
+      handlePause,
+      togglePlay,
+      isMobile,
+      allowWarming,
+      allowWarmingAfterPlayRefusal,
+      handleAutoplayBlocked,
+      onPlaybackStarted,
+      onVideoDimensions,
+      setGlobalMuted,
+      isEffectivelyActive,
+    });
+    adoptedEventHandlersRef.current = {
+      handleLoadStart,
+      handleLoadedData,
+      handleError,
+      handleEnded,
+      handleTimeUpdate,
+      handlePlay,
+      handlePlaying,
+      handleWaiting,
+      handlePause,
+      togglePlay,
+      isMobile,
+      allowWarming,
+      allowWarmingAfterPlayRefusal,
+      handleAutoplayBlocked,
+      onPlaybackStarted,
+      onVideoDimensions,
+      setGlobalMuted,
+      isEffectivelyActive,
+    };
+
+    const videoClassName = cn(
+      'w-full h-full relative z-10 bg-transparent',
+      objectFit === 'cover' ? 'object-cover' : 'object-contain',
+    );
+
+    const adoptionConfigRef = useRef({
+      allUrls,
+      videoId,
+      videoClassName,
+      loopPlayback,
+      hasClickableStickers,
+      currentUrlIndex,
+    });
+    adoptionConfigRef.current = {
+      allUrls,
+      videoId,
+      videoClassName,
+      loopPlayback,
+      hasClickableStickers,
+      currentUrlIndex,
+    };
+
+    const assignForwardedRef = (
+      forwardedRef: React.ForwardedRef<HTMLVideoElement> | null | undefined,
+      node: HTMLVideoElement | null,
+    ) => {
+      if (!forwardedRef) return;
+      if (typeof forwardedRef === 'function') {
+        forwardedRef(node);
+      } else if ('current' in forwardedRef) {
+        (forwardedRef as React.MutableRefObject<HTMLVideoElement | null>).current = node;
+      }
+    };
+
+    const refRef = useRef(ref);
+    refRef.current = ref;
+    const setRefsRef = useRef(setRefs);
+    setRefsRef.current = setRefs;
+    const registeredAdoptedRef = useRef(false);
+    const lastSyncedSetRefsRef = useRef<typeof setRefs | null>(null);
+    const lastForwardedRefRef = useRef<React.ForwardedRef<HTMLVideoElement> | null>(null);
+
+    useLayoutEffect(() => {
+      if (!useAdoptedSlot) return;
+      const host = adoptedHostRef.current;
+      if (!host) return;
+
+      const {
+        allUrls: initialUrls,
+        videoId: initialVideoId,
+        videoClassName: initialClassName,
+        loopPlayback: initialLoopPlayback,
+        hasClickableStickers: initialHasStickers,
+        currentUrlIndex: initialUrlIndex,
+      } = adoptionConfigRef.current;
+
+      const claimed = claimSsrVideoHandoff(initialUrls, initialVideoId);
+      const adoptedEl = claimed?.handoff.element;
+      if (!claimed || !adoptedEl) {
+        setHasLoadedOnce(false);
+        setIsLoading(true);
+        setIsPlaying(false);
+        setCurrentUrlIndex(0);
+        setUseAdoptedSlot(false);
+        return;
+      }
+
+      const handoff: SsrVideoHandoff = claimed.handoff;
+      adoptedVideoRef.current = adoptedEl;
+
+      adoptedEl.removeAttribute('id');
+      adoptedEl.autoplay = false;
+      adoptedEl.removeAttribute('autoplay');
+      adoptedEl.style.objectFit = '';
+      adoptedEl.className = initialClassName;
+      adoptedEl.loop = initialLoopPlayback;
+      adoptedEl.playsInline = true;
+      adoptedEl.disableRemotePlayback = true;
+      adoptedEl.crossOrigin = 'anonymous';
+      if (
+        (adoptedEl.muted === false || handoff.unmutedBeforeHandoff === true) &&
+        globalMutedRef.current === true &&
+        typeof adoptedEventHandlersRef.current.setGlobalMuted === 'function'
+      ) {
+        adoptedEl.muted = false;
+        globalMutedRef.current = false;
+        preservePreHydrationUnmuteRef.current = true;
+        adoptedEventHandlersRef.current.setGlobalMuted(false);
+      } else {
+        adoptedEl.muted = globalMutedRef.current;
+      }
+
+      moveDomNode(host, adoptedEl);
+      cleanupEmptyParkingHost();
+
+      const onLoadStartEv = () => adoptedEventHandlersRef.current.handleLoadStart();
+      const onLoadedDataEv = () => adoptedEventHandlersRef.current.handleLoadedData();
+      const onErrorEv = () => { void adoptedEventHandlersRef.current.handleError(); };
+      const onEndedEv = () => adoptedEventHandlersRef.current.handleEnded();
+      const onTimeUpdateEv = () => adoptedEventHandlersRef.current.handleTimeUpdate();
+      const onPlayEv = () => adoptedEventHandlersRef.current.handlePlay();
+      const onPlayingEv = () => adoptedEventHandlersRef.current.handlePlaying();
+      const onWaitingEv = () => adoptedEventHandlersRef.current.handleWaiting();
+      const onPauseEv = () => adoptedEventHandlersRef.current.handlePause();
+      const onClickEv = () => {
+        if (!adoptedEventHandlersRef.current.isMobile) {
+          adoptedEventHandlersRef.current.togglePlay();
+        }
+      };
+
+      adoptedEl.addEventListener('loadstart', onLoadStartEv);
+      adoptedEl.addEventListener('loadeddata', onLoadedDataEv);
+      adoptedEl.addEventListener('error', onErrorEv);
+      adoptedEl.addEventListener('ended', onEndedEv);
+      adoptedEl.addEventListener('timeupdate', onTimeUpdateEv);
+      adoptedEl.addEventListener('play', onPlayEv);
+      adoptedEl.addEventListener('playing', onPlayingEv);
+      adoptedEl.addEventListener('waiting', onWaitingEv);
+      adoptedEl.addEventListener('pause', onPauseEv);
+      adoptedEl.addEventListener('click', onClickEv);
+
+      setRefsRef.current(adoptedEl);
+      lastSyncedSetRefsRef.current = setRefsRef.current;
+      lastForwardedRefRef.current = refRef.current;
+      registeredAdoptedRef.current = true;
+      if (initialHasStickers) {
+        setStickerVideoElement(adoptedEl);
+      }
+
+      if (claimed.urlIndex !== initialUrlIndex) {
+        setCurrentUrlIndex(claimed.urlIndex);
+      }
+
+      if (adoptedEl.readyState >= 2) {
+        setIsLoading(false);
+        setHasLoadedOnce(true);
+        if (adoptedEl.duration && Number.isFinite(adoptedEl.duration)) {
+          setVideoDuration(adoptedEl.duration);
+        }
+        if (adoptedEl.videoWidth > 0 && adoptedEl.videoHeight > 0) {
+          adoptedEventHandlersRef.current.onVideoDimensions?.({
+            width: adoptedEl.videoWidth,
+            height: adoptedEl.videoHeight,
+            isVertical: adoptedEl.videoHeight > adoptedEl.videoWidth,
+          });
+        }
+      }
+
+      const isCurrentlyActive =
+        adoptedEventHandlersRef.current.isEffectivelyActive ||
+        getActiveVideoIdRef.current?.() === resolvedPlaybackIdRef.current;
+
+      const resumeAdoptedPlay = (videoEl: HTMLVideoElement) => {
+        if (adoptedResumeInFlightRef.current) return;
+        adoptedResumeInFlightRef.current = true;
+        videoEl.play().then(() => {
+          adoptedResumeInFlightRef.current = false;
+        }).catch((error) => {
+          const isBlocked = error instanceof Error && error.name === 'NotAllowedError';
+          if (isBlocked && !videoEl.muted) {
+            // Browsers without moveBefore (Safari/Firefox) pause <video> on appendChild
+            // reparenting and reject unmuted play() outside a user gesture; fall back
+            // to muted playback so the clip keeps playing instead of freezing.
+            preservePreHydrationUnmuteRef.current = false;
+            globalMutedRef.current = true;
+            videoEl.muted = true;
+            adoptedEventHandlersRef.current.setGlobalMuted?.(true);
+            videoEl.play().catch((mutedError) => {
+              debugError(`[VideoPlayer ${initialVideoId}] Failed muted fallback on adopted SSR video:`, mutedError);
+              setIsPlaying(false);
+              const { handleError: onErr, allowWarmingAfterPlayRefusal: onAllowWarming } = adoptedEventHandlersRef.current;
+              handlePlayRejection(mutedError, onAllowWarming, onErr);
+            }).finally(() => {
+              adoptedResumeInFlightRef.current = false;
+            });
+            return;
+          }
+          adoptedResumeInFlightRef.current = false;
+          debugError(`[VideoPlayer ${initialVideoId}] Failed to resume adopted SSR video:`, error);
+          setIsPlaying(false);
+          const { handleAutoplayBlocked: onBlocked, handleError: onErr } = adoptedEventHandlersRef.current;
+          handlePlayRejection(error, () => onBlocked(onErr), onErr);
+        });
+      };
+
+      if (!adoptedEl.paused && adoptedEl.readyState >= 2) {
+        if (isCurrentlyActive) {
+          setIsPlaying(true);
+          adoptedEventHandlersRef.current.allowWarming();
+          if (!playbackStartedRef.current) {
+            playbackStartedRef.current = true;
+            adoptedEventHandlersRef.current.onPlaybackStarted?.();
+          }
+        } else {
+          adoptedEl.pause();
+        }
+      } else if (adoptedEl.paused && !handoff.paused && shouldStartPriorityPlaybackRef.current) {
+        resumeAdoptedPlay(adoptedEl);
+      }
+
+      return () => {
+        adoptedEl.removeEventListener('loadstart', onLoadStartEv);
+        adoptedEl.removeEventListener('loadeddata', onLoadedDataEv);
+        adoptedEl.removeEventListener('error', onErrorEv);
+        adoptedEl.removeEventListener('ended', onEndedEv);
+        adoptedEl.removeEventListener('timeupdate', onTimeUpdateEv);
+        adoptedEl.removeEventListener('play', onPlayEv);
+        adoptedEl.removeEventListener('playing', onPlayingEv);
+        adoptedEl.removeEventListener('waiting', onWaitingEv);
+        adoptedEl.removeEventListener('pause', onPauseEv);
+        adoptedEl.removeEventListener('click', onClickEv);
+
+        if (adoptedVideoRef.current === adoptedEl) {
+          adoptedVideoRef.current = null;
+        }
+        registeredAdoptedRef.current = false;
+        lastSyncedSetRefsRef.current = null;
+        lastForwardedRefRef.current = null;
+        setRefsRef.current(null);
+        reparkSsrVideoElement(handoff);
+      };
+    }, [useAdoptedSlot]);
+
+    // Re-sync forwarded / observer refs if setRefs identity changes without
+    // detaching or reparking the live adopted <video> DOM node.
+    useLayoutEffect(() => {
+      const adoptedEl = adoptedVideoRef.current;
+      if (!useAdoptedSlot || !adoptedEl || !registeredAdoptedRef.current) return;
+      if (lastSyncedSetRefsRef.current === setRefs) return;
+      const prevForwardedRef = lastForwardedRefRef.current;
+      if (prevForwardedRef && prevForwardedRef !== ref) {
+        assignForwardedRef(prevForwardedRef, null);
+      }
+      lastSyncedSetRefsRef.current = setRefs;
+      lastForwardedRefRef.current = ref;
+      setRefs(adoptedEl);
+    }, [useAdoptedSlot, setRefs, ref]);
+
+    useEffect(() => {
+      const adoptedEl = adoptedVideoRef.current;
+      if (!adoptedEl) return;
+      adoptedEl.style.objectFit = '';
+      adoptedEl.className = videoClassName;
+      adoptedEl.loop = loopPlayback;
+      if (canShowPoster && authenticatedPosterUrl) {
+        adoptedEl.poster = authenticatedPosterUrl;
+      } else {
+        adoptedEl.removeAttribute('poster');
+      }
+    }, [videoClassName, loopPlayback, canShowPoster, authenticatedPosterUrl]);
 
     // Set video source - with HLS.js support for adaptive bitrate streaming
     useEffect(() => {
@@ -1135,6 +1553,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         return;
       }
 
+      // An off-screen player may have mounted before another player learned the
+      // refusal. Consult the cache when preparing media, then latch the choice.
+      if (effectiveHlsUrl && isHlsUnavailable(effectiveHlsUrl) && leaveRefusedHls(effectiveHlsUrl, false)) {
+        return;
+      }
+
       // Cleanup previous HLS instance
       if (hlsRef.current) {
         verboseLog(`[VideoPlayer ${videoId}] Destroying previous HLS instance`);
@@ -1162,6 +1586,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         // before ever requesting the protected blob.
         checkMediaAuth(urlToCheck).then((authResult) => {
           if (abortController.signal.aborted) return;
+          if (effectiveHlsUrl && authResult?.status === HLS_UNAVAILABLE_STATUS && leaveRefusedHls(effectiveHlsUrl)) {
+            return;
+          }
           handleProbeResult(authResult);
           if (!isAuthRefusal(authResult)) {
             loadVideoSource();
@@ -1279,6 +1706,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     setRequiresAuth(true);
                   }
                   setIsLoading(false);
+                  hlsRef.current = null;
                   hls.destroy();
                   return;
                 }
@@ -1291,8 +1719,15 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     setFailedBunnyHlsUrl(hlsUrl);
                     return;
                   }
+                  if (
+                    data.response?.code === HLS_UNAVAILABLE_STATUS &&
+                    leaveRefusedHls(effectiveHlsUrl, data.details === HlsModule.ErrorDetails.MANIFEST_LOAD_ERROR)
+                  ) {
+                    hls.destroy();
+                    hlsRef.current = null;
+                    return;
+                  }
                   debugError(`[VideoPlayer ${videoId}] Fatal HLS error, falling back to direct playback`);
-                  setTriedHls(true);
                   hls.destroy();
                   hlsRef.current = null;
                   // Fall back to direct src playback
@@ -1417,6 +1852,47 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               }
             })();
           } else {
+            const isAdoptedOnCurrentUrl =
+              video === adoptedVideoRef.current &&
+              (video.currentSrc === currentUrl || video.src === currentUrl);
+
+            if (isAdoptedOnCurrentUrl) {
+              deferredPlayForBunnyRef.current = false;
+              if (video.readyState >= 2) {
+                setIsLoading(false);
+                setHasLoadedOnce(true);
+              }
+              setHasError(false);
+              setAuthDeniedAfterVerification(false);
+              if (
+                shouldStartPriorityPlaybackRef.current &&
+                !isKnownAgeRestricted &&
+                !requiresAuth &&
+                video.paused &&
+                !adoptedResumeInFlightRef.current
+              ) {
+                video.play().catch((error) => {
+                  const isBlocked = error instanceof Error && error.name === 'NotAllowedError';
+                  if (isBlocked && !video.muted) {
+                    preservePreHydrationUnmuteRef.current = false;
+                    globalMutedRef.current = true;
+                    video.muted = true;
+                    setGlobalMuted?.(true);
+                    video.play().catch((mutedError) => {
+                      debugError(`[VideoPlayer ${videoId}] Failed muted fallback on adopted playback:`, mutedError);
+                      setIsPlaying(false);
+                      handlePlayRejection(mutedError, allowWarmingAfterPlayRefusal, handleError);
+                    });
+                    return;
+                  }
+                  debugError(`[VideoPlayer ${videoId}] Failed to start adopted playback:`, error);
+                  setIsPlaying(false);
+                  handlePlayRejection(error, () => handleAutoplayBlocked(handleError), handleError);
+                });
+              }
+              return;
+            }
+
             video.src = currentUrl;
             const resumeDeferredPlay = deferredPlayForBunnyRef.current;
             deferredPlayForBunnyRef.current = false;
@@ -1429,12 +1905,9 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               !isKnownAgeRestricted &&
               !requiresAuth
             ) {
-              const ssrWindow = typeof window !== 'undefined'
-                ? (window as WindowWithSsrVideoHandoff)
-                : undefined;
-              const handoff = ssrWindow?.__DIVINE_SSR_VIDEO_HANDOFF__;
-              if (handoff && handoff.src === currentUrl) {
-                delete ssrWindow.__DIVINE_SSR_VIDEO_HANDOFF__;
+              const claimed = claimSsrVideoHandoff([currentUrl], videoId, { disposeElement: true });
+              const handoff = claimed?.handoff;
+              if (handoff) {
                 if (Number.isFinite(handoff.currentTime) && handoff.currentTime > 0.1) {
                   const resumeTime = handoff.currentTime;
                   const applyHandoffTime = () => {
@@ -1478,6 +1951,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
       // Cleanup on effect re-run or unmount
       return () => {
+        if (hlsMediaErrorTimer.current !== null) {
+          clearTimeout(hlsMediaErrorTimer.current);
+          hlsMediaErrorTimer.current = null;
+        }
         // Abort any in-flight fetch to prevent race conditions with blob URLs
         abortController.abort();
         if (authenticatedDownloadRef.current === abortController) authenticatedDownloadRef.current = null;
@@ -1488,7 +1965,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
       };
 
-    }, [effectiveHlsUrl, hlsUrl, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending]); // React to HLS URL, fallback, visibility, Bunny selection, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
+    }, [effectiveHlsUrl, hlsUrl, leaveRefusedHls, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending, useAdoptedSlot]); // React to HLS URL, fallback, visibility, Bunny selection, adoption fallback, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
 
     // Cleanup on unmount
     useEffect(() => {
@@ -1571,42 +2048,43 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           />
         )}
 
-        <video
-          ref={setRefs}
-          // Don't set src directly if using HLS.js - it will handle the source
-          // HLS.js is used when hlsUrl is provided and Hls.isSupported()
-          // Only attach poster for prepared (in-view/priority) cards after auth check passes
-          poster={canShowPoster ? authenticatedPosterUrl : undefined}
-          muted // Start muted, will be controlled via effect
-          autoPlay={false} // Never autoplay, we control playback programmatically
-          loop={loopPlayback}
-          playsInline
-          // Preload active/priority/in-view videos aggressively, warm MP4 headers
-          // (`metadata`) when approaching the viewport, and keep far cards at `none`.
-          preload={
-            isPriority || isActive || prepareMedia || hasLoadedOnce || (manageVisibility && inView)
-              ? 'auto'
-              : (manageVisibility && isNearView ? 'metadata' : preload)
-          }
-          // @ts-expect-error fetchpriority is a valid HTML attribute but not yet in React types
-          fetchpriority={isPriority ? 'high' : undefined}
-          crossOrigin="anonymous"
-          disableRemotePlayback
-          className={cn(
-            'w-full h-full relative z-10 bg-transparent',
-            objectFit === 'cover' ? 'object-cover' : 'object-contain',
-          )}
-          onLoadStart={handleLoadStart}
-          onLoadedData={handleLoadedData}
-          onError={handleError}
-          onEnded={handleEnded}
-          onTimeUpdate={handleTimeUpdate}
-          onPlay={handlePlay}
-          onPlaying={handlePlaying}
-          onWaiting={handleWaiting}
-          onPause={handlePause}
-          onClick={!isMobile ? togglePlay : undefined}
-        />
+        {useAdoptedSlot ? (
+          <div ref={adoptedHostRef} className="w-full h-full relative z-10" />
+        ) : (
+          <video
+            ref={setRefs}
+            // Don't set src directly if using HLS.js - it will handle the source
+            // HLS.js is used when hlsUrl is provided and Hls.isSupported()
+            // Only attach poster for prepared (in-view/priority) cards after auth check passes
+            poster={canShowPoster ? authenticatedPosterUrl : undefined}
+            muted // Start muted, will be controlled via effect
+            autoPlay={false} // Never autoplay, we control playback programmatically
+            loop={loopPlayback}
+            playsInline
+            // Preload active/priority/in-view videos aggressively, warm MP4 headers
+            // (`metadata`) when approaching the viewport, and keep far cards at `none`.
+            preload={
+              isPriority || isActive || prepareMedia || hasLoadedOnce || (manageVisibility && inView)
+                ? 'auto'
+                : (manageVisibility && isNearView ? 'metadata' : preload)
+            }
+            // @ts-expect-error fetchpriority is a valid HTML attribute but not yet in React types
+            fetchpriority={isPriority ? 'high' : undefined}
+            crossOrigin="anonymous"
+            disableRemotePlayback
+            className={videoClassName}
+            onLoadStart={handleLoadStart}
+            onLoadedData={handleLoadedData}
+            onError={handleError}
+            onEnded={handleEnded}
+            onTimeUpdate={handleTimeUpdate}
+            onPlay={handlePlay}
+            onPlaying={handlePlaying}
+            onWaiting={handleWaiting}
+            onPause={handlePause}
+            onClick={!isMobile ? togglePlay : undefined}
+          />
+        )}
 
         {/* Crisp poster overlay above <video> that crossfades out once playback renders */}
         {canShowPoster && overlayPosterUrl && !posterLoadFailed && (

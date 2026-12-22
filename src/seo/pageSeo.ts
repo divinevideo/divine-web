@@ -46,7 +46,7 @@ export const PAGE_SEO: readonly PageSeoRow[] = [
   {
     path: '/archive',
     title: 'The Vine Archive on Divine — 125 Million Vines Restored',
-    description: 'Divine restored 125 million classic Vines preserved by ArchiveTeam and the Internet Archive, giving pre-AI human creativity a permanent home on the open web.',
+    description: 'Divine restored 125 million classic Vines, giving pre-AI human creativity a permanent home on the open web.',
   },
   {
     path: '/authenticity',

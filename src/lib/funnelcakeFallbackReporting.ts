@@ -19,6 +19,8 @@ const ABORT_MESSAGE_RE =
   /fetch is aborted|the signal has been aborted|signal is aborted|the operation was aborted/i;
 const TIMEOUT_MESSAGE_RE =
   /the operation timed out|signal timed out/i;
+const NETWORK_MESSAGE_RE =
+  /failed to fetch|load failed|networkerror when attempting to fetch resource|network request failed/i;
 const HTTP_STATUS_RE = /\b([45]\d{2})\b/;
 
 /**
@@ -72,6 +74,30 @@ export function isTimeoutError(error: unknown, reason?: string): boolean {
   }
 
   if (typeof reason === 'string' && TIMEOUT_MESSAGE_RE.test(reason)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Detect browser/client transport failures (offline, DNS failure, connection
+ * reset, ad/privacy blocker). Callers still fall back to WebSocket and emit
+ * breadcrumbs and Firebase analytics, while reportFunnelcakeFallback skips
+ * Sentry capture so client connectivity drops don't flood Sentry (#823).
+ */
+export function isClientNetworkError(error: unknown, reason?: string): boolean {
+  if (error && typeof error === 'object') {
+    const record = error as { statusCode?: unknown; isInvalidJson?: unknown; message?: unknown };
+    if (typeof record.statusCode === 'number' || record.isInvalidJson === true) {
+      return false;
+    }
+    if (typeof record.message === 'string' && NETWORK_MESSAGE_RE.test(record.message)) {
+      return true;
+    }
+  }
+
+  if (typeof reason === 'string' && NETWORK_MESSAGE_RE.test(reason)) {
     return true;
   }
 
@@ -154,7 +180,7 @@ export function reportFunnelcakeFallback({
   const error = new Error(`Funnelcake fallback to WebSocket in ${source}: ${reason}`);
   error.name = 'FunnelcakeFallbackError';
 
-  if (!isTimeoutError(cause, reason)) {
+  if (!isTimeoutError(cause, reason) && !isClientNetworkError(cause, reason)) {
     captureNonFatalError(error, metadata, {
       fingerprint: ['funnelcake-fallback', source, classifyFunnelcakeFallbackReason(reason)],
     });

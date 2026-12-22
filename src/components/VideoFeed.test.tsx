@@ -695,4 +695,49 @@ describe('VideoFeed', () => {
     expect(screen.getAllByTestId('video-card')).toHaveLength(1);
     expect(mockInfiniteScroll).toHaveBeenCalledWith({ dataLength: 2 });
   });
+
+  it('grants isPriority to the first immediately playable card when index 0 has a content warning', () => {
+    mockUseVideoProvider.mockReturnValue({
+      data: {
+        pages: [{
+          videos: [
+            {
+              id: 'warned-first',
+              pubkey: 'a'.repeat(64),
+              kind: 34236,
+              vineId: 'warned-first',
+              videoUrl: 'https://media.divine.video/warned.mp4',
+              contentWarnings: ['flashing-lights'],
+            },
+            {
+              id: 'playable-second',
+              pubkey: 'b'.repeat(64),
+              kind: 34236,
+              vineId: 'playable-second',
+              videoUrl: 'https://media.divine.video/playable.mp4',
+            },
+          ],
+        }],
+      },
+      fetchNextPage: vi.fn(),
+      hasNextPage: false,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+      fetchedCount: 2,
+      dataSource: 'funnelcake',
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/discovery/hot']}>
+        <VideoFeed feedType="trending" />
+      </MemoryRouter>
+    );
+
+    const calls = mockVideoCardWithMetrics.mock.calls.map(([props]) => props);
+    const firstCard = calls.find((p) => p.video.id === 'warned-first');
+    const secondCard = calls.find((p) => p.video.id === 'playable-second');
+    expect(firstCard?.isPriority).toBe(false);
+    expect(secondCard?.isPriority).toBe(true);
+  });
 });

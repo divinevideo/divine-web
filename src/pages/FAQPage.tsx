@@ -133,12 +133,12 @@ export function FAQPage() {
                     <a href="https://wiki.archiveteam.org/index.php/Vine" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                       ArchiveTeam
                     </a>{' '}
-                    preserved many videos through Internet Archive efforts before they disappeared forever.
+                    preserved part of Vine through Internet Archive efforts.
                   </p>
                   <p>
-                    Divine (an independent app with no affiliation to Vine or Twitter/X) has imported these
-                    archived videos, giving them a permanent home on the decentralized web. These videos are
-                    marked with a special badge to indicate they're from the Internet Archive.
+                    Divine (an independent app with no affiliation to Vine or Twitter/X) has restored archived
+                    Vines, giving them a permanent home on the decentralized web. These videos are marked with
+                    a special badge to show they're original Vines.
                   </p>
                 </div>
               </FAQQuestion>
@@ -146,8 +146,8 @@ export function FAQPage() {
               <FAQQuestion value="classic-vines" question="How many archived videos have been restored?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    We've finished our archive import run and restored <strong>125 million classic Vines</strong>{' '}
-                    from the preservation work of ArchiveTeam and the Internet Archive. Read more on{' '}
+                    We've finished our archive import run and restored <strong>125 million classic Vines</strong>.
+                    Read more on{' '}
                     <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                       the Vine archive page
                     </Link>
@@ -158,8 +158,7 @@ export function FAQPage() {
                     Why isn't every single Vine ever made in the archive?
                   </p>
                   <p>
-                    ArchiveTeam and the Internet Archive rescued a huge share of Vine before the 2017 shutdown,
-                    but not every video ever posted was reachable before the servers went dark.
+                    Not every video ever posted survived long enough to be restored.
                   </p>
 
                   <p className="font-semibold mt-4">
@@ -242,8 +241,8 @@ export function FAQPage() {
               <FAQQuestion value="missing-vine" question="Where is a specific video I'm looking for?">
                 <div className="text-muted-foreground space-y-2">
                   <p>
-                    We've finished importing our preserved Vine archive—restoring 125 million classic Vines—but
-                    unfortunately volunteer archivists could only save what was reachable before Vine shut down.
+                    We've finished restoring 125 million classic Vines, but not every Vine ever posted
+                    survived.
                   </p>
                   <p>
                     <strong>Many videos are lost to history.</strong> Some may only exist on Twitter's
@@ -251,8 +250,8 @@ export function FAQPage() {
                     not all content was archived, and much of it disappeared permanently.
                   </p>
                   <p>
-                    If you're looking for a specific video that isn't on Divine, it was likely never
-                    preserved in the public archives. You can read more on{' '}
+                    If you're looking for a specific video that isn't on Divine, it may not have
+                    survived the shutdown, or it may not be part of what we restored. You can read more on{' '}
                     <Link to="/archive" className="text-brand-dark-green dark:text-brand-green underline underline-offset-2 hover:opacity-80 font-medium">
                       the Vine archive page
                     </Link>

@@ -44,7 +44,8 @@ import { buildVideoNavigationUrl, type VideoNavigationContext } from '@/hooks/us
 import { useToast } from '@/hooks/useToast';
 import { useShortLinkShare } from '@/hooks/useShortLinkShare';
 import { getVideoShareData } from '@/lib/shareUtils';
-import { getInitialHlsUrl, isClassicVineVideo } from '@/lib/divineMediaUrls';
+import { getInitialHlsUrl, isClassicVineVideo, isHlsUnavailable } from '@/lib/divineMediaUrls';
+import { applyBunnyHlsUrl, extractBunnyParentHash, getCachedBunnyPlaybackPaths, isBunnySelectionCircuitOpen } from '@/lib/bunnyPlayback';
 import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
@@ -102,6 +103,16 @@ const ViewSourceDialog = lazy(() =>
 // press scale animate: an animated padding would let the Unmute fit check measure
 // a pill that has not reached its final width.
 const PLAYER_CONTROL_CLASS = 'bg-black/75 hover:bg-black/90 text-white hover:text-white backdrop-blur-sm h-11 transition-[color,background-color,transform]';
+
+function canTryHlsFallback(url: string, ageRestricted: boolean | undefined): boolean {
+  if (!isHlsUnavailable(url)) return true;
+  const parent = ageRestricted ? null : extractBunnyParentHash(url);
+  if (!parent) return false;
+  const paths = getCachedBunnyPlaybackPaths(parent);
+  return paths === undefined
+    ? !isBunnySelectionCircuitOpen()
+    : applyBunnyHlsUrl(url, paths) !== url;
+}
 
 interface VideoCardProps {
   video: ParsedVideoData;
@@ -187,10 +198,10 @@ export function VideoCard({
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
   const [mp4Failed, setMp4Failed] = useState(false);
   // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
-  const hlsFallbackUrl = mp4Failed && video.videoUrl?.includes('media.divine.video')
+  const hlsFallbackUrl = video.videoUrl?.includes('media.divine.video')
     ? video.hlsUrl || getOptimalVideoUrl(video.videoUrl)
     : undefined;
-  const effectiveHlsUrl = getInitialHlsUrl(video) || hlsFallbackUrl;
+  const effectiveHlsUrl = getInitialHlsUrl(video) || (mp4Failed ? hlsFallbackUrl : undefined);
   const { user: currentUser } = useCurrentUser();
   // Determine layout: use prop if provided, otherwise always vertical (text below video)
   const effectiveLayout = layout ?? 'vertical';
@@ -532,7 +543,7 @@ export function VideoCard({
   const handleVideoError = () => {
     setShowThumbnailDuringStartup(false);
     // If MP4 failed and we haven't tried HLS yet, retry with HLS fallback
-    if (!mp4Failed && !effectiveHlsUrl && video.videoUrl?.includes('media.divine.video')) {
+    if (!mp4Failed && !effectiveHlsUrl && hlsFallbackUrl && canTryHlsFallback(hlsFallbackUrl, video.ageRestricted)) {
       setMp4Failed(true);
     } else {
       setVideoError(true);

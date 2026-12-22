@@ -166,7 +166,7 @@
   },
   "vineBadge": {
     "archived": "Đã lưu trữ",
-    "tooltip": "Kho lưu trữ Vine nguyên bản được bảo tồn từ Internet Archive"
+    "tooltip": "Kho lưu trữ Vine nguyên bản"
   },
   "videoCard": {
     "ariaHideSubtitles": "Ẩn phụ đề",
@@ -795,11 +795,11 @@
     "updateAccountButton": "Cập nhật tài khoản",
     "linkAccountButton": "Liên kết tài khoản",
     "proofInstructions": {
-      "github": "Tạo một GitHub Gist công khai chứa đoạn văn bản bên dưới, rồi dán Gist ID.",
-      "twitter": "Đăng một tweet chứa đoạn văn bản bên dưới, rồi dán Tweet ID từ URL.",
-      "mastodon": "Đăng một toot chứa đoạn văn bản bên dưới, rồi dán Post ID từ URL.",
+      "github": "Tạo một GitHub Gist công khai chứa đoạn văn bản bên dưới, rồi dán liên kết của Gist.",
+      "twitter": "Đăng một tweet chứa đoạn văn bản bên dưới, rồi dán liên kết của tweet.",
+      "mastodon": "Đăng một toot chứa đoạn văn bản bên dưới, rồi dán liên kết của bài đăng.",
       "telegram": "Gửi một tin nhắn trong kênh/nhóm công khai chứa đoạn văn bản bên dưới, rồi dán đường dẫn tin nhắn (ví dụ: channelname/123).",
-      "bluesky": "Đăng trên Bluesky một bài chứa đoạn văn bản bên dưới, rồi dán record key (rkey) từ URL bài đăng.",
+      "bluesky": "Đăng trên Bluesky một bài chứa đoạn văn bản bên dưới, rồi dán liên kết của bài đăng.",
       "discord": "Đăng một tin nhắn chứa đoạn văn bản bên dưới, rồi nhấp chuột phải vào tin nhắn đó và chọn “Sao Chép Đường Dẫn Tin Nhắn”. Lời mời vào máy chủ không thể chứng minh ai là chủ tài khoản. Nhập tên người dùng Discord của bạn — mục “Tên đăng nhập” trên hồ sơ của bạn, không phải tên hiển thị."
     },
     "toastErrorTitle": "Lỗi",
@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@kenhcuaban",
     "toastInvalidYouTubeChannel": "Nhập @handle của kênh hoặc ID kênh (UC theo sau là 22 ký tự).",
     "toastCannotDetermineUsername": "Không xác định được tên người dùng từ URL",
+    "toastProofRejected": "Không hợp lệ. Kiểm tra liên kết và tên tài khoản, rồi thử lại.",
     "toastVerifiedTitle": "Đã xác minh!",
     "toastLinkedTitle": "Đã liên kết",
     "toastUpdatedTitle": "Đã cập nhật",

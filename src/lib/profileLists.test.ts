@@ -6,6 +6,7 @@ import type { VideoList } from './parseVideoListFromEvent';
 import {
   mergeProfileLists,
   toDiscoverablePeopleList,
+  toDiscoverableSeries,
   toDiscoverableVideoList,
 } from './profileLists';
 import {
@@ -73,5 +74,26 @@ describe('profile list presentation', () => {
       buildPeopleListPath(OWNER, sharedId),
       buildListPath(OWNER, sharedId),
     ]);
+  });
+
+  it('carries a series\' chosen cover episode beside its image', () => {
+    const episode = `34236:${OWNER}:one`;
+    const series: VideoList = {
+      ...videoList,
+      image: 'https://media.divine.video/stale.jpg',
+      members: [{ type: 'a', value: episode }],
+      videoCoordinates: [episode],
+      thumbnailEventId: episode,
+      sourceTags: [['d', 'favorites'], ['series', 'true'], ['thumbnail', episode], ['a', episode]],
+    };
+
+    expect(toDiscoverableVideoList(series).coverCoordinate).toBe(episode);
+    expect(toDiscoverableSeries(series).coverCoordinate).toBe(episode);
+    expect(mergeProfileLists([], [series])[0].coverCoordinate).toBe(episode);
+  });
+
+  it('gives a plain video list no cover episode, whatever its thumbnail tag says', () => {
+    const plain: VideoList = { ...videoList, thumbnailEventId: '34236:owner:one' };
+    expect(toDiscoverableVideoList(plain)).not.toHaveProperty('coverCoordinate');
   });
 });

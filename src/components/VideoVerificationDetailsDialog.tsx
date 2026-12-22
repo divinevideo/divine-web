@@ -131,11 +131,11 @@ function OriginalVineDetails({ video }: { video: ParsedVideoData }) {
   return (
     <div className="space-y-4 text-sm">
       <p className="font-medium">
-        This video is an original Vine recovered from the Internet Archive.
+        This video is an original Vine from the Divine archive.
       </p>
 
       <p className="text-muted-foreground">
-        Before Vine shut down in 2017, ArchiveTeam and the Internet Archive preserved millions of Vines. Divine has restored 125 million of them, and this video is part of that archive.
+        Vine shut down in 2017. Divine has since restored 125 million original Vines, and this video is part of that archive.
       </p>
 
       {typeof video.loopCount === 'number' && video.loopCount > 0 && (

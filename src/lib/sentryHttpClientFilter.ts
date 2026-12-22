@@ -493,8 +493,7 @@ export function shouldDropKeyExportReplayEvent(event: ReplayRecordingEventLike):
  * Keep narrow allowlists to avoid hiding actionable production failures:
  * - 401/403 on gated media assets
  * - 404/422 on optional subtitles and preview/poster images
- * - 404 on GET/HEAD HLS manifest probes (falling back to progressive MP4)
- * - 422 on HLS manifest HEAD probes
+ * - 404/422 on GET/HEAD HLS manifest requests (falling back to progressive MP4)
  *
  * Non-HLS HEAD/GET 404s (e.g. post-playback-failure checkMediaAuth probes for
  * missing originals), 416s, and 5xx remain visible and group by normalized path.
@@ -522,11 +521,9 @@ export function shouldDropHandledMediaHttpClientEvent(event: SentryEventLike): b
     return true;
   }
 
+  // Not every video has an HLS copy (404) or can be converted to one (422).
+  // The player then uses the MP4. A video with only a stream has no MP4, so
+  // its failure is not reported either.
   const method = toSafeString(event.request?.method)?.toUpperCase();
-
-  if (statusCode === 404) {
-    return (method === 'GET' || method === 'HEAD') && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
-  }
-
-  return method === 'HEAD' && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
+  return (method === 'GET' || method === 'HEAD') && HLS_MANIFEST_PATH_RE.test(parsedUrl.pathname);
 }

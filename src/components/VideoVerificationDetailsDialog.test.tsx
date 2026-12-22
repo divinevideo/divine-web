@@ -48,7 +48,9 @@ describe('VideoVerificationDetailsDialog', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getByText(/Divine has restored 125 million of them/i)).toBeVisible();
+    expect(screen.getByText(/Divine has since restored 125 million original Vines/i)).toBeVisible();
+    expect(screen.queryByText(/recovered from the Internet Archive/i)).not.toBeInTheDocument();
+    expect(document.body.textContent ?? '').not.toMatch(/ArchiveTeam|Internet Archive/i);
     expect(
       screen.getByRole('link', { name: /Learn more about the Vine archive preservation/i }),
     ).toHaveAttribute('href', '/archive');

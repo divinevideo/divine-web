@@ -27,6 +27,10 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
+Only a failure that reaches a boundary reloads the page. Background prefetches
+and code that handles a failed `import()` itself do not, because a reload would
+discard what the person is typing; that is why there is no global
+`vite:preloadError` listener.
 Lazily loaded video card dialogs show a loading dialog while their chunks
 arrive. Their error boundaries run the same recovery and offer a dismissible
 reload prompt if the dialog cannot open. The fullscreen feed's error boundary
@@ -88,7 +92,16 @@ A hosted session renewing its token is pending too, for the account already on
 screen, and also sets `isRenewingSession`; the routes keep the page mounted
 through that so it keeps what it holds. A new token counts as a renewal only
 when it names the same account as the last one (the audience of keycast's UCAN
-access token). The extension check
+access token). An expired hosted session is kept, so the account's minor status
+still fails closed (a "not protected" answer stops counting once the token
+expires), but its token is no longer sent: the status check and the hosted signer
+both stop until a renewal brings a new one. While that renewal runs, the account
+stays pending; only when it fails, or takes over ten seconds, does the page act
+signed out or use another saved login. A refresh token the login server refuses
+is forgotten, and one that could not be checked is kept and tried again, after a
+minute at first and at most ten. Tabs renew one after another where the browser
+has Web Locks, because a refresh token works once; a tab kept waiting for ten
+seconds goes ahead. The extension check
 (`useNip07Availability`) is shared by the whole app and looks again on focus, on
 tab switch, and when a component mounts, so a slow extension still signs the
 page in. It ignores the app's own hosted signer, which is also installed as
@@ -153,8 +166,8 @@ The public `/download` marketing route detects the visitor's mobile platform
 in the browser and presents the matching app-store link without automatically
 redirecting; unknown and desktop platforms receive every store choice.
 The sidebar recovered-Vines count links to `/archive`, a dedicated page documenting
-the completed restoration of 125 million classic Vines preserved by ArchiveTeam and
-the Internet Archive. The legacy `/discovery/classics/restored` feed remains behind
+the completed restoration of 125 million classic Vines. The legacy
+`/discovery/classics/restored` feed remains behind
 `VITE_POPULAR_RESTORATIONS_ENABLED` for direct bookmarks, but the hourly "Popular
 restorations" links in the sidebar and Classics tab have been removed now that
 importing has stopped. The archive publisher ranks the last completed import hour
@@ -289,6 +302,16 @@ author or kind hint the `nevent` carries. It does not
 scan the author's videos as `VideoPage` does, so when another account's video
 answers for the `d` tag, crawlers get the "Video on Divine" card and browsers
 the SPA shell. Fastly keeps generic metadata for these routes under `/v/`.
+Links of the older form `/video/<id>?author=<hex>` are held to that author on
+both edges and in the app: the video the API returns for the event ID or `d`
+tag is used only when the named author published it. Otherwise Fastly sends
+social crawlers the "Video on Divine" card and browsers and search crawlers the
+SPA shell, Cloudflare serves the shell, and `/embed/<id>?author=<hex>` is a 404.
+Fastly caches these pages under their own key, apart from the plain
+`/video/<id>` page. Cloudflare
+omits the oEmbed alternate for author-held links because the oEmbed API cannot
+hold the lookup to an author. Any other `author` value is ignored, as is the
+parameter on `/v/` and on routes that already name their author.
 
 Fastly serves edge-rendered video HTML for clip IDs at both `/v/:id` and
 `/video/:id`. Cloudflare Pages injects video metadata for both paths, and serves
@@ -393,6 +416,26 @@ once scrolled past (or if pre-burn data is absent). Stale KV entries are served 
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
+Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mirror the
+real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
+Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s
+`max-h-[70vh]` media box and action bar on feed and single-video routes. On public feed Card #1
+and direct `/video/:id` routes, the edge renders an instant autoplaying
+`#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
+aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
+`#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
+`HTMLVideoElement` outside `#root` at its captured viewport box (muted while parked, using
+`moveBefore` when available) and holds it across lazy route downloads via `AppRouter` and
+`AppLayout`'s nested `Suspense` fallbacks so [`VideoPlayer`](./src/components/VideoPlayer.tsx)
+adopts the exact playing DOM element without reloading `src`, losing buffered frames, or re-muting
+a viewer who already unmuted.
+[`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge
+single-video payload (`window.__DIVINE_FEED_TYPE__ === 'single'`) as initial query data on
+ordinary `/video/:id` loads so `VideoCard` mounts on the first tick while revalidating in the
+background (strict `/v/` archive lookups with `distinguishNotFound` still withhold playback
+until client verification completes). Unclaimed parked videos are paused and disposed immediately
+when the route settles without adopting them (`usePageContentReady`), navigates away, lands on a
+non-adoptable route, or hits `ErrorBoundary` (with a fallback safety timer if a mount never settles).
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,
 `/video/:id` and `/v/:id` (with `VideoObject` JSON-LD), and `/@username`; social link
 preview bots continue to receive compact OG responses, with the hot route's own
@@ -408,6 +451,29 @@ its rendition is ready.
 The feed player and its prefetch try the faststart 480p MP4 first for migrated
 Vine archive clips (720p for modern Divine uploads), falling back to the
 original blob and remembering unavailable renditions for ten minutes.
+An HLS playlist the media server refuses with a 422 cannot be made, so players
+skip it for ten minutes too, unless the video has no other source or an approved
+CDN mirror of the playlist can play instead. When the MP4 fails, a video card
+still offers the stream while that mirror lookup is pending. The cache is
+checked when preparing media. A child playlist or segment error from hls.js
+does not mark the main playlist as unavailable. Any other playlist failure falls
+back to the MP4 without being remembered, except an age-check refusal (401 or
+403), which shows the age gate, and a failing CDN mirror, which falls back to
+the canonical playlist first. The browser's built-in HLS player falls back on
+its first error. hls.js falls back when it reports a fatal error and can
+recover from nonfatal ones. A media error while hls.js is attached moves to
+the next MP4 URL and retries the stream. On the last URL, an element error
+gets one second to recover or receive a fatal callback before the player
+tries the MP4. Protected media gets three seconds so the authorization
+check can return an age refusal. If the stream is the primary URL,
+progressive alternatives are tried directly. A video with only the stream
+shows its playback error instead: at the built-in player's first error, when
+the hls.js deadline runs out, or after a fatal hls.js error in a browser that
+cannot play HLS itself.
+`checkMediaAuth` shares concurrent checks of a URL. It reuses answers about the
+media itself (401, 403, 404, 410, 422) for ten minutes, and every other answer,
+including successes and server errors, for one, so an age gate behind them is
+soon noticed. Network errors are not kept.
 The feed warms upcoming progressive videos one request at a time once its active
 player has started, paused, or reached a playback error or age gate. The warmer
 tracks the active playback ID so inline and fullscreen players cannot release each
@@ -419,11 +485,12 @@ on, the next clip buffers early so the advance is instant: in fullscreen once
 the active clip has loaded or started, and in the video page's scrolling feed
 as soon as Auto-play is on. Neither buffers early under Save-Data.
 The SPA updates discovery titles and canonical URLs on client navigation through
-`DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles come
-from `src/lib/discoveryMeta.ts`, which Cloudflare's function uses too.
-On Fastly, the homepage and hot-route copy comes from
+`DiscoverySeo`; the homepage keeps its metadata in `Index`. Discovery titles and
+descriptions come from `src/lib/discoveryMeta.ts`, which Cloudflare's function
+and Fastly's crawler responses and feed template share.
+On Fastly, the homepage copy comes from
 [`compute-js/src/siteCopy.js`](./compute-js/src/siteCopy.js), which the feed
-templates, the shell defaults, and the crawler responses in
+templates, the shell defaults, and the apex crawler response in
 `compute-js/src/crawlerHandlers.js` share. The SPA fallback `index.html` repeats
 it, and Cloudflare's `functions/[[path]].ts` uses `getDefaultPageMeta` in
 `src/lib/serverSocialMeta.ts` for the homepage and generic fallback; tests keep
@@ -435,13 +502,17 @@ five-minute policy so the longer cache does not extend the lifetime of removed
 profile metadata or video thumbnails.
 divine-router sends the apex and every vanity subdomain to this worker under
 one backend `Host`, passing the visitor's host in `X-Original-Host` and
-`X-Forwarded-Host`. The subdomain branch answers every path, so `index.js`
+`X-Forwarded-Host`. `/sw.js`, `/api/report` and `/api/auth/persist-cookie` are
+answered before the subdomain branch, so they work the same on every host. The
+subdomain branch then answers every other path, so `index.js`
 adds both headers to `Vary` on every response
 ([`compute-js/src/hostCachePolicy.js`](./compute-js/src/hostCachePolicy.js)),
 keeping any tokens already there. Every subdomain response with a 4xx or 5xx
 status, such as `Profile not found`, is `private, no-store` so a shared cache
 never serves it at `/` on the apex. `.well-known` misses on any host and
-errors that escape a handler get the same `no-store` 404 or 500.
+errors that escape a handler get the same `no-store` 404 or 500. So does a
+missing file under `/assets/`, which must never fall back to the app's HTML: a
+tab left open across a deploy would load that HTML as a script.
 `compute-js/src/index.test.js` sends
 requests through the worker entry point to pin both rules.
 Templates with distinct crawler responses vary by host, user agent and the
@@ -946,9 +1017,23 @@ that is suspended, banned or closed, can neither send nor receive zaps.
   plus the time the server's own answer may lag.
 - **Sending.** `useZaps` checks the account's standing before it tries any way
   of paying, so a restricted account cannot zap through Nostr Wallet Connect,
-  WebLN or a QR invoice either. It asks once more before an outside wallet
-  pays, since only the built-in wallet asks for itself, and a built-in wallet
-  that answers "paused" ends the zap. The zap is marked as in progress before
+  WebLN or a QR invoice either. It asks again just before the built-in wallet
+  sends a nutzap or pays an invoice: fetching the routing or the invoice can
+  take seconds, and the wallet stops by itself only when it is paused, which a
+  new signer or another account signing in does not do. It asks once more
+  before an outside wallet pays. Nostr Wallet Connect asks again right before
+  it sends, because the first payment after a page load has to fetch its
+  wallet tools first. The zap asks again before WebLN when Nostr Wallet Connect
+  was tried and failed, and before it shows the invoice to pay by hand when an
+  outside wallet was tried and failed. A refusal at any of these, or a check
+  that cannot answer, ends the zap, with no other way of paying instead. A
+  built-in wallet that answers "paused" ends the zap too. Each check reads the minor verdict as it is
+  at that moment, not as it was when the zap began. A check made after the zap
+  dialog has unmounted (closing it does not unmount it; the zap button hiding,
+  or leaving the page, does), or after the account or its signer changed (a
+  hosted session renewal replaces the signer), answers that the account could
+  not be checked, so the zap is refused rather than paid on an old verdict. The zap
+  is marked as in progress before
   the first check, so a second tap on that button cannot start a second
   payment. The zap then opens the wallet as it is now; it waits only for a
   wallet's first load, for four seconds at most, and never looks again for a
@@ -1438,6 +1523,30 @@ when that read fails. The bell is unavailable if the viewer disables that relay.
 the list it last read or published, and is dated after the revision it
 replaces. The signing account must match the viewer who initiated the update.
 The creator gets no bell on their own series.
+
+A creator's chosen cover is the series list's `thumbnail` tag holding one of
+the series' own episode addresses (`34236:<creator>:<d-tag>`); the app
+publishes no `image` for it. `getSeriesCoverCoordinate` in
+[`series.ts`](./src/lib/series.ts) accepts only such an address, and
+[`SeriesCoverImage`](./src/components/series/SeriesCoverImage.tsx) draws the
+cover from that episode on list cards and the series page, ahead of any
+`image` tag. [`seriesCover.ts`](./src/lib/seriesCover.ts) reads the episode
+from Funnelcake, falling back to the relay on lookup misses or outages. A
+permanently removed or denied episode has no cover. It shows no thumbnail for an
+episode that is age-restricted or carries a content warning, the same rule as
+the episode strip. An episode read from the relay must also receive a public
+media moderation result for its recognized Divine video blob before its cover
+can be drawn. A missing hash, an invalid result, or restricted or
+removed media leaves the fallback in place; a moderation check that fails or
+times out fails the lookup, so it is retried and not remembered as a series
+without a cover. A cover lookup reads the shared circuit breaker but never
+writes to it or claims its recovery probe, like the featured tabs, so a card's
+decoration cannot push the core feeds onto the relay. A relay timeout without a
+matching episode is retryable. The hook is
+[`useSeriesCoverImage`](./src/hooks/useSeriesCoverImage.ts). The edit dialog
+hides the image URL field when an episode is chosen, keeps the `thumbnail` tag
+on save and drops any stale `image` tag, as the app does. Every other list
+keeps drawing its `image` tag.
 
 ## Unwatched Classics
 
