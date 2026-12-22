@@ -28,6 +28,17 @@ interface NostrProviderProps {
   children: React.ReactNode;
 }
 
+function closeAndEvictRelay(pool: NPool, url: string, logMessage: string): boolean {
+  const relay = pool.relays.get(url);
+  if (!relay) return false;
+  debugLog(logMessage, url);
+  relay.close();
+  // NPool exposes its backing Map typed as ReadonlyMap; deleting the closed
+  // instance ensures re-enabling the relay opens a fresh connection.
+  (pool.relays as Map<string, unknown>).delete(url);
+  return true;
+}
+
 const NostrProvider: React.FC<NostrProviderProps> = (props) => {
   const { children } = props;
   const { config, presetRelays } = useAppContext();
@@ -105,10 +116,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
       const closedUrls = new Set<string>();
       for (const oldUrl of oldEnabledRoutingUrls) {
         if (!enabledRoutingUrls.includes(oldUrl)) {
-          const oldRelay = pool.current.relays.get(oldUrl);
-          if (oldRelay) {
-            debugLog('[NostrProvider] Closing old relay connection:', oldUrl);
-            oldRelay.close();
+          if (closeAndEvictRelay(pool.current, oldUrl, '[NostrProvider] Closing old relay connection:')) {
             closedUrls.add(oldUrl);
           }
         }
@@ -116,11 +124,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
 
       for (const disabledUrl of disabledPresetUrls.current) {
         if (!oldDisabledPresetUrls.includes(disabledUrl) && !closedUrls.has(disabledUrl)) {
-          const disabledRelay = pool.current.relays.get(disabledUrl);
-          if (disabledRelay) {
-            debugLog('[NostrProvider] Closing disabled preset relay connection:', disabledUrl);
-            disabledRelay.close();
-          }
+          closeAndEvictRelay(pool.current, disabledUrl, '[NostrProvider] Closing disabled preset relay connection:');
         }
       }
 

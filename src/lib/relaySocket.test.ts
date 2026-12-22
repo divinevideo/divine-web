@@ -91,4 +91,20 @@ describe('AwaitableRelay', () => {
     await result;
     expect(sentIds()).toEqual(['a']);
   });
+
+  it('rejects immediately when waiting on a relay that is already closed', async () => {
+    await relay.close();
+    const beforeCount = FakeWebSocket.all.length;
+
+    await expect(relay.waitUntilOpen(new AbortController().signal)).rejects.toThrow(/closed/i);
+    expect(FakeWebSocket.all).toHaveLength(beforeCount);
+  });
+
+  it('rejects immediately if the relay is closed while waiting for the socket to open', async () => {
+    const waiting = expect(relay.waitUntilOpen(new AbortController().signal)).rejects.toThrow(/closed/i);
+    const closing = relay.close();
+    latest().dispatchEvent(new Event('close'));
+    await closing;
+    await waiting;
+  });
 });

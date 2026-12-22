@@ -203,6 +203,54 @@ describe('NostrProvider', () => {
     expect(mocks.resetQueries).toHaveBeenCalledTimes(1);
   });
 
+  it('evicts a closed relay from the pool so re-enabling it opens a fresh connection', async () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <NostrProvider>
+        <div />
+      </NostrProvider>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    const firstRelay = mocks.relayInstances.get('wss://relay.divine.video');
+    expect(firstRelay).toBeDefined();
+
+    // Disable the relay
+    mocks.appContext.config = {
+      ...mocks.appContext.config,
+      disabledPresetUrls: ['wss://relay.divine.video'],
+    };
+    rerender(
+      <NostrProvider>
+        <div />
+      </NostrProvider>,
+    );
+    expect(firstRelay?.close).toHaveBeenCalledTimes(1);
+
+    // Re-enable the relay without reloading
+    mocks.appContext.config = {
+      ...mocks.appContext.config,
+      disabledPresetUrls: [],
+    };
+    rerender(
+      <NostrProvider>
+        <div />
+      </NostrProvider>,
+    );
+
+    const reopenedRelay = mocks.relayInstances.get('wss://relay.divine.video') as unknown as {
+      socket: { readyState: number };
+      event: (event: { kind: number }) => Promise<void>;
+    };
+    expect(reopenedRelay).toBeDefined();
+    expect(reopenedRelay).not.toBe(firstRelay);
+
+    reopenedRelay.socket.readyState = WebSocket.OPEN;
+    await reopenedRelay.event({ kind: 22236 });
+    expect(mocks.published).toEqual([22236]);
+  });
+
   it('exposes pickTopN with the expected arity for the integration', () => {
     // The router passes (urls, n, kind?) to pickTopN. Verify the export
     // accepts this signature by calling it directly.

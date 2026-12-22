@@ -24,7 +24,7 @@ export function useNostrPublish(options: UseNostrPublishOptions = {}): UseMutati
   const { silent = false } = options;
   const { nostr } = useNostr();
   const { user, signer } = useCurrentUser();
-  const { config } = useAppContext();
+  const { config, getConfig } = useAppContext();
 
   return useMutation({
     retry: false,
@@ -33,11 +33,12 @@ export function useNostrPublish(options: UseNostrPublishOptions = {}): UseMutati
         if (t.expectedPubkey && user.pubkey !== t.expectedPubkey) {
           throw new Error('Account changed before publishing');
         }
-        if (t.kind === VIEW_EVENT_KIND && !viewEventRelay(config.relayUrl, config.disabledPresetUrls)) {
+        const currentConfig = getConfig?.() ?? config;
+        if (t.kind === VIEW_EVENT_KIND && !viewEventRelay(currentConfig.relayUrl, currentConfig.disabledPresetUrls)) {
           throw new Error('No enabled relay for view events');
         }
         const requiresPrimary = isListPublication(t);
-        if (requiresPrimary && config.disabledPresetUrls?.includes(PRIMARY_RELAY.url)) {
+        if (requiresPrimary && currentConfig.disabledPresetUrls?.includes(PRIMARY_RELAY.url)) {
           throw new Error('Enable the Divine primary relay to save lists');
         }
         const tags = t.tags ?? [];

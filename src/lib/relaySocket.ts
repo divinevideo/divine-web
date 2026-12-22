@@ -5,12 +5,20 @@ import { NRelay1 } from '@nostrify/nostrify';
 import { WebsocketEvent } from 'websocket-ts';
 
 export class AwaitableRelay extends NRelay1 {
+  private readonly closed = new AbortController();
+
+  override close(): Promise<void> {
+    this.closed.abort(new Error('Relay connection closed'));
+    return super.close();
+  }
+
   /**
    * Resolves once connected, reconnecting if needed. Rejects when the signal
-   * aborts first, also while the connection is opening.
+   * aborts or the relay is closed first, also while the connection is opening.
    */
   async waitUntilOpen(signal?: AbortSignal): Promise<void> {
-    signal?.throwIfAborted();
+    const combined = signal ? AbortSignal.any([signal, this.closed.signal]) : this.closed.signal;
+    combined.throwIfAborted();
     if (this.socket.readyState === WebSocket.OPEN) return;
 
     // A connection that dropped while nothing used it stays closed until the next message.
@@ -20,15 +28,15 @@ export class AwaitableRelay extends NRelay1 {
     await new Promise<void>((resolve, reject) => {
       const once = { once: true };
       const onOpen = () => {
-        signal?.removeEventListener('abort', onAbort);
+        combined.removeEventListener('abort', onAbort);
         resolve();
       };
       const onAbort = () => {
         socket.removeEventListener(WebsocketEvent.open, onOpen, once);
-        reject(signal?.reason);
+        reject(combined.reason);
       };
       socket.addEventListener(WebsocketEvent.open, onOpen, once);
-      signal?.addEventListener('abort', onAbort, once);
+      combined.addEventListener('abort', onAbort, once);
     });
     return this.waitUntilOpen(signal);
   }

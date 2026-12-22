@@ -8,7 +8,15 @@ import React from 'react';
 const mockNostrEvent = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
 const mockDebugLog = vi.hoisted(() => vi.fn());
 const config = vi.hoisted(() => ({ relayUrl: 'wss://relay.divine.video', disabledPresetUrls: [] as string[] }));
-vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config }) }));
+const appContext = vi.hoisted(() => ({
+  getConfig: undefined as (() => typeof config) | undefined,
+}));
+vi.mock('@/hooks/useAppContext', () => ({
+  useAppContext: () => ({
+    config: { ...config, disabledPresetUrls: [...config.disabledPresetUrls] },
+    getConfig: appContext.getConfig,
+  }),
+}));
 vi.mock('@/lib/debug', () => ({ debugLog: mockDebugLog }));
 
 const signedEvent = {
@@ -59,7 +67,9 @@ describe('useNostrPublish', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    config.relayUrl = 'wss://relay.divine.video';
     config.disabledPresetUrls = [];
+    appContext.getConfig = () => config;
     mockNostrEvent.mockResolvedValue(undefined);
     mockSignEvent.mockImplementation(async (partial: {
       kind: number;
@@ -394,6 +404,38 @@ describe('useNostrPublish', () => {
     });
     expect(mockSignEvent).not.toHaveBeenCalled();
     expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
+  it('reads live relay settings before signing a queued view after the caller unmounts', async () => {
+    vi.useFakeTimers();
+    const queue = new ViewEventPublishQueue();
+    const { result, unmount } = renderHook(() => useNostrPublish({ silent: true }), { wrapper: createWrapper() });
+    const publishFromUnmountedPlayer = result.current.mutateAsync;
+
+    await act(async () => {
+      // First view publishes immediately and starts the 2s pacing interval.
+      await expect(queue.enqueue(async (signal) => {
+        await publishFromUnmountedPlayer({ kind: 22236, content: '', tags: [], signal });
+      })).resolves.toBe(true);
+    });
+    expect(mockSignEvent).toHaveBeenCalledTimes(1);
+
+    // Player unmounts on navigation and queues a final view using its old closure.
+    const queuedAfterUnmount = queue.enqueue(async (signal) => {
+      await publishFromUnmountedPlayer({ kind: 22236, content: '', tags: [], signal });
+    });
+    unmount();
+
+    // User disables the sole view relay before the queued item runs.
+    config.disabledPresetUrls = [config.relayUrl];
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(queuedAfterUnmount).resolves.toBe(false);
+    });
+
+    expect(mockSignEvent).toHaveBeenCalledTimes(1);
+    expect(mockNostrEvent).toHaveBeenCalledTimes(1);
   });
 
   it('never sends an event whose signature arrives after the caller gave up', async () => {
