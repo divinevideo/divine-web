@@ -12,6 +12,7 @@ vi.mock('./funnelcakeHealth', () => ({
   recordFunnelcakeSuccess: vi.fn(),
   recordFunnelcakeFailure: vi.fn(),
   isFunnelcakeAvailable: vi.fn().mockReturnValue(true),
+  releaseFunnelcakeProbe: vi.fn(),
 }));
 
 vi.mock('./debug', () => ({
@@ -161,23 +162,45 @@ describe('funnelcakeClient', () => {
 
     it('does not retain a failed profile request for the next caller', async () => {
       vi.mocked(global.fetch).mockRejectedValueOnce(new TypeError('offline'));
-      expect(await fetchUserProfile(API_URL, TEST_PUBKEY)).toBeNull();
+      await expect(fetchUserProfile(API_URL, TEST_PUBKEY)).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        statusCode: null,
+        message: 'offline',
+      });
       vi.mocked(global.fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ pubkey: TEST_PUBKEY }) } as Response);
       expect((await fetchUserProfile(API_URL, TEST_PUBKEY))?.pubkey).toBe(TEST_PUBKEY);
       expect(global.fetch).toHaveBeenCalledTimes(2);
     });
 
-    it('returns null on network error', async () => {
+    it('rethrows network errors instead of swallowing them as null (#823)', async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
-        new Error('Network error')
+        new TypeError('Failed to fetch')
       );
 
-      const result = await fetchUserProfile(API_URL, TEST_PUBKEY);
-
-      expect(result).toBeNull();
+      await expect(fetchUserProfile(API_URL, TEST_PUBKEY)).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        statusCode: null,
+        message: 'Failed to fetch',
+      });
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
     });
 
-    it('returns null on 404', async () => {
+    it('rethrows 5xx errors instead of swallowing them as null (#823)', async () => {
+      (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        statusText: 'Bad Gateway',
+        text: () => Promise.resolve('Bad Gateway'),
+      });
+
+      await expect(fetchUserProfile(API_URL, TEST_PUBKEY)).rejects.toMatchObject({
+        name: 'FunnelcakeApiError',
+        statusCode: 502,
+      });
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns null on 404 without recording a circuit-breaker failure (#815, #823)', async () => {
       (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
         ok: false,
         status: 404,
@@ -188,6 +211,7 @@ describe('funnelcakeClient', () => {
       const result = await fetchUserProfile(API_URL, TEST_PUBKEY);
 
       expect(result).toBeNull();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
 
     it('handles null profile gracefully', async () => {
@@ -231,6 +255,22 @@ describe('funnelcakeClient', () => {
       await expect(fetchUserProfile(API_URL, TEST_PUBKEY, controller.signal))
         .rejects.toMatchObject({ name: 'AbortError' });
 
+      expect(health.recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('gives back the recovery probe when the caller cancels mid-request', async () => {
+      const controller = new AbortController();
+      const health = await import('./funnelcakeHealth');
+      vi.mocked(global.fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }));
+
+      const request = fetchUserProfile(API_URL, TEST_PUBKEY, controller.signal);
+      await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
+      controller.abort();
+
+      await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.waitFor(() => expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL));
       expect(health.recordFunnelcakeFailure).not.toHaveBeenCalled();
     });
   });
@@ -513,6 +553,67 @@ describe('funnelcakeClient', () => {
       );
     });
 
+    it('takes a 404 as proof the API is answering, not as a breaker failure', async () => {
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('not found', { status: 404, statusText: 'Not Found' }));
+      await expect(fetchVideoById(API_URL, 'missing')).resolves.toBeNull();
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+      expect(recordFunnelcakeSuccess).toHaveBeenCalled();
+    });
+
+    it('gives back no recovery probe when a caller that only reads the breaker cancels', async () => {
+      const health = await import('./funnelcakeHealth');
+      vi.mocked(health.releaseFunnelcakeProbe).mockClear();
+      const controller = new AbortController();
+      vi.mocked(global.fetch).mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      }));
+
+      const request = fetchVideoById(API_URL, 'episode', undefined, controller.signal, { healthReadOnly: true });
+      await vi.waitFor(() => expect(global.fetch).toHaveBeenCalled());
+      controller.abort();
+      await request.catch(() => undefined);
+
+      expect(health.releaseFunnelcakeProbe).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['an answer', () => Promise.resolve(Response.json({}))],
+      ['a miss (404)', () => Promise.resolve(new Response('not found', { status: 404 }))],
+      ['a denial (403)', () => Promise.resolve(new Response('Denied', { status: 403 }))],
+      ['a server error (503)', () => Promise.resolve(new Response('down', { status: 503 }))],
+      ['a network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+      ['a timeout', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
+    ])('leaves the circuit breaker alone on %s when the caller only reads it', async (_name, respond) => {
+      vi.mocked(recordFunnelcakeFailure).mockClear();
+      vi.mocked(recordFunnelcakeSuccess).mockClear();
+      vi.mocked(global.fetch).mockImplementationOnce(respond);
+
+      await expect(fetchVideoById(API_URL, 'episode', undefined, undefined, { healthReadOnly: true })).resolves.toBeNull();
+
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+    });
+
+    it('can distinguish a permanently removed video from an ordinary lookup miss', async () => {
+      const gone = () => new Response('Gone', { status: 410 });
+      vi.mocked(global.fetch).mockResolvedValueOnce(gone());
+      await expect(fetchVideoById(API_URL, 'removed')).resolves.toBeNull();
+
+      vi.mocked(global.fetch).mockResolvedValueOnce(gone());
+      await expect(fetchVideoById(API_URL, 'removed', undefined, undefined, {
+        throwOnGone: true,
+      })).rejects.toMatchObject({ statusCode: 410 });
+    });
+
+    it.each([401, 403, 451])('reports a definitive denial (%s) to a caller that asks for errors', async (status) => {
+      vi.mocked(global.fetch).mockResolvedValueOnce(new Response('Denied', { status }));
+      await expect(fetchVideoById(API_URL, 'denied', undefined, undefined, {
+        throwOnError: true,
+      })).rejects.toMatchObject({ statusCode: status });
+    });
+
     it.each(['.', '..'])('skips the direct API path for the identifier %s', async (identifier) => {
       await expect(fetchVideoById(API_URL, identifier)).resolves.toBeNull();
       expect(global.fetch).not.toHaveBeenCalled();
@@ -559,6 +660,23 @@ describe('funnelcakeClient', () => {
       if (!raw) throw new Error('expected the direct lookup to succeed');
       const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
       expect(transformFunnelcakeVideo(raw)?.hasYearInReviewTag).toBe(expected);
+    });
+
+    it.each(['image', 'thumb'])('keeps an episode thumbnail from a standalone %s tag', async (tag) => {
+      const thumbnail = 'https://media.example/episode.jpg';
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id: 'c'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [
+            ['d', 'episode'],
+            ['imeta', 'url https://media.example/episode.mp4', 'm video/mp4'],
+            [tag, thumbnail],
+          ],
+        },
+        stats: {},
+      }));
+
+      await expect(fetchVideoById(API_URL, 'episode')).resolves.toMatchObject({ thumbnail });
     });
 
     it('allows the route lookup to use the mobile-parity timeout', async () => {
@@ -1616,6 +1734,118 @@ describe('funnelcakeClient', () => {
         .catch(e => e);
       expect(err503).toBeInstanceOf(Error);
       expect(err503).not.toBeInstanceOf(ArchiveLookupRejectedError);
+    });
+  });
+
+  describe('circuit breaker HTTP status filtering (#815)', () => {
+    it.each([400, 403, 404, 410, 422])(
+      'does not record a circuit-breaker failure on HTTP %i from funnelcakeRequest',
+      async (status) => {
+        (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+          ok: false,
+          status,
+          statusText: 'Client Error',
+          text: () => Promise.resolve('client error'),
+        });
+
+        await expect(searchProfiles(API_URL, { query: 'test' })).rejects.toMatchObject({
+          name: 'FunnelcakeApiError',
+          statusCode: status,
+        });
+
+        expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+        // The server answered, so a half-open probe that gets a 4xx closes the circuit
+        expect(recordFunnelcakeSuccess).toHaveBeenCalledWith(API_URL);
+      },
+    );
+
+    it.each([429, 500, 502, 503])(
+      'records a circuit-breaker failure on HTTP %i from funnelcakeRequest',
+      async (status) => {
+        (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+          ok: false,
+          status,
+          statusText: 'Server Error',
+          text: () => Promise.resolve('server error'),
+        });
+
+        await expect(searchProfiles(API_URL, { query: 'test' })).rejects.toMatchObject({
+          name: 'FunnelcakeApiError',
+          statusCode: status,
+        });
+
+        expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each(['fetchBulkUsers', 'fetchBulkVideoStats', 'fetchBulkVideos'] as const)(
+      'gives the recovery probe back when %s is cancelled',
+      async (name) => {
+        const client = await import('./funnelcakeClient');
+        const health = await import('./funnelcakeHealth');
+        const controller = new AbortController();
+        global.fetch = vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        })) as unknown as typeof fetch;
+
+        const request = client[name](API_URL, ['a'.repeat(64)], controller.signal);
+        controller.abort();
+
+        await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+        expect(health.releaseFunnelcakeProbe).toHaveBeenCalledWith(API_URL);
+        expect(health.recordFunnelcakeFailure).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['fetchBulkUsers', 'fetchBulkVideoStats', 'fetchBulkVideos'] as const)(
+      'counts a timeout of %s as a failure even when the engine reports a plain AbortError',
+      async (name) => {
+        const client = await import('./funnelcakeClient');
+        const health = await import('./funnelcakeHealth');
+        const timedOut = new AbortController();
+        timedOut.abort(new DOMException('Timed out', 'TimeoutError'));
+        const timeoutSpy = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(timedOut.signal);
+        (global.fetch as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new DOMException('Aborted', 'AbortError'));
+
+        try {
+          await expect(client[name](API_URL, ['a'.repeat(64)], new AbortController().signal))
+            .rejects.toMatchObject({ name: 'FunnelcakeApiError', isTimeout: true });
+          expect(health.recordFunnelcakeFailure).toHaveBeenCalledTimes(1);
+          expect(health.releaseFunnelcakeProbe).not.toHaveBeenCalled();
+        } finally {
+          timeoutSpy.mockRestore();
+        }
+      },
+    );
+
+    it('does not record circuit-breaker failures on 4xx in fetchBulkUsers, fetchBulkVideoStats, and fetchBulkVideos', async () => {
+      const { fetchBulkVideos } = await import('./funnelcakeClient');
+
+      (global.fetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({ ok: false, status: 400, statusText: 'Bad Request', text: () => Promise.resolve('bad') })
+        .mockResolvedValueOnce({ ok: false, status: 400, statusText: 'Bad Request', text: () => Promise.resolve('bad') })
+        .mockResolvedValueOnce({ ok: false, status: 404, statusText: 'Not Found', text: () => Promise.resolve('missing') });
+
+      await expect(fetchBulkUsers(API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ statusCode: 400 });
+      await expect(fetchBulkVideoStats(API_URL, ['vid1'.padEnd(64, '0')])).rejects.toMatchObject({ statusCode: 400 });
+      await expect(fetchBulkVideos(API_URL, ['vid1'.padEnd(64, '0')])).rejects.toMatchObject({ statusCode: 404 });
+
+      expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+    });
+
+    it('records circuit-breaker failures on 5xx and 429 in bulk endpoints', async () => {
+      const { fetchBulkVideos } = await import('./funnelcakeClient');
+
+      (global.fetch as ReturnType<typeof vi.fn>)
+        .mockResolvedValueOnce({ ok: false, status: 503, statusText: 'Service Unavailable', text: () => Promise.resolve('down') })
+        .mockResolvedValueOnce({ ok: false, status: 429, statusText: 'Too Many Requests', text: () => Promise.resolve('slow') })
+        .mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Internal Server Error', text: () => Promise.resolve('err') });
+
+      await expect(fetchBulkUsers(API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ statusCode: 503 });
+      await expect(fetchBulkVideoStats(API_URL, ['vid1'.padEnd(64, '0')])).rejects.toMatchObject({ statusCode: 429 });
+      await expect(fetchBulkVideos(API_URL, ['vid1'.padEnd(64, '0')])).rejects.toMatchObject({ statusCode: 500 });
+
+      expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(3);
     });
   });
 });

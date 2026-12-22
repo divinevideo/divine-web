@@ -7,6 +7,12 @@ import { cleanText, truncateText } from './ogTags.js';
 
 const DIVINE_ORIGINAL_BLOB_URL = /^https:\/\/media\.divine\.video\/([0-9a-f]{64})(?:\.[a-z0-9]+)?$/i;
 const WARN_ONLY_CONTENT_WARNING_LABELS = new Set(['flashing-lights', 'spoiler', 'misleading']);
+const OMITTED_HYDRATION_TAGS = new Set(['proofmode', 'device_attestation']);
+
+function compactEventTagsForHydration(tags) {
+  if (!Array.isArray(tags)) return [];
+  return tags.filter((tag) => Array.isArray(tag) && !OMITTED_HYDRATION_TAGS.has(tag[0]));
+}
 
 export function hasAnyContentWarning(tags) {
   if (!Array.isArray(tags)) return false;
@@ -64,6 +70,12 @@ export function progressive720pUrl(url) {
 // The d tag after the second colon may be empty or start with any character,
 // line breaks included; the SPA holds all of these to the author.
 const ADDRESSABLE_ROUTE_ID = /^\d+:[0-9a-f]{64}:/i;
+const HEX_PUBKEY = /^[0-9a-f]{64}$/i;
+
+/** Whether `value` is a 64-character hex Nostr pubkey. */
+export function isValidAuthorPubkey(value) {
+  return typeof value === 'string' && HEX_PUBKEY.test(value);
+}
 
 /** Percent-decode a raw path segment, keeping it as written if it is malformed. */
 export function decodeRouteId(rawId) {
@@ -132,13 +144,27 @@ export function addressableVideoLookup(rawId) {
 }
 
 /**
- * Whether the event Funnelcake returned for `addressableVideoLookup(...)` is
- * the one the route names. `event` carries `id`, `pubkey`, `kind` and `dTag`.
+ * The lookup for a plain `/video/{id}?author={hex}` link (#778). The ID is an
+ * event ID or a d tag, which another author's video can share, so the event
+ * must also be by `author`, as in the app's `matchesVideoTarget`. Returns null
+ * when `author` is not a hex pubkey, or when the route names its own author.
+ */
+export function authorVideoLookup(rawId, author) {
+  if (!isValidAuthorPubkey(author) || isAddressableVideoRouteId(rawId)) return null;
+  const id = decodeRouteId(rawId);
+  return { lookupId: id, eventIdOrDTag: id, pubkey: author.toLowerCase() };
+}
+
+/**
+ * Whether the event Funnelcake returned for `addressableVideoLookup(...)` or
+ * `authorVideoLookup(...)` is the one the route names. `event` carries `id`, `pubkey`, `kind` and `dTag`.
  */
 export function matchesVideoLookup(lookup, event) {
   if (!lookup?.lookupId || !event) return false;
   if (lookup.eventId && event.id?.toLowerCase() !== lookup.eventId) return false;
   if (lookup.dTag !== undefined && event.dTag !== lookup.dTag) return false;
+  if (lookup.eventIdOrDTag !== undefined
+    && event.id !== lookup.eventIdOrDTag && event.dTag !== lookup.eventIdOrDTag) return false;
   if (lookup.kind != null && event.kind !== lookup.kind) return false;
   if (lookup.pubkey && event.pubkey?.toLowerCase() !== lookup.pubkey) return false;
   return true;
@@ -151,17 +177,124 @@ export function videoPageCanonicalUrl(videoId, isLegacyAlias) {
 export function parseImetaTag(tag) {
   if (!Array.isArray(tag) || tag[0] !== 'imeta') return {};
   const out = {};
-  for (let i = 1; i < tag.length; i++) {
-    const entry = tag[i];
-    if (typeof entry !== 'string') continue;
-    const space = entry.indexOf(' ');
-    if (space === -1) continue;
-    const key = entry.slice(0, space);
-    const value = entry.slice(space + 1);
-    if (!key || !value) continue;
+  const firstEntry = tag[1];
+  // Mirror src/lib/videoParser.ts: Format 1 uses space-separated "key value"
+  // elements; Format 2 uses separate key, value elements. Treat a bare
+  // malformed "url" entry followed by a "key value" pair (e.g. ['imeta', 'url', 'm video/mp4'])
+  // as Format 1 so empty entries are skipped cleanly.
+  const isMalformedBareUrlFormat1 =
+    firstEntry === 'url' && typeof tag[2] === 'string' && tag[2].includes(' ');
+  const isFormat1 =
+    (typeof firstEntry === 'string' && firstEntry.includes(' '))
+    || isMalformedBareUrlFormat1;
+
+  if (isFormat1) {
+    for (let i = 1; i < tag.length; i++) {
+      const entry = tag[i];
+      if (typeof entry !== 'string') continue;
+      const space = entry.indexOf(' ');
+      if (space === -1) continue;
+      const key = entry.slice(0, space);
+      const value = entry.slice(space + 1);
+      if (!key || !value) continue;
+      out[key] = value;
+    }
+    return out;
+  }
+
+  // Format 2: separate key, value elements — skip empty optional fields
+  // without rejecting the whole tag (mirrors src/lib/videoParser.ts).
+  for (let i = 1; i < tag.length; i += 2) {
+    const key = tag[i];
+    const value = tag[i + 1];
+    if (typeof key !== 'string' || typeof value !== 'string' || !key || !value) continue;
     out[key] = value;
   }
   return out;
+}
+
+function isValidVideoUrl(url) {
+  if (typeof url !== 'string' || !url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === 'vine.co' || parsed.hostname.endsWith('.vine.co')) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isHlsImeta(imeta) {
+  if (!imeta?.url) return false;
+  return /^[^?#]*\.m3u8(?:[?#]|$)/i.test(imeta.url)
+    || /^application\/(?:vnd\.apple\.|x-)?mpegurl$/i.test(imeta.m || '');
+}
+
+/**
+ * Select the primary imeta entry using the same ranking as client-side
+ * `extractVideoMetadata()` in `src/lib/videoParser.ts`, then backfill missing
+ * non-URL metadata from remaining imeta tags so edge SSR hydration and client
+ * background revalidation agree on `video_url` and `thumbnail`.
+ */
+function selectVideoImeta(tags) {
+  if (!Array.isArray(tags)) return {};
+  const parsedImetas = [];
+  for (const tag of tags) {
+    if (Array.isArray(tag) && tag[0] === 'imeta') {
+      parsedImetas.push(parseImetaTag(tag));
+    }
+  }
+  if (parsedImetas.length === 0) return {};
+
+  let best = null;
+  let bestScore = -1;
+  for (const imeta of parsedImetas) {
+    if (!isValidVideoUrl(imeta.url)) continue;
+    if (typeof imeta.m === 'string' && imeta.m.toLowerCase().startsWith('audio/')) continue;
+
+    const hlsUrl = isHlsImeta(imeta) ? imeta.url : imeta.hls;
+    let score = 0;
+    if (imeta.url.includes('.mp4')) {
+      score = 100;
+    } else if (imeta.url.includes('.webm') || imeta.url.includes('.mov')) {
+      score = 90;
+    } else if (hlsUrl === imeta.url) {
+      score = 50;
+    } else {
+      score = 70;
+    }
+
+    if (hlsUrl) score += 10;
+    if (imeta.image) score += 5;
+    if (imeta.m) score += 2;
+
+    if (score > bestScore) {
+      bestScore = score;
+      best = imeta;
+    }
+  }
+
+  const merged = best ? { ...best } : {};
+  for (const imeta of parsedImetas) {
+    if (typeof imeta.m === 'string' && imeta.m.toLowerCase().startsWith('audio/')) continue;
+    // Mirror src/lib/videoParser.ts: rejected/invalid video URLs (e.g. retired vine.co)
+    // are ignored completely and never backfill poster, dim, blurhash, or hash.
+    if (imeta.url !== undefined && !isValidVideoUrl(imeta.url)) continue;
+    if (best && !isValidVideoUrl(imeta.url)) continue;
+    // Keep MIME type and blob SHA-256 hash strictly tied to the selected URL so
+    // an alternate rendition (e.g. HLS or WebM) never mislabels or mis-hashes
+    // the chosen progressive MP4 in embed or hydration output.
+    const sameUrl = !best || imeta.url === best.url;
+    if (sameUrl && !merged.m && imeta.m) merged.m = imeta.m;
+    if (sameUrl && !merged.x && imeta.x) merged.x = imeta.x;
+    if (!merged.dim && imeta.dim) merged.dim = imeta.dim;
+    if (!merged['image-dim'] && imeta['image-dim']) merged['image-dim'] = imeta['image-dim'];
+    if (!merged.blurhash && imeta.blurhash) merged.blurhash = imeta.blurhash;
+    if (!merged.image && imeta.image) merged.image = imeta.image;
+  }
+  return merged;
 }
 
 function parseDim(dim) {
@@ -196,8 +329,7 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
   const stats = result.stats || {};
   const getTag = (name) => event.tags?.find((t) => t[0] === name)?.[1];
 
-  const imetaTag = event.tags?.find((t) => t[0] === 'imeta');
-  const imeta = parseImetaTag(imetaTag);
+  const imeta = selectVideoImeta(event.tags);
 
   const [videoWidth, videoHeight] = parseDim(imeta.dim);
   const [imageW, imageH] = imeta['image-dim']
@@ -231,26 +363,56 @@ export function transformVideoApiResponse(result, { defaultOgImage = null } = {}
     || stats.moderation_status === 'age_restricted'
     || hasAgeRestrictedContentWarning(event.tags);
 
+  const authorName = cleanText(getTag('author')) || cleanText(stats.author_name) || '';
+  const authorAvatar = cleanText(stats.author_avatar) || '';
+  const originExternalId = getVineExternalId(event);
+  const platformTag = getTag('platform');
+  const dTag = getTag('d') || null;
+  const embeddedLikes = parsePositiveCount(stats.embedded_likes);
+  const embeddedComments = parsePositiveCount(stats.embedded_comments);
+  const embeddedReposts = parsePositiveCount(stats.embedded_reposts);
+  const views = parsePositiveCount(stats.views);
+
   return {
     id: typeof event.id === 'string' ? event.id : null,
+    pubkey: typeof event.pubkey === 'string' ? event.pubkey : null,
+    kind: typeof event.kind === 'number' ? event.kind : SHORT_VIDEO_KIND,
+    d_tag: dTag,
     title: title || 'Video on Divine',
+    rawTitle: title || null,
+    content: typeof event.content === 'string' ? event.content : '',
     description,
     thumbnail: imeta.image || defaultOgImage,
-    authorName: cleanText(getTag('author')) || cleanText(stats.author_name) || '',
-    authorAvatar: cleanText(stats.author_avatar) || '',
+    rawThumbnail: imeta.image || null,
+    authorName,
+    authorAvatar,
+    author_name: authorName,
+    author_avatar: authorAvatar,
     reactions: stats.reactions || 0,
     comments: stats.comments || 0,
-    reposts: parsePositiveCount(stats.reposts) || parsePositiveCount(stats.embedded_reposts),
+    reposts: parsePositiveCount(stats.reposts),
+    embedded_likes: embeddedLikes,
+    embedded_comments: embeddedComments,
+    embedded_reposts: embeddedReposts,
+    views,
     loops: parsePositiveCount(stats.embedded_loops) || parsePositiveCount(stats.loops) || parsePositiveCount(getTag('loops')) || parsePositiveCount(getTag('loop_count')),
     videoUrl: imeta.url || null,
+    video_url: imeta.url || null,
     videoMime: imeta.m || null,
     videoWidth: videoWidth || null,
     videoHeight: videoHeight || null,
     imageWidth: imageW || null,
     imageHeight: imageH || null,
-    originExternalId: getVineExternalId(event),
+    dim: imeta.dim || null,
+    blurhash: imeta.blurhash || null,
+    sha256: imeta.x || null,
+    platform: platformTag || (originExternalId ? 'vine' : undefined),
+    classic: originExternalId ? true : undefined,
+    proof: result.proof ?? stats.proof,
+    originExternalId,
     created_at: createdAt,
     age_restricted: ageRestricted,
     has_content_warning: hasAnyContentWarning(event.tags),
+    tags: compactEventTagsForHydration(event.tags),
   };
 }

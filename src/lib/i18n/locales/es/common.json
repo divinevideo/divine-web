@@ -166,7 +166,7 @@
   },
   "vineBadge": {
     "archived": "Archivado",
-    "tooltip": "Archivo original de Vine preservado del Internet Archive"
+    "tooltip": "Archivo original de Vine"
   },
   "videoCard": {
     "ariaHideSubtitles": "Ocultar subtítulos",
@@ -802,11 +802,11 @@
     "updateAccountButton": "Actualizar cuenta",
     "linkAccountButton": "Vincular cuenta",
     "proofInstructions": {
-      "github": "Crea un Gist público en GitHub con el texto de abajo y luego pega el ID del Gist.",
-      "twitter": "Publica un tweet con el texto de abajo y luego pega el ID del tweet de la URL.",
-      "mastodon": "Publica un toot con el texto de abajo y luego pega el ID de la publicación de la URL.",
+      "github": "Crea un Gist público en GitHub con el texto de abajo y luego pega el enlace del Gist.",
+      "twitter": "Publica un tweet con el texto de abajo y luego pega el enlace del tweet.",
+      "mastodon": "Publica un toot con el texto de abajo y luego pega el enlace de la publicación.",
       "telegram": "Envía un mensaje en un canal o grupo público con el texto de abajo y luego pega la ruta del mensaje (ej. nombrecanal/123).",
-      "bluesky": "Publica en Bluesky con el texto de abajo y luego pega la clave de registro (rkey) de la URL de la publicación.",
+      "bluesky": "Publica en Bluesky con el texto de abajo y luego pega el enlace de la publicación.",
       "discord": "Publica un mensaje con el texto de abajo, luego haz clic derecho en él y elige «Copiar enlace del mensaje». Una invitación a un servidor no puede demostrar a quién pertenece una cuenta. Introduce tu nombre de usuario de Discord: el de tu perfil, no tu nombre para mostrar."
     },
     "toastErrorTitle": "Error",
@@ -818,6 +818,7 @@
     "youtubeChannelPlaceholder": "@tucanal",
     "toastInvalidYouTubeChannel": "Escribe el @identificador de tu canal o su ID de canal (UC seguido de 22 caracteres).",
     "toastCannotDetermineUsername": "No se pudo determinar el nombre de usuario desde la URL",
+    "toastProofRejected": "Eso no cuadra. Revisa el enlace y el nombre de la cuenta, y vuelve a intentarlo.",
     "toastVerifiedTitle": "¡Verificada!",
     "toastLinkedTitle": "Vinculada",
     "toastUpdatedTitle": "Actualizada",

@@ -41,6 +41,23 @@ describe('ArchivePage', () => {
     expect(screen.getByRole('link', { name: /DMCA/i })).toHaveAttribute('href', '/dmca');
   });
 
+  it('credits ArchiveTeam and the Internet Archive for part of Vine without presenting them as the source of the restored set', () => {
+    render(
+      <MemoryRouter>
+        <ArchivePage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/raced to save part of Vine before the shutdown/i)).toBeVisible();
+    expect(screen.getByText(/With thanks to ArchiveTeam and the Internet Archive/i)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Bringing Vine Back' })).toBeVisible();
+    expect(screen.queryByText(/importing the preserved Vine archive/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/wherever the archive captured them/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/imported those preserved archives/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Preserved by ArchiveTeam and the Internet Archive/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/could only preserve what was reachable/i)).not.toBeInTheDocument();
+  });
+
   it('attributes Jack Dorsey’s quote and links to the Divine launch release', () => {
     render(
       <MemoryRouter>

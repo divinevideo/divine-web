@@ -166,7 +166,7 @@
   },
   "vineBadge": {
     "archived": "Diarsipkan",
-    "tooltip": "Arsip Vine asli yang dilestarikan dari Internet Archive"
+    "tooltip": "Arsip Vine asli"
   },
   "videoCard": {
     "ariaHideSubtitles": "Sembunyikan subtitle",
@@ -795,11 +795,11 @@
     "updateAccountButton": "Perbarui Akun",
     "linkAccountButton": "Tautkan Akun",
     "proofInstructions": {
-      "github": "Buat GitHub Gist publik berisi teks di bawah, lalu tempel ID Gist-nya.",
-      "twitter": "Post tweet berisi teks di bawah, lalu tempel ID Tweet dari URL.",
-      "mastodon": "Post toot berisi teks di bawah, lalu tempel ID Post dari URL.",
+      "github": "Buat GitHub Gist publik berisi teks di bawah, lalu tempel link Gist-nya.",
+      "twitter": "Post tweet berisi teks di bawah, lalu tempel link tweet-nya.",
+      "mastodon": "Post toot berisi teks di bawah, lalu tempel link post-nya.",
       "telegram": "Kirim pesan di channel/grup publik berisi teks di bawah, lalu tempel path pesan (mis. namachannel/123).",
-      "bluesky": "Post di Bluesky berisi teks di bawah, lalu tempel record key (rkey) dari URL post.",
+      "bluesky": "Post di Bluesky berisi teks di bawah, lalu tempel link post-nya.",
       "discord": "Post pesan berisi teks di bawah, lalu klik kanan pesan itu dan pilih “Copy Message Link” (salin tautan pesan). Undangan server tidak bisa membuktikan siapa pemilik sebuah akun. Masukkan username Discord kamu — yang ada di profilmu, bukan nama tampilanmu (Display Name)."
     },
     "toastErrorTitle": "Error",
@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@channelmu",
     "toastInvalidYouTubeChannel": "Masukkan @handle channel-mu atau ID channel-nya (UC diikuti 22 karakter).",
     "toastCannotDetermineUsername": "Tidak bisa menentukan username dari URL",
+    "toastProofRejected": "Itu tidak cocok. Cek link dan nama akunnya, lalu coba lagi.",
     "toastVerifiedTitle": "Terverifikasi!",
     "toastLinkedTitle": "Tertaut",
     "toastUpdatedTitle": "Diperbarui",

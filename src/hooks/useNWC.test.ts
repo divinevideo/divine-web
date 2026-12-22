@@ -248,4 +248,48 @@ describe('useNWC wallet SDK loading', () => {
         .rejects.toMatchObject({ outcome: 'failed', message: 'Couldn\'t load the wallet tools' });
     });
   });
+
+  describe('a payment its caller may still stop', () => {
+    const connection = { connectionString: URI, isConnected: true };
+
+    /** An SDK that loads only when the test says so, and records each payment request. */
+    function mockSlowSdk() {
+      const pay = vi.fn().mockResolvedValue({ preimage: 'preimage-123' });
+      let finishLoad!: () => void;
+      const loaded = new Promise((resolve) => {
+        finishLoad = () => resolve({ nwc: {}, LN: class { pay = pay; } });
+      });
+      vi.doMock('@getalby/sdk', () => loaded);
+      return { pay, finishLoad };
+    }
+
+    it('asks once the wallet tools have loaded, right before the request goes out', async () => {
+      const { pay, finishLoad } = mockSlowSdk();
+      const mayPay = vi.fn().mockResolvedValue(true);
+      const result = await loadHook();
+
+      const payment = result.current.sendPayment(connection, 'lnbc1invoice', { mayPay });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Still loading: an answer given now could be stale by the time it is sent.
+      expect(mayPay).not.toHaveBeenCalled();
+      finishLoad();
+
+      await expect(payment).resolves.toEqual({ preimage: 'preimage-123' });
+      expect(mayPay).toHaveBeenCalledTimes(1);
+      expect(mayPay.mock.invocationCallOrder[0]).toBeLessThan(pay.mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ['answers no', () => Promise.resolve(false)],
+      ['cannot answer', () => Promise.reject(new Error('check failed'))],
+    ])('sends nothing when the caller %s, and fails as known not paid', async (_label, answer) => {
+      const { pay, finishLoad } = mockSlowSdk();
+      const result = await loadHook();
+      finishLoad();
+
+      await expect(result.current.sendPayment(connection, 'lnbc1invoice', { mayPay: answer }))
+        .rejects.toMatchObject({ name: 'NwcPaymentError', outcome: 'failed' });
+      expect(pay).not.toHaveBeenCalled();
+    });
+  });
 });

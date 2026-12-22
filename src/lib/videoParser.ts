@@ -33,7 +33,7 @@ function isValidVideoUrl(url: string): boolean {
   }
 }
 
-function isHlsVideoUrl(url: string): boolean {
+export function isHlsVideoUrl(url: string): boolean {
   return /^[^?#]*\.m3u8(?:[?#]|$)/i.test(url);
 }
 

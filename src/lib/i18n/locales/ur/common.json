@@ -166,7 +166,7 @@
   },
   "vineBadge": {
     "archived": "آرکائیو شدہ",
-    "tooltip": "Internet Archive سے محفوظ اصل Vine آرکائیو"
+    "tooltip": "اصل Vine آرکائیو"
   },
   "videoCard": {
     "ariaHideSubtitles": "سب ٹائٹلز چھپائیں",
@@ -795,11 +795,11 @@
     "updateAccountButton": "اکاؤنٹ اپ ڈیٹ کریں",
     "linkAccountButton": "اکاؤنٹ منسلک کریں",
     "proofInstructions": {
-      "github": "نیچے دیا گیا متن شامل ایک عوامی GitHub Gist بنائیں، پھر Gist ID پیسٹ کریں۔",
-      "twitter": "نیچے دیا گیا متن شامل ٹویٹ پوسٹ کریں، پھر URL سے Tweet ID پیسٹ کریں۔",
-      "mastodon": "نیچے دیا گیا متن شامل toot پوسٹ کریں، پھر URL سے Post ID پیسٹ کریں۔",
+      "github": "نیچے دیا گیا متن شامل ایک عوامی GitHub Gist بنائیں، پھر Gist کا لنک پیسٹ کریں۔",
+      "twitter": "نیچے دیا گیا متن شامل ٹویٹ پوسٹ کریں، پھر ٹویٹ کا لنک پیسٹ کریں۔",
+      "mastodon": "نیچے دیا گیا متن شامل toot پوسٹ کریں، پھر پوسٹ کا لنک پیسٹ کریں۔",
       "telegram": "نیچے دیا گیا متن کسی عوامی چینل/گروپ میں بھیجیں، پھر پیغام کا پاتھ پیسٹ کریں (مثلاً channelname/123)۔",
-      "bluesky": "نیچے دیا گیا متن Bluesky پر پوسٹ کریں، پھر پوسٹ URL سے record key (rkey) پیسٹ کریں۔",
+      "bluesky": "نیچے دیا گیا متن Bluesky پر پوسٹ کریں، پھر پوسٹ کا لنک پیسٹ کریں۔",
       "discord": "نیچے دیا گیا متن شامل پیغام پوسٹ کریں، پھر اس پر دایاں کلک کریں اور \u2066«Copy Message Link»\u2069 (پیغام کا لنک کاپی کریں) منتخب کریں۔ سرور کا دعوت نامہ یہ ثابت نہیں کر سکتا کہ اکاؤنٹ کس کا ہے۔ اپنا Discord صارف نام درج کریں — وہ جو آپ کے پروفائل پر ہے، آپ کا ڈسپلے نام نہیں۔"
     },
     "toastErrorTitle": "خرابی",
@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "اپنے چینل کا @ہینڈل یا چینل ID درج کریں (UC کے بعد 22 حروف)۔",
     "toastCannotDetermineUsername": "URL سے صارف نام معلوم نہیں ہو سکا",
+    "toastProofRejected": "یہ درست نہیں نکلا۔ لنک اور اکاؤنٹ کا نام چیک کریں، پھر دوبارہ کوشش کریں۔",
     "toastVerifiedTitle": "تصدیق ہو گئی!",
     "toastLinkedTitle": "منسلک ہو گیا",
     "toastUpdatedTitle": "اپ ڈیٹ ہو گیا",

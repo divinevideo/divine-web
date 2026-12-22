@@ -166,7 +166,7 @@
   },
   "vineBadge": {
     "archived": "アーカイブ済み",
-    "tooltip": "Internet Archiveから保存されたオリジナルのVineアーカイブ"
+    "tooltip": "オリジナルのVineアーカイブ"
   },
   "videoCard": {
     "ariaHideSubtitles": "字幕を隠す",
@@ -795,11 +795,11 @@
     "updateAccountButton": "アカウントを更新",
     "linkAccountButton": "アカウントを連携",
     "proofInstructions": {
-      "github": "下のテキストを含む公開GitHub Gistを作成し、Gist IDを貼り付けてください。",
-      "twitter": "下のテキストを含むツイートを投稿し、URLからツイートIDを貼り付けてください。",
-      "mastodon": "下のテキストを含むtootを投稿し、URLから投稿IDを貼り付けてください。",
+      "github": "下のテキストを含む公開GitHub Gistを作成し、Gistのリンクを貼り付けてください。",
+      "twitter": "下のテキストを含むツイートを投稿し、ツイートのリンクを貼り付けてください。",
+      "mastodon": "下のテキストを含むtootを投稿し、投稿のリンクを貼り付けてください。",
       "telegram": "下のテキストを含むメッセージを公開チャンネル/グループに送信し、メッセージパス（例：channelname/123）を貼り付けてください。",
-      "bluesky": "下のテキストを含む投稿をBlueskyに行い、投稿URLからレコードキー（rkey）を貼り付けてください。",
+      "bluesky": "下のテキストを含む投稿をBlueskyに行い、投稿のリンクを貼り付けてください。",
       "discord": "下のテキストを含むメッセージを投稿し、そのメッセージを右クリックして「メッセージリンクをコピー」を選択してください。サーバーの招待リンクでは、アカウントの所有者を証明できません。Discordのユーザー名を入力してください。表示名ではなく、プロフィールに表示されるユーザー名です。"
     },
     "toastErrorTitle": "エラー",
@@ -811,6 +811,7 @@
     "youtubeChannelPlaceholder": "@yourchannel",
     "toastInvalidYouTubeChannel": "チャンネルの@ハンドル、またはチャンネルID（UCに続く22文字）を入力してください。",
     "toastCannotDetermineUsername": "URLからユーザー名を特定できませんでした",
+    "toastProofRejected": "確認できませんでした。リンクとアカウント名を確認して、もう一度お試しください。",
     "toastVerifiedTitle": "検証されました！",
     "toastLinkedTitle": "連携しました",
     "toastUpdatedTitle": "更新しました",
