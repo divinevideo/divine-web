@@ -17,6 +17,8 @@ import { useContentModeration } from '@/hooks/useModeration';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
 import { useFeedPerformanceInstrumentation } from '@/hooks/useFeedPerformanceInstrumentation';
 import { useProofModeEnrichment } from '@/hooks/useProofModeEnrichment';
+import { dedupeVideos } from '@/lib/funnelcakeTransform';
+import { hasAcceptedProof } from '@/lib/proofVerdict';
 import { Card, CardContent, type CardAccent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import InfiniteScroll from 'react-infinite-scroll-component';
@@ -135,16 +137,11 @@ export function VideoFeed({
   }, [dataSource, feedType]);
 
   // Flatten all pages into single array, deduplicating by pubkey:kind:d-tag
-  // (addressable event key per NIP-33, not just event ID)
+  // (addressable event key per NIP-33, not just event ID) while preserving
+  // stricter moderation flags and rejected proof verdicts from later pages.
   const dedupedVideos = useMemo(() => {
     const videos = data?.pages.flatMap(page => page.videos) ?? [];
-    const seen = new Set<string>();
-    return videos.filter(video => {
-      const key = `${video.pubkey}:${video.kind}:${video.vineId || video.id}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    return dedupeVideos(videos, video => `${video.pubkey}:${video.kind}:${video.vineId || video.id}`);
   }, [data]);
 
   // Enrich Funnelcake feed videos with ProofMode data via WebSocket
@@ -172,10 +169,7 @@ export function VideoFeed({
 
       // Filter for verified-only if enabled
       if (verifiedOnly) {
-        return video.proofMode &&
-               (video.proofMode.level === 'verified_mobile' ||
-                video.proofMode.level === 'verified_web' ||
-                video.proofMode.level === 'basic_proof');
+        return hasAcceptedProof(video);
       }
 
       return true;
