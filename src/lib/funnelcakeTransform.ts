@@ -203,6 +203,29 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
 }
 
 /**
+ * Deduplicate videos by key, preserving stricter moderation flags and any
+ * rejected proof verdict for the same event ID from later duplicate rows.
+ */
+export function dedupeVideos<T extends ParsedVideoData>(
+  videos: T[],
+  getKey: (video: T) => string = videoAddress,
+): T[] {
+  const indexByKey = new Map<string, number>();
+  const deduped: T[] = [];
+  for (const video of videos) {
+    const key = getKey(video);
+    const existingIndex = indexByKey.get(key);
+    if (existingIndex !== undefined) {
+      deduped[existingIndex] = mergeDuplicateRestrictions(deduped[existingIndex], video);
+      continue;
+    }
+    indexByKey.set(key, deduped.length);
+    deduped.push(video);
+  }
+  return deduped;
+}
+
+/**
  * Transform a Funnelcake API response to an array of ParsedVideoData
  */
 export function transformFunnelcakeResponse(response: FunnelcakeResponse | FunnelcakeVideoRaw[]): ParsedVideoData[] {
@@ -227,18 +250,7 @@ export function transformFunnelcakeResponse(response: FunnelcakeResponse | Funne
   // Deduplicate by pubkey:kind:d-tag (addressable event key per NIP-33)
   // The API may return duplicate rows for the same video; preserve stricter
   // moderation flags before dropping duplicates.
-  const indexByKey = new Map<string, number>();
-  const videos: ParsedVideoData[] = [];
-  for (const v of transformed) {
-    const key = videoAddress(v);
-    const existingIndex = indexByKey.get(key);
-    if (existingIndex !== undefined) {
-      videos[existingIndex] = mergeDuplicateRestrictions(videos[existingIndex], v);
-      continue;
-    }
-    indexByKey.set(key, videos.length);
-    videos.push(v);
-  }
+  const videos = dedupeVideos(transformed);
 
   if (videos.length < transformed.length) {
     debugLog(`[FunnelcakeTransform] Deduplicated ${transformed.length} → ${videos.length} videos`);

@@ -392,6 +392,32 @@ describe('VideoFeed', () => {
     expect([...shown]).toEqual(['no-answer', 'undecided', 'verified']);
   });
 
+  it('drops a video under Human Made when a later page rejects the same event', () => {
+    const base = {
+      id: 'same',
+      vineId: 'same-d',
+      pubkey: 'a'.repeat(64),
+      kind: 34236,
+      hashtags: [],
+      videoUrl: 'https://example.com/same.mp4',
+    };
+    mockUseVideoProvider.mockReturnValue({
+      data: {
+        pages: [
+          { videos: [{ ...base, proofMode: { level: 'verified_mobile' } }] },
+          { videos: [{ ...base, proofVerdict: 'rejected' }] },
+        ],
+      },
+      fetchNextPage: vi.fn(), hasNextPage: false, isLoading: false,
+      error: null, refetch: vi.fn(), fetchedCount: 2, dataSource: 'funnelcake',
+    });
+    mockVideoCardWithMetrics.mockClear();
+
+    render(<MemoryRouter><VideoFeed feedType="discovery" verifiedOnly /></MemoryRouter>);
+
+    expect(mockVideoCardWithMetrics).not.toHaveBeenCalled();
+  });
+
   it('renders a compilation launcher for eligible feed-backed sources', async () => {
     const user = userEvent.setup();
 

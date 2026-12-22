@@ -137,6 +137,14 @@ describe('resolveVideoProof', () => {
     });
     expect(resolveVideoProof(TAG_PROOF, undefined)).toEqual({ proofMode: TAG_PROOF });
   });
+
+  it.each(['verified', 'present', 'unknown'])('handles null checks without throwing (%s)', (status) => {
+    const nullChecks = { status, version: 1, checks: null } as unknown as FunnelcakeProofSummary;
+
+    const result = resolveVideoProof(TAG_PROOF, nullChecks);
+    expect(result.proofVerdict).toBe(status === 'verified' ? 'verified' : 'undecided');
+    expect(result.proofMode?.deviceAttestation).toBe('attest-token');
+  });
 });
 
 describe('getAcceptedProof', () => {

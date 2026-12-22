@@ -94,8 +94,9 @@ function resolveUndecidedProof(
  */
 function mergeProofParts(
   tagProof: ProofModeData | undefined,
-  checks: FunnelcakeProofChecks = {},
+  checks?: FunnelcakeProofChecks | null,
 ): Omit<ProofModeData, 'level'> {
+  const safeChecks = checks ?? {};
   const mergePart = (tagValue?: string, present?: boolean | null, valid?: boolean | null) => {
     if (valid === false) return undefined;
     return tagValue ?? (present ? SUMMARY_PRESENT : undefined);
@@ -104,24 +105,24 @@ function mergeProofParts(
   return {
     manifest: mergePart(
       tagProof?.manifest,
-      checks.proofmode_present && checks.proofmode_parse_ok,
-      checks.proofmode_parse_ok,
+      safeChecks.proofmode_present && safeChecks.proofmode_parse_ok,
+      safeChecks.proofmode_parse_ok,
     ),
-    manifestData: checks.proofmode_parse_ok === false ? undefined : tagProof?.manifestData,
+    manifestData: safeChecks.proofmode_parse_ok === false ? undefined : tagProof?.manifestData,
     deviceAttestation: mergePart(
       tagProof?.deviceAttestation,
-      checks.device_attestation_present,
-      checks.device_attestation_valid,
+      safeChecks.device_attestation_present,
+      safeChecks.device_attestation_valid,
     ),
     pgpFingerprint: mergePart(
       tagProof?.pgpFingerprint,
-      checks.pgp_signature_present,
-      checks.pgp_signature_valid,
+      safeChecks.pgp_signature_present,
+      safeChecks.pgp_signature_valid,
     ),
     c2paManifestId: mergePart(
       tagProof?.c2paManifestId,
-      checks.c2pa_manifest_present,
-      checks.c2pa_manifest_valid,
+      safeChecks.c2pa_manifest_present,
+      safeChecks.c2pa_manifest_valid,
     ),
   };
 }
