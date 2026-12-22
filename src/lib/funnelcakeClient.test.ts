@@ -762,6 +762,31 @@ describe('funnelcakeClient', () => {
       const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
       expect(transformFunnelcakeVideo(raw!)?.ageRestricted).toBe(true);
     });
+
+    it.each([
+      ['at the top level', { proof: { status: 'invalid', version: 1, checks: {} }, stats: {} }, 'rejected'],
+      ['in stats', { stats: { proof: { status: 'invalid', version: 1, checks: {} } } }, 'rejected'],
+      ['nowhere', { stats: {} }, undefined],
+    ])('keeps the backend answer about the proof when it stands %s', async (_label, answer, verdict) => {
+      vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
+        event: {
+          id: 'd'.repeat(64), pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
+          tags: [
+            ['d', 'clip'],
+            ['imeta', 'url https://media.example/clip.mp4', 'm video/mp4'],
+            ['verification', 'verified_mobile'],
+          ],
+        },
+        ...answer,
+      }));
+
+      const raw = await fetchVideoById(API_URL, 'clip');
+      if (!raw) throw new Error('expected the direct lookup to succeed');
+      const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
+      const video = transformFunnelcakeVideo(raw);
+      expect(video?.proofVerdict).toBe(verdict);
+      expect(video?.proofMode?.level).toBe(verdict ? undefined : 'verified_mobile');
+    });
   });
 
   describe('notification auth requests', () => {

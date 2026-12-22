@@ -2,11 +2,12 @@
 // ABOUTME: Bridges the gap between REST API data and existing video display components
 
 import { parseByteArrayId } from './funnelcakeClient';
-import type { ParsedVideoData, ProofModeData, ProofModeLevel } from '@/types/video';
+import type { ParsedVideoData } from '@/types/video';
 import type { FunnelcakeVideoRaw, FunnelcakeResponse } from '@/types/funnelcake';
 import { debugLog } from './debug';
 import { getProofModeData, getVineId, hasYearInReviewVideoTag } from './videoParser';
 import { extractSha256FromVideoUrl, normalizeSha256 } from './videoVerification';
+import { resolveVideoProof } from '@/lib/proofVerdict';
 import { extractHashtagsFromTags } from '@/lib/hashtag';
 import { videoAddress } from '@/lib/videoAddress';
 import { getVideoStickerFields } from '@/lib/videoStickers';
@@ -67,66 +68,6 @@ export function parseFullEvent(raw: FunnelcakeVideoRaw, id: string, pubkey: stri
   } as NostrEvent;
 }
 
-function isProofModeLevel(level: string): level is ProofModeLevel {
-  return level === 'verified_mobile' ||
-    level === 'verified_web' ||
-    level === 'basic_proof' ||
-    level === 'unverified';
-}
-
-/**
- * Sentinel stored in ProofModeData component fields when the data comes from a
- * compact proof summary. A summary only says "this component exists and did
- * not fail verification" — it carries no real manifest JSON, fingerprint, or
- * attestation token. These values are presence markers only and MUST NOT be
- * rendered verbatim in UI (e.g. ProofModeBadge's showDetails popover).
- */
-const SUMMARY_PRESENT = 'summary:present';
-
-function proofSummaryToProofMode(raw: FunnelcakeVideoRaw): ProofModeData | undefined {
-  if (!raw.proof || raw.proof.status === 'unknown' || raw.proof.status === 'invalid') return undefined;
-
-  const checks = raw.proof.checks ?? {};
-  const manifest = checks.proofmode_present && checks.proofmode_parse_ok === true
-    ? SUMMARY_PRESENT
-    : undefined;
-  const deviceAttestation = checks.device_attestation_present && checks.device_attestation_valid !== false
-    ? SUMMARY_PRESENT
-    : undefined;
-  const pgpFingerprint = checks.pgp_signature_present && checks.pgp_signature_valid !== false
-    ? SUMMARY_PRESENT
-    : undefined;
-  const c2paManifestId = checks.c2pa_manifest_present && checks.c2pa_manifest_valid !== false
-    ? SUMMARY_PRESENT
-    : undefined;
-
-  // A summary with no usable components carries nothing worth badging — even
-  // a (contradictory) 'verified' status over an all-failed checklist.
-  if (!manifest && !deviceAttestation && !pgpFingerprint && !c2paManifestId) {
-    return undefined;
-  }
-
-  const isVerified = raw.proof.status === 'verified';
-  const summaryLevel = raw.proof.level && isProofModeLevel(raw.proof.level)
-    ? raw.proof.level
-    : undefined;
-  // Only a 'verified' status can earn a verified_* badge. Cap anything else to
-  // basic_proof — the same fallback used when present/partial summaries omit
-  // the level entirely.
-  const cappedLevel = !isVerified && (summaryLevel === 'verified_mobile' || summaryLevel === 'verified_web')
-    ? 'basic_proof'
-    : summaryLevel;
-  const level: ProofModeLevel = cappedLevel ?? (isVerified ? 'verified_web' : 'basic_proof');
-
-  return {
-    level,
-    manifest,
-    deviceAttestation,
-    pgpFingerprint,
-    c2paManifestId,
-  };
-}
-
 /**
  * Transform a single Funnelcake video to ParsedVideoData format.
  *
@@ -150,20 +91,6 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
 
   const fullEvent = parseFullEvent(raw, id, pubkey);
   const fullEventProofMode = fullEvent ? getProofModeData(fullEvent) : undefined;
-  const summaryProofMode = proofSummaryToProofMode(raw);
-  // When edge hydration trims bulky `proofmode` / `device_attestation` tags
-  // while keeping compact tags and `raw.proof`, merge presence markers from
-  // `summaryProofMode` so the verification checklist stays intact.
-  const mergedProofMode = fullEventProofMode && summaryProofMode
-    ? {
-        ...summaryProofMode,
-        ...fullEventProofMode,
-        manifest: fullEventProofMode.manifest ?? summaryProofMode.manifest,
-        deviceAttestation: fullEventProofMode.deviceAttestation ?? summaryProofMode.deviceAttestation,
-        pgpFingerprint: fullEventProofMode.pgpFingerprint ?? summaryProofMode.pgpFingerprint,
-        c2paManifestId: fullEventProofMode.c2paManifestId ?? summaryProofMode.c2paManifestId,
-      }
-    : (fullEventProofMode ?? summaryProofMode);
 
   // Thin list payloads can omit the top-level d_tag while still carrying the
   // event's tags, so read those before giving up on the coordinate.
@@ -236,8 +163,8 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
     ...getVideoStickerFields(fullEvent?.tags),
     ...getContentWarningFields(fullEvent?.tags),
 
-    // ProofMode data - merge parsed event tags with compact proof summary fallbacks
-    proofMode: mergedProofMode,
+    // ProofMode data - the backend's answer in `raw.proof` outranks the event tags
+    ...resolveVideoProof(fullEventProofMode, raw.proof),
 
     // Empty reposts array (Funnelcake doesn't return individual reposts)
     reposts: [],
@@ -250,8 +177,9 @@ export function transformFunnelcakeVideo(raw: FunnelcakeVideoRaw, options: { all
 }
 
 /**
- * Merge moderation restrictions from a duplicate row onto the surviving video
- * without changing object identity when nothing stricter is added.
+ * Merge moderation restrictions, and a rejected proof of the same event, from a
+ * duplicate row onto the surviving video without changing object identity when
+ * nothing stricter is added.
  */
 export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
   base: T,
@@ -262,9 +190,13 @@ export function mergeDuplicateRestrictions<T extends ParsedVideoData>(
     ? Array.from(new Set([...(base.contentWarnings ?? []), ...incoming.contentWarnings]))
     : base.contentWarnings;
   const warningsChanged = (mergedWarnings?.length ?? 0) !== (base.contentWarnings?.length ?? 0);
-  if (Boolean(base.ageRestricted) === mergedAgeRestricted && !warningsChanged) return base;
+  const proofRejected = incoming.id === base.id
+    && incoming.proofVerdict === 'rejected'
+    && base.proofVerdict !== 'rejected';
+  if (Boolean(base.ageRestricted) === mergedAgeRestricted && !warningsChanged && !proofRejected) return base;
   return {
     ...base,
+    ...(proofRejected ? { proofVerdict: incoming.proofVerdict, proofMode: undefined } : {}),
     ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
     ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
   };

@@ -15,7 +15,9 @@ export interface FunnelcakeProofChecks {
 }
 
 export interface FunnelcakeProofSummary {
-  status: 'unknown' | 'present' | 'invalid' | 'partial' | 'verified';
+  // 'unknown' | 'present' | 'invalid' | 'verified'; open-ended because
+  // getProofVerdict (src/lib/proofVerdict.ts) reads any new value as a rejection
+  status: string;
   level?: string;
   checked_at?: number;
   version: number;

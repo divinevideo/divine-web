@@ -17,6 +17,7 @@ import { useContentModeration } from '@/hooks/useModeration';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
 import { useFeedPerformanceInstrumentation } from '@/hooks/useFeedPerformanceInstrumentation';
 import { useProofModeEnrichment } from '@/hooks/useProofModeEnrichment';
+import { hasAcceptedProof } from '@/lib/proofVerdict';
 import { Card, CardContent, type CardAccent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import InfiniteScroll from 'react-infinite-scroll-component';
@@ -172,10 +173,7 @@ export function VideoFeed({
 
       // Filter for verified-only if enabled
       if (verifiedOnly) {
-        return video.proofMode &&
-               (video.proofMode.level === 'verified_mobile' ||
-                video.proofMode.level === 'verified_web' ||
-                video.proofMode.level === 'basic_proof');
+        return hasAcceptedProof(video);
       }
 
       return true;
