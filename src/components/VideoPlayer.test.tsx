@@ -692,8 +692,8 @@ describe('VideoPlayer', () => {
       const { useAdultVerification } = await import('@/hooks/useAdultVerification');
       const restoreVerification = vi.mocked(useAdultVerification).getMockImplementation();
       const verification = useAdultVerification();
-      // Restored in `finally`: withImplementation leaves the override in place when its
-      // callback rejects, which would fail every later test along with this one.
+      // Restored in `finally` rather than with withImplementation, which skips its reset
+      // when the callback rejects, so a failure cannot leak the override into later tests.
       vi.mocked(useAdultVerification).mockImplementation(() => ({ ...verification, isVerified: true }));
       hlsTestState.isSupported.mockReturnValue(true);
       const onError = vi.fn();
