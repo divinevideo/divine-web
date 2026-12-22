@@ -656,6 +656,74 @@ describe('VideoPlayer', () => {
       }
     });
 
+    it('falls back at the deadline when the element still has an error, even with data', async () => {
+      hlsTestState.isSupported.mockReturnValue(true);
+      const onError = vi.fn();
+      const hlsUrl = 'https://example.com/errored-with-data.m3u8';
+      const mp4 = 'https://example.com/errored-with-data.mp4';
+      const { container } = render(
+        <VideoPlayer videoId="errored-with-data" src={mp4} hlsUrl={hlsUrl} onError={onError} />
+      );
+      await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+      const video = getVideo(container);
+      Object.defineProperty(video, 'error', {
+        configurable: true,
+        value: { code: 3, message: 'Decode failed' },
+      });
+      Object.defineProperty(video, 'readyState', {
+        configurable: true,
+        value: HTMLMediaElement.HAVE_CURRENT_DATA,
+      });
+
+      vi.useFakeTimers();
+      try {
+        fireEvent.error(video);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+        expect(video.getAttribute('src')).toBe(mp4);
+        expect(onError).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the verified age gate when hls.js refuses the stream during the grace period', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const restoreVerification = vi.mocked(useAdultVerification).getMockImplementation();
+      const verification = useAdultVerification();
+      // Restored in `finally`: withImplementation leaves the override in place when its
+      // callback rejects, which would fail every later test along with this one.
+      vi.mocked(useAdultVerification).mockImplementation(() => ({ ...verification, isVerified: true }));
+      hlsTestState.isSupported.mockReturnValue(true);
+      const onError = vi.fn();
+      const hlsUrl = 'https://example.com/refused-during-wait.m3u8';
+      try {
+        const { container } = render(
+          <VideoPlayer videoId="refused-during-wait" src={hlsUrl} hlsUrl={hlsUrl} onError={onError} />
+        );
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        const video = getVideo(container);
+        const hls = hlsTestState.instances[0];
+        Object.defineProperty(video, 'error', {
+          configurable: true,
+          value: { code: 4, message: 'No supported source' },
+        });
+
+        vi.useFakeTimers();
+        fireEvent.error(video);
+        act(() => hls.handlers.hlsError[0]('hlsError', { response: { code: 403 } }));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000);
+        });
+        expect(onError).not.toHaveBeenCalled();
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+        if (restoreVerification) vi.mocked(useAdultVerification).mockImplementation(restoreVerification);
+      }
+    });
+
     it('still waits when hls.js hands over to the MP4 during the media check', async () => {
       hlsTestState.isSupported.mockReturnValue(true);
       const base = `https://media.divine.video/${'be'.repeat(32)}`;
