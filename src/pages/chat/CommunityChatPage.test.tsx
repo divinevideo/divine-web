@@ -9,13 +9,10 @@ import { bytesToHex } from '@/lib/chat/concord-core/derive';
 import { buildBundleEvent, buildInviteUrl } from '@/lib/chat/concord-core/invite';
 import { buildBanlistEdition, buildChannelEdition, buildMetadataEdition, currentControlWriteGroup, sealEdition, sealDissolved } from '@/lib/chat/concord-core/control';
 import { useCommunityChat } from '@/hooks/useCommunityChat';
-import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
 import { messageRumor } from '@/lib/chat/protocol';
 import { foldCommunity, publicChannels } from '@/lib/chat/community';
 import { sealRumor, wrapSeal } from '@/lib/chat/concord-core/stream';
 import { CommunityChatPage } from './CommunityChatPage';
-
-vi.mock('@/hooks/useBatchedAuthors', () => ({ useBatchedAuthors: vi.fn(() => ({ data: undefined })) }));
 
 function render(element: Parameters<typeof renderComponent>[0]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -30,7 +27,7 @@ class FixtureSocket {
   frames: unknown[][] = [];
   requests = new Map<string, { authors?: string[] }>();
   readyState = 0; onopen?: () => void; onclose?: () => void; onmessage?: (event: { data: string }) => void;
-  constructor(_url: string) { FixtureSocket.instances.push(this); queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
+  constructor(readonly url: string) { FixtureSocket.instances.push(this); queueMicrotask(() => { this.readyState = 1; this.onopen?.(); }); }
   emit(frame: unknown[]) { this.onmessage?.({ data: JSON.stringify(frame) }); }
   send(data: string) {
     const frame = JSON.parse(data); this.frames.push(frame);
@@ -54,12 +51,18 @@ class FixtureSocket {
   close() { this.readyState = 3; this.onclose?.(); }
 }
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); FixtureSocket.data = fixture; FixtureSocket.instances = []; FixtureSocket.acceptPublications = false; FixtureSocket.refuseNextChannelRead = false; });
+/** Room authors' keys may only go to the room's own relays. */
+function expectOnlyRoomRelays() {
+  expect(fetch).not.toHaveBeenCalled();
+  expect(new Set(FixtureSocket.instances.map(socket => socket.url))).toEqual(new Set(['wss://relay.example']));
+}
 const sk = generateSecretKey();
 const signer = { signEvent: async (template: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(template, sk) };
 
 describe('real community page', () => {
   it('loads bridge channels and history and retains a refused send draft', async () => {
     vi.stubGlobal('WebSocket', FixtureSocket);
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('Unexpected request'))));
     const verified = vi.fn();
     render(<MemoryRouter><CommunityChatPage inviteUrl={fixture.inviteUrl} signer={signer} pubkey={getPublicKey(sk)} communityId={fixture.expected.communityId} channelId={fixture.expected.channels[0].id} onVerified={verified} /></MemoryRouter>);
     expect(await screen.findByText('Synthetic relay message', {}, { timeout: 10000 })).toBeInTheDocument();
@@ -72,7 +75,7 @@ describe('real community page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Message was not sent. Your draft is still here.')).toBeInTheDocument();
     expect(input).toHaveValue('preserve this message');
-    expect(useBatchedAuthors).not.toHaveBeenCalled();
+    expectOnlyRoomRelays();
   }, 15000);
   it('shows a failed real invite without demo communities or posting', async () => {
     const verified = vi.fn();
@@ -131,6 +134,7 @@ async function makeTestCommunity() {
 it('shows the latest signed room profile for a bridged message author', async () => {
   const { community, generalChannelId, inviteUrl, events } = await makeTestCommunity();
   vi.stubGlobal('WebSocket', FixtureSocket);
+  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('Unexpected request'))));
   const authorKey = generateSecretKey();
   const author = getPublicKey(authorKey);
   const [channel] = publicChannels(community, foldCommunity(community, events));
@@ -151,7 +155,7 @@ it('shows the latest signed room profile for a bridged message author', async ()
   expect(await screen.findByText('Current Discord name:')).toHaveAttribute('title', author);
   expect(screen.queryByText('Old Discord name:')).not.toBeInTheDocument();
   expect(screen.queryByText(`${author}:`)).not.toBeInTheDocument();
-  expect(useBatchedAuthors).not.toHaveBeenCalled();
+  expectOnlyRoomRelays();
 });
 
 it('keeps author names when a channel opened by name is reopened by ID', async () => {
