@@ -350,6 +350,41 @@ describe('NostrProvider', () => {
     expect(mocks.publishedByUrl.filter((event) => event.url === selectedRelay)).toHaveLength(2);
   });
 
+  it('keeps routing publishes to a preset after it leaves the custom relay list', async () => {
+    const primary = 'wss://relay.divine.video';
+    const preset = 'wss://relay.damus.io';
+    mocks.appContext.config = {
+      ...mocks.appContext.config,
+      relayUrls: [primary],
+      customRelayUrls: [preset],
+    };
+    let nostr: { event: (event: NostrEvent) => Promise<void> } | undefined;
+    function CaptureNostr() {
+      nostr = useContext(NostrContext)?.nostr;
+      return null;
+    }
+    const element = () => <NostrProvider><CaptureNostr /></NostrProvider>;
+    const { rerender } = render(element());
+    const reaction: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: 'b'.repeat(64),
+      created_at: 1_700_000_000,
+      kind: 7,
+      tags: [],
+      content: '+',
+      sig: 'c'.repeat(128),
+    };
+    await nostr!.event(reaction);
+    expect(mocks.publishedByUrl).toContainEqual({ url: preset, kind: 7 });
+    mocks.publishedByUrl.length = 0;
+
+    mocks.appContext.config = { ...mocks.appContext.config, customRelayUrls: [] };
+    rerender(element());
+    await nostr!.event(reaction);
+
+    expect(mocks.publishedByUrl).toContainEqual({ url: preset, kind: 7 });
+  });
+
   it('exposes pickTopN with the expected arity for the integration', () => {
     // The router passes (urls, n, kind?) to pickTopN. Verify the export
     // accepts this signature by calling it directly.

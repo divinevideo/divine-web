@@ -140,7 +140,9 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
 
       const closedUrls = new Set<string>();
       for (const oldUrl of oldEnabledRoutingUrls) {
-        if (!enabledRoutingUrls.includes(oldUrl)) {
+        const remainsEnabledPreset = !disabledPresetUrls.current.includes(oldUrl) &&
+          presetRelays?.some(({ url }) => url === oldUrl);
+        if (!enabledRoutingUrls.includes(oldUrl) && !remainsEnabledPreset) {
           if (closeRelay(pool.current, oldUrl, '[NostrProvider] Closing old relay connection:')) {
             closedUrls.add(oldUrl);
           }
@@ -174,6 +176,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
     config.customRelayUrls,
     config.disabledPresetUrls,
     enabledRoutingUrls,
+    presetRelays,
     queryClient,
   ]);
 
