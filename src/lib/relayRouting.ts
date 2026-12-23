@@ -27,7 +27,7 @@ export type ReqRouter = (filters: NostrFilter[]) => ReadonlyMap<string, NostrFil
 export type EventRouter = (event: NostrEvent) => string[];
 
 function enabledUrls(urls: string[], disabled: ReadonlySet<string>): string[] {
-  return urls.filter((url) => !disabled.has(url));
+  return urls.filter((url) => !disabled.has(relayUrlKey(url)));
 }
 
 function addFilters(
@@ -71,7 +71,7 @@ export function buildReqRouter(ctx: RoutingContext): ReqRouter {
       }
     }
 
-    const disabled = new Set(ctx.disabledPresetUrls ?? []);
+    const disabled = new Set(ctx.disabledPresetUrls?.map(relayUrlKey));
     const profileRelayUrls = enabledUrls(getRelayUrls(PROFILE_RELAYS), disabled);
 
     if (profileRelayFilters.length > 0) {
@@ -131,7 +131,7 @@ export function buildReqRouter(ctx: RoutingContext): ReqRouter {
       }
     }
 
-    if (result.size === 0 && ctx.relayUrl && (!hasListLookup || !disabled.has(ctx.relayUrl))) {
+    if (result.size === 0 && ctx.relayUrl && (!hasListLookup || !disabled.has(relayUrlKey(ctx.relayUrl)))) {
       result.set(ctx.relayUrl, filters);
     }
 

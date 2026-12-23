@@ -246,6 +246,21 @@ describe('buildReqRouter — kind-based routing', () => {
     }
   });
 
+  it('excludes a disabled preset alias from complete list reads', () => {
+    const disabled = 'wss://relay.damus.io';
+    const alias = `${disabled}/`;
+    const filter = { kinds: [30005], authors: ['a'.repeat(64)] };
+    const routes = buildReqRouter({
+      ...ctx,
+      customRelayUrls: [alias],
+      disabledPresetUrls: [disabled],
+    })([filter]);
+
+    expect(routes.has(disabled)).toBe(false);
+    expect(routes.has(alias)).toBe(false);
+    expect(routes.get(ctx.relayUrl)).toEqual([filter]);
+  });
+
   it('excludes disabled relays from list reads and preserves mixed query filters', () => {
     const disabledProfileRelay = getRelayUrls(PROFILE_RELAYS).find(url => url !== ctx.relayUrl)!;
     const listFilter: NostrFilter = { kinds: [30005], authors: ['a'.repeat(64)], '#d': ['fresh-list'] };

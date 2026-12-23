@@ -112,6 +112,23 @@ describe('AwaitableRelay', () => {
     }
   });
 
+  it('does not wake new sockets on repeated opening failures', async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    const result = relay.waitUntilOpen(controller.signal);
+    void result.catch(() => {});
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        latest().drop();
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      expect(FakeWebSocket.all).toHaveLength(1);
+    } finally {
+      controller.abort();
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects immediately when waiting on a relay that is already closed', async () => {
     expect(relay.isClosed).toBe(false);
     await relay.close();

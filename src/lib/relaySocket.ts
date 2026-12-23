@@ -1,11 +1,12 @@
 // ABOUTME: A relay connection that can be waited for, for events that must not be sent late
 // ABOUTME: The relay client keeps events sent while disconnected and can't take them back
 
-import { NRelay1 } from '@nostrify/nostrify';
+import { NRelay1, type NostrClientMsg } from '@nostrify/nostrify';
 import { WebsocketEvent } from 'websocket-ts';
 
 export class AwaitableRelay extends NRelay1 {
   private readonly closed = new AbortController();
+  private readonly socketChanges = new EventTarget();
 
   get isClosed(): boolean {
     return this.closed.signal.aborted;
@@ -14,6 +15,15 @@ export class AwaitableRelay extends NRelay1 {
   override close(): Promise<void> {
     this.closed.abort(new Error('Relay connection closed'));
     return super.close();
+  }
+
+  protected override send(message: NostrClientMsg): void {
+    const previous = this.socket;
+    try {
+      super.send(message);
+    } finally {
+      if (this.socket !== previous) this.socketChanges.dispatchEvent(new Event('replace'));
+    }
   }
 
   /**
@@ -28,32 +38,33 @@ export class AwaitableRelay extends NRelay1 {
     // A connection that dropped while nothing used it stays closed until the next message.
     // Closing a subscription that doesn't exist counts as one, but sends nothing.
     this.send(['CLOSE', 'reconnect']);
-    combined.throwIfAborted();
+    return this.waitForConnectedSocket(combined);
+  }
+
+  private async waitForConnectedSocket(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
     const { socket } = this;
     if (socket.readyState === WebSocket.OPEN) return;
     await new Promise<void>((resolve, reject) => {
       const cleanup = () => {
-        socket.removeEventListener(WebsocketEvent.open, onOpen);
-        socket.removeEventListener(WebsocketEvent.close, onClose);
-        combined.removeEventListener('abort', onAbort);
+        socket.removeEventListener(WebsocketEvent.open, onSocketChange);
+        this.socketChanges.removeEventListener('replace', onSocketChange);
+        signal.removeEventListener('abort', onAbort);
       };
-      const onOpen = () => {
+      const onSocketChange = () => {
         cleanup();
         resolve();
       };
-      const onClose = () => {
-        // With no active subscriptions NRelay1 retires the wrapper. A
-        // reconnecting wrapper still delivers its own next open event.
-        if (socket.closedByUser) onOpen();
-      };
       const onAbort = () => {
         cleanup();
-        reject(combined.reason);
+        reject(signal.reason);
       };
-      socket.addEventListener(WebsocketEvent.open, onOpen);
-      socket.addEventListener(WebsocketEvent.close, onClose);
-      combined.addEventListener('abort', onAbort, { once: true });
+      socket.addEventListener(WebsocketEvent.open, onSocketChange);
+      this.socketChanges.addEventListener('replace', onSocketChange);
+      signal.addEventListener('abort', onAbort, { once: true });
     });
-    return this.waitUntilOpen(signal);
+    // Other traffic can wake a new wrapper. Following it keeps this wait
+    // bounded by the original signal without starting a reconnect loop.
+    return this.waitForConnectedSocket(signal);
   }
 }
