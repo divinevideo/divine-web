@@ -23,10 +23,11 @@ cannot infer Discord permissions from Concord channel names.
 Author names come from signed kind-0 profiles on the community's own relays.
 Viewing a room asks no other service about its authors. When those relays have
 no name for an author, the timeline shows one this browser already has from
-elsewhere in the app, unless the author has since removed it. Otherwise it
-shows a generated name that stays the same for that account. The app publishes
-profiles to its general relays, not to the community's, so a member can appear
-under a generated name to people who have not seen their profile in the app.
+elsewhere in the app, unless that name is known to be older than the author's
+profile on the community's relays. Failing that, it shows a generated name that
+stays the same for that account. The app publishes profiles to its general
+relays, not to the community's, so a member can appear under a generated name
+to people who have not seen their profile in the app.
 
 Sends use the current channel stream and epoch, the existing account signer,
 and encrypted seals. Before its first send in an epoch the account publishes an
