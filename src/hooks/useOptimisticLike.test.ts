@@ -1230,5 +1230,112 @@ describe('useOptimisticLike', () => {
         likeEventId: 'signed-like-id',
       });
     });
+
+    it.each([false, true])(
+      'rechecks a live like cached while checking deletion of a preset like (newLikeDeleted: %s)',
+      async (newLikeDeleted) => {
+        const { queryClient, Wrapper } = createHarness();
+        source.builtInRelayUrls = ['wss://built-in.example'];
+        queryClient.setQueryData(metricsKey(VINE_ID), { likeCount: 4 });
+        const video = { id: VIDEO_ID, pubkey: AUTHOR_PK, vineId: VINE_ID };
+        const deletedPresetLike = { ...likeOnRelay, id: 'deleted-preset-like' };
+        const concurrentLiveLike = { ...likeOnRelay, id: 'concurrent-live-like' };
+
+        // Built-in preset returns an older deleted reaction `A`.
+        nostrQuery.mockImplementation(async ([filter]) =>
+          filter.kinds?.includes(7) ? [deletedPresetLike] : [],
+        );
+
+        let releaseDeletionCheck!: () => void;
+        let deletionCheckStarted!: () => void;
+        const waitingOnDeletionCheck = new Promise<void>((resolve) => {
+          deletionCheckStarted = resolve;
+        });
+
+        let mainKind7Reads = 0;
+        let checkedNewLikeDeletion = false;
+        mainRelay.read.mockImplementation(async ([filter]) => {
+          if (filter.kinds.includes(7)) {
+            mainKind7Reads += 1;
+            // Tap's initial read returns empty; concurrent refresh later sees `B`.
+            return mainKind7Reads === 1 ? [] : [concurrentLiveLike];
+          }
+          if (filter.kinds.includes(5)) {
+            const ids: string[] = filter['#e'] ?? [];
+            if (ids.includes(deletedPresetLike.id)) {
+              deletionCheckStarted();
+              await new Promise<void>((resolve) => {
+                releaseDeletionCheck = resolve;
+              });
+              return [{
+                ...likeOnRelay,
+                id: 'del-preset-like',
+                kind: 5,
+                tags: [['e', deletedPresetLike.id], ['k', '7']],
+              }];
+            }
+            if (ids.includes(concurrentLiveLike.id)) {
+              // First kind-5 read is from the concurrent refresh (not deleted yet);
+              // second is from findLikeBeforePublish rechecking `B`.
+              const isRecheck = checkedNewLikeDeletion;
+              checkedNewLikeDeletion = true;
+              if (isRecheck && newLikeDeleted) {
+                return [{
+                  ...likeOnRelay,
+                  id: 'del-live-like',
+                  kind: 5,
+                  tags: [['e', concurrentLiveLike.id], ['k', '7']],
+                }];
+              }
+            }
+          }
+          return [];
+        });
+
+        const { result } = renderHook(() => useOptimisticLike(), { wrapper: Wrapper });
+
+        let tapPromise!: Promise<void>;
+        act(() => {
+          tapPromise = result.current.toggleLike(TAP);
+        });
+
+        // Wait until findLikeBeforePublish is in flight inside withoutDeleted([A]).
+        await waitingOnDeletionCheck;
+
+        // While withoutDeleted([A]) is in flight, a background refresh caches live like `B`.
+        await act(async () => {
+          await queryClient.fetchQuery({
+            ...videoUserInteractionsQuery(source as unknown as InteractionSource, video, VIEWER_PK),
+            staleTime: 0,
+          });
+        });
+        expect(queryClient.getQueryData(interactionsKey())).toMatchObject({
+          hasLiked: true,
+          likeEventId: concurrentLiveLike.id,
+        });
+
+        // Now withoutDeleted([A]) resolves showing `A` was deleted.
+        await act(async () => {
+          releaseDeletionCheck();
+          await tapPromise;
+        });
+
+        if (newLikeDeleted) {
+          expect(publishAsync).toHaveBeenCalledTimes(1);
+          expect(publishAsync).toHaveBeenCalledWith(expect.objectContaining({ kind: 7 }));
+          expect(queryClient.getQueryData(interactionsKey())).toMatchObject({
+            hasLiked: true,
+            likeEventId: 'signed-like-id',
+          });
+        } else {
+          expect(publishAsync).not.toHaveBeenCalled();
+          expect(queryClient.getQueryData(interactionsKey())).toMatchObject({
+            hasLiked: true,
+            likeEventId: concurrentLiveLike.id,
+          });
+          expect(queryClient.getQueryData(metricsKey(VINE_ID))).toMatchObject({ likeCount: 4 });
+        }
+      },
+    );
   });
 });

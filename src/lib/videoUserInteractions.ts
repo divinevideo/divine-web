@@ -218,20 +218,39 @@ export async function findLikeBeforePublish(
   client: QueryClient,
 ): Promise<string | null> {
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
-  const removedLikeIds = getRecentLikeAction(userPubkey, referenceOf(video))?.removedLikeIds ?? [];
   const everywhere = { main: mainRelayUrl, others: [...otherRelayUrls, ...builtInRelayUrls] };
   const remaining = checkedConfiguredRelays ? { main: null, others: builtInRelayUrls } : everywhere;
   const events = remaining.main || remaining.others.length
     ? await readOwnEvents(nostr, remaining, interactionFilters(userPubkey, [video]), signal)
     : [];
-  const ids = new Set(events.filter(event => isLike(event) && isAbout(event, video)).map(event => event.id));
-  const ownCached = client.getQueryData<UserInteractions>(videoUserInteractionsKey(video.id, userPubkey));
-  if (ownCached?.hasLiked && ownCached.likeEventId) ids.add(ownCached.likeEventId);
-  for (const id of likesOnOtherVersions(client, userPubkey, video)) ids.add(id);
-  for (const id of removedLikeIds) ids.delete(id);
-  // The main relay may have a deletion even when only an older record knows the ID.
-  const candidates = Array.from(ids, id => ({ id }));
-  return (await withoutDeleted(nostr, everywhere, userPubkey, candidates, signal))[0]?.id ?? null;
+
+  const checked = new Set<string>();
+  const collectUnchecked = (initialIds: Iterable<string> = []) => {
+    const removedLikeIds = new Set(getRecentLikeAction(userPubkey, referenceOf(video))?.removedLikeIds ?? []);
+    const next = new Set<string>();
+    const add = (id: string | null | undefined) => {
+      if (id && !checked.has(id) && !removedLikeIds.has(id)) next.add(id);
+    };
+    for (const id of initialIds) add(id);
+    const ownCached = client.getQueryData<UserInteractions>(videoUserInteractionsKey(video.id, userPubkey));
+    if (ownCached?.hasLiked) add(ownCached.likeEventId);
+    for (const id of likesOnOtherVersions(client, userPubkey, video)) add(id);
+    return Array.from(next, id => ({ id }));
+  };
+
+  let candidates = collectUnchecked(
+    events.filter(event => isLike(event) && isAbout(event, video)).map(event => event.id),
+  );
+  // Recheck cached IDs after each deletion lookup in case a background refresh
+  // cached a live like while `withoutDeleted` was in flight.
+  while (candidates.length > 0) {
+    for (const { id } of candidates) checked.add(id);
+    // The main relay may have a deletion even when only an older record knows the ID.
+    const live = await withoutDeleted(nostr, everywhere, userPubkey, candidates, signal);
+    if (live[0]?.id) return live[0].id;
+    candidates = collectUnchecked();
+  }
+  return null;
 }
 
 /**
