@@ -12,7 +12,7 @@ class Socket {
 }
 const signer = { signEvent: async (t: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(t, generateSecretKey()) };
 describe('real community relay', () => {
-  it('delivers verified profiles received before a disconnected history read', async () => {
+  it('delivers only verified profiles received before a disconnected history read', async () => {
     const socket = new Socket();
     const relay = new CommunityRelay('wss://relay.example', signer, () => socket);
     await relay.connect();
@@ -20,6 +20,7 @@ describe('real community relay', () => {
     const received: string[] = [];
     const read = relay.query([{ kinds: [0], authors: [profile.pubkey] }], undefined, event => received.push(event.id));
     const request = socket.sent.at(-1);
+    socket.emit(['EVENT', request?.[1], { ...profile, content: '{"name":"Forged name"}' }]);
     socket.emit(['EVENT', request?.[1], profile]);
     socket.close();
     await expect(read).rejects.toThrow('disconnected');

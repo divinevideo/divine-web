@@ -10,6 +10,7 @@ import { buildBundleEvent, buildInviteUrl } from '@/lib/chat/concord-core/invite
 import { buildBanlistEdition, buildChannelEdition, buildMetadataEdition, currentControlWriteGroup, sealEdition, sealDissolved } from '@/lib/chat/concord-core/control';
 import { useCommunityChat } from '@/hooks/useCommunityChat';
 import { messageRumor } from '@/lib/chat/protocol';
+import { genUserName } from '@/lib/genUserName';
 import { foldCommunity, publicChannels } from '@/lib/chat/community';
 import { sealRumor, wrapSeal } from '@/lib/chat/concord-core/stream';
 import { CommunityChatPage } from './CommunityChatPage';
@@ -131,22 +132,29 @@ async function makeTestCommunity() {
   return { community, generalChannelId, owner, ownerSigner, inviteUrl, events, control };
 }
 
+/** Puts one message from the author in the test community's only channel. */
+async function postMessage({ community, generalChannelId, events }: Awaited<ReturnType<typeof makeTestCommunity>>, authorKey: Uint8Array) {
+  const [channel] = publicChannels(community, foldCommunity(community, events));
+  const now = Math.floor(Date.now() / 1000);
+  const rumor = messageRumor({ author: getPublicKey(authorKey), channelId: bytesToHex(generalChannelId), epoch: 0, body: 'Hello from Discord', createdAt: now, ms: 0 });
+  const seal = await sealRumor({ ...rumor, id: rumor.id! }, 20013, channel.current.group, {
+    signEvent: async template => finalizeEvent(template, authorKey),
+  });
+  FixtureSocket.data.chatEvent = wrapSeal(seal, channel.current.group);
+  return { channel, now };
+}
+
 it('shows the latest signed room profile for a bridged message author', async () => {
-  const { community, generalChannelId, inviteUrl, events } = await makeTestCommunity();
+  const testCommunity = await makeTestCommunity();
+  const { community, inviteUrl } = testCommunity;
   vi.stubGlobal('WebSocket', FixtureSocket);
   vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('Unexpected request'))));
   const authorKey = generateSecretKey();
   const author = getPublicKey(authorKey);
-  const [channel] = publicChannels(community, foldCommunity(community, events));
-  const now = Math.floor(Date.now() / 1000);
-  const rumor = messageRumor({ author, channelId: bytesToHex(generalChannelId), epoch: 0, body: 'Hello from Discord', createdAt: now, ms: 0 });
-  const seal = await sealRumor({ ...rumor, id: rumor.id! }, 20013, channel.current.group, {
-    signEvent: async template => finalizeEvent(template, authorKey),
-  });
+  const { channel, now } = await postMessage(testCommunity, authorKey);
   const profile = (name: string, created_at: number) => finalizeEvent({
     kind: 0, tags: [], content: JSON.stringify({ name }), created_at,
   }, authorKey);
-  FixtureSocket.data.chatEvent = wrapSeal(seal, channel.current.group);
   FixtureSocket.data.profiles = [profile('Current Discord name', now), profile('Old Discord name', now - 1)];
 
   render(<MemoryRouter><CommunityChatPage inviteUrl={inviteUrl} signer={signer} pubkey={getPublicKey(sk)} communityId={community.idHex} channelId={channel.idHex} /></MemoryRouter>);
@@ -159,16 +167,11 @@ it('shows the latest signed room profile for a bridged message author', async ()
 });
 
 it('keeps author names when a channel opened by name is reopened by ID', async () => {
-  const { community, generalChannelId, inviteUrl, events } = await makeTestCommunity();
+  const testCommunity = await makeTestCommunity();
+  const { community, inviteUrl } = testCommunity;
   vi.stubGlobal('WebSocket', FixtureSocket);
   const authorKey = generateSecretKey();
-  const [channel] = publicChannels(community, foldCommunity(community, events));
-  const now = Math.floor(Date.now() / 1000);
-  const rumor = messageRumor({ author: getPublicKey(authorKey), channelId: bytesToHex(generalChannelId), epoch: 0, body: 'Hello from Discord', createdAt: now, ms: 0 });
-  const seal = await sealRumor({ ...rumor, id: rumor.id! }, 20013, channel.current.group, {
-    signEvent: async template => finalizeEvent(template, authorKey),
-  });
-  FixtureSocket.data.chatEvent = wrapSeal(seal, channel.current.group);
+  const { channel, now } = await postMessage(testCommunity, authorKey);
   FixtureSocket.data.profiles = [finalizeEvent({ kind: 0, tags: [], content: '{"name":"Discord name"}', created_at: now }, authorKey)];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const page = (channelId: string) => <QueryClientProvider client={client}><MemoryRouter>
@@ -183,6 +186,21 @@ it('keeps author names when a channel opened by name is reopened by ID', async (
   rerender(page(channel.idHex));
   expect(await screen.findByText('Discord name:')).toBeInTheDocument();
   expect(profileReads()).toBe(reads);
+});
+
+it('asks again about an unnamed author when the community changes', async () => {
+  const testCommunity = await makeTestCommunity();
+  const { community, owner, ownerSigner, inviteUrl, control } = testCommunity;
+  vi.stubGlobal('WebSocket', FixtureSocket);
+  const authorKey = generateSecretKey();
+  const { channel, now } = await postMessage(testCommunity, authorKey);
+  render(<MemoryRouter><CommunityChatPage inviteUrl={inviteUrl} signer={signer} pubkey={getPublicKey(sk)} communityId={community.idHex} channelId={channel.idHex} /></MemoryRouter>);
+  expect(await screen.findByText(`${genUserName(getPublicKey(authorKey))}:`)).toBeInTheDocument();
+
+  FixtureSocket.data.profiles = [finalizeEvent({ kind: 0, tags: [], content: '{"name":"Discord name"}', created_at: now }, authorKey)];
+  const ban = await sealEdition(buildBanlistEdition(community.id, [getPublicKey(generateSecretKey())], { actorPubkey: owner, version: 1n }), control, ownerSigner);
+  await act(async () => { for (const socket of FixtureSocket.instances) socket.push(ban); });
+  expect(await screen.findByText('Discord name:')).toBeInTheDocument();
 });
 
 it('closes sends on authenticated dissolution while an account signer is answering, preserving the draft', async () => {
