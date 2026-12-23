@@ -23,7 +23,7 @@ import { CreatePeopleListDialog } from '@/components/CreatePeopleListDialog';
 import { formatDistanceToNow } from '@/lib/dateFormat';
 import { getSafeProfileImage } from '@/lib/imageUtils';
 import type { VideoList as VideoListModel } from '@/lib/parseVideoListFromEvent';
-import { getSeriesCoverCoordinate } from '@/lib/series';
+import { getSeriesCoverCoordinate, getSeriesCoverListImage } from '@/lib/series';
 import { SeriesCoverImage } from '@/components/series/SeriesCoverImage';
 
 function ListCard({ list }: { list: VideoListModel }) {
@@ -53,9 +53,10 @@ function ListCard({ list }: { list: VideoListModel }) {
             )}
           </div>
           {coverCoordinate ? (
-            // A chosen cover wins over `image`: it follows the episode's content warnings.
+            // A series cover follows its episode's content warnings, and so does the series' own image.
             <SeriesCoverImage
               coordinate={coverCoordinate}
+              listImage={getSeriesCoverListImage(list)}
               alt={list.name}
               className="w-16 h-16 rounded object-cover ml-4"
             />
