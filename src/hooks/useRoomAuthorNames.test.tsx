@@ -279,6 +279,31 @@ describe('room author names', () => {
     }
   });
 
+  it.each([
+    ['{"name":"Room name"}', 'Room name'],
+    ['{"name":""}', genUserName(author)],
+  ])('keeps what profile %s showed when the next refresh is unreadable', async (content, expected) => {
+    vi.useFakeTimers();
+    try {
+      const { queryClient, wrapper } = harness();
+      const version = (created_at: number, content: string) => finalizeEvent({ kind: 0, created_at, tags: [], content }, key);
+      queryClient.setQueryData(['author', author], { event: version(9, '{"name":"App name"}'), metadata: { name: 'App name' } });
+      const relay = new CommunityRelay(roomUrl, signer);
+      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([version(20, content)])
+        .mockResolvedValue([version(30, 'not a profile')]);
+      const relays = [relay];
+      const { result, unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current(author)).toBe(expected);
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(result.current(author)).toBe(expected);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('requests the latest profile separately for each author in the batch', async () => {
     const { wrapper } = harness();
     const secondKey = generateSecretKey();

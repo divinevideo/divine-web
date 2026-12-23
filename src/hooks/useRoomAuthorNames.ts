@@ -122,13 +122,17 @@ export function useRoomAuthorNames(
             // A shared limit can hide one author behind another's profile versions.
             const filters = batch.map(author => ({ kinds: [0], authors: [author], limit: 1 }));
             const latest = new Map<string, ProfileVersion>();
+            const unreadable = new Set<string>();
             const recordProfile = (event: NostrEvent) => {
               if (signal.aborted) return;
               const earlier = latest.get(event.pubkey);
               if (earlier && !isNewerProfile(event, earlier)) return;
               // A profile that cannot be read is no answer, so it must not hide another relay's.
               const parsed = metadataSchema.safeParse(event.content);
-              if (!parsed.success) return;
+              if (!parsed.success) {
+                unreadable.add(event.pubkey);
+                return;
+              }
               // A readable profile without a name is an answer: the author cleared it.
               const profile = { id: event.id, created_at: event.created_at, metadata: parsed.data };
               latest.set(event.pubkey, profile);
@@ -145,7 +149,8 @@ export function useRoomAuthorNames(
             let changed = false;
             for (const author of batch) {
               const previous = profiles.get(author)?.profile;
-              const profile = events ? latest.get(author) : previous;
+              // An unreadable answer keeps the profile this relay gave before; an empty answer drops it.
+              const profile = events ? latest.get(author) ?? (unreadable.has(author) ? previous : undefined) : previous;
               changed ||= profile?.id !== previous?.id;
               profiles.set(author, {
                 profile,
