@@ -145,7 +145,7 @@ export function createCachedNostr<T extends NostrClient>(
     const isCacheable = isProfileQuery || isContactQuery;
 
     // 1. Try local cache first for cacheable queries
-    if (isCacheable) {
+    if (isCacheable && !opts?.requireComplete) {
       const cachedResults = await eventCache.query(filters);
       if (cachedResults.length > 0) {
         debugLog(`[CachedNostr] Cache hit: ${cachedResults.length} events in ${(performance.now() - startTime).toFixed(0)}ms`);

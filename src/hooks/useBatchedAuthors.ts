@@ -10,6 +10,7 @@ import { fetchBulkUsers } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { debugLog } from '@/lib/debug';
 import { isAbortError, reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
+import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import {
   cancelPendingAuthorBatch,
   prepareInFlightAuthorBatch,
@@ -131,9 +132,13 @@ export function useBatchedAuthors(pubkeys: string[], roomMiss?: RoomProfileMiss)
         // WebSocket fallback
         debugLog(`[useBatchedAuthors] Using WebSocket for ${uniquePubkeys.length} authors`);
 
+        const options: CachedNostrQueryOptions = {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+          requireComplete: Boolean(roomMiss),
+        };
         const events = await nostr.query(
           [{ kinds: [0], authors: uniquePubkeys, limit: uniquePubkeys.length }],
-          { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) },
+          options,
         );
 
         // Parse metadata and create a map
