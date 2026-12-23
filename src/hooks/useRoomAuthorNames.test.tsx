@@ -344,4 +344,189 @@ describe('room author names', () => {
     await waitFor(() => expect(result.current(author)).toBe('New room name'));
     await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
   });
+
+  it('asks only about the new room after switching rooms', async () => {
+    const { wrapper } = harness();
+    const neighbour = getPublicKey(generateSecretKey());
+    const nextRoom = [messageRumor({ author: neighbour, channelId: 'd'.repeat(64), epoch: 0, body: 'Hi', createdAt: 11, ms: 0 })];
+    const relay = new CommunityRelay(roomUrl, signer);
+    const query = vi.spyOn(relay, 'query').mockResolvedValue([]);
+    const relays = [relay];
+    const { rerender } = renderHook(
+      ({ id, history }) => useRoomAuthorNames(account, id, history, relays),
+      { initialProps: { id: room, history: messages }, wrapper },
+    );
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+    query.mockClear();
+
+    rerender({ id: 'community:next', history: nextRoom });
+    await waitFor(() => expect(query).toHaveBeenCalled());
+    expect(query.mock.calls.flatMap(([filters]) => filters.flatMap(filter => filter.authors ?? []))).toEqual([neighbour]);
+  });
+
+  it('retries a failed lookup after 30 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper } = harness();
+      const relay = new CommunityRelay(roomUrl, signer);
+      vi.spyOn(relay, 'query').mockRejectedValueOnce(new Error('Relay unavailable')).mockResolvedValueOnce([profile]);
+      const relays = [relay];
+      const { result, unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current(author)).not.toBe('Room name');
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(result.current(author)).toBe('Room name');
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows a name as soon as it arrives, before the relay finishes', async () => {
+    const { queryClient, wrapper } = harness();
+    const relay = new CommunityRelay(roomUrl, signer);
+    let deliver: Parameters<CommunityRelay['query']>[2];
+    vi.spyOn(relay, 'query').mockImplementation((_filters, _signal, onEvent) => {
+      deliver = onEvent;
+      return new Promise(() => {});
+    });
+    const relays = [relay];
+    // Resolve the name while rendering, so a profile that never triggers a render fails here.
+    const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays)(author), { wrapper });
+    await waitFor(() => expect(queryClient.getQueryState(['saved-room-author-profile', author])?.status).toBe('success'));
+    await act(async () => deliver?.(profile));
+    await waitFor(() => expect(result.current).toBe('Room name'));
+  });
+
+  it('forgets names from a relay the room dropped, even while disconnected', async () => {
+    const { wrapper } = harness();
+    const dropped = new CommunityRelay('wss://dropped.example', signer);
+    vi.spyOn(dropped, 'query').mockResolvedValue([profile]);
+    const kept = new CommunityRelay(roomUrl, signer);
+    vi.spyOn(kept, 'query').mockResolvedValue([]);
+    const before = [dropped, kept];
+    const after = [kept];
+    const { result, rerender } = renderHook(
+      ({ relays }: { relays: CommunityRelay[] | undefined }) => useRoomAuthorNames(account, room, messages, relays),
+      { initialProps: { relays: before as CommunityRelay[] | undefined }, wrapper },
+    );
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
+
+    rerender({ relays: after });
+    expect(result.current(author)).not.toBe('Room name');
+    rerender({ relays: undefined });
+    expect(result.current(author)).not.toBe('Room name');
+  });
+
+  it('asks every relay again when the room gains one', async () => {
+    const { wrapper } = harness();
+    const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"Current name"}' }, key);
+    const first = new CommunityRelay(roomUrl, signer);
+    vi.spyOn(first, 'query').mockResolvedValueOnce([profile]).mockResolvedValueOnce([renamed]);
+    const added = new CommunityRelay('wss://added.example', signer);
+    vi.spyOn(added, 'query').mockResolvedValue([]);
+    const before = [first];
+    const after = [first, added];
+    const { result, rerender } = renderHook(
+      ({ relays }) => useRoomAuthorNames(account, room, messages, relays),
+      { initialProps: { relays: before }, wrapper },
+    );
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
+
+    rerender({ relays: after });
+    await waitFor(() => expect(result.current(author)).toBe('Current name'));
+  });
+
+  it('rechecks authors whose lookup was cut off as their messages return after a reconnect', async () => {
+    const { queryClient, wrapper } = harness();
+    const secondKey = generateSecretKey();
+    const second = getPublicKey(secondKey);
+    const named = (secret: Uint8Array, name: string, created_at: number) =>
+      finalizeEvent({ kind: 0, created_at, tags: [], content: JSON.stringify({ name }) }, secret);
+    const both = [...messages, messageRumor({ author: second, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0 })];
+    const interrupted = new CommunityRelay(roomUrl, signer);
+    vi.spyOn(interrupted, 'query').mockImplementation(async (_filters, _signal, onEvent) => {
+      onEvent?.(named(key, 'Old first', 10));
+      onEvent?.(named(secondKey, 'Old second', 10));
+      throw new Error('Relay disconnected');
+    });
+    const reconnected = new CommunityRelay(roomUrl, signer);
+    vi.spyOn(reconnected, 'query').mockImplementation(async filters =>
+      [named(key, 'New first', 12), named(secondKey, 'New second', 12)]
+        .filter(event => filters.some(filter => filter.authors?.includes(event.pubkey))));
+    const initial = [interrupted];
+    const restored = [reconnected];
+    const { result, rerender } = renderHook(
+      ({ history, relays, generation }: { history: typeof both; relays: CommunityRelay[] | undefined; generation: number }) =>
+        useRoomAuthorNames(account, room, history, relays, generation),
+      { initialProps: { history: both, relays: initial, generation: 1 }, wrapper },
+    );
+    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, 1, roomUrl, roomUrl])?.status).toBe('success'));
+    expect([result.current(author), result.current(second)]).toEqual(['Old first', 'Old second']);
+
+    rerender({ history: [], relays: undefined, generation: 1 });
+    rerender({ history: messages, relays: restored, generation: 2 });
+    await waitFor(() => expect(result.current(author)).toBe('New first'));
+    rerender({ history: both, relays: restored, generation: 2 });
+    await waitFor(() => expect(result.current(second)).toBe('New second'));
+  });
+
+  it('drops a removed name once its batch is confirmed, without waiting for later batches', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper } = harness();
+      const secrets = Array.from({ length: 9 }, () => generateSecretKey());
+      const profiles = new Map(secrets.map(secret => [getPublicKey(secret),
+        finalizeEvent({ kind: 0, created_at: 10, tags: [], content: '{"name":"Member"}' }, secret)]));
+      const members = [...profiles.keys()].sort();
+      const history = members.map(member => messageRumor({ author: member, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 10, ms: 0 }));
+      let removed = false;
+      const relay = new CommunityRelay(roomUrl, signer);
+      vi.spyOn(relay, 'query').mockImplementation(async filters => {
+        const asked = filters.flatMap(filter => filter.authors ?? []);
+        if (!removed) return asked.map(member => profiles.get(member)!);
+        return asked.includes(members[0]) ? [] : new Promise(() => {});
+      });
+      const relays = [relay];
+      const { result, unmount } = renderHook(() => useRoomAuthorNames(account, room, history, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(members.map(result.current)).toEqual(members.map(() => 'Member'));
+
+      removed = true;
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(result.current(members[0])).not.toBe('Member');
+      expect(result.current(members[8])).toBe('Member');
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ignores a saved profile whose signature does not match', async () => {
+    const { queryClient, wrapper } = harness();
+    // Round-trip through JSON like storage does, which drops the library's "already verified" mark.
+    const forged = { ...JSON.parse(JSON.stringify(profile)), content: '{"name":"Forged name"}' };
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValue([forged]);
+    try {
+      const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, undefined), { wrapper });
+      await waitFor(() => expect(queryClient.getQueryState(['saved-room-author-profile', author])?.status).toBe('success'));
+      expect(result.current(author)).toBe(genUserName(author));
+    } finally {
+      localRead.mockRestore();
+    }
+  });
+
+  it.each([[0, 1], [1, 0]])('shows the lower event ID for versions from the same second (relay order %i, %i)', async (...order) => {
+    const { queryClient, wrapper } = harness();
+    const versions = ['First', 'Second'].map(name => finalizeEvent({ kind: 0, created_at: 10, tags: [], content: JSON.stringify({ name }) }, key));
+    const [winner] = [...versions].sort((a, b) => a.id < b.id ? -1 : 1);
+    const relays = order.map(index => {
+      const relay = new CommunityRelay(`wss://relay-${index}.example`, signer);
+      vi.spyOn(relay, 'query').mockResolvedValue([versions[index]]);
+      return relay;
+    });
+    const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: ['room-author-profiles'] })).toBe(0));
+    expect(result.current(author)).toBe(JSON.parse(winner.content).name);
+  });
 });

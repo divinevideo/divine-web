@@ -11,7 +11,6 @@ vi.mock('@/hooks/useChatSession', () => ({
   useChatSession: () => ({ isLoggedIn: true, isAuthPending: false, user: { pubkey: getPublicKey(secret) }, signer: { signEvent: async (event: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(event, secret) }, store: null }),
 }));
 vi.mock('@/components/auth/LoginArea', () => ({ LoginArea: () => null }));
-vi.mock('@/hooks/useBatchedAuthors', () => ({ useBatchedAuthors: () => ({ data: undefined }) }));
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); sessionStorage.clear(); window.history.replaceState(null, '', '/'); });
 
 function render(element: Parameters<typeof renderComponent>[0]) {

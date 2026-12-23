@@ -154,6 +154,33 @@ it('shows the latest signed room profile for a bridged message author', async ()
   expect(useBatchedAuthors).not.toHaveBeenCalled();
 });
 
+it('keeps author names when a channel opened by name is reopened by ID', async () => {
+  const { community, generalChannelId, inviteUrl, events } = await makeTestCommunity();
+  vi.stubGlobal('WebSocket', FixtureSocket);
+  const authorKey = generateSecretKey();
+  const [channel] = publicChannels(community, foldCommunity(community, events));
+  const now = Math.floor(Date.now() / 1000);
+  const rumor = messageRumor({ author: getPublicKey(authorKey), channelId: bytesToHex(generalChannelId), epoch: 0, body: 'Hello from Discord', createdAt: now, ms: 0 });
+  const seal = await sealRumor({ ...rumor, id: rumor.id! }, 20013, channel.current.group, {
+    signEvent: async template => finalizeEvent(template, authorKey),
+  });
+  FixtureSocket.data.chatEvent = wrapSeal(seal, channel.current.group);
+  FixtureSocket.data.profiles = [finalizeEvent({ kind: 0, tags: [], content: '{"name":"Discord name"}', created_at: now }, authorKey)];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = (channelId: string) => <QueryClientProvider client={client}><MemoryRouter>
+    <CommunityChatPage inviteUrl={inviteUrl} signer={signer} pubkey={getPublicKey(sk)} communityId={community.idHex} channelId={channelId} />
+  </MemoryRouter></QueryClientProvider>;
+  const profileReads = () => FixtureSocket.instances.flatMap(socket => socket.frames)
+    .filter(frame => frame[0] === 'REQ' && (frame[2] as { kinds: number[] }).kinds.includes(0)).length;
+
+  const { rerender } = renderComponent(page('general'));
+  expect(await screen.findByText('Discord name:')).toBeInTheDocument();
+  const reads = profileReads();
+  rerender(page(channel.idHex));
+  expect(await screen.findByText('Discord name:')).toBeInTheDocument();
+  expect(profileReads()).toBe(reads);
+});
+
 it('closes sends on authenticated dissolution while an account signer is answering, preserving the draft', async () => {
   const { community, generalChannelId, owner, ownerSigner, inviteUrl } = await makeTestCommunity();
   vi.stubGlobal('WebSocket', FixtureSocket);
