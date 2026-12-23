@@ -118,6 +118,7 @@ describe('room author names', () => {
   it.each([
     ['app', 9, '{"name":"","display_name":""}', 'generated'],
     ['saved', 9, '{"picture":"https://example.com/avatar.png"}', 'generated'],
+    ['app', 9, '{"name":"\\u3164"}', 'generated'],
     ['app', 30, '{"name":""}', 'cached'],
     ['saved', 30, '{"name":""}', 'cached'],
     ['app', undefined, '{"name":""}', 'cached'],

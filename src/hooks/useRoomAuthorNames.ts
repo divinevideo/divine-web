@@ -5,7 +5,7 @@ import { verifyEvent, type Event as NostrEvent } from 'nostr-tools';
 import type { CommunityRelay } from '@/lib/chat/communityRelay';
 import type { Rumor } from '@/lib/chat/protocol';
 import { CACHE_TTL, eventCache } from '@/lib/eventCache';
-import { resolveDisplayName } from '@/lib/resolveDisplayName';
+import { hasDisplayName, resolveDisplayName } from '@/lib/resolveDisplayName';
 
 const PROFILE_BATCH_SIZE = 8;
 const PROFILE_RETRY_MS = 30_000;
@@ -26,10 +26,6 @@ type AppProfile = { event?: NostrEvent; metadata?: NostrMetadata };
 function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
   return candidate.created_at > previous.created_at ||
     (candidate.created_at === previous.created_at && candidate.id < previous.id);
-}
-
-function hasDisplayName(metadata?: NostrMetadata) {
-  return Boolean(metadata?.display_name?.trim() || metadata?.name?.trim());
 }
 
 export function useRoomAuthorNames(
