@@ -148,6 +148,6 @@
     "vite-plugin-pwa": "^1.1.0",
     "vitest": "^3.2.7",
     "workbox-build": "^7.4.1",
-    "wrangler": "^4.176.0"
+    "wrangler": "4.158.0"
   }
 }
