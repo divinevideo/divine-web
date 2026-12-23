@@ -606,6 +606,20 @@ describe('room author names', () => {
     }
   });
 
+  it('shows the name the app loads instead of the saved one', async () => {
+    const { queryClient, wrapper } = harness();
+    const saved = finalizeEvent({ kind: 0, created_at: 9, tags: [], content: '{"name":"Saved name"}' }, key);
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValue([saved]);
+    try {
+      const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, undefined), { wrapper });
+      await waitFor(() => expect(result.current(author)).toBe('Saved name'));
+      act(() => { queryClient.setQueryData(['author', author], { metadata: { name: 'App name' } }); });
+      await waitFor(() => expect(result.current(author)).toBe('App name'));
+    } finally {
+      localRead.mockRestore();
+    }
+  });
+
   it('ignores a saved profile whose signature does not match', async () => {
     const { queryClient, wrapper } = harness();
     // Round-trip through JSON like storage does, which drops the library's "already verified" mark.
