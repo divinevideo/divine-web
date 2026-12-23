@@ -95,7 +95,9 @@ when it names the same account as the last one (the audience of keycast's UCAN
 access token). An expired hosted session is kept, so the account's minor status
 still fails closed (a "not protected" answer stops counting once the token
 expires), but its token is no longer sent: the status check and the hosted signer
-both stop until a renewal brings a new one. While that renewal runs, the account
+both stop until a renewal brings a new one. The hosted signer checks the token
+before every RPC request, including retries after a rate limit. While that
+renewal runs, the account
 stays pending; only when it fails, or takes over ten seconds, does the page act
 signed out or use another saved login. A refresh token the login server refuses
 is forgotten, and one that could not be checked is kept and tried again, after a

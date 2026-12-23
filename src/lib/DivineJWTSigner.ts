@@ -33,14 +33,21 @@ export class DivineJWTSigner implements NostrSigner {
   }
 
   private get rpc(): DivineRpc {
+    const token = this.token;
     return new DivineRpc({
       nostrApi: `${this.serverUrl}/api/nostr`,
-      accessToken: this.token,
-      fetch: this.fetchWithTimeout,
+      accessToken: token,
+      fetch: (input, init) => this.fetchWithTimeout(token, input, init),
     });
   }
 
-  private readonly fetchWithTimeout: typeof fetch = async (input, init) => {
+  private async fetchWithTimeout(token: string, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    // The SDK can retry rate-limited RPCs after the token has expired (#818).
+    const expiresAt = getJWTExpiration(token);
+    if (expiresAt !== null && Date.now() >= expiresAt) {
+      throw new Error('Divine session expired');
+    }
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), this.timeout);
 
@@ -52,15 +59,9 @@ export class DivineJWTSigner implements NostrSigner {
     } finally {
       clearTimeout(timeoutId);
     }
-  };
+  }
 
   private async run<T>(operation: (rpc: DivineRpc) => Promise<T>, timeoutMessage: string): Promise<T> {
-    // The server refuses every call made with an expired token (#818)
-    const expiresAt = getJWTExpiration(this.token);
-    if (expiresAt !== null && Date.now() >= expiresAt) {
-      throw new Error('Divine session expired');
-    }
-
     try {
       return await operation(this.rpc);
     } catch (error) {
