@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChatShell } from '@/components/chat/ChatShell';
 import { useCommunityChat } from '@/hooks/useCommunityChat';
+import { useRoomAuthorNames } from '@/hooks/useRoomAuthorNames';
 import { submitRoomReport } from '@/lib/chat/reports';
 import type { CommunitySigner } from '@/lib/chat/communityRelay';
 
@@ -21,6 +22,7 @@ export function CommunityChatPage({ inviteUrl, signer, pubkey, communityId, chan
   }, [id, communityId, navigate]);
   const channels = chat.channels.map(channel => ({ id: channel.idHex, name: channel.name }));
   const unavailable = mismatch || Boolean(channelId && chat.status === 'ready' && !chat.channel);
+  const authorName = useRoomAuthorNames(unavailable ? undefined : chat.messages, chat.session?.relays);
   return <main><h1>Chat</h1>
     {chat.error && <p role="status">{chat.error}</p>}
     {threadId && <p role="status">Thread replies are not available here yet.</p>}
@@ -28,7 +30,7 @@ export function CommunityChatPage({ inviteUrl, signer, pubkey, communityId, chan
     <ChatShell key={`${pubkey}:${communityId}:${channelId}:${threadId}`} communityId={id ?? communityId} channelId={channelId} threadId={threadId}
       communities={id && chat.session ? [{ id, name: chat.session.control.metadata?.name ?? chat.session.community.name, channels }] : []}
       connectionState={chat.status === 'ready' ? 'ready' : chat.status} onRetry={chat.reconnect}
-      authorPubkey={pubkey} liveMessages={unavailable ? [] : chat.messages}
+      authorPubkey={pubkey} authorName={authorName} liveMessages={unavailable ? [] : chat.messages}
       binding={chat.channel ? { channelId: chat.channel.idHex, epoch: Number(chat.channel.current.epoch) } : undefined}
       canPost={!unavailable && !threadId && chat.status === 'ready' && chat.channelReady && !!chat.channel && !chat.session?.control.banned.has(pubkey)}
       onReportLive={id && chat.channel && !unavailable ? (rumorId, reason) => submitRoomReport(

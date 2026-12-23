@@ -1,4 +1,5 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as renderComponent, renderHook, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
@@ -9,11 +10,19 @@ import { buildBundleEvent, buildInviteUrl } from '@/lib/chat/concord-core/invite
 import { buildBanlistEdition, buildChannelEdition, buildMetadataEdition, currentControlWriteGroup, sealEdition, sealDissolved } from '@/lib/chat/concord-core/control';
 import { useCommunityChat } from '@/hooks/useCommunityChat';
 import { messageRumor } from '@/lib/chat/protocol';
-import { foldCommunity } from '@/lib/chat/community';
+import { foldCommunity, publicChannels } from '@/lib/chat/community';
+import { sealRumor, wrapSeal } from '@/lib/chat/concord-core/stream';
 import { CommunityChatPage } from './CommunityChatPage';
 
+vi.mock('@/hooks/useBatchedAuthors', () => ({ useBatchedAuthors: () => ({ data: undefined }) }));
+
+function render(element: Parameters<typeof renderComponent>[0]) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderComponent(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+}
+
 class FixtureSocket {
-  static data: { inviteUrl: string; bundleEvent: typeof fixture.bundleEvent; controlEvents: typeof fixture.controlEvents; chatEvent?: typeof fixture.chatEvent } = fixture;
+  static data: { inviteUrl: string; bundleEvent: typeof fixture.bundleEvent; controlEvents: typeof fixture.controlEvents; chatEvent?: typeof fixture.chatEvent; profiles?: typeof fixture.controlEvents } = fixture;
   static instances: FixtureSocket[] = [];
   static acceptPublications = false;
   static refuseNextChannelRead = false;
@@ -34,7 +43,7 @@ class FixtureSocket {
         this.emit(['CLOSED', frame[1], 'restricted: channel unavailable']);
         return;
       }
-      const events = filter.kinds.includes(33301) ? [source.bundleEvent] : filter.authors?.includes(source.controlEvents[0].pubkey) ? source.controlEvents : source.chatEvent ? [source.chatEvent] : [];
+      const events = filter.kinds.includes(0) ? source.profiles ?? [] : filter.kinds.includes(33301) ? [source.bundleEvent] : filter.authors?.includes(source.controlEvents[0].pubkey) ? source.controlEvents : source.chatEvent ? [source.chatEvent] : [];
       for (const event of events) this.emit(['EVENT', frame[1], event]);
       this.emit(['EOSE', frame[1]]);
     });
@@ -116,6 +125,31 @@ async function makeTestCommunity() {
   FixtureSocket.data = { inviteUrl, bundleEvent, controlEvents: events };
   return { community, generalChannelId, owner, ownerSigner, inviteUrl, events, control };
 }
+
+it('shows the latest signed room profile for a bridged message author', async () => {
+  const { community, generalChannelId, inviteUrl, events } = await makeTestCommunity();
+  vi.stubGlobal('WebSocket', FixtureSocket);
+  const authorKey = generateSecretKey();
+  const author = getPublicKey(authorKey);
+  const [channel] = publicChannels(community, foldCommunity(community, events));
+  const now = Math.floor(Date.now() / 1000);
+  const rumor = messageRumor({ author, channelId: bytesToHex(generalChannelId), epoch: 0, body: 'Hello from Discord', createdAt: now, ms: 0 });
+  const seal = await sealRumor({ ...rumor, id: rumor.id! }, 20013, channel.current.group, {
+    signEvent: async template => finalizeEvent(template, authorKey),
+  });
+  const profile = (name: string, created_at: number) => finalizeEvent({
+    kind: 0, tags: [], content: JSON.stringify({ name }), created_at,
+  }, authorKey);
+  FixtureSocket.data.chatEvent = wrapSeal(seal, channel.current.group);
+  FixtureSocket.data.profiles = [profile('Current Discord name', now), profile('Old Discord name', now - 1)];
+
+  render(<MemoryRouter><CommunityChatPage inviteUrl={inviteUrl} signer={signer} pubkey={getPublicKey(sk)} communityId={community.idHex} channelId={channel.idHex} /></MemoryRouter>);
+
+  expect(await screen.findByText('Hello from Discord')).toBeInTheDocument();
+  expect(await screen.findByText('Current Discord name:')).toBeInTheDocument();
+  expect(screen.queryByText('Old Discord name:')).not.toBeInTheDocument();
+  expect(screen.queryByText(`${author}:`)).not.toBeInTheDocument();
+});
 
 it('closes sends on authenticated dissolution while an account signer is answering, preserving the draft', async () => {
   const { community, generalChannelId, owner, ownerSigner, inviteUrl } = await makeTestCommunity();
