@@ -12,7 +12,13 @@ const PROFILE_RETRY_MS = 30_000;
 const NO_AUTHORS: string[] = [];
 const metadataSchema = NSchema.json().pipe(NSchema.metadata());
 type ProfileVersion = Pick<NostrEvent, 'created_at' | 'id'> & { metadata?: NostrMetadata };
-type CachedProfile = { profile?: ProfileVersion; refreshAt: number; generation?: number; complete?: boolean };
+type CachedProfile = {
+  profile?: ProfileVersion;
+  refreshAt: number;
+  generation?: number;
+  complete?: boolean;
+  relaySet?: string;
+};
 type RoomProfiles = ReadonlyMap<string, CachedProfile>;
 
 function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
@@ -36,11 +42,13 @@ export function useRoomAuthorNames(
   const deferred = useDeferredValue(current);
   const authors = deferred.account === account && deferred.room === room ? deferred.authors : NO_AUTHORS;
   const cache = useMemo(() => account && room ? new Map<string, Map<string, CachedProfile>>() : undefined, [account, room]);
+  const relaySet = relays?.map(relay => relay.url).sort().join(',');
   const queries = useQueries({
     queries: (relays ?? []).map(relay => {
-      const queryKey = ['room-author-profiles', account, room, generation, relay.url] as const;
+      const queryKey = ['room-author-profiles', account, room, generation, relay.url, relaySet] as const;
       const refreshAtFor = (record?: CachedProfile) =>
-        record && ((record.profile && record.complete) || record.generation === generation) ? record.refreshAt : 0;
+        record && record.relaySet === relaySet && ((record.profile && record.complete) || record.generation === generation)
+          ? record.refreshAt : 0;
       return {
         queryKey,
         enabled: Boolean(cache && authors.length),
@@ -64,18 +72,19 @@ export function useRoomAuthorNames(
             const batch = unresolved.slice(offset, offset + PROFILE_BATCH_SIZE);
             // A shared limit can hide one author behind another's profile versions.
             const filters = batch.map(author => ({ kinds: [0], authors: [author], limit: 1 }));
-            const seen = new Set<string>();
+            const latest = new Map<string, ProfileVersion>();
             const recordProfile = (event: NostrEvent) => {
               if (signal.aborted) return;
-              seen.add(event.pubkey);
+              const earlier = latest.get(event.pubkey);
+              if (earlier && !isNewerProfile(event, earlier)) return;
+              const parsed = metadataSchema.safeParse(event.content);
+              const metadata = parsed.success && (parsed.data.display_name?.trim() || parsed.data.name?.trim())
+                ? parsed.data : undefined;
+              const profile = { id: event.id, created_at: event.created_at, metadata };
+              latest.set(event.pubkey, profile);
               const previous = profiles.get(event.pubkey)?.profile;
               if (!previous || isNewerProfile(event, previous)) {
-                const parsed = metadataSchema.safeParse(event.content);
-                const metadata = parsed.success && (parsed.data.display_name?.trim() || parsed.data.name?.trim())
-                  ? parsed.data : undefined;
-                profiles.set(event.pubkey, {
-                  profile: { id: event.id, created_at: event.created_at, metadata }, refreshAt: 0,
-                });
+                profiles.set(event.pubkey, { profile, refreshAt: 0 });
                 queryClient.setQueryData(queryKey, new Map(profiles));
               }
             };
@@ -85,10 +94,11 @@ export function useRoomAuthorNames(
             const refreshAt = Date.now() + (events ? CACHE_TTL.PROFILE : PROFILE_RETRY_MS);
             for (const author of batch) {
               profiles.set(author, {
-                profile: events && !seen.has(author) ? undefined : profiles.get(author)?.profile,
+                profile: events ? latest.get(author) : profiles.get(author)?.profile,
                 refreshAt,
                 generation,
                 complete: events !== undefined,
+                relaySet,
               });
             }
           }

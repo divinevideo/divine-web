@@ -52,7 +52,7 @@ describe('room author names', () => {
         useRoomAuthorNames(account, room, messages, relays, generation),
       { initialProps: { relays: [initial], generation: 1 }, wrapper },
     );
-    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, 1, roomUrl])?.status).toBe('success'));
+    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, 1, roomUrl, roomUrl])?.status).toBe('success'));
 
     rerender({ relays: undefined, generation: 1 });
     const reconnected = new CommunityRelay(roomUrl, signer);
@@ -195,6 +195,25 @@ describe('room author names', () => {
     }
   });
 
+  it('uses the surviving profile when a completed refresh no longer returns the latest version', async () => {
+    const { wrapper } = harness();
+    vi.useFakeTimers();
+    try {
+      const older = finalizeEvent({ kind: 0, created_at: 1, tags: [], content: '{"name":"Remaining name"}' }, key);
+      const relay = new CommunityRelay(roomUrl, signer);
+      vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockResolvedValueOnce([older]);
+      const relays = [relay];
+      const { result, unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current(author)).toBe('Room name');
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(result.current(author)).toBe('Remaining name');
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rechecks a known miss when reconnecting with a new room relay', async () => {
     const { queryClient, wrapper } = harness();
     const first = new CommunityRelay(roomUrl, signer);
@@ -205,7 +224,7 @@ describe('room author names', () => {
       ({ relay, generation }) => useRoomAuthorNames(account, room, messages, [relay], generation),
       { initialProps: { relay: first, generation: 1 }, wrapper },
     );
-    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, 1, roomUrl])?.status).toBe('success'));
+    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, 1, roomUrl, roomUrl])?.status).toBe('success'));
     rerender({ relay: second, generation: 2 });
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
   });
