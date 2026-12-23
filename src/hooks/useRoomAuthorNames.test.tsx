@@ -1,4 +1,4 @@
-import { type PropsWithChildren } from 'react';
+import { type PropsWithChildren, useLayoutEffect } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
@@ -138,6 +138,25 @@ describe('room author names', () => {
     } finally {
       localRead.mockRestore();
     }
+  });
+
+  it('shows a cached app name from the first frame when a new author speaks', async () => {
+    const { queryClient, wrapper } = harness();
+    const newcomer = getPublicKey(generateSecretKey());
+    queryClient.setQueryData(['author', newcomer], { metadata: { name: 'App name' } });
+    const relay = new CommunityRelay(roomUrl, signer);
+    vi.spyOn(relay, 'query').mockResolvedValue([]);
+    const relays = [relay];
+    const withNewcomer = [...messages, messageRumor({ author: newcomer, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0 })];
+    const shown: string[] = [];
+    const { rerender } = renderHook(({ history }) => {
+      const nameFor = useRoomAuthorNames(account, room, history, relays);
+      useLayoutEffect(() => { if (history === withNewcomer) shown.push(nameFor(newcomer)); });
+    }, { initialProps: { history: messages }, wrapper });
+
+    rerender({ history: withNewcomer });
+    await waitFor(() => expect(shown.length).toBeGreaterThan(1));
+    expect(new Set(shown)).toEqual(new Set(['App name']));
   });
 
   it('keeps a room name through a failed lookup and disconnect', async () => {

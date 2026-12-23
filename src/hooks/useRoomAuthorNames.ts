@@ -139,9 +139,10 @@ export function useRoomAuthorNames(
   const activeSnapshots = (relays ?? []).map((relay, index) => queries[index]?.data ?? cache?.get(relay.url));
   const snapshots = relays?.length ? activeSnapshots : [...(cache?.values() ?? [])];
   // Observe app metadata already available locally without starting any requests.
+  // The undeferred list keeps a known author from showing a generated name first.
   const appProfiles = useQueries({
-    queries: authors.map(author => ({ queryKey: ['author', author], enabled: false })),
-    combine: results => new Map(authors.map((author, index) => [
+    queries: current.authors.map(author => ({ queryKey: ['author', author], enabled: false })),
+    combine: results => new Map(current.authors.map((author, index) => [
       author, (results[index]?.data as { metadata?: NostrMetadata } | undefined)?.metadata,
     ])),
   });
