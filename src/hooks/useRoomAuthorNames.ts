@@ -84,8 +84,8 @@ export function useRoomAuthorNames(
               const earlier = latest.get(event.pubkey);
               if (earlier && !isNewerProfile(event, earlier)) return;
               const parsed = metadataSchema.safeParse(event.content);
-              const metadata = parsed.success && hasDisplayName(parsed.data)
-                ? parsed.data : undefined;
+              // A readable profile without a name is an answer: the author cleared it.
+              const metadata = parsed.success ? parsed.data : undefined;
               const profile = { id: event.id, created_at: event.created_at, metadata };
               latest.set(event.pubkey, profile);
               const previous = profiles.get(event.pubkey)?.profile;

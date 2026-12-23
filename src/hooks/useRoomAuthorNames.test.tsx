@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CommunityRelay } from '@/lib/chat/communityRelay';
 import { messageRumor } from '@/lib/chat/protocol';
 import { CACHE_TTL, eventCache } from '@/lib/eventCache';
+import { genUserName } from '@/lib/genUserName';
 import { useRoomAuthorNames } from './useRoomAuthorNames';
 
 const key = generateSecretKey();
@@ -109,6 +110,31 @@ describe('room author names', () => {
       const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
       await waitFor(() => expect(result.current(author)).toBe('Saved name'));
       expect(localRead).toHaveBeenCalledWith([{ kinds: [0], authors: [author] }]);
+    } finally {
+      localRead.mockRestore();
+    }
+  });
+
+  it.each([
+    ['app', '{"name":"","display_name":""}', 'generated'],
+    ['saved', '{"picture":"https://example.com/avatar.png"}', 'generated'],
+    ['app', 'not a profile', 'cached'],
+  ] as const)('with an older %s name, room profile %s shows the %s name', async (source, content, expected) => {
+    const { queryClient, wrapper } = harness();
+    const older = finalizeEvent({ kind: 0, created_at: 9, tags: [], content: '{"name":"Old name"}' }, key);
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValue(source === 'saved' ? [older] : []);
+    try {
+      if (source === 'app') queryClient.setQueryData(['author', author], { metadata: { name: 'Old name' } });
+      let answer!: (events: typeof older[]) => void;
+      const relay = new CommunityRelay(roomUrl, signer);
+      vi.spyOn(relay, 'query').mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+      const relays = [relay];
+      const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await waitFor(() => expect(result.current(author)).toBe('Old name'));
+
+      await act(async () => answer([finalizeEvent({ kind: 0, created_at: 20, tags: [], content }, key)]));
+      await waitFor(() => expect(queryClient.isFetching({ queryKey: ['room-author-profiles'] })).toBe(0));
+      expect(result.current(author)).toBe(expected === 'cached' ? 'Old name' : genUserName(author));
     } finally {
       localRead.mockRestore();
     }
