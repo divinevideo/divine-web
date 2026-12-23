@@ -49,7 +49,7 @@ function closeRelay(pool: NPool, url: string, logMessage: string): boolean {
   return true;
 }
 
-function openRelay(pool: NPool, url: string): void {
+function evictClosedRelay(pool: NPool, url: string): void {
   const existing = pool.relays.get(url);
   if (isRelayClosed(existing)) {
     // NPool exposes its backing Map typed as ReadonlyMap; evicting the closed
@@ -57,6 +57,10 @@ function openRelay(pool: NPool, url: string): void {
     // reconnects while disabled.
     (pool.relays as Map<string, unknown>).delete(url);
   }
+}
+
+function openRelay(pool: NPool, url: string): void {
+  evictClosedRelay(pool, url);
   pool.relay(url);
 }
 
@@ -146,6 +150,14 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
       for (const disabledUrl of disabledPresetUrls.current) {
         if (!oldDisabledPresetUrls.includes(disabledUrl) && !closedUrls.has(disabledUrl)) {
           closeRelay(pool.current, disabledUrl, '[NostrProvider] Closing disabled preset relay connection:');
+        }
+      }
+
+      // An enabled preset can be chosen on demand even when it is outside the
+      // prewarm list. Let that lookup open a new socket after re-enabling it.
+      for (const url of oldDisabledPresetUrls) {
+        if (!disabledPresetUrls.current.includes(url)) {
+          evictClosedRelay(pool.current, url);
         }
       }
 

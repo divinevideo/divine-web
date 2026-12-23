@@ -4,6 +4,7 @@ import { act, render } from '@testing-library/react';
 import { NostrContext } from '@nostrify/react';
 import type { NostrEvent } from '@nostrify/nostrify';
 import * as relayHealth from '@/lib/relayHealth';
+import { AwaitableRelay } from '@/lib/relaySocket';
 import NostrProvider from './NostrProvider';
 
 const mocks = vi.hoisted(() => {
@@ -51,6 +52,7 @@ vi.mock('@nostrify/nostrify', async (importOriginal) => {
     }
 
     async event({ kind }: { kind: number }, _opts?: { signal?: AbortSignal }) {
+      if (this.close.mock.calls.length) throw new Error('Relay is closed');
       mocks.published.push(kind);
       mocks.publishedByUrl.push({ url: this.url, kind });
     }
@@ -114,6 +116,7 @@ describe('NostrProvider', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('renders without error when relayHealth is wired up', () => {
@@ -294,6 +297,57 @@ describe('NostrProvider', () => {
     reopenedRelay.socket.readyState = WebSocket.OPEN;
     await reopenedRelay.event({ kind: 22236 });
     expect(mocks.publishedByUrl).toContainEqual({ url: 'wss://relay.divine.video', kind: 22236 });
+  });
+
+  it('reopens the selected view relay after re-enabling it outside the prewarm list', async () => {
+    vi.spyOn(AwaitableRelay.prototype, 'waitUntilOpen').mockResolvedValue();
+    const divineRelay = 'wss://relay.divine.video';
+    const selectedRelay = 'wss://relay.damus.io';
+    mocks.appContext.config = {
+      ...mocks.appContext.config,
+      relayUrl: selectedRelay,
+      relayUrls: [divineRelay],
+      disabledPresetUrls: [divineRelay],
+    };
+    let capturedNostr: { event: (event: NostrEvent) => Promise<void> } | undefined;
+    function CaptureNostr() {
+      const ctx = useContext(NostrContext);
+      capturedNostr = ctx?.nostr as unknown as typeof capturedNostr;
+      return null;
+    }
+    const element = () => <NostrProvider><CaptureNostr /></NostrProvider>;
+    const { rerender } = render(element());
+    const viewEvent: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: 'b'.repeat(64),
+      created_at: 1_700_000_000,
+      kind: 22236,
+      tags: [],
+      content: '',
+      sig: 'c'.repeat(128),
+    };
+    await capturedNostr!.event(viewEvent);
+    const firstRelay = mocks.relayInstances.get(selectedRelay);
+    expect(firstRelay).toBeDefined();
+    expect(mocks.openCounts.get(selectedRelay)).toBe(1);
+
+    mocks.appContext.config = {
+      ...mocks.appContext.config,
+      disabledPresetUrls: [divineRelay, selectedRelay],
+    };
+    rerender(element());
+    expect(firstRelay?.close).toHaveBeenCalledTimes(1);
+
+    mocks.appContext.config = {
+      ...mocks.appContext.config,
+      disabledPresetUrls: [divineRelay],
+    };
+    rerender(element());
+    expect(mocks.openCounts.get(selectedRelay)).toBe(1);
+    await capturedNostr!.event(viewEvent);
+
+    expect(mocks.relayInstances.get(selectedRelay)).not.toBe(firstRelay);
+    expect(mocks.publishedByUrl.filter((event) => event.url === selectedRelay)).toHaveLength(2);
   });
 
   it('exposes pickTopN with the expected arity for the integration', () => {
