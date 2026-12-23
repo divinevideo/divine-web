@@ -107,6 +107,7 @@ export class ViewEventPublishQueue {
   private consecutiveThrottles = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private pageHidden = false;
+  private paused = false;
 
   constructor(options: ViewEventPublishQueueOptions = {}) {
     this.minIntervalMs = Math.max(0, options.minIntervalMs ?? VIEW_EVENT_MIN_INTERVAL_MS);
@@ -127,6 +128,15 @@ export class ViewEventPublishQueue {
     this.cancelActive();
     this.dropPending();
     this.owner = owner;
+  }
+
+  /** Keep pending views while the current account renews its signer. */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) this.clearTimer();
+    else if (this.pageHidden) this.flush();
+    else this.scheduleNext();
   }
 
   enqueue(task: PublishTask, owner: string | null = this.owner): Promise<boolean> {
@@ -170,6 +180,7 @@ export class ViewEventPublishQueue {
    * The rest stays paced, after the gaps this skipped.
    */
   flush(): void {
+    if (this.paused) return;
     if (this.isBackingOff()) {
       this.dropPending();
       return;
@@ -213,6 +224,7 @@ export class ViewEventPublishQueue {
     this.backoffUntil = 0;
     this.consecutiveThrottles = 0;
     this.pageHidden = false;
+    this.paused = false;
     this.dropPending();
   }
 
@@ -223,7 +235,7 @@ export class ViewEventPublishQueue {
   private scheduleNext(): void {
     // During visibilitychange the document reports hidden before the window
     // listener flushes the views collected from every player.
-    if (!this.pageHidden && this.isDocumentHidden?.()) return;
+    if (this.paused || (!this.pageHidden && this.isDocumentHidden?.())) return;
     if (this.active.size > 0 || this.timer !== null || this.pending.length === 0) {
       return;
     }

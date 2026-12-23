@@ -5,7 +5,7 @@ import { useCallback } from 'react';
 
 import { useAppContext } from '@/hooks/useAppContext';
 import { useCurrentUser } from '@/hooks/useCurrentUser';
-import { useNostrPublish } from '@/hooks/useNostrPublish';
+import { publishQueuedViewEvent } from '@/hooks/useViewEventQueueOwner';
 import { debugLog } from '@/lib/debug';
 import { viewEventPublishQueue } from '@/lib/viewEventQueue';
 import {
@@ -52,7 +52,7 @@ interface UseViewEventPublisherResult {
 export function useViewEventPublisher(): UseViewEventPublisherResult {
   const { user } = useCurrentUser();
   const { config } = useAppContext();
-  const { mutateAsync: publishEvent } = useNostrPublish({ silent: true });
+  const pubkey = user?.pubkey;
 
   const publishViewEvent = useCallback(async ({
     video,
@@ -66,7 +66,7 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
     }
 
     // Check authentication
-    if (!user) {
+    if (!pubkey) {
       debugLog('[ViewEventPublisher] Skipping: user not authenticated');
       return false;
     }
@@ -108,21 +108,21 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
       });
 
       // Create and publish the ephemeral event
-      await publishEvent({
+      await publishQueuedViewEvent({
         kind: VIEW_EVENT_KIND,
         content: '',
         tags,
         // Queued events can outlive an account switch; never sign them as someone else.
-        expectedPubkey: user.pubkey,
+        expectedPubkey: pubkey,
         signal,
       });
 
       debugLog('[ViewEventPublisher] View event published successfully');
-    }, user.pubkey);
-  }, [user, config.relayUrl, publishEvent]);
+    }, pubkey);
+  }, [pubkey, config.relayUrl]);
 
   return {
     publishViewEvent,
-    isAuthenticated: !!user,
+    isAuthenticated: !!pubkey,
   };
 }

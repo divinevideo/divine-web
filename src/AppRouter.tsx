@@ -135,8 +135,9 @@ function RedirectKeepingQuery({ to }: { to: string }) {
 }
 
 export function AppRouter() {
-  const { user, isAuthPending, isRenewingSession } = useCurrentUser();
-  useViewEventQueueOwner(user?.pubkey, isRenewingSession);
+  const account = useCurrentUser();
+  const { user, isAuthPending, isRenewingSession } = account;
+  useViewEventQueueOwner(account);
 
   // Treat sign-in that is still loading (a hosted session resolving, or a saved
   // extension login waiting for the extension) as "still determining auth",

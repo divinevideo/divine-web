@@ -28,6 +28,8 @@ vi.mock('./hooks/useCurrentUser', () => ({
   useCurrentUser: () => mockUseCurrentUser(),
 }));
 
+vi.mock('./hooks/useNostrPublish', () => ({ useNostrPublishEvent: () => vi.fn() }));
+
 vi.mock('./hooks/useSubdomainUser', () => ({
   getSubdomainUser: () => null,
 }));

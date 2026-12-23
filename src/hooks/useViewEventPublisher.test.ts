@@ -3,10 +3,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
+import { useViewEventQueueOwner } from './useViewEventQueueOwner';
 import { useViewEventPublisher } from './useViewEventPublisher';
 import {
   resetViewEventPublishQueue,
-  viewEventPublishQueue,
   VIEW_EVENT_BASE_BACKOFF_MS,
   VIEW_EVENT_MAX_QUEUE_SIZE,
   VIEW_EVENT_MIN_INTERVAL_MS,
@@ -14,12 +14,10 @@ import {
 import { VIEW_EVENT_KIND, type ParsedVideoData } from '@/types/video';
 
 const mockPublishEvent = vi.fn().mockResolvedValue(undefined);
-const mockUseNostrPublish = vi.fn<(options?: unknown) => { mutateAsync: typeof mockPublishEvent }>(() => ({
-  mutateAsync: mockPublishEvent,
-}));
+let currentPublisher = mockPublishEvent;
 
 vi.mock('@/hooks/useNostrPublish', () => ({
-  useNostrPublish: (options?: unknown) => mockUseNostrPublish(options),
+  useNostrPublishEvent: () => currentPublisher,
 }));
 
 const currentUser = vi.hoisted(() => ({ value: { pubkey: 'userpubkey123' } as { pubkey: string } | undefined }));
@@ -55,11 +53,22 @@ const makeVideo = (overrides?: Partial<ParsedVideoData>): ParsedVideoData => ({
 });
 
 describe('useViewEventPublisher', () => {
+  function renderOwner() {
+    return renderHook(({ renewing }: { renewing: boolean }) => useViewEventQueueOwner({
+      user: currentUser.value,
+      signer: undefined,
+      isRenewingSession: renewing,
+    }), { initialProps: { renewing: false } });
+  }
+
+  let owner: ReturnType<typeof renderOwner>;
+
   beforeEach(() => {
     vi.clearAllMocks();
     resetViewEventPublishQueue();
     currentUser.value = { pubkey: 'userpubkey123' };
-    viewEventPublishQueue.setOwner('userpubkey123');
+    currentPublisher = mockPublishEvent;
+    owner = renderOwner();
   });
 
   afterEach(() => {
@@ -203,7 +212,6 @@ describe('useViewEventPublisher', () => {
     });
 
     expect(success).toBe(false);
-    expect(mockUseNostrPublish).toHaveBeenCalledWith({ silent: true });
     expect(consoleErrorSpy).not.toHaveBeenCalled();
   });
 
@@ -309,6 +317,33 @@ describe('useViewEventPublisher', () => {
       await vi.advanceTimersByTimeAsync(VIEW_EVENT_MIN_INTERVAL_MS);
       await expect(waiting).resolves.toBe(true);
     });
+  });
+
+  it('sends an unmounted player’s queued view with the renewed signer', async () => {
+    vi.useFakeTimers();
+    const player = renderHook(() => useViewEventPublisher());
+    const view = { video: makeVideo(), startSeconds: 0, endSeconds: 2 };
+
+    await expect(player.result.current.publishViewEvent(view)).resolves.toBe(true);
+    const waiting = player.result.current.publishViewEvent(view);
+    player.unmount();
+
+    currentUser.value = undefined;
+    owner.rerender({ renewing: true });
+    await vi.advanceTimersByTimeAsync(VIEW_EVENT_MIN_INTERVAL_MS);
+    expect(mockPublishEvent).toHaveBeenCalledTimes(1);
+
+    const renewedPublisher = vi.fn().mockResolvedValue(undefined);
+    currentPublisher = renewedPublisher;
+    currentUser.value = { pubkey: 'userpubkey123' };
+    owner.rerender({ renewing: false });
+
+    await expect(waiting).resolves.toBe(true);
+    expect(mockPublishEvent).toHaveBeenCalledTimes(1);
+    expect(renewedPublisher).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      kind: VIEW_EVENT_KIND,
+      expectedPubkey: 'userpubkey123',
+    }));
   });
 
   it('backs off after relay rate-limit error and resumes after cooldown', async () => {

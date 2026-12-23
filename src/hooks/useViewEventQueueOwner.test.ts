@@ -7,6 +7,8 @@ import { renderHook } from '@testing-library/react';
 import { useViewEventQueueOwner } from './useViewEventQueueOwner';
 import { resetViewEventPublishQueue, viewEventPublishQueue } from '@/lib/viewEventQueue';
 
+vi.mock('@/hooks/useNostrPublish', () => ({ useNostrPublishEvent: () => vi.fn() }));
+
 vi.mock('@/lib/debug', () => ({ debugLog: vi.fn() }));
 
 interface Session { pubkey?: string; renewing?: boolean }
@@ -19,16 +21,21 @@ describe('useViewEventQueueOwner', () => {
   });
 
   function renderOwner(initialProps: Session) {
-    return renderHook(({ pubkey, renewing }: Session) => useViewEventQueueOwner(pubkey, !!renewing), { initialProps });
+    return renderHook(({ pubkey, renewing }: Session) => useViewEventQueueOwner({ user: pubkey ? { pubkey } : undefined, signer: undefined, isRenewingSession: !!renewing }), { initialProps });
   }
 
-  it('keeps waiting views while a hosted session renews its token', async () => {
+  it.each([false, true])('pauses waiting views during renewal with page hidden: %s', async (hidden) => {
     vi.useFakeTimers();
     const { rerender } = renderOwner({ pubkey: 'alice' });
     await viewEventPublishQueue.enqueue(async () => {}, 'alice');
-    const waiting = viewEventPublishQueue.enqueue(async () => {}, 'alice');
+    const publish = vi.fn().mockResolvedValue(undefined);
+    const waiting = viewEventPublishQueue.enqueue(publish, 'alice');
 
     rerender({ pubkey: undefined, renewing: true });
+    if (hidden) viewEventPublishQueue.setPageHidden(true);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(publish).not.toHaveBeenCalled();
+
     rerender({ pubkey: 'alice' });
 
     await vi.advanceTimersByTimeAsync(2_000);
