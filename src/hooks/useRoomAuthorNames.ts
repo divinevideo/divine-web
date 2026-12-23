@@ -40,7 +40,7 @@ function localProfileMetadata(
   const local = app?.event && app.metadata && (!saved?.event || !isNewerProfile(saved.event, app.event))
     ? app
     : saved;
-  if (room?.metadata && local?.event && isNewerProfile(room, local.event)) return undefined;
+  if (room && local?.event && isNewerProfile(room, local.event)) return undefined;
   return local?.metadata;
 }
 
@@ -126,10 +126,11 @@ export function useRoomAuthorNames(
               if (signal.aborted) return;
               const earlier = latest.get(event.pubkey);
               if (earlier && !isNewerProfile(event, earlier)) return;
+              // A profile that cannot be read is no answer, so it must not hide another relay's.
               const parsed = metadataSchema.safeParse(event.content);
+              if (!parsed.success) return;
               // A readable profile without a name is an answer: the author cleared it.
-              const metadata = parsed.success ? parsed.data : undefined;
-              const profile = { id: event.id, created_at: event.created_at, metadata };
+              const profile = { id: event.id, created_at: event.created_at, metadata: parsed.data };
               latest.set(event.pubkey, profile);
               const previous = profiles.get(event.pubkey)?.profile;
               if (!previous || isNewerProfile(event, previous)) {

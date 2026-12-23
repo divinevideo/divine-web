@@ -680,6 +680,23 @@ describe('room author names', () => {
     }
   });
 
+  it.each([
+    ['{"name":"Room name"}', 'Room name'],
+    ['{"name":""}', genUserName(author)],
+  ])('ignores an unreadable profile on one relay when another has %s', async (content, expected) => {
+    const { queryClient, wrapper } = harness();
+    const version = (created_at: number, content: string) => finalizeEvent({ kind: 0, created_at, tags: [], content }, key);
+    queryClient.setQueryData(['author', author], { event: version(9, '{"name":"App name"}'), metadata: { name: 'App name' } });
+    const relays = [version(30, 'not a profile'), version(20, content)].map((event, index) => {
+      const relay = new CommunityRelay(`wss://relay-${index}.example`, signer);
+      vi.spyOn(relay, 'query').mockResolvedValue([event]);
+      return relay;
+    });
+    const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+    await waitFor(() => expect(queryClient.isFetching({ queryKey: ['room-author-profiles'] })).toBe(0));
+    expect(result.current(author)).toBe(expected);
+  });
+
   it.each([[0, 1], [1, 0]])('shows the lower event ID for versions from the same second (relay order %i, %i)', async (...order) => {
     const { queryClient, wrapper } = harness();
     const versions = ['First', 'Second'].map(name => finalizeEvent({ kind: 0, created_at: 10, tags: [], content: JSON.stringify({ name }) }, key));
