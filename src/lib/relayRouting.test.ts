@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import { NPool, type NostrEvent, type NostrFilter } from '@nostrify/nostrify';
 import { buildEventRouter, buildReqRouter, type RoutingContext } from './relayRouting';
 import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { MUTE_LIST_KIND } from '@/hooks/useModeration';
@@ -72,6 +72,21 @@ describe('buildEventRouter — mute list carve-out', () => {
     expect(targets).toEqual([ctx.relayUrl]);
   });
 
+  it('rejects a mute list when its primary relay is disabled', async () => {
+    const open = vi.fn(() => { throw new Error('unexpected relay connection'); });
+    const pool = new NPool({
+      open,
+      reqRouter: () => new Map(),
+      eventRouter: buildEventRouter({
+        ...ctx,
+        customRelayUrls: [CUSTOM_URL],
+        disabledPresetUrls: [ctx.relayUrl],
+      }),
+    });
+    await expect(pool.event(makeEvent(MUTE_LIST_KIND))).rejects.toThrow(/primary relay/i);
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('kind 0 fans out to profile relays, not unrelated preset relays', () => {
     const targets = buildEventRouter(ctx)(makeEvent(0));
     expect(targets).not.toContain(PRESET_ONLY_URL);
@@ -121,6 +136,20 @@ describe('buildEventRouter — mute list carve-out', () => {
       undefined,
     );
     expect(targets).toEqual([ctx.relayUrl, CUSTOM_URL, PRESET_ONLY_URL]);
+  });
+
+  it('rejects an ordinary publish when every destination is disabled', async () => {
+    const open = vi.fn(() => { throw new Error('unexpected relay connection'); });
+    const pool = new NPool({
+      open,
+      reqRouter: () => new Map(),
+      eventRouter: buildEventRouter({
+        ...ctx,
+        disabledPresetUrls: [ctx.relayUrl, PRESET_ONLY_URL],
+      }),
+    });
+    await expect(pool.event(makeEvent(1))).rejects.toThrow(/no enabled relay/i);
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('excludes a disabled primary from an ordinary publish before a socket exists', () => {

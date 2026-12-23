@@ -173,7 +173,8 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
     // Mute lists must stay primary-relay-only to avoid clobbering a
     // user's populated mute list on public relays where we never read.
     if (event.kind === MUTE_LIST_KIND) {
-      return [...allRelays];
+      if (!isEnabled(ctx.relayUrl)) throw new Error('Enable the primary relay to save the mute list');
+      return [ctx.relayUrl];
     }
 
     for (const url of ctx.customRelayUrls ?? []) {
@@ -196,13 +197,11 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
     }
 
     const ranked = pick(ctx, [...allRelays], 5);
-    if (isProfileOrList) {
-      const destinations = Array.from(new Set([...ranked, ...profileRelayUrls]));
-      if ((isListEvent || isListDeletion) && destinations.length === 0) {
-        throw new Error('No enabled relays for lists');
-      }
-      return destinations;
+    const destinations = isProfileOrList ? [...new Set([...ranked, ...profileRelayUrls])] : ranked;
+    // NPool treats an empty write route as success without sending the event.
+    if (destinations.length === 0) {
+      throw new Error(isListEvent || isListDeletion ? 'No enabled relays for lists' : 'No enabled relays for publishing');
     }
-    return ranked;
+    return destinations;
   };
 }

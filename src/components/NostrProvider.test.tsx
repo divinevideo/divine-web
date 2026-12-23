@@ -79,6 +79,7 @@ vi.mock('@nostrify/nostrify', async (importOriginal) => {
 
     async event(event: NostrEvent, opts?: { signal?: AbortSignal }) {
       const urls = (await this.opts.eventRouter?.(event)) ?? [];
+      if (urls.length === 0) return;
       await Promise.any(urls.map((url) => this.relay(url).event(event, opts)));
     }
   }
