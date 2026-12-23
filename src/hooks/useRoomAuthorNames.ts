@@ -12,7 +12,7 @@ const PROFILE_RETRY_MS = 30_000;
 const NO_AUTHORS: string[] = [];
 const metadataSchema = NSchema.json().pipe(NSchema.metadata());
 type ProfileVersion = Pick<NostrEvent, 'created_at' | 'id'> & { metadata?: NostrMetadata };
-type CachedProfile = { profile?: ProfileVersion; refreshAt: number; generation?: number };
+type CachedProfile = { profile?: ProfileVersion; refreshAt: number; generation?: number; complete?: boolean };
 type RoomProfiles = ReadonlyMap<string, CachedProfile>;
 
 function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
@@ -40,16 +40,16 @@ export function useRoomAuthorNames(
     queries: (relays ?? []).map(relay => {
       const queryKey = ['room-author-profiles', account, room, generation, relay.url] as const;
       const refreshAtFor = (record?: CachedProfile) =>
-        record && (record.profile || record.generation === generation) ? record.refreshAt : 0;
+        record && ((record.profile && record.complete) || record.generation === generation) ? record.refreshAt : 0;
       return {
         queryKey,
         enabled: Boolean(cache && authors.length),
         gcTime: 0,
         staleTime: CACHE_TTL.PROFILE,
         retry: false,
-        refetchInterval: () => {
+        refetchInterval: (query: { state: { fetchStatus: string } }) => {
           const profiles = cache?.get(relay.url);
-          if (!profiles || !authors.length) return false;
+          if (!profiles || !authors.length || query.state.fetchStatus !== 'idle') return false;
           const next = authors.reduce((at, author) => Math.min(at, refreshAtFor(profiles.get(author))), Infinity);
           return next === 0 ? PROFILE_RETRY_MS : Math.max(1, next - Date.now());
         },
@@ -88,6 +88,7 @@ export function useRoomAuthorNames(
                 profile: events && !seen.has(author) ? undefined : profiles.get(author)?.profile,
                 refreshAt,
                 generation,
+                complete: events !== undefined,
               });
             }
           }
@@ -99,6 +100,12 @@ export function useRoomAuthorNames(
   // Each relay can start the next batch as soon as its own active read settles.
   useEffect(() => {
     if (!cache) return;
+    if (relays?.length) {
+      const activeUrls = new Set(relays.map(relay => relay.url));
+      for (const url of cache.keys()) {
+        if (!activeUrls.has(url)) cache.delete(url);
+      }
+    }
     relays?.forEach((relay, index) => {
       const query = queries[index];
       const records = cache.get(relay.url);
