@@ -6,7 +6,7 @@ import { useNostrPublish } from '@/hooks/useNostrPublish';
 import { useRepostVideo } from '@/hooks/usePublishVideo';
 import { useToast } from '@/hooks/useToast';
 import { debugLog } from '@/lib/debug';
-import type { VideoSocialMetrics } from '@/hooks/useVideoSocialMetrics';
+import { emptySocialMetrics, type VideoSocialMetrics } from '@/lib/videoSocialMetrics';
 
 interface OptimisticRepostParams {
   videoId: string;
@@ -42,15 +42,14 @@ export function useOptimisticRepost() {
     const interactionsQueryKey = ['video-user-interactions', videoId, userPubkey];
 
     // Store previous state for rollback
-    const previousMetrics = queryClient.getQueryData(metricsQueryKey);
-    const previousInteractions = queryClient.getQueryData(interactionsQueryKey);
+    const previousMetrics = queryClient.getQueryData<VideoSocialMetrics>(metricsQueryKey);
 
     try {
       if (isCurrentlyReposted) {
         // Optimistic un-repost
-        queryClient.setQueryData(metricsQueryKey, (old: VideoSocialMetrics | undefined) => ({
+        queryClient.setQueryData(metricsQueryKey, (old: VideoSocialMetrics = emptySocialMetrics()) => ({
           ...old,
-          repostCount: Math.max(0, (old?.repostCount || 0) - 1),
+          repostCount: Math.max(0, (old.repostCount || 0) - 1),
         }));
         queryClient.setQueryData(interactionsQueryKey, (old: UserInteractions | undefined) => ({
           ...old,
@@ -75,9 +74,9 @@ export function useOptimisticRepost() {
         });
       } else {
         // Optimistic repost
-        queryClient.setQueryData(metricsQueryKey, (old: VideoSocialMetrics | undefined) => ({
+        queryClient.setQueryData(metricsQueryKey, (old: VideoSocialMetrics = emptySocialMetrics()) => ({
           ...old,
-          repostCount: (old?.repostCount || 0) + 1,
+          repostCount: (old.repostCount || 0) + 1,
         }));
         queryClient.setQueryData(interactionsQueryKey, (old: UserInteractions | undefined) => ({
           ...old,
@@ -108,8 +107,16 @@ export function useOptimisticRepost() {
       console.error('Failed to toggle repost:', error);
 
       // Rollback on error
-      queryClient.setQueryData(metricsQueryKey, previousMetrics);
-      queryClient.setQueryData(interactionsQueryKey, previousInteractions);
+      // Only the repost: whatever else loaded or changed since still holds.
+      queryClient.setQueryData(metricsQueryKey, (old: VideoSocialMetrics = emptySocialMetrics()) => ({
+        ...old,
+        repostCount: previousMetrics?.repostCount ?? 0,
+      }));
+      queryClient.setQueryData(interactionsQueryKey, (old: UserInteractions | undefined) => ({
+        ...old,
+        hasReposted: isCurrentlyReposted,
+        repostEventId: currentRepostEventId,
+      }));
 
       toast({
         title: 'Error',

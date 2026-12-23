@@ -5,11 +5,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockFetchVideoStats = vi.fn();
 const mockIsFunnelcakeAvailable = vi.fn();
+const mockRelayRead = vi.fn();
 
 vi.mock('@nostrify/react', () => ({
   useNostr: () => ({
     nostr: {
       query: vi.fn(),
+      relay: () => ({
+        async *req(filters: unknown) {
+          for (const event of await mockRelayRead(filters)) yield ['EVENT', 'sub', event];
+          yield ['EOSE', 'sub'];
+        },
+      }),
     },
   }),
 }));
@@ -88,5 +95,74 @@ describe('useVideoSocialMetrics', () => {
 
     expect(result.current.data?.viewCount).toBe(23);
     expect(result.current.data?.loopCount).toBe(11);
+  });
+});
+
+describe('useVideoUserInteractions', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('reports a failed read as an error instead of hasLiked: false', async () => {
+    mockRelayRead.mockRejectedValueOnce(new DOMException('The operation timed out.', 'TimeoutError'));
+    const { useVideoUserInteractions } = await import('./useVideoSocialMetrics');
+
+    const { result } = renderHook(
+      () => useVideoUserInteractions('video-1', 'pubkey-1', 'd-tag-1', 'viewer-1'),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it('preserves previously loaded hasLiked: true when a refetch times out', async () => {
+    mockRelayRead
+      // Initial fetch: reaction found
+      .mockResolvedValueOnce([
+        {
+          id: 'like-event-1',
+          kind: 7,
+          pubkey: 'viewer-1',
+          content: '+',
+          tags: [['e', 'video-1']],
+          created_at: 1700000000,
+          sig: 'sig',
+        },
+      ])
+      // Initial fetch: no kind 5 delete events
+      .mockResolvedValueOnce([])
+      // Refetch times out
+      .mockRejectedValueOnce(new DOMException('The operation timed out.', 'TimeoutError'));
+
+    const { useVideoUserInteractions } = await import('./useVideoSocialMetrics');
+
+    const { result } = renderHook(
+      () => useVideoUserInteractions('video-1', 'pubkey-1', 'd-tag-1', 'viewer-1'),
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(result.current.data).toEqual({
+      hasLiked: true,
+      hasReposted: false,
+      likeEventId: 'like-event-1',
+      repostEventId: null,
+    });
+
+    await result.current.refetch();
+
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    // Must keep previous liked state rather than resetting the heart to empty
+    expect(result.current.data).toEqual({
+      hasLiked: true,
+      hasReposted: false,
+      likeEventId: 'like-event-1',
+      repostEventId: null,
+    });
   });
 });

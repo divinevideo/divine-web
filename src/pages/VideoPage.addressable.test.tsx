@@ -82,7 +82,11 @@ vi.mock('@/hooks/useBatchedVideoInteractions', () => ({ useBatchedVideoInteracti
 vi.mock('@/hooks/useNostrPublish', () => ({ useNostrPublish: () => ({ mutateAsync: vi.fn() }) }));
 vi.mock('@/hooks/usePublishVideo', () => ({ useRepostVideo: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/useCurrentUser', () => ({ useCurrentUser: () => ({ user: undefined }) }));
-vi.mock('@/hooks/useVideoSocialMetrics', () => ({ useVideoSocialMetrics: () => ({ data: null }) }));
+vi.mock('@/hooks/useVideoSocialMetrics', () => ({
+  useVideoSocialMetrics: () => ({ data: null }),
+  useVideoUserInteractions: () => ({ data: undefined }),
+}));
+vi.mock('@/hooks/useOptimisticLike', () => ({ useOptimisticLike: () => ({ toggleLike: vi.fn() }) }));
 vi.mock('@/hooks/useToast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/contexts/LoginDialogContext', () => ({ useLoginDialog: () => ({ openLoginDialog: vi.fn() }) }));
 vi.mock('react-infinite-scroll-component', () => ({

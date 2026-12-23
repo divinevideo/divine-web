@@ -1,6 +1,7 @@
 // ABOUTME: Pure NIP-25 (kind 7) tag construction for a like on an addressable video
 // ABOUTME: Shared by the VideoPage and useOptimisticLike callsites so they cannot drift
 
+import type { NostrEvent } from '@nostrify/nostrify';
 import { SHORT_VIDEO_KIND } from '@/types/video';
 
 interface VideoLikeTarget {
@@ -10,6 +11,16 @@ interface VideoLikeTarget {
   videoPubkey: string;
   /** The video's `d` tag, or null when it has none. */
   vineId: string | null;
+}
+
+/** The coordinate every version of a video shares. */
+function videoCoordinate(videoPubkey: string, vineId: string): string {
+  return `${SHORT_VIDEO_KIND}:${videoPubkey}:${vineId}`;
+}
+
+/** What tells one video from another: its coordinate, or its event id when it has none. */
+export function videoReference({ videoId, videoPubkey, vineId }: VideoLikeTarget): string {
+  return vineId ? videoCoordinate(videoPubkey, vineId) : videoId;
 }
 
 /**
@@ -29,8 +40,15 @@ export function buildVideoLikeTags({
 }: VideoLikeTarget): string[][] {
   return [
     ['e', videoId],
-    ...(vineId ? [['a', `${SHORT_VIDEO_KIND}:${videoPubkey}:${vineId}`]] : []),
+    ...(vineId ? [['a', videoCoordinate(videoPubkey, vineId)]] : []),
     ['p', videoPubkey],
     ['k', SHORT_VIDEO_KIND.toString()],
   ];
+}
+
+/** A reaction and its deletion need the same destinations and acknowledgement rules. */
+export function isReactionChange(event: Pick<NostrEvent, 'kind' | 'tags'>): boolean {
+  return event.kind === 7 || (event.kind === 5 && event.tags.some(
+    ([name, kind]) => name === 'k' && kind === '7',
+  ));
 }

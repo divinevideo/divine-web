@@ -8,6 +8,8 @@ import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { BADGE_READ_KINDS } from '@/lib/badges';
 import { VIDEO_KINDS } from '@/types/video';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
+import { isReactionChange } from '@/lib/buildVideoLikeTags';
+import { reactionRelayCandidates, REACTION_RELAY_LIMIT } from '@/lib/reactionRelays';
 
 export interface RoutingContext {
   relayUrl: string;
@@ -144,6 +146,12 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
 
     if (event.kind === 0 || event.kind === 3 || event.kind === 10011) {
       profileRelayUrls.forEach((url) => allRelays.add(url));
+    }
+
+    if (isReactionChange(event)) {
+      const urls = reactionRelayCandidates(ctx);
+      if (urls.length === 0) throw new Error('No enabled relays for reactions');
+      return pick(ctx, urls, REACTION_RELAY_LIMIT);
     }
 
     const isListEvent = LIST_KINDS.includes(event.kind);
