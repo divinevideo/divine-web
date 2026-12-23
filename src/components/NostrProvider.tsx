@@ -28,15 +28,36 @@ interface NostrProviderProps {
   children: React.ReactNode;
 }
 
-function closeAndEvictRelay(pool: NPool, url: string, logMessage: string): boolean {
+const closedRelays = new WeakSet<object>();
+
+function isRelayClosed(relay: unknown): boolean {
+  return (
+    typeof relay === 'object' &&
+    relay !== null &&
+    (closedRelays.has(relay) || (relay instanceof AwaitableRelay && relay.isClosed))
+  );
+}
+
+function closeRelay(pool: NPool, url: string, logMessage: string): boolean {
   const relay = pool.relays.get(url);
   if (!relay) return false;
   debugLog(logMessage, url);
   relay.close();
-  // NPool exposes its backing Map typed as ReadonlyMap; deleting the closed
-  // instance ensures re-enabling the relay opens a fresh connection.
-  (pool.relays as Map<string, unknown>).delete(url);
+  // Keep the closed instance in pool.relays while disabled so NPool will not
+  // open a fresh socket for non-list publishes that still include ctx.relayUrl.
+  closedRelays.add(relay);
   return true;
+}
+
+function openRelay(pool: NPool, url: string): void {
+  const existing = pool.relays.get(url);
+  if (isRelayClosed(existing)) {
+    // NPool exposes its backing Map typed as ReadonlyMap; evicting the closed
+    // instance only when re-enabling opens a fresh connection without allowing
+    // reconnects while disabled.
+    (pool.relays as Map<string, unknown>).delete(url);
+  }
+  pool.relay(url);
 }
 
 const NostrProvider: React.FC<NostrProviderProps> = (props) => {
@@ -77,7 +98,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
       const urls = enabledRoutingUrlsRef.current;
       debugLog('[NostrProvider] Pre-warming connections to:', urls);
       for (const url of urls) {
-        pool.current.relay(url);
+        openRelay(pool.current, url);
       }
       debugLog('[NostrProvider] Connections initiated');
     };
@@ -116,7 +137,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
       const closedUrls = new Set<string>();
       for (const oldUrl of oldEnabledRoutingUrls) {
         if (!enabledRoutingUrls.includes(oldUrl)) {
-          if (closeAndEvictRelay(pool.current, oldUrl, '[NostrProvider] Closing old relay connection:')) {
+          if (closeRelay(pool.current, oldUrl, '[NostrProvider] Closing old relay connection:')) {
             closedUrls.add(oldUrl);
           }
         }
@@ -124,13 +145,13 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
 
       for (const disabledUrl of disabledPresetUrls.current) {
         if (!oldDisabledPresetUrls.includes(disabledUrl) && !closedUrls.has(disabledUrl)) {
-          closeAndEvictRelay(pool.current, disabledUrl, '[NostrProvider] Closing disabled preset relay connection:');
+          closeRelay(pool.current, disabledUrl, '[NostrProvider] Closing disabled preset relay connection:');
         }
       }
 
       for (const url of enabledRoutingUrls) {
         debugLog('[NostrProvider] Opening relay connection:', url);
-        pool.current.relay(url);
+        openRelay(pool.current, url);
       }
 
       queryClient.resetQueries();
@@ -216,6 +237,9 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
           event: NostrEvent,
           opts?: { signal?: AbortSignal },
         ) => {
+          if (isRelayClosed(relay)) {
+            throw new Error('Relay connection closed');
+          }
           try {
             // Views have a pace and a deadline. The socket's buffer knows neither, and
             // would send every view given up on at once when the connection is back.

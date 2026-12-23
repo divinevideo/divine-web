@@ -7,6 +7,10 @@ import { WebsocketEvent } from 'websocket-ts';
 export class AwaitableRelay extends NRelay1 {
   private readonly closed = new AbortController();
 
+  get isClosed(): boolean {
+    return this.closed.signal.aborted;
+  }
+
   override close(): Promise<void> {
     this.closed.abort(new Error('Relay connection closed'));
     return super.close();

@@ -1,14 +1,19 @@
+import { useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
+import { NostrContext } from '@nostrify/react';
+import type { NostrEvent } from '@nostrify/nostrify';
 import * as relayHealth from '@/lib/relayHealth';
 import NostrProvider from './NostrProvider';
 
 const mocks = vi.hoisted(() => {
   const resetQueries = vi.fn();
   const relayInstances = new Map<string, { close: ReturnType<typeof vi.fn> }>();
+  const openCounts = new Map<string, number>();
   // Messages the mocked NRelay1.req generator yields, in order.
   const reqScript: unknown[][] = [['EOSE']];
   const published: number[] = [];
+  const publishedByUrl: Array<{ url: string; kind: number }> = [];
   const appContext = {
     config: {
       theme: 'system',
@@ -23,7 +28,7 @@ const mocks = vi.hoisted(() => {
     ],
   };
 
-  return { appContext, relayInstances, resetQueries, reqScript, published };
+  return { appContext, relayInstances, openCounts, resetQueries, reqScript, published, publishedByUrl };
 });
 
 vi.mock('@nostrify/nostrify', async (importOriginal) => {
@@ -36,6 +41,7 @@ vi.mock('@nostrify/nostrify', async (importOriginal) => {
 
     constructor(public url: string) {
       mocks.relayInstances.set(url, this);
+      mocks.openCounts.set(url, (mocks.openCounts.get(url) ?? 0) + 1);
     }
 
     async *req() {
@@ -44,15 +50,21 @@ vi.mock('@nostrify/nostrify', async (importOriginal) => {
       }
     }
 
-    async event({ kind }: { kind: number }) {
+    async event({ kind }: { kind: number }, _opts?: { signal?: AbortSignal }) {
       mocks.published.push(kind);
+      mocks.publishedByUrl.push({ url: this.url, kind });
     }
   }
 
   class NPool {
     relays = new Map<string, NRelay1>();
 
-    constructor(private opts: { open: (url: string) => NRelay1 }) {}
+    constructor(
+      private opts: {
+        open: (url: string) => NRelay1;
+        eventRouter?: (event: NostrEvent) => Promise<string[]> | string[];
+      },
+    ) {}
 
     relay(url: string) {
       let relay = this.relays.get(url);
@@ -61,6 +73,11 @@ vi.mock('@nostrify/nostrify', async (importOriginal) => {
         this.relays.set(url, relay);
       }
       return relay;
+    }
+
+    async event(event: NostrEvent, opts?: { signal?: AbortSignal }) {
+      const urls = (await this.opts.eventRouter?.(event)) ?? [];
+      await Promise.any(urls.map((url) => this.relay(url).event(event, opts)));
     }
   }
 
@@ -78,8 +95,10 @@ vi.mock('@tanstack/react-query', () => ({
 describe('NostrProvider', () => {
   beforeEach(() => {
     mocks.relayInstances.clear();
+    mocks.openCounts.clear();
     mocks.resetQueries.mockClear();
     mocks.published.length = 0;
+    mocks.publishedByUrl.length = 0;
     mocks.reqScript.length = 0;
     mocks.reqScript.push(['EOSE']);
     relayHealth.reset();
@@ -203,11 +222,18 @@ describe('NostrProvider', () => {
     expect(mocks.resetQueries).toHaveBeenCalledTimes(1);
   });
 
-  it('evicts a closed relay from the pool so re-enabling it opens a fresh connection', async () => {
+  it('keeps a disabled primary relay closed on non-list publishes and reopens it fresh when re-enabled', async () => {
     vi.useFakeTimers();
+    let capturedNostr: { event: (event: NostrEvent) => Promise<void> } | undefined;
+    function CaptureNostr() {
+      const ctx = useContext(NostrContext);
+      capturedNostr = ctx?.nostr as unknown as { event: (event: NostrEvent) => Promise<void> } | undefined;
+      return null;
+    }
+
     const { rerender } = render(
       <NostrProvider>
-        <div />
+        <CaptureNostr />
       </NostrProvider>,
     );
     act(() => {
@@ -215,27 +241,45 @@ describe('NostrProvider', () => {
     });
     const firstRelay = mocks.relayInstances.get('wss://relay.divine.video');
     expect(firstRelay).toBeDefined();
+    expect(mocks.openCounts.get('wss://relay.divine.video')).toBe(1);
 
-    // Disable the relay
+    // Disable the primary preset relay
     mocks.appContext.config = {
       ...mocks.appContext.config,
       disabledPresetUrls: ['wss://relay.divine.video'],
     };
     rerender(
       <NostrProvider>
-        <div />
+        <CaptureNostr />
       </NostrProvider>,
     );
     expect(firstRelay?.close).toHaveBeenCalledTimes(1);
 
-    // Re-enable the relay without reloading
+    // Publishing a non-list event (kind 7 like) while disabled must NOT reopen
+    // or publish to the disabled primary relay, while still reaching enabled relays.
+    const likeEvent: NostrEvent = {
+      id: 'a'.repeat(64),
+      pubkey: 'b'.repeat(64),
+      created_at: 1_700_000_000,
+      kind: 7,
+      tags: [],
+      content: '+',
+      sig: 'c'.repeat(128),
+    };
+    await capturedNostr!.event(likeEvent);
+    expect(mocks.openCounts.get('wss://relay.divine.video')).toBe(1);
+    expect(mocks.relayInstances.get('wss://relay.divine.video')).toBe(firstRelay);
+    expect(mocks.publishedByUrl.some((p) => p.url === 'wss://relay.divine.video')).toBe(false);
+    expect(mocks.publishedByUrl.some((p) => p.url === 'wss://relay.damus.io' && p.kind === 7)).toBe(true);
+
+    // Re-enable the primary relay without reloading: opens a fresh connection
     mocks.appContext.config = {
       ...mocks.appContext.config,
       disabledPresetUrls: [],
     };
     rerender(
       <NostrProvider>
-        <div />
+        <CaptureNostr />
       </NostrProvider>,
     );
 
@@ -245,10 +289,11 @@ describe('NostrProvider', () => {
     };
     expect(reopenedRelay).toBeDefined();
     expect(reopenedRelay).not.toBe(firstRelay);
+    expect(mocks.openCounts.get('wss://relay.divine.video')).toBe(2);
 
     reopenedRelay.socket.readyState = WebSocket.OPEN;
     await reopenedRelay.event({ kind: 22236 });
-    expect(mocks.published).toEqual([22236]);
+    expect(mocks.publishedByUrl).toContainEqual({ url: 'wss://relay.divine.video', kind: 22236 });
   });
 
   it('exposes pickTopN with the expected arity for the integration', () => {

@@ -93,7 +93,9 @@ describe('AwaitableRelay', () => {
   });
 
   it('rejects immediately when waiting on a relay that is already closed', async () => {
+    expect(relay.isClosed).toBe(false);
     await relay.close();
+    expect(relay.isClosed).toBe(true);
     const beforeCount = FakeWebSocket.all.length;
 
     await expect(relay.waitUntilOpen(new AbortController().signal)).rejects.toThrow(/closed/i);
