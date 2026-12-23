@@ -145,22 +145,28 @@ export function useRoomAuthorNames(
     ])),
   });
   const savedProfiles = useQueries({
-    queries: current.authors.map(author => ({
-      queryKey: ['saved-room-author-profile', author],
-      enabled: Boolean(account && room && !hasDisplayName(appProfiles.get(author)?.metadata)),
-      // The browser drops its copy after the same time, so reading it again could only lose the name.
-      staleTime: Infinity,
-      retry: false,
-      queryFn: async (): Promise<AppProfile | null> => {
-        // The persistent cache's cursor is ordered by ID, so pick the newest
-        // verified result after the cache has filtered expired entries.
-        const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
-        const latest = latestEvent(events.filter(event => event.kind === 0 && event.pubkey === author && verifyEvent(event)));
-        if (!latest) return null;
-        const parsed = metadataSchema.safeParse(latest.content);
-        return parsed.success ? { event: latest, metadata: parsed.data } : null;
-      },
-    })),
+    queries: current.authors.map(author => {
+      const queryKey = ['saved-room-author-profile', author];
+      return {
+        queryKey,
+        enabled: Boolean(account && room && !hasDisplayName(appProfiles.get(author)?.metadata)),
+        staleTime: CACHE_TTL.PROFILE,
+        gcTime: CACHE_TTL.PROFILE,
+        retry: false,
+        queryFn: async (): Promise<AppProfile | null> => {
+          // The persistent cache's cursor is ordered by ID, so pick the newest
+          // verified result after the cache has filtered expired entries.
+          const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
+          const saved = events.filter(event => event.kind === 0 && event.pubkey === author && verifyEvent(event));
+          // That cache drops old copies, so the profile found last time still counts.
+          const earlier = queryClient.getQueryData<AppProfile>(queryKey)?.event;
+          const latest = latestEvent(earlier ? [earlier, ...saved] : saved);
+          if (!latest) return null;
+          const parsed = metadataSchema.safeParse(latest.content);
+          return parsed.success ? { event: latest, metadata: parsed.data } : null;
+        },
+      };
+    }),
     combine: results => new Map(current.authors.map((author, index) => [author, results[index]?.data ?? undefined])),
   });
   return (pubkey: string) => {

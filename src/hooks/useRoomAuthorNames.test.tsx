@@ -572,24 +572,33 @@ describe('room author names', () => {
     }
   });
 
-  it('keeps a saved name when the chat reconnects after the browser dropped its copy', async () => {
+  // The browser drops a saved copy after 30 minutes, so the second read can find nothing.
+  it.each([0, 10].flatMap(minutes => [
+    [minutes, 'Saved name', undefined, 'Saved name'],
+    [minutes, undefined, 'New name', 'New name'],
+    [minutes, 'Saved name', 'New name', 'New name'],
+    [minutes, 'Saved name', 'Older name', 'Saved name'],
+  ] as const))('after a late %s-minute outage, a saved %s followed by %s shows %s', async (minutes, before, after, expected) => {
     vi.useFakeTimers();
     const { wrapper } = harness();
-    const saved = finalizeEvent({ kind: 0, created_at: 9, tags: [], content: '{"name":"Saved name"}' }, key);
-    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValueOnce([saved]).mockResolvedValue([]);
+    const savedAt = { 'Older name': 7, 'Saved name': 8, 'New name': 9 };
+    const copies = (name?: keyof typeof savedAt) =>
+      name ? [finalizeEvent({ kind: 0, created_at: savedAt[name], tags: [], content: JSON.stringify({ name }) }, key)] : [];
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValueOnce(copies(before)).mockResolvedValue(copies(after));
     try {
       const { result, rerender, unmount } = renderHook(
         ({ history }) => useRoomAuthorNames(account, room, history, undefined),
         { initialProps: { history: messages }, wrapper },
       );
       await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(result.current(author)).toBe('Saved name');
+      expect(result.current(author)).toBe(before ?? genUserName(author));
 
-      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE));
       rerender({ history: [] });
+      await act(() => vi.advanceTimersByTimeAsync(minutes * 60_000 + 1));
       rerender({ history: messages });
       await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(result.current(author)).toBe('Saved name');
+      expect(result.current(author)).toBe(expected);
       unmount();
     } finally {
       localRead.mockRestore();
