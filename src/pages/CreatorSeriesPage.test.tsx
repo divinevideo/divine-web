@@ -13,6 +13,12 @@ const OTHER = 'b'.repeat(64);
 const mockUseVideoLists = vi.fn();
 const mockRefetch = vi.fn();
 
+const mockUseSeriesCoverImage = vi.fn();
+
+vi.mock('@/hooks/useSeriesCoverImage', () => ({
+  useSeriesCoverImage: (coordinate: string) => mockUseSeriesCoverImage(coordinate),
+}));
+
 vi.mock('@/hooks/useVideoLists', () => ({
   useVideoLists: (...args: unknown[]) => mockUseVideoLists(...args),
 }));
@@ -111,5 +117,26 @@ describe('CreatorSeriesPage', () => {
     expect(screen.getByText('Series did not load.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(mockRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws each series\' first episode as its cover when the creator chose none', () => {
+    mockUseSeriesCoverImage.mockImplementation((coordinate: string) => `https://media.divine.video/${coordinate.split(':')[2]}.jpg`);
+    mockUseVideoLists.mockReturnValue({
+      data: [videoList('cooking', 'Cooking', 10, [['d', 'cooking'], ['series', 'true']])],
+      isPending: false,
+      isError: false,
+      refetch: mockRefetch,
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={[`/series/${CREATOR}`]}>
+        <Routes>
+          <Route path="/series/:pubkey" element={<CreatorSeriesPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(`34236:${CREATOR}:cooking-1`);
+    expect(container.querySelector('img')).toHaveAttribute('src', 'https://media.divine.video/cooking-1.jpg');
   });
 });

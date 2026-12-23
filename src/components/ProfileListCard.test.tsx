@@ -79,10 +79,18 @@ describe('ProfileListCard', () => {
     mockUseSeriesCoverImage.mockReturnValue(EPISODE_THUMBNAIL);
     const { container } = renderCard('series', { image: STALE_IMAGE, coverCoordinate: COVER });
 
-    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(COVER);
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(COVER, undefined);
     const images = container.querySelectorAll('img');
     expect(images).toHaveLength(1);
     expect(images[0]).toHaveAttribute('src', EPISODE_THUMBNAIL);
+  });
+
+  it('hands a series\' own image to its cover, which holds it back until the episode clears', () => {
+    mockUseSeriesCoverImage.mockReturnValue(undefined);
+    const { container } = renderCard('series', { image: STALE_IMAGE, coverCoordinate: COVER, coverListImage: STALE_IMAGE });
+
+    expect(mockUseSeriesCoverImage).toHaveBeenCalledWith(COVER, STALE_IMAGE);
+    expect(container.querySelector('img')).toBeNull();
   });
 
   it('shows no image, not even a stale one, while a chosen cover is covered', () => {

@@ -128,6 +128,20 @@ describe('fetchSeriesCoverEpisode', () => {
     expect(getSeriesCoverImageUrl(episode)).toBe(video().thumbnailUrl);
   });
 
+  it('checks a relay-sourced episode without a thumbnail too, since it can clear the series\' own image', async () => {
+    mockCanAttemptFunnelcake.mockReturnValue(false);
+    mockFetchListVideos.mockResolvedValue([video({ thumbnailUrl: undefined })]);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({
+      action: 'PERMANENT_BAN', status: 'permanent_ban', age_restricted: false, blocked: true,
+    }));
+
+    await expect(fetchSeriesCoverEpisode(API, nostr, COVER, signal)).resolves.toBeNull();
+    expect(fetch).toHaveBeenCalledWith(
+      `https://moderation-api.divine.video/check-result/${MEDIA_HASH}`,
+      { signal: expect.any(AbortSignal) },
+    );
+  });
+
   it.each([
     { action: 'AGE_RESTRICTED', status: 'age_restricted', age_restricted: true, blocked: false },
     { action: 'DELETE', status: 'delete', age_restricted: false, blocked: false },
@@ -296,6 +310,16 @@ describe('getSeriesCoverImageUrl', () => {
 
   it('shows nothing when the episode\'s only thumbnail is the video itself', () => {
     expect(getSeriesCoverImageUrl(video({ thumbnailUrl: 'https://media.divine.video/episode-2.mp4' }))).toBeUndefined();
+  });
+
+  it('draws the series\' own image only once its episode is available and not covered', () => {
+    const image = 'https://media.divine.video/series.jpg';
+    expect(getSeriesCoverImageUrl(video(), undefined, image)).toBe(image);
+    expect(getSeriesCoverImageUrl(video({ thumbnailUrl: undefined }), undefined, image)).toBe(image);
+    expect(getSeriesCoverImageUrl(null, undefined, image)).toBeUndefined();
+    expect(getSeriesCoverImageUrl(video({ contentWarnings: ['nudity'] }), undefined, image)).toBeUndefined();
+    expect(getSeriesCoverImageUrl(video({ ageRestricted: true }), undefined, image)).toBeUndefined();
+    expect(getSeriesCoverImageUrl(video(), new Set(['1'.repeat(64)]), image)).toBeUndefined();
   });
 
   it('shows nothing while the episode is missing or has no thumbnail', () => {

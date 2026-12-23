@@ -18,7 +18,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CircleNotch as Loader2, FloppyDisk as Save, X } from '@phosphor-icons/react';
 import { useToast } from '@/hooks/useToast';
-import { getSeriesCoverCoordinate } from '@/lib/series';
+import { getSeriesChosenCoverCoordinate } from '@/lib/series';
 
 interface EditListDialogProps {
   open: boolean;
@@ -30,7 +30,7 @@ export function EditListDialog({ open, onClose, list }: EditListDialogProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const updateList = useCreateVideoList();
-  const hasChosenCover = Boolean(getSeriesCoverCoordinate(list));
+  const hasChosenCover = Boolean(getSeriesChosenCoverCoordinate(list));
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');

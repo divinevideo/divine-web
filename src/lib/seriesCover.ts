@@ -1,4 +1,4 @@
-// ABOUTME: Loads the episode a creator chose as a series' cover and decides whether its thumbnail may be shown
+// ABOUTME: Loads the episode a series' cover is drawn from and decides whether its thumbnail may be shown
 // ABOUTME: The cover is drawn from the episode, so it carries that episode's content warnings and age restriction
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
@@ -85,13 +85,15 @@ export async function fetchSeriesCoverEpisode(
 
 /**
  * Whether a relay-sourced episode's cover may be drawn: the moderation service
- * must call its video blob public. An episode with no cover to draw needs no
- * check. A blob that cannot be identified, or a malformed answer, is a settled
+ * must call its video blob public. An episode its warnings already cover needs
+ * no check. A blob that cannot be identified, or a malformed answer, is a settled
  * no. A failed or timed-out check throws instead, so the lookup is retried and
  * not remembered as a series without a cover.
  */
 async function isRelayCoverPublic(video: ParsedVideoData, signal: AbortSignal): Promise<boolean> {
-  if (!getSeriesCoverImageUrl(video)) return true;
+  // A covered episode holds its cover back anyway. One without a thumbnail of
+  // its own is still checked: it can clear the series' own image.
+  if (shouldMaskSeriesEpisodeThumbnail(video)) return true;
   const hash = divineMediaHash(video.videoUrl);
   if (!hash) return false;
   try {
@@ -105,18 +107,24 @@ async function isRelayCoverPublic(video: ParsedVideoData, signal: AbortSignal): 
 }
 
 /**
- * The image to draw for a series' chosen cover, or undefined to draw none.
+ * The image to draw for a series' cover, or undefined to draw none.
  *
  * The same rule as the series strip and drawer: an episode that is
  * age-restricted or carries any content warning shows no thumbnail, and
  * neither does one whose only "thumbnail" is the video itself.
+ *
+ * `listImage` is the series' own image (`getSeriesCoverListImage`). As in the
+ * app, it is drawn in place of the episode's thumbnail, but only once the
+ * episode is available and not covered: a creator's image may show it.
  */
 export function getSeriesCoverImageUrl(
   video: ParsedVideoData | null | undefined,
   discoveredAgeRestrictedIds?: ReadonlySet<string>,
+  listImage?: string,
 ): string | undefined {
-  if (!video?.thumbnailUrl) return undefined;
-  if (isVideoThumbnailUrl(video.thumbnailUrl, video.videoUrl)) return undefined;
+  if (!video) return undefined;
   if (shouldMaskSeriesEpisodeThumbnail(video, discoveredAgeRestrictedIds)) return undefined;
+  if (listImage) return sanitizeImageUrl(listImage);
+  if (!video.thumbnailUrl || isVideoThumbnailUrl(video.thumbnailUrl, video.videoUrl)) return undefined;
   return sanitizeImageUrl(video.thumbnailUrl);
 }

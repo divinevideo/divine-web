@@ -2,7 +2,7 @@
 
 import { PEOPLE_LIST_KIND, type PeopleList } from '@/lib/parsePeopleListFromEvent';
 import type { VideoList } from '@/lib/parseVideoListFromEvent';
-import { getSeriesCoverCoordinate, getSeriesEpisodeCoordinates } from '@/lib/series';
+import { getSeriesCoverCoordinate, getSeriesCoverListImage, getSeriesEpisodeCoordinates } from '@/lib/series';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
 import { buildAddressableCoordinate } from '@/lib/nostrCoordinates';
 
@@ -13,8 +13,10 @@ export interface DiscoverableList {
   name: string;
   description?: string;
   image?: string;
-  /** A series' chosen cover episode (`34236:<owner>:<d>`); it replaces `image`. */
+  /** The episode a series' cover is drawn from (`34236:<owner>:<d>`); `image` is not drawn with it. */
   coverCoordinate?: string;
+  /** The series' own image, drawn by the cover once its episode clears (`getSeriesCoverListImage`). */
+  coverListImage?: string;
   ownerPubkey: string;
   createdAt: number;
   itemCount: number;
@@ -45,7 +47,7 @@ export function toDiscoverableVideoList(list: VideoList): DiscoverableList {
     name: list.name,
     description: list.description,
     image: list.image,
-    ...(coverCoordinate ? { coverCoordinate } : {}),
+    ...(coverCoordinate ? { coverCoordinate, coverListImage: getSeriesCoverListImage(list) } : {}),
     ownerPubkey: list.pubkey,
     createdAt: list.createdAt,
     itemCount: list.memberCount,
