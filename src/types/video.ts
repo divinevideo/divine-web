@@ -45,10 +45,16 @@ export interface RepostEvent extends NostrEvent {
 
 export type ProofModeLevel = 'verified_mobile' | 'verified_web' | 'basic_proof' | 'unverified';
 
+/**
+ * What the backend found out about a video's proof. `undecided`: it noted the
+ * parts of the proof but has not judged them.
+ */
+export type ProofVerdict = 'verified' | 'rejected' | 'undecided';
+
 export interface ProofModeData {
   level: ProofModeLevel;
   // CAUTION: when this data is built from a compact Funnelcake proof summary
-  // (proofSummaryToProofMode in funnelcakeTransform.ts), the string fields
+  // (resolveVideoProof in src/lib/proofVerdict.ts), the string fields
   // below hold the sentinel 'summary:present' instead of real values. Treat
   // them as presence flags — never render them verbatim in UI.
   manifest?: string; // Raw JSON string (or 'summary:present' sentinel)
@@ -160,7 +166,8 @@ export interface ParsedVideoData {
   likeCount?: number;
   repostCount?: number;
   commentCount?: number;
-  proofMode?: ProofModeData; // ProofMode verification data
+  proofMode?: ProofModeData; // ProofMode verification data; read it through src/lib/proofVerdict.ts
+  proofVerdict?: ProofVerdict; // Backend's verdict on the proof (absent when it sent no answer)
   origin?: OriginData;        // Import source platform info (if imported content)
   isVineMigrated: boolean;    // True only if origin platform is 'vine'
 

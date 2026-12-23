@@ -6,6 +6,7 @@ import { API_CONFIG } from '@/config/api';
 import { canAttemptFunnelcake, recordFunnelcakeSuccess, recordFunnelcakeFailure, isFunnelcakeAvailable, releaseFunnelcakeProbe } from './funnelcakeHealth';
 import type {
   FunnelcakeVideoRaw,
+  FunnelcakeProofSummary,
   FunnelcakeResponse,
   FunnelcakeFetchOptions,
   FunnelcakeSearchOptions,
@@ -856,9 +857,11 @@ interface VideoByIdResponse {
     sha256?: string;
     age_restricted?: boolean;
     moderation_status?: string;
+    proof?: FunnelcakeProofSummary;
   };
   age_restricted?: boolean;
   moderation_status?: string;
+  proof?: FunnelcakeProofSummary;
 }
 
 /**
@@ -972,6 +975,7 @@ export async function fetchVideoById(
           platform,
           classic: isClassicVine,
           tags: event.tags,
+          proof: response.proof ?? stats.proof,
           ...(ageRestricted ? { age_restricted: true } : {}),
           ...(moderationStatus ? { moderation_status: moderationStatus } : {}),
         };
