@@ -258,7 +258,11 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
           try {
             // Views have a pace and a deadline. The socket's buffer knows neither, and
             // would send every view given up on at once when the connection is back.
-            if (event.kind === VIEW_EVENT_KIND) await relay.waitUntilOpen(opts?.signal);
+            if (event.kind === VIEW_EVENT_KIND) {
+              await relay.waitUntilOpen(opts?.signal);
+              // The relay send is synchronous even when its signal is aborted.
+              opts?.signal?.throwIfAborted();
+            }
             await innerEvent(event, opts);
             recordPublish(url, true);
           } catch (error) {

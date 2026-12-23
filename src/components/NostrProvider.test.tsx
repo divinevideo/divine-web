@@ -472,4 +472,25 @@ describe('NostrProvider', () => {
     await expect(view).rejects.toThrow('too late');
     expect(mocks.published).toEqual([7]);
   });
+
+  it('does not send a view cancelled while yielding for an already open socket', async () => {
+    vi.useFakeTimers();
+    render(<NostrProvider><div /></NostrProvider>);
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    const relay = mocks.relayInstances.get('wss://relay.divine.video') as unknown as {
+      socket: { readyState: number };
+      event: (event: { kind: number }, opts?: { signal?: AbortSignal }) => Promise<void>;
+    };
+    relay.socket.readyState = WebSocket.OPEN;
+    const controller = new AbortController();
+
+    const view = relay.event({ kind: 22236 }, { signal: controller.signal });
+    controller.abort(new Error('cancelled before send'));
+
+    await expect(view).rejects.toThrow('cancelled before send');
+    expect(mocks.published).toEqual([]);
+  });
+
 });
