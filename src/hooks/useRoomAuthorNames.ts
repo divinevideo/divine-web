@@ -58,8 +58,8 @@ function savedProfileQuery(queryClient: QueryClient, author: string, enabled: bo
     gcTime: Infinity,
     retry: false,
     queryFn: async (): Promise<AppProfile | null> => {
-      // The persistent cache skips expired entries but returns the rest ordered by ID,
-      // so pick the newest verified profile that can be read.
+      // The persistent cache only skips expired entries, so pick the newest
+      // verified profile that can be read.
       const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
       const saved = events.filter(event => event.kind === 0 && event.pubkey === author && verifyEvent(event));
       // That cache drops old copies, so the profile found last time still counts.
