@@ -126,7 +126,7 @@ describe('resolveZapProviderInfo', () => {
     expect(fetch).toHaveBeenCalledWith('https://pay.example.com/lnurl/alice', expect.any(Object));
   });
 
-  it.each([`LNURL${LNURL.slice(5)}`, `${LNURL.slice(0, -1)}q`])('rejects malformed bech32 before fetching', async (lud06) => {
+  it.each([`LNURL${LNURL.slice(5)}`, `${LNURL.slice(0, -1)}q`, 'invalid-lnurl'])('rejects malformed bech32 before fetching', async (lud06) => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
 

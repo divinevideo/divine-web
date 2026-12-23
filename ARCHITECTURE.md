@@ -762,7 +762,9 @@ which holds no Lightning or network code.
   invoice is not paid twice. The invoice a creator's Lightning service returns
   is decoded and refused unless it is for exactly the amount asked
   ([`src/lib/zaps/zapRequest.ts`](./src/lib/zaps/zapRequest.ts)), and the
-  wallet is given that amount as a ceiling.
+  wallet is given that amount as a ceiling. LNURL bech32 addresses must have a
+  valid checksum, the LNURL prefix, and at most 2048 characters before an
+  HTTPS metadata lookup.
 - [`src/hooks/useVideoZaps.ts`](./src/hooks/useVideoZaps.ts) and
   [`src/lib/zaps/verifyVideoZaps.ts`](./src/lib/zaps/verifyVideoZaps.ts) load
   keyset-paginated raw kind-9321 and kind-9735 receipts from
