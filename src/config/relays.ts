@@ -5,6 +5,7 @@ import {
   REMOTE_RELAY_HINT_CAP,
   admitRelayUrls,
   admitRemoteSuppliedRelays,
+  relayUrlKey,
 } from '@/lib/relayUrlPolicy';
 
 /**
@@ -281,7 +282,8 @@ export function viewEventRelay(relayUrl: string, disabledPresetUrls: readonly st
   const candidates = hasFunnelcake(relayUrl)
     ? [relayUrl, PRIMARY_RELAY.url]
     : [PRIMARY_RELAY.url, relayUrl];
-  return candidates.find(url => url && !disabledPresetUrls.includes(url));
+  const disabled = new Set(disabledPresetUrls.map(relayUrlKey));
+  return candidates.find(url => url && !disabled.has(relayUrlKey(url)));
 }
 
 /**

@@ -122,6 +122,11 @@ describe('buildEventRouter — mute list carve-out', () => {
     );
     expect(targets).toEqual([ctx.relayUrl, CUSTOM_URL, PRESET_ONLY_URL]);
   });
+
+  it('excludes a disabled primary from an ordinary publish before a socket exists', () => {
+    const route = buildEventRouter({ ...ctx, disabledPresetUrls: [ctx.relayUrl] });
+    expect(route(makeEvent(1))).toEqual([PRESET_ONLY_URL]);
+  });
 });
 
 describe('buildEventRouter — view events (#826)', () => {
@@ -129,6 +134,14 @@ describe('buildEventRouter — view events (#826)', () => {
 
   it('drops a view when the disabled preset is also the main relay', () => {
     const route = buildEventRouter({ ...ctx, relayUrl: DIVINE_URL, disabledPresetUrls: [DIVINE_URL] });
+    expect(() => route(makeEvent(VIEW_EVENT_KIND))).toThrow(/no enabled relay/i);
+  });
+
+  it.each([
+    [DIVINE_URL, `${DIVINE_URL}/`],
+    [`${DIVINE_URL}/`, DIVINE_URL],
+  ])('drops a view when the disabled URL %s and the configured URL %s identify the same relay', (disabled, relayUrl) => {
+    const route = buildEventRouter({ ...ctx, relayUrl, disabledPresetUrls: [disabled] });
     expect(() => route(makeEvent(VIEW_EVENT_KIND))).toThrow(/no enabled relay/i);
   });
 

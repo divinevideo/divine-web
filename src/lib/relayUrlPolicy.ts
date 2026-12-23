@@ -174,6 +174,10 @@ export function isRelayUrlAllowed(value: string): boolean {
   return parsed ? isParsedRelayAllowed(parsed) : false;
 }
 
+export function relayUrlKey(value: string): string {
+  return parseRelayUrl(value)?.key ?? value;
+}
+
 export function isRemoteSuppliedRelayUrlAllowed(value: string): boolean {
   const parsed = parseRelayUrl(value);
   return parsed ? isParsedRemoteSuppliedRelayAllowed(parsed) : false;

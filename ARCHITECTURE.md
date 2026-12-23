@@ -1233,8 +1233,9 @@ include enabled primary, configured, custom, and profile relays. Author-less
 discovery keeps the existing ranked configured-relay scope, so public-relay
 lists do not enter Trending or membership badges through this change.
 Membership badges share one recent-lists query across video cards.
-Disabled relays are excluded from list reads and writes. Non-list reads retain
-their existing last-resort primary fallback, matching non-list publication.
+Publication routes exclude disabled relays, including equivalent URL spellings.
+List reads also exclude disabled relays. Non-list reads retain their last-resort
+primary fallback.
 Video view events (kind 22236) go to at most one enabled relay. A Divine main
 relay takes priority, followed by the Divine preset and then a custom main
 relay. The publisher checks for an enabled destination before signing and

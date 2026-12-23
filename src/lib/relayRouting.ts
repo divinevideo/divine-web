@@ -10,6 +10,7 @@ import { VIDEO_KINDS, VIEW_EVENT_KIND } from '@/types/video';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
 import { isReactionChange } from '@/lib/buildVideoLikeTags';
 import { reactionRelayCandidates, REACTION_RELAY_LIMIT } from '@/lib/reactionRelays';
+import { relayUrlKey } from '@/lib/relayUrlPolicy';
 
 export interface RoutingContext {
   relayUrl: string;
@@ -145,10 +146,10 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       if (!relay) throw new Error('No enabled relay for view events');
       return [relay];
     }
-    const disabled = new Set(ctx.disabledPresetUrls ?? []);
-
-    const allRelays = new Set<string>([ctx.relayUrl]);
-    const profileRelayUrls = enabledUrls(getRelayUrls(PROFILE_RELAYS), disabled);
+    const disabled = new Set(ctx.disabledPresetUrls?.map(relayUrlKey));
+    const isEnabled = (url: string) => !disabled.has(relayUrlKey(url));
+    const allRelays = new Set([ctx.relayUrl].filter(isEnabled));
+    const profileRelayUrls = getRelayUrls(PROFILE_RELAYS).filter(isEnabled);
 
     if (event.kind === 0 || event.kind === 3 || event.kind === 10011) {
       profileRelayUrls.forEach((url) => allRelays.add(url));
@@ -165,10 +166,6 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       ([name, kind]) => name === 'k' && LIST_KINDS.includes(Number(kind)),
     );
 
-    if ((isListEvent || isListDeletion) && disabled.has(ctx.relayUrl)) {
-      allRelays.delete(ctx.relayUrl);
-    }
-
     if (isListEvent || isListDeletion) {
       profileRelayUrls.forEach((url) => allRelays.add(url));
     }
@@ -180,7 +177,7 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
     }
 
     for (const url of ctx.customRelayUrls ?? []) {
-      if (!disabled.has(url)) allRelays.add(url);
+      if (isEnabled(url)) allRelays.add(url);
     }
 
     const isProfileOrList =
@@ -192,7 +189,7 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
 
     if (!isProfileOrList) {
       for (const { url } of (ctx.presetRelays ?? [])) {
-        if (disabled.has(url)) continue;
+        if (!isEnabled(url)) continue;
         allRelays.add(url);
         if (allRelays.size >= 5) break;
       }
