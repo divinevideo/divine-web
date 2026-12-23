@@ -113,14 +113,44 @@ describe('room author names', () => {
       const { wrapper } = harness();
       const relay = new CommunityRelay(roomUrl, signer);
       const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"New room name"}' }, key);
-      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockResolvedValueOnce([renamed]);
-      const relays = [relay];
+      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockResolvedValueOnce([renamed])
+        .mockRejectedValueOnce(new Error('Unavailable'));
+      const lagging = new CommunityRelay('wss://lagging.example', signer);
+      vi.spyOn(lagging, 'query').mockResolvedValue([profile]);
+      const relays = [relay, lagging];
       const { result, unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(result.current(author)).toBe('Room name');
       await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
       expect(query).toHaveBeenCalledTimes(2);
       expect(result.current(author)).toBe('New room name');
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(query).toHaveBeenCalledTimes(3);
+      expect(result.current(author)).toBe('New room name');
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends only fresh confirmed misses to app lookup', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper } = harness();
+      const unnamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"about":"Hi"}' }, key);
+      const relay = new CommunityRelay(roomUrl, signer);
+      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([unnamed]).mockRejectedValueOnce(new Error('Unavailable'));
+      const relays = [relay];
+      const missing = 'd'.repeat(64);
+      const history = [...messages, messageRumor({
+        author: missing, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
+      })];
+      const { unmount } = renderHook(() => useRoomAuthorNames(account, room, history, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(useBatchedAuthors).toHaveBeenLastCalledWith([missing]);
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(useBatchedAuthors).toHaveBeenLastCalledWith([]);
       unmount();
     } finally {
       vi.useRealTimers();

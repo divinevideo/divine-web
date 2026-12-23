@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo } from 'react';
+import { useDeferredValue, useEffect, useMemo } from 'react';
 import { NSchema, type NostrMetadata } from '@nostrify/nostrify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Event as NostrEvent } from 'nostr-tools';
@@ -10,8 +10,14 @@ import { useBatchedAuthors } from './useBatchedAuthors';
 
 const PROFILE_BATCH_SIZE = 64;
 const metadataSchema = NSchema.json().pipe(NSchema.metadata());
-type CachedProfile = { metadata?: NostrMetadata; expiresAt: number };
+type ProfileVersion = Pick<NostrEvent, 'created_at' | 'id'>;
+type CachedProfile = { profile?: ProfileVersion & { metadata?: NostrMetadata }; expiresAt: number };
 type RoomProfiles = ReadonlyMap<string, CachedProfile>;
+
+function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
+  return candidate.created_at > previous.created_at ||
+    (candidate.created_at === previous.created_at && candidate.id < previous.id);
+}
 
 export function useRoomAuthorNames(
   account: string,
@@ -21,10 +27,15 @@ export function useRoomAuthorNames(
   generation?: number,
 ) {
   const queryClient = useQueryClient();
-  const currentAuthors = useMemo(() => [...new Set(messages?.map(message => message.pubkey))].sort(), [messages]);
+  const current = useMemo(() => ({
+    account,
+    room,
+    authors: [...new Set(messages?.map(message => message.pubkey))].sort(),
+  }), [account, room, messages]);
   // History can arrive in several frames. Defer profile work behind rendering
   // the messages, and keep earlier names visible while a new author resolves.
-  const authors = useDeferredValue(currentAuthors);
+  const deferred = useDeferredValue(current);
+  const authors = deferred.account === account && deferred.room === room ? deferred.authors : [];
   const cache = useMemo(() => account && room ? new Map<string, CachedProfile>() : undefined, [account, room]);
   const roomProfiles = useQuery<RoomProfiles>({
     queryKey: ['room-author-profiles', account, room, authors, generation],
@@ -38,11 +49,8 @@ export function useRoomAuthorNames(
     retry: false,
     queryFn: async ({ signal }) => {
       if (!cache || !relays?.length) return new Map();
-      const relevant = new Set(authors);
       const now = Date.now();
-      for (const author of cache.keys()) {
-        if (!relevant.has(author)) cache.delete(author);
-      }
+      // Keep resolved names while the same room replays history in batches.
       const unresolved = authors.filter(author => (cache.get(author)?.expiresAt ?? 0) <= now);
       for (let offset = 0; offset < unresolved.length; offset += PROFILE_BATCH_SIZE) {
         signal.throwIfAborted();
@@ -55,33 +63,48 @@ export function useRoomAuthorNames(
           if (result.status === 'rejected') continue;
           for (const profile of result.value) {
             const previous = newest.get(profile.pubkey);
-            if (!previous || profile.created_at > previous.created_at ||
-              (profile.created_at === previous.created_at && profile.id < previous.id)) {
+            if (!previous || isNewerProfile(profile, previous)) {
               newest.set(profile.pubkey, profile);
             }
           }
         }
         const allAnswered = results.every(result => result.status === 'fulfilled');
+        const expiresAt = Date.now() + CACHE_TTL.PROFILE;
         for (const author of batch) {
           const event = newest.get(author);
-          const result = event ? metadataSchema.safeParse(event.content) : undefined;
-          const metadata = result?.success && (result.data.display_name?.trim() || result.data.name?.trim())
-            ? result.data : undefined;
-          if (metadata || allAnswered) cache.set(author, { metadata, expiresAt: Date.now() + CACHE_TTL.PROFILE });
+          const previous = cache.get(author)?.profile;
+          if (!event) {
+            if (allAnswered && !previous) cache.set(author, { expiresAt });
+          } else if (!previous || isNewerProfile(event, previous)) {
+            const result = metadataSchema.safeParse(event.content);
+            const metadata = result.success && (result.data.display_name?.trim() || result.data.name?.trim())
+              ? result.data : undefined;
+            cache.set(author, { profile: { id: event.id, created_at: event.created_at,
+              metadata }, expiresAt });
+          } else if (event.id === previous.id) {
+            cache.set(author, { profile: previous, expiresAt });
+          }
         }
       }
       return new Map(cache);
     },
   });
+  const now = Date.now();
   const missingAuthors = relays?.length
-    ? authors.filter(author => roomProfiles.data?.has(author) && !roomProfiles.data.get(author)?.metadata)
+    ? authors.filter(author => {
+      const record = roomProfiles.data?.get(author);
+      return record && !record.profile && record.expiresAt > now;
+    })
     : [];
-  const appProfiles = useBatchedAuthors(missingAuthors);
+  const { data: appProfiles, isStale: appProfilesStale, refetch: refetchAppProfiles } = useBatchedAuthors(missingAuthors);
+  useEffect(() => {
+    if (missingAuthors.length && appProfiles && appProfilesStale) void refetchAppProfiles();
+  }, [roomProfiles.dataUpdatedAt, missingAuthors.length, appProfiles, appProfilesStale, refetchAppProfiles]);
 
   return (pubkey: string) => {
     const cachedProfile = queryClient.getQueryData<{ metadata?: NostrMetadata }>(['author', pubkey]);
     return resolveDisplayName(
-      roomProfiles.data?.get(pubkey)?.metadata ?? appProfiles.data?.[pubkey]?.metadata ?? cachedProfile?.metadata,
+      roomProfiles.data?.get(pubkey)?.profile?.metadata ?? appProfiles?.[pubkey]?.metadata ?? cachedProfile?.metadata,
       pubkey,
     );
   };
