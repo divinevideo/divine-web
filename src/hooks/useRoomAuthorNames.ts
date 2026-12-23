@@ -5,6 +5,7 @@ import { verifyEvent, type Event as NostrEvent } from 'nostr-tools';
 import type { CommunityRelay } from '@/lib/chat/communityRelay';
 import type { Rumor } from '@/lib/chat/protocol';
 import { CACHE_TTL, eventCache } from '@/lib/eventCache';
+import { compareNostrEventsByNewest, latestEvent } from '@/lib/nostrEvents';
 import { hasDisplayName, resolveDisplayName } from '@/lib/resolveDisplayName';
 
 const PROFILE_BATCH_SIZE = 8;
@@ -24,8 +25,7 @@ type RoomProfiles = ReadonlyMap<string, CachedProfile>;
 type AppProfile = { event?: NostrEvent; metadata?: NostrMetadata };
 
 function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
-  return candidate.created_at > previous.created_at ||
-    (candidate.created_at === previous.created_at && candidate.id < previous.id);
+  return compareNostrEventsByNewest(candidate, previous) < 0;
 }
 
 export function useRoomAuthorNames(
@@ -154,11 +154,7 @@ export function useRoomAuthorNames(
         // The persistent cache's cursor is ordered by ID, so pick the newest
         // verified result after the cache has filtered expired entries.
         const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
-        let latest: NostrEvent | undefined;
-        for (const event of events) {
-          if (event.kind !== 0 || event.pubkey !== author || !verifyEvent(event)) continue;
-          if (!latest || isNewerProfile(event, latest)) latest = event;
-        }
+        const latest = latestEvent(events.filter(event => event.kind === 0 && event.pubkey === author && verifyEvent(event)));
         if (!latest) return null;
         const parsed = metadataSchema.safeParse(latest.content);
         return parsed.success ? { event: latest, metadata: parsed.data } : null;

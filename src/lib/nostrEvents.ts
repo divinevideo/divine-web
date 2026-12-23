@@ -2,7 +2,9 @@
 
 import type { NostrEvent } from '@nostrify/nostrify';
 
-export function compareNostrEventsByNewest(a: NostrEvent, b: NostrEvent): number {
+type EventVersion = Pick<NostrEvent, 'created_at' | 'id'>;
+
+export function compareNostrEventsByNewest(a: EventVersion, b: EventVersion): number {
   return b.created_at - a.created_at || (a.id < b.id ? -1 : 1);
 }
 
