@@ -195,6 +195,19 @@ describe('room author names', () => {
     expect(new Set(shown)).toEqual(new Set(['Cached name']));
   });
 
+  it('drops the room lookup from the cache once the reader leaves', async () => {
+    const { queryClient, wrapper } = harness();
+    const relay = new CommunityRelay(roomUrl, signer);
+    vi.spyOn(relay, 'query').mockResolvedValue([profile]);
+    const relays = [relay];
+    const { result, unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
+
+    // A cached lookup would keep the room's messages, relay clients and signer in memory.
+    unmount();
+    await waitFor(() => expect(queryClient.getQueryCache().findAll({ queryKey: ['room-author-profiles'] })).toEqual([]));
+  });
+
   it('keeps a room name through a failed lookup and disconnect', async () => {
     const { wrapper } = harness();
     const relay = new CommunityRelay(roomUrl, signer);
