@@ -9,12 +9,13 @@ import { bytesToHex } from '@/lib/chat/concord-core/derive';
 import { buildBundleEvent, buildInviteUrl } from '@/lib/chat/concord-core/invite';
 import { buildBanlistEdition, buildChannelEdition, buildMetadataEdition, currentControlWriteGroup, sealEdition, sealDissolved } from '@/lib/chat/concord-core/control';
 import { useCommunityChat } from '@/hooks/useCommunityChat';
+import { useBatchedAuthors } from '@/hooks/useBatchedAuthors';
 import { messageRumor } from '@/lib/chat/protocol';
 import { foldCommunity, publicChannels } from '@/lib/chat/community';
 import { sealRumor, wrapSeal } from '@/lib/chat/concord-core/stream';
 import { CommunityChatPage } from './CommunityChatPage';
 
-vi.mock('@/hooks/useBatchedAuthors', () => ({ useBatchedAuthors: () => ({ data: undefined }) }));
+vi.mock('@/hooks/useBatchedAuthors', () => ({ useBatchedAuthors: vi.fn(() => ({ data: undefined })) }));
 
 function render(element: Parameters<typeof renderComponent>[0]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -71,6 +72,7 @@ describe('real community page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Message was not sent. Your draft is still here.')).toBeInTheDocument();
     expect(input).toHaveValue('preserve this message');
+    expect(useBatchedAuthors).not.toHaveBeenCalled();
   }, 15000);
   it('shows a failed real invite without demo communities or posting', async () => {
     const verified = vi.fn();
@@ -149,6 +151,7 @@ it('shows the latest signed room profile for a bridged message author', async ()
   expect(await screen.findByText('Current Discord name:')).toBeInTheDocument();
   expect(screen.queryByText('Old Discord name:')).not.toBeInTheDocument();
   expect(screen.queryByText(`${author}:`)).not.toBeInTheDocument();
+  expect(useBatchedAuthors).not.toHaveBeenCalled();
 });
 
 it('closes sends on authenticated dissolution while an account signer is answering, preserving the draft', async () => {

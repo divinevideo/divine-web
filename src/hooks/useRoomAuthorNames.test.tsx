@@ -52,7 +52,7 @@ describe('room author names', () => {
         useRoomAuthorNames(account, room, messages, relays, generation),
       { initialProps: { relays: [initial], generation: 1 }, wrapper },
     );
-    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, [author], 1])?.status).toBe('success'));
+    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, 1, roomUrl])?.status).toBe('success'));
 
     rerender({ relays: undefined, generation: 1 });
     const reconnected = new CommunityRelay(roomUrl, signer);
@@ -191,7 +191,7 @@ describe('room author names', () => {
       ({ relay, generation }) => useRoomAuthorNames(account, room, messages, [relay], generation),
       { initialProps: { relay: first, generation: 1 }, wrapper },
     );
-    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, [author], 1])?.status).toBe('success'));
+    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, 1, roomUrl])?.status).toBe('success'));
     rerender({ relay: second, generation: 2 });
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
   });
@@ -202,7 +202,9 @@ describe('room author names', () => {
     const slow = new CommunityRelay('wss://slow.example', signer);
     const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"New room name"}' }, key);
     vi.spyOn(ready, 'query').mockResolvedValue([profile]);
-    vi.spyOn(slow, 'query').mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce([renamed]);
+    let finish!: (events: (typeof profile)[]) => void;
+    const query = vi.spyOn(slow, 'query').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce([]);
     const relays = [ready, slow];
     const { result, rerender } = renderHook(
       ({ history }) => useRoomAuthorNames(account, room, history, relays),
@@ -212,6 +214,10 @@ describe('room author names', () => {
     rerender({ history: [...messages, messageRumor({
       author: 'd'.repeat(64), channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
     })] });
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][1]?.aborted).toBe(false);
+    finish([renamed]);
     await waitFor(() => expect(result.current(author)).toBe('New room name'));
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
   });
 });

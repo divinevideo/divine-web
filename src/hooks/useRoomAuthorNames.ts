@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo } from 'react';
+import { useDeferredValue, useEffect, useMemo } from 'react';
 import { NSchema, type NostrMetadata } from '@nostrify/nostrify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Event as NostrEvent } from 'nostr-tools';
@@ -41,15 +41,16 @@ export function useRoomAuthorNames(
   const deferred = useDeferredValue(current);
   const authors = deferred.account === account && deferred.room === room ? deferred.authors : [];
   const cache = useMemo(() => account && room ? new Map<string, CachedProfile>() : undefined, [account, room]);
-  const queryKey = ['room-author-profiles', account, room, authors, generation] as const;
   const relayScope = relays?.map(relay => relay.url).sort().join(',');
+  const queryKey = ['room-author-profiles', account, room, generation, relayScope] as const;
+  const enabled = Boolean(cache && authors.length && relays?.length);
   const refreshAt = (author: string) => {
     const record = cache?.get(author);
     return record?.relayScope === relayScope ? record?.refreshAt ?? 0 : 0;
   };
   const roomProfiles = useQuery<RoomProfiles>({
     queryKey,
-    enabled: Boolean(cache && authors.length && relays?.length),
+    enabled,
     placeholderData: (previous, query) => query?.queryKey[1] === account &&
       query.queryKey[2] === room ? previous : undefined,
     // A room's authenticated metadata should not outlive its active observers.
@@ -106,11 +107,18 @@ export function useRoomAuthorNames(
       return new Map(cache);
     },
   });
+  const { data: roomProfileData, isFetching, refetch } = roomProfiles;
+  const hasUnrequestedAuthors = authors.some(author => !cache?.has(author));
+  useEffect(() => {
+    // Finish the active batch before starting reads for authors who arrived during it.
+    if (enabled && hasUnrequestedAuthors && !isFetching) void refetch({ cancelRefetch: false });
+  }, [enabled, hasUnrequestedAuthors, isFetching, refetch]);
+
   return (pubkey: string) => {
     // Room viewing should never send author keys to a general profile service.
     const cachedProfile = queryClient.getQueryData<{ metadata?: NostrMetadata }>(['author', pubkey]);
     return resolveDisplayName(
-      roomProfiles.data?.get(pubkey)?.profile?.metadata ?? cachedProfile?.metadata,
+      roomProfileData?.get(pubkey)?.profile?.metadata ?? cachedProfile?.metadata,
       pubkey,
     );
   };
