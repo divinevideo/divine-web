@@ -117,14 +117,19 @@ export function useRoomAuthorNames(
 
   const activeSnapshots = (relays ?? []).map((relay, index) => queries[index]?.data ?? cache?.get(relay.url));
   const snapshots = relays?.length ? activeSnapshots : [...(cache?.values() ?? [])];
+  // Observe app metadata already available locally without starting any requests.
+  const appProfiles = useQueries({
+    queries: authors.map(author => ({ queryKey: ['author', author], enabled: false })),
+    combine: results => new Map(authors.map((author, index) => [
+      author, (results[index]?.data as { metadata?: NostrMetadata } | undefined)?.metadata,
+    ])),
+  });
   return (pubkey: string) => {
     let profile: ProfileVersion | undefined;
     for (const records of snapshots) {
       const candidate = records?.get(pubkey)?.profile;
       if (candidate && (!profile || isNewerProfile(candidate, profile))) profile = candidate;
     }
-    // Room viewing should never send author keys to a general profile service.
-    const cachedProfile = queryClient.getQueryData<{ metadata?: NostrMetadata }>(['author', pubkey]);
-    return resolveDisplayName(profile?.metadata ?? cachedProfile?.metadata, pubkey);
+    return resolveDisplayName(profile?.metadata ?? appProfiles.get(pubkey), pubkey);
   };
 }

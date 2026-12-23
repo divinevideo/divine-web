@@ -82,6 +82,20 @@ describe('room author names', () => {
     expect(result.current(author)).toBe('App name');
   });
 
+  it('updates a room label when an already cached app profile changes', async () => {
+    const { queryClient, wrapper } = harness();
+    const relay = new CommunityRelay(roomUrl, signer);
+    const query = vi.spyOn(relay, 'query').mockResolvedValue([]);
+    const relays = [relay];
+    const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
+    act(() => queryClient.setQueryData(['author', author], { metadata: { name: 'Cached name' } }));
+    await waitFor(() => expect(result.current(author)).toBe('Cached name'));
+    act(() => queryClient.setQueryData(['author', author], { metadata: { name: 'Renamed' } }));
+    await waitFor(() => expect(result.current(author)).toBe('Renamed'));
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a room name through a failed lookup and disconnect', async () => {
     const { wrapper } = harness();
     const relay = new CommunityRelay(roomUrl, signer);
