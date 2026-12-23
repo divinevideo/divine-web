@@ -536,6 +536,31 @@ describe('room author names', () => {
     }
   });
 
+  it('keeps a saved name when the chat reconnects after the browser dropped its copy', async () => {
+    vi.useFakeTimers();
+    const { wrapper } = harness();
+    const saved = finalizeEvent({ kind: 0, created_at: 9, tags: [], content: '{"name":"Saved name"}' }, key);
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValueOnce([saved]).mockResolvedValue([]);
+    try {
+      const { result, rerender, unmount } = renderHook(
+        ({ history }) => useRoomAuthorNames(account, room, history, undefined),
+        { initialProps: { history: messages }, wrapper },
+      );
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current(author)).toBe('Saved name');
+
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      rerender({ history: [] });
+      rerender({ history: messages });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current(author)).toBe('Saved name');
+      unmount();
+    } finally {
+      localRead.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('ignores a saved profile whose signature does not match', async () => {
     const { queryClient, wrapper } = harness();
     // Round-trip through JSON like storage does, which drops the library's "already verified" mark.

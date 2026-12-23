@@ -148,7 +148,8 @@ export function useRoomAuthorNames(
     queries: current.authors.map(author => ({
       queryKey: ['saved-room-author-profile', author],
       enabled: Boolean(account && room && !hasDisplayName(appProfiles.get(author)?.metadata)),
-      staleTime: CACHE_TTL.PROFILE,
+      // The browser drops its copy after the same time, so reading it again could only lose the name.
+      staleTime: Infinity,
       retry: false,
       queryFn: async (): Promise<AppProfile | null> => {
         // The persistent cache's cursor is ordered by ID, so pick the newest
