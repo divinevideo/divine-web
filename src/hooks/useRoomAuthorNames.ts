@@ -11,41 +11,45 @@ import { useBatchedAuthors } from './useBatchedAuthors';
 const PROFILE_BATCH_SIZE = 64;
 const metadataSchema = NSchema.json().pipe(NSchema.metadata());
 type CachedProfile = { metadata?: NostrMetadata; expiresAt: number };
+type RoomProfiles = ReadonlyMap<string, CachedProfile>;
 
-export function useRoomAuthorNames(account: string, messages: Rumor[] | undefined, relays: CommunityRelay[] | undefined) {
+export function useRoomAuthorNames(
+  account: string,
+  room: string,
+  messages: Rumor[] | undefined,
+  relays: CommunityRelay[] | undefined,
+  generation?: number,
+) {
   const queryClient = useQueryClient();
   const currentAuthors = useMemo(() => [...new Set(messages?.map(message => message.pubkey))].sort(), [messages]);
   // History can arrive in several frames. Defer profile work behind rendering
   // the messages, and keep earlier names visible while a new author resolves.
   const authors = useDeferredValue(currentAuthors);
-  const cache = useMemo(() => account && relays?.length ? new Map<string, CachedProfile>() : undefined, [account, relays]);
-  const relayScope = relays?.map(relay => relay.url).join(',');
-  const roomProfiles = useQuery<ReadonlyMap<string, NostrMetadata>>({
-    queryKey: ['room-author-profiles', account, relayScope, authors],
-    enabled: Boolean(cache && authors.length),
+  const cache = useMemo(() => account && room ? new Map<string, CachedProfile>() : undefined, [account, room]);
+  const roomProfiles = useQuery<RoomProfiles>({
+    queryKey: ['room-author-profiles', account, room, authors, generation],
+    enabled: Boolean(cache && authors.length && relays?.length),
     placeholderData: (previous, query) => query?.queryKey[1] === account &&
-      query.queryKey[2] === relayScope ? previous : undefined,
+      query.queryKey[2] === room ? previous : undefined,
     // A room's authenticated metadata should not outlive its active observers.
     gcTime: 0,
     staleTime: CACHE_TTL.PROFILE,
+    refetchInterval: CACHE_TTL.PROFILE,
     retry: false,
     queryFn: async ({ signal }) => {
-      if (!cache) return new Map();
+      if (!cache || !relays?.length) return new Map();
       const relevant = new Set(authors);
       const now = Date.now();
-      for (const [author, record] of cache) {
-        if (!relevant.has(author) || record.expiresAt <= now) cache.delete(author);
+      for (const author of cache.keys()) {
+        if (!relevant.has(author)) cache.delete(author);
       }
-      const unresolved = authors.filter(author => !cache.has(author));
+      const unresolved = authors.filter(author => (cache.get(author)?.expiresAt ?? 0) <= now);
       for (let offset = 0; offset < unresolved.length; offset += PROFILE_BATCH_SIZE) {
         signal.throwIfAborted();
         const batch = unresolved.slice(offset, offset + PROFILE_BATCH_SIZE);
-        const results = await Promise.allSettled((relays ?? []).map(relay =>
+        const results = await Promise.allSettled(relays.map(relay =>
           relay.query([{ kinds: [0], authors: batch, limit: batch.length }], signal)));
         signal.throwIfAborted();
-        if (results.every(result => result.status === 'rejected')) {
-          throw new Error('Could not load room author profiles');
-        }
         const newest = new Map<string, NostrEvent>();
         for (const result of results) {
           if (result.status === 'rejected') continue;
@@ -66,19 +70,18 @@ export function useRoomAuthorNames(account: string, messages: Rumor[] | undefine
           if (metadata || allAnswered) cache.set(author, { metadata, expiresAt: Date.now() + CACHE_TTL.PROFILE });
         }
       }
-      return new Map(Array.from(cache).flatMap(([author, record]) =>
-        record.metadata ? [[author, record.metadata] as const] : []));
+      return new Map(cache);
     },
   });
-  const missingAuthors = roomProfiles.isFetched || !relays?.length
-    ? authors.filter(author => !roomProfiles.data?.has(author))
+  const missingAuthors = relays?.length
+    ? authors.filter(author => roomProfiles.data?.has(author) && !roomProfiles.data.get(author)?.metadata)
     : [];
   const appProfiles = useBatchedAuthors(missingAuthors);
 
   return (pubkey: string) => {
     const cachedProfile = queryClient.getQueryData<{ metadata?: NostrMetadata }>(['author', pubkey]);
     return resolveDisplayName(
-      roomProfiles.data?.get(pubkey) ?? appProfiles.data?.[pubkey]?.metadata ?? cachedProfile?.metadata,
+      roomProfiles.data?.get(pubkey)?.metadata ?? appProfiles.data?.[pubkey]?.metadata ?? cachedProfile?.metadata,
       pubkey,
     );
   };

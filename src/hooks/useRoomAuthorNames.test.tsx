@@ -1,19 +1,22 @@
 import { type PropsWithChildren } from 'react';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 import { describe, expect, it, vi } from 'vitest';
 import { CommunityRelay } from '@/lib/chat/communityRelay';
 import { messageRumor } from '@/lib/chat/protocol';
+import { CACHE_TTL } from '@/lib/eventCache';
+import { useBatchedAuthors } from './useBatchedAuthors';
 import { useRoomAuthorNames } from './useRoomAuthorNames';
 
-vi.mock('./useBatchedAuthors', () => ({ useBatchedAuthors: () => ({ data: undefined }) }));
+vi.mock('./useBatchedAuthors', () => ({ useBatchedAuthors: vi.fn(() => ({ data: undefined })) }));
 
 const key = generateSecretKey();
 const author = getPublicKey(key);
 const coordinate = 'a'.repeat(64);
 const account = 'b'.repeat(64);
 const roomUrl = 'wss://room.example';
+const room = 'community:room';
 const signer = { signEvent: async (template: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(template, key) };
 const messages = [messageRumor({ author, channelId: coordinate, epoch: 0, body: 'Hello', createdAt: 10, ms: 0 })];
 const profile = finalizeEvent({ kind: 0, created_at: 10, tags: [], content: '{"name":"Room name"}' }, key);
@@ -32,7 +35,7 @@ describe('room author names', () => {
     const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockResolvedValueOnce([]);
     const relays = [relay];
     const { result, rerender } = renderHook(
-      ({ viewer }) => useRoomAuthorNames(viewer, messages, relays),
+      ({ viewer }) => useRoomAuthorNames(viewer, room, messages, relays),
       { initialProps: { viewer: account }, wrapper },
     );
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
@@ -48,15 +51,16 @@ describe('room author names', () => {
     const initial = new CommunityRelay(roomUrl, signer);
     vi.spyOn(initial, 'query').mockRejectedValueOnce(new Error('Relay unavailable'));
     const { result, rerender } = renderHook(
-      ({ relays }: { relays: CommunityRelay[] | undefined }) => useRoomAuthorNames(account, messages, relays),
-      { initialProps: { relays: [initial] }, wrapper },
+      ({ relays, generation }: { relays: CommunityRelay[] | undefined; generation: number }) =>
+        useRoomAuthorNames(account, room, messages, relays, generation),
+      { initialProps: { relays: [initial], generation: 1 }, wrapper },
     );
-    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, roomUrl, [author]])?.status).toBe('error'));
+    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, [author], 1])?.status).toBe('success'));
 
-    rerender({ relays: undefined });
+    rerender({ relays: undefined, generation: 1 });
     const reconnected = new CommunityRelay(roomUrl, signer);
     vi.spyOn(reconnected, 'query').mockResolvedValueOnce([profile]);
-    rerender({ relays: [reconnected] });
+    rerender({ relays: [reconnected], generation: 2 });
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
   });
 
@@ -68,7 +72,7 @@ describe('room author names', () => {
       .mockImplementationOnce(() => new Promise(() => {}));
     const relays = [relay];
     const { result, rerender } = renderHook(
-      ({ history }) => useRoomAuthorNames(account, history, relays),
+      ({ history }) => useRoomAuthorNames(account, room, history, relays),
       { initialProps: { history: messages }, wrapper },
     );
     await waitFor(() => expect(query).toHaveBeenCalledTimes(1));
@@ -79,5 +83,47 @@ describe('room author names', () => {
     })] });
     await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
     expect(result.current(author)).toBe('App name');
+  });
+
+  it('keeps a room name through a failed lookup and disconnect without sending authors to app relays', async () => {
+    const { wrapper } = harness();
+    vi.mocked(useBatchedAuthors).mockClear();
+    const relay = new CommunityRelay(roomUrl, signer);
+    const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockRejectedValueOnce(new Error('Unavailable'));
+    const { result, rerender } = renderHook(
+      ({ history, relays }: { history: typeof messages; relays: CommunityRelay[] | undefined }) =>
+        useRoomAuthorNames(account, room, history, relays, 1),
+      { initialProps: { history: messages, relays: [relay] }, wrapper },
+    );
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
+    const history = [...messages, messageRumor({
+      author: 'd'.repeat(64), channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
+    })];
+    rerender({ history, relays: [relay] });
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
+    expect(result.current(author)).toBe('Room name');
+    rerender({ history, relays: undefined });
+    expect(result.current(author)).toBe('Room name');
+    expect(vi.mocked(useBatchedAuthors).mock.calls.every(([authors]) => authors.length === 0)).toBe(true);
+  });
+
+  it('refreshes a name after its TTL with the same authors', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper } = harness();
+      const relay = new CommunityRelay(roomUrl, signer);
+      const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"New room name"}' }, key);
+      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockResolvedValueOnce([renamed]);
+      const relays = [relay];
+      const { result, unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current(author)).toBe('Room name');
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(result.current(author)).toBe('New room name');
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
