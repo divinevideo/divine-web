@@ -150,8 +150,9 @@ export function useRoomAuthorNames(
       return {
         queryKey,
         enabled: Boolean(account && room && !hasDisplayName(appProfiles.get(author)?.metadata)),
-        staleTime: CACHE_TTL.PROFILE,
-        gcTime: CACHE_TTL.PROFILE,
+        // The read is local, so look again each time the room opens.
+        staleTime: 0,
+        gcTime: Infinity,
         retry: false,
         queryFn: async (): Promise<AppProfile | null> => {
           // The persistent cache's cursor is ordered by ID, so pick the newest

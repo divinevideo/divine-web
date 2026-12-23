@@ -147,8 +147,10 @@ describe('room author names', () => {
 
   it.each(['author', 'saved-room-author-profile'])('shows a name cached under %s from the first frame when a new author speaks', async cacheKey => {
     const { queryClient, wrapper } = harness();
-    const newcomer = getPublicKey(generateSecretKey());
-    queryClient.setQueryData([cacheKey, newcomer], { metadata: { name: 'Cached name' } });
+    const newcomerKey = generateSecretKey();
+    const newcomer = getPublicKey(newcomerKey);
+    const event = finalizeEvent({ kind: 0, created_at: 9, tags: [], content: '{"name":"Cached name"}' }, newcomerKey);
+    queryClient.setQueryData([cacheKey, newcomer], { event, metadata: { name: 'Cached name' } });
     const relay = new CommunityRelay(roomUrl, signer);
     vi.spyOn(relay, 'query').mockResolvedValue([]);
     const relays = [relay];
@@ -573,17 +575,20 @@ describe('room author names', () => {
   });
 
   // The browser drops a saved copy after 30 minutes, so the second read can find nothing.
-  it.each([0, 10].flatMap(minutes => [
+  it.each([0, 120].flatMap(minutes => [
     [minutes, 'Saved name', undefined, 'Saved name'],
     [minutes, undefined, 'New name', 'New name'],
     [minutes, 'Saved name', 'New name', 'New name'],
     [minutes, 'Saved name', 'Older name', 'Saved name'],
-  ] as const))('after a late %s-minute outage, a saved %s followed by %s shows %s', async (minutes, before, after, expected) => {
+    [minutes, 'Saved name', 'unreadable', undefined],
+  ] as const))('after %s minutes away, a saved %s followed by %s shows %s', async (minutes, before, after, expected) => {
     vi.useFakeTimers();
-    const { wrapper } = harness();
-    const savedAt = { 'Older name': 7, 'Saved name': 8, 'New name': 9 };
-    const copies = (name?: keyof typeof savedAt) =>
-      name ? [finalizeEvent({ kind: 0, created_at: savedAt[name], tags: [], content: JSON.stringify({ name }) }, key)] : [];
+    const { queryClient, wrapper } = harness();
+    queryClient.setDefaultOptions({ queries: { staleTime: 60_000 } }); // the app's default
+    const savedAt = { 'Older name': 7, 'Saved name': 8, 'New name': 9, unreadable: 9 };
+    const copies = (name?: keyof typeof savedAt) => name ? [finalizeEvent({
+      kind: 0, created_at: savedAt[name], tags: [], content: name === 'unreadable' ? '{' : JSON.stringify({ name }),
+    }, key)] : [];
     const localRead = vi.spyOn(eventCache, 'query').mockResolvedValueOnce(copies(before)).mockResolvedValue(copies(after));
     try {
       const { result, rerender, unmount } = renderHook(
@@ -593,12 +598,11 @@ describe('room author names', () => {
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(result.current(author)).toBe(before ?? genUserName(author));
 
-      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE));
       rerender({ history: [] });
       await act(() => vi.advanceTimersByTimeAsync(minutes * 60_000 + 1));
       rerender({ history: messages });
       await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(result.current(author)).toBe(expected);
+      expect(result.current(author)).toBe(expected ?? genUserName(author));
       unmount();
     } finally {
       localRead.mockRestore();
