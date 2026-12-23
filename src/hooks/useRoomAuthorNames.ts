@@ -20,6 +20,8 @@ type CachedProfile = {
   relaySet?: string;
 };
 type RoomProfiles = ReadonlyMap<string, CachedProfile>;
+/** What the app keeps per author. Profiles loaded over REST have no event, so their age is unknown. */
+type AppProfile = { event?: NostrEvent; metadata?: NostrMetadata };
 
 function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
   return candidate.created_at > previous.created_at ||
@@ -139,20 +141,20 @@ export function useRoomAuthorNames(
   const activeSnapshots = (relays ?? []).map((relay, index) => queries[index]?.data ?? cache?.get(relay.url));
   const snapshots = relays?.length ? activeSnapshots : [...(cache?.values() ?? [])];
   // Observe app metadata already available locally without starting any requests.
-  // The undeferred list keeps a known author from showing a generated name first.
+  // Both local lookups use the undeferred list, so a known author never shows a generated name first.
   const appProfiles = useQueries({
     queries: current.authors.map(author => ({ queryKey: ['author', author], enabled: false })),
     combine: results => new Map(current.authors.map((author, index) => [
-      author, (results[index]?.data as { metadata?: NostrMetadata } | undefined)?.metadata,
+      author, results[index]?.data as AppProfile | undefined,
     ])),
   });
   const savedProfiles = useQueries({
-    queries: authors.map(author => ({
+    queries: current.authors.map(author => ({
       queryKey: ['saved-room-author-profile', author],
-      enabled: Boolean(account && room && !hasDisplayName(appProfiles.get(author))),
+      enabled: Boolean(account && room && !hasDisplayName(appProfiles.get(author)?.metadata)),
       staleTime: CACHE_TTL.PROFILE,
       retry: false,
-      queryFn: async () => {
+      queryFn: async (): Promise<AppProfile | null> => {
         // The persistent cache's cursor is ordered by ID, so pick the newest
         // verified result after the cache has filtered expired entries.
         const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
@@ -163,10 +165,10 @@ export function useRoomAuthorNames(
         }
         if (!latest) return null;
         const parsed = metadataSchema.safeParse(latest.content);
-        return parsed.success ? parsed.data : null;
+        return parsed.success ? { event: latest, metadata: parsed.data } : null;
       },
     })),
-    combine: results => new Map(authors.map((author, index) => [author, results[index]?.data ?? undefined])),
+    combine: results => new Map(current.authors.map((author, index) => [author, results[index]?.data ?? undefined])),
   });
   return (pubkey: string) => {
     let profile: ProfileVersion | undefined;
@@ -174,7 +176,11 @@ export function useRoomAuthorNames(
       const candidate = records?.get(pubkey)?.profile;
       if (candidate && (!profile || isNewerProfile(candidate, profile))) profile = candidate;
     }
-    const appProfile = appProfiles.get(pubkey);
-    return resolveDisplayName(profile?.metadata ?? (hasDisplayName(appProfile) ? appProfile : savedProfiles.get(pubkey)), pubkey);
+    if (hasDisplayName(profile?.metadata)) return resolveDisplayName(profile?.metadata, pubkey);
+    // A name from before the author cleared it must not come back; a newer one may.
+    const cached = [appProfiles.get(pubkey), savedProfiles.get(pubkey)].find(candidate =>
+      hasDisplayName(candidate?.metadata) &&
+      !(profile?.metadata && candidate?.event && isNewerProfile(profile, candidate.event)));
+    return resolveDisplayName(cached?.metadata, pubkey);
   };
 }

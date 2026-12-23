@@ -116,34 +116,38 @@ describe('room author names', () => {
   });
 
   it.each([
-    ['app', '{"name":"","display_name":""}', 'generated'],
-    ['saved', '{"picture":"https://example.com/avatar.png"}', 'generated'],
-    ['app', 'not a profile', 'cached'],
-  ] as const)('with an older %s name, room profile %s shows the %s name', async (source, content, expected) => {
+    ['app', 9, '{"name":"","display_name":""}', 'generated'],
+    ['saved', 9, '{"picture":"https://example.com/avatar.png"}', 'generated'],
+    ['app', 30, '{"name":""}', 'cached'],
+    ['saved', 30, '{"name":""}', 'cached'],
+    ['app', undefined, '{"name":""}', 'cached'],
+    ['app', 9, 'not a profile', 'cached'],
+  ] as const)('with an %s name from second %s, room profile %s from second 20 shows the %s name', async (source, cachedAt, content, expected) => {
     const { queryClient, wrapper } = harness();
-    const older = finalizeEvent({ kind: 0, created_at: 9, tags: [], content: '{"name":"Old name"}' }, key);
-    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValue(source === 'saved' ? [older] : []);
+    const event = finalizeEvent({ kind: 0, created_at: cachedAt ?? 0, tags: [], content: '{"name":"Cached name"}' }, key);
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValue(source === 'saved' ? [event] : []);
     try {
-      if (source === 'app') queryClient.setQueryData(['author', author], { metadata: { name: 'Old name' } });
-      let answer!: (events: typeof older[]) => void;
+      // Profiles the app loads over REST reach its cache without an event, so without a date.
+      if (source === 'app') queryClient.setQueryData(['author', author], { ...(cachedAt && { event }), metadata: { name: 'Cached name' } });
+      let answer!: (events: typeof event[]) => void;
       const relay = new CommunityRelay(roomUrl, signer);
       vi.spyOn(relay, 'query').mockImplementation(() => new Promise(resolve => { answer = resolve; }));
       const relays = [relay];
       const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
-      await waitFor(() => expect(result.current(author)).toBe('Old name'));
+      await waitFor(() => expect(result.current(author)).toBe('Cached name'));
 
       await act(async () => answer([finalizeEvent({ kind: 0, created_at: 20, tags: [], content }, key)]));
       await waitFor(() => expect(queryClient.isFetching({ queryKey: ['room-author-profiles'] })).toBe(0));
-      expect(result.current(author)).toBe(expected === 'cached' ? 'Old name' : genUserName(author));
+      expect(result.current(author)).toBe(expected === 'cached' ? 'Cached name' : genUserName(author));
     } finally {
       localRead.mockRestore();
     }
   });
 
-  it('shows a cached app name from the first frame when a new author speaks', async () => {
+  it.each(['author', 'saved-room-author-profile'])('shows a name cached under %s from the first frame when a new author speaks', async cacheKey => {
     const { queryClient, wrapper } = harness();
     const newcomer = getPublicKey(generateSecretKey());
-    queryClient.setQueryData(['author', newcomer], { metadata: { name: 'App name' } });
+    queryClient.setQueryData([cacheKey, newcomer], { metadata: { name: 'Cached name' } });
     const relay = new CommunityRelay(roomUrl, signer);
     vi.spyOn(relay, 'query').mockResolvedValue([]);
     const relays = [relay];
@@ -156,7 +160,7 @@ describe('room author names', () => {
 
     rerender({ history: withNewcomer });
     await waitFor(() => expect(shown.length).toBeGreaterThan(1));
-    expect(new Set(shown)).toEqual(new Set(['App name']));
+    expect(new Set(shown)).toEqual(new Set(['Cached name']));
   });
 
   it('keeps a room name through a failed lookup and disconnect', async () => {
