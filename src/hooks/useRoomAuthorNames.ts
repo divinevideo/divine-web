@@ -28,6 +28,22 @@ function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
   return compareNostrEventsByNewest(candidate, previous) < 0;
 }
 
+function localProfileMetadata(
+  app: AppProfile | undefined,
+  saved: AppProfile | undefined,
+  room: ProfileVersion | undefined,
+): NostrMetadata | undefined {
+  // REST supplies a name without a signed version, so it cannot be ordered.
+  if (!app?.event && hasDisplayName(app?.metadata)) return app?.metadata;
+
+  // Both local caches can hold different versions, including a removed name.
+  const local = app?.event && app.metadata && (!saved?.event || !isNewerProfile(saved.event, app.event))
+    ? app
+    : saved;
+  if (room?.metadata && local?.event && isNewerProfile(room, local.event)) return undefined;
+  return local?.metadata;
+}
+
 /**
  * Finds the newest profile this browser has saved for an author, and keeps it until the tab closes.
  * Built outside the hook, or each lookup would also keep the room's messages and signer in memory.
@@ -173,9 +189,10 @@ export function useRoomAuthorNames(
     ])),
   });
   const savedProfiles = useQueries({
-    queries: current.authors.map(author => savedProfileQuery(
-      queryClient, author, Boolean(account && room && !hasDisplayName(appProfiles.get(author)?.metadata)),
-    )),
+    queries: current.authors.map(author => {
+      const app = appProfiles.get(author);
+      return savedProfileQuery(queryClient, author, Boolean(account && room && (app?.event || !hasDisplayName(app?.metadata))));
+    }),
     combine: results => new Map(current.authors.map((author, index) => [author, results[index]?.data ?? undefined])),
   });
   return (pubkey: string) => {
@@ -185,10 +202,7 @@ export function useRoomAuthorNames(
       if (candidate && (!profile || isNewerProfile(candidate, profile))) profile = candidate;
     }
     if (hasDisplayName(profile?.metadata)) return resolveDisplayName(profile?.metadata, pubkey);
-    // A name from before the author cleared it must not come back; a newer one may.
-    const cached = [appProfiles.get(pubkey), savedProfiles.get(pubkey)].find(candidate =>
-      hasDisplayName(candidate?.metadata) &&
-      !(profile?.metadata && candidate?.event && isNewerProfile(profile, candidate.event)));
-    return resolveDisplayName(cached?.metadata, pubkey);
+    const metadata = localProfileMetadata(appProfiles.get(pubkey), savedProfiles.get(pubkey), profile);
+    return resolveDisplayName(metadata, pubkey);
   };
 }

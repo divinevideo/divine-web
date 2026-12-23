@@ -145,6 +145,33 @@ describe('room author names', () => {
     }
   });
 
+  it.each([
+    { appAt: 9, appName: 'Old app name', roomAt: 20, savedAt: 30, expected: 'Saved name' },
+    { appAt: 30, appName: '', roomAt: undefined, savedAt: 9, expected: genUserName(author) },
+    { appAt: 9, appName: 'Old app name', roomAt: undefined, savedAt: 30, expected: 'Saved name' },
+  ])('chooses $expected across dated room and local profiles', async ({ appAt, appName, roomAt, savedAt, expected }) => {
+    const { queryClient, wrapper } = harness();
+    const signedProfile = (created_at: number, name: string) => finalizeEvent({
+      kind: 0, created_at, tags: [], content: JSON.stringify({ name }),
+    }, key);
+    queryClient.setQueryData(['author', author], {
+      event: signedProfile(appAt, appName), metadata: { name: appName },
+    });
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValue([signedProfile(savedAt, 'Saved name')]);
+    try {
+      const relay = new CommunityRelay(roomUrl, signer);
+      const relays = [relay];
+      vi.spyOn(relay, 'query').mockResolvedValue(roomAt ? [signedProfile(roomAt, '')] : []);
+      const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+
+      await waitFor(() => expect(queryClient.getQueryState(['saved-room-author-profile', author])?.status).toBe('success'));
+      await waitFor(() => expect(queryClient.isFetching({ queryKey: ['room-author-profiles'] })).toBe(0));
+      expect(result.current(author)).toBe(expected);
+    } finally {
+      localRead.mockRestore();
+    }
+  });
+
   it.each(['author', 'saved-room-author-profile'])('shows a name cached under %s from the first frame when a new author speaks', async cacheKey => {
     const { queryClient, wrapper } = harness();
     const newcomerKey = generateSecretKey();
