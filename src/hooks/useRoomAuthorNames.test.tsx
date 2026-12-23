@@ -350,6 +350,35 @@ describe('room author names', () => {
     await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
   });
 
+  it('finishes reading one newcomer when another speaks', async () => {
+    const { wrapper } = harness();
+    const [first, second] = ['First newcomer', 'Second newcomer'].map(name =>
+      finalizeEvent({ kind: 0, created_at: 11, tags: [], content: JSON.stringify({ name }) }, generateSecretKey()));
+    const relay = new CommunityRelay(roomUrl, signer);
+    let finish!: (events: (typeof profile)[]) => void;
+    const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile])
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce([second]);
+    const relays = [relay];
+    const { result, rerender } = renderHook(
+      ({ history }) => useRoomAuthorNames(account, room, history, relays),
+      { initialProps: { history: messages }, wrapper },
+    );
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
+    const [withFirst, withBoth] = [[first], [first, second]].map(newcomers => [...messages, ...newcomers.map(newcomer =>
+      messageRumor({ author: newcomer.pubkey, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0 }))]);
+    rerender({ history: withFirst });
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
+
+    rerender({ history: withBoth });
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[1][1]?.aborted).toBe(false);
+    await act(async () => finish([first]));
+    await waitFor(() => expect(result.current(second.pubkey)).toBe('Second newcomer'));
+    expect(result.current(first.pubkey)).toBe('First newcomer');
+    expect(query).toHaveBeenCalledTimes(3);
+  });
+
   it('asks only about the new room after switching rooms', async () => {
     const { wrapper } = harness();
     const neighbour = getPublicKey(generateSecretKey());
