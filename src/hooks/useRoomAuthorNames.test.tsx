@@ -149,13 +149,15 @@ describe('room author names', () => {
     { appAt: 9, appName: 'Old app name', roomAt: 20, savedAt: 30, expected: 'Saved name' },
     { appAt: 30, appName: '', roomAt: undefined, savedAt: 9, expected: genUserName(author) },
     { appAt: 9, appName: 'Old app name', roomAt: undefined, savedAt: 30, expected: 'Saved name' },
+    // The app keeps a profile it cannot read as an event without metadata.
+    { appAt: 30, appName: undefined, roomAt: undefined, savedAt: 9, expected: 'Saved name' },
   ])('chooses $expected across dated room and local profiles', async ({ appAt, appName, roomAt, savedAt, expected }) => {
     const { queryClient, wrapper } = harness();
-    const signedProfile = (created_at: number, name: string) => finalizeEvent({
-      kind: 0, created_at, tags: [], content: JSON.stringify({ name }),
+    const signedProfile = (created_at: number, name?: string) => finalizeEvent({
+      kind: 0, created_at, tags: [], content: name === undefined ? 'not a profile' : JSON.stringify({ name }),
     }, key);
     queryClient.setQueryData(['author', author], {
-      event: signedProfile(appAt, appName), metadata: { name: appName },
+      event: signedProfile(appAt, appName), ...(appName !== undefined && { metadata: { name: appName } }),
     });
     const localRead = vi.spyOn(eventCache, 'query').mockResolvedValue([signedProfile(savedAt, 'Saved name')]);
     try {
