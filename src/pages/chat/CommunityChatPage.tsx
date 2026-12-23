@@ -22,9 +22,12 @@ export function CommunityChatPage({ inviteUrl, signer, pubkey, communityId, chan
   }, [id, communityId, navigate]);
   const channels = chat.channels.map(channel => ({ id: channel.idHex, name: channel.name }));
   const unavailable = mismatch || Boolean(channelId && chat.status === 'ready' && !chat.channel);
+  // A channel opened by name has no ID while chat reconnects. Keep the last one, or its author names are lost.
+  const channelKey = useRef(channelId);
+  channelKey.current = chat.channel?.idHex ?? channelKey.current;
   const authorName = useRoomAuthorNames(
     pubkey,
-    `${id ?? communityId ?? ''}:${chat.channel?.idHex ?? channelId ?? ''}`,
+    `${id ?? communityId ?? ''}:${channelKey.current ?? ''}`,
     unavailable ? undefined : chat.messages,
     chat.status === 'ready' && !unavailable ? chat.session?.relays : undefined,
     chat.session?.generation,

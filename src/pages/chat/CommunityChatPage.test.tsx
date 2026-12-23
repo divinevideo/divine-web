@@ -188,6 +188,28 @@ it('keeps author names when a channel opened by name is reopened by ID', async (
   expect(profileReads()).toBe(reads);
 });
 
+it.each(['name', 'ID'])('keeps author names when chat reconnects in a channel opened by %s', async openedBy => {
+  const testCommunity = await makeTestCommunity();
+  const { community, inviteUrl } = testCommunity;
+  vi.stubGlobal('WebSocket', FixtureSocket);
+  const authorKey = generateSecretKey();
+  const { channel, now } = await postMessage(testCommunity, authorKey);
+  FixtureSocket.data.profiles = [finalizeEvent({ kind: 0, tags: [], content: '{"name":"Discord name"}', created_at: now }, authorKey)];
+  const channelId = openedBy === 'name' ? channel.name : channel.idHex;
+  render(<MemoryRouter><CommunityChatPage inviteUrl={inviteUrl} signer={signer} pubkey={getPublicKey(sk)} communityId={community.idHex} channelId={channelId} /></MemoryRouter>);
+  expect(await screen.findByText('Discord name:')).toBeInTheDocument();
+
+  // The relay has lost the profile by the time chat is back, so only a kept name can show.
+  FixtureSocket.data.profiles = [];
+  const sockets = FixtureSocket.instances.length;
+  vi.useFakeTimers();
+  await act(async () => { FixtureSocket.instances[sockets - 1].close(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  vi.useRealTimers();
+  expect(FixtureSocket.instances.length).toBeGreaterThan(sockets);
+  expect(await screen.findByText('Discord name:')).toBeInTheDocument();
+});
+
 it('asks again about an unnamed author when the community changes', async () => {
   const testCommunity = await makeTestCommunity();
   const { community, owner, ownerSigner, inviteUrl, control } = testCommunity;
