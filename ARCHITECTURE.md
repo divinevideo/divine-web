@@ -1244,7 +1244,9 @@ the router checks again before sending. Views pass through
 one every two seconds, keeps the ten newest waiting, pauses when the relay
 throttles, and sends up to five of the newest at once when the page is hidden. `AppRouter`
 drops waiting and in-flight views as soon as a different sign-in starts.
-A same-account token renewal preserves them.
+A same-account token renewal preserves them. Each observation carries a unique
+`view_id` tag so equal segments sent in one burst receive separate relay
+acknowledgements.
 While the relay is disconnected, a view waits for the connection
 ([`src/lib/relaySocket.ts`](./src/lib/relaySocket.ts)) instead of going into the socket's
 buffer, which would send every view already given up on at once.

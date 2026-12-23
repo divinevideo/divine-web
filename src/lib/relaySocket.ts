@@ -46,8 +46,10 @@ export class AwaitableRelay extends NRelay1 {
     const { socket } = this;
     if (socket.readyState === WebSocket.OPEN) return;
     await new Promise<void>((resolve, reject) => {
+      // The WebSocket wrapper retains regular listeners during dispatch.
+      const once = { once: true };
       const cleanup = () => {
-        socket.removeEventListener(WebsocketEvent.open, onSocketChange);
+        socket.removeEventListener(WebsocketEvent.open, onSocketChange, once);
         this.socketChanges.removeEventListener('replace', onSocketChange);
         signal.removeEventListener('abort', onAbort);
       };
@@ -59,7 +61,7 @@ export class AwaitableRelay extends NRelay1 {
         cleanup();
         reject(signal.reason);
       };
-      socket.addEventListener(WebsocketEvent.open, onSocketChange);
+      socket.addEventListener(WebsocketEvent.open, onSocketChange, once);
       this.socketChanges.addEventListener('replace', onSocketChange);
       signal.addEventListener('abort', onAbort, { once: true });
     });

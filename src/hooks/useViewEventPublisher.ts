@@ -98,6 +98,8 @@ export function useViewEventPublisher(): UseViewEventPublisherResult {
       ['source', source],
       // Client identifier (optional)
       ['client', CLIENT_ID],
+      // Equal segments can flush together. Each send needs its own relay acknowledgement.
+      ['view_id', crypto.randomUUID()],
     ];
 
     return viewEventPublishQueue.enqueue(async (signal) => {

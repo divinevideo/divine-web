@@ -3,6 +3,7 @@
 
 import type { NostrEvent } from '@nostrify/nostrify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WebsocketEvent } from 'websocket-ts';
 
 import { AwaitableRelay } from './relaySocket';
 
@@ -127,6 +128,19 @@ describe('AwaitableRelay', () => {
       controller.abort();
       vi.useRealTimers();
     }
+  });
+
+  it('registers a one-shot open listener and removes the same registration on abort', async () => {
+    const controller = new AbortController();
+    const on = vi.spyOn(relay.socket, 'addEventListener');
+    const off = vi.spyOn(relay.socket, 'removeEventListener');
+    const waiting = relay.waitUntilOpen(controller.signal);
+
+    controller.abort();
+    await expect(waiting).rejects.toThrow();
+    expect(on).toHaveBeenCalledWith(WebsocketEvent.open, expect.any(Function), { once: true });
+    const [event, listener, options] = on.mock.calls[0];
+    expect(off).toHaveBeenCalledWith(event, listener, options);
   });
 
   it('rejects immediately when waiting on a relay that is already closed', async () => {

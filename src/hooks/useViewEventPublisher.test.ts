@@ -7,6 +7,7 @@ import { useViewEventQueueOwner } from './useViewEventQueueOwner';
 import { useViewEventPublisher } from './useViewEventPublisher';
 import {
   resetViewEventPublishQueue,
+  viewEventPublishQueue,
   VIEW_EVENT_BASE_BACKOFF_MS,
   VIEW_EVENT_MAX_QUEUE_SIZE,
   VIEW_EVENT_MIN_INTERVAL_MS,
@@ -101,7 +102,7 @@ describe('useViewEventPublisher', () => {
     expect(call.kind).toBe(22236);
     expect(call.content).toBe('');
 
-    // Verify tag structure matches divine-mobile format
+    // Analytics fields follow the mobile format with a per-observation ID for acknowledgements.
     const tags = call.tags as string[][];
     expect(tags).toEqual([
       ['a', '34236:author-pubkey-xyz:vine-123', 'wss://relay.divine.video'],
@@ -109,6 +110,7 @@ describe('useViewEventPublisher', () => {
       ['viewed', '0', '5'],
       ['source', 'discovery'],
       ['client', 'divine-web/1.0'],
+      ['view_id', expect.any(String)],
     ]);
   });
 
@@ -247,6 +249,22 @@ describe('useViewEventPublisher', () => {
       await expect(secondResult).resolves.toBe(true);
       expect(mockPublishEvent).toHaveBeenCalledTimes(2);
     });
+  });
+
+  it('gives identical views in the same hidden-page burst distinct publish IDs', async () => {
+    const { result } = renderHook(() => useViewEventPublisher());
+    const segment = { video: makeVideo(), startSeconds: 0, endSeconds: 2 };
+
+    await expect(result.current.publishViewEvent(segment)).resolves.toBe(true);
+    const waiting = [result.current.publishViewEvent(segment), result.current.publishViewEvent(segment)];
+
+    viewEventPublishQueue.setPageHidden(true);
+    await expect(Promise.all(waiting)).resolves.toEqual([true, true]);
+    const ids = mockPublishEvent.mock.calls.slice(1).map(([event]) =>
+      (event.tags as string[][]).find(([name]) => name === 'view_id')?.[1],
+    );
+    expect(ids).toEqual([expect.any(String), expect.any(String)]);
+    expect(ids[0]).not.toBe(ids[1]);
   });
 
   it('bounds rapid-scroll queue by dropping oldest pending view events', async () => {
