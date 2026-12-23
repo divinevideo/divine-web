@@ -71,7 +71,7 @@ export function ChatShell({ communityId, channelId, threadId, canPost = true, in
         {viewState === 'failure' && <div role="alert"><WarningCircle size={20} className="inline-block shrink-0 align-text-bottom" aria-hidden /> Could not load this community. <button type="button" onClick={onRetry ?? (() => setState('empty'))}>Try again</button></div>}
         {sendError && <p role="alert">Message was not sent. Your draft is still here.</p>}
         {messages.length === 0 ? <p>Nothing looping yet. Go find your people.</p> : (
-          <ol className="space-y-3">{messages.map((m) => <li key={m.id} className="break-words"><strong className="block">{authorName?.(m.pubkey) ?? m.pubkey}:</strong> {m.content}{onReportLive && m.id && <button type="button" onClick={() => { setReportTarget(m.id); setReportStatus(''); }}>Report message</button>}</li>)}</ol>
+          <ol className="space-y-3">{messages.map((m) => <li key={m.id} className="break-words"><strong className="block" title={authorName ? m.pubkey : undefined}>{authorName?.(m.pubkey) ?? m.pubkey}:</strong> {m.content}{onReportLive && m.id && <button type="button" onClick={() => { setReportTarget(m.id); setReportStatus(''); }}>Report message</button>}</li>)}</ol>
         )}
         {reportTarget && onReportLive && <form onSubmit={async event => {
           event.preventDefault(); if (reporting || !reportReason.trim()) return;

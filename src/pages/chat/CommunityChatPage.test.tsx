@@ -148,7 +148,7 @@ it('shows the latest signed room profile for a bridged message author', async ()
   render(<MemoryRouter><CommunityChatPage inviteUrl={inviteUrl} signer={signer} pubkey={getPublicKey(sk)} communityId={community.idHex} channelId={channel.idHex} /></MemoryRouter>);
 
   expect(await screen.findByText('Hello from Discord')).toBeInTheDocument();
-  expect(await screen.findByText('Current Discord name:')).toBeInTheDocument();
+  expect(await screen.findByText('Current Discord name:')).toHaveAttribute('title', author);
   expect(screen.queryByText('Old Discord name:')).not.toBeInTheDocument();
   expect(screen.queryByText(`${author}:`)).not.toBeInTheDocument();
   expect(useBatchedAuthors).not.toHaveBeenCalled();

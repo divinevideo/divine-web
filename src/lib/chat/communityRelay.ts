@@ -96,7 +96,7 @@ export class CommunityRelay {
     this.subscriptions.set(id, { filters, event, eose, error }); this.send(['REQ', id, ...filters]);
     return () => { this.subscriptions.delete(id); if (this.socket?.readyState === 1) this.send(['CLOSE', id]); };
   }
-  query(filters: RelayFilter[], signal?: AbortSignal): Promise<NostrEvent[]> {
+  query(filters: RelayFilter[], signal?: AbortSignal, onEvent?: (event: NostrEvent) => void): Promise<NostrEvent[]> {
     return new Promise((resolve, reject) => {
       if (signal?.aborted) { reject(signal.reason); return; }
       const found = new Map<string, NostrEvent>();
@@ -111,7 +111,12 @@ export class CommunityRelay {
       const abort = () => finish(signal?.reason ?? new DOMException('Relay read aborted', 'AbortError'));
       const timer = setTimeout(() => finish(new Error('Community relay read timed out')), 12000);
       signal?.addEventListener('abort', abort, { once: true });
-      try { off = this.subscribe(filters, event => found.set(event.id, event), () => finish(), finish); }
+      try {
+        off = this.subscribe(filters, event => {
+          found.set(event.id, event);
+          onEvent?.(event);
+        }, () => finish(), finish);
+      }
       catch (error) { finish(error); }
     });
   }

@@ -24,7 +24,7 @@ export function CommunityChatPage({ inviteUrl, signer, pubkey, communityId, chan
   const unavailable = mismatch || Boolean(channelId && chat.status === 'ready' && !chat.channel);
   const authorName = useRoomAuthorNames(
     pubkey,
-    `${communityId ?? id ?? ''}:${channelId ?? ''}`,
+    `${id ?? communityId ?? ''}:${chat.channel?.idHex ?? channelId ?? ''}`,
     unavailable ? undefined : chat.messages,
     chat.status === 'ready' && !unavailable ? chat.session?.relays : undefined,
     chat.session?.generation,

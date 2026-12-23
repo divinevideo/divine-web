@@ -26,18 +26,18 @@ function harness() {
 }
 
 describe('room author names', () => {
-  it('does not display an earlier account’s room profile on account switch', async () => {
+  it.each(['viewer', 'room'] as const)('does not reuse room profiles when %s changes', async scope => {
     const { wrapper } = harness();
     const relay = new CommunityRelay(roomUrl, signer);
     const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockResolvedValueOnce([]);
     const relays = [relay];
     const { result, rerender } = renderHook(
-      ({ viewer }) => useRoomAuthorNames(viewer, room, messages, relays),
-      { initialProps: { viewer: account }, wrapper },
+      ({ viewer, room }) => useRoomAuthorNames(viewer, room, messages, relays),
+      { initialProps: { viewer: account, room }, wrapper },
     );
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
 
-    rerender({ viewer: 'c'.repeat(64) });
+    rerender({ viewer: account, room, [scope]: 'c'.repeat(64) });
     expect(result.current(author)).not.toBe('Room name');
     await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
     expect(result.current(author)).not.toBe('Room name');
@@ -196,12 +196,14 @@ describe('room author names', () => {
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
   });
 
-  it('lets a slower relay supply a newer name when the author list grows', async () => {
+  it('loads newly seen names from the fast relay while the slow relay is still reading', async () => {
     const { wrapper } = harness();
     const ready = new CommunityRelay(roomUrl, signer);
     const slow = new CommunityRelay('wss://slow.example', signer);
     const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"New room name"}' }, key);
-    vi.spyOn(ready, 'query').mockResolvedValue([profile]);
+    const second = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"Second author"}' }, generateSecretKey());
+    vi.spyOn(ready, 'query').mockImplementation(async filters =>
+      [profile, second].filter(event => filters.some(filter => filter.authors?.includes(event.pubkey))));
     let finish!: (events: (typeof profile)[]) => void;
     const query = vi.spyOn(slow, 'query').mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
       .mockResolvedValueOnce([]);
@@ -212,10 +214,11 @@ describe('room author names', () => {
     );
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
     rerender({ history: [...messages, messageRumor({
-      author: 'd'.repeat(64), channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
+      author: second.pubkey, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
     })] });
     expect(query).toHaveBeenCalledTimes(1);
     expect(query.mock.calls[0][1]?.aborted).toBe(false);
+    await waitFor(() => expect(result.current(second.pubkey)).toBe('Second author'));
     finish([renamed]);
     await waitFor(() => expect(result.current(author)).toBe('New room name'));
     await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
