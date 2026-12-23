@@ -147,10 +147,52 @@ describe('room author names', () => {
       })];
       const { unmount } = renderHook(() => useRoomAuthorNames(account, room, history, relays), { wrapper });
       await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(useBatchedAuthors).toHaveBeenLastCalledWith([missing]);
+      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([missing]);
       await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
       expect(query).toHaveBeenCalledTimes(2);
-      expect(useBatchedAuthors).toHaveBeenLastCalledWith([]);
+      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([]);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('withdraws app lookup eligibility at expiry while room confirmation is pending', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper } = harness();
+      const relay = new CommunityRelay(roomUrl, signer);
+      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([])
+        .mockImplementation(() => new Promise(() => {}));
+      const relays = [relay];
+      const { unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([author]);
+
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([]);
+      unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes app profile lookup when the same room miss is confirmed again', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper } = harness();
+      const relay = new CommunityRelay(roomUrl, signer);
+      vi.spyOn(relay, 'query').mockResolvedValue([]);
+      const relays = [relay];
+      const { unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      const initial = vi.mocked(useBatchedAuthors).mock.lastCall;
+      expect(initial?.[0]).toEqual([author]);
+
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([author]);
+      expect(vi.mocked(useBatchedAuthors).mock.lastCall).not.toEqual(initial);
       unmount();
     } finally {
       vi.useRealTimers();

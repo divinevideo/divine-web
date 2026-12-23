@@ -156,4 +156,29 @@ describe('useBatchedAuthors', () => {
     expect(result.current.data?.['pubkey-1']?.metadata?.lud06).toBe('lnurl1example');
     expect(result.current.data?.['pubkey-2']?.metadata?.lud06).toBeUndefined();
   });
+
+  it('only sends the batch after a room miss is confirmed and refreshes on renewal', async () => {
+    vi.mocked(global.fetch).mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({ users: [], missing: ['pubkey-1'] }),
+    } as Response));
+    const room = { account: 'viewer', room: 'public room' };
+    const { result, rerender } = renderHook(
+      ({ expiresAt }) => useBatchedAuthors(['pubkey-1'], { ...room, expiresAt }),
+      { initialProps: { expiresAt: Date.now() - 1 }, wrapper: createWrapper() },
+    );
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(mockNostrQuery).not.toHaveBeenCalled();
+
+    const expiresAt = Date.now() + 300_000;
+    rerender({ expiresAt });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    rerender({ expiresAt: expiresAt + 300_000 });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
 });

@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo } from 'react';
+import { useDeferredValue, useEffect, useMemo, useReducer } from 'react';
 import { NSchema, type NostrMetadata } from '@nostrify/nostrify';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Event as NostrEvent } from 'nostr-tools';
@@ -89,17 +89,28 @@ export function useRoomAuthorNames(
       return new Map(cache);
     },
   });
-  const now = Date.now();
-  const missingAuthors = relays?.length
-    ? authors.filter(author => {
-      const record = roomProfiles.data?.get(author);
-      return record && !record.profile && record.expiresAt > now;
-    })
-    : [];
-  const { data: appProfiles, isStale: appProfilesStale, refetch: refetchAppProfiles } = useBatchedAuthors(missingAuthors);
+  const missingAuthors: string[] = [];
+  let expiresAt = Infinity;
+  if (relays?.length) {
+    const now = Date.now();
+    for (const author of current.authors) {
+      const entry = roomProfiles.data?.get(author);
+      if (entry && !entry.profile && entry.expiresAt > now) {
+        missingAuthors.push(author);
+        expiresAt = Math.min(expiresAt, entry.expiresAt);
+      }
+    }
+  }
+  const [, refreshFallbackEligibility] = useReducer((revision: number) => revision + 1, 0);
   useEffect(() => {
-    if (missingAuthors.length && appProfiles && appProfilesStale) void refetchAppProfiles();
-  }, [roomProfiles.dataUpdatedAt, missingAuthors.length, appProfiles, appProfilesStale, refetchAppProfiles]);
+    if (!Number.isFinite(expiresAt)) return;
+    const timer = setTimeout(refreshFallbackEligibility, Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+  const { data: appProfiles } = useBatchedAuthors(
+    missingAuthors,
+    missingAuthors.length > 0 ? { account, room, expiresAt } : undefined,
+  );
 
   return (pubkey: string) => {
     const cachedProfile = queryClient.getQueryData<{ metadata?: NostrMetadata }>(['author', pubkey]);

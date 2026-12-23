@@ -21,11 +21,17 @@ interface AuthorData {
   metadata?: NostrMetadata;
 }
 
+interface RoomProfileMiss {
+  account: string;
+  room: string;
+  expiresAt: number;
+}
+
 /**
  * Fetch multiple author profiles in a single query and populate the cache
  * Uses Funnelcake REST API when available, falls back to WebSocket
  */
-export function useBatchedAuthors(pubkeys: string[]) {
+export function useBatchedAuthors(pubkeys: string[], roomMiss?: RoomProfileMiss) {
   const { nostr } = useNostr();
   const queryClient = useQueryClient();
   const apiUrl = API_CONFIG.funnelcake.baseUrl;
@@ -59,9 +65,10 @@ export function useBatchedAuthors(pubkeys: string[]) {
   }, [uncachedPubkeys]);
 
   const query = useQuery({
-    queryKey: ['batched-authors', pubkeysKey],
+    // A renewed room miss can refresh the fallback even when the authors are unchanged.
+    queryKey: roomMiss ? ['room-batched-authors', roomMiss, pubkeysKey] : ['batched-authors', pubkeysKey],
     queryFn: async ({ signal }) => {
-      if (uniquePubkeys.length === 0) {
+      if (uniquePubkeys.length === 0 || (roomMiss && Date.now() >= roomMiss.expiresAt)) {
         return {};
       }
 
@@ -120,6 +127,7 @@ export function useBatchedAuthors(pubkeys: string[]) {
           reportFallback('Funnelcake unavailable or circuit breaker open');
         }
 
+        if (roomMiss && Date.now() >= roomMiss.expiresAt) return {};
         // WebSocket fallback
         debugLog(`[useBatchedAuthors] Using WebSocket for ${uniquePubkeys.length} authors`);
 
@@ -153,8 +161,8 @@ export function useBatchedAuthors(pubkeys: string[]) {
 
       return authorsMap;
     },
-    staleTime: 300000, // Cache for 5 minutes
-    gcTime: 1800000, // Keep in cache for 30 minutes
+    staleTime: roomMiss ? Infinity : 300000, // Cache ordinary app lookups for 5 minutes
+    gcTime: roomMiss ? 0 : 1800000, // Only retain room batches while observed
     enabled: uniquePubkeys.length > 0,
   });
 
