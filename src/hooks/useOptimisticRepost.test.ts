@@ -338,4 +338,43 @@ describe('useOptimisticRepost', () => {
       })
     );
   });
+
+  it('takes back a failed repost on a video nothing was loaded for, without claiming to know its like', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    repostVideoAsync.mockRejectedValueOnce(new Error('relay error'));
+    const { result } = renderHook(() => useOptimisticRepost(), { wrapper: Wrapper });
+
+    await act(async () => {
+      await result.current.toggleRepost({
+        videoId: VIDEO_ID, videoPubkey: AUTHOR_PK, vineId: VINE_ID, userPubkey: VIEWER_PK,
+        isCurrentlyReposted: false, currentRepostEventId: null,
+      });
+    });
+
+    expect(queryClient.getQueryData(interactionsKey())).toEqual({ hasReposted: false, repostEventId: null });
+    expect(queryClient.getQueryData(metricsKey())).toMatchObject({ repostCount: 0 });
+  });
+
+  it('keeps a like made while the repost was failing', async () => {
+    const { queryClient, Wrapper } = createHarness();
+    queryClient.setQueryData(interactionsKey(), {
+      hasLiked: false, hasReposted: false, likeEventId: null, repostEventId: null,
+    });
+    repostVideoAsync.mockImplementationOnce(async () => {
+      queryClient.setQueryData(interactionsKey(), (old: object | undefined) => ({ ...old, hasLiked: true, likeEventId: 'l1' }));
+      throw new Error('relay error');
+    });
+    const { result } = renderHook(() => useOptimisticRepost(), { wrapper: Wrapper });
+
+    await act(async () => {
+      await result.current.toggleRepost({
+        videoId: VIDEO_ID, videoPubkey: AUTHOR_PK, vineId: VINE_ID, userPubkey: VIEWER_PK,
+        isCurrentlyReposted: false, currentRepostEventId: null,
+      });
+    });
+
+    expect(queryClient.getQueryData(interactionsKey())).toEqual({
+      hasLiked: true, likeEventId: 'l1', hasReposted: false, repostEventId: null,
+    });
+  });
 });

@@ -1302,6 +1302,43 @@ requests whose `k` tag targets one of those list kinds. Other writes use
 read set and a user's populated list on a public relay is not
 clobbered by a web-side write that the web read path would never see.
 
+The viewer's own likes and reposts are read differently, because an empty heart
+shown after a failed read invites a second like.
+[`src/lib/videoUserInteractions.ts`](./src/lib/videoUserInteractions.ts) needs
+the main relay (or, with that turned off, the next enabled one) to
+finish its answer and otherwise reports an error. With no enabled relay,
+interaction reads and like changes stop. Every empty-heart tap checks the
+configured relays before publishing, even when the cached answer says the
+video has no like. A kind 7 reaction with empty
+content counts as a like. The final event reference identifies its target,
+and a video coordinate still matches across edits when there are no competing
+event references. Reactions targeting other kinds are ignored. The router skips
+disabled destinations for reactions and their deletions, which carry a kind 7
+target tag. When a relay sends a full page,
+it reads on until it has the oldest match. The other relays a person configured can
+add likes and deletions to that answer but hold up each of its two reads for at
+most a second. Cancelled reads cannot write partial answers into the cache. Enabled built-in
+relays can fill unused slots within the five-destination limit. The check before
+publishing asks only those extra presets that can receive the reaction. While a
+configured relay is on, feeds don't ask those, so they are not told what is on
+screen; a tap on an empty heart does, just before the like goes out.
+A page-wide read also updates the like in each video's own record. Like writes
+preserve the age of that record so stale reposts can be refreshed. Every like button goes through
+[`src/hooks/useOptimisticLike.ts`](./src/hooks/useOptimisticLike.ts), which
+reads first when the state is unknown, publishes nothing if that read fails, and
+allows one change per account and video at a time. Versions of an edited video
+count as one video, by coordinate. For older likes that name only an event ID, a
+coordinate on the cached query lets the button check the original record for as
+long as it remains cached. The button checks those reaction IDs for deletions
+on the relays before restoring a heart.
+After a relay acknowledges a reaction or its deletion, a local cache write failure
+cannot undo it. A rapid relike waits for the next second to avoid recreating
+the deleted event ID.
+[`src/lib/recentLikeActions.ts`](./src/lib/recentLikeActions.ts) keeps likes and
+unlikes made in the tab ahead of relay reads for ten minutes, since the relay
+serves a new event minutes after accepting it. Like counts use signed optimistic
+deltas on top of embedded totals, with the displayed total floored at zero.
+
 ## Moderation Provenance
 
 The kind 10000 mute list is a flat set of p-tags, so web cannot tell an
