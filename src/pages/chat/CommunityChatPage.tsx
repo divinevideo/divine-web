@@ -22,7 +22,11 @@ export function CommunityChatPage({ inviteUrl, signer, pubkey, communityId, chan
   }, [id, communityId, navigate]);
   const channels = chat.channels.map(channel => ({ id: channel.idHex, name: channel.name }));
   const unavailable = mismatch || Boolean(channelId && chat.status === 'ready' && !chat.channel);
-  const authorName = useRoomAuthorNames(unavailable ? undefined : chat.messages, chat.session?.relays);
+  const authorName = useRoomAuthorNames(
+    pubkey,
+    unavailable ? undefined : chat.messages,
+    chat.status === 'ready' ? chat.session?.relays : undefined,
+  );
   return <main><h1>Chat</h1>
     {chat.error && <p role="status">{chat.error}</p>}
     {threadId && <p role="status">Thread replies are not available here yet.</p>}

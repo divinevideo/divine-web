@@ -96,13 +96,23 @@ export class CommunityRelay {
     this.subscriptions.set(id, { filters, event, eose, error }); this.send(['REQ', id, ...filters]);
     return () => { this.subscriptions.delete(id); if (this.socket?.readyState === 1) this.send(['CLOSE', id]); };
   }
-  query(filters: RelayFilter[]): Promise<NostrEvent[]> {
+  query(filters: RelayFilter[], signal?: AbortSignal): Promise<NostrEvent[]> {
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(signal.reason); return; }
       const found = new Map<string, NostrEvent>();
       let off = () => {};
-      const timer = setTimeout(() => { off(); reject(new Error('Community relay read timed out')); }, 12000);
-      try { off = this.subscribe(filters, event => found.set(event.id, event), () => { clearTimeout(timer); off(); resolve([...found.values()]); }, error => { clearTimeout(timer); off(); reject(error); }); }
-      catch (error) { clearTimeout(timer); off(); reject(error); }
+      const finish = (error?: unknown) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+        off();
+        if (error === undefined) resolve([...found.values()]);
+        else reject(error);
+      };
+      const abort = () => finish(signal?.reason ?? new DOMException('Relay read aborted', 'AbortError'));
+      const timer = setTimeout(() => finish(new Error('Community relay read timed out')), 12000);
+      signal?.addEventListener('abort', abort, { once: true });
+      try { off = this.subscribe(filters, event => found.set(event.id, event), () => finish(), finish); }
+      catch (error) { finish(error); }
     });
   }
   publish(event: NostrEvent): Promise<void> {

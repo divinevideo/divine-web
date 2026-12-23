@@ -12,6 +12,20 @@ class Socket {
 }
 const signer = { signEvent: async (t: Parameters<typeof finalizeEvent>[0]) => finalizeEvent(t, generateSecretKey()) };
 describe('real community relay', () => {
+  it('immediately closes a superseded query on the relay', async () => {
+    const socket = new Socket();
+    const relay = new CommunityRelay('wss://relay.example', signer, () => socket);
+    await relay.connect();
+    const controller = new AbortController();
+    const reading = relay.query([{ kinds: [0] }], controller.signal);
+    const request = socket.sent.at(-1);
+    expect(request?.[0]).toBe('REQ');
+    controller.abort();
+    await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+    expect(socket.sent.at(-1)).toEqual(['CLOSE', request?.[1]]);
+    relay.close();
+  });
+
   it('settles publication only on matching accepted OK, and refuses a rejected OK', async () => {
     const socket = new Socket(); const relay = new CommunityRelay('wss://relay.example', signer, () => socket);
     await relay.connect();
