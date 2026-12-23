@@ -623,13 +623,14 @@ describe('room author names', () => {
     [minutes, 'Saved name', 'New name', 'New name'],
     [minutes, 'Saved name', 'Older name', 'Saved name'],
     [minutes, 'Saved name', 'unreadable', 'Saved name'],
+    [minutes, 'Saved name', 'nameless', genUserName(author)],
   ] as const))('after %s minutes away, a saved %s followed by %s shows %s', async (minutes, before, after, expected) => {
     vi.useFakeTimers();
     const { queryClient, wrapper } = harness();
     queryClient.setDefaultOptions({ queries: { staleTime: 60_000 } }); // the app's default
-    const savedAt = { 'Older name': 7, 'Saved name': 8, 'New name': 9, unreadable: 9 };
+    const savedAt = { 'Older name': 7, 'Saved name': 8, 'New name': 9, unreadable: 9, nameless: 9 };
     const copies = (name?: keyof typeof savedAt) => name ? [finalizeEvent({
-      kind: 0, created_at: savedAt[name], tags: [], content: name === 'unreadable' ? '{' : JSON.stringify({ name }),
+      kind: 0, created_at: savedAt[name], tags: [], content: name === 'unreadable' ? '{' : JSON.stringify({ name: name === 'nameless' ? '' : name }),
     }, key)] : [];
     const localRead = vi.spyOn(eventCache, 'query').mockResolvedValueOnce(copies(before)).mockResolvedValue(copies(after));
     try {
