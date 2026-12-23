@@ -304,6 +304,36 @@ describe('room author names', () => {
     }
   });
 
+  it('does not spin a timer while an overdue name waits in a hidden tab', async () => {
+    vi.useFakeTimers();
+    const timers = vi.spyOn(globalThis, 'setInterval');
+    try {
+      const { wrapper } = harness();
+      const relay = new CommunityRelay(roomUrl, signer);
+      const query = vi.spyOn(relay, 'query').mockResolvedValue([profile]);
+      const relays = [relay];
+      const { rerender, unmount } = renderHook(
+        ({ history }) => useRoomAuthorNames(account, room, history, relays),
+        { initialProps: { history: messages }, wrapper },
+      );
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      focusManager.setFocused(false);
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      timers.mockClear();
+
+      rerender({ history: [...messages] });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(timers).toHaveBeenCalled();
+      expect(Math.min(...timers.mock.calls.map(([, delay]) => delay ?? 0))).toBeGreaterThanOrEqual(1_000);
+      expect(query).toHaveBeenCalledTimes(1);
+      unmount();
+    } finally {
+      timers.mockRestore();
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    }
+  });
+
   it('requests the latest profile separately for each author in the batch', async () => {
     const { wrapper } = harness();
     const secondKey = generateSecretKey();

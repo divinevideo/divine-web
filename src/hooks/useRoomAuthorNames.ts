@@ -108,7 +108,8 @@ export function useRoomAuthorNames(
           const profiles = cache?.get(relay.url);
           if (!profiles || !authors.length || query.state.fetchStatus !== 'idle') return false;
           const next = authors.reduce((at, author) => Math.min(at, refreshAtFor(profiles.get(author))), Infinity);
-          return next === 0 ? PROFILE_RETRY_MS : Math.max(1, next - Date.now());
+          // A hidden tab skips the refresh but keeps the timer, so an overdue name must not make it spin.
+          return next === 0 ? PROFILE_RETRY_MS : Math.max(1_000, next - Date.now());
         },
         queryFn: async ({ signal }: { signal: AbortSignal }): Promise<RoomProfiles> => {
           if (!cache) return new Map();
