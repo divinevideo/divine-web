@@ -367,6 +367,57 @@ describe('VideoFeed', () => {
     expect(screen.getByRole('link', { name: 'Get Divine' })).toBeInTheDocument();
   });
 
+  it('shows only videos whose proof counts when limited to Human Made', () => {
+    const tagProof = { level: 'verified_mobile' };
+    const videos = [
+      { id: 'no-answer', proofMode: tagProof },
+      { id: 'undecided', proofMode: tagProof, proofVerdict: 'undecided' },
+      { id: 'verified', proofMode: { level: 'basic_proof' }, proofVerdict: 'verified' },
+      { id: 'rejected', proofVerdict: 'rejected' },
+      { id: 'rejected-with-tags', proofMode: tagProof, proofVerdict: 'rejected' },
+      { id: 'no-level', proofMode: { level: 'unverified' } },
+      { id: 'no-proof' },
+      { id: 'archived-vine', isVineMigrated: true },
+    ].map((video) => ({ pubkey: 'a'.repeat(64), kind: 34236, hashtags: [], videoUrl: `https://example.com/${video.id}.mp4`, ...video }));
+    mockUseVideoProvider.mockReturnValue({
+      data: { pages: [{ videos }] },
+      fetchNextPage: vi.fn(), hasNextPage: false, isLoading: false,
+      error: null, refetch: vi.fn(), fetchedCount: videos.length, dataSource: 'funnelcake',
+    });
+    mockVideoCardWithMetrics.mockClear();
+
+    render(<MemoryRouter><VideoFeed feedType="discovery" verifiedOnly /></MemoryRouter>);
+
+    const shown = new Set(mockVideoCardWithMetrics.mock.calls.map(([props]) => props.video.id));
+    expect([...shown]).toEqual(['no-answer', 'undecided', 'verified']);
+  });
+
+  it('drops a video under Human Made when a later page rejects the same event', () => {
+    const base = {
+      id: 'same',
+      vineId: 'same-d',
+      pubkey: 'a'.repeat(64),
+      kind: 34236,
+      hashtags: [],
+      videoUrl: 'https://example.com/same.mp4',
+    };
+    mockUseVideoProvider.mockReturnValue({
+      data: {
+        pages: [
+          { videos: [{ ...base, proofMode: { level: 'verified_mobile' } }] },
+          { videos: [{ ...base, proofVerdict: 'rejected' }] },
+        ],
+      },
+      fetchNextPage: vi.fn(), hasNextPage: false, isLoading: false,
+      error: null, refetch: vi.fn(), fetchedCount: 2, dataSource: 'funnelcake',
+    });
+    mockVideoCardWithMetrics.mockClear();
+
+    render(<MemoryRouter><VideoFeed feedType="discovery" verifiedOnly /></MemoryRouter>);
+
+    expect(mockVideoCardWithMetrics).not.toHaveBeenCalled();
+  });
+
   it('renders a compilation launcher for eligible feed-backed sources', async () => {
     const user = userEvent.setup();
 

@@ -3,6 +3,7 @@
 
 import type { NostrEvent } from '@nostrify/nostrify';
 import { API_CONFIG } from '@/config/api';
+import { getAcceptedProof, type VideoProof } from '@/lib/proofVerdict';
 import type { ParsedVideoData, ProofModeData, ProofModeLevel } from '@/types/video';
 
 export const DIVINE_MODERATION_PUBKEY =
@@ -47,7 +48,7 @@ export type VideoVerificationBadge =
 
 type VerificationVideo = Pick<
   ParsedVideoData,
-  'id' | 'vineId' | 'videoUrl' | 'proofMode' | 'isVineMigrated' | 'origin' | 'sha256'
+  'id' | 'vineId' | 'videoUrl' | 'proofMode' | 'proofVerdict' | 'isVineMigrated' | 'origin' | 'sha256'
 >;
 
 export function isOriginalVineVideo(video: Pick<VerificationVideo, 'isVineMigrated' | 'origin'>): boolean {
@@ -91,7 +92,7 @@ export function resolveModerationStatusSha256(
   return normalizeSha256(video.sha256) ?? extractSha256FromVideoUrl(video.videoUrl);
 }
 
-export function hasProofMode(proofMode?: ProofModeData): boolean {
+function hasProofMode(proofMode?: ProofModeData): boolean {
   if (!proofMode) return false;
 
   return Boolean(
@@ -103,14 +104,19 @@ export function hasProofMode(proofMode?: ProofModeData): boolean {
   );
 }
 
-export function getBaseProofLevel(proofMode?: ProofModeData): ProofModeLevel {
-  return proofMode?.level ?? 'unverified';
+function getBaseProofLevel(video: VideoProof): ProofModeLevel {
+  return getAcceptedProof(video)?.level ?? 'unverified';
+}
+
+/** Whether an AI scan supports Human Made. It cannot make up for a rejected proof. */
+function hasLikelyHumanScan(video: VideoProof, aiResult?: AIDetectionResult | null): boolean {
+  return video.proofVerdict !== 'rejected' && aiResult != null && aiResult.score < 0.5;
 }
 
 export function shouldAutoFetchAiForBadge(video: VerificationVideo): boolean {
   if (isOriginalVineVideo(video)) return false;
 
-  const baseLevel = getBaseProofLevel(video.proofMode);
+  const baseLevel = getBaseProofLevel(video);
   return baseLevel === 'verified_mobile' || baseLevel === 'unverified';
 }
 
@@ -126,9 +132,9 @@ export function resolveVideoVerificationBadge(
     return { kind: 'original_vine' };
   }
 
-  const baseLevel = getBaseProofLevel(video.proofMode);
+  const baseLevel = getBaseProofLevel(video);
   const hasProofBackedBadge = baseLevel !== 'unverified';
-  const isLikelyHuman = aiResult != null && aiResult.score < 0.5;
+  const isLikelyHuman = hasLikelyHumanScan(video, aiResult);
   const isPossiblyAI = aiResult != null && aiResult.score >= 0.5;
 
   if (hasProofBackedBadge && baseLevel === 'verified_mobile' && isLikelyHuman) {
@@ -155,14 +161,14 @@ export function resolveVideoVerificationBadge(
 }
 
 export function getVerificationIntroText(
-  video: Pick<VerificationVideo, 'proofMode' | 'videoUrl'>,
+  video: Pick<VerificationVideo, 'proofMode' | 'proofVerdict' | 'videoUrl'>,
   aiResult?: AIDetectionResult | null,
 ): string {
-  if (hasProofMode(video.proofMode)) {
+  if (hasProofMode(getAcceptedProof(video))) {
     return "This video's authenticity is verified using Proofmode technology.";
   }
 
-  if (aiResult != null && aiResult.score < 0.5) {
+  if (hasLikelyHumanScan(video, aiResult)) {
     if (isDivineHostedVideo(video.videoUrl)) {
       return 'This video is hosted on Divine and AI detection indicates it is likely human-made, even though no ProofMode verification data is attached.';
     }
@@ -178,11 +184,11 @@ export function getVerificationIntroText(
 }
 
 export function getVerificationDescription(
-  video: Pick<VerificationVideo, 'proofMode'>,
+  video: VideoProof,
   aiResult?: AIDetectionResult | null,
 ): { tone: 'platinum' | 'gold' | 'silver' | 'bronze' | 'muted'; text: string } {
-  const baseLevel = getBaseProofLevel(video.proofMode);
-  const hasHumanAIScan = aiResult != null && aiResult.score < 0.5;
+  const baseLevel = getBaseProofLevel(video);
+  const hasHumanAIScan = hasLikelyHumanScan(video, aiResult);
 
   if (baseLevel === 'verified_mobile' && hasHumanAIScan) {
     return {
@@ -225,7 +231,8 @@ export function getVerificationDescription(
   };
 }
 
-export function getProofChecklist(proofMode?: ProofModeData): Array<{ label: string; passed: boolean }> {
+export function getProofChecklist(video: VideoProof): Array<{ label: string; passed: boolean }> {
+  const proofMode = getAcceptedProof(video);
   return [
     { label: 'Device attestation', passed: !!proofMode?.deviceAttestation },
     { label: 'PGP signature', passed: !!proofMode?.pgpFingerprint },

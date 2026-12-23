@@ -281,20 +281,6 @@ describe('transformFunnelcakeVideo', () => {
     }));
 
     expect(present.proofMode?.level).toBe('basic_proof');
-
-    const partial = transformOk(makeRawVideo({
-      proof: {
-        status: 'partial',
-        level: 'verified_web',
-        version: 1,
-        checks: {
-          pgp_signature_present: true,
-          pgp_signature_valid: null,
-        },
-      },
-    }));
-
-    expect(partial.proofMode?.level).toBe('basic_proof');
   });
 
   it('honors verified_* summary levels when status is verified', () => {
@@ -315,7 +301,7 @@ describe('transformFunnelcakeVideo', () => {
     expect(video.proofMode?.level).toBe('verified_mobile');
   });
 
-  it('ignores verified summaries with no usable components', () => {
+  it('accepts a verified summary without usable components at the default level', () => {
     const video = transformOk(makeRawVideo({
       proof: {
         status: 'verified',
@@ -333,7 +319,8 @@ describe('transformFunnelcakeVideo', () => {
       },
     }));
 
-    expect(video.proofMode).toBeUndefined();
+    expect(video.proofVerdict).toBe('verified');
+    expect(video.proofMode).toEqual({ level: 'verified_web' });
   });
 
   it('does not mark explicitly invalid proof components as present', () => {
@@ -357,23 +344,98 @@ describe('transformFunnelcakeVideo', () => {
     expect(video.proofMode).toBeUndefined();
   });
 
-  it('maps partial compact proof summaries only when a usable component is present', () => {
+  it('reads a status it does not know as a rejection', () => {
     const video = transformOk(makeRawVideo({
       proof: {
         status: 'partial',
+        level: 'verified_web',
         version: 1,
         checks: {
-          proofmode_present: true,
-          proofmode_parse_ok: false,
           c2pa_manifest_present: true,
           c2pa_manifest_valid: null,
         },
       },
     }));
 
-    expect(video.proofMode?.level).toBe('basic_proof');
-    expect(video.proofMode?.manifest).toBeUndefined();
-    expect(video.proofMode?.c2paManifestId).toBe('summary:present');
+    expect(video.proofVerdict).toBe('rejected');
+    expect(video.proofMode).toBeUndefined();
+  });
+
+  describe('with proof tags on the row', () => {
+    const proofTags = [
+      ['d', 'vine-id'],
+      ['verification', 'verified_mobile'],
+      ['device_attestation', 'attest-blob'],
+      ['proofmode', '{"videoHash":"abc"}'],
+    ];
+
+    it.each([
+      ['invalid', { status: 'invalid', version: 1, checks: {} }],
+      ['an unknown status', { status: 'unverified', version: 1, checks: {} }],
+      ['a failed check', { status: 'present', version: 1, checks: { device_attestation_valid: false } }],
+    ])('keeps a rejection on the parsed video (%s)', (_name, proof) => {
+      for (const row of [
+        { tags: proofTags },
+        { event_json: JSON.stringify({ tags: proofTags }) },
+      ]) {
+        const video = transformOk(makeRawVideo({ ...row, proof }));
+
+        expect(video.proofVerdict).toBe('rejected');
+        expect(video.proofMode).toBeUndefined();
+      }
+    });
+
+    it('takes the level from a verified answer', () => {
+      const video = transformOk(makeRawVideo({
+        tags: proofTags,
+        proof: { status: 'verified', level: 'verified_web', version: 1, checks: {} },
+      }));
+
+      expect(video.proofVerdict).toBe('verified');
+      expect(video.proofMode?.level).toBe('verified_web');
+      expect(video.proofMode?.deviceAttestation).toBe('attest-blob');
+    });
+
+    it.each(['present', 'unknown'])('keeps the level of the tags for %s', (status) => {
+      const video = transformOk(makeRawVideo({
+        tags: proofTags,
+        proof: { status, level: 'basic_proof', version: 1, checks: { proofmode_present: true, proofmode_parse_ok: true } },
+      }));
+
+      expect(video.proofVerdict).toBe('undecided');
+      expect(video.proofMode?.level).toBe('verified_mobile');
+    });
+
+    it('keeps the level of the tags without an answer', () => {
+      const video = transformOk(makeRawVideo({ tags: proofTags }));
+
+      expect(video).not.toHaveProperty('proofVerdict');
+      expect(video.proofMode?.level).toBe('verified_mobile');
+    });
+  });
+
+  it('keeps a rejection when a duplicate row of the same event lacks the answer', () => {
+    const withoutAnswer = makeRawVideo({ tags: [['d', 'vine-id'], ['verification', 'verified_mobile']] });
+    const rejected = makeRawVideo({ proof: { status: 'invalid', version: 1, checks: {} } });
+
+    for (const rows of [[withoutAnswer, rejected], [rejected, withoutAnswer]]) {
+      const [video, ...rest] = transformFunnelcakeResponse(rows);
+
+      expect(rest).toHaveLength(0);
+      expect(video.proofVerdict).toBe('rejected');
+      expect(video.proofMode).toBeUndefined();
+    }
+  });
+
+  it('does not carry a rejection over to another revision of the same video', () => {
+    const [video] = transformFunnelcakeResponse([
+      makeRawVideo({ id: 'video-2', tags: [['d', 'vine-id'], ['verification', 'verified_mobile']] }),
+      makeRawVideo({ id: 'video-1', proof: { status: 'invalid', version: 1, checks: {} } }),
+    ]);
+
+    expect(video.id).toBe('video-2');
+    expect(video.proofVerdict).toBeUndefined();
+    expect(video.proofMode?.level).toBe('verified_mobile');
   });
 
   it('extracts proofMode when verification tags are present (single-video shape)', () => {

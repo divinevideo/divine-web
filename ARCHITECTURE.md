@@ -416,6 +416,10 @@ once scrolled past (or if pre-burn data is absent). Stale KV entries are served 
 while `event.waitUntil()` refreshes them in the background (stale-while-revalidate),
 and edge hydration JSON strips bulky `proofmode` and `device_attestation` tags
 while preserving compact verification fields.
+Whether a video's proof counts is decided once, in
+[`src/lib/proofVerdict.ts`](./src/lib/proofVerdict.ts): the backend's verdict outranks the
+video's tags, and the transform, relay enrichment, badge, details dialog, and verified-only
+filter all read that decision.
 Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mirror the
 real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
 Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s

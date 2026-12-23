@@ -35,6 +35,7 @@ import { SEARCH_SORT_MODES as SORT_MODES } from '@/lib/constants/sortModes';
 import { useAppContext } from '@/hooks/useAppContext';
 import { getFunnelcakeUrl } from '@/config/relays';
 import { fetchVideoById } from '@/lib/funnelcakeClient';
+import { dedupeVideos } from '@/lib/funnelcakeTransform';
 import { fetchEventById } from '@/lib/eventLookup';
 import { buildResolvedEventRoute, buildVideoPath } from '@/lib/eventRouting';
 import type { VideoNavigationContext } from '@/hooks/useVideoNavigation';
@@ -120,12 +121,7 @@ export function SearchPage() {
   const { shouldHideVideo } = useAgeRestrictedPreference();
   const allVideoResults = useMemo(() => {
     const videos = videoData?.pages.flatMap(page => page.videos) ?? [];
-    const seen = new Set<string>();
-    return videos.filter(video => {
-      if (seen.has(video.id)) return false;
-      seen.add(video.id);
-      return true;
-    });
+    return dedupeVideos(videos, video => video.id);
   }, [videoData]);
   const videoResults = useMemo(() => allVideoResults.filter(video => !shouldHideVideo(video)), [allVideoResults, shouldHideVideo]);
   const videoIndices = useMemo(() => new Map(allVideoResults.map((video, index) => [video.id, index])), [allVideoResults]);
