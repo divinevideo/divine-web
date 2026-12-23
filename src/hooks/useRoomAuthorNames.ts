@@ -8,10 +8,15 @@ import { CACHE_TTL } from '@/lib/eventCache';
 import { resolveDisplayName } from '@/lib/resolveDisplayName';
 import { useBatchedAuthors } from './useBatchedAuthors';
 
-const PROFILE_BATCH_SIZE = 64;
+const PROFILE_BATCH_SIZE = 8;
+const PROFILE_RETRY_MS = 30_000;
 const metadataSchema = NSchema.json().pipe(NSchema.metadata());
 type ProfileVersion = Pick<NostrEvent, 'created_at' | 'id'>;
-type CachedProfile = { profile?: ProfileVersion & { metadata?: NostrMetadata }; expiresAt: number };
+type CachedProfile = {
+  profile?: ProfileVersion & { metadata?: NostrMetadata };
+  expiresAt: number;
+  retry?: { generation?: number; at: number };
+};
 type RoomProfiles = ReadonlyMap<string, CachedProfile>;
 
 function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
@@ -37,53 +42,64 @@ export function useRoomAuthorNames(
   const deferred = useDeferredValue(current);
   const authors = deferred.account === account && deferred.room === room ? deferred.authors : [];
   const cache = useMemo(() => account && room ? new Map<string, CachedProfile>() : undefined, [account, room]);
+  const queryKey = ['room-author-profiles', account, room, authors, generation] as const;
+  const refreshableAt = (author: string) => {
+    const record = cache?.get(author);
+    const retryAt = record?.retry?.generation === generation ? record?.retry?.at ?? 0 : 0;
+    return Math.max(record?.expiresAt ?? 0, retryAt);
+  };
   const roomProfiles = useQuery<RoomProfiles>({
-    queryKey: ['room-author-profiles', account, room, authors, generation],
+    queryKey,
     enabled: Boolean(cache && authors.length && relays?.length),
     placeholderData: (previous, query) => query?.queryKey[1] === account &&
       query.queryKey[2] === room ? previous : undefined,
     // A room's authenticated metadata should not outlive its active observers.
     gcTime: 0,
     staleTime: CACHE_TTL.PROFILE,
-    refetchInterval: CACHE_TTL.PROFILE,
+    refetchInterval: query => {
+      if (query.state.fetchStatus !== 'idle' || !authors.length) return false;
+      const next = authors.reduce((soonest, author) => Math.min(soonest, refreshableAt(author)), Infinity);
+      return Math.max(1, next - Date.now());
+    },
     retry: false,
     queryFn: async ({ signal }) => {
       if (!cache || !relays?.length) return new Map();
       const now = Date.now();
       // Keep resolved names while the same room replays history in batches.
-      const unresolved = authors.filter(author => (cache.get(author)?.expiresAt ?? 0) <= now);
+      const unresolved = authors.filter(author => refreshableAt(author) <= now);
       for (let offset = 0; offset < unresolved.length; offset += PROFILE_BATCH_SIZE) {
         signal.throwIfAborted();
         const batch = unresolved.slice(offset, offset + PROFILE_BATCH_SIZE);
-        const results = await Promise.allSettled(relays.map(relay =>
-          relay.query([{ kinds: [0], authors: batch, limit: batch.length }], signal)));
-        signal.throwIfAborted();
-        const newest = new Map<string, NostrEvent>();
-        for (const result of results) {
-          if (result.status === 'rejected') continue;
-          for (const profile of result.value) {
-            const previous = newest.get(profile.pubkey);
-            if (!previous || isNewerProfile(profile, previous)) {
-              newest.set(profile.pubkey, profile);
+        // A shared limit can hide one author behind another's profile versions.
+        const filters = batch.map(author => ({ kinds: [0], authors: [author], limit: 1 }));
+        const results = await Promise.allSettled(relays.map(async relay => {
+          const events = await relay.query(filters, signal);
+          signal.throwIfAborted();
+          for (const event of events) {
+            const expiresAt = Date.now() + CACHE_TTL.PROFILE;
+            const previous = cache.get(event.pubkey)?.profile;
+            if (!previous || isNewerProfile(event, previous)) {
+              const result = metadataSchema.safeParse(event.content);
+              const metadata = result.success && (result.data.display_name?.trim() || result.data.name?.trim())
+                ? result.data : undefined;
+              cache.set(event.pubkey, { profile: { id: event.id, created_at: event.created_at,
+                metadata }, expiresAt });
+            } else if (event.id === previous.id) {
+              cache.set(event.pubkey, { profile: previous, expiresAt });
             }
           }
-        }
+          // A slow relay should not hold up names already returned by others.
+          if (events.length) queryClient.setQueryData(queryKey, new Map(cache));
+        }));
+        signal.throwIfAborted();
         const allAnswered = results.every(result => result.status === 'fulfilled');
-        const expiresAt = Date.now() + CACHE_TTL.PROFILE;
+        const settledAt = Date.now();
         for (const author of batch) {
-          const event = newest.get(author);
-          const previous = cache.get(author)?.profile;
-          if (!event) {
-            if (allAnswered && !previous) cache.set(author, { expiresAt });
-          } else if (!previous || isNewerProfile(event, previous)) {
-            const result = metadataSchema.safeParse(event.content);
-            const metadata = result.success && (result.data.display_name?.trim() || result.data.name?.trim())
-              ? result.data : undefined;
-            cache.set(author, { profile: { id: event.id, created_at: event.created_at,
-              metadata }, expiresAt });
-          } else if (event.id === previous.id) {
-            cache.set(author, { profile: previous, expiresAt });
-          }
+          const record = cache.get(author);
+          if (record && record.expiresAt > settledAt) continue;
+          cache.set(author, allAnswered && !record?.profile
+            ? { expiresAt: settledAt + CACHE_TTL.PROFILE }
+            : { ...record, expiresAt: record?.expiresAt ?? 0, retry: { generation, at: settledAt + PROFILE_RETRY_MS } });
         }
       }
       return new Map(cache);

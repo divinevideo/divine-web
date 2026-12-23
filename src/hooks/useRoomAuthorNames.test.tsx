@@ -198,4 +198,35 @@ describe('room author names', () => {
       vi.useRealTimers();
     }
   });
+
+  it('requests the latest profile separately for each author in the batch', async () => {
+    const { wrapper } = harness();
+    const secondKey = generateSecretKey();
+    const second = getPublicKey(secondKey);
+    const older = finalizeEvent({ kind: 0, created_at: 1, tags: [], content: '{"name":"Second author"}' }, secondKey);
+    const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"New room name"}' }, key);
+    const relay = new CommunityRelay(roomUrl, signer);
+    vi.mocked(useBatchedAuthors).mockClear();
+    vi.spyOn(relay, 'query').mockImplementation(async filters => filters.flatMap(filter =>
+      [renamed, profile, older].filter(event => filter.authors?.includes(event.pubkey)).slice(0, filter.limit)));
+    const history = [...messages, messageRumor({
+      author: second, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
+    })];
+    const relays = [relay];
+    const { result } = renderHook(() => useRoomAuthorNames(account, room, history, relays), { wrapper });
+    await waitFor(() => expect(result.current(second)).toBe('Second author'));
+    expect(result.current(author)).toBe('New room name');
+    expect(vi.mocked(useBatchedAuthors).mock.calls.every(([authors]) => authors.length === 0)).toBe(true);
+  });
+
+  it('shows a resolved name without waiting for every relay to answer', async () => {
+    const { wrapper } = harness();
+    const ready = new CommunityRelay(roomUrl, signer);
+    const slow = new CommunityRelay('wss://slow.example', signer);
+    vi.spyOn(ready, 'query').mockResolvedValueOnce([profile]);
+    vi.spyOn(slow, 'query').mockImplementationOnce(() => new Promise(() => {}));
+    const relays = [ready, slow];
+    const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
+  });
 });
