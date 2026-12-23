@@ -5,7 +5,7 @@ import { verifyEvent, type Event as NostrEvent } from 'nostr-tools';
 import type { CommunityRelay } from '@/lib/chat/communityRelay';
 import type { Rumor } from '@/lib/chat/protocol';
 import { CACHE_TTL, eventCache } from '@/lib/eventCache';
-import { compareNostrEventsByNewest, latestEvent } from '@/lib/nostrEvents';
+import { compareNostrEventsByNewest } from '@/lib/nostrEvents';
 import { hasDisplayName, resolveDisplayName } from '@/lib/resolveDisplayName';
 
 const PROFILE_BATCH_SIZE = 8;
@@ -58,16 +58,17 @@ function savedProfileQuery(queryClient: QueryClient, author: string, enabled: bo
     gcTime: Infinity,
     retry: false,
     queryFn: async (): Promise<AppProfile | null> => {
-      // The persistent cache's cursor is ordered by ID, so pick the newest
-      // verified result after the cache has filtered expired entries.
+      // The persistent cache skips expired entries but returns the rest ordered by ID,
+      // so pick the newest verified profile that can be read.
       const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
       const saved = events.filter(event => event.kind === 0 && event.pubkey === author && verifyEvent(event));
       // That cache drops old copies, so the profile found last time still counts.
       const earlier = queryClient.getQueryData<AppProfile>(queryKey)?.event;
-      const latest = latestEvent(earlier ? [earlier, ...saved] : saved);
-      if (!latest) return null;
-      const parsed = metadataSchema.safeParse(latest.content);
-      return parsed.success ? { event: latest, metadata: parsed.data } : null;
+      const readable = (earlier ? [earlier, ...saved] : saved).flatMap(event => {
+        const parsed = metadataSchema.safeParse(event.content);
+        return parsed.success ? [{ event, metadata: parsed.data }] : [];
+      });
+      return readable.sort((a, b) => compareNostrEventsByNewest(a.event, b.event))[0] ?? null;
     },
   };
 }

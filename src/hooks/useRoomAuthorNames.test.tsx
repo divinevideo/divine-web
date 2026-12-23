@@ -609,7 +609,7 @@ describe('room author names', () => {
     [minutes, undefined, 'New name', 'New name'],
     [minutes, 'Saved name', 'New name', 'New name'],
     [minutes, 'Saved name', 'Older name', 'Saved name'],
-    [minutes, 'Saved name', 'unreadable', undefined],
+    [minutes, 'Saved name', 'unreadable', 'Saved name'],
   ] as const))('after %s minutes away, a saved %s followed by %s shows %s', async (minutes, before, after, expected) => {
     vi.useFakeTimers();
     const { queryClient, wrapper } = harness();
@@ -631,7 +631,7 @@ describe('room author names', () => {
       await act(() => vi.advanceTimersByTimeAsync(minutes * 60_000 + 1));
       rerender({ history: messages });
       await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(result.current(author)).toBe(expected ?? genUserName(author));
+      expect(result.current(author)).toBe(expected);
       unmount();
     } finally {
       localRead.mockRestore();
