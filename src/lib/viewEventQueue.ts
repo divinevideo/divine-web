@@ -22,6 +22,7 @@ export interface ViewEventPublishQueueOptions {
   maxBackoffMs?: number;
   failurePauseMs?: number;
   taskDeadlineMs?: number;
+  isDocumentHidden?: () => boolean;
 }
 
 /** The signal aborts when the publish must not go out any more: too late, throttled or another account. */
@@ -95,6 +96,7 @@ export class ViewEventPublishQueue {
   private readonly maxBackoffMs: number;
   private readonly failurePauseMs: number;
   private readonly taskDeadlineMs: number;
+  private readonly isDocumentHidden?: () => boolean;
 
   private owner: string | null = null;
   private pending: PendingPublish[] = [];
@@ -113,6 +115,7 @@ export class ViewEventPublishQueue {
     this.maxBackoffMs = Math.max(this.baseBackoffMs, options.maxBackoffMs ?? VIEW_EVENT_MAX_BACKOFF_MS);
     this.failurePauseMs = Math.max(0, options.failurePauseMs ?? VIEW_EVENT_FAILURE_PAUSE_MS);
     this.taskDeadlineMs = options.taskDeadlineMs ?? VIEW_EVENT_TASK_DEADLINE_MS;
+    this.isDocumentHidden = options.isDocumentHidden;
   }
 
   /**
@@ -158,6 +161,7 @@ export class ViewEventPublishQueue {
   setPageHidden(hidden: boolean): void {
     this.pageHidden = hidden;
     if (hidden) this.flush();
+    else this.scheduleNext();
   }
 
   /**
@@ -217,6 +221,9 @@ export class ViewEventPublishQueue {
   }
 
   private scheduleNext(): void {
+    // During visibilitychange the document reports hidden before the window
+    // listener flushes the views collected from every player.
+    if (!this.pageHidden && this.isDocumentHidden?.()) return;
     if (this.active.size > 0 || this.timer !== null || this.pending.length === 0) {
       return;
     }
@@ -286,9 +293,12 @@ export class ViewEventPublishQueue {
   }
 }
 
-export const viewEventPublishQueue = new ViewEventPublishQueue();
+export const viewEventPublishQueue = new ViewEventPublishQueue({
+  isDocumentHidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
+});
 
 if (typeof window !== 'undefined') {
+  viewEventPublishQueue.setPageHidden(document.visibilityState === 'hidden');
   // On window, so it runs after the players' own listeners on document.
   window.addEventListener('visibilitychange', () => {
     viewEventPublishQueue.setPageHidden(document.visibilityState === 'hidden');

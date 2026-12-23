@@ -497,8 +497,10 @@ describe('viewEventPublishQueue when the page is hidden', () => {
     document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
     players.forEach((report) => document.removeEventListener('visibilitychange', report));
 
-    expect(sent).toHaveLength(5);
-    expect(sent.slice(1)).toEqual(['player-3', 'player-4', 'player-5', 'player-6']);
+    expect(sent).toEqual([
+      waiting ? 'waiting-0' : 'player-2',
+      'player-3', 'player-4', 'player-5', 'player-6',
+    ]);
   });
 
   it('paces views again once the page is back', async () => {
