@@ -96,17 +96,19 @@ describe('room author names', () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
-  it('uses a saved app profile with a fresh query client and an empty room relay', async () => {
-    const { wrapper } = harness();
+  it.each([false, true])('uses the newest locally saved name with a picture-only cached profile: %s', async pictureOnly => {
+    const { queryClient, wrapper } = harness();
     const saved = finalizeEvent({ kind: 0, created_at: 9, tags: [], content: '{"display_name":"Saved name"}' }, key);
-    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValueOnce([saved]);
+    const older = finalizeEvent({ kind: 0, created_at: 8, tags: [], content: '{"display_name":"Old saved name"}' }, key);
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValueOnce([older, saved]);
     try {
+      if (pictureOnly) queryClient.setQueryData(['author', author], { metadata: { picture: 'https://example.com/avatar.png' } });
       const relay = new CommunityRelay(roomUrl, signer);
       vi.spyOn(relay, 'query').mockResolvedValue([]);
       const relays = [relay];
       const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
       await waitFor(() => expect(result.current(author)).toBe('Saved name'));
-      expect(localRead).toHaveBeenCalledWith([{ kinds: [0], authors: [author], limit: 1 }]);
+      expect(localRead).toHaveBeenCalledWith([{ kinds: [0], authors: [author] }]);
     } finally {
       localRead.mockRestore();
     }

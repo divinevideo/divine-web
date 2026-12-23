@@ -26,6 +26,10 @@ function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
     (candidate.created_at === previous.created_at && candidate.id < previous.id);
 }
 
+function hasDisplayName(metadata?: NostrMetadata) {
+  return Boolean(metadata?.display_name?.trim() || metadata?.name?.trim());
+}
+
 export function useRoomAuthorNames(
   account: string,
   room: string,
@@ -80,7 +84,7 @@ export function useRoomAuthorNames(
               const earlier = latest.get(event.pubkey);
               if (earlier && !isNewerProfile(event, earlier)) return;
               const parsed = metadataSchema.safeParse(event.content);
-              const metadata = parsed.success && (parsed.data.display_name?.trim() || parsed.data.name?.trim())
+              const metadata = parsed.success && hasDisplayName(parsed.data)
                 ? parsed.data : undefined;
               const profile = { id: event.id, created_at: event.created_at, metadata };
               latest.set(event.pubkey, profile);
@@ -144,13 +148,20 @@ export function useRoomAuthorNames(
   const savedProfiles = useQueries({
     queries: authors.map(author => ({
       queryKey: ['saved-room-author-profile', author],
-      enabled: Boolean(account && room && !appProfiles.get(author)),
+      enabled: Boolean(account && room && !hasDisplayName(appProfiles.get(author))),
       staleTime: CACHE_TTL.PROFILE,
       retry: false,
       queryFn: async () => {
-        const [event] = await eventCache.query([{ kinds: [0], authors: [author], limit: 1 }]);
-        if (!event || event.kind !== 0 || event.pubkey !== author || !verifyEvent(event)) return null;
-        const parsed = metadataSchema.safeParse(event.content);
+        // The persistent cache's cursor is ordered by ID, so pick the newest
+        // verified result after the cache has filtered expired entries.
+        const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
+        let latest: NostrEvent | undefined;
+        for (const event of events) {
+          if (event.kind !== 0 || event.pubkey !== author || !verifyEvent(event)) continue;
+          if (!latest || isNewerProfile(event, latest)) latest = event;
+        }
+        if (!latest) return null;
+        const parsed = metadataSchema.safeParse(latest.content);
         return parsed.success ? parsed.data : null;
       },
     })),
@@ -162,6 +173,7 @@ export function useRoomAuthorNames(
       const candidate = records?.get(pubkey)?.profile;
       if (candidate && (!profile || isNewerProfile(candidate, profile))) profile = candidate;
     }
-    return resolveDisplayName(profile?.metadata ?? appProfiles.get(pubkey) ?? savedProfiles.get(pubkey), pubkey);
+    const appProfile = appProfiles.get(pubkey);
+    return resolveDisplayName(profile?.metadata ?? (hasDisplayName(appProfile) ? appProfile : savedProfiles.get(pubkey)), pubkey);
   };
 }
