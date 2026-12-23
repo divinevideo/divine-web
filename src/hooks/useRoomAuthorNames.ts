@@ -1,6 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo } from 'react';
 import { NSchema, type NostrMetadata } from '@nostrify/nostrify';
-import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { verifyEvent, type Event as NostrEvent } from 'nostr-tools';
 import type { CommunityRelay } from '@/lib/chat/communityRelay';
 import type { Rumor } from '@/lib/chat/protocol';
@@ -26,6 +26,34 @@ type AppProfile = { event?: NostrEvent; metadata?: NostrMetadata };
 
 function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
   return compareNostrEventsByNewest(candidate, previous) < 0;
+}
+
+/**
+ * Finds the newest profile this browser has saved for an author, and keeps it until the tab closes.
+ * Built outside the hook, or each lookup would also keep the room's messages and signer in memory.
+ */
+function savedProfileQuery(queryClient: QueryClient, author: string, enabled: boolean) {
+  const queryKey = ['saved-room-author-profile', author];
+  return {
+    queryKey,
+    enabled,
+    // The read is local, so look again each time the room opens.
+    staleTime: 0,
+    gcTime: Infinity,
+    retry: false,
+    queryFn: async (): Promise<AppProfile | null> => {
+      // The persistent cache's cursor is ordered by ID, so pick the newest
+      // verified result after the cache has filtered expired entries.
+      const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
+      const saved = events.filter(event => event.kind === 0 && event.pubkey === author && verifyEvent(event));
+      // That cache drops old copies, so the profile found last time still counts.
+      const earlier = queryClient.getQueryData<AppProfile>(queryKey)?.event;
+      const latest = latestEvent(earlier ? [earlier, ...saved] : saved);
+      if (!latest) return null;
+      const parsed = metadataSchema.safeParse(latest.content);
+      return parsed.success ? { event: latest, metadata: parsed.data } : null;
+    },
+  };
 }
 
 export function useRoomAuthorNames(
@@ -145,29 +173,9 @@ export function useRoomAuthorNames(
     ])),
   });
   const savedProfiles = useQueries({
-    queries: current.authors.map(author => {
-      const queryKey = ['saved-room-author-profile', author];
-      return {
-        queryKey,
-        enabled: Boolean(account && room && !hasDisplayName(appProfiles.get(author)?.metadata)),
-        // The read is local, so look again each time the room opens.
-        staleTime: 0,
-        gcTime: Infinity,
-        retry: false,
-        queryFn: async (): Promise<AppProfile | null> => {
-          // The persistent cache's cursor is ordered by ID, so pick the newest
-          // verified result after the cache has filtered expired entries.
-          const events = await eventCache.query([{ kinds: [0], authors: [author] }]);
-          const saved = events.filter(event => event.kind === 0 && event.pubkey === author && verifyEvent(event));
-          // That cache drops old copies, so the profile found last time still counts.
-          const earlier = queryClient.getQueryData<AppProfile>(queryKey)?.event;
-          const latest = latestEvent(earlier ? [earlier, ...saved] : saved);
-          if (!latest) return null;
-          const parsed = metadataSchema.safeParse(latest.content);
-          return parsed.success ? { event: latest, metadata: parsed.data } : null;
-        },
-      };
-    }),
+    queries: current.authors.map(author => savedProfileQuery(
+      queryClient, author, Boolean(account && room && !hasDisplayName(appProfiles.get(author)?.metadata)),
+    )),
     combine: results => new Map(current.authors.map((author, index) => [author, results[index]?.data ?? undefined])),
   });
   return (pubkey: string) => {
