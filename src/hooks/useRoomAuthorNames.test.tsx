@@ -64,6 +64,28 @@ describe('room author names', () => {
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
   });
 
+  it('rechecks a confirmed miss on reconnect before allowing another app lookup', async () => {
+    const { wrapper } = harness();
+    const initial = new CommunityRelay(roomUrl, signer);
+    vi.spyOn(initial, 'query').mockResolvedValue([]);
+    const reconnected = new CommunityRelay(roomUrl, signer);
+    let returnProfile!: (events: typeof profile[]) => void;
+    const refreshed = vi.spyOn(reconnected, 'query').mockImplementation(
+      () => new Promise(resolve => { returnProfile = resolve; }),
+    );
+    const { result, rerender } = renderHook(
+      ({ relay, generation }) => useRoomAuthorNames(account, room, messages, [relay], generation),
+      { initialProps: { relay: initial, generation: 1 }, wrapper },
+    );
+    await waitFor(() => expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([author]));
+
+    rerender({ relay: reconnected, generation: 2 });
+    expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([]);
+    await waitFor(() => expect(refreshed).toHaveBeenCalledOnce());
+    await act(() => returnProfile([profile]));
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
+  });
+
   it('keeps an app profile visible while an expanded room lookup is pending', async () => {
     const { queryClient, wrapper } = harness();
     queryClient.setQueryData(['author', author], { metadata: { name: 'App name' } });
@@ -269,6 +291,38 @@ describe('room author names', () => {
         );
         await waitFor(() => expect(result.current(author)).toBe('App name'));
         rerender({ relays: undefined });
+        expect(result.current(author)).toBe('App name');
+      },
+    );
+  });
+
+  it('looks up only the newly missing author as room history grows', async () => {
+    const { wrapper } = harness();
+    const relay = new CommunityRelay(roomUrl, signer);
+    vi.spyOn(relay, 'query').mockResolvedValue([]);
+    const relays = [relay];
+    const second = 'd'.repeat(64);
+    const history = [...messages, messageRumor({
+      author: second, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
+    })];
+    const appLookups = vi.mocked(useBatchedAuthors);
+    await appLookups.withImplementation(
+      authors => ({
+        data: authors.length ? Object.fromEntries(
+          authors.map(pubkey => [pubkey, { metadata: { name: 'App name' } }]),
+        ) : undefined,
+      }) as ReturnType<typeof useBatchedAuthors>,
+      async () => {
+        const { result, rerender } = renderHook(
+          ({ history }) => useRoomAuthorNames(account, room, history, relays),
+          { initialProps: { history: messages }, wrapper },
+        );
+        await waitFor(() => expect(result.current(author)).toBe('App name'));
+        appLookups.mockClear();
+
+        rerender({ history });
+        await waitFor(() => expect(result.current(second)).toBe('App name'));
+        expect(appLookups.mock.calls.flatMap(([authors]) => authors)).not.toContain(author);
         expect(result.current(author)).toBe('App name');
       },
     );

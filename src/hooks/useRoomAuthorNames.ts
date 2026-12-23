@@ -15,13 +15,20 @@ type ProfileVersion = Pick<NostrEvent, 'created_at' | 'id'>;
 type CachedProfile = {
   profile?: ProfileVersion & { metadata?: NostrMetadata };
   expiresAt: number;
+  missGeneration?: number;
   retry?: { generation?: number; at: number };
 };
 type RoomProfiles = ReadonlyMap<string, CachedProfile>;
+type AppFallback = { generation?: number; confirmedUntil: number; metadata?: NostrMetadata };
 
 function isNewerProfile(candidate: ProfileVersion, previous: ProfileVersion) {
   return candidate.created_at > previous.created_at ||
     (candidate.created_at === previous.created_at && candidate.id < previous.id);
+}
+
+function cacheFreshUntil(record: CachedProfile | undefined, generation: number | undefined) {
+  // A room miss is confirmed only for the connection that supplied it.
+  return record && (record.profile || record.missGeneration === generation) ? record.expiresAt : 0;
 }
 
 export function useRoomAuthorNames(
@@ -42,12 +49,12 @@ export function useRoomAuthorNames(
   const deferred = useDeferredValue(current);
   const authors = deferred.account === account && deferred.room === room ? deferred.authors : [];
   const cache = useMemo(() => account && room ? new Map<string, CachedProfile>() : undefined, [account, room]);
-  const fallbackNames = useMemo(() => account && room ? new Map<string, NostrMetadata>() : undefined, [account, room]);
+  const fallbackProfiles = useMemo(() => account && room ? new Map<string, AppFallback>() : undefined, [account, room]);
   const queryKey = ['room-author-profiles', account, room, authors, generation] as const;
   const refreshableAt = (author: string) => {
     const record = cache?.get(author);
     const retryAt = record?.retry?.generation === generation ? record?.retry?.at ?? 0 : 0;
-    return Math.max(record?.expiresAt ?? 0, retryAt);
+    return Math.max(cacheFreshUntil(record, generation), retryAt);
   };
   const roomProfiles = useQuery<RoomProfiles>({
     queryKey,
@@ -101,9 +108,9 @@ export function useRoomAuthorNames(
       const settledAt = Date.now();
       for (const author of unresolved) {
         const record = cache.get(author);
-        if (record && record.expiresAt > settledAt) continue;
+        if (cacheFreshUntil(record, generation) > settledAt) continue;
         cache.set(author, answers.get(author) === relays.length && !seen.has(author)
-          ? { expiresAt: settledAt + CACHE_TTL.PROFILE }
+          ? { expiresAt: settledAt + CACHE_TTL.PROFILE, missGeneration: generation }
           : { ...record, expiresAt: record?.expiresAt ?? 0, retry: { generation, at: settledAt + PROFILE_RETRY_MS } });
       }
       return new Map(cache);
@@ -115,10 +122,11 @@ export function useRoomAuthorNames(
     const now = Date.now();
     for (const author of current.authors) {
       const entry = roomProfiles.data?.get(author);
-      if (entry && !entry.profile && entry.expiresAt > now) {
-        missingAuthors.push(author);
-        expiresAt = Math.min(expiresAt, entry.expiresAt);
-      }
+      if (!entry || entry.profile || cacheFreshUntil(entry, generation) <= now) continue;
+      const fallback = fallbackProfiles?.get(author);
+      if (fallback && fallback.generation === generation && fallback.confirmedUntil === entry.expiresAt) continue;
+      missingAuthors.push(author);
+      expiresAt = Math.min(expiresAt, entry.expiresAt);
     }
   }
   const [, refreshFallbackEligibility] = useReducer((revision: number) => revision + 1, 0);
@@ -131,17 +139,25 @@ export function useRoomAuthorNames(
     missingAuthors,
     missingAuthors.length > 0 ? { account, room, expiresAt } : undefined,
   );
+  const appAuthorsKey = missingAuthors.join(',');
   useEffect(() => {
-    for (const [author, record] of Object.entries(appProfiles ?? {})) {
-      if (record.metadata) fallbackNames?.set(author, record.metadata);
+    if (!appProfiles || !fallbackProfiles || !appAuthorsKey || expiresAt <= Date.now()) return;
+    for (const author of appAuthorsKey.split(',')) {
+      const confirmation = roomProfiles.data?.get(author);
+      if (!confirmation) continue;
+      fallbackProfiles.set(author, {
+        generation,
+        confirmedUntil: confirmation.expiresAt,
+        metadata: appProfiles[author]?.metadata ?? fallbackProfiles.get(author)?.metadata,
+      });
     }
-  }, [appProfiles, fallbackNames]);
+  }, [appAuthorsKey, appProfiles, expiresAt, fallbackProfiles, generation, roomProfiles.data]);
 
   return (pubkey: string) => {
     const cachedProfile = queryClient.getQueryData<{ metadata?: NostrMetadata }>(['author', pubkey]);
     return resolveDisplayName(
       roomProfiles.data?.get(pubkey)?.profile?.metadata ?? appProfiles?.[pubkey]?.metadata ??
-        fallbackNames?.get(pubkey) ?? cachedProfile?.metadata,
+        fallbackProfiles?.get(pubkey)?.metadata ?? cachedProfile?.metadata,
       pubkey,
     );
   };
