@@ -474,6 +474,34 @@ describe('NostrProvider', () => {
     expect(mocks.published).toEqual([7]);
   });
 
+  it('drops a waiting view when an equivalent preset URL is disabled', async () => {
+    vi.useFakeTimers();
+    const relayUrl = 'wss://relay.divine.video/';
+    mocks.appContext.config = { ...mocks.appContext.config, relayUrl, relayUrls: [relayUrl] };
+    const nodes = <NostrProvider><div /></NostrProvider>;
+    const { rerender } = render(nodes);
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    const relay = mocks.relayInstances.get(relayUrl) as unknown as AwaitableRelay;
+    let finishConnecting!: () => void;
+    vi.spyOn(relay, 'waitUntilOpen').mockReturnValueOnce(new Promise<void>((resolve) => {
+      finishConnecting = resolve;
+    }));
+
+    const view = relay.event({ kind: 22236 } as NostrEvent);
+    mocks.appContext.config = {
+      ...mocks.appContext.config,
+      disabledPresetUrls: ['wss://relay.divine.video'],
+    };
+    rerender(<NostrProvider><div /></NostrProvider>);
+    finishConnecting();
+
+    await expect(view).rejects.toThrow(/disabled|closed/i);
+    expect(relay.close).toHaveBeenCalledOnce();
+    expect(mocks.published).toEqual([]);
+  });
+
   it('does not send a view cancelled while yielding for an already open socket', async () => {
     vi.useFakeTimers();
     render(<NostrProvider><div /></NostrProvider>);

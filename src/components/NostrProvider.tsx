@@ -9,6 +9,7 @@ import { debugLog, verboseLog } from '@/lib/debug';
 import { createCachedNostr } from '@/lib/cachedNostr';
 import { buildEventRouter, buildReqRouter } from '@/lib/relayRouting';
 import { AwaitableRelay } from '@/lib/relaySocket';
+import { relayUrlKey } from '@/lib/relayUrlPolicy';
 import { VIEW_EVENT_KIND } from '@/types/video';
 import {
   pickTopN,
@@ -38,15 +39,13 @@ function isRelayClosed(relay: unknown): boolean {
   );
 }
 
-function closeRelay(pool: NPool, url: string, logMessage: string): boolean {
+function closeRelay(pool: NPool, url: string, logMessage: string): void {
   const relay = pool.relays.get(url);
-  if (!relay) return false;
+  if (!relay) return;
   debugLog(logMessage, url);
   relay.close();
-  // Keep the closed instance in pool.relays while disabled so NPool will not
-  // open a fresh socket for non-list publishes that still include ctx.relayUrl.
+  // Keep the closed instance until re-enabling so a queued operation cannot reopen it.
   closedRelays.add(relay);
-  return true;
 }
 
 function evictClosedRelay(pool: NPool, url: string): void {
@@ -80,15 +79,18 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
   const customRelayUrls = useRef<string[]>(config.customRelayUrls ?? []);
   const disabledPresetUrls = useRef<string[]>(config.disabledPresetUrls ?? []);
 
+  const disabledRelayKeys = useMemo(
+    () => new Set((config.disabledPresetUrls ?? []).map(relayUrlKey)),
+    [config.disabledPresetUrls],
+  );
   const enabledRoutingUrls = useMemo(() => {
-    const disabled = new Set(config.disabledPresetUrls ?? []);
     return Array.from(
       new Set([
         ...(config.relayUrls || [config.relayUrl]),
         ...(config.customRelayUrls ?? []),
       ]),
-    ).filter((url) => !disabled.has(url));
-  }, [config.customRelayUrls, config.disabledPresetUrls, config.relayUrl, config.relayUrls]);
+    ).filter((url) => !disabledRelayKeys.has(relayUrlKey(url)));
+  }, [config.customRelayUrls, config.relayUrl, config.relayUrls, disabledRelayKeys]);
 
   const enabledRoutingUrlsRef = useRef<string[]>(enabledRoutingUrls);
   enabledRoutingUrlsRef.current = enabledRoutingUrls;
@@ -122,9 +124,10 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
 
   // Update refs when config changes and close old relay connections
   useEffect(() => {
+    const oldDisabledRelayKeys = new Set(disabledPresetUrls.current.map(relayUrlKey));
     const oldEnabledRoutingUrls = Array.from(
       new Set([...relayUrls.current, ...customRelayUrls.current]),
-    ).filter((url) => !disabledPresetUrls.current.includes(url));
+    ).filter((url) => !oldDisabledRelayKeys.has(relayUrlKey(url)));
     const oldDisabledPresetUrls = disabledPresetUrls.current;
     relayUrl.current = config.relayUrl;
     relayUrls.current = config.relayUrls || [config.relayUrl];
@@ -138,27 +141,21 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
     if ((routingUrlsChanged || disabledUrlsChanged) && pool.current) {
       debugLog('[NostrProvider] Relays changed from', oldEnabledRoutingUrls, 'to', enabledRoutingUrls);
 
-      const closedUrls = new Set<string>();
       for (const oldUrl of oldEnabledRoutingUrls) {
-        const remainsEnabledPreset = !disabledPresetUrls.current.includes(oldUrl) &&
+        const remainsEnabledPreset = !disabledRelayKeys.has(relayUrlKey(oldUrl)) &&
           presetRelays?.some(({ url }) => url === oldUrl);
         if (!enabledRoutingUrls.includes(oldUrl) && !remainsEnabledPreset) {
-          if (closeRelay(pool.current, oldUrl, '[NostrProvider] Closing old relay connection:')) {
-            closedUrls.add(oldUrl);
-          }
+          closeRelay(pool.current, oldUrl, '[NostrProvider] Closing old relay connection:');
         }
       }
 
-      for (const disabledUrl of disabledPresetUrls.current) {
-        if (!oldDisabledPresetUrls.includes(disabledUrl) && !closedUrls.has(disabledUrl)) {
-          closeRelay(pool.current, disabledUrl, '[NostrProvider] Closing disabled preset relay connection:');
-        }
-      }
-
-      // An enabled preset can be chosen on demand even when it is outside the
-      // prewarm list. Let that lookup open a new socket after re-enabling it.
-      for (const url of oldDisabledPresetUrls) {
-        if (!disabledPresetUrls.current.includes(url)) {
+      // NPool keys sockets by their literal URL. Apply the same URL identity
+      // used by routing to every existing socket, including aliases.
+      for (const [url, relay] of pool.current.relays) {
+        const key = relayUrlKey(url);
+        if (disabledRelayKeys.has(key) && !isRelayClosed(relay)) {
+          closeRelay(pool.current, url, '[NostrProvider] Closing disabled preset relay connection:');
+        } else if (!disabledRelayKeys.has(key) && oldDisabledRelayKeys.has(key)) {
           evictClosedRelay(pool.current, url);
         }
       }
@@ -175,6 +172,7 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
     config.relayUrls,
     config.customRelayUrls,
     config.disabledPresetUrls,
+    disabledRelayKeys,
     enabledRoutingUrls,
     presetRelays,
     queryClient,
@@ -248,18 +246,24 @@ const NostrProvider: React.FC<NostrProviderProps> = (props) => {
         };
 
         const innerEvent = relay.event.bind(relay);
+        const publishRelayKey = relayUrlKey(url);
+        const requireWritableRelay = () => {
+          if (disabledPresetUrls.current.some((disabled) => relayUrlKey(disabled) === publishRelayKey)) {
+            throw new Error('Relay is disabled');
+          }
+          if (isRelayClosed(relay)) throw new Error('Relay connection closed');
+        };
         (relay as { event: typeof innerEvent }).event = async (
           event: NostrEvent,
           opts?: { signal?: AbortSignal },
         ) => {
-          if (isRelayClosed(relay)) {
-            throw new Error('Relay connection closed');
-          }
+          requireWritableRelay();
           try {
             // Views have a pace and a deadline. The socket's buffer knows neither, and
             // would send every view given up on at once when the connection is back.
             if (event.kind === VIEW_EVENT_KIND) {
               await relay.waitUntilOpen(opts?.signal);
+              requireWritableRelay();
               // The relay send is synchronous even when its signal is aborted.
               opts?.signal?.throwIfAborted();
             }

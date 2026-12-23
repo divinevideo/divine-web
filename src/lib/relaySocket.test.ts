@@ -92,6 +92,26 @@ describe('AwaitableRelay', () => {
     expect(sentIds()).toEqual(['a']);
   });
 
+  it('keeps waiting on the replacement if the opening socket drops', async () => {
+    const controller = new AbortController();
+    const result = publish('a', controller.signal);
+    void result.catch(() => {});
+
+    latest().drop();
+    const like = relay.event({
+      id: 'like', kind: 7, pubkey: 'p', content: '+', tags: [], created_at: 1, sig: 's',
+    }, { signal: controller.signal });
+    void like.catch(() => {});
+    latest().open();
+
+    try {
+      await vi.waitFor(() => expect(sentIds()).toContain('a'));
+      await result;
+    } finally {
+      controller.abort();
+    }
+  });
+
   it('rejects immediately when waiting on a relay that is already closed', async () => {
     expect(relay.isClosed).toBe(false);
     await relay.close();

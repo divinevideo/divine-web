@@ -28,19 +28,31 @@ export class AwaitableRelay extends NRelay1 {
     // A connection that dropped while nothing used it stays closed until the next message.
     // Closing a subscription that doesn't exist counts as one, but sends nothing.
     this.send(['CLOSE', 'reconnect']);
+    combined.throwIfAborted();
     const { socket } = this;
+    if (socket.readyState === WebSocket.OPEN) return;
     await new Promise<void>((resolve, reject) => {
-      const once = { once: true };
-      const onOpen = () => {
+      const cleanup = () => {
+        socket.removeEventListener(WebsocketEvent.open, onOpen);
+        socket.removeEventListener(WebsocketEvent.close, onClose);
         combined.removeEventListener('abort', onAbort);
+      };
+      const onOpen = () => {
+        cleanup();
         resolve();
       };
+      const onClose = () => {
+        // With no active subscriptions NRelay1 retires the wrapper. A
+        // reconnecting wrapper still delivers its own next open event.
+        if (socket.closedByUser) onOpen();
+      };
       const onAbort = () => {
-        socket.removeEventListener(WebsocketEvent.open, onOpen, once);
+        cleanup();
         reject(combined.reason);
       };
-      socket.addEventListener(WebsocketEvent.open, onOpen, once);
-      combined.addEventListener('abort', onAbort, once);
+      socket.addEventListener(WebsocketEvent.open, onOpen);
+      socket.addEventListener(WebsocketEvent.close, onClose);
+      combined.addEventListener('abort', onAbort, { once: true });
     });
     return this.waitUntilOpen(signal);
   }
