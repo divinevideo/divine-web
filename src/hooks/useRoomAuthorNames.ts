@@ -1,10 +1,10 @@
-import { useDeferredValue, useEffect, useMemo } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo } from 'react';
 import { NSchema, type NostrMetadata } from '@nostrify/nostrify';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
-import type { Event as NostrEvent } from 'nostr-tools';
+import { verifyEvent, type Event as NostrEvent } from 'nostr-tools';
 import type { CommunityRelay } from '@/lib/chat/communityRelay';
 import type { Rumor } from '@/lib/chat/protocol';
-import { CACHE_TTL } from '@/lib/eventCache';
+import { CACHE_TTL, eventCache } from '@/lib/eventCache';
 import { resolveDisplayName } from '@/lib/resolveDisplayName';
 
 const PROFILE_BATCH_SIZE = 8;
@@ -43,18 +43,20 @@ export function useRoomAuthorNames(
   const authors = deferred.account === account && deferred.room === room ? deferred.authors : NO_AUTHORS;
   const cache = useMemo(() => account && room ? new Map<string, Map<string, CachedProfile>>() : undefined, [account, room]);
   const relaySet = relays?.map(relay => relay.url).sort().join(',');
+  const refreshAtFor = useCallback((record?: CachedProfile) =>
+    record && record.relaySet === relaySet && ((record.profile && record.complete) || record.generation === generation)
+      ? record.refreshAt : 0, [generation, relaySet]);
   const queries = useQueries({
     queries: (relays ?? []).map(relay => {
       const queryKey = ['room-author-profiles', account, room, generation, relay.url, relaySet] as const;
-      const refreshAtFor = (record?: CachedProfile) =>
-        record && record.relaySet === relaySet && ((record.profile && record.complete) || record.generation === generation)
-          ? record.refreshAt : 0;
       return {
         queryKey,
         enabled: Boolean(cache && authors.length),
         gcTime: 0,
         staleTime: CACHE_TTL.PROFILE,
         retry: false,
+        refetchOnWindowFocus: (): 'always' | false =>
+          authors.some(author => refreshAtFor(cache?.get(relay.url)?.get(author)) <= Date.now()) ? 'always' : false,
         refetchInterval: (query: { state: { fetchStatus: string } }) => {
           const profiles = cache?.get(relay.url);
           if (!profiles || !authors.length || query.state.fetchStatus !== 'idle') return false;
@@ -92,15 +94,20 @@ export function useRoomAuthorNames(
             signal.throwIfAborted();
             events?.forEach(recordProfile);
             const refreshAt = Date.now() + (events ? CACHE_TTL.PROFILE : PROFILE_RETRY_MS);
+            let changed = false;
             for (const author of batch) {
+              const previous = profiles.get(author)?.profile;
+              const profile = events ? latest.get(author) : previous;
+              changed ||= profile?.id !== previous?.id;
               profiles.set(author, {
-                profile: events ? latest.get(author) : profiles.get(author)?.profile,
+                profile,
                 refreshAt,
                 generation,
                 complete: events !== undefined,
                 relaySet,
               });
             }
+            if (changed) queryClient.setQueryData(queryKey, new Map(profiles));
           }
           return new Map(profiles);
         },
@@ -119,11 +126,11 @@ export function useRoomAuthorNames(
     relays?.forEach((relay, index) => {
       const query = queries[index];
       const records = cache.get(relay.url);
-      if (query && !query.isFetching && authors.some(author => !records?.has(author))) {
+      if (query && !query.isFetching && authors.some(author => refreshAtFor(records?.get(author)) === 0)) {
         void query.refetch({ cancelRefetch: false });
       }
     });
-  }, [authors, cache, queries, relays]);
+  }, [authors, cache, queries, relays, refreshAtFor]);
 
   const activeSnapshots = (relays ?? []).map((relay, index) => queries[index]?.data ?? cache?.get(relay.url));
   const snapshots = relays?.length ? activeSnapshots : [...(cache?.values() ?? [])];
@@ -134,12 +141,27 @@ export function useRoomAuthorNames(
       author, (results[index]?.data as { metadata?: NostrMetadata } | undefined)?.metadata,
     ])),
   });
+  const savedProfiles = useQueries({
+    queries: authors.map(author => ({
+      queryKey: ['saved-room-author-profile', author],
+      enabled: Boolean(account && room && !appProfiles.get(author)),
+      staleTime: CACHE_TTL.PROFILE,
+      retry: false,
+      queryFn: async () => {
+        const [event] = await eventCache.query([{ kinds: [0], authors: [author], limit: 1 }]);
+        if (!event || event.kind !== 0 || event.pubkey !== author || !verifyEvent(event)) return null;
+        const parsed = metadataSchema.safeParse(event.content);
+        return parsed.success ? parsed.data : null;
+      },
+    })),
+    combine: results => new Map(authors.map((author, index) => [author, results[index]?.data ?? undefined])),
+  });
   return (pubkey: string) => {
     let profile: ProfileVersion | undefined;
     for (const records of snapshots) {
       const candidate = records?.get(pubkey)?.profile;
       if (candidate && (!profile || isNewerProfile(candidate, profile))) profile = candidate;
     }
-    return resolveDisplayName(profile?.metadata ?? appProfiles.get(pubkey), pubkey);
+    return resolveDisplayName(profile?.metadata ?? appProfiles.get(pubkey) ?? savedProfiles.get(pubkey), pubkey);
   };
 }

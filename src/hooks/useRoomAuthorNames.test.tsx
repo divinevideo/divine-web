@@ -1,11 +1,11 @@
 import { type PropsWithChildren } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools';
 import { describe, expect, it, vi } from 'vitest';
 import { CommunityRelay } from '@/lib/chat/communityRelay';
 import { messageRumor } from '@/lib/chat/protocol';
-import { CACHE_TTL } from '@/lib/eventCache';
+import { CACHE_TTL, eventCache } from '@/lib/eventCache';
 import { useRoomAuthorNames } from './useRoomAuthorNames';
 
 const key = generateSecretKey();
@@ -96,6 +96,22 @@ describe('room author names', () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
+  it('uses a saved app profile with a fresh query client and an empty room relay', async () => {
+    const { wrapper } = harness();
+    const saved = finalizeEvent({ kind: 0, created_at: 9, tags: [], content: '{"display_name":"Saved name"}' }, key);
+    const localRead = vi.spyOn(eventCache, 'query').mockResolvedValueOnce([saved]);
+    try {
+      const relay = new CommunityRelay(roomUrl, signer);
+      vi.spyOn(relay, 'query').mockResolvedValue([]);
+      const relays = [relay];
+      const { result } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await waitFor(() => expect(result.current(author)).toBe('Saved name'));
+      expect(localRead).toHaveBeenCalledWith([{ kinds: [0], authors: [author], limit: 1 }]);
+    } finally {
+      localRead.mockRestore();
+    }
+  });
+
   it('keeps a room name through a failed lookup and disconnect', async () => {
     const { wrapper } = harness();
     const relay = new CommunityRelay(roomUrl, signer);
@@ -138,6 +154,31 @@ describe('room author names', () => {
       expect(result.current(author)).toBe('New room name');
       unmount();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refreshes an overdue name as soon as the room tab becomes visible again', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper } = harness();
+      const relay = new CommunityRelay(roomUrl, signer);
+      const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"Current name"}' }, key);
+      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockResolvedValueOnce([renamed]);
+      const relays = [relay];
+      const { result, unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current(author)).toBe('Room name');
+
+      focusManager.setFocused(false);
+      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
+      expect(query).toHaveBeenCalledTimes(1);
+      act(() => focusManager.setFocused(true));
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(result.current(author)).toBe('Current name');
+      unmount();
+    } finally {
+      focusManager.setFocused(undefined);
       vi.useRealTimers();
     }
   });
