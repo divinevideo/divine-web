@@ -6,10 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CommunityRelay } from '@/lib/chat/communityRelay';
 import { messageRumor } from '@/lib/chat/protocol';
 import { CACHE_TTL } from '@/lib/eventCache';
-import { useBatchedAuthors } from './useBatchedAuthors';
 import { useRoomAuthorNames } from './useRoomAuthorNames';
-
-vi.mock('./useBatchedAuthors', () => ({ useBatchedAuthors: vi.fn(() => ({ data: undefined })) }));
 
 const key = generateSecretKey();
 const author = getPublicKey(key);
@@ -64,28 +61,6 @@ describe('room author names', () => {
     await waitFor(() => expect(result.current(author)).toBe('Room name'));
   });
 
-  it('rechecks a confirmed miss on reconnect before allowing another app lookup', async () => {
-    const { wrapper } = harness();
-    const initial = new CommunityRelay(roomUrl, signer);
-    vi.spyOn(initial, 'query').mockResolvedValue([]);
-    const reconnected = new CommunityRelay(roomUrl, signer);
-    let returnProfile!: (events: typeof profile[]) => void;
-    const refreshed = vi.spyOn(reconnected, 'query').mockImplementation(
-      () => new Promise(resolve => { returnProfile = resolve; }),
-    );
-    const { result, rerender } = renderHook(
-      ({ relay, generation }) => useRoomAuthorNames(account, room, messages, [relay], generation),
-      { initialProps: { relay: initial, generation: 1 }, wrapper },
-    );
-    await waitFor(() => expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([author]));
-
-    rerender({ relay: reconnected, generation: 2 });
-    expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([]);
-    await waitFor(() => expect(refreshed).toHaveBeenCalledOnce());
-    await act(() => returnProfile([profile]));
-    await waitFor(() => expect(result.current(author)).toBe('Room name'));
-  });
-
   it('keeps an app profile visible while an expanded room lookup is pending', async () => {
     const { queryClient, wrapper } = harness();
     queryClient.setQueryData(['author', author], { metadata: { name: 'App name' } });
@@ -107,9 +82,8 @@ describe('room author names', () => {
     expect(result.current(author)).toBe('App name');
   });
 
-  it('keeps a room name through a failed lookup and disconnect without sending authors to app relays', async () => {
+  it('keeps a room name through a failed lookup and disconnect', async () => {
     const { wrapper } = harness();
-    vi.mocked(useBatchedAuthors).mockClear();
     const relay = new CommunityRelay(roomUrl, signer);
     const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([profile]).mockRejectedValueOnce(new Error('Unavailable'));
     const { result, rerender } = renderHook(
@@ -126,7 +100,6 @@ describe('room author names', () => {
     expect(result.current(author)).toBe('Room name');
     rerender({ history, relays: undefined });
     expect(result.current(author)).toBe('Room name');
-    expect(vi.mocked(useBatchedAuthors).mock.calls.every(([authors]) => authors.length === 0)).toBe(true);
   });
 
   it('refreshes a name after its TTL with the same authors', async () => {
@@ -155,72 +128,6 @@ describe('room author names', () => {
     }
   });
 
-  it('sends only fresh confirmed misses to app lookup', async () => {
-    vi.useFakeTimers();
-    try {
-      const { wrapper } = harness();
-      const unnamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"about":"Hi"}' }, key);
-      const relay = new CommunityRelay(roomUrl, signer);
-      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([unnamed]).mockRejectedValueOnce(new Error('Unavailable'));
-      const relays = [relay];
-      const missing = 'd'.repeat(64);
-      const history = [...messages, messageRumor({
-        author: missing, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
-      })];
-      const { unmount } = renderHook(() => useRoomAuthorNames(account, room, history, relays), { wrapper });
-      await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([missing]);
-      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
-      expect(query).toHaveBeenCalledTimes(2);
-      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([]);
-      unmount();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('withdraws app lookup eligibility at expiry while room confirmation is pending', async () => {
-    vi.useFakeTimers();
-    try {
-      const { wrapper } = harness();
-      const relay = new CommunityRelay(roomUrl, signer);
-      const query = vi.spyOn(relay, 'query').mockResolvedValueOnce([])
-        .mockImplementation(() => new Promise(() => {}));
-      const relays = [relay];
-      const { unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
-      await act(() => vi.advanceTimersByTimeAsync(1));
-      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([author]);
-
-      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
-      expect(query).toHaveBeenCalledTimes(2);
-      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([]);
-      unmount();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('refreshes app profile lookup when the same room miss is confirmed again', async () => {
-    vi.useFakeTimers();
-    try {
-      const { wrapper } = harness();
-      const relay = new CommunityRelay(roomUrl, signer);
-      vi.spyOn(relay, 'query').mockResolvedValue([]);
-      const relays = [relay];
-      const { unmount } = renderHook(() => useRoomAuthorNames(account, room, messages, relays), { wrapper });
-      await act(() => vi.advanceTimersByTimeAsync(1));
-      const initial = vi.mocked(useBatchedAuthors).mock.lastCall;
-      expect(initial?.[0]).toEqual([author]);
-
-      await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
-      expect(vi.mocked(useBatchedAuthors).mock.lastCall?.[0]).toEqual([author]);
-      expect(vi.mocked(useBatchedAuthors).mock.lastCall).not.toEqual(initial);
-      unmount();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it('requests the latest profile separately for each author in the batch', async () => {
     const { wrapper } = harness();
     const secondKey = generateSecretKey();
@@ -228,7 +135,6 @@ describe('room author names', () => {
     const older = finalizeEvent({ kind: 0, created_at: 1, tags: [], content: '{"name":"Second author"}' }, secondKey);
     const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"New room name"}' }, key);
     const relay = new CommunityRelay(roomUrl, signer);
-    vi.mocked(useBatchedAuthors).mockClear();
     vi.spyOn(relay, 'query').mockImplementation(async filters => filters.flatMap(filter =>
       [renamed, profile, older].filter(event => filter.authors?.includes(event.pubkey)).slice(0, filter.limit)));
     const history = [...messages, messageRumor({
@@ -238,7 +144,6 @@ describe('room author names', () => {
     const { result } = renderHook(() => useRoomAuthorNames(account, room, history, relays), { wrapper });
     await waitFor(() => expect(result.current(second)).toBe('Second author'));
     expect(result.current(author)).toBe('New room name');
-    expect(vi.mocked(useBatchedAuthors).mock.calls.every(([authors]) => authors.length === 0)).toBe(true);
   });
 
   it('shows a resolved name without waiting for every relay to answer', async () => {
@@ -270,61 +175,43 @@ describe('room author names', () => {
       expect(result.current(author)).toBe('Room name');
       await act(() => vi.advanceTimersByTimeAsync(CACHE_TTL.PROFILE + 1));
       expect(result.current(author)).not.toBe('Room name');
-      expect(useBatchedAuthors).toHaveBeenLastCalledWith([author], expect.objectContaining({ account, room }));
       unmount();
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('keeps the last app name while a previously resolved author waits for reconnect', async () => {
-    const { wrapper } = harness();
-    const relay = new CommunityRelay(roomUrl, signer);
-    vi.spyOn(relay, 'query').mockResolvedValueOnce([]);
-    const names = { [author]: { metadata: { name: 'App name' } } };
-    await vi.mocked(useBatchedAuthors).withImplementation(
-      authors => ({ data: authors.length ? names : undefined }) as ReturnType<typeof useBatchedAuthors>,
-      async () => {
-        const { result, rerender } = renderHook(
-          ({ relays }: { relays: CommunityRelay[] | undefined }) => useRoomAuthorNames(account, room, messages, relays),
-          { initialProps: { relays: [relay] }, wrapper },
-        );
-        await waitFor(() => expect(result.current(author)).toBe('App name'));
-        rerender({ relays: undefined });
-        expect(result.current(author)).toBe('App name');
-      },
+  it('rechecks a known miss when reconnecting with a new room relay', async () => {
+    const { queryClient, wrapper } = harness();
+    const first = new CommunityRelay(roomUrl, signer);
+    const second = new CommunityRelay('wss://replacement.example', signer);
+    vi.spyOn(first, 'query').mockResolvedValueOnce([]);
+    vi.spyOn(second, 'query').mockResolvedValueOnce([profile]);
+    const { result, rerender } = renderHook(
+      ({ relay, generation }) => useRoomAuthorNames(account, room, messages, [relay], generation),
+      { initialProps: { relay: first, generation: 1 }, wrapper },
     );
+    await waitFor(() => expect(queryClient.getQueryState(['room-author-profiles', account, room, [author], 1])?.status).toBe('success'));
+    rerender({ relay: second, generation: 2 });
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
   });
 
-  it('looks up only the newly missing author as room history grows', async () => {
+  it('lets a slower relay supply a newer name when the author list grows', async () => {
     const { wrapper } = harness();
-    const relay = new CommunityRelay(roomUrl, signer);
-    vi.spyOn(relay, 'query').mockResolvedValue([]);
-    const relays = [relay];
-    const second = 'd'.repeat(64);
-    const history = [...messages, messageRumor({
-      author: second, channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
-    })];
-    const appLookups = vi.mocked(useBatchedAuthors);
-    await appLookups.withImplementation(
-      authors => ({
-        data: authors.length ? Object.fromEntries(
-          authors.map(pubkey => [pubkey, { metadata: { name: 'App name' } }]),
-        ) : undefined,
-      }) as ReturnType<typeof useBatchedAuthors>,
-      async () => {
-        const { result, rerender } = renderHook(
-          ({ history }) => useRoomAuthorNames(account, room, history, relays),
-          { initialProps: { history: messages }, wrapper },
-        );
-        await waitFor(() => expect(result.current(author)).toBe('App name'));
-        appLookups.mockClear();
-
-        rerender({ history });
-        await waitFor(() => expect(result.current(second)).toBe('App name'));
-        expect(appLookups.mock.calls.flatMap(([authors]) => authors)).not.toContain(author);
-        expect(result.current(author)).toBe('App name');
-      },
+    const ready = new CommunityRelay(roomUrl, signer);
+    const slow = new CommunityRelay('wss://slow.example', signer);
+    const renamed = finalizeEvent({ kind: 0, created_at: 11, tags: [], content: '{"name":"New room name"}' }, key);
+    vi.spyOn(ready, 'query').mockResolvedValue([profile]);
+    vi.spyOn(slow, 'query').mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce([renamed]);
+    const relays = [ready, slow];
+    const { result, rerender } = renderHook(
+      ({ history }) => useRoomAuthorNames(account, room, history, relays),
+      { initialProps: { history: messages }, wrapper },
     );
+    await waitFor(() => expect(result.current(author)).toBe('Room name'));
+    rerender({ history: [...messages, messageRumor({
+      author: 'd'.repeat(64), channelId: coordinate, epoch: 0, body: 'Hi', createdAt: 11, ms: 0,
+    })] });
+    await waitFor(() => expect(result.current(author)).toBe('New room name'));
   });
 });

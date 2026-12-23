@@ -10,7 +10,6 @@ import { fetchBulkUsers } from '@/lib/funnelcakeClient';
 import { isFunnelcakeAvailable } from '@/lib/funnelcakeHealth';
 import { debugLog } from '@/lib/debug';
 import { isAbortError, reportFunnelcakeFallback } from '@/lib/funnelcakeFallbackReporting';
-import type { CachedNostrQueryOptions } from '@/lib/cachedNostr';
 import {
   cancelPendingAuthorBatch,
   prepareInFlightAuthorBatch,
@@ -22,17 +21,11 @@ interface AuthorData {
   metadata?: NostrMetadata;
 }
 
-interface RoomProfileMiss {
-  account: string;
-  room: string;
-  expiresAt: number;
-}
-
 /**
  * Fetch multiple author profiles in a single query and populate the cache
  * Uses Funnelcake REST API when available, falls back to WebSocket
  */
-export function useBatchedAuthors(pubkeys: string[], roomMiss?: RoomProfileMiss) {
+export function useBatchedAuthors(pubkeys: string[]) {
   const { nostr } = useNostr();
   const queryClient = useQueryClient();
   const apiUrl = API_CONFIG.funnelcake.baseUrl;
@@ -66,10 +59,9 @@ export function useBatchedAuthors(pubkeys: string[], roomMiss?: RoomProfileMiss)
   }, [uncachedPubkeys]);
 
   const query = useQuery({
-    // A renewed room miss can refresh the fallback even when the authors are unchanged.
-    queryKey: roomMiss ? ['room-batched-authors', roomMiss, pubkeysKey] : ['batched-authors', pubkeysKey],
+    queryKey: ['batched-authors', pubkeysKey],
     queryFn: async ({ signal }) => {
-      if (uniquePubkeys.length === 0 || (roomMiss && Date.now() >= roomMiss.expiresAt)) {
+      if (uniquePubkeys.length === 0) {
         return {};
       }
 
@@ -128,17 +120,12 @@ export function useBatchedAuthors(pubkeys: string[], roomMiss?: RoomProfileMiss)
           reportFallback('Funnelcake unavailable or circuit breaker open');
         }
 
-        if (roomMiss && Date.now() >= roomMiss.expiresAt) return {};
         // WebSocket fallback
         debugLog(`[useBatchedAuthors] Using WebSocket for ${uniquePubkeys.length} authors`);
 
-        const options: CachedNostrQueryOptions = {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
-          requireComplete: Boolean(roomMiss),
-        };
         const events = await nostr.query(
           [{ kinds: [0], authors: uniquePubkeys, limit: uniquePubkeys.length }],
-          options,
+          { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) },
         );
 
         // Parse metadata and create a map
@@ -166,8 +153,8 @@ export function useBatchedAuthors(pubkeys: string[], roomMiss?: RoomProfileMiss)
 
       return authorsMap;
     },
-    staleTime: roomMiss ? Infinity : 300000, // Cache ordinary app lookups for 5 minutes
-    gcTime: roomMiss ? 0 : 1800000, // Only retain room batches while observed
+    staleTime: 300000, // Cache for 5 minutes
+    gcTime: 1800000, // Keep in cache for 30 minutes
     enabled: uniquePubkeys.length > 0,
   });
 

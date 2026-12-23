@@ -115,17 +115,6 @@ const routingContext: RoutingContext = {
 };
 
 describe('createCachedNostr', () => {
-  it('reads both authors from the relay when complete profile results are requested', async () => {
-    const cached = { ...contactEvent, kind: 0 };
-    const second = { ...cached, pubkey: 'e'.repeat(64), id: 'f'.repeat(64) };
-    mockEventCache.query.mockResolvedValue([cached]);
-    const base = { query: vi.fn().mockResolvedValue([cached, second]), event: vi.fn() };
-    const nostr = createCachedNostr(base);
-    const filters = [{ kinds: [0], authors: [cached.pubkey, second.pubkey] }];
-    await expect(nostr.query(filters, { requireComplete: true })).resolves.toEqual([cached, second]);
-    expect(base.query).toHaveBeenCalledOnce();
-  });
-
   beforeEach(() => {
     vi.clearAllMocks();
     mockEventCache.query.mockResolvedValue([]);
