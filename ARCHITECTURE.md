@@ -293,13 +293,15 @@ resolves by event id or `d` tag. For bare 64-hex IDs the production single-video
 API can also return a current kind 34236 revision by the old event’s author,
 kind and `d` tag. Only non-archive revisions with a tagged HTTPS video source
 qualify. Caption links and image fields cannot establish a match. Feed, relay
-and direct matches contribute moderation flags to the query cache by full
-video address. They survive a missed lookup or a change of feed until cache
-eviction and cannot supply a playback URL.
-Exact event lookups in search and event redirects preserve the event ID
-and admitted relay hints. This exception is local to the direct lookup. It never applies
-to feed rows, relay results, named authors, exact event references or pinned
-archive clips. The mobile app accepts the same coordinate as
+and direct results contribute moderation flags to the query cache by full
+video address, even before the requested address is known. These flags
+follow the same address across ordinary video routes until cache eviction.
+Only the direct bare-ID lookup may substitute a revision. Feed rows,
+relay results, named authors, exact references and pinned archive clips
+keep their existing playback matching rules.
+Exact event redirects and re-shares preserve the event ID and admitted relay
+hints. If a hint exceeds the NIP-19 byte limit, a note link carries the
+hints in its query string. The mobile app accepts the same coordinate as
 a `/video/:id` route id. The Cloudflare function skips its per-video metadata
 lookup for coordinate and NIP-19 routes, because `/api/videos/{id}` would read
 the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to

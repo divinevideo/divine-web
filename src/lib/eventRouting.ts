@@ -88,19 +88,23 @@ export function buildAddressableRoute(kind: number, pubkey: string, identifier: 
   return buildAddressableEventPath(kind, pubkey, identifier);
 }
 
+export function buildExactVideoPath(id: string, relayHints: string[] = []): string {
+  // Each NIP-19 relay hint has a one-byte length field.
+  const relays = admitRemoteSuppliedRelays(relayHints, { cap: REMOTE_RELAY_HINT_CAP });
+  if (relays.some(url => new TextEncoder().encode(url).length > 255)) {
+    const params = new URLSearchParams();
+    for (const relay of relays) params.append('relays', relay);
+    return `${buildVideoPath(nip19.noteEncode(id))}?${params}`;
+  }
+  return buildVideoPath(relays.length
+    ? nip19.neventEncode({ id, relays })
+    : nip19.noteEncode(id));
+}
+
 export function buildResolvedEventRoute(event: Pick<NostrEvent, 'id' | 'kind' | 'pubkey' | 'tags'>, options?: { exactVideo?: boolean; relayHints?: string[] }): string {
   if (VIDEO_KINDS.includes(event.kind as typeof VIDEO_KINDS[number])) {
     if (!options?.exactVideo) return buildVideoPath(event.id);
-    // Each NIP-19 relay hint has a one-byte length field.
-    const relays = admitRemoteSuppliedRelays(options.relayHints ?? [], { cap: REMOTE_RELAY_HINT_CAP });
-    if (relays.some(url => new TextEncoder().encode(url).length > 255)) {
-      const params = new URLSearchParams();
-      for (const relay of relays) params.append('relays', relay);
-      return `${buildVideoPath(nip19.noteEncode(event.id))}?${params}`;
-    }
-    return buildVideoPath(relays.length
-      ? nip19.neventEncode({ id: event.id, relays })
-      : nip19.noteEncode(event.id));
+    return buildExactVideoPath(event.id, options.relayHints);
   }
 
   const dTag = getEventDTag(event);

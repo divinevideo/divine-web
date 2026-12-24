@@ -91,21 +91,42 @@ function mergeKnownRestrictions(
 // A feed or relay may be the only source before the first direct lookup.
 // Keep just the moderation fields in this session's query cache. Neither the
 // route ID nor a shared d tag alone establishes that two clips are the same.
-function useRouteRestrictions(video?: ParsedVideoData | null, previous?: ParsedVideoData | null) {
+function useRouteRestrictions({ video, previous, revision, context, rows }: {
+  video?: ParsedVideoData | null;
+  previous?: ParsedVideoData | null;
+  revision?: ParsedVideoData | null;
+  context?: ParsedVideoData[] | null;
+  rows?: ParsedVideoData[];
+}) {
   const client = useQueryClient();
-  const address = video && getVideoAddressKey(video);
-  const key = useMemo(() => ['video-route-restrictions', address] as const, [address]);
-  const remembered = address ? client.getQueryData<VideoRestrictions>(key) : undefined;
-  const merged = useMemo(() => {
-    if (!video) return previous ?? undefined;
-    return mergeKnownRestrictions(mergeKnownRestrictions(video, previous ?? undefined), remembered);
-  }, [previous, remembered, video]);
+  const observed = useMemo(() => {
+    const restrictions = new Map<string, VideoRestrictions>();
+    for (const item of [video, previous, revision, ...(context ?? []), ...(rows === context ? [] : rows ?? [])]) {
+      if (!item || (!item.ageRestricted && !item.contentWarnings?.length)) continue;
+      const address = getVideoAddressKey(item);
+      if (!address) continue;
+      const known = restrictions.get(address)
+        ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]);
+      const { id, pubkey, kind, vineId, ageRestricted, contentWarnings } = mergeKnownRestrictions(item, known);
+      restrictions.set(address, { id, pubkey, kind, vineId, ageRestricted, contentWarnings });
+    }
+    return restrictions;
+  }, [client, context, previous, revision, rows, video]);
   useEffect(() => {
-    if (!address || !merged || (!merged.ageRestricted && !merged.contentWarnings?.length)) return;
-    const { id, pubkey, kind, vineId, ageRestricted, contentWarnings } = merged;
-    client.setQueryData<VideoRestrictions>(key, { id, pubkey, kind, vineId, ageRestricted, contentWarnings });
-  }, [address, client, key, merged]);
-  return merged;
+    for (const [address, flags] of observed) {
+      client.setQueryData(['video-route-restrictions', address], flags);
+    }
+  }, [client, observed]);
+  return useMemo(() => {
+    const reconcile = (item: ParsedVideoData) => {
+      const address = getVideoAddressKey(item);
+      const known = address ? observed.get(address)
+        ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]) : undefined;
+      return mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);
+    };
+    const preserved = video ? reconcile(video) : previous;
+    return { preserved, reconciledRows: rows?.map(row => mergeKnownRestrictions(reconcile(row), preserved ?? undefined)) };
+  }, [client, observed, previous, rows, video]);
 }
 
 interface VideoPageCardActions {
@@ -457,15 +478,15 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
-  const bareLookup = !archiveEventId && isHex64(id ?? '') && !legacyAuthor;
-  const preserved = useRouteRestrictions(
-    bareLookup ? funnelcakeVideo ?? wsVideo : undefined,
-    standardPlayback.directPreservedRestrictions,
-  );
-  const rawVideos = useMemo(() => {
-    const rows = funnelcakeVideos || wsVideos;
-    return !archiveEventId && preserved ? rows?.map(row => mergeKnownRestrictions(row, preserved)) : rows;
-  }, [archiveEventId, funnelcakeVideos, preserved, wsVideos]);
+  const rows = funnelcakeVideos || wsVideos;
+  const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
+    video: funnelcakeVideo ?? wsVideo,
+    previous: standardPlayback.directPreservedRestrictions,
+    revision: standardPlayback.directRevision,
+    context: standardPlayback.contextVideos,
+    rows,
+  });
+  const rawVideos = archiveEventId ? rows : reconciledRows;
   const isUsingFunnelcakeVideos = Boolean(funnelcakeVideos);
   const knownArchiveRestrictions = useMemo(() => {
     if (!archiveWithRestorationRestrictions) return undefined;

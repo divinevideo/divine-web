@@ -145,6 +145,8 @@ interface UseVideoByIdResult {
   directRevision: ParsedVideoData | null;
   /** Verified exact-event moderation preserved when a later refresh returns a different revision. */
   directPreservedRestrictions: ParsedVideoData | null;
+  /** For moderation only. The feed can contain a revision before we know the requested address. */
+  contextVideos: ParsedVideoData[] | null;
   videos: ParsedVideoData[] | null;  // Neighboring videos for navigation
   featuredNavigationState: FeaturedNavigationState;
   featuredTab: ResolvedFeaturedTab | null;
@@ -747,6 +749,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     directVideo,
     directRevision,
     directPreservedRestrictions,
+    contextVideos,
     videos,
     featuredNavigationState,
     featuredTab: featuredTabState.tab,

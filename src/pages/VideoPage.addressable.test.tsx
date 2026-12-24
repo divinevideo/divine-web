@@ -157,6 +157,71 @@ describe('VideoPage author-named video links', () => {
     client?.clear();
   });
 
+  it('remembers a restricted revision in a missed feed without playing it for the old ID', async () => {
+    const oldId = 'd'.repeat(64);
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    };
+    mockSearchVideos.mockResolvedValue({ videos: [{ ...current, age_restricted: true }] });
+    mockFetchVideoById.mockResolvedValue(null);
+    client = renderAt(`/video/${oldId}?source=search&q=clip`);
+    expect(await screen.findByText('Video not found')).toBeInTheDocument();
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    cleanup();
+    client.removeQueries({ queryKey: ['funnelcake-video', oldId] });
+    mockFetchVideoById.mockResolvedValue(current);
+    renderAt(`/video/${oldId}`, client);
+    expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+  });
+
+  it.each(['address', 'exact'])('carries the gate to a shared %s link in the same session', async type => {
+    const oldId = 'd'.repeat(64);
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    };
+    mockSearchVideos.mockResolvedValue({ videos: [{ ...current, age_restricted: true }] });
+    mockFetchVideoById.mockResolvedValue(current);
+    client = renderAt(`/video/${oldId}?source=search&q=clip`);
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+    const shared = new URL(card.getAttribute('data-effective-share-url')!);
+    cleanup();
+    renderAt(type === 'address' ? shared.pathname : `/video/${nip19.noteEncode(current.id)}`, client);
+    expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+    expect(screen.getByTestId('video-card')).toHaveTextContent(current.id);
+  });
+
+  it.each([AUTHOR, SQUATTER])('uses only same-address flags when an exact event falls back to a relay (%s)', async pubkey => {
+    const event = videoEvent(AUTHOR, 'd'.repeat(64));
+    relayEvents.push(event);
+    mockFetchVideoById.mockResolvedValue({
+      id: 'e'.repeat(64), pubkey, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4', age_restricted: true,
+    });
+    client = renderAt(`/video/${nip19.noteEncode(event.id)}`);
+    const card = await screen.findByText(event.id);
+    expect(card).toHaveAttribute('data-age-restricted', String(pubkey === AUTHOR));
+  });
+
+  it('re-shares a long admitted relay hint so the exact event opens in a fresh session', async () => {
+    const event = videoEvent(AUTHOR, 'd'.repeat(64));
+    const relay = 'wss://relay.example/' + 'a'.repeat(260);
+    mockFetchVideoById.mockResolvedValue(null);
+    mockQuery.mockImplementation(async (filters: NostrFilter[], options?: { relays?: string[] }) =>
+      options?.relays?.includes(relay) && filters.some(filter => matchesFilter(event, filter)) ? [event] : []);
+    client = renderAt(`/video/${nip19.noteEncode(event.id)}?relays=${encodeURIComponent(relay)}`);
+    const card = await screen.findByText(event.id);
+    const shared = new URL(card.getAttribute('data-share-url')!);
+    cleanup();
+    client.clear();
+    client = renderAt(shared.pathname + shared.search);
+    expect(await screen.findByText(event.id)).toBeInTheDocument();
+  });
+
   it.each([true, false])('keeps feed restrictions after search when the old event is present (%s)', async old => {
     const current = {
       id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
