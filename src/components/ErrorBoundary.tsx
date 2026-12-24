@@ -1,6 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { trackError } from '@/lib/analytics';
-import { beginRecoveryReport, reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
+import { beginRecoveryReport, canReachApp, reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
 import { captureException } from '@/lib/sentry';
 import { releaseSsrVideoHandoff } from '@/lib/ssrVideoHandoff';
 
@@ -86,11 +86,22 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       this.handleReset();
       return true;
     };
-    const offline = () => this.setState({ waiting: true });
-    const online = () => {
-      if (leavePage() || !window.navigator.onLine) return;
+    let probe: AbortController | undefined;
+    const offline = () => {
+      probe?.abort();
+      probe = undefined;
+      this.setState({ waiting: true });
+    };
+    const online = async () => {
+      if (leavePage() || !window.navigator.onLine || probe) return;
       if (pending && this.props.fallback === undefined) {
-        const outcome = reloadAfterModuleLoadFailure(error, window);
+        const controller = new AbortController();
+        probe = controller;
+        const ready = await canReachApp(controller.signal);
+        if (controller.signal.aborted) return;
+        probe = undefined;
+        if (leavePage() || !window.navigator.onLine) return;
+        const outcome = ready ? reloadAfterModuleLoadFailure(error, window) : 'unreachable';
         if (outcome === 'offline') return;
         pending = false;
         this.reportError(error, errorInfo, outcome);
@@ -102,6 +113,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     window.addEventListener('offline', offline);
     window.addEventListener('online', online);
     this.stopWatching = () => {
+      probe?.abort();
       window.removeEventListener('popstate', leavePage);
       window.removeEventListener('hashchange', leavePage);
       window.removeEventListener('offline', offline);

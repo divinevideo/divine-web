@@ -31,6 +31,37 @@ export function isModuleLoadFailure(error: unknown): error is Error {
     || STYLESHEET_LOAD_FAILURE.test(error.message);
 }
 
+// An online event can mean only that a network interface came up. Check a
+// small static file before risking the current document on a captive portal.
+export async function canReachApp(signal: AbortSignal): Promise<boolean> {
+  for (const delay of [0, 2000, 4000]) {
+    if (delay && !signal.aborted) await waitForRetry(delay, signal);
+    if (signal.aborted) return false;
+    try {
+      const response = await fetch('/manifest.webmanifest', {
+        mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+      });
+      if (response.ok && (await response.json())?.short_name === 'Divine') return true;
+    } catch {
+      // Offline, slow response or the network returned a login page.
+    }
+  }
+  return false;
+}
+
+function waitForRetry(delay: number, signal: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, delay);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
 export function reloadAfterModuleLoadFailure(error: unknown, browser: RecoveryBrowser) {
   if (!isModuleLoadFailure(error)) return;
   if (!browser.navigator.onLine) return 'offline';

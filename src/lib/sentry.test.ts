@@ -74,6 +74,7 @@ describe('initializeSentry', () => {
     scope.setClient(client);
     client.init();
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ short_name: 'Divine' }));
     const url = window.location.href;
     try {
       vi.spyOn(Object.getPrototypeOf(window.sessionStorage), 'getItem').mockReturnValue('1');
