@@ -32,13 +32,14 @@ function markReported(error: unknown): void {
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   private moduleFailed = false;
-  private reconnect?: () => void;
+  private stopWatching?: () => void;
   private finishReport?: (outcome: string) => void;
 
   constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = {
       hasError: false,
+      waiting: false,
       error: null,
       errorInfo: null,
     };
@@ -56,28 +57,45 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     const moduleRecovery = reloadAfterModuleLoadFailure(error, window);
     this.moduleFailed = Boolean(moduleRecovery);
     if (moduleRecovery) this.finishReport = beginRecoveryReport(error);
-    if (moduleRecovery === 'offline' && this.props.fallback === undefined) {
-      const failedPage = window.location.href;
-      // Defer reporting until the transport is online and we know the outcome.
-      this.reconnect = () => {
-        const outcome = window.location.href === failedPage && this.props.fallback === undefined
-          ? reloadAfterModuleLoadFailure(error, window)
-          : 'navigated';
-        if (outcome === 'offline') return;
-        this.stopWaiting();
-        this.reportError(error, errorInfo, outcome);
-        this.setState({ waiting: false });
-      };
-      window.addEventListener('online', this.reconnect);
-    } else {
-      this.reportError(error, errorInfo, moduleRecovery);
-    }
+    const fullPage = moduleRecovery && this.props.fallback === undefined;
+    const waiting = Boolean(fullPage && moduleRecovery === 'offline');
+    if (fullPage) this.watchFailedPage(error, errorInfo, waiting);
+    if (!waiting) this.reportError(error, errorInfo, moduleRecovery);
+    this.setState({ error, errorInfo, waiting });
+  }
 
-    this.setState({
-      error,
-      errorInfo,
-      waiting: Boolean(this.reconnect),
-    });
+  private watchFailedPage(error: Error, errorInfo: ErrorInfo, pending: boolean) {
+    const failedPage = window.location.href;
+    const leavePage = () => {
+      if (window.location.href === failedPage) return false;
+      this.stopWatching?.();
+      if (pending) this.reportError(error, errorInfo, 'navigated');
+      this.moduleFailed = false;
+      this.handleReset();
+      return true;
+    };
+    const offline = () => this.setState({ waiting: true });
+    const online = () => {
+      if (leavePage() || !window.navigator.onLine) return;
+      if (pending && this.props.fallback === undefined) {
+        const outcome = reloadAfterModuleLoadFailure(error, window);
+        if (outcome === 'offline') return;
+        pending = false;
+        this.reportError(error, errorInfo, outcome);
+      }
+      this.setState({ waiting: false });
+    };
+    window.addEventListener('popstate', leavePage);
+    window.addEventListener('hashchange', leavePage);
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    this.stopWatching = () => {
+      window.removeEventListener('popstate', leavePage);
+      window.removeEventListener('hashchange', leavePage);
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
+      this.stopWatching = undefined;
+    };
   }
 
   private reportError(error: Error, errorInfo: ErrorInfo, moduleRecovery?: string) {
@@ -101,23 +119,27 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
   }
 
-  private stopWaiting() {
-    if (this.reconnect) window.removeEventListener('online', this.reconnect);
-    this.reconnect = undefined;
-  }
-
   componentWillUnmount() {
-    this.stopWaiting();
+    this.stopWatching?.();
     this.finishReport?.('unmounted');
   }
 
+  private reloadPage = () => {
+    if (this.moduleFailed && !window.navigator.onLine) {
+      this.setState({ waiting: true });
+      return;
+    }
+    window.location.reload();
+  };
+
   handleReset = () => {
     if (this.moduleFailed) {
-      if (window.navigator.onLine) window.location.reload();
+      this.reloadPage();
       return;
     }
     this.setState({
       hasError: false,
+      waiting: false,
       error: null,
       errorInfo: null,
     });
@@ -177,7 +199,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               </button>
               <button
                 disabled={this.state.waiting}
-                onClick={() => window.location.reload()}
+                onClick={this.reloadPage}
                 className="flex-1 px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90 transition-colors disabled:pointer-events-none disabled:opacity-50"
               >
                 Reload page
