@@ -2,7 +2,7 @@
 // ABOUTME: A null fallback renders nothing so a broken lazy dialog leaves the page up
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ErrorBoundary } from './ErrorBoundary';
 
 const recovery = vi.hoisted(() => ({ reloadAfterModuleLoadFailure: vi.fn() }));
@@ -22,7 +22,7 @@ function BrokenChunk(): never {
 
 describe('ErrorBoundary', () => {
   beforeEach(() => {
-    recovery.reloadAfterModuleLoadFailure.mockClear();
+    recovery.reloadAfterModuleLoadFailure.mockReset();
     reporting.captureException.mockClear();
     reporting.trackError.mockClear();
     chunkError = new TypeError(
@@ -97,6 +97,39 @@ describe('ErrorBoundary', () => {
     render(<ErrorBoundary fallback={null}><ThrowsString /></ErrorBoundary>);
 
     expect(reporting.captureException).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers when the connection returns to a broken page, once', () => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValueOnce('offline');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    expect(reporting.captureException).toHaveBeenCalledWith(chunkError, expect.objectContaining({
+      moduleRecovery: 'offline',
+    }));
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2);
+  });
+
+  it('never reloads a dismissed page or an offline dialog on reconnect', () => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>).unmount();
+    render(<ErrorBoundary fallback={null}><BrokenChunk /></ErrorBoundary>);
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads a fresh page when retrying a cached import rejection', () => {
+    const original = window.location;
+    const reload = vi.fn();
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, reload } });
+    try {
+      recovery.reloadAfterModuleLoadFailure.mockReturnValue('already-tried');
+      render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
   });
 
   it('shows the full-page error screen when no fallback is given', () => {

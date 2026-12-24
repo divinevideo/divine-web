@@ -27,6 +27,10 @@ hydrates login from cross-subdomain cookies, registers the PWA service worker
 (apex domain only), then mounts the React tree inside an `ErrorBoundary`.
 If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
+If the full page fails while offline, that same recovery runs on reconnect
+only while the failed page is still open. Dialogs never schedule a later reload.
+For a failed module, Try again requests a fresh page because React remembers
+the rejected import. Other errors still reset the component tree in place.
 Only a failure that reaches a boundary reloads the page. Background prefetches
 and code that handles a failed `import()` itself do not, because a reload would
 discard what the person is typing; that is why there is no global

@@ -30,6 +30,9 @@ function markReported(error: unknown): void {
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  private moduleFailed = false;
+  private reconnect?: () => void;
+
   constructor(props: ErrorBoundaryProps) {
     super(props);
     this.state = {
@@ -48,7 +51,17 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     releaseSsrVideoHandoff();
-    reloadAfterModuleLoadFailure(error, window);
+    const moduleRecovery = reloadAfterModuleLoadFailure(error, window);
+    this.moduleFailed = Boolean(moduleRecovery);
+    if (moduleRecovery === 'offline' && this.props.fallback === undefined) {
+      const failedPage = window.location.href;
+      this.reconnect = () => {
+        if (window.location.href === failedPage && this.props.fallback === undefined) {
+          reloadAfterModuleLoadFailure(error, window);
+        }
+      };
+      window.addEventListener('online', this.reconnect, { once: true });
+    }
 
     console.error('Error caught by ErrorBoundary:', error, errorInfo);
 
@@ -56,6 +69,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       // Report to Sentry (primary crash reporting)
       captureException(error, {
         source: 'ErrorBoundary',
+        moduleRecovery,
         componentStack: errorInfo.componentStack,
       });
 
@@ -73,7 +87,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     });
   }
 
+  componentWillUnmount() {
+    if (this.reconnect) window.removeEventListener('online', this.reconnect);
+  }
+
   handleReset = () => {
+    if (this.moduleFailed) {
+      window.location.reload();
+      return;
+    }
     this.setState({
       hasError: false,
       error: null,

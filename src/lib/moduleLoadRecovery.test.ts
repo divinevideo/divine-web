@@ -51,11 +51,11 @@ describe('module load recovery', () => {
     const first = createBrowser();
     const error = new TypeError('Importing a module script failed.');
 
-    reloadAfterModuleLoadFailure(error, first);
+    expect(reloadAfterModuleLoadFailure(error, first)).toBe('reloading');
     expect(first.location.reload).toHaveBeenCalledOnce();
 
     const reloaded = createBrowser();
-    reloadAfterModuleLoadFailure(error, reloaded);
+    expect(reloadAfterModuleLoadFailure(error, reloaded)).toBe('already-tried');
 
     expect(reloaded.location.reload).not.toHaveBeenCalled();
   });
@@ -72,8 +72,7 @@ describe('module load recovery', () => {
     const browser = createBrowser();
     browser.navigator.onLine = false;
 
-    reloadAfterModuleLoadFailure(new TypeError('Importing a module script failed.'), browser);
-
+    expect(reloadAfterModuleLoadFailure(new TypeError('Importing a module script failed.'), browser)).toBe('offline');
     expect(browser.location.reload).not.toHaveBeenCalled();
   });
 

@@ -16,16 +16,16 @@ function isModuleLoadFailure(error: unknown): boolean {
     || STYLESHEET_LOAD_FAILURE.test(error.message);
 }
 
-export function reloadAfterModuleLoadFailure(error: unknown, browser: RecoveryBrowser): void {
-  if (!isModuleLoadFailure(error) || !browser.navigator.onLine) {
-    return;
-  }
+export function reloadAfterModuleLoadFailure(error: unknown, browser: RecoveryBrowser) {
+  if (!isModuleLoadFailure(error)) return;
+  if (!browser.navigator.onLine) return 'offline';
 
   try {
-    if (browser.sessionStorage.getItem(RELOAD_KEY)) return;
+    if (browser.sessionStorage.getItem(RELOAD_KEY)) return 'already-tried';
     browser.sessionStorage.setItem(RELOAD_KEY, '1');
     browser.location.reload();
+    return 'reloading';
   } catch {
-    return;
+    return 'unavailable';
   }
 }
