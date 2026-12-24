@@ -70,6 +70,19 @@ describe('useVideoSocialMetrics', () => {
     mockCanAttemptFunnelcake.mockReturnValue(true);
   });
 
+  it('skips the stats request during the feed cooldown', async () => {
+    mockCanAttemptFunnelcake.mockReturnValue(false);
+    const { useVideoSocialMetrics } = await import('./useVideoSocialMetrics');
+    const { emptySocialMetrics } = await import('@/lib/videoSocialMetrics');
+    const { result } = renderHook(
+      () => useVideoSocialMetrics('video-1', 'pubkey-1', 'd-tag-1'),
+      { wrapper: createWrapper() },
+    );
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockFetchVideoStats).not.toHaveBeenCalled();
+    expect(result.current.data).toEqual(emptySocialMetrics());
+  });
+
   it('returns loop totals separately from view starts', async () => {
     mockFetchVideoStats.mockResolvedValueOnce({
       event_id: 'video-1',

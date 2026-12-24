@@ -914,7 +914,7 @@ export async function fetchVideoById(
         ? null
         : await funnelcakeRequest<VideoByIdResponse>(
           apiUrl,
-          `${API_CONFIG.funnelcake.endpoints.videos}/${encodeURIComponent(identifier)}`,
+          API_CONFIG.funnelcake.endpoints.videoById.replace('{id}', encodeURIComponent(identifier)),
           {},
           signal,
           15000,
@@ -1813,7 +1813,7 @@ export async function fetchUserCollabs(
   const apiUrl = options.apiUrl ?? API_CONFIG.funnelcake.baseUrl;
   const raw = await funnelcakeRequest<unknown>(
     apiUrl,
-    `/api/users/${pubkey}/collabs`,
+    API_CONFIG.funnelcake.endpoints.userCollabs.replace('{pubkey}', () => pubkey),
     {
       sort: options.sort ?? 'recent',
       limit: options.limit ?? 50,
