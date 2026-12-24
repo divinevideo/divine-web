@@ -42,7 +42,10 @@ the transport retries the envelope once if another online event arrives
 within ten minutes. A reconnect during the original send also counts.
 Both sends respect Sentry’s backoff and share the ten-minute deadline.
 Handled manifest probes use a dedicated query parameter so only the
-original import error reports the outcome. Closing the tab discards a pending report.
+original import error reports the outcome. Delivery is best effort within
+the original document. A successful reconnect can trigger a reload before
+a Sentry backoff expires or a retry runs. Reloading or closing the page
+discards the pending report. Recovery never waits for telemetry.
 Try again waits while offline and
 requests a fresh page when online because React remembers the rejected
 import. Other errors still reset the component tree in place.

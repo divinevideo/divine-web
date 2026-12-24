@@ -56,7 +56,7 @@ describe('initializeSentry', () => {
     sentryMocks.captureException.mockClear();
   });
 
-  it('defers the initial recovery send during another envelope’s SDK backoff', async () => {
+  it.each(['navigated', 'reloading'])('respects SDK backoff without blocking recovery (%s)', async outcome => {
     vi.useFakeTimers();
     try {
       const sdk = await vi.importActual<typeof import('@sentry/react')>('@sentry/react');
@@ -69,8 +69,30 @@ describe('initializeSentry', () => {
       const headers = { event_id: 'a'.repeat(32), sent_at: new Date().toISOString() };
       await transport.send([headers, [[{ type: 'event' }, { event_id: headers.event_id }]]]);
       const event = { event_id: 'b'.repeat(32) };
-      deferModuleReport(event, Promise.resolve('navigated'));
+      const { beginRecoveryReport, getRecoveryOutcome, reloadAfterModuleLoadFailure } = await import('./moduleLoadRecovery');
+      const error = new TypeError('Failed to fetch dynamically imported module');
+      const finish = beginRecoveryReport(error);
+      deferModuleReport(event, getRecoveryOutcome(error));
       const pending = transport.send([{ ...headers, ...event }, [[{ type: 'event' }, event]]]);
+      if (outcome === 'reloading') {
+        const reload = vi.fn();
+        const decision = reloadAfterModuleLoadFailure(error, {
+          navigator: { onLine: true },
+          sessionStorage: { getItem: () => null, setItem: vi.fn() },
+          location: { reload },
+        });
+        expect(reload).toHaveBeenCalledOnce();
+        expect(decision).toBe('reloading');
+        finish(decision!);
+        await vi.advanceTimersByTimeAsync(0);
+        // Reload replaces the document before its backoff timer can run.
+        expect(network).toHaveBeenCalledOnce();
+        vi.clearAllTimers();
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(network).toHaveBeenCalledOnce();
+        return;
+      }
+      finish(outcome);
       await vi.advanceTimersByTimeAsync(29999);
       expect(network).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(1);
