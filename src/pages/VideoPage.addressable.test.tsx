@@ -14,6 +14,7 @@ import { NIP19Page } from './NIP19Page';
 import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/FullscreenFeedContext';
 import { ArchiveLookupRejectedError, checkArchiveMedia } from '@/lib/archiveMedia';
 import { initializeI18n } from '@/lib/i18n';
+import { requiresAgeVerification } from '@/lib/contentWarnings';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import type { ParsedVideoData } from '@/types/video';
 
@@ -100,7 +101,7 @@ vi.mock('react-infinite-scroll-component', () => ({
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
     <div data-testid="video-card" data-src={video.videoUrl} data-pubkey={video.pubkey} data-share-url={shareUrl}
-      data-age-restricted={String(Boolean(video.ageRestricted))} data-warnings={video.contentWarnings?.join(',')}
+      data-age-restricted={String(requiresAgeVerification(video))} data-media-auth={String(Boolean(video.ageRestricted))} data-warnings={video.contentWarnings?.join(',')}
       data-effective-share-url={shareUrl ?? getVideoShareUrl(video)}>{video.id}</div>
   ),
 }));
@@ -135,7 +136,10 @@ describe('VideoPage author-named video links', () => {
 
   beforeEach(async () => {
     document.head.innerHTML = '';
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const id = String(input).match(/\/api\/event\/([a-f0-9]{64})$/)?.[1];
+      return id ? Response.json(videoEvent(AUTHOR, id)) : new Response(null, { status: 404 });
+    }));
     await initializeI18n({ force: true, languages: ['en-US'] });
     Element.prototype.scrollIntoView = vi.fn();
     relayEvents.length = 0;
@@ -207,6 +211,7 @@ describe('VideoPage author-named video links', () => {
     client = renderAt(`/video/${nip19.noteEncode(event.id)}`);
     const card = await screen.findByText(event.id);
     expect(card).toHaveAttribute('data-age-restricted', String(pubkey === AUTHOR));
+    expect(card).toHaveAttribute('data-media-auth', 'false');
   });
 
   it('re-shares a long admitted relay hint so the exact event opens in a fresh session', async () => {
@@ -291,6 +296,7 @@ describe('VideoPage author-named video links', () => {
     }
     await client.invalidateQueries({ queryKey: ['funnelcake-video', oldId] });
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent(current.id));
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-media-auth', 'false');
     expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
   });
 
@@ -344,7 +350,12 @@ describe('VideoPage author-named video links', () => {
     old.tags.push(['content-warning', 'flashing-lights']);
     vi.mocked(fetch).mockResolvedValueOnce(mode === 'unavailable' ? new Response(null, { status: 503 }) : Response.json(old));
     client = renderAt(`/video/${oldId}`);
-    if (mode !== 'retained') {
+    if (mode === 'unavailable') {
+      const retry = await screen.findByRole('button', { name: /try again/i });
+      expect(screen.queryByTestId('video-card')).toBeNull();
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json(old));
+      fireEvent.click(retry);
+    } else if (mode !== 'retained') {
       expect(await screen.findByText('Video not found')).toBeInTheDocument();
       return;
     }
@@ -352,7 +363,7 @@ describe('VideoPage author-named video links', () => {
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/event/' + oldId), expect.anything());
     expect(card).toHaveAttribute('data-warnings', 'flashing-lights');
     expect(card).toHaveAttribute('data-age-restricted', 'true');
-    expect(mockQuery).not.toHaveBeenCalled();
+    if (mode === 'retained') expect(mockQuery).not.toHaveBeenCalled();
   });
 
   it('keeps separate regular events with the same d tag independent', async () => {
@@ -377,17 +388,18 @@ describe('VideoPage author-named video links', () => {
     mockFetchVideoById.mockResolvedValue(current);
     const old = videoEvent(state === 'conflict' ? SQUATTER : AUTHOR, oldId);
     old.tags.push(['content-warning', 'violence']);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }));
     if (state === 'retained' || state === 'conflict') relayEvents.push(old);
     if (state === 'failure') mockQuery.mockRejectedValue(new Error('relay unavailable'));
     client = renderAt(`/video/${oldId}`);
-    if (state === 'failure') {
+    if (state === 'failure' || state === 'missing') {
       expect(await screen.findByText('Video not found')).toBeInTheDocument();
       expect(screen.queryByTestId('video-card')).toBeNull();
       return;
     }
     const card = await screen.findByTestId('video-card');
-    expect(card).toHaveTextContent(state === 'conflict' ? oldId : current.id);
-    if (state !== 'missing') expect(card).toHaveAttribute('data-warnings', 'violence');
+    expect(card).toHaveTextContent(oldId);
+    expect(card).toHaveAttribute('data-warnings', 'violence');
     expect(mockQuery).toHaveBeenCalledWith([expect.objectContaining({ ids: [oldId] })], expect.anything());
   });
 

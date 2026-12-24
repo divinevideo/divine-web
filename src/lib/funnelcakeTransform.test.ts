@@ -831,7 +831,7 @@ describe('regular video detail references', () => {
 });
 
 describe('transformFunnelcakeResponse same-page moderation deduplication', () => {
-  it('preserves stricter ageRestricted and contentWarnings when an unflagged duplicate precedes a flagged row', () => {
+  it('preserves the viewer gate and contentWarnings when an unflagged duplicate precedes a flagged row', () => {
     const videos = transformFunnelcakeResponse([
       makeRawVideo({
         id: '1'.repeat(64),
@@ -849,7 +849,8 @@ describe('transformFunnelcakeResponse same-page moderation deduplication', () =>
 
     expect(videos).toHaveLength(1);
     expect(videos[0].id).toBe('1'.repeat(64));
-    expect(videos[0].ageRestricted).toBe(true);
+    expect(videos[0].inheritedAgeRestriction).toBe(true);
+    expect(videos[0].ageRestricted).toBeFalsy();
     expect(videos[0].contentWarnings).toEqual(['nudity']);
   });
 

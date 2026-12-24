@@ -59,7 +59,7 @@ function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): numb
   return typeof navigationIndex === 'number' ? navigationIndex : fallbackIndex;
 }
 
-type VideoRestrictions = Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'contentWarnings'>;
+type VideoRestrictions = Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'inheritedAgeRestriction' | 'contentWarnings'>;
 
 function isSameVideoOrAddress(a: VideoRestrictions, b: VideoRestrictions): boolean {
   return a.id === b.id || videoAddress(a) === videoAddress(b);
@@ -70,15 +70,16 @@ function mergeKnownRestrictions(
   known?: VideoRestrictions,
 ): ParsedVideoData {
   if (!known || !isSameVideoOrAddress(video, known)) return video;
-  const mergedAgeRestricted = video.ageRestricted || known.ageRestricted;
+  const inheritGate = !video.ageRestricted && !video.inheritedAgeRestriction
+    && (known.ageRestricted || known.inheritedAgeRestriction);
   const mergedWarnings = known.contentWarnings?.length
     ? Array.from(new Set([...(video.contentWarnings ?? []), ...known.contentWarnings]))
     : video.contentWarnings;
   const warningsChanged = (mergedWarnings?.length ?? 0) !== (video.contentWarnings?.length ?? 0);
-  if (mergedAgeRestricted === video.ageRestricted && !warningsChanged) return video;
+  if (!inheritGate && !warningsChanged) return video;
   return {
     ...video,
-    ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
+    ...(inheritGate ? { inheritedAgeRestriction: true } : {}),
     ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
   };
 }
@@ -97,13 +98,13 @@ function useRouteRestrictions({ video, previous, revision, context, rows }: {
   const observed = useMemo(() => {
     const restrictions = new Map<string, VideoRestrictions>();
     for (const item of [video, previous, revision, ...(context ?? []), ...(rows === context ? [] : rows ?? [])]) {
-      if (!item || (!item.ageRestricted && !item.contentWarnings?.length)) continue;
+      if (!item || (!item.ageRestricted && !item.inheritedAgeRestriction && !item.contentWarnings?.length)) continue;
       const address = videoAddress(item);
       if (!address) continue;
       const known = restrictions.get(address)
         ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]);
-      const { id, pubkey, kind, vineId, ageRestricted, contentWarnings } = mergeKnownRestrictions(item, known);
-      restrictions.set(address, { id, pubkey, kind, vineId, ageRestricted, contentWarnings });
+      const { id, pubkey, kind, vineId, ageRestricted, inheritedAgeRestriction, contentWarnings } = mergeKnownRestrictions(item, known);
+      restrictions.set(address, { id, pubkey, kind, vineId, ageRestricted, inheritedAgeRestriction, contentWarnings });
     }
     return restrictions;
   }, [client, context, previous, revision, rows, video]);
@@ -1343,7 +1344,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     );
   }
 
-  if (archiveLookupFailed) {
+  if (archiveLookupFailed || (!archiveEventId && !isLoading && !currentVideo && standardPlayback.retryLookup)) {
     return <ArchiveLookupError pending={standardPlayback.isLookupPending} retry={standardPlayback.retryLookup} />;
   }
 

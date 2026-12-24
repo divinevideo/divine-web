@@ -3,14 +3,13 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNostr } from '@nostrify/react';
 import { getContentWarningFields } from '@/lib/contentWarnings';
 import { getVineId, parseImetaTag } from '@/lib/videoParser';
 import { ArchiveLookupRejectedError, readMediaUrl } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
-import { getEventLookupRelayUrls, getFunnelcakeUrl } from '@/config/relays';
+import { getFunnelcakeUrl } from '@/config/relays';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
 import { useFeaturedTabVideos } from '@/hooks/useFeaturedTabVideos';
@@ -58,28 +57,19 @@ function isCurrentShortVideoRevision(
 // The API's flags describe the current event. An older event can carry a
 // stricter creator label, so finish the exact lookup before exposing media.
 async function checkRevisionWarnings(
-  nostr: ReturnType<typeof useNostr>['nostr'],
   videoId: string,
   video: ParsedVideoData,
   signal: AbortSignal,
   apiUrl: string,
-  relayUrls: string[],
 ): Promise<ParsedVideoData | null> {
   const id = videoId.toLowerCase();
   const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   const response = await fetch(`${apiUrl}/api/event/${id}`, { signal: lookupSignal, redirect: 'error' });
-  let original: NostrEvent | undefined;
-  if (response.status === 404) {
-    // Only a definitive miss allows an empty relay lookup to stand. An
-    // unavailable check must not clear a warning on a retained event.
-    if (!relayUrls.length) return null;
-    const events = await nostr.query([{ ids: [id], limit: 1 }], { signal: lookupSignal, relays: relayUrls });
-    if (lookupSignal.aborted) throw lookupSignal.reason;
-    if (!events.length) return video;
-    original = events.find(event => event.id === id);
-  } else if (response.ok) {
-    original = await response.json() as NostrEvent;
-  }
+  // An empty pooled relay read cannot prove the original had no warnings.
+  // With no retained event, only the existing exact playback path can run.
+  if (response.status === 404 || response.status === 410) return null;
+  if (!response.ok) throw new Error('Unable to verify the original video');
+  const original = await response.json() as NostrEvent;
   if (original?.id !== id || !Array.isArray(original.tags)
     || !original.tags.every(tag => Array.isArray(tag) && tag.every(field => typeof field === 'string'))) return null;
   if (original.kind !== video.kind || original.pubkey !== video.pubkey || getVineId(original) !== video.vineId) {
@@ -377,7 +367,6 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     ? matchesVideoTarget(video, routeTarget)
     : matchesVideoRoute(video, videoId, author);
   const { config } = useAppContext();
-  const { nostr } = useNostr();
   const blockedPubkeys = useFeedBlocklist();
   const featuredPageBudget = getFeaturedNavigationPageBudget(currentIndex);
   const trimmedQuery = query?.trim();
@@ -663,11 +652,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate };
         if (!distinguishNotFound && videoId === routeTarget.lookupId
           && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags)) {
-          const relayUrls = getEventLookupRelayUrls({
-            configuredRelayUrls: [...(config.relayUrls ?? [config.relayUrl]), ...(config.customRelayUrls ?? [])],
-            disabledRelayUrls: config.disabledPresetUrls,
-          });
-          const checked = await checkRevisionWarnings(nostr, videoId, candidate, signal, funnelcakeUrl, relayUrls);
+          const checked = await checkRevisionWarnings(videoId, candidate, signal, funnelcakeUrl);
           if (checked) return { status: 'matched', video: checked };
         }
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);

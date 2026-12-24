@@ -299,10 +299,12 @@ use the event ID. These flags follow the same identity across ordinary video
 routes until cache eviction.
 Only the direct bare-ID lookup may substitute a revision. Before displaying
 a replacement, check `/api/event/{id}` and retain the original warnings,
-including warnings that still apply after age verification. On a 404, check
-the event lookup relays. A successful empty result after a 404 leaves the
-API revision eligible. A conflicting address or failed check prevents
-substitution. Fastly and Cloudflare omit media from HTML, previews and
+including warnings that still apply after age verification. Only a retained
+event at the same address permits substitution. A miss or conflict keeps
+the existing exact relay fallback. An empty relay response never authorizes
+a replacement. A temporary failure offers retry when no exact clip loads.
+A restriction from another revision keeps the adult viewer gate in place
+without enabling authenticated requests for the replacement’s media. Fastly and Cloudflare omit media from HTML, previews and
 embeds for bare hex responses matching neither the event ID nor the d tag.
 Fastly uses a new cache key for bare hex video pages so older cached HTML
 cannot autoplay the unchecked revision. A revision

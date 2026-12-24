@@ -173,7 +173,7 @@ export function getContentWarningBackdropUrl(
  * header stays on `ageRestricted` alone, since self-labeled media is public.
  */
 export function requiresAgeVerification(
-  video: Pick<ParsedVideoData, 'ageRestricted' | 'contentWarnings'>,
+  video: Pick<ParsedVideoData, 'ageRestricted' | 'inheritedAgeRestriction' | 'contentWarnings'>,
 ): boolean {
-  return video.ageRestricted === true || contentWarningsRequireAge(video.contentWarnings);
+  return video.ageRestricted === true || video.inheritedAgeRestriction === true || contentWarningsRequireAge(video.contentWarnings);
 }
