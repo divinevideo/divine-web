@@ -61,6 +61,13 @@ function matchProgressiveRendition(url: string): { hash: string; rendition: Prog
   }
 }
 
+export function isCanonicalProgressiveOrOriginal(url: string): boolean {
+  const prefix = `https://${DIVINE_MEDIA_HOSTNAME}`;
+  if (!url.startsWith(prefix)) return false;
+  const path = url.slice(prefix.length);
+  return ORIGINAL_BLOB_PATH.test(path) || PROGRESSIVE_RENDITION_PATH.test(path);
+}
+
 function isMarkedUnavailable(hash: string, rendition: ProgressiveRendition, now: number): boolean {
   return unavailableMedia.get(unavailableKey(hash, rendition), now) === true;
 }

@@ -1790,6 +1790,70 @@ describe('VideoPlayer', () => {
       });
     };
 
+    it('keeps the normal HLS fallback order after a preload miss', async () => {
+      const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const original = `https://media.divine.video/${'f5'.repeat(32)}`;
+      const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
+      try {
+        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        hlsTestState.isSupported.mockReturnValue(true);
+        const srcValues: string[] = [];
+        trackVideoSrc(srcValues);
+        render(<VideoPlayer src={original} videoId="hls-missing" hlsUrl={`${original}/hls/master.m3u8`} />);
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { fatal: true, response: { code: 500 } }));
+        await waitFor(() => expect(srcValues[0]).toBe(`${original}/720p.mp4`));
+      } finally {
+        fetchMissing.mockRestore();
+        resetVideoPreloader();
+      }
+    });
+
+    it('keeps an approved CDN copy when the canonical rendition is missing', async () => {
+      const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
+      const { getCachedBunnyPlaybackPaths, BUNNY_PLAYBACK_HOST } = await import('@/lib/bunnyPlayback');
+      const path = `/${'f4'.repeat(32)}`;
+      const original = `https://media.divine.video${path}`;
+      resetVideoPreloader();
+      const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
+      try {
+        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        expect(fetchMissing).toHaveBeenCalledOnce();
+        vi.mocked(getCachedBunnyPlaybackPaths).mockReturnValueOnce(new Set([`${path}/720p.mp4`]));
+        const srcValues: string[] = [];
+        trackVideoSrc(srcValues);
+        render(<VideoPlayer videoId="cdn-available" src={original} />);
+        await waitFor(() => expect(srcValues[0]).toBe(`https://${BUNNY_PLAYBACK_HOST}${path}/720p.mp4`));
+      } finally {
+        fetchMissing.mockRestore();
+        resetVideoPreloader();
+      }
+    });
+
+    it('tries a recovering rendition on activation and falls back to the original', async () => {
+      const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const original = `https://media.divine.video/${'f3'.repeat(32)}`;
+      const srcValues: string[] = [];
+      trackVideoSrc(srcValues);
+      const props = { videoId: 'deferred-missing', src: original, manageVisibility: false };
+      const deferred = render(<VideoPlayer {...props} />);
+      expect(srcValues).toEqual([]);
+      const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
+      try {
+        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        expect(fetchMissing).toHaveBeenCalledOnce();
+        deferred.rerender(<VideoPlayer {...props} prepareMedia />);
+        await waitFor(() => expect(srcValues[0]).toBe(`${original}/720p.mp4`));
+        fireEvent.error(deferred.container.querySelector('video')!);
+        await waitFor(() => expect(srcValues.at(-1)).toBe(original));
+      } finally {
+        fetchMissing.mockRestore();
+        resetVideoPreloader();
+      }
+    });
+
     it('sets src for a public video immediately without issuing an eager HEAD auth probe', async () => {
       // Unmarked public videos must not double-request media.divine.video with
       // an eager HEAD auth probe on startup. If a video turns out to be protected,
