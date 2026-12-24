@@ -98,7 +98,9 @@ describe('funnelcakeClient', () => {
     const client = await import('./funnelcakeClient');
     for (const body of ['null', '{}', '{"users":3,"stats":false,"videos":{}}']) {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(body));
-      await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toThrow();
+      const response = client[name](API_URL, [TEST_PUBKEY]);
+      if (name === 'fetchBulkVideos') await expect(response).resolves.toMatchObject({ videos: [] });
+      else await expect(response).rejects.toThrow();
     }
     expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
     expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(3);

@@ -1339,7 +1339,14 @@ class InvalidBulkResponse extends Error {}
 function validateBulkResponse(data: unknown, field: 'users' | 'stats' | 'videos'): void {
   const envelope = data as Record<string, unknown> | null;
   const rows = envelope?.[field];
-  const validRows = Array.isArray(rows) || (field === 'stats' && rows !== null && typeof rows === 'object');
+  const validRows = Array.isArray(rows)
+    ? rows.every(row => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
+      if (field === 'users') return typeof row.pubkey === 'string' && row.pubkey.length > 0;
+      return true;
+    })
+    : field === 'stats' && rows !== null && typeof rows === 'object'
+      && Object.values(rows).every(row => row !== null && typeof row === 'object' && !Array.isArray(row));
   if (!validRows || (envelope?.missing !== undefined && !Array.isArray(envelope.missing))) {
     throw new InvalidBulkResponse(`Invalid bulk ${field} response`);
   }
@@ -1789,6 +1796,7 @@ export async function fetchBulkVideos(
     }
 
     const data = await response.json();
+    combinedSignal.throwIfAborted();
     validateBulkResponse(data, 'videos');
     recordFunnelcakeSuccess(apiUrl);
 
@@ -1810,6 +1818,9 @@ export async function fetchBulkVideos(
     const message = err instanceof Error ? err.message : 'Unknown error';
     const failure = bulkFailure(err, timedOut);
     recordFunnelcakeFailure(apiUrl, message, failureDetails(endpoint, start, failure, 'POST'));
+    // Metadata is optional. Preserve the previous empty-list fallback for a
+    // malformed envelope, after recording the failure and checking cancellation.
+    if (err instanceof InvalidBulkResponse) return { videos: [], missing: [] };
     debugError(`[FunnelcakeClient] fetchBulkVideos failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }

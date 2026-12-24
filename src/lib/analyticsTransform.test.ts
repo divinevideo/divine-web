@@ -1,7 +1,7 @@
 // ABOUTME: Unit tests for Creator Analytics transform functions
 // ABOUTME: Tests kpisFromAnalytics, topPostToPerformance, and buildAnalyticsData
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   kpisFromAnalytics,
   topPostToPerformance,
@@ -174,6 +174,20 @@ describe('topPostToPerformance', () => {
 });
 
 describe('buildAnalyticsData', () => {
+  it('keeps totals and a placeholder post when the bulk metadata response is malformed', async () => {
+    const { fetchBulkVideos } = await import('./funnelcakeClient');
+    const analytics = makeAnalytics({ top_posts: [{ id: 'v1', views: 10 }] });
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}));
+    try {
+      const metadata = await fetchBulkVideos('https://api.example', ['v1']);
+      const result = buildAnalyticsData(analytics, metadata.videos, null);
+      expect(result.kpis.totalVideos).toBe(analytics.summary.video_count);
+      expect(result.topVideos[0].title).toBe('Untitled');
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it('orchestrates summary + top_posts into the dashboard payload', () => {
     const analytics = makeAnalytics({
       window: '28d',

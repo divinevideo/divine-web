@@ -3,7 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { checkFunnelcakeAvailable, fetchUserProfile, fetchVideoStats } from './funnelcakeClient';
+import { checkFunnelcakeAvailable, fetchBulkUsers, fetchUserProfile, fetchVideoStats } from './funnelcakeClient';
 import { getFunnelcakeStatus, isFunnelcakeAvailable, recordFunnelcakeFailure, resetAllFunnelcakeCircuits } from './funnelcakeHealth';
 
 vi.mock('./debug', () => ({ debugLog: vi.fn(), debugError: vi.fn() }));
@@ -22,6 +22,16 @@ describe('recovery probe', () => {
   afterEach(() => {
     resetAllFunnelcakeCircuits();
     vi.useRealTimers();
+  });
+
+  it.each([null, {}, { pubkey: 42 }])('reopens on an unusable user row (%#)', async row => {
+    expect(isFunnelcakeAvailable(API_URL)).toBe(true);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ users: [row], missing: [] }));
+    await expect(fetchBulkUsers(API_URL, [PUBKEY])).rejects.toThrow('Invalid bulk users response');
+    expect(getFunnelcakeStatus(API_URL).errorCount).toBe(4);
+    expect(isFunnelcakeAvailable(API_URL)).toBe(false);
+    vi.advanceTimersByTime(30_000);
+    expect(isFunnelcakeAvailable(API_URL)).toBe(true);
   });
 
   it('is given back when the caller was cancelled before asking for a profile', async () => {
