@@ -90,11 +90,6 @@ export function resetVideoPreloader(): void {
   activePlayback = null;
 }
 
-/** Consult the exact URL after the player has included alternate hosts. */
-export function isMissingPreload(url: string): boolean {
-  return missing.get(url) === true;
-}
-
 function shouldSkipWarm(url: string, parentSignal: AbortSignal): boolean {
   return (
     parentSignal.aborted ||
@@ -103,7 +98,7 @@ function shouldSkipWarm(url: string, parentSignal: AbortSignal): boolean {
     isDocumentHidden() ||
     isSaveDataEnabled() ||
     warmedUrls.has(url) ||
-    isMissingPreload(url) ||
+    missing.get(url) ||
     typeof fetch !== 'function'
   );
 }
