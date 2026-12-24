@@ -1,5 +1,5 @@
 // ABOUTME: Tests for picking the playback URL of Divine-hosted videos
-// ABOUTME: Covers the 720p MP4 rewrite, its fallback order and the unavailable-rendition memory
+// ABOUTME: Covers advertised-only renditions and HLS, their fallback order and the unavailable-rendition memory
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bandwidthTracker } from './bandwidthTracker';

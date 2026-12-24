@@ -452,9 +452,14 @@ On Fastly and Cloudflare Pages, `/embed/:id` tries the 720p MP4 of a Divine
 blob before the original. Direct social video metadata still names the original:
 unfurlers have no fallback source, and the video's age does not establish that
 its rendition is ready.
-The feed player and its prefetch try the faststart 480p MP4 first for migrated
-Vine archive clips (720p for modern Divine uploads), falling back to the
-original blob and remembering unavailable renditions for ten minutes.
+The feed player and its prefetch never derive a rendition or HLS playlist from
+a blob hash alone: they play the original blob unless the video's metadata
+advertises a progressive rendition or the Bunny playback lookup approves one.
+In that case they try the faststart 480p MP4 first for migrated Vine archive
+clips (720p for modern Divine uploads), falling back to the original blob and
+remembering unavailable renditions for ten minutes. A priority player that
+adopts the edge-rendered video keeps the rendition the edge chose. A long video
+streams HLS only when its metadata advertises a playlist.
 An HLS playlist the media server refuses with a 422 cannot be made, so players
 skip it for ten minutes too, unless the video has no other source or an approved
 CDN mirror of the playlist can play instead. When the MP4 fails, a video card

@@ -1,5 +1,5 @@
 // ABOUTME: Picks the playback URL for videos hosted on media.divine.video
-// ABOUTME: Plays faststart progressive renditions (480p for classic Vines, 720p for modern videos) with original fallback
+// ABOUTME: Plays advertised or server-approved faststart renditions (480p for classic Vines, 720p for modern videos), else the original
 // ABOUTME: Remembers renditions and HLS playlists that recently turned out to be unavailable
 
 import { createExpiringCache } from '@/lib/expiringCache';
