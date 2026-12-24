@@ -2,6 +2,7 @@ import { makeFetchTransport } from '@sentry/react';
 import type { DynamicSamplingContext, Envelope, EnvelopeItem, Event, SpanJSON } from '@sentry/core';
 
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
+import { normalizeHttpClientPathSegment, normalizePathname } from '@/lib/sentryHttpClientFilter';
 
 const measurementNames = ['cls', 'fcp', 'fid', 'fp', 'inp', 'lcp', 'ttfb', 'ttfb.requestTime'];
 const measurementUnits = new Set(['', 'none', 'millisecond']);
@@ -24,26 +25,14 @@ const ALLOWLISTED_HTTP_SPAN_HOSTS = new Set([
   'www.divine.video',
 ]);
 const ALLOWLISTED_HTTP_SPAN_METHODS = new Set(['GET', 'HEAD', 'POST']);
-const HEX_64_WITH_EXT_RE = /^[a-f0-9]{64}(\.[a-z0-9]+)?$/i;
-const NOSTR_BECH32_RE = /^(?:npub|naddr|note|nevent|nprofile)1[a-z0-9]+$/i;
-const NUMERIC_SEGMENT_RE = /^\d+$/;
 
 function normalizeHttpSpanPath(pathname: string): string {
-  const trimmed = pathname.replace(/\/+$/, '') || '/';
-  const segments = trimmed.split('/').filter(Boolean);
+  const segments = normalizePathname(pathname).split('/').filter(Boolean);
   if (segments.length === 0) return '/';
 
   const normalized = segments.map((segment, index) => {
-    const hexMatch = segment.match(HEX_64_WITH_EXT_RE);
-    if (hexMatch) {
-      return hexMatch[1] ? `:sha256${hexMatch[1].toLowerCase()}` : ':sha256';
-    }
-    if (NOSTR_BECH32_RE.test(segment)) {
-      return ':nostr_id';
-    }
-    if (NUMERIC_SEGMENT_RE.test(segment)) {
-      return ':id';
-    }
+    const placeholder = normalizeHttpClientPathSegment(segment);
+    if (placeholder !== segment) return placeholder;
     // Parameterize dynamic API resource identifiers while keeping static routes.
     if (index === 2 && segments[0] === 'api' && segments[1] === 'users' && segment !== 'bulk') {
       return ':id';
