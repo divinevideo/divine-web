@@ -304,7 +304,8 @@ event at the same address permits substitution. A miss or conflict keeps
 the existing exact relay fallback. An empty relay response never authorizes
 a replacement. A temporary failure offers retry when no exact clip loads.
 A restriction from another revision keeps the adult viewer gate in place
-without enabling authenticated requests for the replacement’s media. Fastly and Cloudflare omit media from HTML, previews and
+without enabling authenticated requests for the replacement’s media.
+The grid, player, series thumbnails and prefetch checks respect that gate. Fastly and Cloudflare omit media from HTML, previews and
 embeds for bare hex responses matching neither the event ID nor the d tag.
 Fastly uses a new cache key for bare hex video pages so older cached HTML
 cannot autoplay the unchecked revision. A revision

@@ -17,7 +17,7 @@ import { checkMediaAuth, useAdultVerification } from '@/hooks/useAdultVerificati
 import { useAgeConfirmationFeedback } from '@/hooks/useAgeConfirmationFeedback';
 import { useAgeRestrictedPreference } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
-import { contentWarningLabelKey, contentWarningsRequireAge, getContentWarningBackdropUrl } from '@/lib/contentWarnings';
+import { contentWarningLabelKey, getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { cn } from '@/lib/utils';
 import { isVideoThumbnailUrl } from '@/lib/videoThumbnail';
 import type { ParsedVideoData } from '@/types/video';
@@ -236,7 +236,7 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
   const isKnownAgeRestrictedVideo = (video: ParsedVideoData) =>
     video.ageRestricted === true || discoveredAgeRestrictedVideos.has(video.id);
   const isAgeGatedVideo = (video: ParsedVideoData) =>
-    (isKnownAgeRestrictedVideo(video) || contentWarningsRequireAge(video.contentWarnings)) && (!user || !isAdultVerified);
+    (requiresAgeVerification(video) || discoveredAgeRestrictedVideos.has(video.id)) && (!user || !isAdultVerified);
 
   const visibleVideos = videos
     .map((video, index) => ({ video, index }))

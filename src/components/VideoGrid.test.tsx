@@ -96,14 +96,14 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.queryByTestId('video-thumbnail-restricted')).not.toBeInTheDocument();
   });
 
-  it('renders a logged-out gated tile without mounting restricted media elements', () => {
+  it.each(['ageRestricted', 'inheritedAgeRestriction'])('keeps a logged-out %s tile covered without mounting media', flag => {
     renderGrid(
       <VideoGrid
         videos={[
           makeVideo({
             id: 'restricted-video',
             title: 'Constructive criticism',
-            ageRestricted: true,
+            [flag]: true,
           }),
         ]}
       />
