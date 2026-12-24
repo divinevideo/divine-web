@@ -31,7 +31,9 @@ If the full page fails while offline, that same recovery runs on reconnect
 only while the failed page is still open. Dialogs never schedule a later reload.
 The offline page disables reload controls and keeps the error until a stable
 reconnect. Going Back to another URL clears the failed page and remounts
-the router without reloading. Manual reloads wait for connectivity even after
+the router without reloading. The report waits until reconnect. Going
+Forward to the same rejection reuses the pending report and records the
+recovery decision once. Manual reloads wait for connectivity even after
 the tab has used its automatic attempt. React may log the error before the
 boundary catches it, so Sentry waits for the boundary's decision on the
 original error object before sending. Try again waits while offline and

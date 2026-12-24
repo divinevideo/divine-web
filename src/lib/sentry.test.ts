@@ -55,7 +55,7 @@ describe('initializeSentry', () => {
     sentryMocks.captureException.mockClear();
   });
 
-  it('delivers the reconnect decision on the error React logged before componentDidCatch', async () => {
+  it('delivers one decision after React logs an offline rejection, including after Back and Forward', async () => {
     vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
     vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
     const sdk = await vi.importActual<typeof import('@sentry/react')>('@sentry/react');
@@ -74,21 +74,44 @@ describe('initializeSentry', () => {
     scope.setClient(client);
     client.init();
     const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    const error = new TypeError('Importing a module script failed.');
-    const boundary = new ErrorBoundary({ children: null });
-    vi.spyOn(boundary, 'setState').mockImplementation(() => undefined);
+    const url = window.location.href;
     try {
       vi.spyOn(Object.getPrototypeOf(window.sessionStorage), 'getItem').mockReturnValue('1');
-      console.error(error);
-      boundary.componentDidCatch(error, { componentStack: 'Page' });
-      await Promise.resolve();
-      online.mockReturnValue(true);
-      window.dispatchEvent(new Event('online'));
-      await client.flush(1000);
-      expect(send).toHaveBeenCalledOnce();
-      expect(send.mock.calls[0][0][1][0][1]).toMatchObject({ extra: { moduleRecovery: 'already-tried' } });
+      // Console instrumentation is installed once by the SDK. Exercise all
+      // navigation paths with the same client, as in a running app.
+      for (const action of ['stay', 'revisit', 'leave']) {
+        const error = new TypeError(`Failed to fetch dynamically imported module: /${action}.js`);
+        const boundary = new ErrorBoundary({ children: null });
+        vi.spyOn(boundary, 'setState').mockImplementation(() => undefined);
+        online.mockReturnValue(false);
+        send.mockClear();
+        try {
+          console.error(error);
+          boundary.componentDidCatch(error, { componentStack: 'Page' });
+          await Promise.resolve();
+          if (action !== 'stay') {
+            history.replaceState(null, '', '/previous');
+            window.dispatchEvent(new Event('popstate'));
+            if (action === 'revisit') {
+              history.replaceState(null, '', url);
+              console.error(error);
+              boundary.componentDidCatch(error, { componentStack: 'Page' });
+            }
+          }
+          await client.flush(20);
+          expect(send).not.toHaveBeenCalled();
+          online.mockReturnValue(true);
+          window.dispatchEvent(new Event('online'));
+          await client.flush(1000);
+          expect(send).toHaveBeenCalledOnce();
+          const moduleRecovery = action === 'leave' ? 'navigated' : 'already-tried';
+          expect(send.mock.calls[0][0][1][0][1]).toMatchObject({ extra: { moduleRecovery } });
+        } finally {
+          history.replaceState(null, '', url);
+          boundary.componentWillUnmount();
+        }
+      }
     } finally {
-      boundary.componentWillUnmount();
       scope.setClient(previous);
       await client.close();
     }

@@ -34,6 +34,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   private moduleFailed = false;
   private stopWatching?: () => void;
   private finishReport?: (outcome: string) => void;
+  private readonly leftPages = new Map<Error, { finish: (outcome: string) => void; info: ErrorInfo }>();
 
   constructor(props: ErrorBoundaryProps) {
     super(props);
@@ -56,7 +57,13 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     releaseSsrVideoHandoff();
     const moduleRecovery = reloadAfterModuleLoadFailure(error, window);
     this.moduleFailed = Boolean(moduleRecovery);
-    if (moduleRecovery) this.finishReport = beginRecoveryReport(error);
+    // React.lazy rethrows the same error when Forward reopens a failed page.
+    // Reuse the decision the original Sentry capture is already waiting for.
+    if (moduleRecovery) {
+      this.finishReport = this.leftPages.get(error)?.finish ?? beginRecoveryReport(error);
+      this.leftPages.delete(error);
+      if (!this.leftPages.size) window.removeEventListener('online', this.reportLeftPages);
+    }
     const fullPage = moduleRecovery && this.props.fallback === undefined;
     const waiting = Boolean(fullPage && moduleRecovery === 'offline');
     if (fullPage) this.watchFailedPage(error, errorInfo, waiting);
@@ -69,7 +76,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     const leavePage = () => {
       if (window.location.href === failedPage) return false;
       this.stopWatching?.();
-      if (pending) this.reportError(error, errorInfo, 'navigated');
+      if (pending && this.finishReport) {
+        this.leftPages.set(error, { finish: this.finishReport, info: errorInfo });
+        this.finishReport = undefined;
+        window.addEventListener('online', this.reportLeftPages);
+        this.reportLeftPages();
+      }
       this.moduleFailed = false;
       this.handleReset();
       return true;
@@ -98,8 +110,17 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     };
   }
 
-  private reportError(error: Error, errorInfo: ErrorInfo, moduleRecovery?: string) {
-    if (moduleRecovery) this.finishReport?.(moduleRecovery);
+  private reportLeftPages = () => {
+    if (!window.navigator.onLine) return;
+    window.removeEventListener('online', this.reportLeftPages);
+    for (const [error, { finish, info }] of this.leftPages) {
+      this.reportError(error, info, 'navigated', finish);
+    }
+    this.leftPages.clear();
+  };
+
+  private reportError(error: Error, errorInfo: ErrorInfo, moduleRecovery?: string, finish = this.finishReport) {
+    if (moduleRecovery) finish?.(moduleRecovery);
     console.error('Error caught by ErrorBoundary:', error, errorInfo);
 
     if (!wasReported(error)) {
@@ -121,6 +142,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentWillUnmount() {
     this.stopWatching?.();
+    window.removeEventListener('online', this.reportLeftPages);
+    for (const { finish } of this.leftPages.values()) finish('unmounted');
+    this.leftPages.clear();
     this.finishReport?.('unmounted');
   }
 
