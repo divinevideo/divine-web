@@ -171,14 +171,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               <button
                 disabled={this.state.waiting}
                 onClick={this.handleReset}
-                className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:brightness-110 transition-colors"
+                className="flex-1 px-4 py-2 bg-primary text-primary-foreground rounded-md hover:brightness-110 transition-colors disabled:pointer-events-none disabled:opacity-50"
               >
                 Try again
               </button>
               <button
                 disabled={this.state.waiting}
                 onClick={() => window.location.reload()}
-                className="flex-1 px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90 transition-colors"
+                className="flex-1 px-4 py-2 bg-secondary text-secondary-foreground rounded-md hover:bg-secondary/90 transition-colors disabled:pointer-events-none disabled:opacity-50"
               >
                 Reload page
               </button>
