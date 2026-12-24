@@ -1,6 +1,12 @@
+import { markProgressiveUnavailable } from '@/lib/divineMediaUrls';
+import { createExpiringCache } from '@/lib/expiringCache';
+
 const MAX_PRELOAD_BYTES = 8 * 1024 * 1024;
 const PRELOAD_TIMEOUT_MS = 6500;
 const MAX_WARMED_URLS = 40;
+
+const MISSING_RETRY_MS = 10 * 60_000;
+let missing = createExpiringCache<true>(MAX_WARMED_URLS);
 
 const warmedUrls = new Set<string>();
 const bufferingListeners = new Set<(buffering: boolean) => void>();
@@ -79,6 +85,7 @@ export function resetVideoPreloader(): void {
     inFlightController = null;
   }
   warmedUrls.clear();
+  missing = createExpiringCache<true>(MAX_WARMED_URLS);
   bufferingListeners.clear();
   activePlayback = null;
 }
@@ -91,6 +98,7 @@ function shouldSkipWarm(url: string, parentSignal: AbortSignal): boolean {
     isDocumentHidden() ||
     isSaveDataEnabled() ||
     warmedUrls.has(url) ||
+    missing.get(url) ||
     typeof fetch !== 'function'
   );
 }
@@ -148,6 +156,11 @@ async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promi
       signal: controller.signal,
     });
 
+    if (!controller.signal.aborted && (response.status === 404 || response.status === 410)
+      && !response.redirected && /^https:\/\/media\.divine\.video\/[a-f0-9]{64}(?:\.[a-z0-9]+|\/(?:480|720)p\.mp4)?$/i.test(url)) {
+      missing.set(url, true, MISSING_RETRY_MS);
+      markProgressiveUnavailable(url);
+    }
     if (!isWarmableResponse(response)) {
       controller.abort();
       return;

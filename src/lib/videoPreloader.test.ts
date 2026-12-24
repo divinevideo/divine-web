@@ -1,3 +1,4 @@
+import { buildPlaybackUrls } from '@/lib/divineMediaUrls';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isVideoUrlWarmed,
@@ -41,6 +42,7 @@ describe('videoPreloader', () => {
 
   afterEach(() => {
     resetVideoPreloader();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -72,6 +74,34 @@ describe('videoPreloader', () => {
     fetchMock.mockClear();
     await warmVideoUrls([urlA, urlB], controller.signal);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('skips a missing rendition and original on repeated preloads, then tries them again', async () => {
+    vi.useFakeTimers();
+    const original = 'https://media.divine.video/' + 'a'.repeat(64);
+    const rendition = original + '/480p.mp4';
+    const signal = new AbortController().signal;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+    await warmVideoUrls([rendition], signal);
+    expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([original]);
+    await warmVideoUrls([rendition, original], signal);
+    await warmVideoUrls([original], signal);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(isVideoUrlWarmed(original)).toBe(false);
+    vi.advanceTimersByTime(600_001);
+    expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([rendition, original]);
+    await warmVideoUrls([rendition, original], signal);
+    expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([202, 401, 403, 429, 503])('leaves playback and preloading alone after %s', async status => {
+    const original = 'https://media.divine.video/' + 'b'.repeat(64);
+    const rendition = original + '/720p.mp4';
+    const signal = new AbortController().signal;
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
+    await warmVideoUrls([rendition, rendition], signal);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(buildPlaybackUrls(original)).toEqual([rendition, original]);
   });
 
   it('aborts an in-flight preload immediately when the active video starts buffering', async () => {

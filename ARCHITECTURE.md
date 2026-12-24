@@ -482,7 +482,10 @@ The feed warms upcoming progressive videos one request at a time once its active
 player has started, paused, or reached a playback error or age gate. The warmer
 tracks the active playback ID so inline and fullscreen players cannot release each
 other’s requests. Clips that start with HLS only receive an image hint. Video
-warming stops during buffering and respects Save-Data.
+warming stops during buffering and respects Save-Data. When a canonical MP4
+or original returns 404 or 410, the warmer skips that URL for ten minutes.
+A missing rendition also lets playback start with the original. A failed
+preload never stops the player from trying the original.
 Fullscreen mounts only the active clip and its immediate neighbors and
 defers media setup for neighbors until they first become active. With Auto-play
 on, the next clip buffers early so the advance is instant: in fullscreen once
