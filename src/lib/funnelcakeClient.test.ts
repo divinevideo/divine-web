@@ -67,7 +67,7 @@ describe('funnelcakeClient', () => {
   it.each([
     ['/api/videos/private-id', 'videoById'],
     ['/api/users/private-id/collabs', 'userCollabs'],
-    ['/api/videos/bulk', 'bulkVideos'],
+    ['/api/videos/bulk', 'videoById'],
     ['/api/unlisted/private-id', 'other'],
   ])('reports a stable operation name for %s', async (path, operation) => {
     const { funnelcakeRequest } = await import('./funnelcakeClient');
@@ -76,6 +76,34 @@ describe('funnelcakeClient', () => {
     expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.stringContaining('502'), {
       operation, failure: 'http', elapsedMs: expect.any(Number),
     });
+  });
+
+  it('distinguishes a video named bulk from a batch request on the same path', async () => {
+    const { fetchBulkVideos } = await import('./funnelcakeClient');
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 502 }))
+      .mockResolvedValueOnce(new Response(null, { status: 502 }));
+    await expect(fetchVideoById(API_URL, 'bulk')).resolves.toBeNull();
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, expect.any(String),
+      expect.objectContaining({ operation: 'videoById' }));
+    await expect(fetchBulkVideos(API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ statusCode: 502 });
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, expect.any(String),
+      expect.objectContaining({ operation: 'bulkVideos' }));
+  });
+
+  it.each([
+    ['fetchBulkUsers', 'bulkUsers'],
+    ['fetchBulkVideoStats', 'bulkVideoStats'],
+    ['fetchBulkVideos', 'bulkVideos'],
+  ] as const)('records only a response failure for a broken %s envelope', async (name, operation) => {
+    const client = await import('./funnelcakeClient');
+    for (const body of ['null', '{}', '{"users":3,"stats":false,"videos":{}}']) {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(body));
+      await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toThrow();
+    }
+    expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+    expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(3);
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, expect.any(String),
+      expect.objectContaining({ operation, failure: 'invalid-response' }));
   });
 
   it('describes a failed request without copying the identifier or search text', async () => {
