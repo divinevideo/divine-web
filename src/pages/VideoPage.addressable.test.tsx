@@ -135,6 +135,7 @@ describe('VideoPage author-named video links', () => {
 
   beforeEach(async () => {
     document.head.innerHTML = '';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
     await initializeI18n({ force: true, languages: ['en-US'] });
     Element.prototype.scrollIntoView = vi.fn();
     relayEvents.length = 0;
@@ -154,6 +155,7 @@ describe('VideoPage author-named video links', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     client?.clear();
   });
 
@@ -330,6 +332,41 @@ describe('VideoPage author-named video links', () => {
     expect(mockQuery).toHaveBeenCalled();
   });
 
+  it.each(['retained', 'unavailable', 'wrong id', 'conflict'])('verifies a gated replacement against exact event REST (%s)', async mode => {
+    const oldId = 'd'.repeat(64);
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4', age_restricted: true,
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    };
+    mockFetchVideoById.mockResolvedValue(current);
+    const old = videoEvent(mode === 'conflict' ? SQUATTER : AUTHOR, mode === 'wrong id' ? current.id : oldId);
+    old.tags.push(['content-warning', 'flashing-lights']);
+    vi.mocked(fetch).mockResolvedValueOnce(mode === 'unavailable' ? new Response(null, { status: 503 }) : Response.json(old));
+    client = renderAt(`/video/${oldId}`);
+    if (mode !== 'retained') {
+      expect(await screen.findByText('Video not found')).toBeInTheDocument();
+      return;
+    }
+    const card = await screen.findByText(current.id);
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/event/' + oldId), expect.anything());
+    expect(card).toHaveAttribute('data-warnings', 'flashing-lights');
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it('keeps separate regular events with the same d tag independent', async () => {
+    const first = { id: '1'.repeat(64), pubkey: AUTHOR, kind: 22, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4' };
+    const second = { ...first, id: '2'.repeat(64) };
+    mockFetchVideoById.mockResolvedValueOnce({ ...first, age_restricted: true }).mockResolvedValue(second);
+    client = renderAt(`/video/${nip19.noteEncode(first.id)}`);
+    expect(await screen.findByText(first.id)).toHaveAttribute('data-age-restricted', 'true');
+    cleanup();
+    renderAt(`/video/${nip19.noteEncode(second.id)}`, client);
+    expect(await screen.findByText(second.id)).toHaveAttribute('data-age-restricted', 'false');
+  });
+
   it.each(['retained', 'conflict', 'missing', 'failure'])('checks the old event before opening an ungated replacement (%s)', async state => {
     const oldId = 'd'.repeat(64);
     const current = {
@@ -374,6 +411,7 @@ describe('VideoPage author-named video links', () => {
 
   it('plays the current addressable clip returned for a superseded bare event ID without a relay lookup', async () => {
     const oldId = 'd'.repeat(64);
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(videoEvent(AUTHOR, oldId)));
     const newId = 'e'.repeat(64);
     mockFetchVideoById.mockResolvedValue({
       id: newId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,

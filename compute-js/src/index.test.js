@@ -1041,6 +1041,22 @@ describe('author-named video links', () => {
     return response.text();
   }
 
+  it.each([true, false])('withholds a replacement from edge HTML, embeds and previews (cached %s)', async cached => {
+    const oldId = '1'.repeat(64);
+    if (cached) cacheWrongAuthorPage(`page:video:${oldId}`);
+    const fetchSpy = mockFunnelcake(oldId, videoPayload());
+    try {
+      const page = await dispatch(`/video/${oldId}`, 'divine.video', { 'User-Agent': 'Mozilla/5.0' }, []);
+      const html = await page.text();
+      expect(html).not.toContain('Wrong Author Cached Video');
+      expect(html).not.toContain('https://media.example/algae');
+      expect(await crawlerHtml(`/video/${oldId}`)).not.toContain('https://media.example/algae');
+      expect((await dispatch(`/embed/${oldId}`, 'divine.video', {})).status).toBe(404);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('previews an naddr link with the cover of the video it names', async () => {
     const naddr = nip19.naddrEncode({ kind: 34236, pubkey: author, identifier: dTag });
     const fetchSpy = mockFunnelcake(dTag, videoPayload());

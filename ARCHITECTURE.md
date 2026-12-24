@@ -294,12 +294,18 @@ API can also return a current kind 34236 revision by the old event’s author,
 kind and `d` tag. Only non-archive revisions with a tagged HTTPS video source
 qualify. Caption links and image fields cannot establish a match. Feed, relay
 and direct results contribute moderation flags to the query cache by full
-video address, even before the requested address is known. These flags
-follow the same address across ordinary video routes until cache eviction.
+video address, even before the requested address is known. Regular events
+use the event ID. These flags follow the same identity across ordinary video
+routes until cache eviction.
 Only the direct bare-ID lookup may substitute a revision. Before displaying
-an ungated replacement, check the exact event on the relay and retain its
-warnings. A successful empty result leaves the API revision eligible. A
-conflicting address or a failed check prevents substitution. A revision
+a replacement, check `/api/event/{id}` and retain the original warnings,
+including warnings that still apply after age verification. On a 404, check
+the event lookup relays. A successful empty result after a 404 leaves the
+API revision eligible. A conflicting address or failed check prevents
+substitution. Fastly and Cloudflare omit media from HTML, previews and
+embeds for bare hex responses matching neither the event ID nor the d tag.
+Fastly uses a new cache key for bare hex video pages so older cached HTML
+cannot autoplay the unchecked revision. A revision
 without a matching feed row opens on its own, even if fallback rows for a
 removed featured tab are cached. Feed rows,
 relay results, named authors, exact references and pinned archive clips

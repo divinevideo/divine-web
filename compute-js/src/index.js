@@ -1230,6 +1230,14 @@ async function fetchVideoMetadataWithStatus(
       return { status: 'not_found' };
     }
 
+    // Only the SPA verifies the original event's labels before playing a
+    // replacement. Withhold the unverified clip from HTML, OG and embeds.
+    const requestedId = decodeRouteId(videoId);
+    if (!lookup && !isLegacyAlias && /^[0-9a-f]{64}$/i.test(requestedId)
+      && primary.meta.id?.toLowerCase() !== requestedId.toLowerCase() && primary.dTag !== requestedId) {
+      return { status: 'not_found' };
+    }
+
     // A matching d tag identifies an ordinary direct embed, not an origin alias.
     const ordinaryEmbed = !isLegacyAlias && primary.dTag === decodeRouteId(lookupId);
     if (!primary.archive && (!verifyExactEvent || ordinaryEmbed)) return primary;

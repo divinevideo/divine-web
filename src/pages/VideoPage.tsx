@@ -42,6 +42,7 @@ import { buildProfileLinkPath } from '@/lib/profileLinks';
 import { buildListPath, buildPeopleListPath } from '@/lib/eventRouting';
 import { decodeRouteIdentifier, isHex64 } from '@/lib/nostrCoordinates';
 import { matchesVideoTarget, parseVideoRouteId, type VideoRouteTarget } from '@/lib/videoRoute';
+import { videoAddress } from '@/lib/videoAddress';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import { debugLog } from '@/lib/debug';
 import { getVisiblePlaybackCount } from '@/lib/playbackCount';
@@ -60,14 +61,8 @@ function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): numb
 
 type VideoRestrictions = Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'contentWarnings'>;
 
-function getVideoAddressKey(video: VideoRestrictions): string | null {
-  return video.vineId ? `${video.kind}:${video.pubkey}:${video.vineId}` : null;
-}
-
 function isSameVideoOrAddress(a: VideoRestrictions, b: VideoRestrictions): boolean {
-  if (a.id === b.id) return true;
-  const addrA = getVideoAddressKey(a);
-  return addrA !== null && addrA === getVideoAddressKey(b);
+  return a.id === b.id || videoAddress(a) === videoAddress(b);
 }
 
 function mergeKnownRestrictions(
@@ -103,7 +98,7 @@ function useRouteRestrictions({ video, previous, revision, context, rows }: {
     const restrictions = new Map<string, VideoRestrictions>();
     for (const item of [video, previous, revision, ...(context ?? []), ...(rows === context ? [] : rows ?? [])]) {
       if (!item || (!item.ageRestricted && !item.contentWarnings?.length)) continue;
-      const address = getVideoAddressKey(item);
+      const address = videoAddress(item);
       if (!address) continue;
       const known = restrictions.get(address)
         ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]);
@@ -119,7 +114,7 @@ function useRouteRestrictions({ video, previous, revision, context, rows }: {
   }, [client, observed]);
   return useMemo(() => {
     const reconcile = (item: ParsedVideoData) => {
-      const address = getVideoAddressKey(item);
+      const address = videoAddress(item);
       const known = address ? observed.get(address)
         ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]) : undefined;
       return mergeKnownRestrictions(mergeKnownRestrictions(item, previous ?? undefined), known);

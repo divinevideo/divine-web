@@ -4,13 +4,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNostr } from '@nostrify/react';
-import { getContentWarningFields, requiresAgeVerification } from '@/lib/contentWarnings';
+import { getContentWarningFields } from '@/lib/contentWarnings';
 import { getVineId, parseImetaTag } from '@/lib/videoParser';
 import { ArchiveLookupRejectedError, readMediaUrl } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
-import { getFunnelcakeUrl } from '@/config/relays';
+import { getEventLookupRelayUrls, getFunnelcakeUrl } from '@/config/relays';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
 import { useFeaturedTabVideos } from '@/hooks/useFeaturedTabVideos';
@@ -22,6 +22,7 @@ import { videoAddress } from '@/lib/videoAddress';
 import { matchesVideoRoute, matchesVideoTarget, type VideoRouteTarget } from '@/lib/videoRoute';
 import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
 import { isHex64 } from '@/lib/nostrCoordinates';
+import type { NostrEvent } from '@nostrify/nostrify';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import type { SortMode } from '@/types/nostr';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
@@ -61,13 +62,26 @@ async function checkRevisionWarnings(
   videoId: string,
   video: ParsedVideoData,
   signal: AbortSignal,
+  apiUrl: string,
+  relayUrls: string[],
 ): Promise<ParsedVideoData | null> {
-  if (requiresAgeVerification(video)) return video;
+  const id = videoId.toLowerCase();
   const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
-  const events = await nostr.query([{ ids: [videoId.toLowerCase()], limit: 1 }], { signal: lookupSignal });
-  if (lookupSignal.aborted) throw lookupSignal.reason;
-  const original = events.find(event => event.id === videoId.toLowerCase());
-  if (!original) return video;
+  const response = await fetch(`${apiUrl}/api/event/${id}`, { signal: lookupSignal, redirect: 'error' });
+  let original: NostrEvent | undefined;
+  if (response.status === 404) {
+    // Only a definitive miss allows an empty relay lookup to stand. An
+    // unavailable check must not clear a warning on a retained event.
+    if (!relayUrls.length) return null;
+    const events = await nostr.query([{ ids: [id], limit: 1 }], { signal: lookupSignal, relays: relayUrls });
+    if (lookupSignal.aborted) throw lookupSignal.reason;
+    if (!events.length) return video;
+    original = events.find(event => event.id === id);
+  } else if (response.ok) {
+    original = await response.json() as NostrEvent;
+  }
+  if (original?.id !== id || !Array.isArray(original.tags)
+    || !original.tags.every(tag => Array.isArray(tag) && tag.every(field => typeof field === 'string'))) return null;
   if (original.kind !== video.kind || original.pubkey !== video.pubkey || getVineId(original) !== video.vineId) {
     return null;
   }
@@ -649,7 +663,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate };
         if (!distinguishNotFound && videoId === routeTarget.lookupId
           && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags)) {
-          const checked = await checkRevisionWarnings(nostr, videoId, candidate, signal);
+          const relayUrls = getEventLookupRelayUrls({
+            configuredRelayUrls: [...(config.relayUrls ?? [config.relayUrl]), ...(config.customRelayUrls ?? [])],
+            disabledRelayUrls: config.disabledPresetUrls,
+          });
+          const checked = await checkRevisionWarnings(nostr, videoId, candidate, signal, funnelcakeUrl, relayUrls);
           if (checked) return { status: 'matched', video: checked };
         }
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);

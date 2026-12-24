@@ -165,6 +165,7 @@ function injectMetaTags(html: string, meta: PageMeta, url: URL): string {
     videoId
     && path.startsWith('/video/')
     && !isAddressableVideoRoute(safeDecodeURIComponent(videoId))
+    && (!HEX_PUBKEY.test(safeDecodeURIComponent(videoId)) || meta.ogType === 'video.other')
     // The oEmbed API ignores author hints and can resolve another account's d tag.
     && !authorParam(url)
   ) {
@@ -198,6 +199,11 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     if (author && !isAuthorsVideo(payload.event, identifier, author)) {
       return null;
     }
+
+    // The SPA must check the original event's labels before showing a revision.
+    if (!isLegacyAlias && HEX_PUBKEY.test(identifier)
+      && payload.event.id?.toLowerCase() !== identifier.toLowerCase()
+      && payload.event.tags?.find(tag => tag[0] === 'd')?.[1] !== identifier) return null;
 
     // Reconcile archive aliases against the resolved exact-event endpoint so
     // social previews and embeds match the hydrated player's moderation and removal state.
