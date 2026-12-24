@@ -1,3 +1,4 @@
+import { bech32 } from '@scure/base';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NostrEvent } from '@nostrify/nostrify';
 
@@ -109,6 +110,10 @@ describe('fetchZapInvoice', () => {
 describe('resolveZapProviderInfo', () => {
   const PROVIDER_PUBKEY = 'dd'.repeat(32);
   const LNURL = 'lnurl1dp68gurn8ghj7urp0yhx27rpd4cxcefwvdhk6tmvde6hymp0v9kxjcm9tudx4e';
+  const encodeLnurl = (url: string, prefix = 'lnurl') => (
+    bech32.encode(prefix, bech32.toWords(new TextEncoder().encode(url)), false)
+  );
+  const LONGEST_URL = `https://pay.example.com/${'a'.repeat(1248)}`;
 
   it.each([LNURL, LNURL.toUpperCase()])('resolves a bech32 Lightning address in either case', async (lud06) => {
     const callback = 'https://pay.example.com/cb';
@@ -126,7 +131,23 @@ describe('resolveZapProviderInfo', () => {
     expect(fetch).toHaveBeenCalledWith('https://pay.example.com/lnurl/alice', expect.any(Object));
   });
 
-  it.each([`LNURL${LNURL.slice(5)}`, `${LNURL.slice(0, -1)}q`, 'invalid-lnurl'])('rejects malformed bech32 before fetching', async (lud06) => {
+  it('resolves a bech32 Lightning address of 2048 characters', async () => {
+    const lud06 = encodeLnurl(LONGEST_URL);
+    const fetch = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetch);
+
+    expect(lud06).toHaveLength(2048);
+    await resolveZapProviderInfo({ lud06 });
+    expect(fetch).toHaveBeenCalledWith(LONGEST_URL, expect.any(Object));
+  });
+
+  it.each([
+    ['mixed case', `LNURL${LNURL.slice(5)}`],
+    ['a wrong checksum', `${LNURL.slice(0, -1)}q`],
+    ['no bech32 data', 'invalid-lnurl'],
+    ['another prefix', encodeLnurl('https://pay.example.com/lnurl/alice', 'npub')],
+    ['2049 characters', encodeLnurl(`${LONGEST_URL}a`)],
+  ])('rejects a bech32 Lightning address with %s before fetching', async (_problem, lud06) => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
 
