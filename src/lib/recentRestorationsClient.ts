@@ -44,7 +44,7 @@ export async function fetchRecentRestorations(
   page: RestorationPageParam | null,
   signal: AbortSignal,
 ): Promise<RestorationPageRaw> {
-  if (!canAttemptFunnelcake(apiUrl)) {
+  if (!canAttemptFunnelcake(apiUrl, 'feeds')) {
     throw new Error('Funnelcake circuit open');
   }
   const url = new URL(`${apiUrl}/api/videos/recent-restorations`);

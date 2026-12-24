@@ -1,30 +1,36 @@
 // ABOUTME: Circuit breaker and health monitoring for Funnelcake REST API
-// ABOUTME: Tracks failures and provides automatic fallback to WebSocket queries
+// ABOUTME: Tracks failures per endpoint class and provides automatic fallback to WebSocket queries
 
 import { debugLog, debugError } from './debug';
 import { addBreadcrumb, Sentry } from './sentry';
 import type { FunnelcakeHealthStatus } from '@/types/funnelcake';
+import {
+  getFunnelcakeCircuitScope,
+  type FunnelcakeCircuitScope,
+} from './funnelcakeCircuitScope';
+
+export { getFunnelcakeCircuitScope, type FunnelcakeCircuitScope };
 
 // Circuit breaker configuration
 const CIRCUIT_BREAKER_THRESHOLD = 3;  // Open circuit after N consecutive failures
 const CIRCUIT_BREAKER_RESET_MS = 30000;  // Auto-retry after 30 seconds
 
-// In-memory health status (one per API base URL)
-const healthStatusByUrl = new Map<string, FunnelcakeHealthStatus>();
+// In-memory health status (keyed by API base URL + endpoint class)
+const healthStatusByKey = new Map<string, FunnelcakeHealthStatus>();
 
 // The `lastChecked` each claimed, unanswered half-open probe replaced
 const claimedProbes = new Map<string, number>();
 
-/**
- * Get current health status for a Funnelcake API endpoint
- */
-export function getFunnelcakeStatus(apiUrl: string): FunnelcakeHealthStatus {
-  const existing = healthStatusByUrl.get(apiUrl);
+function circuitKey(apiUrl: string, scope: FunnelcakeCircuitScope = 'default'): string {
+  return scope === 'default' ? apiUrl : `${apiUrl}::${scope}`;
+}
+
+function getBucketStatus(key: string): FunnelcakeHealthStatus {
+  const existing = healthStatusByKey.get(key);
   if (existing) {
     return { ...existing };
   }
 
-  // Default status: available, never checked
   return {
     available: true,
     lastChecked: 0,
@@ -32,77 +38,51 @@ export function getFunnelcakeStatus(apiUrl: string): FunnelcakeHealthStatus {
   };
 }
 
-/**
- * Whether a Funnelcake request would currently be allowed, without claiming the
- * half-open probe. Use this during render (e.g. a query's `enabled`); call
- * `isFunnelcakeAvailable` right before making the request.
- */
-export function canAttemptFunnelcake(apiUrl: string): boolean {
-  const status = getFunnelcakeStatus(apiUrl);
+function canAttemptBucket(key: string): boolean {
+  const status = getBucketStatus(key);
   return status.errorCount < CIRCUIT_BREAKER_THRESHOLD
     || Date.now() - status.lastChecked >= CIRCUIT_BREAKER_RESET_MS;
 }
 
-/**
- * Check if Funnelcake API is available (circuit is closed)
- * Returns false if circuit is open (too many failures). Once the cooldown has
- * passed, the first caller claims the single half-open probe, so only call this
- * when a request follows that records its outcome or gives the probe back, as
- * `funnelcakeRequest` and the bulk requests do. Anything else should use `canAttemptFunnelcake`.
- */
-export function isFunnelcakeAvailable(apiUrl: string): boolean {
-  const status = getFunnelcakeStatus(apiUrl);
+function isBucketAvailable(key: string, label: string): boolean {
+  const status = getBucketStatus(key);
 
-  // Circuit is open - check if enough time has passed for retry
   if (status.errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
     const now = Date.now();
     const timeSinceLastCheck = now - status.lastChecked;
     if (timeSinceLastCheck < CIRCUIT_BREAKER_RESET_MS) {
-      debugLog(`[FunnelcakeHealth] Circuit open for ${apiUrl}, waiting ${Math.round((CIRCUIT_BREAKER_RESET_MS - timeSinceLastCheck) / 1000)}s for retry`);
+      debugLog(`[FunnelcakeHealth] Circuit open for ${label}, waiting ${Math.round((CIRCUIT_BREAKER_RESET_MS - timeSinceLastCheck) / 1000)}s for retry`);
       return false;
     }
-    // Enough time has passed, allow a single half-open probe retry and
-    // advance lastChecked so concurrent callers wait for the probe result.
-    claimedProbes.set(apiUrl, status.lastChecked);
-    healthStatusByUrl.set(apiUrl, {
+    claimedProbes.set(key, status.lastChecked);
+    healthStatusByKey.set(key, {
       ...status,
       lastChecked: now,
     });
-    debugLog(`[FunnelcakeHealth] Circuit half-open for ${apiUrl}, allowing retry`);
+    debugLog(`[FunnelcakeHealth] Circuit half-open for ${label}, allowing retry`);
     return true;
   }
 
   return status.available;
 }
 
-/**
- * Give back a claimed half-open probe whose request was cancelled before it
- * said anything about the API, so the next caller can probe straight away.
- * Requests don't carry an owner, so a cancelled request that never claimed the
- * probe can also give it back. Each such cancellation while the probe is out
- * lets one more request through while recovering.
- */
-export function releaseFunnelcakeProbe(apiUrl: string): void {
-  const previousLastChecked = claimedProbes.get(apiUrl);
+function releaseBucketProbe(key: string): void {
+  const previousLastChecked = claimedProbes.get(key);
   if (previousLastChecked === undefined) return;
 
-  claimedProbes.delete(apiUrl);
-  healthStatusByUrl.set(apiUrl, { ...getFunnelcakeStatus(apiUrl), lastChecked: previousLastChecked });
+  claimedProbes.delete(key);
+  healthStatusByKey.set(key, { ...getBucketStatus(key), lastChecked: previousLastChecked });
 }
 
-/**
- * Record a successful Funnelcake API call
- * Resets error count and closes circuit
- */
-export function recordFunnelcakeSuccess(apiUrl: string): void {
-  claimedProbes.delete(apiUrl);
-  const status = getFunnelcakeStatus(apiUrl);
+function resetBucketToHealthy(key: string, label: string): void {
+  claimedProbes.delete(key);
+  const status = getBucketStatus(key);
 
   if (status.errorCount > 0) {
-    debugLog(`[FunnelcakeHealth] Funnelcake recovered for ${apiUrl}, resetting circuit`);
+    debugLog(`[FunnelcakeHealth] Funnelcake recovered for ${label}, resetting circuit`);
   }
 
-  healthStatusByUrl.set(apiUrl, {
+  healthStatusByKey.set(key, {
     available: true,
     lastChecked: Date.now(),
     errorCount: 0,
@@ -110,13 +90,14 @@ export function recordFunnelcakeSuccess(apiUrl: string): void {
   });
 }
 
-/**
- * Record a failed Funnelcake API call
- * Increments error count and may open circuit
- */
-export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
-  claimedProbes.delete(apiUrl);
-  const status = getFunnelcakeStatus(apiUrl);
+function recordBucketFailure(
+  key: string,
+  apiUrl: string,
+  scope: FunnelcakeCircuitScope,
+  error: string,
+): void {
+  claimedProbes.delete(key);
+  const status = getBucketStatus(key);
   const newErrorCount = status.errorCount + 1;
 
   const newStatus: FunnelcakeHealthStatus = {
@@ -126,28 +107,145 @@ export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
     lastError: error,
   };
 
-  healthStatusByUrl.set(apiUrl, newStatus);
+  healthStatusByKey.set(key, newStatus);
+
+  const label = scope === 'default' ? apiUrl : `${apiUrl} (${scope})`;
+  const scopeMeta = scope === 'default' ? {} : { scope };
 
   // Report only the closed -> open transition. Failures before it, and failures
   // while the circuit is already open, still leave a breadcrumb trail.
   if (status.available && !newStatus.available) {
-    debugError(`[FunnelcakeHealth] Circuit opened for ${apiUrl} after ${newErrorCount} failures: ${error}`);
+    debugError(`[FunnelcakeHealth] Circuit opened for ${label} after ${newErrorCount} failures: ${error}`);
     // No errorCount here: the transition always happens at exactly the threshold.
-    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, lastError: error });
-    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, lastError: error } });
+    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, ...scopeMeta, lastError: error });
+    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, ...scopeMeta, lastError: error } });
     return;
   }
 
-  debugLog(`[FunnelcakeHealth] Funnelcake error ${newErrorCount}/${CIRCUIT_BREAKER_THRESHOLD} for ${apiUrl}: ${error}`);
-  addBreadcrumb('Funnelcake API error', 'api', { apiUrl, errorCount: newErrorCount, error });
+  debugLog(`[FunnelcakeHealth] Funnelcake error ${newErrorCount}/${CIRCUIT_BREAKER_THRESHOLD} for ${label}: ${error}`);
+  addBreadcrumb('Funnelcake API error', 'api', { apiUrl, ...scopeMeta, errorCount: newErrorCount, error });
+}
+
+/**
+ * Get current health status for a Funnelcake API endpoint class
+ */
+export function getFunnelcakeStatus(
+  apiUrl: string,
+  scope: FunnelcakeCircuitScope = 'default',
+): FunnelcakeHealthStatus {
+  return getBucketStatus(circuitKey(apiUrl, scope));
+}
+
+/**
+ * Whether a Funnelcake request would currently be allowed, without claiming the
+ * half-open probe. Use this during render (e.g. a query's `enabled`); call
+ * `isFunnelcakeAvailable` right before making the request.
+ */
+export function canAttemptFunnelcake(
+  apiUrl: string,
+  scope: FunnelcakeCircuitScope = 'default',
+): boolean {
+  if (scope !== 'default' && !canAttemptBucket(apiUrl)) {
+    return false;
+  }
+  return canAttemptBucket(circuitKey(apiUrl, scope));
+}
+
+/**
+ * Check if Funnelcake API is available (circuit is closed)
+ * Returns false if circuit is open (too many failures). Once the cooldown has
+ * passed, the first caller claims the single half-open probe, so only call this
+ * when a request follows that records its outcome or gives the probe back, as
+ * `funnelcakeRequest` and the bulk requests do. Anything else should use `canAttemptFunnelcake`.
+ */
+export function isFunnelcakeAvailable(
+  apiUrl: string,
+  scope: FunnelcakeCircuitScope = 'default',
+): boolean {
+  if (scope !== 'default' && getBucketStatus(apiUrl).errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
+    if (!isBucketAvailable(apiUrl, apiUrl)) {
+      return false;
+    }
+  }
+  const key = circuitKey(apiUrl, scope);
+  const label = scope === 'default' ? apiUrl : `${apiUrl} (${scope})`;
+  return isBucketAvailable(key, label);
+}
+
+/**
+ * Give back a claimed half-open probe whose request was cancelled before it
+ * said anything about the API, so the next caller can probe straight away.
+ * Requests don't carry an owner, so a cancelled request that never claimed the
+ * probe can also give it back. Each such cancellation while the probe is out
+ * lets one more request through while recovering.
+ */
+export function releaseFunnelcakeProbe(
+  apiUrl: string,
+  scope: FunnelcakeCircuitScope = 'default',
+): void {
+  releaseBucketProbe(circuitKey(apiUrl, scope));
+  if (scope !== 'default') {
+    releaseBucketProbe(apiUrl);
+  }
+}
+
+/**
+ * Record a successful Funnelcake API call
+ * Resets error count and closes circuit
+ */
+export function recordFunnelcakeSuccess(
+  apiUrl: string,
+  scope: FunnelcakeCircuitScope = 'default',
+): void {
+  const key = circuitKey(apiUrl, scope);
+  const label = scope === 'default' ? apiUrl : `${apiUrl} (${scope})`;
+  resetBucketToHealthy(key, label);
+
+  if (scope !== 'default' && (claimedProbes.has(apiUrl) || getBucketStatus(apiUrl).errorCount > 0)) {
+    resetBucketToHealthy(apiUrl, apiUrl);
+  }
+}
+
+/**
+ * Record a failed Funnelcake API call
+ * Increments error count and may open circuit
+ */
+export function recordFunnelcakeFailure(
+  apiUrl: string,
+  error: string,
+  scope: FunnelcakeCircuitScope = 'default',
+): void {
+  const key = circuitKey(apiUrl, scope);
+  recordBucketFailure(key, apiUrl, scope, error);
+
+  if (scope !== 'default' && claimedProbes.has(apiUrl)) {
+    recordBucketFailure(apiUrl, apiUrl, 'default', error);
+  }
 }
 
 /**
  * Reset circuit breaker state (useful for manual retry or testing)
  */
-export function resetFunnelcakeCircuit(apiUrl: string): void {
-  healthStatusByUrl.delete(apiUrl);
-  claimedProbes.delete(apiUrl);
+export function resetFunnelcakeCircuit(apiUrl: string, scope?: FunnelcakeCircuitScope): void {
+  if (scope) {
+    const key = circuitKey(apiUrl, scope);
+    healthStatusByKey.delete(key);
+    claimedProbes.delete(key);
+    debugLog(`[FunnelcakeHealth] Circuit reset for ${apiUrl} (${scope})`);
+    return;
+  }
+
+  const prefix = `${apiUrl}::`;
+  for (const key of Array.from(healthStatusByKey.keys())) {
+    if (key === apiUrl || key.startsWith(prefix)) {
+      healthStatusByKey.delete(key);
+    }
+  }
+  for (const key of Array.from(claimedProbes.keys())) {
+    if (key === apiUrl || key.startsWith(prefix)) {
+      claimedProbes.delete(key);
+    }
+  }
   debugLog(`[FunnelcakeHealth] Circuit reset for ${apiUrl}`);
 }
 
@@ -155,7 +253,7 @@ export function resetFunnelcakeCircuit(apiUrl: string): void {
  * Reset all circuit breaker states
  */
 export function resetAllFunnelcakeCircuits(): void {
-  healthStatusByUrl.clear();
+  healthStatusByKey.clear();
   claimedProbes.clear();
   debugLog(`[FunnelcakeHealth] All circuits reset`);
 }

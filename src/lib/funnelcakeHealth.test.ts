@@ -18,12 +18,14 @@ vi.mock('./sentry', () => ({
 
 import {
   canAttemptFunnelcake,
+  getFunnelcakeCircuitScope,
   getFunnelcakeStatus,
   isFunnelcakeAvailable,
   recordFunnelcakeFailure,
   recordFunnelcakeSuccess,
   releaseFunnelcakeProbe,
   resetAllFunnelcakeCircuits,
+  resetFunnelcakeCircuit,
 } from './funnelcakeHealth';
 
 describe('funnelcakeHealth circuit breaker Sentry reporting', () => {
@@ -193,5 +195,67 @@ describe('funnelcakeHealth circuit breaker half-open recovery (#815)', () => {
 
     vi.advanceTimersByTime(1);
     expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+  });
+});
+
+describe('funnelcakeHealth endpoint-class scoping', () => {
+  const apiUrl = 'https://api.divine.video';
+
+  beforeEach(() => {
+    resetAllFunnelcakeCircuits();
+    mockAddBreadcrumb.mockReset();
+    mockCaptureMessage.mockReset();
+    mockDebugError.mockReset();
+  });
+
+  it('classifies search, hashtag feeds, users, videos, feeds, and social endpoints into separate scopes', () => {
+    expect(getFunnelcakeCircuitScope('/api/search')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/search/profiles')).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/videos', { tag: 'comedy' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/v2/videos', { tag: 'music' })).toBe('search');
+    expect(getFunnelcakeCircuitScope('/api/videos', { sort: 'trending' })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/v2/videos', { sort: 'recent' })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/users/abc123')).toBe('users');
+    expect(getFunnelcakeCircuitScope('/api/users/bulk')).toBe('users');
+    expect(getFunnelcakeCircuitScope('/api/videos/abc123')).toBe('videos');
+    expect(getFunnelcakeCircuitScope('/api/videos/abc123/stats')).toBe('videos');
+    expect(getFunnelcakeCircuitScope('/api/videos/bulk')).toBe('videos');
+    expect(getFunnelcakeCircuitScope('/api/polls/abc123')).toBe('social');
+    expect(getFunnelcakeCircuitScope('/api/health')).toBe('default');
+  });
+
+  it('isolates search/hashtag outages so user profiles and single-video pages stay on REST', () => {
+    recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+    recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+    recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+
+    expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(false);
+    expect(canAttemptFunnelcake(apiUrl, 'search')).toBe(false);
+
+    // Unrelated endpoint classes stay closed and healthy
+    expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+    expect(canAttemptFunnelcake(apiUrl, 'users')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl, 'feeds')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl, 'social')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl)).toBe(true);
+
+    expect(mockCaptureMessage).toHaveBeenCalledWith('Funnelcake circuit breaker opened', {
+      level: 'warning',
+      extra: { apiUrl, scope: 'search', lastError: 'HTTP 504' },
+    });
+  });
+
+  it('resets all scopes for an apiUrl when resetFunnelcakeCircuit is called without a scope', () => {
+    for (let i = 0; i < 3; i += 1) {
+      recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'search');
+      recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'feeds');
+    }
+    expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(false);
+    expect(isFunnelcakeAvailable(apiUrl, 'feeds')).toBe(false);
+
+    resetFunnelcakeCircuit(apiUrl);
+    expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(true);
+    expect(isFunnelcakeAvailable(apiUrl, 'feeds')).toBe(true);
   });
 });

@@ -31,7 +31,7 @@ async function featuredTabsRequest<T>(
   params: Record<string, string | number | undefined>,
   signal?: AbortSignal
 ): Promise<T> {
-  if (!canAttemptFunnelcake(apiUrl)) {
+  if (!canAttemptFunnelcake(apiUrl, 'feeds')) {
     throw new Error('Funnelcake circuit open');
   }
 

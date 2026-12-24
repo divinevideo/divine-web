@@ -126,7 +126,7 @@ export async function fetchPollSticker({
   signal,
 }: FetchPollStickerOptions): Promise<PollStickerSnapshot | null> {
   const readSignal = AbortSignal.any([signal, AbortSignal.timeout(RELAY_READ_TIMEOUT_MS)]);
-  const tally = isFunnelcakeAvailable(apiUrl) ? serverTally(apiUrl, pollId, signal) : Promise.resolve(null);
+  const tally = isFunnelcakeAvailable(apiUrl, 'social') ? serverTally(apiUrl, pollId, signal) : Promise.resolve(null);
   const ownVotes: NostrFilter[] = viewerPubkey
     ? [{ kinds: [POLL_VOTE_KIND], '#e': [pollId], authors: [viewerPubkey] }]
     : [];

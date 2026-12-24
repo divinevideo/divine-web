@@ -55,7 +55,7 @@ export function useProfileStats(pubkey: string, videos?: ParsedVideoData[]) {
       };
 
       // Try Funnelcake REST API first (much faster than WebSocket)
-      if (isFunnelcakeAvailable(apiUrl)) {
+      if (isFunnelcakeAvailable(apiUrl, 'users')) {
         try {
           debugLog(`[useProfileStats] Using Funnelcake REST API for ${pubkey}`);
 

@@ -102,7 +102,7 @@ export function useProfileJoinedDate(
         return new Date(earliestLoadedVideoTimestamp * 1000);
       }
 
-      if (totalVideoCount > 0 && isFunnelcakeAvailable(apiUrl)) {
+      if (totalVideoCount > 0 && isFunnelcakeAvailable(apiUrl, 'users')) {
         try {
           const oldestVideoOffset = Math.max(totalVideoCount - 1, 0);
           const response = await fetchUserVideos(apiUrl, pubkey, {

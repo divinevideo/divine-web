@@ -201,7 +201,7 @@ export function useSearchUsers(options: UseSearchUsersOptions) {
       const funnelcakeCanSearch = hasFunnelcakeSearchTerms(debouncedQuery);
 
       // Ask the breaker only when a request follows: after an outage, asking claims its one probe
-      if (funnelcakeCanSearch && isFunnelcakeAvailable(apiUrl)) {
+      if (funnelcakeCanSearch && isFunnelcakeAvailable(apiUrl, 'search')) {
         try {
           const apiStartedAt = performance.now();
           const profiles = await searchProfiles(

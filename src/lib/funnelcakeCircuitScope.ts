@@ -1,0 +1,76 @@
+// ABOUTME: Classifies Funnelcake REST API endpoints into isolated circuit-breaker scopes
+// ABOUTME: Keeps slow search/hashtag queries from opening circuits for profile or video reads
+
+/**
+ * Endpoint classes with independent circuit breakers so slow or failing
+ * search/hashtag queries never force unrelated user profiles or video pages
+ * onto slow WebSocket fallbacks.
+ *
+ * `'default'` represents host-wide health (e.g. `/api/health`).
+ */
+export type FunnelcakeCircuitScope =
+  | 'default'
+  | 'feeds'
+  | 'search'
+  | 'users'
+  | 'videos'
+  | 'social';
+
+/**
+ * Classify a Funnelcake API endpoint path (and optional query params) into an
+ * isolated circuit breaker scope.
+ */
+export function getFunnelcakeCircuitScope(
+  endpoint: string,
+  params?: Record<string, string | number | boolean | undefined>,
+): FunnelcakeCircuitScope {
+  const path = endpoint.split('?')[0].replace(/\/+$/, '') || '/';
+
+  if (path === '/api/search' || path.startsWith('/api/search/')) {
+    return 'search';
+  }
+
+  // Tag-filtered video feeds hit heavier hashtag/tag query paths than global
+  // snapshots; isolate them with search so hashtag timeouts cannot trip
+  // profile or single-video reads.
+  if ((path === '/api/videos' || path === '/api/v2/videos') && params?.tag) {
+    return 'search';
+  }
+
+  if (
+    path === '/api/videos/bulk'
+    || path === '/api/videos/stats/bulk'
+    || path.startsWith('/api/event/')
+    || /^\/api\/videos\/[^/]+(?:\/stats)?$/.test(path)
+  ) {
+    return 'videos';
+  }
+
+  if (
+    path === '/api/videos'
+    || path === '/api/v2/videos'
+    || path.startsWith('/api/hashtags')
+    || path.startsWith('/api/categories')
+    || path.startsWith('/api/classic-viners')
+    || path.startsWith('/api/leaderboard')
+    || path.startsWith('/api/recommendations')
+    || path.startsWith('/api/featured')
+    || path.startsWith('/api/restorations')
+  ) {
+    return 'feeds';
+  }
+
+  if (path.startsWith('/api/users')) {
+    return 'users';
+  }
+
+  if (
+    path.startsWith('/api/polls')
+    || path.startsWith('/api/notifications')
+    || path.startsWith('/api/analytics')
+  ) {
+    return 'social';
+  }
+
+  return 'default';
+}
