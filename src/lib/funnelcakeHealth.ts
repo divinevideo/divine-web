@@ -116,7 +116,7 @@ export function recordFunnelcakeSuccess(apiUrl: string): void {
  */
 export function recordFunnelcakeFailure(apiUrl: string, error: string, details?: {
   operation: string;
-  failure: 'timeout' | 'network' | 'http' | 'invalid-json' | 'invalid-response';
+  failure: 'timeout' | 'network' | 'http' | 'invalid-json';
   elapsedMs: number;
 }): void {
   claimedProbes.delete(apiUrl);

@@ -94,30 +94,14 @@ describe('funnelcakeClient', () => {
     ['fetchBulkUsers', 'bulkUsers'],
     ['fetchBulkVideoStats', 'bulkVideoStats'],
     ['fetchBulkVideos', 'bulkVideos'],
-  ] as const)('records only a response failure for a broken %s envelope', async (name, operation) => {
+  ] as const)('labels a JSON parsing error in %s without changing its circuit outcome', async (name, operation) => {
     const client = await import('./funnelcakeClient');
-    for (const body of ['null', '{}', '{"users":3,"stats":false,"videos":{}}']) {
-      vi.mocked(fetch).mockResolvedValueOnce(new Response(body));
-      const response = client[name](API_URL, [TEST_PUBKEY]);
-      if (name === 'fetchBulkVideos') await expect(response).resolves.toMatchObject({ videos: [] });
-      else await expect(response).rejects.toThrow();
-    }
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('not JSON'));
+    await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toThrow();
     expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
-    expect(recordFunnelcakeFailure).toHaveBeenCalledTimes(3);
-    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, expect.any(String),
-      expect.objectContaining({ operation, failure: 'invalid-response' }));
-  });
-
-  it.each([
-    { extra: [], missing: null },
-    { extra: [null, {}, 3], missing: [] },
-  ])('keeps usable video rows in a partial response (%#)', async ({ extra, missing }) => {
-    const { fetchBulkVideos } = await import('./funnelcakeClient');
-    const video = { id: TEST_PUBKEY, title: 'A clip' };
-    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ videos: [video, ...extra], missing }));
-    await expect(fetchBulkVideos(API_URL, [TEST_PUBKEY])).resolves.toMatchObject({ videos: [video], missing: [] });
     expect(recordFunnelcakeFailure).toHaveBeenCalledOnce();
-    expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+    expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.any(String),
+      expect.objectContaining({ operation, failure: 'invalid-json' }));
   });
 
   it('describes a failed request without copying the identifier or search text', async () => {

@@ -81,7 +81,7 @@ function classifyInterruption(
   return { cancelled: abortedByCaller || (!timedOut && isAbortRequestError(err)), timedOut };
 }
 
-type FailureCategory = 'timeout' | 'network' | 'http' | 'invalid-json' | 'invalid-response';
+type FailureCategory = 'timeout' | 'network' | 'http' | 'invalid-json';
 
 function failureDetails(endpoint: string, start: number, failure: FailureCategory, method: 'GET' | 'POST' = 'GET') {
   const path = endpoint.split('?')[0];
@@ -1334,27 +1334,8 @@ export interface FunnelcakeBulkStatsResponse {
 const BULK_USERS_MAX_PUBKEYS = 100;
 const BULK_USERS_MAX_CONCURRENCY = 3;
 
-class InvalidBulkResponse extends Error {}
-
-function validateBulkResponse(data: unknown, field: 'users' | 'stats', pubkeys?: readonly string[]): void {
-  const envelope = data as Record<string, unknown> | null;
-  const rows = envelope?.[field];
-  const validRows = Array.isArray(rows)
-    ? rows.every(row => {
-      if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
-      if (field === 'users') return typeof row.pubkey === 'string' && pubkeys?.includes(row.pubkey);
-      return true;
-    })
-    : field === 'stats' && rows !== null && typeof rows === 'object'
-      && Object.values(rows).every(row => row !== null && typeof row === 'object' && !Array.isArray(row));
-  if (!validRows || (envelope?.missing !== undefined && !Array.isArray(envelope.missing))) {
-    throw new InvalidBulkResponse(`Invalid bulk ${field} response`);
-  }
-}
-
 function bulkFailure(err: unknown, timedOut: boolean): FailureCategory {
   if (timedOut) return 'timeout';
-  if (err instanceof InvalidBulkResponse) return 'invalid-response';
   return err instanceof SyntaxError ? 'invalid-json' : 'network';
 }
 
@@ -1437,7 +1418,6 @@ export async function fetchBulkUsers(
     }
 
     const data = await response.json();
-    validateBulkResponse(data, 'users', pubkeys);
     recordFunnelcakeSuccess(apiUrl);
 
     debugLog(`[FunnelcakeClient] Got ${data.users?.length || 0} users, ${data.missing?.length || 0} missing`);
@@ -1515,7 +1495,6 @@ export async function fetchBulkVideoStats(
     }
 
     const data = await response.json();
-    validateBulkResponse(data, 'stats');
     recordFunnelcakeSuccess(apiUrl);
 
     // Funnelcake returns stats as an object keyed by event ID, e.g.
@@ -1796,23 +1775,10 @@ export async function fetchBulkVideos(
     }
 
     const data = await response.json();
-    combinedSignal.throwIfAborted();
-    // Keep usable metadata for analytics and notifications even if a sibling
-    // row is broken. A partial parse must not close a recovery probe.
-    const rows = Array.isArray(data?.videos) ? data.videos : [];
-    const videos = rows.filter((row: FunnelcakeVideoRaw | null) =>
-      typeof row?.id === 'string' && row.id.length > 0,
-    );
-    if (!Array.isArray(data?.videos) || videos.length !== rows.length
-      || (data.missing !== undefined && !Array.isArray(data.missing))) {
-      recordFunnelcakeFailure(apiUrl, 'Invalid bulk videos response',
-        failureDetails(endpoint, start, 'invalid-response', 'POST'));
-    } else {
-      recordFunnelcakeSuccess(apiUrl);
-    }
+    recordFunnelcakeSuccess(apiUrl);
 
     return {
-      videos,
+      videos: Array.isArray(data?.videos) ? data.videos : [],
       missing: Array.isArray(data?.missing) ? data.missing : [],
       source_event_id: data?.source_event_id ?? null,
     };
