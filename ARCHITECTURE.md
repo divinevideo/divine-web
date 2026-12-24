@@ -1233,8 +1233,23 @@ include enabled primary, configured, custom, and profile relays. Author-less
 discovery keeps the existing ranked configured-relay scope, so public-relay
 lists do not enter Trending or membership badges through this change.
 Membership badges share one recent-lists query across video cards.
-Disabled relays are excluded from list reads and writes. Non-list reads retain
-their existing last-resort primary fallback, matching non-list publication.
+Publication routes exclude disabled relays, including equivalent URL spellings.
+List reads also exclude disabled relays. Non-list reads retain their last-resort
+primary fallback.
+Video view events (kind 22236) go to at most one enabled relay. A Divine main
+relay takes priority, followed by the Divine preset and then a custom main
+relay. The publisher checks for an enabled destination before signing and
+the router checks again before sending. Views pass through
+[`src/lib/viewEventQueue.ts`](./src/lib/viewEventQueue.ts), which sends at most
+one every two seconds, keeps the ten newest waiting, pauses when the relay
+throttles, and sends up to five of the newest at once when the page is hidden. `AppRouter`
+drops waiting and in-flight views as soon as a different sign-in starts.
+A same-account token renewal preserves them. Each observation carries a unique
+`view_id` tag so equal segments sent in one burst receive separate relay
+acknowledgements.
+While the relay is disconnected, a view waits for the connection
+([`src/lib/relaySocket.ts`](./src/lib/relaySocket.ts)) instead of going into the socket's
+buffer, which would send every view already given up on at once.
 [`src/lib/cachedNostr.ts`](./src/lib/cachedNostr.ts) checks matching list
 addresses and event IDs for owner-authored kind-5 deletion requests before
 returning list events. Deletion queries target only returned list addresses

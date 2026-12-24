@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
+import { NPool, type NostrEvent, type NostrFilter } from '@nostrify/nostrify';
 import { buildEventRouter, buildReqRouter, type RoutingContext } from './relayRouting';
 import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
 import { MUTE_LIST_KIND } from '@/hooks/useModeration';
+import { VIEW_EVENT_KIND } from '@/types/video';
 
 const PRESET_ONLY_URL = 'wss://test-preset-only.example.com';
 const CUSTOM_URL = 'wss://custom.example.com';
@@ -71,6 +72,21 @@ describe('buildEventRouter — mute list carve-out', () => {
     expect(targets).toEqual([ctx.relayUrl]);
   });
 
+  it('rejects a mute list when its primary relay is disabled', async () => {
+    const open = vi.fn(() => { throw new Error('unexpected relay connection'); });
+    const pool = new NPool({
+      open,
+      reqRouter: () => new Map(),
+      eventRouter: buildEventRouter({
+        ...ctx,
+        customRelayUrls: [CUSTOM_URL],
+        disabledPresetUrls: [ctx.relayUrl],
+      }),
+    });
+    await expect(pool.event(makeEvent(MUTE_LIST_KIND))).rejects.toThrow(/primary relay/i);
+    expect(open).not.toHaveBeenCalled();
+  });
+
   it('kind 0 fans out to profile relays, not unrelated preset relays', () => {
     const targets = buildEventRouter(ctx)(makeEvent(0));
     expect(targets).not.toContain(PRESET_ONLY_URL);
@@ -120,6 +136,51 @@ describe('buildEventRouter — mute list carve-out', () => {
       undefined,
     );
     expect(targets).toEqual([ctx.relayUrl, CUSTOM_URL, PRESET_ONLY_URL]);
+  });
+
+  it('rejects an ordinary publish when every destination is disabled', async () => {
+    const open = vi.fn(() => { throw new Error('unexpected relay connection'); });
+    const pool = new NPool({
+      open,
+      reqRouter: () => new Map(),
+      eventRouter: buildEventRouter({
+        ...ctx,
+        disabledPresetUrls: [ctx.relayUrl, PRESET_ONLY_URL],
+      }),
+    });
+    await expect(pool.event(makeEvent(1))).rejects.toThrow(/no enabled relay/i);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('excludes a disabled primary from an ordinary publish before a socket exists', () => {
+    const route = buildEventRouter({ ...ctx, disabledPresetUrls: [ctx.relayUrl] });
+    expect(route(makeEvent(1))).toEqual([PRESET_ONLY_URL]);
+  });
+});
+
+describe('buildEventRouter — view events (#826)', () => {
+  const DIVINE_URL = 'wss://relay.divine.video';
+
+  it('drops a view when the disabled preset is also the main relay', () => {
+    const route = buildEventRouter({ ...ctx, relayUrl: DIVINE_URL, disabledPresetUrls: [DIVINE_URL] });
+    expect(() => route(makeEvent(VIEW_EVENT_KIND))).toThrow(/no enabled relay/i);
+  });
+
+  it.each([
+    [DIVINE_URL, `${DIVINE_URL}/`],
+    [`${DIVINE_URL}/`, DIVINE_URL],
+  ])('drops a view when the disabled URL %s and the configured URL %s identify the same relay', (disabled, relayUrl) => {
+    const route = buildEventRouter({ ...ctx, relayUrl, disabledPresetUrls: [disabled] });
+    expect(() => route(makeEvent(VIEW_EVENT_KIND))).toThrow(/no enabled relay/i);
+  });
+
+  it.each([
+    ['a Divine relay', { ...ctx, customRelayUrls: [CUSTOM_URL] }, DIVINE_URL],
+    ['a staging Divine relay', { ...ctx, relayUrl: 'wss://relay.staging.divine.video' }, 'wss://relay.staging.divine.video'],
+    ['another relay', { ...ctx, relayUrl: CUSTOM_URL }, DIVINE_URL],
+    ['another relay with the Divine one turned off', { ...ctx, relayUrl: CUSTOM_URL, disabledPresetUrls: [DIVINE_URL] }, CUSTOM_URL],
+  ])('goes to one relay when the main relay is %s', (_name, routing, expected) => {
+    expect(buildEventRouter(routing)(makeEvent(VIEW_EVENT_KIND))).toEqual([expected]);
   });
 });
 
@@ -183,6 +244,21 @@ describe('buildReqRouter — kind-based routing', () => {
     for (const relay of publishRelays) {
       expect(readRoutes.get(relay) ?? []).toContainEqual(filter);
     }
+  });
+
+  it('excludes a disabled preset alias from complete list reads', () => {
+    const disabled = 'wss://relay.damus.io';
+    const alias = `${disabled}/`;
+    const filter = { kinds: [30005], authors: ['a'.repeat(64)] };
+    const routes = buildReqRouter({
+      ...ctx,
+      customRelayUrls: [alias],
+      disabledPresetUrls: [disabled],
+    })([filter]);
+
+    expect(routes.has(disabled)).toBe(false);
+    expect(routes.has(alias)).toBe(false);
+    expect(routes.get(ctx.relayUrl)).toEqual([filter]);
   });
 
   it('excludes disabled relays from list reads and preserves mixed query filters', () => {

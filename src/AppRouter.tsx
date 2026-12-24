@@ -14,6 +14,7 @@ import { AnalyticsPageTracker } from "./components/AnalyticsPageTracker";
 import { AnalyticsUserTracker } from "./components/AnalyticsUserTracker";
 import { getSubdomainUser } from "./hooks/useSubdomainUser";
 import { useCurrentUser } from "./hooks/useCurrentUser";
+import { useViewEventQueueOwner } from "./hooks/useViewEventQueueOwner";
 import { classifyInvitePath } from "@/lib/chat/invitePath";
 import { ChatInviteProvider } from "@/contexts/ChatInviteProvider";
 import { SsrVideoHandoffFallback, SsrVideoHandoffWatcher } from "@/components/SsrVideoHandoffFallback";
@@ -134,7 +135,9 @@ function RedirectKeepingQuery({ to }: { to: string }) {
 }
 
 export function AppRouter() {
-  const { user, isAuthPending, isRenewingSession } = useCurrentUser();
+  const account = useCurrentUser();
+  const { user, isAuthPending, isRenewingSession } = account;
+  useViewEventQueueOwner(account);
 
   // Treat sign-in that is still loading (a hosted session resolving, or a saved
   // extension login waiting for the extension) as "still determining auth",

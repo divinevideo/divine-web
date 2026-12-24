@@ -4,12 +4,13 @@
 
 import type { NostrEvent, NostrFilter } from '@nostrify/nostrify';
 import { MUTE_LIST_KIND } from '@/hooks/useModeration';
-import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls } from '@/config/relays';
+import { BADGE_RELAYS, PROFILE_RELAYS, getRelayUrls, viewEventRelay } from '@/config/relays';
 import { BADGE_READ_KINDS } from '@/lib/badges';
-import { VIDEO_KINDS } from '@/types/video';
+import { VIDEO_KINDS, VIEW_EVENT_KIND } from '@/types/video';
 import { LIST_KINDS } from '@/lib/listEventDeletions';
 import { isReactionChange } from '@/lib/buildVideoLikeTags';
 import { reactionRelayCandidates, REACTION_RELAY_LIMIT } from '@/lib/reactionRelays';
+import { relayUrlKey } from '@/lib/relayUrlPolicy';
 
 export interface RoutingContext {
   relayUrl: string;
@@ -26,7 +27,7 @@ export type ReqRouter = (filters: NostrFilter[]) => ReadonlyMap<string, NostrFil
 export type EventRouter = (event: NostrEvent) => string[];
 
 function enabledUrls(urls: string[], disabled: ReadonlySet<string>): string[] {
-  return urls.filter((url) => !disabled.has(url));
+  return urls.filter((url) => !disabled.has(relayUrlKey(url)));
 }
 
 function addFilters(
@@ -70,7 +71,7 @@ export function buildReqRouter(ctx: RoutingContext): ReqRouter {
       }
     }
 
-    const disabled = new Set(ctx.disabledPresetUrls ?? []);
+    const disabled = new Set(ctx.disabledPresetUrls?.map(relayUrlKey));
     const profileRelayUrls = enabledUrls(getRelayUrls(PROFILE_RELAYS), disabled);
 
     if (profileRelayFilters.length > 0) {
@@ -130,7 +131,7 @@ export function buildReqRouter(ctx: RoutingContext): ReqRouter {
       }
     }
 
-    if (result.size === 0 && ctx.relayUrl && (!hasListLookup || !disabled.has(ctx.relayUrl))) {
+    if (result.size === 0 && ctx.relayUrl && (!hasListLookup || !disabled.has(relayUrlKey(ctx.relayUrl)))) {
       result.set(ctx.relayUrl, filters);
     }
 
@@ -140,9 +141,15 @@ export function buildReqRouter(ctx: RoutingContext): ReqRouter {
 
 export function buildEventRouter(ctx: RoutingContext): EventRouter {
   return (event) => {
-    const disabled = new Set(ctx.disabledPresetUrls ?? []);
-    const allRelays = new Set<string>([ctx.relayUrl]);
-    const profileRelayUrls = enabledUrls(getRelayUrls(PROFILE_RELAYS), disabled);
+    if (event.kind === VIEW_EVENT_KIND) {
+      const relay = viewEventRelay(ctx.relayUrl, ctx.disabledPresetUrls);
+      if (!relay) throw new Error('No enabled relay for view events');
+      return [relay];
+    }
+    const disabled = new Set(ctx.disabledPresetUrls?.map(relayUrlKey));
+    const isEnabled = (url: string) => !disabled.has(relayUrlKey(url));
+    const allRelays = new Set([ctx.relayUrl].filter(isEnabled));
+    const profileRelayUrls = getRelayUrls(PROFILE_RELAYS).filter(isEnabled);
 
     if (event.kind === 0 || event.kind === 3 || event.kind === 10011) {
       profileRelayUrls.forEach((url) => allRelays.add(url));
@@ -159,10 +166,6 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
       ([name, kind]) => name === 'k' && LIST_KINDS.includes(Number(kind)),
     );
 
-    if ((isListEvent || isListDeletion) && disabled.has(ctx.relayUrl)) {
-      allRelays.delete(ctx.relayUrl);
-    }
-
     if (isListEvent || isListDeletion) {
       profileRelayUrls.forEach((url) => allRelays.add(url));
     }
@@ -170,11 +173,12 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
     // Mute lists must stay primary-relay-only to avoid clobbering a
     // user's populated mute list on public relays where we never read.
     if (event.kind === MUTE_LIST_KIND) {
-      return [...allRelays];
+      if (!isEnabled(ctx.relayUrl)) throw new Error('Enable the primary relay to save the mute list');
+      return [ctx.relayUrl];
     }
 
     for (const url of ctx.customRelayUrls ?? []) {
-      if (!disabled.has(url)) allRelays.add(url);
+      if (isEnabled(url)) allRelays.add(url);
     }
 
     const isProfileOrList =
@@ -186,20 +190,18 @@ export function buildEventRouter(ctx: RoutingContext): EventRouter {
 
     if (!isProfileOrList) {
       for (const { url } of (ctx.presetRelays ?? [])) {
-        if (disabled.has(url)) continue;
+        if (!isEnabled(url)) continue;
         allRelays.add(url);
         if (allRelays.size >= 5) break;
       }
     }
 
     const ranked = pick(ctx, [...allRelays], 5);
-    if (isProfileOrList) {
-      const destinations = Array.from(new Set([...ranked, ...profileRelayUrls]));
-      if ((isListEvent || isListDeletion) && destinations.length === 0) {
-        throw new Error('No enabled relays for lists');
-      }
-      return destinations;
+    const destinations = isProfileOrList ? [...new Set([...ranked, ...profileRelayUrls])] : ranked;
+    // NPool treats an empty write route as success without sending the event.
+    if (destinations.length === 0) {
+      throw new Error(isListEvent || isListDeletion ? 'No enabled relays for lists' : 'No enabled relays for publishing');
     }
-    return ranked;
+    return destinations;
   };
 }

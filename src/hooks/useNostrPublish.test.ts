@@ -1,12 +1,23 @@
 // ABOUTME: Tests for useNostrPublish — sign + relay publish with client tag rules
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { ViewEventPublishQueue } from '@/lib/viewEventQueue';
 import { renderHook, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 
 const mockNostrEvent = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-const config = vi.hoisted(() => ({ disabledPresetUrls: [] as string[] }));
-vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config }) }));
+const mockDebugLog = vi.hoisted(() => vi.fn());
+const config = vi.hoisted(() => ({ relayUrl: 'wss://relay.divine.video', disabledPresetUrls: [] as string[] }));
+const appContext = vi.hoisted(() => ({
+  getConfig: undefined as (() => typeof config) | undefined,
+}));
+vi.mock('@/hooks/useAppContext', () => ({
+  useAppContext: () => ({
+    config: { ...config, disabledPresetUrls: [...config.disabledPresetUrls] },
+    getConfig: appContext.getConfig,
+  }),
+}));
+vi.mock('@/lib/debug', () => ({ debugLog: mockDebugLog }));
 
 const signedEvent = {
   id: 'ab'.repeat(32),
@@ -56,7 +67,9 @@ describe('useNostrPublish', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    config.relayUrl = 'wss://relay.divine.video';
     config.disabledPresetUrls = [];
+    appContext.getConfig = () => config;
     mockNostrEvent.mockResolvedValue(undefined);
     mockSignEvent.mockImplementation(async (partial: {
       kind: number;
@@ -346,5 +359,138 @@ describe('useNostrPublish', () => {
         'relay unavailable'
       );
     });
+
+    expect(console.error).toHaveBeenCalledWith('Failed to publish event:', expect.any(Error));
+  });
+
+  it('uses debugLog instead of console.error and console.log when silent is true', async () => {
+    const relayError = new Error('rate-limited: too many events, slow down');
+    mockNostrEvent.mockRejectedValueOnce(relayError);
+
+    const { result } = renderHook(() => useNostrPublish({ silent: true }), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await expect(result.current.mutateAsync({ kind: 22236, content: '', tags: [] })).rejects.toThrow(
+        'rate-limited'
+      );
+    });
+
+    expect(console.error).not.toHaveBeenCalled();
+    expect(mockDebugLog).toHaveBeenCalledWith('Failed to publish event:', relayError);
+
+    mockDebugLog.mockClear();
+    mockNostrEvent.mockResolvedValueOnce(undefined);
+
+    await act(async () => {
+      await result.current.mutateAsync({ kind: 22236, content: '', tags: [] });
+    });
+
+    expect(console.log).not.toHaveBeenCalled();
+    expect(mockDebugLog).toHaveBeenCalledWith(
+      'Event published successfully:',
+      expect.objectContaining({ id: signedEvent.id }),
+    );
+  });
+
+  it('drops a view without signing when there is no enabled destination', async () => {
+    config.disabledPresetUrls = [config.relayUrl];
+    const { result } = renderHook(() => useNostrPublish({ silent: true }), { wrapper: createWrapper() });
+    const queue = new ViewEventPublishQueue();
+    await act(async () => {
+      const sent = await queue.enqueue(async () => {
+        await result.current.mutateAsync({ kind: 22236, content: '', tags: [] });
+      });
+      expect(sent).toBe(false);
+    });
+    expect(mockSignEvent).not.toHaveBeenCalled();
+    expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
+  it('reads live relay settings before signing a queued view after the caller unmounts', async () => {
+    vi.useFakeTimers();
+    const queue = new ViewEventPublishQueue();
+    const { result, unmount } = renderHook(() => useNostrPublish({ silent: true }), { wrapper: createWrapper() });
+    const publishFromUnmountedPlayer = result.current.mutateAsync;
+
+    await act(async () => {
+      // First view publishes immediately and starts the 2s pacing interval.
+      await expect(queue.enqueue(async (signal) => {
+        await publishFromUnmountedPlayer({ kind: 22236, content: '', tags: [], signal });
+      })).resolves.toBe(true);
+    });
+    expect(mockSignEvent).toHaveBeenCalledTimes(1);
+
+    // Player unmounts on navigation and queues a final view using its old closure.
+    const queuedAfterUnmount = queue.enqueue(async (signal) => {
+      await publishFromUnmountedPlayer({ kind: 22236, content: '', tags: [], signal });
+    });
+    unmount();
+
+    // User disables the sole view relay before the queued item runs.
+    config.disabledPresetUrls = [config.relayUrl];
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(queuedAfterUnmount).resolves.toBe(false);
+    });
+
+    expect(mockSignEvent).toHaveBeenCalledTimes(1);
+    expect(mockNostrEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('never sends an event whose signature arrives after the caller gave up', async () => {
+    const controller = new AbortController();
+    let sign!: (event: typeof signedEvent) => void;
+    mockSignEvent.mockImplementationOnce(() => new Promise((resolve) => { sign = resolve; }));
+    const { result } = renderHook(() => useNostrPublish(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      const publishing = result.current.mutateAsync({ kind: 1, content: 'late', signal: controller.signal } as never);
+      const refused = expect(publishing).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.waitFor(() => expect(mockSignEvent).toHaveBeenCalled());
+      controller.abort();
+      sign(signedEvent);
+      await refused;
+    });
+
+    expect(mockNostrEvent).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting for the relay when the caller gives up, and keeps the signal out of the event", async () => {
+    const controller = new AbortController();
+    const { result } = renderHook(() => useNostrPublish(), { wrapper: createWrapper() });
+
+    await act(async () => {
+      await result.current.mutateAsync({ kind: 1, content: 'hi', signal: controller.signal } as never);
+    });
+
+    expect(mockSignEvent.mock.calls[0][0]).not.toHaveProperty('signal');
+    const { signal } = mockNostrEvent.mock.calls[0][1] as { signal: AbortSignal };
+    expect(signal.aborted).toBe(false);
+    controller.abort();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('never sends queued views whose signatures arrive after the relay throttled another', async () => {
+    const queue = new ViewEventPublishQueue();
+    const signatures: Array<() => void> = [];
+    mockSignEvent.mockImplementation(() => new Promise((resolve) => { signatures.push(() => resolve(signedEvent)); }));
+    mockNostrEvent.mockRejectedValueOnce(new Error('rate-limited: slow down'));
+    const { result } = renderHook(() => useNostrPublish({ silent: true }), { wrapper: createWrapper() });
+
+    await act(async () => {
+      const views = [1, 2, 3].map((n) => queue.enqueue(async (signal) => {
+        await result.current.mutateAsync({ kind: 1, content: `view ${n}`, signal } as never);
+      }));
+      queue.flush();
+      await vi.waitFor(() => expect(signatures).toHaveLength(3));
+      signatures[0]();
+      await expect(views[0]).resolves.toBe(false);
+      signatures.forEach((sign) => sign());
+      await expect(Promise.all(views)).resolves.toEqual([false, false, false]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(mockNostrEvent).toHaveBeenCalledTimes(1);
   });
 });

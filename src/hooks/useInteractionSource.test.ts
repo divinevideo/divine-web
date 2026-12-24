@@ -38,6 +38,21 @@ describe('useInteractionSource', () => {
     expect(result.current.builtInRelayUrls).toEqual(count === 3 ? [PRESETS[1]] : []);
   });
 
+  it('uses fallback read relays after disabling an equivalent primary URL', () => {
+    config.value = {
+      relayUrl: MAIN,
+      relayUrls: [MAIN],
+      customRelayUrls: [`${MAIN}/`],
+      disabledPresetUrls: [MAIN],
+    };
+    const { result } = renderHook(() => useInteractionSource());
+    expect(result.current).toMatchObject({
+      mainRelayUrl: PRESETS[1],
+      otherRelayUrls: [PRESETS[2]],
+      builtInRelayUrls: [],
+    });
+  });
+
   it('asks a built-in relay with the default settings and the main relay off', () => {
     config.value = { relayUrl: MAIN, relayUrls: [MAIN], disabledPresetUrls: [MAIN] };
     const { result } = renderHook(() => useInteractionSource());

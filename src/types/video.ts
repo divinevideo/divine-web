@@ -14,6 +14,9 @@ export const VIDEO_REFERENCE_KINDS = [21, 22, NORMAL_VIDEO_KIND, SHORT_VIDEO_KIN
 
 export const REPOST_KIND = 6;
 
+/** Kind 22236 - Ephemeral video view event (NIP-71 extension) */
+export const VIEW_EVENT_KIND = 22236;
+
 export interface VideoMetadata {
   url: string;
   fallbackUrls?: string[];  // Alternative URLs to try if primary fails

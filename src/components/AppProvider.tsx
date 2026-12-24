@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { useLocalStorage } from '@/hooks/useLocalStorage';
 import { AppContext, type AppConfig, type AppContextType, type Theme } from '@/contexts/AppContext';
@@ -53,6 +53,11 @@ export function AppProvider(props: AppProviderProps) {
   // Recording state (not persisted)
   const [isRecording, setIsRecording] = useState(false);
 
+  // Keep a live ref so async callbacks from unmounted components can read current relay settings.
+  const configRef = useRef(config);
+  configRef.current = config;
+  const getConfig = useCallback(() => configRef.current, []);
+
   // Generic config updater with callback pattern
   const updateConfig = (updater: (currentConfig: AppConfig) => AppConfig) => {
     setConfig(updater);
@@ -60,6 +65,7 @@ export function AppProvider(props: AppProviderProps) {
 
   const appContextValue: AppContextType = {
     config,
+    getConfig,
     updateConfig,
     presetRelays,
     isRecording,
