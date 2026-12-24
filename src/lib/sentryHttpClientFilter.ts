@@ -376,6 +376,15 @@ export function shouldDropHandledServiceHttpClientEvent(event: SentryEventLike):
     return true;
   }
 
+  const method = toSafeString(event.request?.method)?.toUpperCase();
+  if (((method === 'GET' && statusCode === 404) || (method === 'PUT' && statusCode === 409))
+    && hasAutoHttpClientMechanism(event)
+    && parsedUrl.origin === getLightningAddressApiUrl()
+    && parsedUrl.pathname === LIGHTNING_WALLET_PATH
+    && !parsedUrl.search) {
+    return true;
+  }
+
   // The app removes the Lightning address registration of an account marked
   // as a minor and tries again every two minutes until the name server takes
   // it. Two refusals are expected and handled: 401 from a device whose clock

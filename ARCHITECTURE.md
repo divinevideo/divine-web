@@ -805,7 +805,12 @@ which holds no Lightning or network code.
   is the client for the name server's Lightning address API (5 endpoints:
   `GET`/`PUT`/`DELETE /api/lightning/wallet`, `GET /api/lightning/quotes`,
   `POST /api/lightning/quotes/collected`), and
-  `CashuWallet.syncLightningAddress()` uses it. The server hands a payer an
+  `CashuWallet.syncLightningAddress()` uses it. For this wallet endpoint the
+  Sentry HTTP integration defers GET 404 and PUT 409 classification to the
+  client. Only the name server's explicit missing registration and inactive
+  username responses are routine. Unexpected answers throw and the wallet
+  reports the failed step through its existing warning.
+  The server hands a payer an
   invoice from one of the wallet's mints, locked to the wallet key (NUT-20),
   and lists the quote to the account; it never holds the money. The wallet
   registers only durable mints persisted in kind 17375 (never ephemeral
