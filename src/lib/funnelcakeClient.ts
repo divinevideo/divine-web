@@ -1532,7 +1532,7 @@ async function authenticatedFunnelcakeRequest<T>(
   const serializedBody = body === undefined ? undefined : JSON.stringify(body);
 
   const authHeader = method === 'GET' && signal
-    ? await createNip98AuthHeader(signer, url, method, serializedBody, undefined, signal)
+    ? await createNip98AuthHeader(signer, url, method, serializedBody, undefined, { signal })
     : await createNip98AuthHeader(signer, url, method, serializedBody);
   if (!authHeader) {
     throw new FunnelcakeApiError('Failed to create NIP-98 auth header', null);

@@ -32,7 +32,7 @@ async function sha256Hex(body: string): Promise<string> {
  * @param method - HTTP method (GET, POST, etc.)
  * @param body - Exact serialized request body, when present
  * @param expectedPubkey - If supplied, require the signed event to belong to this account
- * @param signal - Skip prompting the signer if a read was cancelled during time sampling
+ * @param options - Cancel before prompting or bound the time spent awaiting approval
  * @returns The full Authorization header value, or null on failure
  */
 export async function createNip98AuthHeader(
@@ -41,8 +41,9 @@ export async function createNip98AuthHeader(
   method: string = 'GET',
   body?: string,
   expectedPubkey?: string,
-  signal?: AbortSignal,
+  options: { signal?: AbortSignal; signingTimeoutMs?: number } = {},
 ): Promise<string | null> {
+  const { signal, signingTimeoutMs } = options;
   if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
   try {
     const normalizedMethod = method.toUpperCase();
@@ -64,7 +65,15 @@ export async function createNip98AuthHeader(
       tags,
       created_at: Math.floor(now / 1000),
     };
-    const signedEvent = await signer.signEvent(template);
+    const signing = signer.signEvent(template);
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    const signedEvent = signingTimeoutMs === undefined ? await signing : await Promise.race([
+      signing,
+      new Promise<null>(resolve => {
+        deadline = setTimeout(() => resolve(null), signingTimeoutMs);
+      }),
+    ]).finally(() => clearTimeout(deadline));
+    if (!signedEvent) return null;
     if (expectedPubkey !== undefined && signedEvent.pubkey !== expectedPubkey) {
       throw new Error('Signer account changed');
     }

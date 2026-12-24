@@ -35,7 +35,7 @@ async function supporterRequest(
   signal?: AbortSignal,
 ) {
   const authorization = method === 'GET' && signal
-    ? await createNip98AuthHeader(signer, url, method, body, undefined, signal)
+    ? await createNip98AuthHeader(signer, url, method, body, undefined, { signal })
     : await createNip98AuthHeader(signer, url, method, body);
   if (!authorization) throw new Error('Supporter authentication failed');
   const signedEvent = JSON.parse(atob(authorization.slice('Nostr '.length))) as { pubkey?: string };

@@ -46,6 +46,18 @@ describe('signed reads on a device with an inaccurate clock', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('gives the signer the full approval window after sampling the clock', async () => {
+    const { fetchAccountEnforcement } = await import('./accountStatus');
+    const pubkey = 'a'.repeat(64);
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => setTimeout(() => resolve(reply()), 1400)));
+    const signer = { signEvent: vi.fn(event => new Promise(resolve => setTimeout(() => resolve(event), 29_000))) };
+    const request = fetchAccountEnforcement('https://api.divine.video', pubkey,
+      signer as unknown as NostrSigner, undefined, async () => Response.json({ pubkey, status: 'active' }));
+    const outcome = expect(request).resolves.toBe('clear');
+    await vi.advanceTimersByTimeAsync(30_400);
+    await outcome;
+  });
+
   it('does not prompt an abandoned account check while another read uses the sample', async () => {
     const { fetchAccountEnforcement } = await import('./accountStatus');
     const { getReadTime } = await import('./nip98Clock');
@@ -77,6 +89,7 @@ describe('signed reads on a device with an inaccurate clock', () => {
 
   it.each([
     ['https://relay.staging.dvines.org', server],
+    ['https://api.preview.divine.video/', server],
     ['https://relay.example.org', local],
   ] as const)('honors the selected API host for both signed reads at %s', async (origin, expected) => {
     vi.stubGlobal('location', new URL('https://alice.dvines.org'));
@@ -85,10 +98,10 @@ describe('signed reads on a device with an inaccurate clock', () => {
     const { createNip98AuthHeader } = await import('./nip98Auth');
     const signer = { signEvent: vi.fn(async event => event) };
     for (const url of [
-      `${getFunnelcakeBaseUrl()}/api/users/test/status`,
-      `${getNotificationsBaseUrl()}/api/users/test/notifications?limit=1`,
+      new URL('/api/users/test/status', getFunnelcakeBaseUrl()).href,
+      new URL('/api/users/test/notifications?limit=1', getNotificationsBaseUrl()).href,
     ]) {
-      expect(new URL(url).origin).toBe(origin);
+      expect(new URL(url).origin).toBe(new URL(origin).origin);
       const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, 'GET');
       expect(JSON.parse(atob(header!.slice(6))).created_at).toBe(expected / 1000);
     }

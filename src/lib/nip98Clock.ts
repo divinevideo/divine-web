@@ -17,7 +17,7 @@ export function isTimedRead(url: string): boolean {
     if (/^\/api\/users\/[^/]+\/(?:notifications|status)$/.test(target.pathname)) {
       // Includes the production, staging and configured first-party aliases.
       return /^(?:api|relay)(?:\.staging)?\.(?:di?vine\.video|dvines\.org)$/.test(target.hostname)
-        || target.origin === import.meta.env.VITE_FUNNELCAKE_API_URL;
+        || target.origin === new URL(API_CONFIG.funnelcake.baseUrl).origin;
     }
     return url === API_CONFIG.supportersService.baseUrl + API_CONFIG.supportersService.endpoints.me;
   } catch {
