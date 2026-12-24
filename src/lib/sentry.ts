@@ -6,7 +6,7 @@ import { useEffect } from 'react';
 import { createRoutesFromChildren, matchRoutes, useLocation, useNavigationType } from 'react-router-dom';
 
 import { getLightningAddressApiUrl } from '@/config/wallet';
-import { isModuleLoadFailure, getRecoveryOutcome } from '@/lib/moduleLoadRecovery';
+import { isModuleLoadFailure, getRecoveryOutcome, RECOVERY_PROBE_PATH } from '@/lib/moduleLoadRecovery';
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
 import {
   getHttpClientEventFingerprint,
@@ -388,6 +388,12 @@ export function initializeSentry() {
 
     // Don't send PII
     beforeSend(event, hint) {
+      // The original import error records the outcome of these handled probes.
+      if (event.request?.method === 'GET'
+        && (event.request.url === RECOVERY_PROBE_PATH || event.request.url === window.location.origin + RECOVERY_PROBE_PATH)
+        && event.exception?.values?.some(value => value.mechanism?.type === 'auto.http.client.fetch')) {
+        return null;
+      }
       if (shouldDropHandledKeyExportHttpClientEvent(event)) {
         return null;
       }

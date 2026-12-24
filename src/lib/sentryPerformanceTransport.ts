@@ -118,8 +118,8 @@ export function deferModuleReport(event: Event, decision: Promise<string | undef
 
 // An online event can land us on a captive portal. Retry the same scrubbed
 // envelope once on the next connection, with no persistent storage.
-function retryOnReconnect(send: () => Promise<unknown>, blockedUntil: () => number, reconnected: boolean) {
-  const expiresAt = Date.now() + 10 * 60_000;
+function retryOnReconnect(send: () => Promise<unknown>, blockedUntil: () => number, reconnected: boolean, expiresAt: number) {
+  if (Date.now() >= expiresAt) return;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
     window.removeEventListener('online', retry);
@@ -138,7 +138,7 @@ function retryOnReconnect(send: () => Promise<unknown>, blockedUntil: () => numb
     stop();
     void send().catch(() => { /* One best-effort retry. */ });
   };
-  const expiry = setTimeout(stop, 10 * 60_000);
+  const expiry = setTimeout(stop, expiresAt - Date.now());
   window.addEventListener('online', retry);
   if (reconnected) retry();
 }
@@ -168,6 +168,14 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
       const moduleRecovery = await decision;
       if (!moduleRecovery) return send(sanitized);
       event.extra = { ...event.extra, moduleRecovery };
+      // An earlier envelope can rate-limit the first send. The SDK silently
+      // drops requests during backoff, so check again after each delay.
+      const expiresAt = Date.now() + 10 * 60_000;
+      while (blockedUntil() > Date.now()) {
+        if (blockedUntil() >= expiresAt) return {};
+        await new Promise(resolve => setTimeout(resolve, blockedUntil() - Date.now()));
+      }
+      if (Date.now() >= expiresAt) return {};
       // A failing fetch can outlast the network transition. Remember an
       // intervening reconnect without issuing concurrent sends.
       let reconnected = false;
@@ -180,7 +188,7 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
         return result;
       } finally {
         window.removeEventListener('online', onReconnect);
-        if (failed) retryOnReconnect(() => send(sanitized), blockedUntil, reconnected);
+        if (failed) retryOnReconnect(() => send(sanitized), blockedUntil, reconnected, expiresAt);
       }
     },
   };

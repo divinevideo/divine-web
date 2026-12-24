@@ -32,6 +32,7 @@ export function isModuleLoadFailure(error: unknown): error is Error {
 }
 
 export const MAX_MANIFEST_FAILURES = 3;
+export const RECOVERY_PROBE_PATH = '/manifest.webmanifest?module-recovery=1';
 
 // An online event can mean only that a network interface came up. Check a
 // small static file before risking the current document on a captive portal.
@@ -41,7 +42,7 @@ export async function canReachApp(signal: AbortSignal, attempts: { failures: num
     if (delay && !signal.aborted) await waitForRetry(delay, signal);
     if (signal.aborted) return false;
     try {
-      const response = await fetch('/manifest.webmanifest', {
+      const response = await fetch(RECOVERY_PROBE_PATH, {
         mode: 'same-origin', credentials: 'omit', redirect: 'error', cache: 'no-store',
         signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
       });

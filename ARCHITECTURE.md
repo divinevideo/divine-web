@@ -40,8 +40,9 @@ until the boundary decides how to recover. This lets the SDK finish a
 background flush while offline. After a network failure or a 5xx response,
 the transport retries the envelope once if another online event arrives
 within ten minutes. A reconnect during the original send also counts.
-The retry respects Sentry’s backoff and expires at
-the same ten-minute deadline. Closing the tab discards a pending report.
+Both sends respect Sentry’s backoff and share the ten-minute deadline.
+Handled manifest probes use a dedicated query parameter so only the
+original import error reports the outcome. Closing the tab discards a pending report.
 Try again waits while offline and
 requests a fresh page when online because React remembers the rejected
 import. Other errors still reset the component tree in place.

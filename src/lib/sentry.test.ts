@@ -56,6 +56,50 @@ describe('initializeSentry', () => {
     sentryMocks.captureException.mockClear();
   });
 
+  it('defers the initial recovery send during another envelope’s SDK backoff', async () => {
+    vi.useFakeTimers();
+    try {
+      const sdk = await vi.importActual<typeof import('@sentry/react')>('@sentry/react');
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const network = vi.fn().mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '30' } }))
+        .mockResolvedValue(new Response(null, { status: 200 }));
+      vi.mocked(makeFetchTransport).mockImplementationOnce(options => sdk.makeFetchTransport(options, network));
+      const recordDroppedEvent = vi.fn();
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent }, false);
+      const headers = { event_id: 'a'.repeat(32), sent_at: new Date().toISOString() };
+      await transport.send([headers, [[{ type: 'event' }, { event_id: headers.event_id }]]]);
+      const event = { event_id: 'b'.repeat(32) };
+      deferModuleReport(event, Promise.resolve('navigated'));
+      const pending = transport.send([{ ...headers, ...event }, [[{ type: 'event' }, event]]]);
+      await vi.advanceTimersByTimeAsync(29999);
+      expect(network).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(network).toHaveBeenCalledTimes(2);
+      expect(recordDroppedEvent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('filters only the automatic same-origin manifest probe error', () => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    initializeSentry();
+    const { beforeSend } = sentryMocks.init.mock.calls[0][0];
+    const probe = '/manifest.webmanifest?module-recovery=1';
+    const report = (url: string, method = 'GET', type = 'auto.http.client.fetch') => beforeSend({
+      request: { url, method },
+      exception: { values: [{ value: 'HTTP Client Error with status code: 503', mechanism: { type } }] },
+    });
+    expect(report(probe)).toBeNull();
+    expect(report(location.origin + probe)).toBeNull();
+    expect(report('https://example.org' + probe)).not.toBeNull();
+    expect(report('/manifest.webmanifest')).not.toBeNull();
+    expect(report(probe, 'POST')).not.toBeNull();
+    expect(report(probe, 'GET', 'generic')).not.toBeNull();
+  });
+
   it.each([200, 503, 0])('remembers reconnects before a pending send settles (%i)', async statusCode => {
     const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
     let finish!: () => void;
