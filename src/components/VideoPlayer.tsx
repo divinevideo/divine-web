@@ -26,7 +26,6 @@ import {
   buildPlaybackUrls,
   isHlsUnavailable,
   isProgressiveRenditionOf,
-  isProgressiveUnavailable,
   markHlsUnavailable,
   markProgressiveUnavailable,
 } from '@/lib/divineMediaUrls';
@@ -41,7 +40,7 @@ import {
   isBunnySelectionCircuitOpen,
   selectBunnyPlaybackPaths,
 } from '@/lib/bunnyPlayback';
-import { clearActiveVideoBuffering, notifyActiveVideoBuffering } from '@/lib/videoPreloader';
+import { clearActiveVideoBuffering, isMissingPreload, notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { isProtectedDivineMediaUrl, useAuthenticatedMediaUrl } from '@/hooks/useAuthenticatedMediaUrl';
 import {
   claimSsrVideoHandoff,
@@ -1561,7 +1560,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       }
 
       const candidate = allUrls[currentUrlIndex];
-      if (!effectiveHlsUrl && candidate && isProgressiveUnavailable(candidate)
+      if (!effectiveHlsUrl && candidate && isMissingPreload(candidate)
         && allUrls.slice(currentUrlIndex + 1).some(url => isProgressiveRenditionOf(candidate, url))) {
         setCurrentUrlIndex(currentUrlIndex + 1);
         return;

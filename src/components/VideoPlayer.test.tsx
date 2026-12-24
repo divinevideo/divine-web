@@ -1790,6 +1790,27 @@ describe('VideoPlayer', () => {
       });
     };
 
+    it('keeps an approved CDN copy when the canonical rendition is missing', async () => {
+      const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
+      const { getCachedBunnyPlaybackPaths, BUNNY_PLAYBACK_HOST } = await import('@/lib/bunnyPlayback');
+      const path = `/${'f4'.repeat(32)}`;
+      const original = `https://media.divine.video${path}`;
+      resetVideoPreloader();
+      const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
+      try {
+        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        expect(fetchMissing).toHaveBeenCalledOnce();
+        vi.mocked(getCachedBunnyPlaybackPaths).mockReturnValueOnce(new Set([`${path}/720p.mp4`]));
+        const srcValues: string[] = [];
+        trackVideoSrc(srcValues);
+        render(<VideoPlayer videoId="cdn-available" src={original} />);
+        await waitFor(() => expect(srcValues[0]).toBe(`https://${BUNNY_PLAYBACK_HOST}${path}/720p.mp4`));
+      } finally {
+        fetchMissing.mockRestore();
+        resetVideoPreloader();
+      }
+    });
+
     it('starts a mounted neighbor on the original if prefetch found the rendition missing', async () => {
       const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
       resetVideoPreloader();

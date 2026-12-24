@@ -83,7 +83,8 @@ describe('videoPreloader', () => {
     const signal = new AbortController().signal;
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
     await warmVideoUrls([rendition], signal);
-    expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([original]);
+    // Selection must still see the rendition to consider alternate hosts.
+    expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([rendition, original]);
     await warmVideoUrls([rendition, original], signal);
     await warmVideoUrls([original], signal);
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -106,6 +107,29 @@ describe('videoPreloader', () => {
     const url = host + 'c'.repeat(64) + path;
     vi.stubGlobal('fetch', vi.fn(async () => ({ status: 404, redirected, ok: false })));
     await warmVideoUrls([url, url], new AbortController().signal);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(buildPlaybackUrls(original)[0]).toBe(original + '/720p.mp4');
+  });
+
+  it('revalidates stale cache entries after a miss expires', async () => {
+    vi.useFakeTimers();
+    const url = 'https://media.divine.video/' + 'de'.repeat(32) + '/720p.mp4';
+    const signal = new AbortController().signal;
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(makeStreamResponse([new Uint8Array(4)], { 'content-type': 'video/mp4' }));
+    vi.stubGlobal('fetch', fetcher);
+    await warmVideoUrls([url], signal);
+    vi.advanceTimersByTime(600_001);
+    await warmVideoUrls([url], signal);
+    expect(fetcher).toHaveBeenLastCalledWith(url, expect.objectContaining({ cache: 'default' }));
+    expect(isVideoUrlWarmed(url)).toBe(true);
+  });
+
+  it('does not treat a differently cased path as the generated rendition', async () => {
+    const original = 'https://media.divine.video/' + 'ea'.repeat(32);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+    await warmVideoUrls([original + '/720P.MP4', original + '/720p.mp4'], new AbortController().signal);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(buildPlaybackUrls(original)[0]).toBe(original + '/720p.mp4');
   });

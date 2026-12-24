@@ -1,4 +1,4 @@
-import { isCanonicalProgressiveOrOriginal, markProgressiveUnavailable } from '@/lib/divineMediaUrls';
+import { isCanonicalProgressiveOrOriginal } from '@/lib/divineMediaUrls';
 import { createExpiringCache } from '@/lib/expiringCache';
 
 const MAX_PRELOAD_BYTES = 8 * 1024 * 1024;
@@ -90,6 +90,11 @@ export function resetVideoPreloader(): void {
   activePlayback = null;
 }
 
+/** Consult the exact URL after the player has included alternate hosts. */
+export function isMissingPreload(url: string): boolean {
+  return missing.get(url) === true;
+}
+
 function shouldSkipWarm(url: string, parentSignal: AbortSignal): boolean {
   return (
     parentSignal.aborted ||
@@ -98,7 +103,7 @@ function shouldSkipWarm(url: string, parentSignal: AbortSignal): boolean {
     isDocumentHidden() ||
     isSaveDataEnabled() ||
     warmedUrls.has(url) ||
-    missing.get(url) ||
+    isMissingPreload(url) ||
     typeof fetch !== 'function'
   );
 }
@@ -148,8 +153,10 @@ async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promi
   const timeoutId = setTimeout(() => controller.abort(), PRELOAD_TIMEOUT_MS);
 
   try {
+    const canonical = isCanonicalProgressiveOrOriginal(url);
     const response = await fetch(url, {
-      cache: 'force-cache',
+      // Revalidate stale responses before remembering another miss.
+      cache: canonical ? 'default' : 'force-cache',
       mode: 'cors',
       credentials: 'same-origin',
       priority: 'low',
@@ -157,9 +164,8 @@ async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promi
     });
 
     if (!controller.signal.aborted && (response.status === 404 || response.status === 410)
-      && !response.redirected && isCanonicalProgressiveOrOriginal(url)) {
+      && !response.redirected && canonical) {
       missing.set(url, true, MISSING_RETRY_MS);
-      markProgressiveUnavailable(url);
     }
     if (!isWarmableResponse(response)) {
       controller.abort();
