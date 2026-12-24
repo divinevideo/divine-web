@@ -55,14 +55,25 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     this.moduleFailed = Boolean(moduleRecovery);
     if (moduleRecovery === 'offline' && this.props.fallback === undefined) {
       const failedPage = window.location.href;
+      // Defer reporting until the transport is online and we know the outcome.
       this.reconnect = () => {
-        if (window.location.href === failedPage && this.props.fallback === undefined) {
-          reloadAfterModuleLoadFailure(error, window);
-        }
+        const outcome = window.location.href === failedPage && this.props.fallback === undefined
+          ? reloadAfterModuleLoadFailure(error, window)
+          : 'navigated';
+        this.reportError(error, errorInfo, outcome);
       };
       window.addEventListener('online', this.reconnect, { once: true });
+    } else {
+      this.reportError(error, errorInfo, moduleRecovery);
     }
 
+    this.setState({
+      error,
+      errorInfo,
+    });
+  }
+
+  private reportError(error: Error, errorInfo: ErrorInfo, moduleRecovery?: string) {
     console.error('Error caught by ErrorBoundary:', error, errorInfo);
 
     if (!wasReported(error)) {
@@ -80,11 +91,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       });
       markReported(error);
     }
-
-    this.setState({
-      error,
-      errorInfo,
-    });
   }
 
   componentWillUnmount() {
@@ -93,7 +99,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   handleReset = () => {
     if (this.moduleFailed) {
-      window.location.reload();
+      if (window.navigator.onLine) window.location.reload();
       return;
     }
     this.setState({

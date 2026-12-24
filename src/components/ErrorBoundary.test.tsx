@@ -99,15 +99,66 @@ describe('ErrorBoundary', () => {
     expect(reporting.captureException).toHaveBeenCalledTimes(2);
   });
 
-  it('recovers when the connection returns to a broken page, once', () => {
-    recovery.reloadAfterModuleLoadFailure.mockReturnValueOnce('offline');
+  it.each(['reloading', 'already-tried'])('reports the reconnect outcome once (%s)', outcome => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValueOnce('offline').mockReturnValueOnce(outcome);
     render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
-    expect(reporting.captureException).toHaveBeenCalledWith(chunkError, expect.objectContaining({
-      moduleRecovery: 'offline',
-    }));
+    expect(reporting.captureException).not.toHaveBeenCalled();
     window.dispatchEvent(new Event('online'));
     window.dispatchEvent(new Event('online'));
     expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2);
+    expect(reporting.captureException).toHaveBeenCalledOnce();
+    expect(reporting.captureException).toHaveBeenCalledWith(chunkError, expect.objectContaining({
+      moduleRecovery: outcome,
+    }));
+  });
+
+  it('keeps the offline document until the browser reconnects', async () => {
+    const actual = await vi.importActual<typeof import('@/lib/moduleLoadRecovery')>('@/lib/moduleLoadRecovery');
+    recovery.reloadAfterModuleLoadFailure.mockImplementation(actual.reloadAfterModuleLoadFailure);
+    const original = window.location;
+    const reload = vi.fn();
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    Object.defineProperty(window, 'location', { configurable: true, value: { href: original.href, reload } });
+    try {
+      render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(reload).not.toHaveBeenCalled();
+      online.mockReturnValue(true);
+      window.dispatchEvent(new Event('online'));
+      window.dispatchEvent(new Event('online'));
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+      sessionStorage.clear();
+    }
+  });
+
+  it('leaves a different page alone when the failed boundary stays mounted', () => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    const original = window.location.href;
+    try {
+      render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+      history.replaceState(null, '', '/other-page');
+      window.dispatchEvent(new Event('online'));
+      expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledOnce();
+      expect(reporting.captureException).toHaveBeenCalledWith(chunkError, expect.objectContaining({
+        moduleRecovery: 'navigated',
+      }));
+    } finally {
+      history.replaceState(null, '', original);
+    }
+  });
+
+  it('resets other render failures in place', () => {
+    let broken = true;
+    function Child() {
+      if (broken) throw new Error('render failed');
+      return <p>Recovered</p>;
+    }
+    render(<ErrorBoundary><Child /></ErrorBoundary>);
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByText('Recovered')).toBeInTheDocument();
   });
 
   it('never reloads a dismissed page or an offline dialog on reconnect', () => {
