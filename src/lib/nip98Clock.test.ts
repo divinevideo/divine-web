@@ -45,6 +45,32 @@ describe('signed reads on a device with an inaccurate clock', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['dvines.org', 'alice.dvines.org', 'dvine.video'])('samples the shared edge on %s', async host => {
+    vi.stubGlobal('location', new URL(`https://${host}`));
+    const { getReadTime } = await import('./nip98Clock');
+    expect(await getReadTime()).toBe(server);
+  });
+
+  it.each(['http://divine.video', 'https://notdvines.org', 'https://divine.video.example.org'])(
+    'uses device time outside the HTTPS app origins (%s)', async origin => {
+      vi.stubGlobal('location', new URL(origin));
+      const { getReadTime } = await import('./nip98Clock');
+      expect(await getReadTime()).toBe(local);
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('discards a reply that predates a sleep during the request', async () => {
+    const { getReadTime } = await import('./nip98Clock');
+    const reading = getReadTime();
+    vi.setSystemTime(local + 180_000);
+    vi.advanceTimersByTime(100);
+    expect(await reading).toBe(local + 180_100);
+    vi.mocked(fetch).mockResolvedValueOnce(reply(server + 180_100));
+    expect(await getReadTime()).toBe(server + 180_100);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('refreshes when the device clock changes and rejects cached answers', async () => {
     const { getReadTime } = await import('./nip98Clock');
     expect(await getReadTime()).toBe(server);

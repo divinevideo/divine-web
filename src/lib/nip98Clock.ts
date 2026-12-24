@@ -12,6 +12,7 @@ export function isTimedRead(url: string): boolean {
 }
 
 async function sampleTime(): Promise<Sample | undefined> {
+  const wallStart = Date.now();
   const start = performance.now();
   try {
     const response = await fetch('/api/auth/time', {
@@ -21,6 +22,9 @@ async function sampleTime(): Promise<Sample | undefined> {
     const server = Number(response.headers.get('X-Divine-Time'));
     const local = Date.now();
     const tick = performance.now();
+    // A suspended device can pause both performance.now() and the timeout.
+    const wallElapsed = local - wallStart;
+    if (wallElapsed < 0 || wallElapsed > CLOCK_TIMEOUT_MS) return;
     if (response.status !== 204 || !Number.isSafeInteger(server)
       || Math.abs(server - local) > MAX_SKEW_MS || tick - start > CLOCK_TIMEOUT_MS
       || Number(response.headers.get('Age')) > 0) return;
@@ -32,7 +36,7 @@ async function sampleTime(): Promise<Sample | undefined> {
 
 export async function getReadTime(): Promise<number> {
   if (typeof location === 'undefined' || location.protocol !== 'https:'
-    || !/(^|\.)di?vine\.video$/.test(location.hostname)) return Date.now();
+    || !/(^|\.)(?:di?vine\.video|dvines\.org)$/.test(location.hostname)) return Date.now();
 
   if (sample) {
     const elapsed = performance.now() - sample.tick;
