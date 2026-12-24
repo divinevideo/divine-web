@@ -31,9 +31,10 @@ If the full page fails while offline, that same recovery runs on reconnect
 only while the failed page is still open. Dialogs never schedule a later reload.
 The offline page disables reload controls and keeps the error until a stable
 reconnect. React may log the error before the boundary catches it, so Sentry
-waits for the boundary’s decision on the original error object before sending. Try again waits while offline and requests a fresh page when
-online because React remembers the rejected import. Other errors still reset
-the component tree in place.
+waits for the boundary's decision on the original error object before
+sending. Try again waits while offline and requests a fresh page when online
+because React remembers the rejected import. Other errors still reset the
+component tree in place.
 Only a failure that reaches a boundary reloads the page. Background prefetches
 and code that handles a failed `import()` itself do not, because a reload would
 discard what the person is typing; that is why there is no global
