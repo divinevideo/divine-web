@@ -3,7 +3,8 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArchiveLookupRejectedError, divineMediaHash } from '@/lib/archiveMedia';
+import { parseImetaTag } from '@/lib/videoParser';
+import { ArchiveLookupRejectedError, readMediaUrl } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
@@ -31,20 +32,19 @@ function isCurrentShortVideoRevision(
   video: ParsedVideoData,
   tags?: string[][],
 ): boolean {
-  try {
-    const media = new URL(video.videoUrl);
-    if (media.protocol !== 'https:' || media.username || media.password) return false;
-    // The parser may also pick up a prose link from the event description.
-    // Require a video path or a content-addressed media blob for substitutions.
-    if (!divineMediaHash(video.videoUrl)) {
-      if (!/\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.pathname)) return false;
-      if (tags && !tags.some(([name, ...fields]) =>
-        ['url', 'imeta', 'r'].includes(name) && fields.some(field => field === video.videoUrl || field === `url ${video.videoUrl}`),
-      )) return false;
-    }
-  } catch {
-    return false;
-  }
+  const media = readMediaUrl(video.videoUrl);
+  if (!media || media.parsed.protocol !== 'https:' || media.parsed.username || media.parsed.password) return false;
+  const videoPath = /\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.parsed.pathname);
+  const bareBlob = media.hash && media.parsed.pathname.toLowerCase() === `/${media.hash}`;
+  if (!videoPath && !bareBlob) return false;
+  // The permissive parser also finds links in captions and other tag fields.
+  // Substitution requires explicit video metadata for the selected URL.
+  if (!tags?.some(tag => {
+    if (tag[0] === 'url') return videoPath && tag[1] === video.videoUrl;
+    const meta = parseImetaTag(tag);
+    if (!meta || meta.url !== video.videoUrl) return false;
+    return meta.mimeType ? /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl$)/i.test(meta.mimeType) : videoPath;
+  })) return false;
   return (apiUrl === 'https://api.divine.video' || apiUrl === 'https://relay.divine.video')
     && !target.address && !target.eventId && !target.legacyAuthor
     && isHex64(target.lookupId)
@@ -618,16 +618,16 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           status: 'not_found', wasRemoved: true,
           ...(!distinguishNotFound && preservedRestrictions && { preservedRestrictions }),
         };
-        if (!routeTarget || isTarget(video)) return { status: 'matched', video };
-        const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
-        if (!distinguishNotFound && videoId === routeTarget.lookupId
-          && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags)) {
-          const sameClip = preservedRestrictions && videoAddress(preservedRestrictions) === videoAddress(video);
+        if (!routeTarget || isTarget(video) || (!distinguishNotFound && videoId === routeTarget.lookupId
+          && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags))) {
+          const sameClip = !distinguishNotFound && preservedRestrictions &&
+            (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
           return {
             status: 'matched',
             video: sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video,
           };
         }
+        const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
         return { status: 'other', video, wasRemoved, preservedRestrictions };
       }
       if (video && isTarget(video)) return { status: 'matched', video };
@@ -651,7 +651,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   const canRetryLookup = lookupError && !isDeterministicLookupError(lookupError);
   const directVideo = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
   const directRevision = singleVideoQuery.data?.status === 'other' ? singleVideoQuery.data.video : null;
-  const directPreservedRestrictions = singleVideoQuery.data?.status === 'other'
+  const directPreservedRestrictions = singleVideoQuery.data && singleVideoQuery.data.status !== 'matched'
     ? (singleVideoQuery.data.preservedRestrictions ?? null)
     : null;
   const directModerationSources = useMemo(
@@ -683,12 +683,14 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   }, [contextVideo, contextVideos, directModerationSources, directVideo, routeTarget]);
   // Keep stricter flags on the cached revision after its feed window changes.
   useEffect(() => {
-    if (!video || !directVideo || video === directVideo || contextVideo || !routeTarget
-      || matchesVideoTarget(directVideo, routeTarget)) return;
+    if (!video || !directVideo || video === directVideo || distinguishNotFound || !routeTarget
+      || (directVideo.id !== video.id && videoAddress(directVideo) !== videoAddress(video))) return;
+    const merged = mergeDuplicateRestrictions(directVideo, video);
+    if (merged === directVideo) return;
     queryClient.setQueryData<SingleVideoLookupResult>(singleVideoQueryKey, current =>
-      current?.status === 'matched' && current.video === directVideo ? { ...current, video } : undefined,
+      current?.status === 'matched' && current.video === directVideo ? { ...current, video: merged } : undefined,
     { updatedAt: singleVideoQuery.dataUpdatedAt });
-  }, [contextVideo, directVideo, queryClient, routeTarget, singleVideoQuery.dataUpdatedAt, singleVideoQueryKey, video]);
+  }, [directVideo, distinguishNotFound, queryClient, routeTarget, singleVideoQuery.dataUpdatedAt, singleVideoQueryKey, video]);
 
   const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {

@@ -47,7 +47,7 @@ export function getPrimaryHlsUrl({ videoUrl, hlsUrl }: Pick<ParsedVideoData, 'vi
  * Format 1: ["imeta", "url https://...", "m video/mp4"] - space-separated key-value
  * Format 2: ["imeta", "url", "https://...", "m", "video/mp4"] - separate elements
  */
-function parseImetaTag(tag: string[]): VideoMetadata | null {
+export function parseImetaTag(tag: string[]): VideoMetadata | null {
   if (tag[0] !== 'imeta') return null;
 
   const metadata: VideoMetadata = { url: '' };

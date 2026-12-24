@@ -435,7 +435,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
-  const rawVideos = funnelcakeVideos || wsVideos;
+  const preserved = standardPlayback.directPreservedRestrictions;
+  const rawVideos = useMemo(() => {
+    const rows = funnelcakeVideos || wsVideos;
+    return !archiveEventId && preserved ? rows?.map(row => mergeKnownRestrictions(row, preserved)) : rows;
+  }, [archiveEventId, funnelcakeVideos, preserved, wsVideos]);
   const isUsingFunnelcakeVideos = Boolean(funnelcakeVideos);
   const knownArchiveRestrictions = useMemo(() => {
     if (!archiveWithRestorationRestrictions) return undefined;
@@ -478,9 +482,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     : (fallbackArchiveVideo || funnelcakeVideo || wsVideo);
   const currentVideo = useMemo(
     () => resolvedCurrentVideo
-      ? mergeKnownRestrictions(resolvedCurrentVideo, knownArchiveRestrictions)
+      ? mergeKnownRestrictions(resolvedCurrentVideo, knownArchiveRestrictions ?? preserved ?? undefined)
       : undefined,
-    [resolvedCurrentVideo, knownArchiveRestrictions],
+    [resolvedCurrentVideo, knownArchiveRestrictions, preserved],
   );
   const hasLookupContext = searchParams.get('source') || (legacyAuthor && isHex64(legacyAuthor));
   const routeShareUrl = currentVideo && (!archiveEventId || hasLookupContext)
