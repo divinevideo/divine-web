@@ -118,7 +118,7 @@ export function deferModuleReport(event: Event, decision: Promise<string | undef
 
 // An online event can land us on a captive portal. Retry the same scrubbed
 // envelope once on the next connection, with no persistent storage.
-function retryOnReconnect(send: () => Promise<unknown>, blockedUntil: () => number) {
+function retryOnReconnect(send: () => Promise<unknown>, blockedUntil: () => number, reconnected: boolean) {
   const expiresAt = Date.now() + 10 * 60_000;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stop = () => {
@@ -140,6 +140,7 @@ function retryOnReconnect(send: () => Promise<unknown>, blockedUntil: () => numb
   };
   const expiry = setTimeout(stop, 10 * 60_000);
   window.addEventListener('online', retry);
+  if (reconnected) retry();
 }
 
 export function makeSentryPerformanceTransport(options: Parameters<typeof makeFetchTransport>[0], sendPerformance: boolean) {
@@ -167,13 +168,19 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
       const moduleRecovery = await decision;
       if (!moduleRecovery) return send(sanitized);
       event.extra = { ...event.extra, moduleRecovery };
+      // A failing fetch can outlast the network transition. Remember an
+      // intervening reconnect without issuing concurrent sends.
+      let reconnected = false;
+      const onReconnect = () => { reconnected = true; };
+      window.addEventListener('online', onReconnect, { once: true });
+      let failed = true;
       try {
         const result = await send(sanitized);
-        if (result.statusCode && result.statusCode >= 500) retryOnReconnect(() => send(sanitized), blockedUntil);
+        failed = (result.statusCode ?? 0) >= 500;
         return result;
-      } catch (error) {
-        retryOnReconnect(() => send(sanitized), blockedUntil);
-        throw error;
+      } finally {
+        window.removeEventListener('online', onReconnect);
+        if (failed) retryOnReconnect(() => send(sanitized), blockedUntil, reconnected);
       }
     },
   };

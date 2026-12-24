@@ -56,6 +56,29 @@ describe('initializeSentry', () => {
     sentryMocks.captureException.mockClear();
   });
 
+  it.each([200, 503, 0])('remembers reconnects before a pending send settles (%i)', async statusCode => {
+    const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+    let finish!: () => void;
+    const send = vi.fn().mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finish = () => statusCode ? resolve({ statusCode }) : reject(new TypeError('Disconnected'));
+    })).mockResolvedValue({ statusCode: 200 });
+    vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
+    const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+    const event = { event_id: 'a'.repeat(32) };
+    deferModuleReport(event, Promise.resolve('navigated'));
+    const pending = transport.send([{ event_id: event.event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
+    await Promise.resolve();
+    expect(send).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+    finish();
+    if (statusCode) await pending;
+    else await expect(pending).rejects.toThrow('Disconnected');
+    expect(send).toHaveBeenCalledTimes(statusCode === 200 ? 1 : 2);
+    window.dispatchEvent(new Event('online'));
+    expect(send).toHaveBeenCalledTimes(statusCode === 200 ? 1 : 2);
+  });
+
   it.each([30, 700])('honors a %i second Sentry backoff and the ten-minute report expiry', async seconds => {
     vi.useFakeTimers();
     try {
