@@ -74,14 +74,15 @@ function buildPage({ headTags, content, shell }) {
     <div id="root">
       <div class="prerender-page min-h-screen flex flex-col bg-background">
         <!-- Header -->
-        <nav class="fixed top-0 left-0 right-0 z-50 bg-brand-dark-green border-b border-brand-green" style="background:#07241B;border-bottom:1px solid #27C58B;">
+        <nav class="sticky top-0 z-50 shrink-0 bg-brand-dark-green border-b border-brand-green" style="background:#07241B;border-bottom:1px solid #27C58B;">
           <div class="container mx-auto px-4">
-            <div class="flex items-center justify-between h-16">
+            <div class="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
               <a href="/"><img src="/divine-logo.svg" alt="Divine" style="height:20px;"></a>
-              <div class="flex items-center gap-8">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2 md:gap-x-8">
                 <a href="https://about.divine.video/" style="color:#F9F7F6;font-size:14px;">About</a>
                 <a href="https://about.divine.video/blog/" style="color:#F9F7F6;font-size:14px;">Blog</a>
                 <a href="https://about.divine.video/faqs/" style="color:#F9F7F6;font-size:14px;">FAQ</a>
+                <a href="https://tv.divine.video" target="_blank" rel="noopener noreferrer" style="color:#F9F7F6;font-size:14px;">Divine TV</a>
                 <a href="/discovery" style="background:#27C58B;color:white;padding:8px 16px;border-radius:9999px;font-size:14px;font-weight:600;text-decoration:none;">Try it</a>
               </div>
             </div>
@@ -89,7 +90,7 @@ function buildPage({ headTags, content, shell }) {
         </nav>
 
         <!-- Content -->
-        <div class="flex-1 pt-16">
+        <div class="flex-1">
           <div class="container mx-auto px-4 py-8 max-w-4xl">
             ${content}
           </div>

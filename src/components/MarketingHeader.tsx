@@ -3,6 +3,7 @@
 
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { DIVINE_TV_URL } from "@/config/divineServices";
 
 export function MarketingHeader() {
   const { t } = useTranslation();
@@ -45,6 +46,14 @@ export function MarketingHeader() {
               className="text-sm font-medium text-brand-off-white hover:text-brand-green transition-colors"
             >
               In the News
+            </a>
+            <a
+              href={DIVINE_TV_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-sm font-medium text-brand-off-white hover:text-brand-green transition-colors"
+            >
+              Divine TV
             </a>
             <Link
               to="/merch"

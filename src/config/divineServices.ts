@@ -8,11 +8,15 @@ import {
   Pulse,
   SealCheck,
   ShareNetwork,
+  Television,
   type Icon,
 } from '@phosphor-icons/react';
 
+export const DIVINE_TV_URL = 'https://tv.divine.video';
+
 export type DivineServiceId =
   | 'space'
+  | 'tv'
   | 'sounds'
   | 'badges'
   | 'crossposter'
@@ -32,6 +36,12 @@ export const DIVINE_SERVICES: DivineService[] = [
     name: 'Divine Space',
     url: 'https://divine.space',
     icon: HouseLine,
+  },
+  {
+    id: 'tv',
+    name: 'Divine TV',
+    url: DIVINE_TV_URL,
+    icon: Television,
   },
   {
     id: 'sounds',

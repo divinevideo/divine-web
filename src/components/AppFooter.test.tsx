@@ -77,4 +77,19 @@ describe('AppFooter', () => {
     );
   });
 
+  it('renders links to Services and Divine TV', () => {
+    render(
+      <MemoryRouter>
+        <AppFooter />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'nav.services' })).toHaveAttribute('href', '/services');
+    const tvLink = screen.getByRole('link', { name: 'Divine TV' });
+    expect(tvLink).toHaveAttribute('href', 'https://tv.divine.video');
+    expect(tvLink).toHaveAttribute('target', '_blank');
+    expect(tvLink).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    expect(tvLink).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
+  });
+
 });
