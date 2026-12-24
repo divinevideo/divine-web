@@ -1,6 +1,6 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
 import { trackError } from '@/lib/analytics';
-import { beginRecoveryReport, canReachApp, reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
+import { beginRecoveryReport, canReachApp, MAX_MANIFEST_FAILURES, reloadAfterModuleLoadFailure } from '@/lib/moduleLoadRecovery';
 import { captureException } from '@/lib/sentry';
 import { releaseSsrVideoHandoff } from '@/lib/ssrVideoHandoff';
 
@@ -22,7 +22,7 @@ interface ErrorBoundaryProps {
 const reportedErrors = new WeakSet<object>();
 // A cached rejection can reappear on Forward even after its report was sent.
 // Remember whether that error still needs a probe or is manual-only.
-const offlinePages = new WeakMap<Error, 'offline' | 'unreachable'>();
+const offlinePages = new WeakMap<Error, { failures: number }>();
 
 /** Primitive throws can't go in a WeakSet, so they always count as unreported. */
 function wasReported(error: unknown): boolean {
@@ -58,7 +58,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     releaseSsrVideoHandoff();
-    const cached = this.props.fallback === undefined ? offlinePages.get(error) : undefined;
+    const attempts = this.props.fallback === undefined ? offlinePages.get(error) : undefined;
+    const cached = attempts && (attempts.failures >= MAX_MANIFEST_FAILURES ? 'unreachable' : 'offline');
     const moduleRecovery = cached ?? reloadAfterModuleLoadFailure(error, window);
     this.moduleFailed = Boolean(moduleRecovery);
     // React.lazy rethrows the same error when Forward reopens a failed page.
@@ -70,7 +71,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
     const fullPage = moduleRecovery && this.props.fallback === undefined;
     const pending = Boolean(fullPage && moduleRecovery === 'offline');
-    if (pending) offlinePages.set(error, 'offline');
+    if (pending && !attempts) offlinePages.set(error, { failures: 0 });
     const waiting = pending || (cached === 'unreachable' && !window.navigator.onLine);
     if (fullPage) this.watchFailedPage(error, errorInfo, pending, cached === 'offline');
     if (!pending) this.reportError(error, errorInfo, moduleRecovery);
@@ -79,6 +80,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   private watchFailedPage(error: Error, errorInfo: ErrorInfo, pending: boolean, revisiting: boolean) {
     const failedPage = window.location.href;
+    const attempts = offlinePages.get(error);
     const leavePage = () => {
       if (window.location.href === failedPage) return false;
       this.stopWatching?.();
@@ -100,17 +102,16 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     };
     const online = async () => {
       if (leavePage() || !window.navigator.onLine || probe) return;
-      if (pending && this.props.fallback === undefined) {
+      if (pending && attempts && this.props.fallback === undefined) {
         const controller = new AbortController();
         probe = controller;
-        const ready = await canReachApp(controller.signal);
+        const ready = await canReachApp(controller.signal, attempts);
         if (controller.signal.aborted) return;
         probe = undefined;
         if (leavePage() || !window.navigator.onLine) return;
         const outcome = ready ? reloadAfterModuleLoadFailure(error, window) : 'unreachable';
         if (outcome === 'offline') return;
         if (ready) offlinePages.delete(error);
-        else offlinePages.set(error, 'unreachable');
         pending = false;
         this.reportError(error, errorInfo, outcome);
       }

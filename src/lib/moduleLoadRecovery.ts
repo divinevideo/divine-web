@@ -31,10 +31,13 @@ export function isModuleLoadFailure(error: unknown): error is Error {
     || STYLESHEET_LOAD_FAILURE.test(error.message);
 }
 
+export const MAX_MANIFEST_FAILURES = 3;
+
 // An online event can mean only that a network interface came up. Check a
 // small static file before risking the current document on a captive portal.
-export async function canReachApp(signal: AbortSignal): Promise<boolean> {
+export async function canReachApp(signal: AbortSignal, attempts: { failures: number }): Promise<boolean> {
   for (const delay of [0, 2000, 4000]) {
+    if (attempts.failures >= MAX_MANIFEST_FAILURES) return false;
     if (delay && !signal.aborted) await waitForRetry(delay, signal);
     if (signal.aborted) return false;
     try {
@@ -46,6 +49,8 @@ export async function canReachApp(signal: AbortSignal): Promise<boolean> {
     } catch {
       // Offline, slow response or the network returned a login page.
     }
+    if (signal.aborted) return false;
+    attempts.failures++;
   }
   return false;
 }

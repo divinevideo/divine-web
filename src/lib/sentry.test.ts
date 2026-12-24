@@ -56,6 +56,28 @@ describe('initializeSentry', () => {
     sentryMocks.captureException.mockClear();
   });
 
+  it.each([30, 700])('honors a %i second Sentry backoff and the ten-minute report expiry', async seconds => {
+    vi.useFakeTimers();
+    try {
+      const { deferModuleReport, makeSentryPerformanceTransport } = await import('./sentryPerformanceTransport');
+      const send = vi.fn().mockResolvedValueOnce({ statusCode: 503, headers: { 'retry-after': String(seconds) } })
+        .mockResolvedValue({ statusCode: 200 });
+      vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
+      const transport = makeSentryPerformanceTransport({ url: 'https://example.org', recordDroppedEvent: vi.fn() }, false);
+      const event = { event_id: 'a'.repeat(32) };
+      deferModuleReport(event, Promise.resolve('navigated'));
+      await transport.send([{ event_id: event.event_id, sent_at: new Date().toISOString() }, [[{ type: 'event' }, event]]]);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(seconds * 1000 - 1);
+      expect(send).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      window.dispatchEvent(new Event('online'));
+      expect(send).toHaveBeenCalledTimes(seconds < 600 ? 2 : 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('delivers one decision after React logs an offline rejection, including after Back and Forward', async () => {
     vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
     vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');

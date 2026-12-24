@@ -1,3 +1,4 @@
+import { disabledUntil, updateRateLimits } from '@sentry/core';
 import { makeFetchTransport } from '@sentry/react';
 import type { DynamicSamplingContext, Envelope, EnvelopeItem, Event, SpanJSON } from '@sentry/core';
 
@@ -117,17 +118,28 @@ export function deferModuleReport(event: Event, decision: Promise<string | undef
 
 // An online event can land us on a captive portal. Retry the same scrubbed
 // envelope once on the next connection, with no persistent storage.
-function retryOnReconnect(transport: ReturnType<typeof makeFetchTransport>, envelope: Envelope) {
-  const retry = async () => {
+function retryOnReconnect(send: () => Promise<unknown>, blockedUntil: () => number) {
+  const expiresAt = Date.now() + 10 * 60_000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    window.removeEventListener('online', retry);
+    clearTimeout(timer);
     clearTimeout(expiry);
-    try {
-      await transport.send(envelope);
-    } catch {
-      // Best effort. Never recurse into another retry.
-    }
   };
-  const expiry = setTimeout(() => window.removeEventListener('online', retry), 10 * 60_000);
-  window.addEventListener('online', retry, { once: true });
+  const retry = () => {
+    if (Date.now() >= expiresAt) return stop();
+    if (!navigator.onLine) return;
+    clearTimeout(timer);
+    const delay = blockedUntil() - Date.now();
+    if (delay > 0) {
+      timer = setTimeout(retry, Math.min(delay, 10 * 60_000));
+      return;
+    }
+    stop();
+    void send().catch(() => { /* One best-effort retry. */ });
+  };
+  const expiry = setTimeout(stop, 10 * 60_000);
+  window.addEventListener('online', retry);
 }
 
 export function makeSentryPerformanceTransport(options: Parameters<typeof makeFetchTransport>[0], sendPerformance: boolean) {
@@ -135,6 +147,15 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
     ...options,
     fetchOptions: { ...options.fetchOptions, referrerPolicy: 'no-referrer' },
   });
+  // Mirror the fetch transport's SDK backoff across responses, including
+  // rate limits received on other envelopes while a retry is pending.
+  let limits = {};
+  const blockedUntil = () => disabledUntil(limits, 'error');
+  const send = async (envelope: Envelope) => {
+    const result = await transport.send(envelope);
+    limits = updateRateLimits(limits, result);
+    return result;
+  };
   return {
     ...transport,
     async send(envelope: Envelope) {
@@ -142,16 +163,16 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
       if (!sanitized) return {};
       const event = sanitized[1].find(([item]) => item.type === 'event')?.[1] as Event | undefined;
       const decision = event && pendingReports.get(event);
-      if (!event || !decision) return transport.send(sanitized);
+      if (!event || !decision) return send(sanitized);
       const moduleRecovery = await decision;
-      if (!moduleRecovery) return transport.send(sanitized);
+      if (!moduleRecovery) return send(sanitized);
       event.extra = { ...event.extra, moduleRecovery };
       try {
-        const result = await transport.send(sanitized);
-        if (result.statusCode && result.statusCode >= 500) retryOnReconnect(transport, sanitized);
+        const result = await send(sanitized);
+        if (result.statusCode && result.statusCode >= 500) retryOnReconnect(() => send(sanitized), blockedUntil);
         return result;
       } catch (error) {
-        retryOnReconnect(transport, sanitized);
+        retryOnReconnect(() => send(sanitized), blockedUntil);
         throw error;
       }
     },

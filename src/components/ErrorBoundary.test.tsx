@@ -145,6 +145,22 @@ describe('ErrorBoundary', () => {
     expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(2);
   });
 
+  it('counts completed checks across disconnects before enabling manual retry', async () => {
+    vi.useFakeTimers();
+    vi.mocked(fetch).mockRejectedValue(new TypeError('unreachable'));
+    recovery.reloadAfterModuleLoadFailure.mockReturnValue('offline');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (attempt > 1) fireEvent(window, new Event('offline'));
+      fireEvent(window, new Event('online'));
+      await act(async () => vi.advanceTimersByTimeAsync(0));
+      expect(fetch).toHaveBeenCalledTimes(attempt);
+    }
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it('offers manual recovery without spending the automatic attempt after three failed checks', async () => {
     vi.useFakeTimers();
     vi.mocked(fetch).mockRejectedValue(new TypeError('unreachable'));
