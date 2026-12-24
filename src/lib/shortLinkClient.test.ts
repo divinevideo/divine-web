@@ -69,6 +69,8 @@ describe('ShortLinkClient', () => {
   });
 
   it('ignores a late 503 after the request was cancelled', async () => {
+    vi.resetModules();
+    const { ShortLinkClient } = await import('@/lib/shortLinkClient');
     const fetcher = vi.fn()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce(mapping());
