@@ -578,7 +578,7 @@ export function AppSidebar({ className }: { className?: string }) {
                 href={DIVINE_TV_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="transition-colors hover:text-primary"
+                className="rounded-sm transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 Divine TV
               </a>
