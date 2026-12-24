@@ -81,7 +81,7 @@ function classifyInterruption(
   return { cancelled: abortedByCaller || (!timedOut && isAbortRequestError(err)), timedOut };
 }
 
-type FailureCategory = 'timeout' | 'network' | 'http' | 'invalid-json';
+type FailureCategory = 'timeout' | 'network' | 'http' | 'invalid-json' | 'invalid-response';
 
 function failureDetails(endpoint: string, start: number, failure: FailureCategory, method: 'GET' | 'POST' = 'GET') {
   const path = endpoint.split('?')[0];
@@ -1334,8 +1334,9 @@ export interface FunnelcakeBulkStatsResponse {
 const BULK_USERS_MAX_PUBKEYS = 100;
 const BULK_USERS_MAX_CONCURRENCY = 3;
 
-function bulkFailure(err: unknown, timedOut: boolean): FailureCategory {
+function bulkFailure(err: unknown, timedOut: boolean, decoded: boolean): FailureCategory {
   if (timedOut) return 'timeout';
+  if (decoded) return 'invalid-response';
   return err instanceof SyntaxError ? 'invalid-json' : 'network';
 }
 
@@ -1399,6 +1400,7 @@ export async function fetchBulkUsers(
     ? AbortSignal.any([signal, timeoutSignal])
     : timeoutSignal;
 
+  let decoded = false;
   try {
     const response = await fetch(`${apiUrl}${endpoint}`, {
       method: 'POST',
@@ -1418,14 +1420,13 @@ export async function fetchBulkUsers(
     }
 
     const data = await response.json();
+    decoded = true;
+
+    const users = data.users || [];
+    const missing = data.missing || [];
+    debugLog(`[FunnelcakeClient] Got ${users.length} users, ${missing.length} missing`);
     recordFunnelcakeSuccess(apiUrl);
-
-    debugLog(`[FunnelcakeClient] Got ${data.users?.length || 0} users, ${data.missing?.length || 0} missing`);
-
-    return {
-      users: data.users || [],
-      missing: data.missing || [],
-    };
+    return { users, missing };
   } catch (err) {
     const { cancelled, timedOut } = classifyInterruption(
       err, { caller: signal, timeout: timeoutSignal, combined: combinedSignal },
@@ -1440,7 +1441,7 @@ export async function fetchBulkUsers(
     }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
-    const failure = bulkFailure(err, timedOut);
+    const failure = bulkFailure(err, timedOut, decoded);
     recordFunnelcakeFailure(apiUrl, message, failureDetails(endpoint, start, failure, 'POST'));
     debugError(`[FunnelcakeClient] fetchBulkUsers failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
@@ -1476,6 +1477,7 @@ export async function fetchBulkVideoStats(
     ? AbortSignal.any([signal, timeoutSignal])
     : timeoutSignal;
 
+  let decoded = false;
   try {
     const response = await fetch(`${apiUrl}${endpoint}`, {
       method: 'POST',
@@ -1495,7 +1497,7 @@ export async function fetchBulkVideoStats(
     }
 
     const data = await response.json();
-    recordFunnelcakeSuccess(apiUrl);
+    decoded = true;
 
     // Funnelcake returns stats as an object keyed by event ID, e.g.
     // { "stats": { "eventId1": { views: 3, ... }, ... } }
@@ -1510,6 +1512,7 @@ export async function fetchBulkVideoStats(
 
     debugLog(`[FunnelcakeClient] Got ${statsArray.length} stats, ${data.missing?.length || 0} missing`);
 
+    recordFunnelcakeSuccess(apiUrl);
     return {
       stats: statsArray,
       missing: data.missing || [],
@@ -1528,7 +1531,7 @@ export async function fetchBulkVideoStats(
     }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
-    const failure = bulkFailure(err, timedOut);
+    const failure = bulkFailure(err, timedOut, decoded);
     recordFunnelcakeFailure(apiUrl, message, failureDetails(endpoint, start, failure, 'POST'));
     debugError(`[FunnelcakeClient] fetchBulkVideoStats failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
@@ -1756,6 +1759,7 @@ export async function fetchBulkVideos(
     ? AbortSignal.any([signal, timeoutSignal])
     : timeoutSignal;
 
+  let decoded = false;
   try {
     const response = await fetch(`${apiUrl}${endpoint}`, {
       method: 'POST',
@@ -1775,8 +1779,9 @@ export async function fetchBulkVideos(
     }
 
     const data = await response.json();
-    recordFunnelcakeSuccess(apiUrl);
+    decoded = true;
 
+    recordFunnelcakeSuccess(apiUrl);
     return {
       videos: Array.isArray(data?.videos) ? data.videos : [],
       missing: Array.isArray(data?.missing) ? data.missing : [],
@@ -1793,7 +1798,7 @@ export async function fetchBulkVideos(
     }
 
     const message = err instanceof Error ? err.message : 'Unknown error';
-    const failure = bulkFailure(err, timedOut);
+    const failure = bulkFailure(err, timedOut, decoded);
     recordFunnelcakeFailure(apiUrl, message, failureDetails(endpoint, start, failure, 'POST'));
     debugError(`[FunnelcakeClient] fetchBulkVideos failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);

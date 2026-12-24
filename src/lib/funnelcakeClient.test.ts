@@ -104,6 +104,18 @@ describe('funnelcakeClient', () => {
       expect.objectContaining({ operation, failure: 'invalid-json' }));
   });
 
+  it.each(['fetchBulkUsers', 'fetchBulkVideoStats'] as const)(
+    'distinguishes an unusable decoded %s response from a transport error',
+    async name => {
+      const client = await import('./funnelcakeClient');
+      vi.mocked(fetch).mockResolvedValueOnce(Response.json(null));
+      await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toThrow();
+      expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+      expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.any(String),
+        expect.objectContaining({ failure: 'invalid-response' }));
+    },
+  );
+
   it('describes a failed request without copying the identifier or search text', async () => {
     const { funnelcakeRequest } = await import('./funnelcakeClient');
     vi.mocked(fetch).mockRejectedValueOnce(Object.assign(new Error('deadline'), { name: 'TimeoutError' }));
