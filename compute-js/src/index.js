@@ -174,6 +174,13 @@ async function routeRequest(event) {
     return uncacheableHostResponse('Not Found', 404);
   }
 
+  if (url.pathname === '/api/auth/time' && request.method === 'GET') {
+    return new Response(null, {
+      status: 204,
+      headers: { 'Cache-Control': 'no-store', 'X-Divine-Time': String(Date.now()) },
+    });
+  }
+
   // Content report API (creates Zendesk tickets).
   if (url.pathname === '/api/report') {
     return withNoStoreOnError(await handleReport(request));

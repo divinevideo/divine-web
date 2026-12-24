@@ -394,6 +394,12 @@ identifiable by the `x-divine-edge: template` response header — and that shell
 boots the same SPA bundle. `/`, `/discovery/classics`, `/discovery/hot`,
 `/video/:id`, `/v/:id`, `/@username`, and vanity subdomains go through it today;
 [`compute-js/src/index.js`](./compute-js/src/index.js) can route more.
+On the apex and creator subdomains, `GET /api/auth/time` returns an uncached
+edge timestamp in milliseconds. Notification, account status and supporter
+reads share this time for up to five minutes when signing NIP-98 requests.
+A device clock change or sleep that separates wall time from elapsed time
+invalidates the sample. If the clock request fails, signing uses device time.
+
 Feed HTML is cached by path so the homepage and discovery pages keep
 their own titles and canonical URLs (`/` and `/discovery/classics` inject the
 classics feed matching the anonymous default without redirecting `/`, while
