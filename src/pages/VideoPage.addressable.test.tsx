@@ -157,6 +157,36 @@ describe('VideoPage author-named video links', () => {
     client?.clear();
   });
 
+  it('plays the current addressable clip returned for a superseded bare event ID without a relay lookup', async () => {
+    const oldId = 'd'.repeat(64);
+    const newId = 'e'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id: newId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4', age_restricted: true,
+    });
+    client = renderAt(`/video/${oldId}`);
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveTextContent(newId);
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [nip19.noteEncode('d'.repeat(64)), 34236],
+    [nip19.neventEncode({ id: 'd'.repeat(64) }), 34236],
+    ['d'.repeat(64) + '?author=' + SQUATTER, 34236],
+    ['d'.repeat(64), 22],
+    ['different-tag', 34236],
+  ] as const)('does not substitute a revision for %s (kind %s)', async (route, kind) => {
+    mockFetchVideoById.mockResolvedValue({
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+    });
+    client = renderAt(`/video/${route}`);
+    await waitFor(() => expect(mockQuery).toHaveBeenCalled());
+    expect(screen.queryByTestId('video-card')).not.toBeInTheDocument();
+  });
+
   it('keeps the resolved archive event when search contains a clip with a matching d tag', async () => {
     const archiveEventId = 'd'.repeat(64);
     const archiveVideo = {

@@ -289,7 +289,11 @@ renders, instead of looping at 6.3 seconds. `VideoPage` rejects a REST answer
 by another account, checks the author's own newest videos, then falls
 back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
-resolves by event id or `d` tag. The mobile app accepts the same coordinate as
+resolves by event id or `d` tag. For bare 64-hex IDs the production single-video
+API can also return a current kind 34236 revision by the old event’s author,
+kind and `d` tag. That exception is local to the direct lookup. It never applies
+to feed rows, relay results, named authors, exact event references or pinned
+archive clips. The mobile app accepts the same coordinate as
 a `/video/:id` route id. The Cloudflare function skips its per-video metadata
 lookup for coordinate and NIP-19 routes, because `/api/videos/{id}` would read
 the whole coordinate as one `d` tag, omits its oEmbed link, and falls back to

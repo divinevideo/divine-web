@@ -17,10 +17,25 @@ import { filterBlockedVideoPages } from '@/lib/blocklistFilter';
 import { debugLog } from '@/lib/debug';
 import { videoAddress } from '@/lib/videoAddress';
 import { matchesVideoRoute, matchesVideoTarget, type VideoRouteTarget } from '@/lib/videoRoute';
-import type { ParsedVideoData } from '@/types/video';
+import { SHORT_VIDEO_KIND, type ParsedVideoData } from '@/types/video';
+import { isHex64 } from '@/lib/nostrCoordinates';
 import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import type { SortMode } from '@/types/nostr';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
+
+// The first-party single-video endpoint resolves retained event IDs by the
+// original author's kind and d tag. Feed rows and relay events do not prove this.
+function isCurrentShortVideoRevision(
+  apiUrl: string,
+  target: VideoRouteTarget,
+  video: ParsedVideoData,
+): boolean {
+  return (apiUrl === 'https://api.divine.video' || apiUrl === 'https://relay.divine.video')
+    && !target.address && !target.eventId && !target.legacyAuthor
+    && isHex64(target.lookupId)
+    && video.kind === SHORT_VIDEO_KIND && Boolean(video.vineId)
+    && isHex64(video.id) && isHex64(video.pubkey);
+}
 
 function clearEdgeSingleVideo(): void {
   if (typeof window === 'undefined') return;
@@ -583,7 +598,10 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       }
       if (!author) {
         if (!video) return { status: 'not_found', wasRemoved: true };
-        if (!routeTarget || isTarget(video)) return { status: 'matched', video };
+        if (!routeTarget || isTarget(video)
+          || (!distinguishNotFound && videoId === routeTarget.lookupId && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video))) {
+          return { status: 'matched', video };
+        }
         const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
         const preservedRestrictions = previous?.status === 'matched'
