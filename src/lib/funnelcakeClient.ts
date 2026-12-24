@@ -1336,13 +1336,13 @@ const BULK_USERS_MAX_CONCURRENCY = 3;
 
 class InvalidBulkResponse extends Error {}
 
-function validateBulkResponse(data: unknown, field: 'users' | 'stats' | 'videos'): void {
+function validateBulkResponse(data: unknown, field: 'users' | 'stats', pubkeys?: readonly string[]): void {
   const envelope = data as Record<string, unknown> | null;
   const rows = envelope?.[field];
   const validRows = Array.isArray(rows)
     ? rows.every(row => {
       if (!row || typeof row !== 'object' || Array.isArray(row)) return false;
-      if (field === 'users') return typeof row.pubkey === 'string' && row.pubkey.length > 0;
+      if (field === 'users') return typeof row.pubkey === 'string' && pubkeys?.includes(row.pubkey);
       return true;
     })
     : field === 'stats' && rows !== null && typeof rows === 'object'
@@ -1437,7 +1437,7 @@ export async function fetchBulkUsers(
     }
 
     const data = await response.json();
-    validateBulkResponse(data, 'users');
+    validateBulkResponse(data, 'users', pubkeys);
     recordFunnelcakeSuccess(apiUrl);
 
     debugLog(`[FunnelcakeClient] Got ${data.users?.length || 0} users, ${data.missing?.length || 0} missing`);
@@ -1797,11 +1797,22 @@ export async function fetchBulkVideos(
 
     const data = await response.json();
     combinedSignal.throwIfAborted();
-    validateBulkResponse(data, 'videos');
-    recordFunnelcakeSuccess(apiUrl);
+    // Keep usable metadata for analytics and notifications even if a sibling
+    // row is broken. A partial parse must not close a recovery probe.
+    const rows = Array.isArray(data?.videos) ? data.videos : [];
+    const videos = rows.filter((row: FunnelcakeVideoRaw | null) =>
+      typeof row?.id === 'string' && row.id.length > 0,
+    );
+    if (!Array.isArray(data?.videos) || videos.length !== rows.length
+      || (data.missing !== undefined && !Array.isArray(data.missing))) {
+      recordFunnelcakeFailure(apiUrl, 'Invalid bulk videos response',
+        failureDetails(endpoint, start, 'invalid-response', 'POST'));
+    } else {
+      recordFunnelcakeSuccess(apiUrl);
+    }
 
     return {
-      videos: Array.isArray(data?.videos) ? data.videos : [],
+      videos,
       missing: Array.isArray(data?.missing) ? data.missing : [],
       source_event_id: data?.source_event_id ?? null,
     };
@@ -1818,9 +1829,6 @@ export async function fetchBulkVideos(
     const message = err instanceof Error ? err.message : 'Unknown error';
     const failure = bulkFailure(err, timedOut);
     recordFunnelcakeFailure(apiUrl, message, failureDetails(endpoint, start, failure, 'POST'));
-    // Metadata is optional. Preserve the previous empty-list fallback for a
-    // malformed envelope, after recording the failure and checking cancellation.
-    if (err instanceof InvalidBulkResponse) return { videos: [], missing: [] };
     debugError(`[FunnelcakeClient] fetchBulkVideos failed: ${message}`);
     throw new FunnelcakeApiError(message, null, undefined, timedOut);
   }

@@ -24,7 +24,7 @@ describe('recovery probe', () => {
     vi.useRealTimers();
   });
 
-  it.each([null, {}, { pubkey: 42 }])('reopens on an unusable user row (%#)', async row => {
+  it.each([null, {}, { pubkey: 42 }, { pubkey: 'b'.repeat(64) }])('reopens on an unusable user row (%#)', async row => {
     expect(isFunnelcakeAvailable(API_URL)).toBe(true);
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ users: [row], missing: [] }));
     await expect(fetchBulkUsers(API_URL, [PUBKEY])).rejects.toThrow('Invalid bulk users response');
