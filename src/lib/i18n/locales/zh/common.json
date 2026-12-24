@@ -138,6 +138,7 @@
     "openService": "打开{{name}}",
     "items": {
       "space": "你的主页你做主。主题、Top 8、主页音乐。",
+      "tv": "在客厅大屏观看 Divine — 支持 Google TV、Fire TV、LG webOS 等平台。",
       "sounds": "热门音效和 Creative Commons 素材库，随便给你的循环用。",
       "badges": "给坚持出现的创作者颁发的荣誉。",
       "crossposter": "把你的循环同步到其他平台——只有你主动开启才会发。",

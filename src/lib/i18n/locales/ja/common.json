@@ -138,6 +138,7 @@
     "openService": "Open {{name}}",
     "items": {
       "space": "Your profile, your rules. Themes, Top 8, profile music.",
+      "tv": "リビングの大画面でDivineを視聴 — Google TV、Fire TV、LG webOSなどに対応。",
       "sounds": "Trending sounds and a Creative Commons library for your loops.",
       "badges": "Awards for creators who show up.",
       "crossposter": "Post your loops to the other platforms — only when you opt in.",

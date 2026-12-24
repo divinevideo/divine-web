@@ -1,11 +1,12 @@
 // ABOUTME: Public device-aware landing page for downloading the Divine mobile app
 // ABOUTME: Offers store choices without redirecting visitors or requiring an account
 
-import { AppleLogo, DeviceMobile, GooglePlayLogo } from "@phosphor-icons/react";
+import { AppleLogo, DeviceMobile, GooglePlayLogo, Television } from "@phosphor-icons/react";
 import { useState } from "react";
 
 import { MarketingLayout } from "@/components/MarketingLayout";
 import { Button } from "@/components/ui/button";
+import { DIVINE_TV_URL } from "@/config/divineServices";
 import {
   APP_STORE_URL,
   detectMobilePlatform,
@@ -62,6 +63,15 @@ export function DownloadPage() {
               Get Divine on Zapstore
             </a>
           )}
+          <a
+            href={DIVINE_TV_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-brand-off-white/85 underline decoration-brand-green/70 underline-offset-4 transition-colors hover:text-brand-green"
+          >
+            <Television weight="bold" className="h-4 w-4" />
+            <span>Watch on Divine TV</span>
+          </a>
         </div>
       </main>
     </MarketingLayout>

@@ -2,7 +2,7 @@
 // ABOUTME: Shows main nav, login/signup, expandable Divine links section
 
 import { Link, useLocation } from 'react-router-dom';
-import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, Gear, Wallet, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle } from '@phosphor-icons/react';
+import { House as Home, Compass, MagnifyingGlass as Search, Bell, User, Sun, Moon, CaretDown as ChevronDown, Headphones, ChartBar as BarChart3, Gear, Wallet, SquaresFour as LayoutGrid, Rss, ChatCircle as MessageCircle, TrendUp, Handshake, Heart, Trophy, ChatsCircle, Television } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useCategories } from '@/hooks/useCategories';
@@ -32,6 +32,7 @@ import { APP_STORE_URL, PLAY_STORE_URL } from '@/lib/mobileStoreLinks';
 import { SmartLink } from '@/components/SmartLink';
 import { SidebarWalletEntry } from '@/components/SidebarWalletEntry';
 import { isCashuWalletEnabled } from '@/config/wallet';
+import { DIVINE_TV_URL } from '@/config/divineServices';
 
 type NavItemProps = {
   icon: React.ReactNode;
@@ -280,6 +281,18 @@ export function AppSidebar({ className }: { className?: string }) {
             onClick={() => navigate('/services')}
             isActive={isActive('/services')}
           />
+
+          <a
+            href={DIVINE_TV_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(navItemClassName(), 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring')}
+          >
+            <span className="shrink-0 transition-transform duration-150 group-hover:scale-105">
+              <Television className="h-[18px] w-[18px]" weight="bold" />
+            </span>
+            <span>Divine TV</span>
+          </a>
 
           {isChatEnabled() && (
             <NavItem
@@ -561,6 +574,14 @@ export function AppSidebar({ className }: { className?: string }) {
               >
                 {t('nav.services')}
               </Link>
+              <a
+                href={DIVINE_TV_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="transition-colors hover:text-primary"
+              >
+                Divine TV
+              </a>
               <Link
                 to="/merch"
                 className="transition-colors hover:text-primary"

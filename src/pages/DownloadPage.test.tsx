@@ -54,5 +54,9 @@ describe("DownloadPage", () => {
       "href",
       ZAP_STORE_URL
     );
+    expect(screen.getByRole("link", { name: "Watch on Divine TV" })).toHaveAttribute(
+      "href",
+      "https://tv.divine.video"
+    );
   });
 });

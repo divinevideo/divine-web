@@ -1,6 +1,7 @@
 import { SmartLink } from '@/components/SmartLink';
 import { useTranslation } from 'react-i18next';
 import { SocialLinks } from '@/components/SocialLinks';
+import { DIVINE_TV_URL } from '@/config/divineServices';
 import { MAILING_LIST_BLURB } from '@/lib/constants/mailingListCopy';
 import { HubSpotSignup } from './HubSpotSignup';
 
@@ -67,6 +68,19 @@ export function AppFooter() {
                 <span>•</span>
                 <a href="https://about.divine.video/blog/" className="hover:text-brand-off-white transition-colors">
                   Blog
+                </a>
+                <span>•</span>
+                <SmartLink to="/services" className="hover:text-brand-off-white transition-colors">
+                  {t('nav.services')}
+                </SmartLink>
+                <span>•</span>
+                <a
+                  href={DIVINE_TV_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-brand-off-white transition-colors"
+                >
+                  Divine TV
                 </a>
                 <span>•</span>
                 <SmartLink to="/merch" className="hover:text-brand-off-white transition-colors">

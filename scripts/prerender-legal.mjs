@@ -82,6 +82,7 @@ function buildPage({ headTags, content, shell }) {
                 <a href="https://about.divine.video/" style="color:#F9F7F6;font-size:14px;">About</a>
                 <a href="https://about.divine.video/blog/" style="color:#F9F7F6;font-size:14px;">Blog</a>
                 <a href="https://about.divine.video/faqs/" style="color:#F9F7F6;font-size:14px;">FAQ</a>
+                <a href="https://tv.divine.video" target="_blank" rel="noopener noreferrer" style="color:#F9F7F6;font-size:14px;">Divine TV</a>
                 <a href="/discovery" style="background:#27C58B;color:white;padding:8px 16px;border-radius:9999px;font-size:14px;font-weight:600;text-decoration:none;">Try it</a>
               </div>
             </div>
