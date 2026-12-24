@@ -44,7 +44,7 @@ export function useCreatorAnalytics(
       if (!pubkey) throw new Error('No pubkey provided');
       if (!signer) throw new Error('Signer not available - cannot authenticate analytics request');
 
-      if (!isFunnelcakeAvailable(apiUrl, 'social')) {
+      if (!isFunnelcakeAvailable(apiUrl, 'users')) {
         throw new Error('Funnelcake API is not available');
       }
 

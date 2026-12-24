@@ -162,12 +162,17 @@ export function isFunnelcakeAvailable(
   apiUrl: string,
   scope: FunnelcakeCircuitScope = 'default',
 ): boolean {
-  if (scope !== 'default' && getBucketStatus(apiUrl).errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
-    if (!isBucketAvailable(apiUrl, apiUrl)) {
+  const key = circuitKey(apiUrl, scope);
+  if (scope !== 'default') {
+    if (!canAttemptBucket(key)) {
       return false;
     }
+    if (getBucketStatus(apiUrl).errorCount >= CIRCUIT_BREAKER_THRESHOLD) {
+      if (!isBucketAvailable(apiUrl, apiUrl)) {
+        return false;
+      }
+    }
   }
-  const key = circuitKey(apiUrl, scope);
   const label = scope === 'default' ? apiUrl : `${apiUrl} (${scope})`;
   return isBucketAvailable(key, label);
 }

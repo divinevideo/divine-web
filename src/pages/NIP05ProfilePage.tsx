@@ -38,7 +38,7 @@ export function NIP05ProfilePage() {
         const signal = AbortSignal.timeout(5000);
         let foundPubkey: string | null = null;
 
-        if (isFunnelcakeAvailable(API_CONFIG.funnelcake.baseUrl, 'users')) {
+        if (isFunnelcakeAvailable(API_CONFIG.funnelcake.baseUrl, 'search')) {
           try {
             const profiles = await searchProfiles(API_CONFIG.funnelcake.baseUrl, {
               query: decodedNip05,

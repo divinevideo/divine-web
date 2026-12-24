@@ -38,6 +38,13 @@ export function getFunnelcakeCircuitScope(
   }
 
   if (
+    path === '/api/videos/recent-restorations'
+    || /^\/api\/users\/[^/]+\/(?:feed|recommendations)$/.test(path)
+  ) {
+    return 'feeds';
+  }
+
+  if (
     path === '/api/videos/bulk'
     || path === '/api/videos/stats/bulk'
     || path.startsWith('/api/event/')
@@ -51,6 +58,7 @@ export function getFunnelcakeCircuitScope(
     || path === '/api/v2/videos'
     || path.startsWith('/api/hashtags')
     || path.startsWith('/api/categories')
+    || path.startsWith('/api/viners')
     || path.startsWith('/api/classic-viners')
     || path.startsWith('/api/leaderboard')
     || path.startsWith('/api/recommendations')

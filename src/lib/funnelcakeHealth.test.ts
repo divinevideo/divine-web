@@ -215,6 +215,10 @@ describe('funnelcakeHealth endpoint-class scoping', () => {
     expect(getFunnelcakeCircuitScope('/api/v2/videos', { tag: 'music' })).toBe('search');
     expect(getFunnelcakeCircuitScope('/api/videos', { sort: 'trending' })).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/v2/videos', { sort: 'recent' })).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/videos/recent-restorations')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/viners')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/users/abc123/recommendations')).toBe('feeds');
+    expect(getFunnelcakeCircuitScope('/api/users/abc123/feed')).toBe('feeds');
     expect(getFunnelcakeCircuitScope('/api/users/abc123')).toBe('users');
     expect(getFunnelcakeCircuitScope('/api/users/bulk')).toBe('users');
     expect(getFunnelcakeCircuitScope('/api/videos/abc123')).toBe('videos');
@@ -257,5 +261,32 @@ describe('funnelcakeHealth endpoint-class scoping', () => {
     resetFunnelcakeCircuit(apiUrl);
     expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(true);
     expect(isFunnelcakeAvailable(apiUrl, 'feeds')).toBe(true);
+  });
+
+  it('does not consume the default half-open probe when the requested scope is still cooling down', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+
+      // Trip host-wide default circuit at t=0
+      for (let i = 0; i < 3; i += 1) {
+        recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      }
+
+      // Trip search scope at t=15s so search is still cooling down at t=30s
+      vi.advanceTimersByTime(15_000);
+      for (let i = 0; i < 3; i += 1) {
+        recordFunnelcakeFailure(apiUrl, 'HTTP 504', 'search');
+      }
+
+      // At t=30s, default is half-open, but search still has 15s left in cooldown
+      vi.advanceTimersByTime(15_000);
+      expect(isFunnelcakeAvailable(apiUrl, 'search')).toBe(false);
+
+      // The default half-open probe must still be available for an unaffected scope
+      expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
