@@ -1790,6 +1790,27 @@ describe('VideoPlayer', () => {
       });
     };
 
+    it('starts a mounted neighbor on the original if prefetch found the rendition missing', async () => {
+      const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const original = `https://media.divine.video/${'f3'.repeat(32)}`;
+      const srcValues: string[] = [];
+      trackVideoSrc(srcValues);
+      const props = { videoId: 'deferred-missing', src: original, manageVisibility: false };
+      const deferred = render(<VideoPlayer {...props} />);
+      expect(srcValues).toEqual([]);
+      const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
+      try {
+        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        expect(fetchMissing).toHaveBeenCalledOnce();
+        deferred.rerender(<VideoPlayer {...props} prepareMedia />);
+        await waitFor(() => expect(srcValues[0]).toBe(original));
+      } finally {
+        fetchMissing.mockRestore();
+        resetVideoPreloader();
+      }
+    });
+
     it('sets src for a public video immediately without issuing an eager HEAD auth probe', async () => {
       // Unmarked public videos must not double-request media.divine.video with
       // an eager HEAD auth probe on startup. If a video turns out to be protected,

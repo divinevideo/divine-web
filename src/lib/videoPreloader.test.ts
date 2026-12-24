@@ -76,22 +76,38 @@ describe('videoPreloader', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('skips a missing rendition and original on repeated preloads, then tries them again', async () => {
+  it.each([404, 410])('skips a missing rendition and original for ten minutes after %s', async status => {
     vi.useFakeTimers();
     const original = 'https://media.divine.video/' + 'a'.repeat(64);
     const rendition = original + '/480p.mp4';
     const signal = new AbortController().signal;
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status })));
     await warmVideoUrls([rendition], signal);
     expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([original]);
     await warmVideoUrls([rendition, original], signal);
     await warmVideoUrls([original], signal);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(isVideoUrlWarmed(original)).toBe(false);
-    vi.advanceTimersByTime(600_001);
+    vi.advanceTimersByTime(599_000);
+    await warmVideoUrls([rendition, original], signal);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1_001);
     expect(buildPlaybackUrls(original, [], { isVineMigrated: true })).toEqual([rendition, original]);
     await warmVideoUrls([rendition, original], signal);
     expect(fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    ['https://media.divine.video/', '/720p.mp4', true],
+    ['https://media.divine.video/', '/720p.mp4?token=example', false],
+    ['https://example.com/', '/720p.mp4', false],
+  ] as const)('does not remember ambiguous misses for %s%s (redirected %s)', async (host, path, redirected) => {
+    const original = 'https://media.divine.video/' + 'c'.repeat(64);
+    const url = host + 'c'.repeat(64) + path;
+    vi.stubGlobal('fetch', vi.fn(async () => ({ status: 404, redirected, ok: false })));
+    await warmVideoUrls([url, url], new AbortController().signal);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(buildPlaybackUrls(original)[0]).toBe(original + '/720p.mp4');
   });
 
   it.each([202, 401, 403, 429, 503])('leaves playback and preloading alone after %s', async status => {

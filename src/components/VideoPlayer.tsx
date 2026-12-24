@@ -26,6 +26,7 @@ import {
   buildPlaybackUrls,
   isHlsUnavailable,
   isProgressiveRenditionOf,
+  isProgressiveUnavailable,
   markHlsUnavailable,
   markProgressiveUnavailable,
 } from '@/lib/divineMediaUrls';
@@ -1556,6 +1557,13 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       // An off-screen player may have mounted before another player learned the
       // refusal. Consult the cache when preparing media, then latch the choice.
       if (effectiveHlsUrl && isHlsUnavailable(effectiveHlsUrl) && leaveRefusedHls(effectiveHlsUrl, false)) {
+        return;
+      }
+
+      const candidate = allUrls[currentUrlIndex];
+      if (!effectiveHlsUrl && candidate && isProgressiveUnavailable(candidate)
+        && allUrls.slice(currentUrlIndex + 1).some(url => isProgressiveRenditionOf(candidate, url))) {
+        setCurrentUrlIndex(currentUrlIndex + 1);
         return;
       }
 

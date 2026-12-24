@@ -1,4 +1,4 @@
-import { markProgressiveUnavailable } from '@/lib/divineMediaUrls';
+import { isCanonicalProgressiveOrOriginal, markProgressiveUnavailable } from '@/lib/divineMediaUrls';
 import { createExpiringCache } from '@/lib/expiringCache';
 
 const MAX_PRELOAD_BYTES = 8 * 1024 * 1024;
@@ -157,7 +157,7 @@ async function warmSingleVideoUrl(url: string, parentSignal: AbortSignal): Promi
     });
 
     if (!controller.signal.aborted && (response.status === 404 || response.status === 410)
-      && !response.redirected && /^https:\/\/media\.divine\.video\/[a-f0-9]{64}(?:\.[a-z0-9]+|\/(?:480|720)p\.mp4)?$/i.test(url)) {
+      && !response.redirected && isCanonicalProgressiveOrOriginal(url)) {
       missing.set(url, true, MISSING_RETRY_MS);
       markProgressiveUnavailable(url);
     }
