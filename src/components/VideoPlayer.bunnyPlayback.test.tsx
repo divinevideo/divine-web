@@ -529,7 +529,6 @@ describe('VideoPlayer Bunny playback integration', () => {
 
     const hash = 'e'.repeat(64);
     const canonicalOriginal = `https://media.divine.video/${hash}`;
-    const canonical720p = `${canonicalOriginal}/720p.mp4`;
     const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}/720p.mp4`]));
     vi.stubGlobal('fetch', fetchMock);
 
