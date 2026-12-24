@@ -33,12 +33,14 @@ The offline page disables reload controls and checks the same-origin app
 manifest on reconnect. Three failed checks leave manual retry available
 without spending the automatic attempt. Forward preserves this limit for
 the same failed import. Going Back to another URL clears
-the failed page and remounts the router without reloading. The report waits until reconnect. Going
-Forward to the same rejection reuses the pending report and records the
-recovery decision once. Manual reloads wait for connectivity even after
-the tab has used its automatic attempt. React may log the error before the
-boundary catches it, so Sentry waits for the boundary's decision on the
-original error object before sending. Try again waits while offline and
+the failed page and remounts the router without reloading. Going Forward
+to the same rejection reuses the pending report. React can log the error
+before the boundary catches it, so the transport holds the scrubbed event
+until the boundary decides how to recover. This lets the SDK finish a
+background flush while offline. After a network failure or a 5xx response,
+the transport retries the envelope once if another online event arrives
+within ten minutes. Closing the tab discards a pending report.
+Try again waits while offline and
 requests a fresh page when online because React remembers the rejected
 import. Other errors still reset the component tree in place.
 Only a failure that reaches a boundary reloads the page. Background prefetches

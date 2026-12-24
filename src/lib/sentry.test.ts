@@ -13,6 +13,7 @@ vi.mock('@sentry/react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@sentry/react')>();
   return {
     ...actual,
+    makeFetchTransport: vi.fn(actual.makeFetchTransport),
     init: sentryMocks.init,
     replayIntegration: sentryMocks.replayIntegration,
     withScope: sentryMocks.withScope,
@@ -62,12 +63,13 @@ describe('initializeSentry', () => {
     const { ErrorBoundary } = await import('@/components/ErrorBoundary');
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     initializeSentry();
-    const { beforeSend, dsn } = sentryMocks.init.mock.calls[0][0];
+    const { beforeSend, dsn, transport } = sentryMocks.init.mock.calls[0][0];
     const send = vi.fn(async (_envelope: import('@sentry/core').Envelope) => ({ statusCode: 200 }));
+    vi.mocked(makeFetchTransport).mockReturnValueOnce({ send, flush: async () => true });
     const client = new BrowserClient({
       dsn, beforeSend, stackParser: defaultStackParser,
       integrations: [sdk.captureConsoleIntegration({ levels: ['error', 'warn'] }), sdk.dedupeIntegration()],
-      transport: () => ({ send, flush: async () => true }),
+      transport,
     });
     const scope = sdk.getCurrentScope();
     const previous = scope.getClient();
@@ -80,7 +82,7 @@ describe('initializeSentry', () => {
       vi.spyOn(Object.getPrototypeOf(window.sessionStorage), 'getItem').mockReturnValue('1');
       // Console instrumentation is installed once by the SDK. Exercise all
       // navigation paths with the same client, as in a running app.
-      for (const action of ['stay', 'revisit', 'leave']) {
+      for (const action of ['stay', 'revisit', 'leave', 'portal']) {
         const error = new TypeError(`Failed to fetch dynamically imported module: /${action}.js`);
         const boundary = new ErrorBoundary({ children: null });
         vi.spyOn(boundary, 'setState').mockImplementation(() => undefined);
@@ -99,13 +101,22 @@ describe('initializeSentry', () => {
               boundary.componentDidCatch(error, { componentStack: 'Page' });
             }
           }
-          await client.flush(20);
+          expect.soft(await client.flush(100)).toBe(true);
           expect(send).not.toHaveBeenCalled();
+          if (action === 'portal') send.mockRejectedValueOnce(new TypeError('Offline'));
           online.mockReturnValue(true);
           window.dispatchEvent(new Event('online'));
           await client.flush(1000);
           expect(send).toHaveBeenCalledOnce();
-          const moduleRecovery = action === 'leave' ? 'navigated' : 'already-tried';
+          if (action === 'portal') {
+            window.dispatchEvent(new Event('online'));
+            await client.flush(1000);
+            expect(send).toHaveBeenCalledTimes(2);
+            expect(send.mock.calls[1][0]).toBe(send.mock.calls[0][0]);
+            window.dispatchEvent(new Event('online'));
+            expect(send).toHaveBeenCalledTimes(2);
+          }
+          const moduleRecovery = ['leave', 'portal'].includes(action) ? 'navigated' : 'already-tried';
           expect(send.mock.calls[0][0][1][0][1]).toMatchObject({ extra: { moduleRecovery } });
         } finally {
           history.replaceState(null, '', url);

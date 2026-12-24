@@ -106,6 +106,30 @@ function timingEnvelope(envelope: Envelope, sendPerformance: boolean): Envelope 
   }, timings] as Envelope;
 }
 
+// A beforeSend promise would keep the SDK polling during every visibility
+// flush while offline. Wait in the transport, outside its processing counter
+// and fetch buffer. The SDK puts the same scrubbed event into the envelope.
+const pendingReports = new WeakMap<Event, Promise<string | undefined>>();
+
+export function deferModuleReport(event: Event, decision: Promise<string | undefined>) {
+  pendingReports.set(event, decision);
+}
+
+// An online event can land us on a captive portal. Retry the same scrubbed
+// envelope once on the next connection, with no persistent storage.
+function retryOnReconnect(transport: ReturnType<typeof makeFetchTransport>, envelope: Envelope) {
+  const retry = async () => {
+    clearTimeout(expiry);
+    try {
+      await transport.send(envelope);
+    } catch {
+      // Best effort. Never recurse into another retry.
+    }
+  };
+  const expiry = setTimeout(() => window.removeEventListener('online', retry), 10 * 60_000);
+  window.addEventListener('online', retry, { once: true });
+}
+
 export function makeSentryPerformanceTransport(options: Parameters<typeof makeFetchTransport>[0], sendPerformance: boolean) {
   const transport = makeFetchTransport({
     ...options,
@@ -115,7 +139,21 @@ export function makeSentryPerformanceTransport(options: Parameters<typeof makeFe
     ...transport,
     async send(envelope: Envelope) {
       const sanitized = timingEnvelope(envelope, sendPerformance);
-      return sanitized ? transport.send(sanitized) : {};
+      if (!sanitized) return {};
+      const event = sanitized[1].find(([item]) => item.type === 'event')?.[1] as Event | undefined;
+      const decision = event && pendingReports.get(event);
+      if (!event || !decision) return transport.send(sanitized);
+      const moduleRecovery = await decision;
+      if (!moduleRecovery) return transport.send(sanitized);
+      event.extra = { ...event.extra, moduleRecovery };
+      try {
+        const result = await transport.send(sanitized);
+        if (result.statusCode && result.statusCode >= 500) retryOnReconnect(transport, sanitized);
+        return result;
+      } catch (error) {
+        retryOnReconnect(transport, sanitized);
+        throw error;
+      }
     },
   };
 }

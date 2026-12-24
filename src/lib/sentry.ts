@@ -21,7 +21,7 @@ import {
   shouldDropHandledMediaHttpClientEvent,
   shouldDropThirdPartyNip05HttpClientEvent,
 } from '@/lib/sentryHttpClientFilter';
-import { makeSentryPerformanceTransport } from '@/lib/sentryPerformanceTransport';
+import { deferModuleReport, makeSentryPerformanceTransport } from '@/lib/sentryPerformanceTransport';
 
 export { isAllowedProductionSentryHostname };
 
@@ -454,10 +454,7 @@ export function initializeSentry() {
       }
       const original = hint?.originalException;
       if (isModuleLoadFailure(original)) {
-        return getRecoveryOutcome(original).then(moduleRecovery => {
-          if (moduleRecovery) event.extra = { ...event.extra, moduleRecovery };
-          return scrubSignInCode(event);
-        });
+        deferModuleReport(event, getRecoveryOutcome(original));
       }
       return scrubSignInCode(event);
     },
