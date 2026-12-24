@@ -216,7 +216,7 @@ describe('VideoPlayer Bunny playback integration', () => {
     });
 
     act(() => hlsMockState.instances[0].handlers.hlsError.forEach((handler) => handler('hlsError', { fatal: true })));
-    await waitFor(() => expect(container.querySelector('video')?.src).toBe(`${canonicalOriginal}/720p.mp4`));
+    await waitFor(() => expect(container.querySelector('video')?.src).toBe(canonicalOriginal));
     expect(hlsMockState.instances).toHaveLength(1);
   });
 
@@ -264,7 +264,7 @@ describe('VideoPlayer Bunny playback integration', () => {
     if (!video) throw new Error('expected video element');
 
     await waitFor(() => {
-      expect(video.src).toBe(`${canonicalOriginal}/720p.mp4`);
+      expect(video.src).toBe(canonicalOriginal);
     });
   });
 
@@ -458,7 +458,6 @@ describe('VideoPlayer Bunny playback integration', () => {
   it('preserves non-blocking original fallback when Bunny selects only the original blob', async () => {
     const hash = '9'.repeat(64);
     const canonicalOriginal = `https://media.divine.video/${hash}`;
-    const canonical720p = `${canonicalOriginal}/720p.mp4`;
     const bunnyOriginal = `https://media-bunny.divine.video/${hash}`;
 
     const fetchMock = vi.fn().mockResolvedValue(selectionResponse([`/${hash}`]));
@@ -471,16 +470,16 @@ describe('VideoPlayer Bunny playback integration', () => {
     );
 
     const { container } = render(
-      <VideoPlayer videoId="bunny-orig-fallback" src={canonicalOriginal} isPriority />,
+      <VideoPlayer videoId="bunny-orig-fallback" src={canonicalOriginal} fallbackUrls={[`${canonicalOriginal}/720p.mp4`]} isPriority />,
     );
     const video = container.querySelector('video');
     if (!video) throw new Error('expected video element');
 
     await waitFor(() => {
-      expect(video.src).toBe(canonical720p);
+      expect(video.src).toBe(`${canonicalOriginal}/720p.mp4`);
     });
 
-    // Failing canonical720p must move straight to bunnyOriginal without blocking on checkMediaAuth.
+    // Failing canonical 720p must move straight to bunnyOriginal without blocking on checkMediaAuth.
     fireEvent.error(video);
     await waitFor(() => {
       expect(video.src).toBe(bunnyOriginal);
@@ -541,7 +540,7 @@ describe('VideoPlayer Bunny playback integration', () => {
     if (!video) throw new Error('expected video element');
 
     await waitFor(() => {
-      expect(video.src).toBe(canonical720p);
+      expect(video.src).toBe(canonicalOriginal);
     });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -654,7 +653,8 @@ describe('VideoPlayer Bunny playback integration', () => {
 
     const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
     expect(checkMediaAuth).not.toHaveBeenCalled();
-    expect(buildPlaybackUrls(canonicalOriginal)[0]).toBe(canonical720p);
+    expect(buildPlaybackUrls(canonicalOriginal, [], { confirmedPaths: new Set([`/${hash}/720p.mp4`]) })[0])
+      .toBe(canonical720p);
   });
 
   it('starts an HLS stream Bunny cannot rewrite without waiting for the lookup', async () => {

@@ -180,9 +180,14 @@ class BandwidthTracker {
 export const bandwidthTracker = new BandwidthTracker();
 
 /**
- * Get the optimal video URL based on current bandwidth tier
+ * Get the optimal video URL based on current bandwidth tier.
  *
- * @param videoUrl - Original video URL (e.g., https://media.divine.video/{hash})
+ * Only selects HLS quality variants when given an already-advertised Divine HLS
+ * playlist URL. Canonical MP4 URLs are returned unchanged so the client never
+ * speculatively requests `/hls/master.m3u8` or transcoded playlists that may
+ * not exist on the media server.
+ *
+ * @param videoUrl - Video URL (canonical MP4 or advertised HLS manifest)
  * @param forceQuality - Optional: force a specific quality
  * @returns Optimal URL for current bandwidth
  */
@@ -190,9 +195,12 @@ export function getOptimalVideoUrl(
   videoUrl: string,
   forceQuality?: '480p' | '720p' | 'adaptive' | 'original'
 ): string {
-  // Derive a fallback only from the parent blob of the selected playback URL.
   const source = readMediaUrl(videoUrl);
-  if (!source?.hash || source.parsed.hostname !== 'media.divine.video' || source.parsed.pathname.includes('/hls/')) {
+  if (
+    !source?.hash ||
+    source.parsed.hostname !== 'media.divine.video' ||
+    !source.parsed.pathname.includes('/hls/')
+  ) {
     return videoUrl;
   }
   const baseUrl = `https://media.divine.video/${source.hash}`;
@@ -207,7 +215,7 @@ export function getOptimalVideoUrl(
       case 'adaptive':
         return `${baseUrl}/hls/master.m3u8`;
       case 'original':
-        return videoUrl;
+        return baseUrl;
     }
   }
 
@@ -222,20 +230,25 @@ export function getOptimalVideoUrl(
       // Use adaptive streaming
       return `${baseUrl}/hls/master.m3u8`;
     case 'high':
-      // For now, still use adaptive - could use original for very high bandwidth
+      // Use adaptive master playlist for high bandwidth
       return `${baseUrl}/hls/master.m3u8`;
   }
 }
 
 /**
- * Check if HLS is available for a video (returns true if HLS URL responds with 200)
+ * Check if an advertised HLS URL is available (returns true if it responds with 200).
  */
 export async function checkHlsAvailable(videoUrl: string): Promise<boolean> {
-  const hlsUrl = getOptimalVideoUrl(videoUrl, 'adaptive');
-
-  if (hlsUrl === videoUrl) {
-    return false; // Not a media.divine.video URL
+  const source = readMediaUrl(videoUrl);
+  if (
+    !source?.hash ||
+    source.parsed.hostname !== 'media.divine.video' ||
+    !source.parsed.pathname.includes('/hls/')
+  ) {
+    return false;
   }
+
+  const hlsUrl = getOptimalVideoUrl(videoUrl, 'adaptive');
 
   try {
     const response = await fetch(hlsUrl, {

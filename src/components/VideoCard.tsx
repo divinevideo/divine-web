@@ -197,10 +197,8 @@ export function VideoCard({
   const isClassicVine = isClassicVineVideo(video);
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
   const [mp4Failed, setMp4Failed] = useState(false);
-  // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
-  const hlsFallbackUrl = video.videoUrl?.includes('media.divine.video')
-    ? video.hlsUrl || getOptimalVideoUrl(video.videoUrl)
-    : undefined;
+  // When MP4 fails, fall back to HLS only if explicitly advertised by event or API metadata
+  const hlsFallbackUrl = video.hlsUrl ? getOptimalVideoUrl(video.hlsUrl) : undefined;
   const effectiveHlsUrl = getInitialHlsUrl(video) || (mp4Failed ? hlsFallbackUrl : undefined);
   const { user: currentUser } = useCurrentUser();
   // Determine layout: use prop if provided, otherwise always vertical (text below video)
