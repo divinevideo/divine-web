@@ -35,6 +35,7 @@ describe("DownloadPage", () => {
     expect(screen.queryByRole("link", { name: "Get Divine on Google Play" })).not.toBeInTheDocument();
     // Zapstore only distributes the Android build, so the link is a dead end here.
     expect(screen.queryByRole("link", { name: "Get Divine on Zapstore" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Watch on Divine TV" })).toHaveAttribute("href", "https://tv.divine.video");
   });
 
   it("shows Google Play and Zapstore as the choices on Android", () => {
@@ -43,6 +44,7 @@ describe("DownloadPage", () => {
     expect(screen.getByRole("link", { name: "Get Divine on Google Play" })).toHaveAttribute("href", PLAY_STORE_URL);
     expect(screen.getByRole("link", { name: "Get Divine on Zapstore" })).toHaveAttribute("href", ZAP_STORE_URL);
     expect(screen.queryByRole("link", { name: "Download Divine on the App Store" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Watch on Divine TV" })).toHaveAttribute("href", "https://tv.divine.video");
   });
 
   it("shows both stores and Zapstore on desktop and unrecognized devices", () => {
@@ -54,9 +56,10 @@ describe("DownloadPage", () => {
       "href",
       ZAP_STORE_URL
     );
-    expect(screen.getByRole("link", { name: "Watch on Divine TV" })).toHaveAttribute(
-      "href",
-      "https://tv.divine.video"
-    );
+    const tvLink = screen.getByRole("link", { name: "Watch on Divine TV" });
+    expect(tvLink).toHaveAttribute("href", "https://tv.divine.video");
+    expect(tvLink).toHaveAttribute("target", "_blank");
+    expect(tvLink).toHaveAttribute("rel", expect.stringContaining("noopener"));
+    expect(tvLink).toHaveAttribute("rel", expect.stringContaining("noreferrer"));
   });
 });

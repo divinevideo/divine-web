@@ -89,6 +89,7 @@ describe('AppFooter', () => {
     expect(tvLink).toHaveAttribute('href', 'https://tv.divine.video');
     expect(tvLink).toHaveAttribute('target', '_blank');
     expect(tvLink).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    expect(tvLink).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
   });
 
 });

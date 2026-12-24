@@ -1,4 +1,4 @@
-// ABOUTME: Directory of companion Divine services (Space, Sounds, Badges, Crossposter, Verifier, Status)
+// ABOUTME: Directory of companion Divine services (Space, TV, Sounds, Badges, Crossposter, Verifier, Status)
 // ABOUTME: Renders branded cards from src/config/divineServices.ts inside the app shell
 
 import { ArrowSquareOut } from '@phosphor-icons/react';
