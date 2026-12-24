@@ -2,7 +2,6 @@
 // ABOUTME: Plays faststart progressive renditions (480p for classic Vines, 720p for modern videos) with original fallback
 // ABOUTME: Remembers renditions and HLS playlists that recently turned out to be unavailable
 
-import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
 import { createExpiringCache } from '@/lib/expiringCache';
 import { getPrimaryHlsUrl } from '@/lib/videoParser';
 import type { ParsedVideoData } from '@/types/video';
@@ -91,7 +90,7 @@ export function getInitialHlsUrl(video: ParsedVideoData): string | undefined {
   if (primaryHlsUrl) return primaryHlsUrl;
   if (!video.duration || video.duration <= 60 || isClassicVineVideo(video)) return undefined;
 
-  return video.hlsUrl ? getOptimalVideoUrl(video.hlsUrl) : undefined;
+  return video.hlsUrl;
 }
 
 /**

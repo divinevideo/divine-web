@@ -379,10 +379,6 @@ vi.mock('@/hooks/useSubdomainNavigate', () => ({
   useSubdomainNavigate: () => playbackMocks.navigate,
 }));
 
-vi.mock('@/hooks/useBandwidthTier', () => ({
-  useBandwidthTier: () => 'default',
-}));
-
 vi.mock('@/hooks/useSubtitles', () => ({
   useSubtitles: () => ({
     cues: [],

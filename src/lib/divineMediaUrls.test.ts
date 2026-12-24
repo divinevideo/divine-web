@@ -1,17 +1,49 @@
 // ABOUTME: Tests for picking the playback URL of Divine-hosted videos
 // ABOUTME: Covers the 720p MP4 rewrite, its fallback order and the unavailable-rendition memory
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { bandwidthTracker } from './bandwidthTracker';
 import {
   buildPlaybackUrls,
+  getInitialHlsUrl,
   getProgressive480pUrl,
   getProgressive720pUrl,
   isHlsUnavailable,
   markHlsUnavailable,
   markProgressiveUnavailable,
 } from './divineMediaUrls';
+import type { ParsedVideoData } from '@/types/video';
 
 const hashOf = (char: string) => char.repeat(64);
+
+describe('getInitialHlsUrl', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('starts a long video on its advertised HLS playlist unchanged, even on a slow connection', () => {
+    vi.spyOn(bandwidthTracker, 'getTier').mockReturnValue('low');
+    const original = `https://media.divine.video/${hashOf('9')}`;
+    const video = {
+      videoUrl: original,
+      hlsUrl: `${original}/hls/master.m3u8`,
+      duration: 90,
+      isVineMigrated: false,
+    } as ParsedVideoData;
+
+    expect(getInitialHlsUrl(video)).toBe(`${original}/hls/master.m3u8`);
+  });
+
+  it('plays a long video without an advertised HLS playlist as MP4', () => {
+    const video = {
+      videoUrl: `https://media.divine.video/${hashOf('9')}`,
+      duration: 90,
+      isVineMigrated: false,
+    } as ParsedVideoData;
+
+    expect(getInitialHlsUrl(video)).toBeUndefined();
+  });
+});
 
 describe('getProgressive720pUrl', () => {
   it('returns the 720p MP4 for an original Divine blob URL', () => {
