@@ -1470,7 +1470,9 @@ unsupported targets keep their full URLs.
 
 ShortLinkClient bounds HTTP work to two seconds, deduplicates work
 per target, validates the complete mapping and keeps at most 100 successful
-mappings in memory. Timeout, quota, offline and malformed
+mappings in memory. A 503 pauses new requests across the page for 30 seconds.
+Existing mappings stay available and uncached shares use the full URL.
+Timeout, quota, offline and malformed
 responses leave the canonical URL available. No server bearer is present in the
 browser. Unmounting the sharing hook clears pending work and cached mappings.
 
