@@ -60,7 +60,11 @@ export async function getReadTime(): Promise<number> {
     }
   }
 
-  pending ??= sampleTime().finally(() => { pending = undefined; });
-  sample = await pending;
-  return sample?.server ?? Date.now();
+  pending ??= sampleTime().then(result => {
+    // Publish before releasing the in-flight request, even between microtasks.
+    sample = result;
+    pending = undefined;
+    return result;
+  });
+  return (await pending)?.server ?? Date.now();
 }

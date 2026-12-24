@@ -46,6 +46,20 @@ describe('signed reads on a device with an inaccurate clock', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('shares the sample with a read arriving as the clock request settles', async () => {
+    const { getReadTime } = await import('./nip98Clock');
+    vi.mocked(fetch).mockResolvedValueOnce(reply()).mockRejectedValue(new Error('offline'));
+    const readings = [getReadTime()];
+    // Each read starts one microtask later, including during promise cleanup.
+    for (let i = 0; i < 8; i++) {
+      await Promise.resolve();
+      readings.push(getReadTime());
+    }
+    expect(await Promise.all(readings)).toEqual(readings.map(() => server));
+    expect(await getReadTime()).toBe(server);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it('gives the signer the full approval window after sampling the clock', async () => {
     const { fetchAccountEnforcement } = await import('./accountStatus');
     const pubkey = 'a'.repeat(64);
