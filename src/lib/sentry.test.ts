@@ -55,6 +55,45 @@ describe('initializeSentry', () => {
     sentryMocks.captureException.mockClear();
   });
 
+  it('delivers the reconnect decision on the error React logged before componentDidCatch', async () => {
+    vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
+    vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');
+    const sdk = await vi.importActual<typeof import('@sentry/react')>('@sentry/react');
+    const { ErrorBoundary } = await import('@/components/ErrorBoundary');
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    initializeSentry();
+    const { beforeSend, dsn } = sentryMocks.init.mock.calls[0][0];
+    const send = vi.fn(async (_envelope: import('@sentry/core').Envelope) => ({ statusCode: 200 }));
+    const client = new BrowserClient({
+      dsn, beforeSend, stackParser: defaultStackParser,
+      integrations: [sdk.captureConsoleIntegration({ levels: ['error', 'warn'] }), sdk.dedupeIntegration()],
+      transport: () => ({ send, flush: async () => true }),
+    });
+    const scope = sdk.getCurrentScope();
+    const previous = scope.getClient();
+    scope.setClient(client);
+    client.init();
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const error = new TypeError('Importing a module script failed.');
+    const boundary = new ErrorBoundary({ children: null });
+    vi.spyOn(boundary, 'setState').mockImplementation(() => undefined);
+    try {
+      vi.spyOn(Storage.prototype, 'getItem').mockReturnValue('1');
+      console.error(error);
+      boundary.componentDidCatch(error, { componentStack: 'Page' });
+      await Promise.resolve();
+      online.mockReturnValue(true);
+      window.dispatchEvent(new Event('online'));
+      await client.flush(1000);
+      expect(send).toHaveBeenCalledOnce();
+      expect(send.mock.calls[0][0][1][0][1]).toMatchObject({ extra: { moduleRecovery: 'already-tried' } });
+    } finally {
+      boundary.componentWillUnmount();
+      scope.setClient(previous);
+      await client.close();
+    }
+  });
+
   it('records no breadcrumb for the removal of a Lightning address registration', () => {
     vi.stubEnv('VITE_SENTRY_DEV_ENABLED', 'true');
     vi.stubEnv('VITE_SENTRY_DSN', 'https://public@example.ingest.sentry.io/1');

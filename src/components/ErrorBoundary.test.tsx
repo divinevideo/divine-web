@@ -9,7 +9,10 @@ const recovery = vi.hoisted(() => ({ reloadAfterModuleLoadFailure: vi.fn() }));
 
 const reporting = vi.hoisted(() => ({ captureException: vi.fn(), trackError: vi.fn() }));
 
-vi.mock('@/lib/moduleLoadRecovery', () => recovery);
+vi.mock('@/lib/moduleLoadRecovery', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/moduleLoadRecovery')>(),
+  ...recovery,
+}));
 vi.mock('@/lib/sentry', () => ({ captureException: reporting.captureException }));
 vi.mock('@/lib/analytics', () => ({ trackError: reporting.trackError }));
 
@@ -112,6 +115,18 @@ describe('ErrorBoundary', () => {
     }));
   });
 
+  it('keeps waiting if the browser goes offline again before handling the online event', () => {
+    recovery.reloadAfterModuleLoadFailure.mockReturnValueOnce('offline')
+      .mockReturnValueOnce('offline').mockReturnValueOnce('reloading');
+    render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+    window.dispatchEvent(new Event('online'));
+    expect(reporting.captureException).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('online'));
+    expect(recovery.reloadAfterModuleLoadFailure).toHaveBeenCalledTimes(3);
+    expect(reporting.captureException).toHaveBeenCalledOnce();
+  });
+
   it('keeps the offline document until the browser reconnects', async () => {
     const actual = await vi.importActual<typeof import('@/lib/moduleLoadRecovery')>('@/lib/moduleLoadRecovery');
     recovery.reloadAfterModuleLoadFailure.mockImplementation(actual.reloadAfterModuleLoadFailure);
@@ -121,7 +136,9 @@ describe('ErrorBoundary', () => {
     Object.defineProperty(window, 'location', { configurable: true, value: { href: original.href, reload } });
     try {
       render(<ErrorBoundary><BrokenChunk /></ErrorBoundary>);
+      expect(screen.getByText('Waiting for a connection.')).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reload page' }));
       expect(reload).not.toHaveBeenCalled();
       online.mockReturnValue(true);
       window.dispatchEvent(new Event('online'));

@@ -29,8 +29,9 @@ If the browser cannot load a lazy module needed to render the page, the
 boundary tries one automatic reload per tab and build and reports the error.
 If the full page fails while offline, that same recovery runs on reconnect
 only while the failed page is still open. Dialogs never schedule a later reload.
-The offline page keeps the error until reconnect and reports the recovery
-outcome then. Try again waits while offline and requests a fresh page when
+The offline page disables reload controls and keeps the error until a stable
+reconnect. React may log the error before the boundary catches it, so Sentry
+waits for the boundary’s decision on the original error object before sending. Try again waits while offline and requests a fresh page when
 online because React remembers the rejected import. Other errors still reset
 the component tree in place.
 Only a failure that reaches a boundary reloads the page. Background prefetches

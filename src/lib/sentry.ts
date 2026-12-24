@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { createRoutesFromChildren, matchRoutes, useLocation, useNavigationType } from 'react-router-dom';
 
 import { getLightningAddressApiUrl } from '@/config/wallet';
+import { isModuleLoadFailure, getRecoveryOutcome } from '@/lib/moduleLoadRecovery';
 import { getPerformanceRoute } from '@/lib/performanceRoutes';
 import {
   getHttpClientEventFingerprint,
@@ -386,7 +387,7 @@ export function initializeSentry() {
     ],
 
     // Don't send PII
-    beforeSend(event) {
+    beforeSend(event, hint) {
       if (shouldDropHandledKeyExportHttpClientEvent(event)) {
         return null;
       }
@@ -450,6 +451,13 @@ export function initializeSentry() {
         // Only keep anonymized user ID (pubkey is already pseudonymous)
         delete event.user.email;
         delete event.user.ip_address;
+      }
+      const original = hint?.originalException;
+      if (isModuleLoadFailure(original)) {
+        return getRecoveryOutcome(original).then(moduleRecovery => {
+          if (moduleRecovery) event.extra = { ...event.extra, moduleRecovery };
+          return scrubSignInCode(event);
+        });
       }
       return scrubSignInCode(event);
     },

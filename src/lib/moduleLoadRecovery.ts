@@ -9,7 +9,22 @@ const MODULE_LOAD_FAILURE = /^(?:Importing a module script failed\.?$|Failed to 
 // Vite throws a plain Error when a lazy module's stylesheet is missing.
 const STYLESHEET_LOAD_FAILURE = /^Unable to preload CSS for /;
 
-function isModuleLoadFailure(error: unknown): boolean {
+// React logs the original error just before the boundary runs. Sentry keeps
+// that first capture, so attach the eventual outcome to the same error object.
+const outcomes = new WeakMap<Error, Promise<string>>();
+
+export function beginRecoveryReport(error: Error): (outcome: string) => void {
+  let finish!: (outcome: string) => void;
+  outcomes.set(error, new Promise<string>(resolve => { finish = resolve; }));
+  return finish;
+}
+
+export async function getRecoveryOutcome(error: Error) {
+  await Promise.resolve();
+  return outcomes.get(error);
+}
+
+export function isModuleLoadFailure(error: unknown): error is Error {
   // React hands over whatever was thrown, which can be null.
   if (!(error instanceof Error)) return false;
   return (error instanceof TypeError && MODULE_LOAD_FAILURE.test(error.message))
