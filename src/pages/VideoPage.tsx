@@ -58,11 +58,13 @@ function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): numb
   return typeof navigationIndex === 'number' ? navigationIndex : fallbackIndex;
 }
 
-function getVideoAddressKey(video: ParsedVideoData): string | null {
+type VideoRestrictions = Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'contentWarnings'>;
+
+function getVideoAddressKey(video: VideoRestrictions): string | null {
   return video.vineId ? `${video.kind}:${video.pubkey}:${video.vineId}` : null;
 }
 
-function isSameVideoOrAddress(a: ParsedVideoData, b: ParsedVideoData): boolean {
+function isSameVideoOrAddress(a: VideoRestrictions, b: VideoRestrictions): boolean {
   if (a.id === b.id) return true;
   const addrA = getVideoAddressKey(a);
   return addrA !== null && addrA === getVideoAddressKey(b);
@@ -70,7 +72,7 @@ function isSameVideoOrAddress(a: ParsedVideoData, b: ParsedVideoData): boolean {
 
 function mergeKnownRestrictions(
   video: ParsedVideoData,
-  known?: ParsedVideoData,
+  known?: VideoRestrictions,
 ): ParsedVideoData {
   if (!known || !isSameVideoOrAddress(video, known)) return video;
   const mergedAgeRestricted = video.ageRestricted || known.ageRestricted;
@@ -84,6 +86,26 @@ function mergeKnownRestrictions(
     ...(mergedAgeRestricted ? { ageRestricted: true } : {}),
     ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
   };
+}
+
+// A feed or relay may be the only source before the first direct lookup.
+// Keep just the moderation fields in this session's query cache. Neither the
+// route ID nor a shared d tag alone establishes that two clips are the same.
+function useRouteRestrictions(video?: ParsedVideoData | null, previous?: ParsedVideoData | null) {
+  const client = useQueryClient();
+  const address = video && getVideoAddressKey(video);
+  const key = useMemo(() => ['video-route-restrictions', address] as const, [address]);
+  const remembered = address ? client.getQueryData<VideoRestrictions>(key) : undefined;
+  const merged = useMemo(() => {
+    if (!video) return previous ?? undefined;
+    return mergeKnownRestrictions(mergeKnownRestrictions(video, previous ?? undefined), remembered);
+  }, [previous, remembered, video]);
+  useEffect(() => {
+    if (!address || !merged || (!merged.ageRestricted && !merged.contentWarnings?.length)) return;
+    const { id, pubkey, kind, vineId, ageRestricted, contentWarnings } = merged;
+    client.setQueryData<VideoRestrictions>(key, { id, pubkey, kind, vineId, ageRestricted, contentWarnings });
+  }, [address, client, key, merged]);
+  return merged;
 }
 
 interface VideoPageCardActions {
@@ -435,7 +457,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
-  const preserved = standardPlayback.directPreservedRestrictions;
+  const bareLookup = !archiveEventId && isHex64(id ?? '') && !legacyAuthor;
+  const preserved = useRouteRestrictions(
+    bareLookup ? funnelcakeVideo ?? wsVideo : undefined,
+    standardPlayback.directPreservedRestrictions,
+  );
   const rawVideos = useMemo(() => {
     const rows = funnelcakeVideos || wsVideos;
     return !archiveEventId && preserved ? rows?.map(row => mergeKnownRestrictions(row, preserved)) : rows;

@@ -292,9 +292,10 @@ author has no such video. A bare `/video/<id>` names no author and still
 resolves by event id or `d` tag. For bare 64-hex IDs the production single-video
 API can also return a current kind 34236 revision by the old event’s author,
 kind and `d` tag. Only non-archive revisions with a tagged HTTPS video source
-qualify. Caption links and image fields cannot establish a match. Matching
-cached and feed rows can add restrictions that persist across missed
-lookups and feed changes.
+qualify. Caption links and image fields cannot establish a match. Feed, relay
+and direct matches contribute moderation flags to the query cache by full
+video address. They survive a missed lookup or a change of feed until cache
+eviction and cannot supply a playback URL.
 Exact event lookups in search and event redirects preserve the event ID
 and admitted relay hints. This exception is local to the direct lookup. It never applies
 to feed rows, relay results, named authors, exact event references or pinned

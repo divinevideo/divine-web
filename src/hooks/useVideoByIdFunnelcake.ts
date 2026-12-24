@@ -681,17 +681,6 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     }
     return directVideo;
   }, [contextVideo, contextVideos, directModerationSources, directVideo, routeTarget]);
-  // Keep stricter flags on the cached revision after its feed window changes.
-  useEffect(() => {
-    if (!video || !directVideo || video === directVideo || distinguishNotFound || !routeTarget
-      || (directVideo.id !== video.id && videoAddress(directVideo) !== videoAddress(video))) return;
-    const merged = mergeDuplicateRestrictions(directVideo, video);
-    if (merged === directVideo) return;
-    queryClient.setQueryData<SingleVideoLookupResult>(singleVideoQueryKey, current =>
-      current?.status === 'matched' && current.video === directVideo ? { ...current, video: merged } : undefined,
-    { updatedAt: singleVideoQuery.dataUpdatedAt });
-  }, [directVideo, distinguishNotFound, queryClient, routeTarget, singleVideoQuery.dataUpdatedAt, singleVideoQueryKey, video]);
-
   const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {
     if (!baseVideos || directModerationSources.length === 0) return baseVideos;

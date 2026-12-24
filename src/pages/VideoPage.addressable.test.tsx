@@ -100,7 +100,7 @@ vi.mock('react-infinite-scroll-component', () => ({
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
     <div data-testid="video-card" data-src={video.videoUrl} data-pubkey={video.pubkey} data-share-url={shareUrl}
-      data-age-restricted={String(Boolean(video.ageRestricted))}
+      data-age-restricted={String(Boolean(video.ageRestricted))} data-warnings={video.contentWarnings?.join(',')}
       data-effective-share-url={shareUrl ?? getVideoShareUrl(video)}>{video.id}</div>
   ),
 }));
@@ -174,6 +174,37 @@ describe('VideoPage author-named video links', () => {
     cleanup();
     renderAt(`/video/${'d'.repeat(64)}`, client);
     expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+  });
+
+  it.each(['feed', 'relay'])('remembers restrictions when the %s supplied the first match', async source => {
+    const oldId = 'd'.repeat(64);
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    };
+    if (source === 'feed') {
+      mockSearchVideos.mockResolvedValue({ videos: [{ ...current, id: oldId, age_restricted: true }] });
+      mockFetchVideoById.mockResolvedValue(null);
+      client = renderAt(`/video/${oldId}?source=search&q=clip`);
+      expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+      cleanup();
+      client.removeQueries({ queryKey: ['funnelcake-video', oldId] });
+      mockFetchVideoById.mockResolvedValue(current);
+      renderAt(`/video/${oldId}`, client);
+    } else {
+      const event = videoEvent(AUTHOR, oldId);
+      event.tags.push(['l', 'violence', 'content-warning']);
+      relayEvents.push(event);
+      mockFetchVideoById.mockResolvedValueOnce(null).mockResolvedValue(current);
+      client = renderAt(`/video/${oldId}`);
+      expect(await screen.findByTestId('video-card')).toHaveAttribute('data-warnings', 'violence');
+      await client.invalidateQueries({ queryKey: ['funnelcake-video', oldId] });
+    }
+    await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent(current.id));
+    if (source === 'feed') expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+    else expect(screen.getByTestId('video-card')).toHaveAttribute('data-warnings', 'violence');
+    expect(document.head.querySelector('meta[property="og:image"]')?.getAttribute('content')).toBe('/og.avif');
   });
 
   it.each([true, false])('retains an age restriction on refresh with intermediate miss %s', async missed => {
