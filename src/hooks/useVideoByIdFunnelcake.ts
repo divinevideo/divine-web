@@ -3,7 +3,9 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { parseImetaTag } from '@/lib/videoParser';
+import { useNostr } from '@nostrify/react';
+import { getContentWarningFields, requiresAgeVerification } from '@/lib/contentWarnings';
+import { getVineId, parseImetaTag } from '@/lib/videoParser';
 import { ArchiveLookupRejectedError, readMediaUrl } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
@@ -50,6 +52,26 @@ function isCurrentShortVideoRevision(
     && isHex64(target.lookupId)
     && video.kind === SHORT_VIDEO_KIND && Boolean(video.vineId) && !video.isVineMigrated
     && isHex64(video.id) && isHex64(video.pubkey);
+}
+
+// The API's flags describe the current event. An older event can carry a
+// stricter creator label, so finish the exact lookup before exposing media.
+async function checkRevisionWarnings(
+  nostr: ReturnType<typeof useNostr>['nostr'],
+  videoId: string,
+  video: ParsedVideoData,
+  signal: AbortSignal,
+): Promise<ParsedVideoData | null> {
+  if (requiresAgeVerification(video)) return video;
+  const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+  const events = await nostr.query([{ ids: [videoId.toLowerCase()], limit: 1 }], { signal: lookupSignal });
+  if (lookupSignal.aborted) throw lookupSignal.reason;
+  const original = events.find(event => event.id === videoId.toLowerCase());
+  if (!original) return video;
+  if (original.kind !== video.kind || original.pubkey !== video.pubkey || getVineId(original) !== video.vineId) {
+    return null;
+  }
+  return mergeDuplicateRestrictions(video, { ...video, ...getContentWarningFields(original.tags) });
 }
 
 function clearEdgeSingleVideo(): void {
@@ -341,6 +363,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     ? matchesVideoTarget(video, routeTarget)
     : matchesVideoRoute(video, videoId, author);
   const { config } = useAppContext();
+  const { nostr } = useNostr();
   const blockedPubkeys = useFeedBlocklist();
   const featuredPageBudget = getFeaturedNavigationPageBudget(currentIndex);
   const trimmedQuery = query?.trim();
@@ -620,14 +643,14 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           status: 'not_found', wasRemoved: true,
           ...(!distinguishNotFound && preservedRestrictions && { preservedRestrictions }),
         };
-        if (!routeTarget || isTarget(video) || (!distinguishNotFound && videoId === routeTarget.lookupId
-          && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags))) {
-          const sameClip = !distinguishNotFound && preservedRestrictions &&
-            (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
-          return {
-            status: 'matched',
-            video: sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video,
-          };
+        const sameClip = !distinguishNotFound && preservedRestrictions &&
+          (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
+        const candidate = sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video;
+        if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate };
+        if (!distinguishNotFound && videoId === routeTarget.lookupId
+          && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags)) {
+          const checked = await checkRevisionWarnings(nostr, videoId, candidate, signal);
+          if (checked) return { status: 'matched', video: checked };
         }
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
         return { status: 'other', video, wasRemoved, preservedRestrictions };

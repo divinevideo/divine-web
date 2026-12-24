@@ -44,6 +44,8 @@ const mockTransformFunnelcakeVideo = vi.fn((video: { id: string; pubkey: string;
   reposts: [],
 }));
 
+vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: async () => [] } }) }));
+
 vi.mock('@/hooks/useAppContext', () => ({
   useAppContext: () => ({
     config: { relayUrl: 'wss://relay.divine.video' },

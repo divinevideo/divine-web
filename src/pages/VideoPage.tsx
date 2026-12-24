@@ -448,7 +448,11 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     () => isFeaturedTabUnavailable ? { source: 'trending' } : context,
     [context, isFeaturedTabUnavailable]
   );
-  const shouldEnableWebsocketNavigation = !isRestorations && !isPinnedArchiveRemoved && !awaitingArchiveVerification && !!lookupId && !funnelcakeLoading && (
+  // A resolved revision has no old-ID row to anchor the fallback feed.
+  // Render it on its own, including when trending rows are already cached.
+  const resolvedRevision = !archiveEventId && !isRestorations && funnelcakeVideo
+    && standardPlayback.directVideo?.id === funnelcakeVideo.id && !isRouteVideo(funnelcakeVideo);
+  const shouldEnableWebsocketNavigation = !resolvedRevision && !isRestorations && !isPinnedArchiveRemoved && !awaitingArchiveVerification && !!lookupId && !funnelcakeLoading && (
     !funnelcakeVideo ||
     (isFeaturedTabUnavailable && !funnelcakeVideos)
   );
@@ -478,7 +482,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
-  const rows = funnelcakeVideos || wsVideos;
+  const rows = resolvedRevision ? undefined : funnelcakeVideos || wsVideos;
   const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
     video: funnelcakeVideo ?? wsVideo,
     previous: standardPlayback.directPreservedRestrictions,
@@ -786,7 +790,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const fallbackReportKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!id || funnelcakeLoading) return;
+    if (!id || funnelcakeLoading || resolvedRevision) return;
 
     const usingWebsocketFallback = (!funnelcakeVideo && !!wsVideo) || (!funnelcakeVideos && !!wsVideos?.length);
     if (!usingWebsocketFallback) return;
@@ -813,6 +817,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     context?.hashtag,
     profileContextPubkey,
     funnelcakeError?.message,
+    resolvedRevision,
     funnelcakeLoading,
     funnelcakeVideo,
     funnelcakeVideos,

@@ -296,7 +296,12 @@ qualify. Caption links and image fields cannot establish a match. Feed, relay
 and direct results contribute moderation flags to the query cache by full
 video address, even before the requested address is known. These flags
 follow the same address across ordinary video routes until cache eviction.
-Only the direct bare-ID lookup may substitute a revision. Feed rows,
+Only the direct bare-ID lookup may substitute a revision. Before displaying
+an ungated replacement, check the exact event on the relay and retain its
+warnings. A successful empty result leaves the API revision eligible. A
+conflicting address or a failed check prevents substitution. A revision
+without a matching feed row opens on its own, even if fallback rows for a
+removed featured tab are cached. Feed rows,
 relay results, named authors, exact references and pinned archive clips
 keep their existing playback matching rules.
 Exact event redirects and re-shares preserve the event ID and admitted relay

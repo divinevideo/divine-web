@@ -330,6 +330,48 @@ describe('VideoPage author-named video links', () => {
     expect(mockQuery).toHaveBeenCalled();
   });
 
+  it.each(['retained', 'conflict', 'missing', 'failure'])('checks the old event before opening an ungated replacement (%s)', async state => {
+    const oldId = 'd'.repeat(64);
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    };
+    mockFetchVideoById.mockResolvedValue(current);
+    const old = videoEvent(state === 'conflict' ? SQUATTER : AUTHOR, oldId);
+    old.tags.push(['content-warning', 'violence']);
+    if (state === 'retained' || state === 'conflict') relayEvents.push(old);
+    if (state === 'failure') mockQuery.mockRejectedValue(new Error('relay unavailable'));
+    client = renderAt(`/video/${oldId}`);
+    if (state === 'failure') {
+      expect(await screen.findByText('Video not found')).toBeInTheDocument();
+      expect(screen.queryByTestId('video-card')).toBeNull();
+      return;
+    }
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveTextContent(state === 'conflict' ? oldId : current.id);
+    if (state !== 'missing') expect(card).toHaveAttribute('data-warnings', 'violence');
+    expect(mockQuery).toHaveBeenCalledWith([expect.objectContaining({ ids: [oldId] })], expect.anything());
+  });
+
+  it('opens the resolved revision even when a removed featured tab has unrelated fallback rows', async () => {
+    const oldId = 'd'.repeat(64);
+    const newId = 'e'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id: newId, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']], age_restricted: true,
+    });
+    relayEvents.push(videoEvent(SQUATTER, 'f'.repeat(64)));
+    const path = `/video/${oldId}?source=featured&featuredTabId=ft_removed&index=1`;
+    client = renderAt(path);
+    await screen.findByTestId('video-card');
+    await waitFor(() => expect(client?.isFetching()).toBe(0));
+    cleanup();
+    renderAt(path, client);
+    expect(screen.getByTestId('video-card')).toHaveTextContent(newId);
+  });
+
   it('plays the current addressable clip returned for a superseded bare event ID without a relay lookup', async () => {
     const oldId = 'd'.repeat(64);
     const newId = 'e'.repeat(64);
