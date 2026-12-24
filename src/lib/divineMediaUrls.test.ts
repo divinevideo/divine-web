@@ -141,6 +141,18 @@ describe('buildPlaybackUrls', () => {
       .toEqual(['https://cdn.example.com/fallback.mp4']);
   });
 
+  it('skips an advertised fallback rendition after it failed, until the failure expires', () => {
+    const original = `https://media.divine.video/${hashOf('5')}`;
+    const rendition = `${original}/480p.mp4`;
+    const failedAt = 3_000_000;
+
+    markProgressiveUnavailable(rendition, failedAt);
+
+    expect(buildPlaybackUrls(original, [rendition], { now: failedAt + 60_000 })).toEqual([original]);
+    expect(buildPlaybackUrls(original, [rendition], { now: failedAt + 11 * 60_000 }))
+      .toEqual([original, rendition]);
+  });
+
   it('skips a confirmed 720p MP4 after it failed, until the failure expires', () => {
     const original = `https://media.divine.video/${hashOf('1')}`;
     const confirmed = new Set([`/${hashOf('1')}/720p.mp4`]);
