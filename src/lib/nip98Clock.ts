@@ -8,10 +8,21 @@ type Sample = { server: number; local: number; tick: number };
 let sample: Sample | undefined;
 let pending: Promise<Sample | undefined> | undefined;
 
+const DIVINE_HOST = /(^|\.)(?:di?vine\.video|dvines\.org)$/i;
+
 export function isTimedRead(url: string): boolean {
-  return /^https:\/\/(?:api|relay)(?:\.staging)?\.divine\.video\/api\/users\/[^/?]+\/(?:notifications|status)(?:\?|$)/.test(url)
-    || (/^https:\/\/(?:[a-z0-9-]+\.)*(?:di?vine\.video|dvines\.org)\//i.test(url)
-      && url === API_CONFIG.supportersService.baseUrl + API_CONFIG.supportersService.endpoints.me);
+  try {
+    const target = new URL(url);
+    if (target.protocol !== 'https:' || !DIVINE_HOST.test(target.hostname)) return false;
+    if (/^\/api\/users\/[^/]+\/(?:notifications|status)$/.test(target.pathname)) {
+      // Includes the production, staging and configured first-party aliases.
+      return /^(?:api|relay)(?:\.staging)?\.(?:di?vine\.video|dvines\.org)$/.test(target.hostname)
+        || target.origin === import.meta.env.VITE_FUNNELCAKE_API_URL;
+    }
+    return url === API_CONFIG.supportersService.baseUrl + API_CONFIG.supportersService.endpoints.me;
+  } catch {
+    return false;
+  }
 }
 
 async function sampleTime(): Promise<Sample | undefined> {
@@ -39,7 +50,7 @@ async function sampleTime(): Promise<Sample | undefined> {
 
 export async function getReadTime(): Promise<number> {
   if (typeof location === 'undefined' || location.protocol !== 'https:'
-    || !/(^|\.)(?:di?vine\.video|dvines\.org)$/.test(location.hostname)) return Date.now();
+    || !DIVINE_HOST.test(location.hostname)) return Date.now();
 
   if (sample) {
     const elapsed = performance.now() - sample.tick;

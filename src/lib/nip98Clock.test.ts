@@ -75,6 +75,25 @@ describe('signed reads on a device with an inaccurate clock', () => {
     });
   });
 
+  it.each([
+    ['https://relay.staging.dvines.org', server],
+    ['https://relay.example.org', local],
+  ] as const)('honors the selected API host for both signed reads at %s', async (origin, expected) => {
+    vi.stubGlobal('location', new URL('https://alice.dvines.org'));
+    vi.stubEnv('VITE_FUNNELCAKE_API_URL', origin);
+    const { getFunnelcakeBaseUrl, getNotificationsBaseUrl } = await import('@/config/api');
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    for (const url of [
+      `${getFunnelcakeBaseUrl()}/api/users/test/status`,
+      `${getNotificationsBaseUrl()}/api/users/test/notifications?limit=1`,
+    ]) {
+      expect(new URL(url).origin).toBe(origin);
+      const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, 'GET');
+      expect(JSON.parse(atob(header!.slice(6))).created_at).toBe(expected / 1000);
+    }
+  });
+
   it('signs account and notification reads against the configured staging services', async () => {
     vi.stubGlobal('location', new URL('https://staging.divine.video'));
     const { createNip98AuthHeader } = await import('./nip98Auth');
