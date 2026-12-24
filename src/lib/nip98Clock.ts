@@ -7,7 +7,7 @@ let sample: Sample | undefined;
 let pending: Promise<Sample | undefined> | undefined;
 
 export function isTimedRead(url: string): boolean {
-  return /^https:\/\/(?:api|relay)\.divine\.video\/api\/users\/[^/?]+\/(?:notifications|status)(?:\?|$)/.test(url)
+  return /^https:\/\/(?:api|relay)(?:\.staging)?\.divine\.video\/api\/users\/[^/?]+\/(?:notifications|status)(?:\?|$)/.test(url)
     || url === 'https://supporters.divine.video/v1/me';
 }
 

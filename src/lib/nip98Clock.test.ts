@@ -45,6 +45,20 @@ describe('signed reads on a device with an inaccurate clock', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('signs account and notification reads against the configured staging services', async () => {
+    vi.stubGlobal('location', new URL('https://staging.divine.video'));
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    for (const url of [
+      'https://relay.staging.divine.video/api/users/test/notifications?limit=1',
+      'https://api.staging.divine.video/api/users/test/status',
+    ]) {
+      const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, 'GET');
+      expect(JSON.parse(atob(header!.slice(6))).created_at).toBe(server / 1000);
+    }
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it.each(['dvines.org', 'alice.dvines.org', 'dvine.video'])('samples the shared edge on %s', async host => {
     vi.stubGlobal('location', new URL(`https://${host}`));
     const { getReadTime } = await import('./nip98Clock');
