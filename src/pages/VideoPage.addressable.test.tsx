@@ -168,9 +168,12 @@ describe('VideoPage author-named video links', () => {
     const card = await screen.findByTestId('video-card');
     expect(card).toHaveTextContent(current.id);
     expect(card).toHaveAttribute('data-age-restricted', 'true');
+    cleanup();
+    renderAt(`/video/${'d'.repeat(64)}`, client);
+    expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
   });
 
-  it('retains a known age restriction when a bare ID is refreshed to a newer revision', async () => {
+  it.each([true, false])('retains an age restriction on refresh with intermediate miss %s', async missed => {
     const oldId = 'd'.repeat(64);
     const current = {
       id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
@@ -180,18 +183,23 @@ describe('VideoPage author-named video links', () => {
       .mockResolvedValue(current);
     client = renderAt(`/video/${oldId}`);
     expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+    if (missed) {
+      mockFetchVideoById.mockResolvedValueOnce(null);
+      await client.invalidateQueries({ queryKey: ['funnelcake-video', oldId] });
+    }
     await client.invalidateQueries({ queryKey: ['funnelcake-video', oldId] });
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent(current.id));
     expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
   });
 
-  it.each(['empty', 'archive', 'prose link', 'root event'])('uses the exact relay result for %s', async mode => {
+  it.each(['empty', 'archive', 'prose link', 'hash link', 'root event'])('uses the exact relay result for %s', async mode => {
     const oldId = 'd'.repeat(64);
     relayEvents.push(videoEvent(AUTHOR, oldId));
     mockFetchVideoById.mockResolvedValue({
       id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: mode === 'empty' ? '' : 'https://media.example/current.mp4',
       ...(mode === 'prose link' && { video_url: 'https://example.org/about', content: 'See https://example.org/about' }),
+      ...(mode === 'hash link' && { video_url: 'https://example.org/post/' + 'e'.repeat(64), tags: [['d', SHARED_D_TAG]] }),
       ...(mode === 'archive' && { platform: 'vine', classic: true }),
     });
     const ref = nip19.neventEncode({ id: oldId, kind: 34236 });

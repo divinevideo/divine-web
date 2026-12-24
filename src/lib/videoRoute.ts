@@ -1,6 +1,7 @@
 // ABOUTME: Decodes the /video/:id route segment into what the video page looks a video up by
 // ABOUTME: A kind:pubkey:d coordinate holds the lookup to that author; anything else is a bare id
 
+import { admitRemoteSuppliedRelays, REMOTE_RELAY_HINT_CAP } from '@/lib/relayUrlPolicy';
 import { decode } from 'nostr-tools/nip19';
 
 import { parseCoordinateWithOptionalDTag, type AddressableCoordinate } from '@/lib/nostrCoordinates';
@@ -32,7 +33,7 @@ export interface VideoRouteTarget {
  * bare lookup id, as before. An empty `d` tag, which NIP-19 allows, stays held
  * to the author and so resolves to nothing: no valid video has one.
  */
-export function parseVideoRouteId(routeId: string, legacyAuthor?: string | null): VideoRouteTarget {
+export function parseVideoRouteId(routeId: string, legacyAuthor?: string | null, search = ''): VideoRouteTarget {
   const legacyTarget: VideoRouteTarget = /^[0-9a-f]{64}$/i.test(legacyAuthor ?? '')
     ? { lookupId: routeId, address: null, legacyAuthor: legacyAuthor!.toLowerCase() }
     : { lookupId: routeId, address: null };
@@ -53,7 +54,11 @@ export function parseVideoRouteId(routeId: string, legacyAuthor?: string | null)
         const { id, relays } = reference.data;
         return { lookupId: id, eventId: id, address: null, ...(relays?.length && { relayHints: relays }) };
       }
-      if (reference.type === 'note') return { lookupId: reference.data, eventId: reference.data, address: null };
+      if (reference.type === 'note') {
+        const hints = new URLSearchParams(search).getAll('relays');
+        const relayHints = admitRemoteSuppliedRelays(hints, { cap: REMOTE_RELAY_HINT_CAP });
+        return { lookupId: reference.data, eventId: reference.data, address: null, ...(relayHints.length && { relayHints }) };
+      }
       return { lookupId: routeId, address: null };
     } catch {
       return legacyTarget;

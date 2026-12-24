@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArchiveLookupRejectedError } from '@/lib/archiveMedia';
+import { ArchiveLookupRejectedError, divineMediaHash } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
@@ -29,14 +29,19 @@ function isCurrentShortVideoRevision(
   apiUrl: string,
   target: VideoRouteTarget,
   video: ParsedVideoData,
+  tags?: string[][],
 ): boolean {
   try {
     const media = new URL(video.videoUrl);
     if (media.protocol !== 'https:' || media.username || media.password) return false;
     // The parser may also pick up a prose link from the event description.
     // Require a video path or a content-addressed media blob for substitutions.
-    if (!/\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.pathname)
-      && !/\/[a-f0-9]{64}$/i.test(media.pathname)) return false;
+    if (!divineMediaHash(video.videoUrl)) {
+      if (!/\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.pathname)) return false;
+      if (tags && !tags.some(([name, ...fields]) =>
+        ['url', 'imeta', 'r'].includes(name) && fields.some(field => field === video.videoUrl || field === `url ${video.videoUrl}`),
+      )) return false;
+    }
   } catch {
     return false;
   }
@@ -124,7 +129,7 @@ interface UseVideoByIdOptions {
 type SingleVideoLookupResult =
   | { status: 'matched'; video: ParsedVideoData; wasRemoved?: false }
   | { status: 'other'; video: ParsedVideoData; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
-  | { status: 'not_found'; wasRemoved?: true };
+  | { status: 'not_found'; wasRemoved?: true; preservedRestrictions?: ParsedVideoData };
 
 // Repeating a lookup cannot improve a rejected archive answer or a malformed request.
 function isDeterministicLookupError(error: unknown) {
@@ -607,17 +612,16 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         throw new ArchiveLookupRejectedError('Video lookup returned an unusable payload');
       }
       if (!author) {
-        if (!video) return { status: 'not_found', wasRemoved: true };
-        if (!routeTarget || isTarget(video)) return { status: 'matched', video };
         const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
+        const preservedRestrictions = previous?.status === 'matched' ? previous.video : previous?.preservedRestrictions;
+        if (!video) return {
+          status: 'not_found', wasRemoved: true,
+          ...(!distinguishNotFound && preservedRestrictions && { preservedRestrictions }),
+        };
+        if (!routeTarget || isTarget(video)) return { status: 'matched', video };
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
-        const preservedRestrictions = previous?.status === 'matched'
-          ? previous.video
-          : previous?.status === 'other'
-            ? previous.preservedRestrictions
-            : undefined;
         if (!distinguishNotFound && videoId === routeTarget.lookupId
-          && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video)) {
+          && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags)) {
           const sameClip = preservedRestrictions && videoAddress(preservedRestrictions) === videoAddress(video);
           return {
             status: 'matched',
@@ -677,6 +681,15 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     }
     return directVideo;
   }, [contextVideo, contextVideos, directModerationSources, directVideo, routeTarget]);
+  // Keep stricter flags on the cached revision after its feed window changes.
+  useEffect(() => {
+    if (!video || !directVideo || video === directVideo || contextVideo || !routeTarget
+      || matchesVideoTarget(directVideo, routeTarget)) return;
+    queryClient.setQueryData<SingleVideoLookupResult>(singleVideoQueryKey, current =>
+      current?.status === 'matched' && current.video === directVideo ? { ...current, video } : undefined,
+    { updatedAt: singleVideoQuery.dataUpdatedAt });
+  }, [contextVideo, directVideo, queryClient, routeTarget, singleVideoQuery.dataUpdatedAt, singleVideoQueryKey, video]);
+
   const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {
     if (!baseVideos || directModerationSources.length === 0) return baseVideos;

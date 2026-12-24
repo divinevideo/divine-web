@@ -233,7 +233,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   const legacyAuthor = searchParams.get('author');
   const routeTarget = useMemo<VideoRouteTarget>(() => archiveEventId
     ? { lookupId: archiveEventId, eventId: archiveEventId, address: null }
-    : parseVideoRouteId(id || '', legacyAuthor), [archiveEventId, id, legacyAuthor]);
+    : parseVideoRouteId(id || '', legacyAuthor, search), [archiveEventId, id, legacyAuthor, search]);
   const { lookupId, address: routeAddress } = routeTarget;
   const routeAuthor = routeAddress?.pubkey ?? routeTarget.legacyAuthor;
   const isRouteVideo = useCallback(
