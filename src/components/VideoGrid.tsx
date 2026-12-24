@@ -157,7 +157,6 @@ function VideoGridMedia({
 
 interface VideoGridTileProps {
   video: ParsedVideoData;
-  index: number;
   videoUrl: string;
   navigationState?: Record<string, unknown>;
   episodeNumber?: number;
@@ -493,7 +492,6 @@ export function VideoGrid({ videos, loading = false, className, navigationContex
           <VideoGridTile
             key={video.id}
             video={video}
-            index={index}
             videoUrl={videoUrl}
             navigationState={navigationState}
             episodeNumber={episodeNumbers?.get(video.id)}
