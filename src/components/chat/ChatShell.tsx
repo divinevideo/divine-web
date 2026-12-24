@@ -9,9 +9,10 @@ import { messageRumor, type Rumor } from '@/lib/chat/protocol';
 export type ChatViewState = 'loading' | 'ready' | 'empty' | 'reconnecting' | 'failure' | 'denied';
 const DEMO_COMMUNITIES = [{ id: 'demo-community', name: 'Divine test community', channels: ['general', 'introductions'] }];
 
-export function ChatShell({ communityId, channelId, threadId, canPost = true, initialState = 'empty', liveMessages, onSendLive, authorPubkey, binding, communities = DEMO_COMMUNITIES, connectionState, onRetry, onReportLive }: {
+export function ChatShell({ communityId, channelId, threadId, canPost = true, initialState = 'empty', liveMessages, onSendLive, authorPubkey, authorName, binding, communities = DEMO_COMMUNITIES, connectionState, onRetry, onReportLive }: {
   communityId?: string; channelId?: string; threadId?: string; canPost?: boolean; initialState?: ChatViewState;
   liveMessages?: Rumor[]; onSendLive?: (rumor: Rumor) => void | Promise<void>; authorPubkey?: string;
+  authorName?: (pubkey: string) => string;
   /** Channel id and epoch that outgoing rumors carry; defaults to the route channel at epoch 0. */
   binding?: { channelId: string; epoch: number };
   communities?: { id: string; name: string; channels: (string | { id: string; name: string })[] }[];
@@ -70,7 +71,7 @@ export function ChatShell({ communityId, channelId, threadId, canPost = true, in
         {viewState === 'failure' && <div role="alert"><WarningCircle size={20} className="inline-block shrink-0 align-text-bottom" aria-hidden /> Could not load this community. <button type="button" onClick={onRetry ?? (() => setState('empty'))}>Try again</button></div>}
         {sendError && <p role="alert">Message was not sent. Your draft is still here.</p>}
         {messages.length === 0 ? <p>Nothing looping yet. Go find your people.</p> : (
-          <ol className="space-y-3">{messages.map((m) => <li key={m.id} className="break-words"><strong className="block break-all">{m.pubkey}:</strong> {m.content}{onReportLive && m.id && <button type="button" onClick={() => { setReportTarget(m.id); setReportStatus(''); }}>Report message</button>}</li>)}</ol>
+          <ol className="space-y-3">{messages.map((m) => <li key={m.id} className="break-words"><strong className={authorName ? 'block truncate' : 'block'} title={authorName ? m.pubkey : undefined}>{authorName?.(m.pubkey) ?? m.pubkey}:</strong> {m.content}{onReportLive && m.id && <button type="button" onClick={() => { setReportTarget(m.id); setReportStatus(''); }}>Report message</button>}</li>)}</ol>
         )}
         {reportTarget && onReportLive && <form onSubmit={async event => {
           event.preventDefault(); if (reporting || !reportReason.trim()) return;
