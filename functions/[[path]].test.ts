@@ -597,7 +597,13 @@ describe('functions/[[path]]', () => {
       const html = await (await get(`/video/${old}`)).text();
       expect(html).not.toContain('https://media.example/algae');
       expect(html).not.toContain('application/json+oembed');
-      expect((await get(`/embed/${old}`)).status).toBe(404);
+      const embed = await get(`/embed/${old}`);
+      expect(embed.status).toBe(200);
+      expect(embed.headers.get('cache-control')).toBe('no-store');
+      const body = await embed.text();
+      expect(body).toContain(`https://divine.video/video/${old}`);
+      expect(body).not.toContain('https://media.example/algae');
+      expect(body).not.toContain('<video');
     });
 
     it.each([

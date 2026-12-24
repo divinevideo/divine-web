@@ -299,14 +299,21 @@ use the event ID. These flags follow the same identity across ordinary video
 routes until cache eviction.
 Only the direct bare-ID lookup may substitute a revision. Before displaying
 a replacement, check `/api/event/{id}` and retain the original warnings,
-including warnings that still apply after age verification. Only a retained
-event at the same address permits substitution. A miss or conflict keeps
-the existing exact relay fallback. An empty relay response never authorizes
-a replacement. A temporary failure offers retry when no exact clip loads.
+including warnings that still apply after age verification. On a 404, ask
+the Divine video relay for the exact ID unless the viewer disabled it.
+Stop at the first match, with a four-second deadline. A 410 skips this
+revision check. Only an original at the same address permits substitution. A miss or conflict keeps
+the exact relay fallback, including an ID query when the ordinary feed
+misses the clip. An empty relay response never authorizes a replacement.
+A temporary failure skips automatic retries and offers manual retry when no exact clip loads.
+If verification fails, a matching relay clip still inherits the current flags.
 A restriction from another revision keeps the adult viewer gate in place
 without enabling authenticated requests for the replacement’s media.
-The grid, player, series thumbnails and prefetch checks respect that gate. Fastly and Cloudflare omit media from HTML, previews and
+The grid, player, series thumbnails and prefetch checks respect that gate.
+Fastly and Cloudflare omit media from HTML, previews and
 embeds for bare hex responses matching neither the event ID nor the d tag.
+Those embeds show a Watch on Divine link to the player that checks the
+original. They never autoplay a replacement or expose its metadata.
 Fastly uses a new cache key for bare hex video pages so older cached HTML
 cannot autoplay the unchecked revision. A revision
 without a matching feed row opens on its own, even if fallback rows for a

@@ -57,7 +57,9 @@ function matchesFilter(event: NostrEvent, filter: NostrFilter): boolean {
   return true;
 }
 
-vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: mockQuery } }) }));
+const mockReq = vi.hoisted(() => vi.fn());
+const disabledPresetUrls = vi.hoisted(() => [] as string[]);
+vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: { query: mockQuery, req: mockReq } }) }));
 vi.mock('@/lib/funnelcakeClient', () => ({
   fetchVideoById: mockFetchVideoById,
   // The author's newest videos do not include this one, so after REST
@@ -65,7 +67,7 @@ vi.mock('@/lib/funnelcakeClient', () => ({
   fetchUserVideos: mockFetchUserVideos,
   searchVideos: mockSearchVideos,
 }));
-vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video' } }) }));
+vi.mock('@/hooks/useAppContext', () => ({ useAppContext: () => ({ config: { relayUrl: 'wss://relay.divine.video', disabledPresetUrls } }) }));
 vi.mock('@/hooks/useFeaturedTab', () => ({ useFeaturedTab: () => ({ tab: null, isResolved: true }) }));
 vi.mock('@/hooks/useFeaturedTabVideos', () => ({
   useFeaturedTabVideos: () => ({
@@ -146,6 +148,8 @@ describe('VideoPage author-named video links', () => {
     mockFetchVideoById.mockReset();
     mockFetchUserVideos.mockReset().mockResolvedValue({ videos: [] });
     mockSearchVideos.mockReset().mockResolvedValue({ videos: [] });
+    disabledPresetUrls.length = 0;
+    mockReq.mockReset().mockReturnValue([['EOSE', 'sub']]);
     mockQuery.mockReset();
     mockNavigate.mockReset();
     mockQuery.mockImplementation(async (filters: NostrFilter[]) =>
@@ -336,6 +340,78 @@ describe('VideoPage author-named video links', () => {
     client = renderAt(mode === 'root event' ? `/${ref}` : `/video/${oldId}`);
     expect(await screen.findByTestId('video-card')).toHaveTextContent(oldId);
     expect(mockQuery).toHaveBeenCalled();
+  });
+
+  it('verifies a superseded event from the first exact relay result when the API has only the latest revision', async () => {
+    const old = videoEvent(AUTHOR, 'd'.repeat(64));
+    old.tags.push(['content-warning', 'violence']);
+    const id = 'e'.repeat(64);
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 404 }));
+    mockReq.mockImplementation(async function* () {
+      yield ['EVENT', 'sub', videoEvent(AUTHOR, 'f'.repeat(64))];
+      yield ['EVENT', 'sub', old];
+      throw new Error('Must not wait for other relay results');
+    });
+    client = renderAt('/video/' + old.id);
+    const card = await screen.findByText(id);
+    expect(card).toHaveAttribute('data-warnings', 'violence');
+    expect(mockReq).toHaveBeenCalledWith([expect.objectContaining({ ids: [old.id] })],
+      expect.objectContaining({ relays: ['wss://relay.divine.video'] }));
+    expect(mockQuery).not.toHaveBeenCalled();
+  });
+
+  it.each(['disabled', 'gone', 'other author', 'closed'])('withholds the revision when the relay cannot confirm the original (%s)', async mode => {
+    const old = videoEvent(mode === 'other author' ? SQUATTER : AUTHOR, 'd'.repeat(64));
+    mockFetchVideoById.mockResolvedValue({
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4']],
+    });
+    if (mode === 'disabled') disabledPresetUrls.push('wss://relay.divine.video/');
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: mode === 'gone' ? 410 : 404 }));
+    mockReq.mockReturnValue(mode === 'closed' ? [['CLOSED', 'sub']] : [['EVENT', 'sub', old]]);
+    client = renderAt('/video/' + old.id);
+    await screen.findByText(mode === 'closed' ? /try again/i : 'Video not found');
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    expect(mockReq).toHaveBeenCalledTimes(mode === 'disabled' || mode === 'gone' ? 0 : 1);
+  });
+
+  it.each(['cold', 'search'])('keeps the current gate on the exact relay clip after failed verification (%s)', async mode => {
+    const old = videoEvent(AUTHOR, 'd'.repeat(64));
+    mockFetchVideoById.mockResolvedValue({
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4', age_restricted: true,
+      tags: [['imeta', 'url https://media.example/current.mp4', 'm video/mp4'], ['content-warning', 'violence']],
+    });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: mode === 'cold' ? 503 : 404 }));
+    mockQuery.mockImplementation(async (filters: NostrFilter[]) =>
+      filters.some(filter => filter.ids?.includes(old.id)) ? [old] : []);
+    client = renderAt('/video/' + old.id + (mode === 'search' ? '?source=search&q=clip' : ''));
+    const card = await screen.findByText(old.id);
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+    expect(card).toHaveAttribute('data-media-auth', 'false');
+    expect(card).toHaveAttribute('data-warnings', 'violence');
+  });
+
+  it('offers a fresh lookup when the first bare ID request fails and the relay misses', async () => {
+    const id = 'd'.repeat(64);
+    mockFetchVideoById.mockImplementationOnce(async (_url, _id, _author, _signal, options) => {
+      if (options?.throwOnError) throw new Error('Service unavailable');
+      return null;
+    }).mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+    });
+    client = renderAt('/video/' + id, new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 0 } } }));
+    const retry = await screen.findByRole('button', { name: /try again/i });
+    expect(mockFetchVideoById).toHaveBeenCalledOnce();
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(id);
   });
 
   it.each(['retained', 'unavailable', 'wrong id', 'conflict'])('verifies a gated replacement against exact event REST (%s)', async mode => {
@@ -1826,6 +1902,6 @@ describe('VideoPage author-named video links', () => {
     client = renderAt(`/video/${SHARED_D_TAG}`);
 
     await waitFor(() => expect(screen.getByTestId('video-card')).toHaveAttribute('data-pubkey', SQUATTER));
-    expect(mockFetchVideoById).toHaveBeenCalledWith(expect.any(String), SHARED_D_TAG, undefined, expect.any(AbortSignal));
+    expect(mockFetchVideoById).toHaveBeenCalledWith(expect.any(String), SHARED_D_TAG, undefined, expect.any(AbortSignal), { throwOnError: true });
   });
 });

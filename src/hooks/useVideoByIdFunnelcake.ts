@@ -3,13 +3,15 @@
 
 import { useEffect, useMemo, useRef } from 'react';
 import { type InfiniteData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNostr } from '@nostrify/react';
+import { relayUrlKey } from '@/lib/relayUrlPolicy';
 import { getContentWarningFields } from '@/lib/contentWarnings';
 import { getVineId, parseImetaTag } from '@/lib/videoParser';
 import { ArchiveLookupRejectedError, readMediaUrl } from '@/lib/archiveMedia';
 import { getFunnelcakeBaseUrl } from '@/config/api';
 import { fetchVideoById, fetchUserVideos, searchVideos } from '@/lib/funnelcakeClient';
 import { mergeDuplicateRestrictions, transformFunnelcakeVideo, transformToVideoPage } from '@/lib/funnelcakeTransform';
-import { getFunnelcakeUrl } from '@/config/relays';
+import { getFunnelcakeUrl, PRIMARY_RELAY } from '@/config/relays';
 import { useAppContext } from '@/hooks/useAppContext';
 import { useFeaturedTab } from '@/hooks/useFeaturedTab';
 import { useFeaturedTabVideos } from '@/hooks/useFeaturedTabVideos';
@@ -54,6 +56,22 @@ function isCurrentShortVideoRevision(
     && isHex64(video.id) && isHex64(video.pubkey);
 }
 
+// The deduplicated event API can lose superseded rows. Ask the production
+// video relay alone, stopping at the first exact event rather than pool EOSE.
+async function readOriginalFromRelay(
+  nostr: ReturnType<typeof useNostr>['nostr'],
+  id: string,
+  signal: AbortSignal,
+): Promise<NostrEvent | null> {
+  const options = { relays: [PRIMARY_RELAY.url], signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]) };
+  for await (const message of nostr.req([{ ids: [id], kinds: [SHORT_VIDEO_KIND], limit: 1 }], options)) {
+    if (message[0] === 'EVENT' && message[2].id === id) return message[2];
+    if (message[0] === 'EOSE') return null;
+    if (message[0] === 'CLOSED') break;
+  }
+  throw new Error('Unable to read the original video from the relay');
+}
+
 // The API's flags describe the current event. An older event can carry a
 // stricter creator label, so finish the exact lookup before exposing media.
 async function checkRevisionWarnings(
@@ -61,15 +79,14 @@ async function checkRevisionWarnings(
   video: ParsedVideoData,
   signal: AbortSignal,
   apiUrl: string,
+  readOriginal: (id: string) => Promise<NostrEvent | null>,
 ): Promise<ParsedVideoData | null> {
   const id = videoId.toLowerCase();
   const lookupSignal = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
   const response = await fetch(`${apiUrl}/api/event/${id}`, { signal: lookupSignal, redirect: 'error' });
-  // An empty pooled relay read cannot prove the original had no warnings.
-  // With no retained event, only the existing exact playback path can run.
-  if (response.status === 404 || response.status === 410) return null;
-  if (!response.ok) throw new Error('Unable to verify the original video');
-  const original = await response.json() as NostrEvent;
+  if (response.status === 410) return null;
+  if (!response.ok && response.status !== 404) throw new Error('Unable to verify the original video');
+  const original = response.status === 404 ? await readOriginal(id) : await response.json() as NostrEvent;
   if (original?.id !== id || !Array.isArray(original.tags)
     || !original.tags.every(tag => Array.isArray(tag) && tag.every(field => typeof field === 'string'))) return null;
   if (original.kind !== video.kind || original.pubkey !== video.pubkey || getVineId(original) !== video.vineId) {
@@ -154,7 +171,7 @@ interface UseVideoByIdOptions {
 
 type SingleVideoLookupResult =
   | { status: 'matched'; video: ParsedVideoData; wasRemoved?: false }
-  | { status: 'other'; video: ParsedVideoData; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
+  | { status: 'other'; video: ParsedVideoData; verificationFailed?: true; wasRemoved?: boolean; preservedRestrictions?: ParsedVideoData }
   | { status: 'not_found'; wasRemoved?: true; preservedRestrictions?: ParsedVideoData };
 
 // Repeating a lookup cannot improve a rejected archive answer or a malformed request.
@@ -367,6 +384,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     ? matchesVideoTarget(video, routeTarget)
     : matchesVideoRoute(video, videoId, author);
   const { config } = useAppContext();
+  const { nostr } = useNostr();
   const blockedPubkeys = useFeedBlocklist();
   const featuredPageBudget = getFeaturedNavigationPageBudget(currentIndex);
   const trimmedQuery = query?.trim();
@@ -608,6 +626,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
   // Direct video links are addressable Nostr events. Feed/profile navigation is
   // filtered, but the detail fallback intentionally stays unfiltered.
+  const bareHexLookup = routeTarget && !author && !routeTarget.address && !routeTarget.eventId
+    && !routeTarget.legacyAuthor && routeTarget.lookupId === videoId && isHex64(videoId);
   const singleVideoQuery = useQuery({
     queryKey: singleVideoQueryKey,
     initialData: () => {
@@ -633,7 +653,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           throwOnError: true,
           ...(routeTarget?.eventId && { verifyArchiveMedia: true }),
         })
-        : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
+        : bareHexLookup
+          ? await fetchVideoById(funnelcakeUrl, videoId, pubkey, signal, { throwOnError: true })
+          : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
 
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
       if (distinguishNotFound && raw && !video) {
@@ -652,8 +674,17 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate };
         if (!distinguishNotFound && videoId === routeTarget.lookupId
           && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags)) {
-          const checked = await checkRevisionWarnings(videoId, candidate, signal, funnelcakeUrl);
-          if (checked) return { status: 'matched', video: checked };
+          try {
+            const checked = await checkRevisionWarnings(videoId, candidate, signal, funnelcakeUrl, async id => {
+              const disabled = config.disabledPresetUrls?.some(url => relayUrlKey(url) === relayUrlKey(PRIMARY_RELAY.url));
+              return disabled ? null : readOriginalFromRelay(nostr, id, signal);
+            });
+            if (checked) return { status: 'matched', video: checked };
+          } catch (error) {
+            if (signal.aborted) throw error;
+            // Withhold playback but keep stricter flags for any exact relay copy.
+            return { status: 'other', video: candidate, verificationFailed: true, preservedRestrictions };
+          }
         }
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
         return { status: 'other', video, wasRemoved, preservedRestrictions };
@@ -668,15 +699,17 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     enabled: shouldLookupSingleVideo,
     // Transient failures retry in the background before the error control shows.
     // Invalid archive data cannot improve by repeating the same lookup.
+    ...(bareHexLookup && { retry: false }),
     ...(distinguishNotFound && {
       retry: (failureCount: number, error: unknown) => failureCount < 3 && !isDeterministicLookupError(error),
     }),
-    staleTime: 300000,
+    staleTime: ({ state: { data } }) => data?.status === 'other' && data.verificationFailed ? 0 : 300000,
     gcTime: 900000,
   });
 
   const lookupError = singleVideoQuery.error;
-  const canRetryLookup = lookupError && !isDeterministicLookupError(lookupError);
+  const canRetryLookup = (lookupError && !isDeterministicLookupError(lookupError))
+    || (singleVideoQuery.data?.status === 'other' && singleVideoQuery.data.verificationFailed);
   const directVideo = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
   const directRevision = singleVideoQuery.data?.status === 'other' ? singleVideoQuery.data.video : null;
   const directPreservedRestrictions = singleVideoQuery.data && singleVideoQuery.data.status !== 'matched'

@@ -11,7 +11,7 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { getEventLookupRelayUrls } from '@/config/relays';
 import { filterBlockedVideos } from '@/lib/blocklistFilter';
 import { matchesVideoRoute, matchesVideoTarget, type VideoRouteTarget } from '@/lib/videoRoute';
-import type { AddressableCoordinate } from '@/lib/nostrCoordinates';
+import { isHex64, type AddressableCoordinate } from '@/lib/nostrCoordinates';
 import { VIDEO_REFERENCE_KINDS, type ParsedVideoData } from '@/types/video';
 import type { SortMode } from '@/types/nostr';
 
@@ -135,7 +135,9 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   const navigationVideo = filteredNavigationVideos?.find(isTarget);
   const hasNavigationContext = hasFeedContext || isPeopleListContext;
   const hasExplicitTarget = Boolean(targetAddress || routeTarget?.eventId || legacyAuthor);
-  const lookupDirect = enabled && !isRestorationsContext && (!hasNavigationContext || (hasExplicitTarget && !navigationVideo));
+  const bareFeedMiss = hasFeedContext && !!routeTarget && !hasExplicitTarget && isHex64(videoId);
+  const lookupDirect = enabled && !isRestorationsContext
+    && (!hasNavigationContext || ((hasExplicitTarget || bareFeedMiss) && !navigationVideo));
   const { data: directVideos, isLoading: directLoading } = useVideoEvents({
     ...(routeTarget && { acceptedKinds: VIDEO_REFERENCE_KINDS }),
     ...(relayUrls && { relayUrls }),
@@ -155,7 +157,7 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   const directVideo = lookupDirect ? filterBlockedVideos([
     ...(directVideos ?? []),
     ...(legacyAuthor ? legacyAddressVideos ?? [] : []),
-  ], blockedPubkeys).find(isTarget) : undefined;
+  ], blockedPubkeys).find(video => bareFeedMiss ? video.id === videoId : isTarget(video)) : undefined;
   const currentVideo = navigationVideo ?? directVideo ?? null;
   const videos = useMemo(() => {
     if (!directVideo || navigationVideo) return filteredNavigationVideos;

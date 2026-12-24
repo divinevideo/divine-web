@@ -1051,7 +1051,13 @@ describe('author-named video links', () => {
       expect(html).not.toContain('Wrong Author Cached Video');
       expect(html).not.toContain('https://media.example/algae');
       expect(await crawlerHtml(`/video/${oldId}`)).not.toContain('https://media.example/algae');
-      expect((await dispatch(`/embed/${oldId}`, 'divine.video', {})).status).toBe(404);
+      const embed = await dispatch(`/embed/${oldId}`, 'divine.video', {});
+      expect(embed.status).toBe(200);
+      expect(embed.headers.get('cache-control')).toBe('no-store');
+      const body = await embed.text();
+      expect(body).toContain(`https://divine.video/video/${oldId}`);
+      expect(body).not.toContain('https://media.example/algae');
+      expect(body).not.toContain('<video');
     } finally {
       fetchSpy.mockRestore();
     }

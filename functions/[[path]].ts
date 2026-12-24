@@ -18,6 +18,7 @@ import {
   type VideoApiResponse,
 } from '../src/lib/serverSocialMeta';
 import { archiveMediaHash, checkArchiveMedia, isArchiveClip, isArchiveMediaBlocked } from '../src/lib/archiveMedia';
+import { revisionEmbed } from '../src/lib/revisionEmbed';
 import { getDiscoveryMeta } from '../src/lib/discoveryMeta';
 import { getProgressive720pUrl } from '../src/lib/divineMediaUrls';
 import { parseCoordinateWithOptionalDTag } from '../src/lib/nostrCoordinates';
@@ -177,7 +178,7 @@ function injectMetaTags(html: string, meta: PageMeta, url: URL): string {
   return updatedHtml;
 }
 
-async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | null> {
+async function fetchVideoMeta(url: URL, encodedId: string): Promise<(PageMeta & { revisionId?: string }) | null> {
   const identifier = safeDecodeURIComponent(encodedId);
   const isLegacyAlias = url.pathname.startsWith('/v/');
   if (isAddressableVideoRoute(identifier)) {
@@ -203,7 +204,9 @@ async function fetchVideoMeta(url: URL, encodedId: string): Promise<PageMeta | n
     // The SPA must check the original event's labels before showing a revision.
     if (!isLegacyAlias && HEX_PUBKEY.test(identifier)
       && payload.event.id?.toLowerCase() !== identifier.toLowerCase()
-      && payload.event.tags?.find(tag => tag[0] === 'd')?.[1] !== identifier) return null;
+      && payload.event.tags?.find(tag => tag[0] === 'd')?.[1] !== identifier) {
+      return url.pathname.startsWith('/embed/') ? { ...getDefaultPageMeta(url), revisionId: identifier } : null;
+    }
 
     // Reconcile archive aliases against the resolved exact-event endpoint so
     // social previews and embeds match the hydrated player's moderation and removal state.
@@ -465,6 +468,7 @@ export async function onRequest(context: {
   const embedMatch = path.match(/^\/embed\/([^/]+)$/);
   if (embedMatch) {
     const meta = await fetchVideoMeta(url, embedMatch[1]);
+    if (meta?.revisionId) return revisionEmbed(meta.revisionId);
     if (!meta?.videoUrl) {
       return new Response('Video not found', { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
