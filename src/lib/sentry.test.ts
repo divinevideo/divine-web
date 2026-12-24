@@ -78,7 +78,7 @@ describe('initializeSentry', () => {
     const boundary = new ErrorBoundary({ children: null });
     vi.spyOn(boundary, 'setState').mockImplementation(() => undefined);
     try {
-      vi.spyOn(Storage.prototype, 'getItem').mockReturnValue('1');
+      vi.spyOn(Object.getPrototypeOf(window.sessionStorage), 'getItem').mockReturnValue('1');
       console.error(error);
       boundary.componentDidCatch(error, { componentStack: 'Page' });
       await Promise.resolve();
