@@ -114,7 +114,11 @@ export function recordFunnelcakeSuccess(apiUrl: string): void {
  * Record a failed Funnelcake API call
  * Increments error count and may open circuit
  */
-export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
+export function recordFunnelcakeFailure(apiUrl: string, error: string, details?: {
+  operation: string;
+  failure: 'timeout' | 'network' | 'http' | 'invalid-json';
+  elapsedMs: number;
+}): void {
   claimedProbes.delete(apiUrl);
   const status = getFunnelcakeStatus(apiUrl);
   const newErrorCount = status.errorCount + 1;
@@ -133,13 +137,13 @@ export function recordFunnelcakeFailure(apiUrl: string, error: string): void {
   if (status.available && !newStatus.available) {
     debugError(`[FunnelcakeHealth] Circuit opened for ${apiUrl} after ${newErrorCount} failures: ${error}`);
     // No errorCount here: the transition always happens at exactly the threshold.
-    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, lastError: error });
-    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, lastError: error } });
+    addBreadcrumb('Funnelcake circuit breaker opened', 'api', { apiUrl, lastError: error, ...details });
+    Sentry.captureMessage('Funnelcake circuit breaker opened', { level: 'warning', extra: { apiUrl, lastError: error, ...details } });
     return;
   }
 
   debugLog(`[FunnelcakeHealth] Funnelcake error ${newErrorCount}/${CIRCUIT_BREAKER_THRESHOLD} for ${apiUrl}: ${error}`);
-  addBreadcrumb('Funnelcake API error', 'api', { apiUrl, errorCount: newErrorCount, error });
+  addBreadcrumb('Funnelcake API error', 'api', { apiUrl, errorCount: newErrorCount, error, ...details });
 }
 
 /**

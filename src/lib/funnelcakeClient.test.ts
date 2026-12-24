@@ -64,6 +64,21 @@ describe('funnelcakeClient', () => {
     vi.clearAllMocks();
   });
 
+  it('describes a failed request without copying the identifier or search text', async () => {
+    const { funnelcakeRequest } = await import('./funnelcakeClient');
+    vi.mocked(fetch).mockRejectedValueOnce(Object.assign(new Error('deadline'), { name: 'TimeoutError' }));
+    await expect(funnelcakeRequest(API_URL, '/api/users/private-id/videos', { q: 'private search' }))
+      .rejects.toMatchObject({ isTimeout: true });
+    expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, 'deadline', {
+      operation: 'userVideos', failure: 'timeout', elapsedMs: expect.any(Number),
+    });
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('down', { status: 502 }));
+    await expect(fetchBulkUsers(API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ statusCode: 502 });
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'HTTP 502', {
+      operation: 'bulkUsers', failure: 'http', elapsedMs: expect.any(Number),
+    });
+  });
+
   describe('fetchUserProfile', () => {
     it('fetches user from REST API and flattens response', async () => {
       const mockResponse = {

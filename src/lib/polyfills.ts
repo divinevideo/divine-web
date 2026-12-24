@@ -104,3 +104,12 @@ if (!AbortSignal.timeout) {
     return controller.signal;
   };
 }
+if (!AbortSignal.prototype.throwIfAborted) {
+  AbortSignal.prototype.throwIfAborted = function () {
+    if (!this.aborted) return;
+    if ('reason' in this) throw this.reason;
+    throw new DOMException('The operation was aborted', 'AbortError');
+  };
+}
+
+export {};

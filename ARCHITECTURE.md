@@ -71,6 +71,11 @@ Import alias: `@/` maps to `src/` ([`tsconfig.json`](./tsconfig.json) +
 
 ## State Management
 
+Per-video view and loop counters respect the Funnelcake cooldown without claiming
+a recovery probe or changing feed health. When a core read fails, its circuit
+breadcrumb records the configured operation name, failure category and elapsed
+milliseconds. Dynamic identifiers and query values stay out of the operation name.
+
 Component-local state uses `useState` and `useReducer` through custom hooks in
 [`src/hooks/`](./src/hooks/). Cross-component state flows through React
 contexts (`AppContext`, `VideoPlaybackContext`, `FullscreenFeedContext`,

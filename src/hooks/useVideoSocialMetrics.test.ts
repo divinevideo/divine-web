@@ -4,7 +4,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockFetchVideoStats = vi.fn();
-const mockIsFunnelcakeAvailable = vi.fn();
+const mockCanAttemptFunnelcake = vi.fn();
 const mockRelayRead = vi.fn();
 
 vi.mock('@nostrify/react', () => ({
@@ -43,7 +43,7 @@ vi.mock('@/lib/funnelcakeClient', () => ({
 }));
 
 vi.mock('@/lib/funnelcakeHealth', () => ({
-  isFunnelcakeAvailable: mockIsFunnelcakeAvailable,
+  canAttemptFunnelcake: mockCanAttemptFunnelcake,
 }));
 
 vi.mock('@/lib/debug', () => ({
@@ -67,7 +67,7 @@ function createWrapper() {
 describe('useVideoSocialMetrics', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockIsFunnelcakeAvailable.mockReturnValue(true);
+    mockCanAttemptFunnelcake.mockReturnValue(true);
   });
 
   it('returns loop totals separately from view starts', async () => {
