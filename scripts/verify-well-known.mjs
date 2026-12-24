@@ -17,11 +17,18 @@ export function componentClaimsExit(pattern) {
 }
 
 export function componentsClaimPath(components, candidatePath) {
+  const { pathname, searchParams } = new URL(candidatePath, 'https://divine.video');
   for (const component of components) {
     const pattern = typeof component === 'string' ? component : component?.['/'];
-    if (typeof pattern !== 'string' || !componentPatternMatchesPath(pattern, candidatePath)) {
+    if (typeof pattern !== 'string' || !componentPatternMatchesPath(pattern, pathname)) {
       continue;
     }
+
+    const query = component?.['?'];
+    if (query && typeof query === 'object' && !Object.entries(query).every(([name, value]) => {
+      const items = searchParams.getAll(name);
+      return items.length > 0 && items.every(item => componentPatternMatchesPath(value, item));
+    })) continue;
 
     return typeof component === 'object' ? component.exclude !== true : true;
   }
@@ -33,6 +40,7 @@ export const REQUIRED_AASA_PATHS = Object.freeze([
   '/video/*',
   '/l/*',
   '/profile/*',
+  '/u/*',
   '/invite/*',
   '/list/*',
   '/people-lists/*',
@@ -52,6 +60,40 @@ export function missingRequiredAasaPaths(aasa) {
 
 export function declaredComponentsClaimExit(components) {
   return componentsClaimPath(components, '/exit') || componentsClaimPath(components, '/exit/start');
+}
+
+const SUPPORTED_USERNAME_AASA_PATHS = Object.freeze([
+  '/u/alice',
+  '/u/alice/',
+  '/u/npub1example',
+]);
+
+const UNSUPPORTED_USERNAME_AASA_PATHS = Object.freeze([
+  '/u/',
+  '/u//',
+  '/u/alice//',
+  '/u/alice/play',
+  '/u/alice?play=compilation',
+  '/u/alice/videos',
+  '/u/alice.primal.net',
+  '/u/jacky.dvine.video',
+  '/u/@alice',
+  '/u/alice@primal.net',
+  '/u/%40alice',
+  '/u/alice%2Eprimal',
+  '/u/alice_bob',
+]);
+
+export function declaredComponentsClaimSupportedUsernamePaths(components) {
+  return SUPPORTED_USERNAME_AASA_PATHS.every(
+    (candidatePath) => componentsClaimPath(components, candidatePath),
+  );
+}
+
+export function declaredComponentsClaimUnsupportedUsernamePaths(components) {
+  return UNSUPPORTED_USERNAME_AASA_PATHS.some(
+    (candidatePath) => componentsClaimPath(components, candidatePath),
+  );
 }
 
 async function verifyWellKnown() {
@@ -81,6 +123,16 @@ async function verifyWellKnown() {
   const declaredComponentGroups = aasa?.applinks?.details?.map((detail) => detail.components ?? []) ?? [];
   if (declaredComponentGroups.some((components) => declaredComponentsClaimExit(components))) {
     throw new Error('apple-app-site-association must not claim /exit for mobile universal links');
+  }
+  if (!declaredComponentGroups.some((components) => declaredComponentsClaimSupportedUsernamePaths(components))) {
+    throw new Error(
+      'apple-app-site-association must effectively claim /u/<username>, /u/<username>/, and /u/<npub> links',
+    );
+  }
+  if (declaredComponentGroups.some((components) => declaredComponentsClaimUnsupportedUsernamePaths(components))) {
+    throw new Error(
+      'apple-app-site-association must exclude empty, subpath, compilation, percent-encoded, underscore, and dotted/email NIP-05 /u/* links',
+    );
   }
 
   const assetlinks = JSON.parse(
