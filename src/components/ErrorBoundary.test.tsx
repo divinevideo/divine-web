@@ -159,6 +159,44 @@ describe('ErrorBoundary', () => {
       expect.objectContaining({ moduleRecovery: 'unreachable' }));
   });
 
+  it.each([true, false])('protects a cached offline rejection on Forward after exhausted probes (%s)', async exhausted => {
+    vi.useFakeTimers();
+    const actual = await vi.importActual<typeof import('@/lib/moduleLoadRecovery')>('@/lib/moduleLoadRecovery');
+    recovery.reloadAfterModuleLoadFailure.mockImplementation(actual.reloadAfterModuleLoadFailure);
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.mocked(fetch).mockResolvedValue(new Response('<html>Captive portal</html>'));
+    const original = window.location.href;
+    sessionStorage.clear();
+    function Page() {
+      if (window.location.href === original) throw chunkError;
+      return <p>Previous page</p>;
+    }
+    const tree = () => <ErrorBoundary><Page /></ErrorBoundary>;
+    try {
+      const page = render(tree());
+      if (exhausted) {
+        online.mockReturnValue(true);
+        fireEvent(window, new Event('online'));
+        await act(async () => vi.advanceTimersByTimeAsync(6000));
+      }
+      history.replaceState(null, '', '/previous');
+      fireEvent(window, new Event('popstate'));
+      expect(screen.getByText('Previous page')).toBeInTheDocument();
+      online.mockReturnValue(true);
+      fireEvent(window, new Event('online'));
+      history.replaceState(null, '', original);
+      page.rerender(tree());
+      if (exhausted) expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+      await act(async () => vi.advanceTimersByTimeAsync(6000));
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(sessionStorage.length).toBe(0);
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    } finally {
+      history.replaceState(null, '', original);
+      sessionStorage.clear();
+    }
+  });
+
   it('cancels a pending reachability check when the failed page is left', async () => {
     let finish!: (response: Response) => void;
     vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

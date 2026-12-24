@@ -31,7 +31,8 @@ If the full page fails while offline, that same recovery runs on reconnect
 only while the failed page is still open. Dialogs never schedule a later reload.
 The offline page disables reload controls and checks the same-origin app
 manifest on reconnect. Three failed checks leave manual retry available
-without spending the automatic attempt. Going Back to another URL clears
+without spending the automatic attempt. Forward preserves this limit for
+the same failed import. Going Back to another URL clears
 the failed page and remounts the router without reloading. The report waits until reconnect. Going
 Forward to the same rejection reuses the pending report and records the
 recovery decision once. Manual reloads wait for connectivity even after
