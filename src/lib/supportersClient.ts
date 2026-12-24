@@ -34,7 +34,9 @@ async function supporterRequest(
   body?: string,
   signal?: AbortSignal,
 ) {
-  const authorization = await createNip98AuthHeader(signer, url, method, body);
+  const authorization = method === 'GET' && signal
+    ? await createNip98AuthHeader(signer, url, method, body, undefined, signal)
+    : await createNip98AuthHeader(signer, url, method, body);
   if (!authorization) throw new Error('Supporter authentication failed');
   const signedEvent = JSON.parse(atob(authorization.slice('Nostr '.length))) as { pubkey?: string };
   if (signedEvent.pubkey !== expectedPubkey) throw new Error('Signer account changed');

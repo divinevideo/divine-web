@@ -18,6 +18,7 @@ describe('signed reads on a device with an inaccurate clock', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   it('shares one fresh clock across signed reads and leaves writes alone', async () => {
@@ -43,6 +44,35 @@ describe('signed reads on a device with an inaccurate clock', () => {
     vi.mocked(fetch).mockResolvedValueOnce(reply(server + 360_000));
     expect(await sign(url)).toBe(server / 1000 + 360);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not prompt an abandoned account check while another read uses the sample', async () => {
+    const { fetchAccountEnforcement } = await import('./accountStatus');
+    const { getReadTime } = await import('./nip98Clock');
+    const controller = new AbortController();
+    const signer = { signEvent: vi.fn(async event => event) };
+    const request = fetchAccountEnforcement('https://api.divine.video', 'a'.repeat(64),
+      signer as unknown as NostrSigner, controller.signal);
+    const other = getReadTime();
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signer.signEvent).not.toHaveBeenCalled();
+    expect(await other).toBe(server);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['https://supporters.staging.divine.video', server],
+    ['https://supporters.example.org', local],
+  ] as const)('uses edge time only for a configured Divine supporter service at %s', async (origin, expected) => {
+    vi.stubEnv('VITE_SUPPORTERS_SERVICE_URL', origin);
+    const { createNip98AuthHeader } = await import('./nip98Auth');
+    const signer = { signEvent: vi.fn(async event => event) };
+    const url = origin + '/v1/me';
+    const header = await createNip98AuthHeader(signer as unknown as NostrSigner, url, 'GET');
+    expect(JSON.parse(atob(header!.slice(6)))).toMatchObject({
+      created_at: expected / 1000, tags: [['u', url], ['method', 'GET']],
+    });
   });
 
   it('signs account and notification reads against the configured staging services', async () => {

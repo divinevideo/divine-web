@@ -39,7 +39,7 @@ export async function fetchAccountEnforcement(
   const url = new URL(`/api/users/${pubkey}/status`, apiUrl).toString();
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const authorization = await Promise.race([
-    createNip98AuthHeader(signer, url, 'GET'),
+    createNip98AuthHeader(signer, url, 'GET', undefined, undefined, signal),
     new Promise<null>((resolve) => {
       deadline = setTimeout(() => resolve(null), SIGNING_TIMEOUT_MS);
     }),

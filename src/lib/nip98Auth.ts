@@ -32,6 +32,7 @@ async function sha256Hex(body: string): Promise<string> {
  * @param method - HTTP method (GET, POST, etc.)
  * @param body - Exact serialized request body, when present
  * @param expectedPubkey - If supplied, require the signed event to belong to this account
+ * @param signal - Skip prompting the signer if a read was cancelled during time sampling
  * @returns The full Authorization header value, or null on failure
  */
 export async function createNip98AuthHeader(
@@ -40,7 +41,9 @@ export async function createNip98AuthHeader(
   method: string = 'GET',
   body?: string,
   expectedPubkey?: string,
+  signal?: AbortSignal,
 ): Promise<string | null> {
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
   try {
     const normalizedMethod = method.toUpperCase();
     const normalizedUrl = normalizeUrl(url);
@@ -54,6 +57,7 @@ export async function createNip98AuthHeader(
     }
 
     const now = normalizedMethod === 'GET' && isTimedRead(normalizedUrl) ? await getReadTime() : Date.now();
+    if (signal?.aborted) throw signal.reason;
     const template = {
       kind: 27235,
       content: '',
@@ -71,6 +75,7 @@ export async function createNip98AuthHeader(
     }
     return `Nostr ${encoded}`;
   } catch (error) {
+    if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
     debugError('[nip98Auth] Failed to generate auth header:', error);
     return null;
   }

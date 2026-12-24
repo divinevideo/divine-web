@@ -1,3 +1,5 @@
+import { API_CONFIG } from '@/config/api';
+
 const SAMPLE_LIFETIME_MS = 5 * 60_000;
 const MAX_SKEW_MS = 60 * 60_000;
 const CLOCK_TIMEOUT_MS = 1500;
@@ -8,7 +10,8 @@ let pending: Promise<Sample | undefined> | undefined;
 
 export function isTimedRead(url: string): boolean {
   return /^https:\/\/(?:api|relay)(?:\.staging)?\.divine\.video\/api\/users\/[^/?]+\/(?:notifications|status)(?:\?|$)/.test(url)
-    || url === 'https://supporters.divine.video/v1/me';
+    || (/^https:\/\/(?:[a-z0-9-]+\.)*(?:di?vine\.video|dvines\.org)\//i.test(url)
+      && url === API_CONFIG.supportersService.baseUrl + API_CONFIG.supportersService.endpoints.me);
 }
 
 async function sampleTime(): Promise<Sample | undefined> {
