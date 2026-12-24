@@ -321,7 +321,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       [playbackUrls, hlsUrl]
     );
     const hasDirectUrl = directUrls.length > 0;
-    const allUrls = hlsUrl && hasDirectUrl ? directUrls : playbackUrls;
+    const candidates = hlsUrl && hasDirectUrl ? directUrls : playbackUrls;
     // Without a direct URL the stream is all there is, so it is always tried.
     const skipHls = hasDirectUrl && !!hlsUrl && availableHlsUrl === hlsUrl &&
       refusedHlsUrl === hlsUrl;
@@ -434,6 +434,15 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       skip: !manageVisibility,
     });
     const shouldPrepareMedia = Boolean(isPriority || isActive || prepareMedia || hasLoadedOnce || (manageVisibility && (inView || isNearView)));
+    // Freeze the order at preparation, including HLS fallbacks. A 404 may
+    // start transcoding, so keep that exact rendition as a last resort.
+    const allUrls = useMemo(() => {
+      if (!shouldPrepareMedia || useAdoptedSlot) return candidates;
+      const deferred = candidates.filter((url, index) =>
+        isMissingPreload(url) && candidates.slice(index + 1).some(next => isProgressiveRenditionOf(url, next)),
+      );
+      return deferred.length ? [...candidates.filter(url => !deferred.includes(url)), ...deferred] : candidates;
+    }, [candidates, shouldPrepareMedia, useAdoptedSlot]);
     const isVisibleForLoading = isPriority || isActive || (manageVisibility && inView);
 
     const isBunnySelectionPending = Boolean(
@@ -1556,13 +1565,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       // An off-screen player may have mounted before another player learned the
       // refusal. Consult the cache when preparing media, then latch the choice.
       if (effectiveHlsUrl && isHlsUnavailable(effectiveHlsUrl) && leaveRefusedHls(effectiveHlsUrl, false)) {
-        return;
-      }
-
-      const candidate = allUrls[currentUrlIndex];
-      if (!effectiveHlsUrl && candidate && isMissingPreload(candidate)
-        && allUrls.slice(currentUrlIndex + 1).some(url => isProgressiveRenditionOf(candidate, url))) {
-        setCurrentUrlIndex(currentUrlIndex + 1);
         return;
       }
 

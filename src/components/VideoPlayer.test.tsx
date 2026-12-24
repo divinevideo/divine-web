@@ -1790,6 +1790,26 @@ describe('VideoPlayer', () => {
       });
     };
 
+    it('tries the original before a missing rendition after HLS fails', async () => {
+      const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const original = `https://media.divine.video/${'f5'.repeat(32)}`;
+      const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
+      try {
+        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        hlsTestState.isSupported.mockReturnValue(true);
+        const srcValues: string[] = [];
+        trackVideoSrc(srcValues);
+        render(<VideoPlayer src={original} videoId="hls-missing" hlsUrl={`${original}/hls/master.m3u8`} />);
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        act(() => hlsTestState.instances[0].handlers.hlsError[0]('hlsError', { fatal: true, response: { code: 500 } }));
+        await waitFor(() => expect(srcValues[0]).toBe(original));
+      } finally {
+        fetchMissing.mockRestore();
+        resetVideoPreloader();
+      }
+    });
+
     it('keeps an approved CDN copy when the canonical rendition is missing', async () => {
       const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
       const { getCachedBunnyPlaybackPaths, BUNNY_PLAYBACK_HOST } = await import('@/lib/bunnyPlayback');
@@ -1826,6 +1846,8 @@ describe('VideoPlayer', () => {
         expect(fetchMissing).toHaveBeenCalledOnce();
         deferred.rerender(<VideoPlayer {...props} prepareMedia />);
         await waitFor(() => expect(srcValues[0]).toBe(original));
+        fireEvent.error(deferred.container.querySelector('video')!);
+        await waitFor(() => expect(srcValues.at(-1)).toBe(`${original}/720p.mp4`));
       } finally {
         fetchMissing.mockRestore();
         resetVideoPreloader();

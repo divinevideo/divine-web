@@ -485,8 +485,9 @@ other’s requests. Clips that start with HLS only receive an image hint. Video
 warming stops during buffering and respects Save-Data. When a canonical MP4
 or original returns 404 or 410, the warmer skips that exact URL for up to ten
 minutes, retaining at most 40 misses. The player checks the list after alternate
-host selection and skips a missing rendition only when its original is available
-as a fallback. A failed preload never rules out the original or a different host.
+host selection. When its original is also a candidate, a missing rendition
+moves to the end of the list for both direct playback and HLS fallback. It
+can still play if transcoding finishes and the other sources fail.
 Fullscreen mounts only the active clip and its immediate neighbors and
 defers media setup for neighbors until they first become active. With Auto-play
 on, the next clip buffers early so the advance is instant: in fullscreen once
