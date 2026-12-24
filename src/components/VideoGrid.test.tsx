@@ -83,6 +83,18 @@ describe('VideoGrid age-restricted gating', () => {
     expect(screen.getAllByText(/^Ep \d+$/).map((badge) => badge.textContent)).toEqual(['Ep 3']);
   });
 
+  it('loads a first frame for every tile whose thumbnail is a video, not only the prioritized one', () => {
+    renderGrid(<VideoGrid prioritizeFirstThumbnail videos={[
+      makeVideo({ id: 'first', thumbnailUrl: undefined }),
+      makeVideo({ id: 'no-image', thumbnailUrl: undefined }),
+      makeVideo({ id: 'video-thumb', thumbnailUrl: 'https://media.divine.video/video-thumb.mp4' }),
+    ]} />);
+
+    expect(screen.getByTestId('video-player-first')).toHaveAttribute('preload', 'metadata');
+    expect(screen.getByTestId('video-player-no-image')).toHaveAttribute('preload', 'metadata');
+    expect(screen.getByTestId('video-thumbnail-video-thumb')).toHaveAttribute('preload', 'metadata');
+  });
+
   it('prioritizes the first accessible profile thumbnail and leaves later images lazy', () => {
     renderGrid(<VideoGrid prioritizeFirstThumbnail videos={[
       makeVideo({ id: 'restricted', ageRestricted: true }),

@@ -103,7 +103,7 @@ function VideoGridMedia({
         muted
         loop
         playsInline
-        preload={priority ? 'metadata' : 'none'}
+        preload="metadata"
         crossOrigin="anonymous"
         data-testid={`video-player-${video.id}`}
         onError={() => onThumbnailError(video.id)}
@@ -122,7 +122,7 @@ function VideoGridMedia({
           src={`${authenticatedMediaUrl}#t=0.1`}
           muted
           playsInline
-          preload={priority ? 'metadata' : 'none'}
+          preload="metadata"
           crossOrigin="anonymous"
           data-testid={`video-thumbnail-${video.id}`}
           onError={() => onThumbnailError(video.id)}
