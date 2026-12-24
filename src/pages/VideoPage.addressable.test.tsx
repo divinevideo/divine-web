@@ -170,12 +170,28 @@ describe('VideoPage author-named video links', () => {
     expect(card).toHaveAttribute('data-age-restricted', 'true');
   });
 
-  it.each(['empty', 'archive', 'root event'])('uses the exact relay result for %s', async mode => {
+  it('retains a known age restriction when a bare ID is refreshed to a newer revision', async () => {
+    const oldId = 'd'.repeat(64);
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+    };
+    mockFetchVideoById.mockResolvedValueOnce({ ...current, id: oldId, age_restricted: true })
+      .mockResolvedValue(current);
+    client = renderAt(`/video/${oldId}`);
+    expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+    await client.invalidateQueries({ queryKey: ['funnelcake-video', oldId] });
+    await waitFor(() => expect(screen.getByTestId('video-card')).toHaveTextContent(current.id));
+    expect(screen.getByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
+  });
+
+  it.each(['empty', 'archive', 'prose link', 'root event'])('uses the exact relay result for %s', async mode => {
     const oldId = 'd'.repeat(64);
     relayEvents.push(videoEvent(AUTHOR, oldId));
     mockFetchVideoById.mockResolvedValue({
       id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: mode === 'empty' ? '' : 'https://media.example/current.mp4',
+      ...(mode === 'prose link' && { video_url: 'https://example.org/about', content: 'See https://example.org/about' }),
       ...(mode === 'archive' && { platform: 'vine', classic: true }),
     });
     const ref = nip19.neventEncode({ id: oldId, kind: 34236 });

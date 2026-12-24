@@ -291,9 +291,10 @@ back to a relay query with `authors` and `#d`, and shows "not found" if the
 author has no such video. A bare `/video/<id>` names no author and still
 resolves by event id or `d` tag. For bare 64-hex IDs the production single-video
 API can also return a current kind 34236 revision by the old event’s author,
-kind and `d` tag. Only playable, non-archive revisions qualify. Matching feed
-rows can add restrictions to this result. Resolved event redirects keep their
-exact references. This exception is local to the direct lookup. It never applies
+kind and `d` tag. Only non-archive revisions with an HTTPS video path or
+blob hash qualify. Matching cached and feed rows can add restrictions.
+Exact event lookups in search and event redirects preserve the event ID
+and admitted relay hints. This exception is local to the direct lookup. It never applies
 to feed rows, relay results, named authors, exact event references or pinned
 archive clips. The mobile app accepts the same coordinate as
 a `/video/:id` route id. The Cloudflare function skips its per-video metadata

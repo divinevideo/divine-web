@@ -33,6 +33,10 @@ function isCurrentShortVideoRevision(
   try {
     const media = new URL(video.videoUrl);
     if (media.protocol !== 'https:' || media.username || media.password) return false;
+    // The parser may also pick up a prose link from the event description.
+    // Require a video path or a content-addressed media blob for substitutions.
+    if (!/\.(mp4|webm|mov|m4v|m3u8)$/i.test(media.pathname)
+      && !/\/[a-f0-9]{64}$/i.test(media.pathname)) return false;
   } catch {
     return false;
   }
@@ -604,10 +608,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       }
       if (!author) {
         if (!video) return { status: 'not_found', wasRemoved: true };
-        if (!routeTarget || isTarget(video)
-          || (!distinguishNotFound && videoId === routeTarget.lookupId && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video))) {
-          return { status: 'matched', video };
-        }
+        if (!routeTarget || isTarget(video)) return { status: 'matched', video };
         const previous = queryClient.getQueryData<SingleVideoLookupResult>(singleVideoQueryKey);
         const wasRemoved = Boolean(previous?.status === 'not_found' || previous?.wasRemoved);
         const preservedRestrictions = previous?.status === 'matched'
@@ -615,6 +616,14 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           : previous?.status === 'other'
             ? previous.preservedRestrictions
             : undefined;
+        if (!distinguishNotFound && videoId === routeTarget.lookupId
+          && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video)) {
+          const sameClip = preservedRestrictions && videoAddress(preservedRestrictions) === videoAddress(video);
+          return {
+            status: 'matched',
+            video: sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video,
+          };
+        }
         return { status: 'other', video, wasRemoved, preservedRestrictions };
       }
       if (video && isTarget(video)) return { status: 'matched', video };

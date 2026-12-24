@@ -192,6 +192,18 @@ describe('EventPage', () => {
     expect(await screen.findByTestId('video-page')).toHaveTextContent(`/video/${nip19.noteEncode(id)}`);
   });
 
+  it('retains the admitted relay from a kindless event link in the exact video route', async () => {
+    const id = 'b'.repeat(64);
+    const relay = 'wss://relay.example';
+    mockFetchEventById.mockResolvedValue({
+      id, pubkey: 'a'.repeat(64), created_at: 1_700_000_000, kind: 34236,
+      tags: [['d', 'clip']], content: '', sig: '1'.repeat(128),
+    });
+    renderPage([`/event/${id}?relays=${encodeURIComponent(relay)}`]);
+    const ref = nip19.neventEncode({ id, relays: [relay] });
+    expect(await screen.findByTestId('video-page')).toHaveTextContent(`/video/${ref}`);
+  });
+
   it('redirects video lists to the existing list page', async () => {
     const pubkey = 'a'.repeat(64);
     mockFetchEventById.mockResolvedValue({

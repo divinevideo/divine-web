@@ -1,4 +1,5 @@
 import { nip19 } from 'nostr-tools';
+import { admitRemoteSuppliedRelays, REMOTE_RELAY_HINT_CAP } from '@/lib/relayUrlPolicy';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { VIDEO_KINDS } from '@/types/video';
 import { isReservedListDTag, PEOPLE_LIST_KIND } from '@/lib/parsePeopleListFromEvent';
@@ -87,10 +88,15 @@ export function buildAddressableRoute(kind: number, pubkey: string, identifier: 
   return buildAddressableEventPath(kind, pubkey, identifier);
 }
 
-export function buildResolvedEventRoute(event: Pick<NostrEvent, 'id' | 'kind' | 'pubkey' | 'tags'>, options?: { exactVideo?: boolean }): string {
+export function buildResolvedEventRoute(event: Pick<NostrEvent, 'id' | 'kind' | 'pubkey' | 'tags'>, options?: { exactVideo?: boolean; relayHints?: string[] }): string {
   if (VIDEO_KINDS.includes(event.kind as typeof VIDEO_KINDS[number])) {
-    // Resolved events retain their exact identity across the redirect.
-    return buildVideoPath(options?.exactVideo ? nip19.noteEncode(event.id) : event.id);
+    if (!options?.exactVideo) return buildVideoPath(event.id);
+    // Each NIP-19 relay hint has a one-byte length field.
+    const relays = admitRemoteSuppliedRelays(options.relayHints ?? [], { cap: REMOTE_RELAY_HINT_CAP })
+      .filter(url => new TextEncoder().encode(url).length <= 255);
+    return buildVideoPath(relays.length
+      ? nip19.neventEncode({ id: event.id, relays })
+      : nip19.noteEncode(event.id));
   }
 
   const dTag = getEventDTag(event);
