@@ -434,15 +434,6 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       skip: !manageVisibility,
     });
     const shouldPrepareMedia = Boolean(isPriority || isActive || prepareMedia || hasLoadedOnce || (manageVisibility && (inView || isNearView)));
-    // Freeze the order at preparation, including HLS fallbacks. A 404 may
-    // start transcoding, so keep that exact rendition as a last resort.
-    const allUrls = useMemo(() => {
-      if (!shouldPrepareMedia || useAdoptedSlot) return candidates;
-      const deferred = candidates.filter((url, index) =>
-        isMissingPreload(url) && candidates.slice(index + 1).some(next => isProgressiveRenditionOf(url, next)),
-      );
-      return deferred.length ? [...candidates.filter(url => !deferred.includes(url)), ...deferred] : candidates;
-    }, [candidates, shouldPrepareMedia, useAdoptedSlot]);
     const isVisibleForLoading = isPriority || isActive || (manageVisibility && inView);
 
     const isBunnySelectionPending = Boolean(
@@ -450,6 +441,17 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       shouldPrepareMedia &&
       !(bunnySelection.parent === bunnyParentHash && bunnySelection.settled)
     );
+    // Freeze the order at preparation, including HLS fallbacks. A 404 may
+    // start transcoding, so keep that exact rendition as a last resort.
+    const allUrls = useMemo(() => {
+      if (!shouldPrepareMedia || isBunnySelectionPending || useAdoptedSlot) return candidates;
+      // Promoting a GIF selects the image renderer, which has no video fallback.
+      if (candidates.some(url => url.toLowerCase().endsWith('.gif'))) return candidates;
+      const deferred = candidates.filter((url, index) =>
+        isMissingPreload(url) && candidates.slice(index + 1).some(next => isProgressiveRenditionOf(url, next)),
+      );
+      return deferred.length ? [...candidates.filter(url => !deferred.includes(url)), ...deferred] : candidates;
+    }, [candidates, isBunnySelectionPending, shouldPrepareMedia, useAdoptedSlot]);
     const isBunnySelectionPendingRef = useRef(isBunnySelectionPending);
     isBunnySelectionPendingRef.current = isBunnySelectionPending;
     // Also set when HLS is refused and the MP4 takes over.

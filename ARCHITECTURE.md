@@ -487,7 +487,9 @@ or original returns 404 or 410, the warmer skips that exact URL for up to ten
 minutes, retaining at most 40 misses. The player checks the list after alternate
 host selection. When its original is also a candidate, a missing rendition
 moves to the end of the list for both direct playback and HLS fallback. It
-can still play if transcoding finishes and the other sources fail.
+can still play if transcoding finishes and the other sources fail. GIF
+originals keep their existing order because the image renderer cannot
+fall back to video.
 Fullscreen mounts only the active clip and its immediate neighbors and
 defers media setup for neighbors until they first become active. With Auto-play
 on, the next clip buffers early so the advance is instant: in fullscreen once

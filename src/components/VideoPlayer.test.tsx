@@ -1790,6 +1790,47 @@ describe('VideoPlayer', () => {
       });
     };
 
+    it('checks for a preload miss after a pending CDN selection settles empty', async () => {
+      const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
+      const { getCachedBunnyPlaybackPaths, selectBunnyPlaybackPaths } = await import('@/lib/bunnyPlayback');
+      resetVideoPreloader();
+      const original = `https://media.divine.video/${'f6'.repeat(32)}`;
+      const srcValues: string[] = [];
+      trackVideoSrc(srcValues);
+      let finish!: (paths: ReadonlySet<string>) => void;
+      const pending = new Promise<ReadonlySet<string>>(resolve => { finish = resolve; });
+      vi.mocked(getCachedBunnyPlaybackPaths).mockReturnValueOnce(undefined).mockReturnValueOnce(undefined);
+      vi.mocked(selectBunnyPlaybackPaths).mockReturnValueOnce(pending);
+      const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
+      try {
+        render(<VideoPlayer src={original} videoId="pending-cdn" />);
+        expect(selectBunnyPlaybackPaths).toHaveBeenCalledOnce();
+        expect(srcValues).toEqual([]);
+        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        await act(async () => finish(new Set()));
+        await waitFor(() => expect(srcValues[0]).toBe(original));
+      } finally {
+        fetchMissing.mockRestore();
+        resetVideoPreloader();
+      }
+    });
+
+    it('keeps the playable MP4 first for GIF originals even after a miss', async () => {
+      const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
+      resetVideoPreloader();
+      const original = `https://media.divine.video/${'f7'.repeat(32)}`;
+      const fetchMissing = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, { status: 404 }));
+      try {
+        await warmVideoUrls([`${original}/720p.mp4`], new AbortController().signal);
+        expect(fetchMissing).toHaveBeenCalledOnce();
+        const { container } = render(<VideoPlayer src={`${original}.gif`} videoId="gif-fallback" />);
+        await waitFor(() => expect(container.querySelector('video')?.src).toBe(`${original}/720p.mp4`));
+      } finally {
+        fetchMissing.mockRestore();
+        resetVideoPreloader();
+      }
+    });
+
     it('tries the original before a missing rendition after HLS fails', async () => {
       const { warmVideoUrls, resetVideoPreloader } = await import('@/lib/videoPreloader');
       resetVideoPreloader();
