@@ -1,6 +1,10 @@
 import { decode } from 'nostr-tools/nip19';
 
 const ENDPOINT = 'https://gateway.divine.video/api/links';
+// Each share control owns a client, but the gateway outage affects the whole page.
+const UNAVAILABLE_COOLDOWN_MS = 30_000;
+let unavailableUntil = 0;
+
 const TARGET_PREFIX = 'https://divine.video/';
 
 type Options = {
@@ -62,6 +66,7 @@ export class ShortLinkClient {
     if (cached) return Promise.resolve(cached);
     const existing = this.inflight.get(target);
     if (existing) return existing;
+    if (performance.now() < unavailableUntil) return Promise.resolve(target);
     const controller = new AbortController();
     this.controllers.add(controller);
     let timer: ReturnType<typeof setTimeout>;
@@ -97,6 +102,10 @@ export class ShortLinkClient {
       method: 'POST', body, signal, redirect: 'error', cache: 'no-store', credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
     });
+    if (response.status === 503 && !signal.aborted) {
+      unavailableUntil = performance.now() + UNAVAILABLE_COOLDOWN_MS;
+      return target;
+    }
     return readMapping(response, target);
   }
 }
