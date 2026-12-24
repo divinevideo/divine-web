@@ -90,8 +90,10 @@ describe('VideoGrid age-restricted gating', () => {
       makeVideo({ id: 'later' }),
     ]} />);
     expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('loading', 'eager');
+    expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('video-thumbnail-first-visible')).toHaveAttribute('fetchpriority', 'high');
     expect(screen.getByTestId('video-thumbnail-later')).toHaveAttribute('loading', 'lazy');
+    expect(screen.getByTestId('video-thumbnail-later')).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('video-thumbnail-later')).not.toHaveAttribute('fetchpriority', 'high');
     expect(screen.queryByTestId('video-thumbnail-restricted')).not.toBeInTheDocument();
   });

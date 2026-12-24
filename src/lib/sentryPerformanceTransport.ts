@@ -9,6 +9,139 @@ const outcomes = new Set(['ready', 'empty', 'error', 'timeout', 'cancelled']);
 const timingAttributes = ['http.response.status_code', 'http.status_code', 'sentry.exclusive_time', 'ui.item_count',
   'http.response_content_length', 'http.decoded_response_content_length', 'http.encoded_response_content_length'];
 
+// Allowlist of first-party public API/media hostnames whose parameterized paths
+// are safe to retain on http.client spans. Auth/names/wallet hosts and all
+// third-party hosts stay completely scrubbed.
+const ALLOWLISTED_HTTP_SPAN_HOSTS = new Set([
+  'api.divine.video',
+  'api.staging.divine.video',
+  'media.divine.video',
+  'media-bunny.divine.video',
+  'cdn.divine.video',
+  'relay.divine.video',
+  'relay.staging.divine.video',
+  'divine.video',
+  'www.divine.video',
+]);
+const ALLOWLISTED_HTTP_SPAN_METHODS = new Set(['GET', 'HEAD', 'POST']);
+const HEX_64_WITH_EXT_RE = /^[a-f0-9]{64}(\.[a-z0-9]+)?$/i;
+const NOSTR_BECH32_RE = /^(?:npub|naddr|note|nevent|nprofile)1[a-z0-9]+$/i;
+const NUMERIC_SEGMENT_RE = /^\d+$/;
+
+function normalizeHttpSpanPath(pathname: string): string {
+  const trimmed = pathname.replace(/\/+$/, '') || '/';
+  const segments = trimmed.split('/').filter(Boolean);
+  if (segments.length === 0) return '/';
+
+  const normalized = segments.map((segment, index) => {
+    const hexMatch = segment.match(HEX_64_WITH_EXT_RE);
+    if (hexMatch) {
+      return hexMatch[1] ? `:sha256${hexMatch[1].toLowerCase()}` : ':sha256';
+    }
+    if (NOSTR_BECH32_RE.test(segment)) {
+      return ':nostr_id';
+    }
+    if (NUMERIC_SEGMENT_RE.test(segment)) {
+      return ':id';
+    }
+    // Parameterize dynamic API resource identifiers while keeping static routes.
+    if (index === 2 && segments[0] === 'api' && segments[1] === 'users' && segment !== 'bulk') {
+      return ':id';
+    }
+    if (
+      index === 2
+      && segments[0] === 'api'
+      && segments[1] === 'videos'
+      && segment !== 'bulk'
+      && segment !== 'stats'
+    ) {
+      return ':id';
+    }
+    if (
+      index === 3
+      && segments[0] === 'api'
+      && segments[1] === 'v2'
+      && segments[2] === 'videos'
+      && segment !== 'bulk'
+      && segment !== 'stats'
+    ) {
+      return ':id';
+    }
+    if (
+      index === 2
+      && segments[0] === 'api'
+      && (segments[1] === 'event' || segments[1] === 'polls' || segments[1] === 'bunny-playback')
+    ) {
+      return ':id';
+    }
+    if (index === 1 && (segments[0] === 'u' || segments[0] === 'profile' || segments[0] === 't')) {
+      return ':id';
+    }
+    return segment;
+  });
+
+  return `/${normalized.join('/')}`;
+}
+
+function sanitizeHttpClientSpan(span: SpanJSON): {
+  description: string;
+  host: string;
+  method: string;
+  path: string;
+} | null {
+  if (span.op !== 'http.client') return null;
+
+  const data = span.data;
+  const descriptionParts = typeof span.description === 'string'
+    ? span.description.trim().split(/\s+/, 2)
+    : [];
+  const rawMethod = (
+    typeof data?.['http.request.method'] === 'string'
+      ? data['http.request.method']
+      : typeof data?.['http.method'] === 'string'
+        ? data['http.method']
+        : descriptionParts.length === 2
+          ? descriptionParts[0]
+          : undefined
+  )?.trim().toUpperCase();
+
+  if (!rawMethod || !ALLOWLISTED_HTTP_SPAN_METHODS.has(rawMethod)) {
+    return null;
+  }
+
+  const rawUrl = (
+    typeof data?.['url.full'] === 'string'
+      ? data['url.full']
+      : typeof data?.['http.url'] === 'string'
+        ? data['http.url']
+        : descriptionParts.length === 2
+          ? descriptionParts[1]
+          : undefined
+  )?.trim();
+
+  if (!rawUrl) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (!ALLOWLISTED_HTTP_SPAN_HOSTS.has(host)) {
+    return null;
+  }
+
+  const path = normalizeHttpSpanPath(parsed.pathname);
+  return {
+    description: `${rawMethod} https://${host}${path}`,
+    host,
+    method: rawMethod,
+    path,
+  };
+}
+
 function routeName(value: unknown): string {
   if (value === 'user_list_dialog') return value;
   if (typeof value !== 'string') return '/:unmatched';
@@ -51,11 +184,19 @@ function timingData(data: SpanJSON['data'] | undefined, op: string | undefined):
 function timingSpan(span: SpanJSON): SpanJSON {
   const { op, origin, span_id, parent_span_id, trace_id, segment_id, is_segment,
     start_timestamp, timestamp, status, exclusive_time } = span;
+  const data = timingData(span.data, op);
+  const httpInfo = sanitizeHttpClientSpan(span);
+  if (httpInfo) {
+    data['server.address'] = httpInfo.host;
+    data['url.domain'] = httpInfo.host;
+    data['http.request.method'] = httpInfo.method;
+    data['url.path'] = httpInfo.path;
+  }
   return {
     op, origin, span_id, parent_span_id, trace_id, segment_id, is_segment,
     start_timestamp, timestamp, status, exclusive_time,
-    description: op,
-    data: timingData(span.data, op),
+    description: httpInfo ? httpInfo.description : op,
+    data,
     measurements: timingMeasurements(span.measurements),
   };
 }

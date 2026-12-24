@@ -61,6 +61,24 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
         span_id: 'd'.repeat(16), trace_id: 'a'.repeat(32),
         parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
         data: { 'url.full': removalUrl, 'http.request.method': 'DELETE', 'http.response.status_code': 503 },
+      }, {
+        op: 'http.client', description: `GET https://api.divine.video/api/users/${'a'.repeat(64)}?q=${privateQuery}#${privateFragment}`,
+        span_id: 'e'.repeat(16), trace_id: 'a'.repeat(32),
+        parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
+        data: {
+          'url.full': `https://api.divine.video/api/users/${'a'.repeat(64)}?q=${privateQuery}#${privateFragment}`,
+          'http.request.method': 'GET',
+          'http.response.status_code': 200,
+        },
+      }, {
+        op: 'http.client', description: `GET https://media.divine.video/${'f'.repeat(64)}/480p.mp4`,
+        span_id: 'f'.repeat(16), trace_id: 'a'.repeat(32),
+        parent_span_id: 'b'.repeat(16), start_timestamp: 1, timestamp: 2,
+        data: {
+          'url.full': `https://media.divine.video/${'f'.repeat(64)}/480p.mp4`,
+          'http.request.method': 'GET',
+          'http.response.status_code': 206,
+        },
       }],
     });
   });
@@ -92,7 +110,7 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(sent).toHaveLength(3);
   expect(sent.map(request => request.referrerPolicy)).toEqual(Array(3).fill('no-referrer'));
   const performance = sent.map(request => request.body).join('\n');
-  for (const value of [privateHost, privatePath, privateQuery, privateFragment, privateUser, removalUrl, 'DELETE']) {
+  for (const value of [privateHost, privatePath, privateQuery, privateFragment, privateUser, removalUrl, 'DELETE', 'a'.repeat(64), 'f'.repeat(64)]) {
     expect(performance).not.toContain(value);
   }
   expect(performance).toContain('"transaction":"/profile/:npub"');
@@ -100,6 +118,10 @@ it('keeps only route templates and measurement data in outgoing Sentry performan
   expect(performance).toContain('"inp":{"value":45,"unit":"millisecond"}');
   expect(performance).toContain('"http.response.status_code":200');
   expect(performance).toContain('"content.outcome":"ready"');
+  expect(performance).toContain('"description":"GET https://api.divine.video/api/users/:sha256"');
+  expect(performance).toContain('"server.address":"api.divine.video"');
+  expect(performance).toContain('"description":"GET https://media.divine.video/:sha256/480p.mp4"');
+  expect(performance).toContain('"server.address":"media.divine.video"');
 
   const earlierId = Sentry.captureMessage('Earlier browser diagnostic');
   const removalId = Sentry.captureEvent({
