@@ -1,8 +1,7 @@
 // ABOUTME: Picks the playback URL for videos hosted on media.divine.video
-// ABOUTME: Plays faststart progressive renditions (480p for classic Vines, 720p for modern videos) with original fallback
+// ABOUTME: Plays advertised or server-approved faststart renditions (480p for classic Vines, 720p for modern videos), else the original
 // ABOUTME: Remembers renditions and HLS playlists that recently turned out to be unavailable
 
-import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
 import { createExpiringCache } from '@/lib/expiringCache';
 import { getPrimaryHlsUrl } from '@/lib/videoParser';
 import type { ParsedVideoData } from '@/types/video';
@@ -91,8 +90,7 @@ export function getInitialHlsUrl(video: ParsedVideoData): string | undefined {
   if (primaryHlsUrl) return primaryHlsUrl;
   if (!video.duration || video.duration <= 60 || isClassicVineVideo(video)) return undefined;
 
-  const optimalHlsUrl = getOptimalVideoUrl(video.videoUrl);
-  return video.hlsUrl || (optimalHlsUrl !== video.videoUrl ? optimalHlsUrl : undefined);
+  return video.hlsUrl;
 }
 
 /**
@@ -154,24 +152,50 @@ export function isHlsUnavailable(url: string | undefined, now: number = Date.now
 }
 
 /**
- * Orders the URLs a player should try: the progressive faststart rendition of a
- * Divine blob (480p for migrated Vine archive clips, 720p for modern uploads,
- * unless it recently failed), then the source itself, then the fallbacks.
+ * Orders the URLs a player should try without speculatively fabricating
+ * transcoded variants that were not advertised by event metadata or confirmed
+ * by the media server.
+ *
+ * When a preferred progressive rendition (480p for migrated Vine archive clips,
+ * 720p for modern uploads) is explicitly advertised in `fallbackUrls` or present
+ * in `confirmedPaths` (and not recently marked unavailable), it is tried first
+ * with the canonical source as fallback. Otherwise the canonical source plays
+ * immediately.
  */
 export function buildPlaybackUrls(
   src: string | undefined,
   fallbackUrls: readonly string[] = [],
-  { now = Date.now(), isVineMigrated = false }: { now?: number; isVineMigrated?: boolean } = {},
+  {
+    now = Date.now(),
+    isVineMigrated = false,
+    confirmedPaths,
+  }: {
+    now?: number;
+    isVineMigrated?: boolean;
+    confirmedPaths?: ReadonlySet<string>;
+  } = {},
 ): string[] {
   const urls: string[] = [];
   if (src) {
     const original = matchDivineMediaPath(src, ORIGINAL_BLOB_PATH);
     const preferredRendition: ProgressiveRendition = isVineMigrated ? '480p' : '720p';
     if (original && !isMarkedUnavailable(original.hash, preferredRendition, now)) {
-      urls.push(toProgressiveUrl(original, preferredRendition));
+      const preferredUrl = toProgressiveUrl(original, preferredRendition);
+      const preferredPath = `/${original.hash}/${preferredRendition}.mp4`;
+      const isConfirmed = confirmedPaths?.has(preferredPath) === true;
+      const isAdvertised = fallbackUrls.includes(preferredUrl);
+      if (isConfirmed || isAdvertised) {
+        urls.push(preferredUrl);
+      }
     }
     urls.push(src);
   }
-  urls.push(...fallbackUrls);
+  for (const fallback of fallbackUrls) {
+    const match = matchProgressiveRendition(fallback);
+    if (match && isMarkedUnavailable(match.hash, match.rendition, now)) {
+      continue;
+    }
+    urls.push(fallback);
+  }
   return [...new Set(urls)];
 }

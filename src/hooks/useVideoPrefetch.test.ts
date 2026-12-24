@@ -108,7 +108,7 @@ describe('useVideoPrefetch', () => {
     expect(links.map((link) => link.href)).toEqual([new URL(thumbnailUrl).href]);
   });
 
-  it('prefetches the 720p rendition of a Divine blob instead of the original', () => {
+  it('prefetches the canonical MP4 of a Divine blob when no 720p rendition is advertised', () => {
     const original = `https://media.divine.video/${'e'.repeat(64)}`;
 
     renderHook(() =>
@@ -118,25 +118,26 @@ describe('useVideoPrefetch', () => {
       ]),
     );
 
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${original}/720p.mp4`, expect.anything());
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(original, expect.anything());
   });
 
-  it('prefetches the faststart 480p rendition for a migrated archive clip', () => {
+  it('prefetches an advertised faststart 480p rendition for a migrated archive clip', () => {
     const original = `https://media.divine.video/${'a'.repeat(64)}`;
+    const rendition = `${original}/480p.mp4`;
 
     renderHook(() =>
       useVideoPrefetch('video-1', [
         makeVideo({ id: 'video-1' }),
-        makeVideo({ id: 'archive-video', videoUrl: original, isVineMigrated: true }),
+        makeVideo({ id: 'archive-video', videoUrl: original, fallbackVideoUrls: [rendition], isVineMigrated: true }),
       ]),
     );
 
-    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(`${original}/480p.mp4`, expect.anything());
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(rendition, expect.anything());
   });
 
   it.each([
     { videoUrl: 'https://media.example/playlist.m3u8' },
-    { videoUrl: `https://media.divine.video/${'d'.repeat(64)}`, duration: 90 },
+    { videoUrl: `https://media.divine.video/${'d'.repeat(64)}`, hlsUrl: `https://media.divine.video/${'d'.repeat(64)}/hls/master.m3u8`, duration: 90 },
     { videoUrl: 'https://media.example/long.mp4', hlsUrl: 'https://media.example/long.m3u8', duration: 90 },
   ])('hints the thumbnail without fetching an HLS clip or its MP4 fallback ($videoUrl)', (media) => {
     const thumbnailUrl = 'https://media.example/poster.jpg';
@@ -213,7 +214,7 @@ describe('useVideoPrefetch', () => {
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        `${original}/720p.mp4`,
+        original,
         expect.objectContaining({
           cache: 'force-cache',
           mode: 'cors',

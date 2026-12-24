@@ -379,10 +379,6 @@ vi.mock('@/hooks/useSubdomainNavigate', () => ({
   useSubdomainNavigate: () => playbackMocks.navigate,
 }));
 
-vi.mock('@/hooks/useBandwidthTier', () => ({
-  useBandwidthTier: () => 'default',
-}));
-
 vi.mock('@/hooks/useSubtitles', () => ({
   useSubtitles: () => ({
     cues: [],
@@ -1027,7 +1023,9 @@ describe('VideoCard', () => {
   });
 
   it('lets failed playback be retried without remounting the card', () => {
-    const video = makeVideo();
+    const video = makeVideo({
+      hlsUrl: `${baseVideo.videoUrl}/hls/master.m3u8`,
+    });
     render(<VideoCard video={video} />);
 
     fireEvent.click(screen.getByLabelText(`fail-video-${video.id}`));
@@ -1040,6 +1038,17 @@ describe('VideoCard', () => {
 
     expect(screen.getByTestId(`video-player-${video.id}`)).toBeInTheDocument();
     expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
+  });
+
+  it('shows error directly without speculative HLS retry when no HLS stream was advertised', () => {
+    const video = makeVideo();
+    render(<VideoCard video={video} />);
+
+    fireEvent.click(screen.getByLabelText(`fail-video-${video.id}`));
+    expect(screen.getByText('Failed to load video')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(screen.getByTestId(`video-player-${video.id}`)).toBeInTheDocument();
   });
 
   describe('self-moderation affordances', () => {

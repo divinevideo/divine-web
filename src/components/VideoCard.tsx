@@ -49,8 +49,6 @@ import { applyBunnyHlsUrl, extractBunnyParentHash, getCachedBunnyPlaybackPaths, 
 import { notifyActiveVideoBuffering } from '@/lib/videoPreloader';
 import { SmartLink } from '@/components/SmartLink';
 import { MuteType } from '@/types/moderation';
-import { getOptimalVideoUrl } from '@/lib/bandwidthTracker';
-import { useBandwidthTier } from '@/hooks/useBandwidthTier';
 import { useSubtitles } from '@/hooks/useSubtitles';
 import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
@@ -190,17 +188,12 @@ export function VideoCard({
     initialName: video.authorName,
     initialAvatar: video.authorAvatar,
   });
-  // Subscribe to bandwidth tier changes - triggers re-render when tier changes
-  // The tier itself is used internally by getOptimalVideoUrl
-  const _bandwidthTier = useBandwidthTier();
 
   const isClassicVine = isClassicVineVideo(video);
   // When direct MP4 fails, retry with HLS as fallback (blob may be missing but transcode exists)
   const [mp4Failed, setMp4Failed] = useState(false);
-  // When MP4 blob is missing (404), fall back to HLS if available (transcoded copy may exist)
-  const hlsFallbackUrl = video.videoUrl?.includes('media.divine.video')
-    ? video.hlsUrl || getOptimalVideoUrl(video.videoUrl)
-    : undefined;
+  // When MP4 fails, fall back to HLS only if explicitly advertised by event or API metadata
+  const hlsFallbackUrl = video.hlsUrl;
   const effectiveHlsUrl = getInitialHlsUrl(video) || (mp4Failed ? hlsFallbackUrl : undefined);
   const { user: currentUser } = useCurrentUser();
   // Determine layout: use prop if provided, otherwise always vertical (text below video)

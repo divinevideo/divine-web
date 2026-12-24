@@ -131,7 +131,7 @@ describe('VideoPlayer auth headers', () => {
     expect(sha256).toBeUndefined();
   });
 
-  it('falls back to the original when an age-gated 720p MP4 is missing', async () => {
+  it('falls back to the original when an advertised age-gated 720p MP4 is missing', async () => {
     const original = `https://media.divine.video/${'7'.repeat(64)}`;
     const rendition = `${original}/720p.mp4`;
     global.fetch = vi.fn((url: string) => Promise.resolve(
@@ -144,6 +144,7 @@ describe('VideoPlayer auth headers', () => {
       <VideoPlayer
         videoId="v3"
         src={original}
+        fallbackUrls={[rendition]}
         videoData={{
           id: 'v3',
           pubkey: 'pub',
@@ -151,6 +152,7 @@ describe('VideoPlayer auth headers', () => {
           createdAt: 0,
           content: '',
           videoUrl: original,
+          fallbackVideoUrls: [rendition],
           hashtags: [],
           vineId: null,
           reposts: [],

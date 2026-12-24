@@ -33,10 +33,16 @@ function preconnectToMediaDomains() {
   }
 }
 
+interface PrefetchVideoCandidate {
+  canonicalUrl: string;
+  fallbackUrls: string[];
+  isVineMigrated?: boolean;
+}
+
 /** The video and thumbnail URLs to prefetch for these upcoming videos. */
 function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
   const imageUrls: string[] = [];
-  const videoUrls: string[] = [];
+  const videoCandidates: PrefetchVideoCandidate[] = [];
   for (const video of nextVideos) {
     if (video.ageRestricted) continue;
     // A video behind a content warning loads nothing until the viewer reveals it,
@@ -45,39 +51,55 @@ function collectPrefetchUrls(nextVideos: ParsedVideoData[]) {
     const thumbnailUrl = isCovered ? getContentWarningBackdropUrl(video) : video.thumbnailUrl;
 
     if (!isCovered && video.videoUrl && !getInitialHlsUrl(video)) {
-      // Prefetch the URL the player will request first, not the original blob.
-      const [canonicalUrl] = buildPlaybackUrls(video.videoUrl, [], { isVineMigrated: video.isVineMigrated });
-      videoUrls.push(canonicalUrl);
+      const [canonicalUrl] = buildPlaybackUrls(video.videoUrl, video.fallbackVideoUrls ?? [], {
+        isVineMigrated: video.isVineMigrated,
+      });
+      videoCandidates.push({
+        canonicalUrl,
+        fallbackUrls: video.fallbackVideoUrls ?? [],
+        isVineMigrated: video.isVineMigrated,
+      });
     }
     if (thumbnailUrl) imageUrls.push(thumbnailUrl);
   }
-  return { imageUrls, videoUrls };
+  return { imageUrls, videoCandidates };
+}
+
+function selectBunnyWarmUrl(
+  candidate: PrefetchVideoCandidate,
+  bunnyPaths: ReadonlySet<string> | undefined,
+): string {
+  if (bunnyPaths && bunnyPaths.size > 0) {
+    const confirmedUrls = buildPlaybackUrls(candidate.canonicalUrl, candidate.fallbackUrls, {
+      isVineMigrated: candidate.isVineMigrated,
+      confirmedPaths: bunnyPaths,
+    });
+    return applyBunnyPlaybackSelection(confirmedUrls, bunnyPaths)[0];
+  }
+  return candidate.canonicalUrl;
 }
 
 /** Rewrites canonical video URLs to warm Bunny equivalents right before warming starts. */
-function resolveWarmVideoUrls(canonicalUrls: string[]): string[] {
-  return canonicalUrls.map((canonicalUrl) => {
-    const parentHash = extractBunnyParentHash(canonicalUrl);
+function resolveWarmVideoUrls(candidates: PrefetchVideoCandidate[]): string[] {
+  return candidates.map((candidate) => {
+    const parentHash = extractBunnyParentHash(candidate.canonicalUrl);
     const cachedBunnyPaths = parentHash ? getCachedBunnyPlaybackPaths(parentHash) : undefined;
-    if (cachedBunnyPaths && cachedBunnyPaths.size > 0) {
-      return applyBunnyPlaybackSelection([canonicalUrl], cachedBunnyPaths)[0];
-    }
-    return canonicalUrl;
+    return selectBunnyWarmUrl(candidate, cachedBunnyPaths);
   });
 }
 
 async function resolveWarmVideoUrlsWithBunny(
-  canonicalUrls: string[],
+  candidates: PrefetchVideoCandidate[],
   signal: AbortSignal,
 ): Promise<string[]> {
   const resolved: string[] = [];
-  for (const canonicalUrl of canonicalUrls) {
+  for (const candidate of candidates) {
     if (signal.aborted) {
       return resolved;
     }
-    const parentHash = extractBunnyParentHash(canonicalUrl);
+    const parentHash = extractBunnyParentHash(candidate.canonicalUrl);
     if (!parentHash) {
-      resolved.push(canonicalUrl);
+      resolved.push(candidate.canonicalUrl);
       continue;
     }
 
@@ -86,11 +108,7 @@ async function resolveWarmVideoUrlsWithBunny(
       bunnyPaths = await selectBunnyPlaybackPaths(parentHash);
     }
 
-    if (bunnyPaths && bunnyPaths.size > 0) {
-      resolved.push(applyBunnyPlaybackSelection([canonicalUrl], bunnyPaths)[0]);
-    } else {
-      resolved.push(canonicalUrl);
-    }
+    resolved.push(selectBunnyWarmUrl(candidate, bunnyPaths));
   }
   return resolved;
 }
@@ -124,8 +142,8 @@ export function useVideoPrefetch(
     const nextVideos = activeIndex === -1
       ? []
       : videos.slice(activeIndex + 1, activeIndex + 1 + prefetchCount);
-    const { imageUrls, videoUrls } = collectPrefetchUrls(nextVideos);
-    return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoUrls) };
+    const { imageUrls, videoCandidates } = collectPrefetchUrls(nextVideos);
+    return { imageKey: JSON.stringify(imageUrls), videoKey: JSON.stringify(videoCandidates) };
   }, [activeVideoId, prefetchCount, videos]);
 
   useEffect(() => {
@@ -140,8 +158,8 @@ export function useVideoPrefetch(
   }, [imageKey]);
 
   useEffect(() => {
-    const videoUrls: string[] = JSON.parse(videoKey);
-    if (!playbackId || videoUrls.length === 0) return;
+    const videoCandidates: PrefetchVideoCandidate[] = JSON.parse(videoKey);
+    if (!playbackId || videoCandidates.length === 0) return;
 
     let warmController: AbortController | null = null;
     const stopWarming = () => {
@@ -155,16 +173,16 @@ export function useVideoPrefetch(
       warmController = controller;
       if (resolveBunny) {
         void (async () => {
-          const urlsToWarm = await resolveWarmVideoUrlsWithBunny(videoUrls, controller.signal);
+          const urlsToWarm = await resolveWarmVideoUrlsWithBunny(videoCandidates, controller.signal);
           if (controller.signal.aborted || !canWarmAfterPlayback(playbackId)) return;
           await warmVideoUrls(urlsToWarm, controller.signal);
         })();
       } else {
-        void warmVideoUrls(resolveWarmVideoUrls(videoUrls), controller.signal);
+        void warmVideoUrls(resolveWarmVideoUrls(videoCandidates), controller.signal);
       }
     };
 
-    debugLog(`[VideoPrefetch] Warming ${videoUrls.length} upcoming videos`);
+    debugLog(`[VideoPrefetch] Warming ${videoCandidates.length} upcoming videos`);
     startWarming();
 
     const unsubscribeBuffering = subscribeActiveVideoBuffering((buffering) => {

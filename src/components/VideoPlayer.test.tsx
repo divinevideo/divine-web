@@ -761,11 +761,8 @@ describe('VideoPlayer', () => {
         const play = vi.spyOn(video, 'play');
         refuseManifest();
 
-        await waitFor(() => expect(video.src).toBe(`${original}/720p.mp4`));
-        expect(play).toHaveBeenCalled();
-
-        fireEvent.error(video);
         await waitFor(() => expect(video.src).toBe(original));
+        expect(play).toHaveBeenCalled();
         expect(hlsTestState.instances).toHaveLength(1);
         unmount();
       });
@@ -787,11 +784,11 @@ describe('VideoPlayer', () => {
       const first = render(<VideoPlayer videoId="first-422" {...props} />);
       await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
       refuseManifest();
-      await waitFor(() => expect(getVideo(first.container).src).toBe(`${original}/720p.mp4`));
+      await waitFor(() => expect(getVideo(first.container).src).toBe(original));
       first.unmount();
 
       deferred.rerender(<VideoPlayer videoId="deferred-422" {...props} manageVisibility={false} prepareMedia />);
-      await waitFor(() => expect(getVideo(deferred.container).src).toBe(`${original}/720p.mp4`));
+      await waitFor(() => expect(getVideo(deferred.container).src).toBe(original));
       expect(hlsTestState.instances).toHaveLength(1);
     });
 
@@ -819,8 +816,6 @@ describe('VideoPlayer', () => {
         fatal: true, details, response: { code: 422 },
       }));
       const video = getVideo(container);
-      await waitFor(() => expect(video.src).toBe(`${original}/720p.mp4`));
-      fireEvent.error(video);
       await waitFor(() => expect(video.src).toBe(original));
       expect(hlsTestState.instances).toHaveLength(1);
       unmount();
@@ -896,7 +891,7 @@ describe('VideoPlayer', () => {
 
         fireEvent.error(video);
 
-        await waitFor(() => expect(video.getAttribute('src')).toBe(`${original}/720p.mp4`));
+        await waitFor(() => expect(video.getAttribute('src')).toBe(original));
       } finally {
         canPlayType.mockRestore();
       }
@@ -927,11 +922,9 @@ describe('VideoPlayer', () => {
         const play = vi.spyOn(video, 'play');
 
         fireEvent.error(video);
-        await waitFor(() => expect(video.getAttribute('src')).toBe(`${original}/720p.mp4`));
+        await waitFor(() => expect(video.getAttribute('src')).toBe(original));
         expect(play).toHaveBeenCalled();
 
-        fireEvent.error(video);
-        await waitFor(() => expect(video.getAttribute('src')).toBe(original));
         fireEvent.error(video);
         await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
         expect(video.getAttribute('src')).toBe(original);
@@ -1843,8 +1836,8 @@ describe('VideoPlayer', () => {
   });
 
   describe('Divine 720p rendition', () => {
-    const renderPlayer = (videoId: string, src: string) => {
-      const { container, unmount } = render(<VideoPlayer videoId={videoId} src={src} />);
+    const renderPlayer = (videoId: string, src: string, fallbackUrls?: string[]) => {
+      const { container, unmount } = render(<VideoPlayer videoId={videoId} src={src} fallbackUrls={fallbackUrls} />);
       const video = container.querySelector('video');
       if (!video) {
         throw new Error('expected rendered video element');
@@ -1852,22 +1845,23 @@ describe('VideoPlayer', () => {
       return { video, unmount };
     };
 
-    it('plays the 720p MP4 instead of the original blob', async () => {
+    it('plays the canonical MP4 immediately when no 720p rendition was advertised', async () => {
       const original = `https://media.divine.video/${'5'.repeat(64)}`;
 
       const { video } = renderPlayer('rendition-first', original);
 
       await waitFor(() => {
-        expect(video.src).toBe(`${original}/720p.mp4`);
+        expect(video.src).toBe(original);
       });
     });
 
-    it('falls back to the original when the 720p MP4 fails, and skips it next time', async () => {
+    it('falls back to the original when an advertised 720p MP4 fails, and skips it next time', async () => {
       const original = `https://media.divine.video/${'6'.repeat(64)}`;
+      const rendition = `${original}/720p.mp4`;
 
-      const first = renderPlayer('rendition-missing', original);
+      const first = renderPlayer('rendition-missing', original, [rendition]);
       await waitFor(() => {
-        expect(first.video.src).toBe(`${original}/720p.mp4`);
+        expect(first.video.src).toBe(rendition);
       });
 
       fireEvent.error(first.video);
@@ -1877,7 +1871,7 @@ describe('VideoPlayer', () => {
       });
       first.unmount();
 
-      const second = renderPlayer('rendition-missing', original);
+      const second = renderPlayer('rendition-missing', original, [rendition]);
       await waitFor(() => {
         expect(second.video.src).toBe(original);
       });
@@ -1886,7 +1880,7 @@ describe('VideoPlayer', () => {
     it.each([
       { hashDigit: '4', authorized: false, status: 401 },
       { hashDigit: '0', authorized: true, status: 0 },
-    ])('keeps the rendition when the auth probe cannot rule out a refusal ($status)', async ({ hashDigit, ...authResult }) => {
+    ])('keeps an advertised rendition when the auth probe cannot rule out a refusal ($status)', async ({ hashDigit, ...authResult }) => {
       const original = `https://media.divine.video/${hashDigit.repeat(64)}`;
       const rendition = `${original}/720p.mp4`;
       const { useAdultVerification, checkMediaAuth } = await import('@/hooks/useAdultVerification');
@@ -1898,7 +1892,7 @@ describe('VideoPlayer', () => {
       });
       (checkMediaAuth as ReturnType<typeof vi.fn>).mockResolvedValue(authResult);
 
-      const first = renderPlayer('rendition-auth-unconfirmed', original);
+      const first = renderPlayer('rendition-auth-unconfirmed', original, [rendition]);
       await waitFor(() => {
         expect(first.video.src).toBe(rendition);
       });
@@ -1913,18 +1907,20 @@ describe('VideoPlayer', () => {
       });
       first.unmount();
 
-      const second = renderPlayer('rendition-auth-unconfirmed', original);
+      const second = renderPlayer('rendition-auth-unconfirmed', original, [rendition]);
       await waitFor(() => {
         expect(second.video.src).toBe(rendition);
       });
     });
 
-    it('plays the faststart 480p MP4 for migrated classic Vines and falls back to original on error', async () => {
+    it('plays an advertised faststart 480p MP4 for migrated classic Vines and falls back to original on error', async () => {
       const original = `https://media.divine.video/${'7'.repeat(64)}`;
+      const rendition = `${original}/480p.mp4`;
       const { container } = render(
         <VideoPlayer
           videoId="classic-vine-480p"
           src={original}
+          fallbackUrls={[rendition]}
           videoData={{
             id: 'classic-vine-480p',
             pubkey: 'pub',
@@ -1932,6 +1928,7 @@ describe('VideoPlayer', () => {
             createdAt: 0,
             content: '',
             videoUrl: original,
+            fallbackVideoUrls: [rendition],
             hashtags: [],
             vineId: 'vine-7',
             reposts: [],
@@ -1944,7 +1941,7 @@ describe('VideoPlayer', () => {
       if (!video) throw new Error('expected rendered video element');
 
       await waitFor(() => {
-        expect(video.src).toBe(`${original}/480p.mp4`);
+        expect(video.src).toBe(rendition);
       });
 
       fireEvent.error(video);
@@ -2113,7 +2110,7 @@ describe('VideoPlayer', () => {
       (checkMediaAuth as ReturnType<typeof vi.fn>).mockReturnValue(new Promise(() => {}));
 
       const { container } = render(
-        <VideoPlayer videoId="fast-fallback" src={original} />
+        <VideoPlayer videoId="fast-fallback" src={original} fallbackUrls={[`${original}/720p.mp4`]} />
       );
       const video = container.querySelector('video');
       if (!video) throw new Error('expected rendered video element');

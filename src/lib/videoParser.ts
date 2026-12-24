@@ -304,11 +304,9 @@ export function extractVideoMetadata(event: NostrEvent): VideoMetadata | null {
 
   const metadata: VideoMetadata = { ...bestImeta };
 
-  // Generate HLS URL from hash when available on media.divine.video
-  // This ensures hlsUrl is available as a fallback for codec compatibility issues
-  if (!metadata.hlsUrl && metadata.hash && metadata.url.includes('media.divine.video')) {
-    metadata.hlsUrl = `https://media.divine.video/${metadata.hash}/hls/master.m3u8`;
-  }
+  // Only keep HLS URLs explicitly advertised in event imeta tags.
+  // Speculatively constructing /hls/master.m3u8 from a blob hash triggers 202/422
+  // transcoding misses on assets that only exist as canonical MP4s.
 
   // Only fill in missing metadata from other imeta tags (don't override URLs!)
   for (const tag of event.tags) {

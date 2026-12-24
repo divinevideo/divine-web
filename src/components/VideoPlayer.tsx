@@ -207,11 +207,24 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [stickerVideoElement, setStickerVideoElement] = useState<HTMLVideoElement | null>(null);
 
     const fallbackUrlsKey = fallbackUrls?.join('\0') ?? '';
+    const [ssrHandoffUrl] = useState<string | undefined>(() => {
+      if (!isPriority || videoData?.ageRestricted === true || hlsUrl || !src) return undefined;
+      const handoff = peekSsrVideoHandoff();
+      if (handoff?.src && isProgressiveRenditionOf(handoff.src, src)) {
+        return handoff.src;
+      }
+      return undefined;
+    });
+    // The rendition the edge already started counts as advertised, so it is kept.
+    const effectiveFallbackUrls = useMemo(() => {
+      const fallbacks = fallbackUrlsKey ? fallbackUrlsKey.split('\0') : [];
+      return ssrHandoffUrl && !fallbacks.includes(ssrHandoffUrl)
+        ? [ssrHandoffUrl, ...fallbacks]
+        : fallbacks;
+    }, [fallbackUrlsKey, ssrHandoffUrl]);
     const baseUrls = useMemo(
-      () => buildPlaybackUrls(src, fallbackUrlsKey ? fallbackUrlsKey.split('\0') : [], {
-        isVineMigrated: videoData?.isVineMigrated,
-      }),
-      [src, fallbackUrlsKey, videoData?.isVineMigrated]
+      () => buildPlaybackUrls(src, effectiveFallbackUrls, { isVineMigrated: videoData?.isVineMigrated }),
+      [src, effectiveFallbackUrls, videoData?.isVineMigrated]
     );
 
     const [initialSsrMatch] = useState(() => {
@@ -307,10 +320,14 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       ? bunnySelection.paths
       : EMPTY_BUNNY_PATHS;
 
-    const playbackUrls = useMemo(
-      () => (activeBunnyPaths.size === 0 ? baseUrls : applyBunnyPlaybackSelection(baseUrls, activeBunnyPaths)),
-      [baseUrls, activeBunnyPaths]
-    );
+    const playbackUrls = useMemo(() => {
+      if (activeBunnyPaths.size === 0) return baseUrls;
+      const confirmedBaseUrls = buildPlaybackUrls(src, effectiveFallbackUrls, {
+        isVineMigrated: videoData?.isVineMigrated,
+        confirmedPaths: activeBunnyPaths,
+      });
+      return applyBunnyPlaybackSelection(confirmedBaseUrls, activeBunnyPaths);
+    }, [baseUrls, activeBunnyPaths, src, effectiveFallbackUrls, videoData?.isVineMigrated]);
     const availableHlsUrl = useMemo(
       () => (bunnyHlsFailed ? hlsUrl : applyBunnyHlsUrl(hlsUrl, activeBunnyPaths)),
       [bunnyHlsFailed, hlsUrl, activeBunnyPaths]
