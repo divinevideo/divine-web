@@ -1,3 +1,4 @@
+import { nip19 } from 'nostr-tools';
 import type { NostrEvent } from '@nostrify/nostrify';
 import { VIDEO_KINDS } from '@/types/video';
 import { isReservedListDTag, PEOPLE_LIST_KIND } from '@/lib/parsePeopleListFromEvent';
@@ -86,9 +87,10 @@ export function buildAddressableRoute(kind: number, pubkey: string, identifier: 
   return buildAddressableEventPath(kind, pubkey, identifier);
 }
 
-export function buildResolvedEventRoute(event: Pick<NostrEvent, 'id' | 'kind' | 'pubkey' | 'tags'>): string {
+export function buildResolvedEventRoute(event: Pick<NostrEvent, 'id' | 'kind' | 'pubkey' | 'tags'>, options?: { exactVideo?: boolean }): string {
   if (VIDEO_KINDS.includes(event.kind as typeof VIDEO_KINDS[number])) {
-    return buildVideoPath(event.id);
+    // Resolved events retain their exact identity across the redirect.
+    return buildVideoPath(options?.exactVideo ? nip19.noteEncode(event.id) : event.id);
   }
 
   const dTag = getEventDTag(event);

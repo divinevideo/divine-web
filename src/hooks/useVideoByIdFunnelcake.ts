@@ -30,10 +30,16 @@ function isCurrentShortVideoRevision(
   target: VideoRouteTarget,
   video: ParsedVideoData,
 ): boolean {
+  try {
+    const media = new URL(video.videoUrl);
+    if (media.protocol !== 'https:' || media.username || media.password) return false;
+  } catch {
+    return false;
+  }
   return (apiUrl === 'https://api.divine.video' || apiUrl === 'https://relay.divine.video')
     && !target.address && !target.eventId && !target.legacyAuthor
     && isHex64(target.lookupId)
-    && video.kind === SHORT_VIDEO_KIND && Boolean(video.vineId)
+    && video.kind === SHORT_VIDEO_KIND && Boolean(video.vineId) && !video.isVineMigrated
     && isHex64(video.id) && isHex64(video.pubkey);
 }
 
@@ -649,8 +655,19 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       }
       return merged;
     }
+    if (directVideo && routeTarget && !matchesVideoTarget(directVideo, routeTarget)) {
+      // The old ID cannot match a page row. Once the direct lookup identifies
+      // the revision, carry over stricter flags from copies in the feed.
+      let merged = directVideo;
+      for (const row of contextVideos ?? []) {
+        if (row.id === merged.id || videoAddress(row) === videoAddress(merged)) {
+          merged = mergeDuplicateRestrictions(merged, row);
+        }
+      }
+      return merged;
+    }
     return directVideo;
-  }, [contextVideo, directModerationSources, directVideo]);
+  }, [contextVideo, contextVideos, directModerationSources, directVideo, routeTarget]);
   const baseVideos = contextVideo || (preserveContextVideos && contextVideos?.length) ? contextVideos : null;
   const videos = useMemo(() => {
     if (!baseVideos || directModerationSources.length === 0) return baseVideos;

@@ -157,6 +157,33 @@ describe('VideoPage author-named video links', () => {
     client?.clear();
   });
 
+  it('preserves the restriction on the same current clip in the search feed', async () => {
+    const current = {
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/current.mp4',
+    };
+    mockFetchVideoById.mockResolvedValue(current);
+    mockSearchVideos.mockResolvedValue({ videos: [{ ...current, age_restricted: true }] });
+    client = renderAt(`/video/${'d'.repeat(64)}?source=search&q=clip`);
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveTextContent(current.id);
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+  });
+
+  it.each(['empty', 'archive', 'root event'])('uses the exact relay result for %s', async mode => {
+    const oldId = 'd'.repeat(64);
+    relayEvents.push(videoEvent(AUTHOR, oldId));
+    mockFetchVideoById.mockResolvedValue({
+      id: 'e'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: mode === 'empty' ? '' : 'https://media.example/current.mp4',
+      ...(mode === 'archive' && { platform: 'vine', classic: true }),
+    });
+    const ref = nip19.neventEncode({ id: oldId, kind: 34236 });
+    client = renderAt(mode === 'root event' ? `/${ref}` : `/video/${oldId}`);
+    expect(await screen.findByTestId('video-card')).toHaveTextContent(oldId);
+    expect(mockQuery).toHaveBeenCalled();
+  });
+
   it('plays the current addressable clip returned for a superseded bare event ID without a relay lookup', async () => {
     const oldId = 'd'.repeat(64);
     const newId = 'e'.repeat(64);

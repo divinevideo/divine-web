@@ -194,6 +194,9 @@ export function getDirectSearchTarget(value: string): DirectSearchTarget | null 
 
       case 'nevent':
         {
+          if (decoded.data.kind && VIDEO_KINDS.includes(decoded.data.kind)) {
+            return { path: buildVideoPath(normalized), entity: 'video' };
+          }
           const path = decoded.data.kind
             ? buildResolvedEventRoute({
               id: decoded.data.id,
@@ -203,12 +206,10 @@ export function getDirectSearchTarget(value: string): DirectSearchTarget | null 
             })
             : buildEventPath(decoded.data.id);
 
-        return {
-          path: appendRelayHints(path, decoded.data.relays),
-          entity: decoded.data.kind && VIDEO_KINDS.includes(decoded.data.kind as typeof VIDEO_KINDS[number])
-            ? 'video'
-            : 'event',
-        };
+          return {
+            path: appendRelayHints(path, decoded.data.relays),
+            entity: 'event',
+          };
         }
 
       case 'naddr':
