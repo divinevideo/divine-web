@@ -170,7 +170,7 @@ export function createLightningAddressApi(options: {
   return {
     async getRegistration() {
       const { status, body } = await request('GET', '/api/lightning/wallet');
-      if (status === 404) return null;
+      if (status === 404 && body.ok === false && body.error === 'No wallet registered') return null;
       if (status !== 200) throw new LightningAddressError(`Registration could not be read (${status})`);
       return parseRegistration(body);
     },
@@ -179,7 +179,7 @@ export function createLightningAddressApi(options: {
       const { status, body } = await request('PUT', '/api/lightning/wallet', { mint_url: mintUrl, wallet_pubkey: walletPubkey }, guard);
       if (status === 200) return { status: 'registered', registration: parseRegistration(body) };
       if (status === 400 && body.code === 'mint_not_allowed') return { status: 'mint-not-allowed' };
-      if (status === 409 && body.code === 'no_active_username') return { status: 'no-username' };
+      if (status === 409 && body.ok === false && body.code === 'no_active_username') return { status: 'no-username' };
       if (status === 503) return { status: 'unavailable' };
       throw new LightningAddressError(`Registration was refused (${status})`);
     },
