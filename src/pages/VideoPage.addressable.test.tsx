@@ -392,6 +392,26 @@ describe('VideoPage author-named video links', () => {
     expect(screen.getAllByTestId('video-card')).toHaveLength(1);
   });
 
+  it.each(['cold', 'warm', 'relay'])('holds an exact Play all anchor to the event despite a tag collision (%s)', async state => {
+    const id = 'd'.repeat(64);
+    const unrelated = {
+      id: 'e'.repeat(64), pubkey: SQUATTER, kind: 34236, created_at: 1_700_000_000,
+      d_tag: id, video_url: 'https://media.example/unrelated.mp4',
+    };
+    mockFetchVideoById.mockResolvedValue(unrelated);
+    if (state === 'warm') {
+      mockSearchVideos.mockResolvedValue({ videos: [unrelated] });
+      client = renderAt('/video/' + id + '?source=search&q=clip');
+      expect(await screen.findByText(unrelated.id)).toBeInTheDocument();
+      cleanup();
+    }
+    if (state === 'relay') relayEvents.push(videoEvent(AUTHOR, id));
+    client = renderAt('/video/' + '1'.repeat(64) + '?source=search&q=clip&play=compilation&event=' + id, client);
+    if (state === 'relay') expect(await screen.findByText(id)).toHaveAttribute('data-pubkey', AUTHOR);
+    else await screen.findByText('Video not found');
+    expect(screen.queryByText(unrelated.id)).toBeNull();
+  });
+
   it('keeps an exact direct clip ahead of a tag-only search match from another author', async () => {
     const id = 'd'.repeat(64);
     const exact = {

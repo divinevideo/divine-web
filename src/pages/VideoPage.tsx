@@ -321,8 +321,9 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
   // Swiping in Play all updates the exact anchor without changing the
   // detail path. Recheck that event on a cold visit, even without a feed.
   const anchor = searchParams.get('play') === 'compilation' ? searchParams.get('event') : null;
-  const id = context && !archiveEventId && !restorations && !legacyAuthor && pathId && isHex64(pathId)
-    && anchor && isHex64(anchor) ? anchor : pathId;
+  const compilationEvent = context && !archiveEventId && !restorations && !legacyAuthor && pathId && isHex64(pathId)
+    && anchor && isHex64(anchor) ? anchor : undefined;
+  const id = compilationEvent ?? pathId;
   // Keep the inline page's own index intact when closing Play all.
   const eventIndex = searchParams.get('eventIndex');
   const sourceIndex = anchor && id === anchor && eventIndex && /^\d{1,9}$/.test(eventIndex)
@@ -330,11 +331,13 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
   const routeTarget = useMemo<VideoRouteTarget>(() => archiveEventId
     ? { lookupId: archiveEventId, eventId: archiveEventId, address: null }
     : parseVideoRouteId(id || '', legacyAuthor, search), [archiveEventId, id, legacyAuthor, search]);
+  const navigationTarget = useMemo(() => compilationEvent
+    ? { ...routeTarget, eventId: compilationEvent } : routeTarget, [compilationEvent, routeTarget]);
   const { lookupId, address: routeAddress } = routeTarget;
   const routeAuthor = routeAddress?.pubkey ?? routeTarget.legacyAuthor;
   const isRouteVideo = useCallback(
-    (video: ParsedVideoData) => matchesVideoTarget(video, routeTarget),
-    [routeTarget],
+    (video: ParsedVideoData) => matchesVideoTarget(video, navigationTarget),
+    [navigationTarget],
   );
   const navigate = useSubdomainNavigate();
   const { shouldHideVideo } = useAgeRestrictedPreference();
@@ -366,6 +369,7 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
     videoId: lookupId,
     author: routeAuthor,
     routeTarget,
+    exactAnchor: Boolean(compilationEvent),
     pubkey: profileContextPubkey,
     discoveryFeed,
     hashtag: context?.source === 'hashtag' ? context.hashtag : undefined,
@@ -531,7 +535,7 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
     enabled: shouldEnableWebsocketNavigation,
     context: effectiveNavigationContext,
     address: routeAddress,
-    routeTarget,
+    routeTarget: navigationTarget,
   });
 
   // ALWAYS prefer Funnelcake REST API first - it's much faster

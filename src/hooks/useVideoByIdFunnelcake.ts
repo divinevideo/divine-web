@@ -182,6 +182,8 @@ function consumeEdgeSingleVideo(
 }
 
 interface UseVideoByIdOptions {
+  /** A compilation names an event. A tag-only result cannot occupy that slot. */
+  exactAnchor?: boolean;
   discoveryFeed?: ReturnType<typeof import('./useInfiniteVideosFunnelcake').useInfiniteVideosFunnelcake>;
   videoId: string;
   routeTarget?: VideoRouteTarget;
@@ -584,7 +586,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
     () => flattenUniqueVideos(filteredFeedData?.pages),
     [filteredFeedData]
   );
-  const feedContextVideo = feedVideos?.find(isTarget) || null;
+  const matchesContext = options.exactAnchor ? (row: ParsedVideoData) => row.id === videoId : isTarget;
+  const feedContextVideo = feedVideos?.find(matchesContext) || null;
   const hasEnoughFeedNeighbors = currentIndex === undefined || currentIndex < 0
     ? Boolean(feedContextVideo)
     : Boolean(feedVideos && feedVideos.length > currentIndex + 1);
@@ -615,7 +618,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
 
   const contextVideos = userVideos ?? hashtagVideos ?? searchVideosForContext ?? feedVideos ?? null;
   const contextVideo = contextVideos?.find(row => row.id === videoId && isTarget(row))
-    ?? contextVideos?.find(isTarget) ?? null;
+    ?? contextVideos?.find(matchesContext) ?? null;
   let contextLoading = false;
   if (pubkey) {
     contextLoading = userVideosQuery.isLoading;
@@ -854,7 +857,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
   const lookupError = singleVideoQuery.error;
   const canRetryLookup = (lookupError && !isDeterministicLookupError(lookupError))
     || (singleVideoQuery.data?.status === 'other' && singleVideoQuery.data.verificationFailed);
-  const directVideo = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
+  // Keep the same lookup cache (including removals) as the inline page.
+  // Different IDs are verified revisions only if the bare matcher did
+  // not already accept them by tag. A shared event never accepts a tag.
+  const match = singleVideoQuery.data?.status === 'matched' ? singleVideoQuery.data.video : null;
+  const directVideo = options.exactAnchor && match && match.id !== videoId && match.vineId === videoId
+    ? null : match;
   const directRevision = singleVideoQuery.data?.status === 'other' ? singleVideoQuery.data.video : null;
   const directPreservedRestrictions = singleVideoQuery.data && singleVideoQuery.data.status !== 'matched'
     ? (singleVideoQuery.data.preservedRestrictions ?? null)

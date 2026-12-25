@@ -669,7 +669,7 @@ describe('funnelcakeClient', () => {
       expect(restored.proofVerdict).toBe(state === 'matching' ? 'verified' : undefined);
     });
 
-    it.each(['media.example', 'media.divine.video'])('does not inherit proof from a filename after an ambiguous hash on %s', async host => {
+    it.each(['media.example', 'media.divine.video', 'cdn.divine.video/archive'])('does not inherit proof from a filename after an ambiguous hash on %s', async host => {
       const { restoreExactRow, transformFunnelcakeVideo } = await import('./funnelcakeTransform');
       const id = 'c'.repeat(64);
       const sha256 = 'a'.repeat(64);
