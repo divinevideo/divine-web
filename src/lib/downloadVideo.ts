@@ -19,7 +19,7 @@ function downloadExtension(blob: Blob): string | undefined {
 /** Download only a complete public media file, never a playlist or error page. */
 export async function downloadVideo(video: ParsedVideoData): Promise<void> {
   if (requiresAgeVerification(video) || isDiscoveredAgeRestricted(video)) throw new Error('Restricted video');
-  const response = await fetch(video.videoUrl);
+  const response = await fetch(video.videoUrl, { credentials: 'omit' });
   if (response.status !== 200) {
     if ((response.status === 401 || response.status === 403) && isDivineMediaOrigin(response.url || video.videoUrl)) {
       markAgeRestricted(video);

@@ -39,6 +39,7 @@ import { useToast } from '@/hooks/useToast';
 import {
   buildCompilationPlaybackUrl,
   formatCompilationAnchor,
+  setDetailNavigationIndex,
 } from '@/lib/compilationPlayback';
 import { isSubdomainOwner } from '@/lib/subdomainLinks';
 import { genUserName } from '@/lib/genUserName';
@@ -1387,6 +1388,10 @@ function VideoPageContent({ context, recommendations, restorations, videoId, arc
       if (keepDetailQueue) {
         legacyParams.set('event', startVideo.compilationAnchorId ?? startVideo.id);
         legacyParams.delete('video');
+        legacyParams.delete('eventIndex');
+        if (startVideo.navigationIndex !== (effectiveNavigationContext?.currentIndex ?? 0)) {
+          setDetailNavigationIndex(legacyParams, pathname, startVideo.navigationIndex);
+        }
       } else {
         legacyParams.set('video', startVideo.id);
       }

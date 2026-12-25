@@ -885,6 +885,29 @@ describe('VideoCard', () => {
     }
   });
 
+  it('never uses session cookies to authorize a same-origin download', async () => {
+    const videoUrl = new URL('/clip.mp4', location.origin).href;
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, options) =>
+      options?.credentials === 'omit' ? new Response(null, { status: 401 })
+        : new Response('private', { headers: { 'Content-Type': 'video/mp4' } }));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = vi.fn(() => 'blob:download');
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      render(<VideoCard video={{ ...baseVideo, videoUrl }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+      await waitFor(() => expect(playbackMocks.toast).toHaveBeenCalled());
+      expect(request).toHaveBeenCalledWith(videoUrl, expect.objectContaining({ credentials: 'omit' }));
+      expect(click).not.toHaveBeenCalled();
+    } finally {
+      click.mockRestore();
+      request.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([403, 500, 200])('saves only successful GIF downloads and keeps the file type (%i)', async status => {
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('data', {
       status, headers: { 'Content-Type': status === 200 ? 'image/gif' : 'text/html' },

@@ -324,8 +324,10 @@ When a checked event leaves the source window, an exact Play all link
 can still open a single-clip queue. On a shared bare-ID Play all link, the
 event anchor follows the selected clip even when the path still names the
 first video. Share the selected row’s position before deduplication to load
-its neighbours. Featured links use the page number and slot within the
-page so an opaque cursor can be replayed within the five-page limit.
+its neighbours. Featured and For You links use the page number and raw
+slot within the page so an opaque cursor can be replayed within the five-page
+limit. Cache recommendations by viewer. Retain the original page position on
+grid and feed links even when the visible list has fewer rows.
 Check that selected event before restoring the queue. Keep its declared MP4
 mirrors and retain checked sources across a temporary miss. A direct 410
 still removes the clip. Reload
@@ -340,7 +342,7 @@ Route previews and the shared feed prefetcher respect pending legacy gates.
 An exact event without its address can still restrict the same feed or
 relay event. Never authorize a media request from that partial response.
 Inline and fullscreen downloads share [downloadVideo](./src/lib/downloadVideo.ts).
-Playback verification does not grant a download. Save only complete public
+Playback verification does not grant a download. Omit credentials and save only complete public
 media files with a recognized response type. A generic file type is
 inconclusive even when the request URL ends in a video extension.
 Keep a validated series coordinate from the same event when a detail
@@ -390,7 +392,7 @@ embeds for bare hex responses matching neither the event ID nor the d tag.
 Those embeds show a Watch on Divine link to the player that checks the
 original. They never autoplay a replacement or expose its metadata.
 Fastly uses a new cache key for bare hex video pages so older cached HTML
-cannot autoplay the unchecked revision. A revision
+cannot autoplay before the removal and viewer checks. A revision
 without a matching feed row opens on its own, even if fallback rows for a
 removed featured tab are cached. Feed rows,
 relay results, named authors, exact references and pinned archive clips
@@ -532,7 +534,7 @@ Edge templates in [`compute-js/src/templates/`](./compute-js/src/templates/) mir
 real desktop sidebar (including top account CTA and store badges), mobile header and bottom nav,
 Discovery header/tabs, `ClassicVinersRow` (sharing `CLASSIC_VINERS`), and `VideoCard`'s
 `max-h-[70vh]` media box and action bar on feed and single-video routes. On public feed Card #1
-and direct `/video/:id` routes, the edge renders an instant autoplaying
+and direct `/video/:id` routes except bare 64-hex IDs, the edge renders an instant autoplaying
 `#divine-ssr-video` with a working pre-hydration Unmute button (legacy `/v/:id` archive
 aliases withhold autoplay until strict client verification completes). Before `createRoot` replaces
 `#root`, [`src/lib/ssrVideoHandoff.ts`](./src/lib/ssrVideoHandoff.ts) parks that live
@@ -543,9 +545,10 @@ adopts the exact playing DOM element without reloading `src`, losing buffered fr
 a viewer who already unmuted.
 [`useVideoByIdFunnelcake`](./src/hooks/useVideoByIdFunnelcake.ts) consumes the edge
 single-video payload (`window.__DIVINE_FEED_TYPE__ === 'single'`) as initial query data on
-ordinary `/video/:id` loads so `VideoCard` mounts on the first tick while revalidating in the
-background (strict `/v/` archive lookups with `distinguishNotFound` still withhold playback
-until client verification completes). Unclaimed parked videos are paused and disposed immediately
+eligible `/video/:id` loads so `VideoCard` mounts while revalidating in the background.
+Bare 64-hex links defer both the poster and video in the browser body until the
+client checks the current record. Strict `/v/` archive lookups with
+`distinguishNotFound` also withhold playback until client verification completes. Unclaimed parked videos are paused and disposed immediately
 when the route settles without adopting them (`usePageContentReady`), navigates away, lands on a
 non-adoptable route, or hits `ErrorBoundary` (with a fallback safety timer if a mount never settles).
 Search crawlers receive edge-rendered HTML at `/`, `/discovery/hot`,

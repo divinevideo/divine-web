@@ -15,6 +15,7 @@ import { FullscreenFeedProvider, useFullscreenFeed } from '@/contexts/Fullscreen
 import { ArchiveLookupRejectedError, checkArchiveMedia } from '@/lib/archiveMedia';
 import { initializeI18n } from '@/lib/i18n';
 import { requiresAgeVerification } from '@/lib/contentWarnings';
+import { buildVideoNavigationUrl } from '@/hooks/useVideoNavigation';
 import { buildCompilationPlaybackUrl } from '@/lib/compilationPlayback';
 import { getVideoShareUrl } from '@/lib/shareUtils';
 import type { ParsedVideoData } from '@/types/video';
@@ -1256,7 +1257,7 @@ describe('VideoPage author-named video links', () => {
     });
     mockFetchVideoById.mockResolvedValue(selected);
     const path = '/video/' + first.id + '?source=foryou&index=0';
-    client = renderAt(path + '&play=compilation&event=' + selected.id + '&eventIndex=26');
+    client = renderAt(buildVideoNavigationUrl(selected.id, { source: 'foryou' }, 26));
     await waitFor(() => expect(screen.getByText(selected.id)).toHaveAttribute('data-index', '26'));
     const card = screen.getByText(selected.id);
     const share = buildCompilationPlaybackUrl(path, {
@@ -1268,6 +1269,23 @@ describe('VideoPage author-named video links', () => {
     await screen.findByText(after.id);
     expect(screen.getByText(before.id)).toHaveAttribute('data-index', '24');
     expect(screen.getByText(after.id)).toHaveAttribute('data-index', '27');
+  });
+
+  it('corrects the Play all anchor when a source position changed after sharing', async () => {
+    const id = 'd'.repeat(64);
+    const row = {
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG,
+      video_url: 'https://media.example/active.mp4',
+    };
+    mockSearchVideos.mockResolvedValue({ videos: [
+      { ...row, id: 'a'.repeat(64), d_tag: 'first' }, row,
+    ] });
+    mockFetchVideoById.mockResolvedValue(row);
+    const path = '/video/' + id + '?source=search&q=clip&index=0';
+    client = renderAt(path);
+    await screen.findByText(id);
+    fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith(path + '&play=compilation&event=' + id + '&eventIndex=1');
   });
 
   it('keeps a corrected search clip across a direct miss until an explicit removal', async () => {
