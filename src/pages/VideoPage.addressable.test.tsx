@@ -850,6 +850,29 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByText(id)).toHaveAttribute('data-src', url);
   });
 
+  it('requires a verified revision to restore a removed event through a bare tag match', async () => {
+    const id = 'd'.repeat(64);
+    const url = 'https://media.example/video.mp4';
+    const row = {
+      id: 'e'.repeat(64), pubkey: SQUATTER, kind: 34236, created_at: 1_700_000_000, d_tag: id,
+      tags: [['d', id], ['imeta', 'url ' + url, 'm video/mp4']], video_url: url,
+    };
+    mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { videoGone: true }))
+      .mockResolvedValueOnce(row).mockResolvedValue({ ...row, pubkey: AUTHOR });
+    client = renderAt('/video/' + id);
+    await screen.findByText('Video not found');
+    const original = videoEvent(AUTHOR, id);
+    original.tags = [['d', id], ['content-warning', 'violence']];
+    vi.mocked(fetch).mockImplementation(async () => Response.json(original));
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(screen.queryByTestId('video-card')).toBeNull();
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    const restored = await screen.findByText(row.id);
+    expect(restored).toHaveAttribute('data-pubkey', AUTHOR);
+    expect(restored).toHaveAttribute('data-warnings', 'violence');
+  });
+
   it('keeps a 410 through a direct miss even if a stale profile row could match', async () => {
     const id = 'd'.repeat(64);
     mockFetchVideoById.mockRejectedValueOnce(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true }));

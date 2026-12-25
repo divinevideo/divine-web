@@ -641,7 +641,7 @@ describe('funnelcakeClient', () => {
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
-    it('selects HLS for an extensionless standalone URL with a playlist MIME tag', async () => {
+    it.each(['standalone', 'imeta'])('selects HLS for an extensionless %s URL with a playlist MIME tag', async form => {
       const { getInitialHlsUrl } = await import('./divineMediaUrls');
       const { transformFunnelcakeVideo } = await import('./funnelcakeTransform');
       const id = 'c'.repeat(64);
@@ -649,7 +649,9 @@ describe('funnelcakeClient', () => {
       vi.mocked(global.fetch).mockResolvedValueOnce(Response.json({
         event: {
           id, pubkey: TEST_PUBKEY, kind: 34236, created_at: 1, content: '',
-          tags: [['d', 'clip'], ['url', url], ['m', 'application/vnd.apple.mpegurl']],
+          tags: form === 'imeta'
+            ? [['d', 'clip'], ['imeta', 'url ' + url, 'm application/vnd.apple.mpegurl; charset=utf-8']]
+            : [['d', 'clip'], ['url', url], ['m', 'application/vnd.apple.mpegurl']],
         },
         stats: {},
       }));

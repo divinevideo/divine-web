@@ -777,7 +777,10 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         const candidate = sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video;
         // An exact event can arrive without a media URL. Keep its warnings
         // for a playable feed/relay copy, but never use it to reverse a 410.
-        const partial = isTarget(video) ? !hasDirectMedia(video, raw?.tags, false, profileFallback)
+        // The endpoint also accepts d tags. A tag alone cannot establish
+        // that a removed event was restored, even for playable media.
+        const needsRevisionCheck = removed && video.id !== videoId;
+        const partial = isTarget(video) && !needsRevisionCheck ? !hasDirectMedia(video, raw?.tags, false, profileFallback)
           : sameClip && routeTarget && !isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags);
         if (bareHexLookup && partial) {
           if (removed) return { ...removed, preservedRestrictions: candidate };
@@ -786,7 +789,9 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
           }
           return { status: 'other', video: candidate, preservedRestrictions, profileOnly };
         }
-        if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate, profileOnly: profileFallback };
+        if (!routeTarget || (isTarget(video) && !needsRevisionCheck)) {
+          return { status: 'matched', video: candidate, profileOnly: profileFallback };
+        }
         let relaySkipped = false;
         if (!distinguishNotFound && videoId === routeTarget.lookupId
           && isCurrentShortVideoRevision(funnelcakeUrl, routeTarget, video, raw?.tags)) {

@@ -41,6 +41,8 @@ export function getPrimaryHlsUrl({ videoUrl, hlsUrl }: Pick<ParsedVideoData, 'vi
   return hlsUrl === videoUrl || isHlsVideoUrl(videoUrl) ? videoUrl : undefined;
 }
 
+const HLS_MIME = /^application\/(?:vnd\.apple\.|x-)?mpegurl(?:;|$)/i;
+
 /**
  * Parse imeta tag to extract video metadata
  * Supports two formats:
@@ -144,7 +146,7 @@ export function parseImetaTag(tag: string[]): VideoMetadata | null {
   }
 
   if (!metadata.url || metadata.mimeType?.toLowerCase().startsWith('audio/')) return null;
-  if (isHlsVideoUrl(metadata.url) || /^application\/(?:vnd\.apple\.|x-)?mpegurl$/i.test(metadata.mimeType ?? '')) {
+  if (isHlsVideoUrl(metadata.url) || HLS_MIME.test(metadata.mimeType ?? '')) {
     metadata.hlsUrl = metadata.url;
   }
   return metadata;
@@ -302,7 +304,7 @@ export function extractVideoMetadata(event: NostrEvent): VideoMetadata | null {
     bestImeta = { url: primaryUrl };
     const declared = event.tags.some(([name, value]) => (name === 'url' || name === 'r') && value === primaryUrl);
     const type = event.tags.find(([name]) => name === 'm')?.[1];
-    if (declared && /^application\/(?:vnd\.apple\.|x-)?mpegurl(?:;|$)/i.test(type ?? '')) {
+    if (declared && HLS_MIME.test(type ?? '')) {
       bestImeta.hlsUrl = primaryUrl;
       bestImeta.mimeType = type;
     }
