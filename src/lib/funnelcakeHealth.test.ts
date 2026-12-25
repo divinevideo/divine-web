@@ -263,6 +263,56 @@ describe('funnelcakeHealth endpoint-class scoping', () => {
     expect(isFunnelcakeAvailable(apiUrl, 'feeds')).toBe(true);
   });
 
+  it('blocks every scope while the host-wide circuit is open', () => {
+    for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+
+    for (const scope of ['search', 'feeds', 'users', 'videos', 'social'] as const) {
+      expect(canAttemptFunnelcake(apiUrl, scope)).toBe(false);
+      expect(isFunnelcakeAvailable(apiUrl, scope)).toBe(false);
+    }
+  });
+
+  it.each([
+    ['success', () => recordFunnelcakeSuccess(apiUrl, 'users'), 0, true],
+    ['failure', () => recordFunnelcakeFailure(apiUrl, 'HTTP 503', 'users'), 4, false],
+  ] as const)(
+    'lets a scoped request that claimed the host-wide probe answer it with a %s',
+    (_outcome, answer, expectedErrorCount, expectedAvailable) => {
+      vi.useFakeTimers();
+      try {
+        for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+        vi.advanceTimersByTime(30_000);
+
+        expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+        // The probe is out, so another scope waits for its answer
+        expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+
+        answer();
+
+        expect(getFunnelcakeStatus(apiUrl).errorCount).toBe(expectedErrorCount);
+        expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(expectedAvailable);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('gives the host-wide probe back when the scoped request that claimed it is cancelled', () => {
+    vi.useFakeTimers();
+    try {
+      for (let i = 0; i < 3; i += 1) recordFunnelcakeFailure(apiUrl, 'HTTP 503');
+      vi.advanceTimersByTime(30_000);
+      expect(isFunnelcakeAvailable(apiUrl, 'users')).toBe(true);
+      expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(false);
+
+      releaseFunnelcakeProbe(apiUrl, 'users');
+
+      expect(isFunnelcakeAvailable(apiUrl, 'videos')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not consume the default half-open probe when the requested scope is still cooling down', () => {
     vi.useFakeTimers();
     try {
