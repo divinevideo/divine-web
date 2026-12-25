@@ -439,6 +439,27 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByText(old.id)).toBeInTheDocument();
   });
 
+  it('retains both neighbours of a verified replacement at its original search position', async () => {
+    const ids = ['1', 'd', '3', 'e'].map(c => c.repeat(64));
+    const makeRow = (id: string, dTag: string) => ({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: dTag,
+      video_url: 'https://media.example/' + id + '.mp4',
+      tags: [['imeta', 'url https://media.example/' + id + '.mp4', 'm video/mp4']],
+    });
+    mockSearchVideos.mockResolvedValue({ videos: [
+      makeRow(ids[0], 'first'), makeRow(ids[1], SHARED_D_TAG), makeRow(ids[2], 'last'),
+    ] });
+    mockFetchVideoById.mockResolvedValue(makeRow(ids[3], SHARED_D_TAG));
+    client = renderAt('/video/' + ids[1] + '?source=search&q=clip&index=1');
+    expect(await screen.findByText(ids[3])).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByTestId('video-card')).toHaveLength(3));
+    expect(screen.queryByText(ids[1])).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
+    expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + ids[0]));
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + ids[2])));
+  });
+
   it('plays a verified replacement after a removal even when search still has the old media', async () => {
     const id = 'd'.repeat(64);
     const video = {

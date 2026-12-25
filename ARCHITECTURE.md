@@ -311,7 +311,9 @@ during playback. Only addressable kinds share discoveries across event IDs.
 A verified revision takes precedence over a stale feed match. The replaced
 row still contributes warnings. A player can retry with authentication
 after verification only for the refused event and source combination.
-Poster authentication stays with the exact media that returned a refusal.
+Playback refusals do not turn on poster authentication. A verified viewer
+can retry a refused unsigned Divine HLS manifest once with authentication.
+A matching cached feed slot keeps its neighbours when replaced.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
 suppresses the stale event and its relay fallback through later misses
 until an authoritative match or verified revision restores playback.

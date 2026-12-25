@@ -88,10 +88,9 @@ export function usePlayerAgeGate(video: ParsedVideoData, hlsUrl?: string) {
   const source = JSON.stringify([mediaAuthKey(video), hlsUrl]);
   const [refused, setRefused] = useState<string>();
   const onAuthRequired = useCallback(() => setRefused(source), [source]);
-  const playerVideo = useMemo(() => source === refused && !video.ageRestricted
-    ? { ...video, ageRestricted: true } : video, [refused, source, video]);
+  const playbackAuthRequired = source === refused;
   const discoveredAgeGate = source === refused || discovered.has(discoveryKey(video)) || discovered.has(video.id);
-  return { discoveredAgeGate, playerVideo, onAuthRequired };
+  return { discoveredAgeGate, playbackAuthRequired, onAuthRequired };
 }
 
 export function useAgeRestrictedPreference() {

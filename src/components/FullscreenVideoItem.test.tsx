@@ -72,10 +72,10 @@ vi.mock('@/hooks/useValidatedProfileLinkPath', () => ({
 // exactly as the real VideoPlayer does via setRefs.
 vi.mock('@/components/VideoPlayer', () => ({
   VideoPlayer: forwardRef<HTMLVideoElement, {
-    videoId: string; videoData: ParsedVideoData; onError?: () => void; onAuthRequired?: () => void;
-  }>(({ videoId, videoData, onError, onAuthRequired }, ref) => (
+    videoId: string; videoData: ParsedVideoData; playbackAuthRequired?: boolean; onError?: () => void; onAuthRequired?: () => void;
+  }>(({ videoId, videoData, playbackAuthRequired, onError, onAuthRequired }, ref) => (
     <video ref={ref} onError={onError} onStalled={onAuthRequired}
-      data-auth={String(!!videoData.ageRestricted)} data-testid={`vp-${videoId}`} />
+      data-auth={String(!!playbackAuthRequired)} data-metadata-auth={String(!!videoData.ageRestricted)} data-testid={`vp-${videoId}`} />
   )),
 }));
 
@@ -334,6 +334,7 @@ describe('FullscreenVideoItem content warnings', () => {
       authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
       view.rerender(itemElement(undefined, clip));
       expect(screen.getByTestId('vp-video-1')).toHaveAttribute('data-auth', 'true');
+      expect(screen.getByTestId('vp-video-1')).toHaveAttribute('data-metadata-auth', 'false');
       view.rerender(itemElement(undefined, { ...clip, hlsUrl: 'https://media.example/public.m3u8' }));
       expect(screen.getByTestId('vp-video-1')).toHaveAttribute('data-auth', 'false');
     } finally {

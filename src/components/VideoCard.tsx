@@ -396,7 +396,7 @@ export function VideoCard({
   const timestamp = video.originalVineTimestamp || video.createdAt;
 
   const date = new Date(timestamp * 1000);
-  const { discoveredAgeGate, playerVideo, onAuthRequired } = usePlayerAgeGate(video, effectiveHlsUrl);
+  const { discoveredAgeGate, playbackAuthRequired, onAuthRequired } = usePlayerAgeGate(video, effectiveHlsUrl);
   const isAgeGated = (requiresAgeVerification(video) || discoveredAgeGate) && (!currentUser || !isAdultVerified);
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const warningKey = contentWarningRevealKey(video);
@@ -799,7 +799,8 @@ export function VideoCard({
                     subtitleCues={subtitleCues}
                     subtitlesVisible={showSubtitles}
                     onAuthRequired={onAuthRequired}
-                    videoData={playerVideo}
+                    playbackAuthRequired={playbackAuthRequired}
+                    videoData={video}
                     trafficSource={trafficSource}
                     analyticsPosition={videoIndex ?? 0}
                     objectFit={isClassicVine ? 'cover' : 'contain'}

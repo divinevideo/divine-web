@@ -132,6 +132,7 @@ vi.mock('hls.js', () => {
   return {
     default: Object.assign(HlsMock, {
       isSupported: hlsTestState.isSupported,
+      DefaultConfig: { loader: class {} },
       Events: { MANIFEST_PARSED: 'hlsManifestParsed', ERROR: 'hlsError' },
       ErrorDetails: { MANIFEST_LOAD_ERROR: 'manifestLoadError' },
     }),
@@ -1036,6 +1037,39 @@ describe('VideoPlayer', () => {
   });
 
   describe('protected media auth failures', () => {
+    it.each([true, false])('tries authenticated HLS once without signing a public poster (known refusal %s)', async known => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const { default: Hls } = await import('hls.js');
+      const getAuthHeader = vi.fn().mockResolvedValue(null);
+      const verification = { ...useAdultVerification(), isVerified: true, getAuthHeader };
+      hlsTestState.isSupported.mockReturnValue(true);
+      const manifest = 'https://media.divine.video/clip/hls/master.m3u8';
+      const poster = 'https://media.divine.video/public.jpg';
+      const deny = (index: number) => act(() => hlsTestState.instances[index].handlers.hlsError[0](
+        'hlsError', { details: 'manifestLoadError', response: { code: 403 } },
+      ));
+      const restore = vi.mocked(useAdultVerification).getMockImplementation();
+      vi.mocked(useAdultVerification).mockImplementation(() => verification);
+      try {
+        render(<VideoPlayer videoId="gated" src={manifest} hlsUrl={manifest}
+          poster={poster} playbackAuthRequired={known} isPriority />);
+        await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
+        if (!known) {
+          expect(vi.mocked(Hls).mock.calls[0][0]?.loader).toBeUndefined();
+          deny(0);
+          await waitFor(() => expect(hlsTestState.instances).toHaveLength(2));
+        }
+        const index = known ? 0 : 1;
+        expect(vi.mocked(Hls).mock.calls[index][0]?.loader).toBeTypeOf('function');
+        expect(getAuthHeader).not.toHaveBeenCalledWith(poster);
+        deny(index);
+        expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+        expect(hlsTestState.instances).toHaveLength(index + 1);
+      } finally {
+        if (restore) vi.mocked(useAdultVerification).mockImplementation(restore);
+      }
+    });
+
     it('removes both posters when verified HLS playback needs a retry', async () => {
       const { useAdultVerification } = await import('@/hooks/useAdultVerification');
       const verification = useAdultVerification();

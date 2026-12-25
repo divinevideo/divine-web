@@ -108,6 +108,7 @@ interface VideoPlayerProps {
   muted?: boolean;
   loopPlayback?: boolean;
   maxPlaybackDuration?: number; // Seconds before looping back to start (default: MAX_PLAYBACK_DURATION)
+  playbackAuthRequired?: boolean;
   onAuthRequired?: () => void;
   onLoadStart?: () => void;
   onLoadedData?: () => void;
@@ -168,6 +169,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       loopPlayback = true,
       retryMutedAutoplay = false,
       maxPlaybackDuration = MAX_PLAYBACK_DURATION,
+      playbackAuthRequired = false,
       onAuthRequired,
       onLoadStart,
       onLoadedData,
@@ -268,7 +270,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // effect's dependency array, so resolving auth never aborts an in-flight video load.
     const getAuthHeaderRef = useRef(getAuthHeader);
     getAuthHeaderRef.current = getAuthHeader;
-    const isKnownAgeRestricted = videoData?.ageRestricted === true || discoveredAgeRestricted;
+    const isKnownAgeRestricted = videoData?.ageRestricted === true || playbackAuthRequired || discoveredAgeRestricted;
 
     const bunnyParentHash = useMemo(() => {
       if (isKnownAgeRestricted || requiresAuth) return null;
@@ -329,6 +331,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const skipHls = hasDirectUrl && !!hlsUrl && availableHlsUrl === hlsUrl &&
       refusedHlsUrl === hlsUrl;
     const effectiveHlsUrl = skipHls ? undefined : availableHlsUrl;
+    const [protectedManifest, setProtectedManifest] = useState<string>();
+    const needsHlsAuth = isKnownAgeRestricted || (!!effectiveHlsUrl && protectedManifest === effectiveHlsUrl);
 
     // Mobile-specific state
     const [touchState, setTouchState] = useState<TouchState | null>(null);
@@ -475,7 +479,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
     const { mediaUrl: authenticatedPosterUrl } = useAuthenticatedMediaUrl(poster, {
       enabled: shouldPrepareMedia && !!poster && !requiresAuth && !authCheckPending,
-      ageRestricted: isKnownAgeRestricted,
+      ageRestricted: videoData?.ageRestricted === true,
     });
     const overlayPosterUrl = authenticatedPosterUrl ||
       (poster && !isProtectedDivineMediaUrl(poster) ? poster : undefined);
@@ -1668,7 +1672,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
               // Add custom auth loader only when the video is age-restricted.
               // Public HLS streams must not carry an Authorization header — divine-blossom
               // rejects any malformed auth header with 401 even when the blob is public.
-              if (isAdultVerified && isKnownAgeRestricted && !isBunnyPlaybackUrl(effectiveHlsUrl)) {
+              if (isAdultVerified && needsHlsAuth && !isBunnyPlaybackUrl(effectiveHlsUrl)) {
                 verboseLog(`[VideoPlayer ${videoId}] Using NIP-98 auth loader for each HLS request`);
                 const { createAuthLoader } = await import('@/lib/hlsAuthLoader');
                 if (abortController.signal.aborted || videoRef.current !== video) {
@@ -1703,7 +1707,13 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     return;
                   }
                   debugError(`[VideoPlayer ${videoId}] Auth required (${data.response.code})`);
-                  if (isAdultVerified) {
+                  if (abortController.signal.aborted || hlsRef.current !== hls) return;
+                  // A fresh verified player can still start unsigned. Only the
+                  // active Divine manifest gets one authenticated retry.
+                  if (isAdultVerified && !hlsConfig.loader && data.details === HlsModule.ErrorDetails.MANIFEST_LOAD_ERROR
+                    && effectiveHlsUrl.startsWith('https://') && isProtectedDivineMediaUrl(effectiveHlsUrl)) {
+                    setProtectedManifest(effectiveHlsUrl);
+                  } else if (isAdultVerified) {
                     setAuthDeniedAfterVerification(true);
                   } else {
                     setRequiresAuth(true);
@@ -1968,7 +1978,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
       };
 
-    }, [effectiveHlsUrl, hlsUrl, leaveRefusedHls, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, shouldPrepareMedia, isBunnySelectionPending, useAdoptedSlot]); // React to HLS URL, fallback, visibility, Bunny selection, adoption fallback, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
+    }, [effectiveHlsUrl, hlsUrl, leaveRefusedHls, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, needsHlsAuth, shouldPrepareMedia, isBunnySelectionPending, useAdoptedSlot]); // React to HLS URL, fallback, visibility, Bunny selection, adoption fallback, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
 
     // Cleanup on unmount
     useEffect(() => {

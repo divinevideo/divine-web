@@ -466,8 +466,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     () => isFeaturedTabUnavailable ? { source: 'trending' } : context,
     [context, isFeaturedTabUnavailable]
   );
-  // A resolved revision has no old-ID row to anchor the fallback feed.
-  // Render it on its own, including when trending rows are already cached.
+  // A verified revision can occupy its original slot, but it must never
+  // start a new fallback feed for the superseded ID.
   const resolvedRevision = !archiveEventId && !isRestorations && funnelcakeVideo
     && standardPlayback.directVideo?.id === funnelcakeVideo.id && !isRouteVideo(funnelcakeVideo);
   const shouldEnableWebsocketNavigation = !resolvedRevision && !isRestorations && !isRequestedVideoRemoved && !awaitingVideoVerification && !!lookupId && !funnelcakeLoading && (
@@ -501,7 +501,15 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Reconcile moderation restrictions in both directions between the initial
   // archive lookup and any refreshed event-ID / relay / raw-restoration / source-feed
   // lookup for the same video so both the pinned card and head metadata share one state.
-  const rows = resolvedRevision ? undefined : funnelcakeVideos || wsVideos;
+  const rows = useMemo(() => {
+    if (!resolvedRevision || !funnelcakeVideo) return funnelcakeVideos || wsVideos;
+    const queue = funnelcakeVideos || wsVideos;
+    const original = queue?.find(item => item.id === lookupId && videoAddress(item) === videoAddress(funnelcakeVideo));
+    if (!original || !queue) return undefined;
+    const replacement = { ...funnelcakeVideo, navigationIndex: getNavigationIndex(original, queue.indexOf(original)) };
+    return queue.flatMap(item => item === original ? [replacement]
+      : videoAddress(item) === videoAddress(replacement) ? [] : [item]);
+  }, [funnelcakeVideo, funnelcakeVideos, lookupId, resolvedRevision, wsVideos]);
   const { preserved, reconciledRows } = useRouteRestrictions(archiveEventId ? {} : {
     video: funnelcakeVideo ?? wsVideo,
     previous: standardPlayback.directPreservedRestrictions,
@@ -634,8 +642,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   // Calculate navigation state from available videos
   const currentIndex = useMemo(() => {
     if (!videos || !id) return -1;
+    if (resolvedRevision) return videos.findIndex(video => video.id === funnelcakeVideo?.id);
     return videos.findIndex(isRouteVideo);
-  }, [videos, id, isRouteVideo]);
+  }, [videos, id, isRouteVideo, resolvedRevision, funnelcakeVideo]);
   const navigationIndexBase = isUsingFunnelcakeVideos
     ? funnelcakeWindowOffset - (prependedFallbackArchive ? 1 : 0)
     : 0;
@@ -767,7 +776,9 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     );
   }, [visibleVideos]);
 
-  const prefetchVideos = useMemo(() => videos?.filter(isVideoVisible) ?? [], [videos, isVideoVisible]);
+  const prefetchVideos = useMemo(() => videos?.filter((video, index) =>
+    (resolvedRevision && index === currentIndex) || isVideoVisible(video)) ?? [],
+  [videos, resolvedRevision, currentIndex, isVideoVisible]);
 
   const hasMoreToShow = maxRendered < (videos?.length || 0);
   const hiddenRowsInWindow = visibleVideos.length < Math.min(maxRendered, videos?.length || 0);
