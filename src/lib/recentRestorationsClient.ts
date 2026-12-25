@@ -33,9 +33,9 @@ function isValidRestorationPage(body: RestorationResponseRaw, page: RestorationP
 }
 
 /**
- * Restorations read the shared Funnelcake circuit breaker but never write to
+ * Restorations read the Funnelcake `feeds` circuit breaker but never write to
  * it, for the same reason as featured tabs: an expired batch answers 410 by
- * design, and letting an optional Classics surface count toward the shared
+ * design, and letting an optional Classics surface count toward the feeds
  * failure threshold would push every core feed onto the relay. Reading the
  * breaker still keeps this page off a host that is already known to be down.
  */
