@@ -111,10 +111,35 @@ describe('funnelcakeClient', () => {
       vi.mocked(fetch).mockResolvedValueOnce(Response.json(null));
       await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toThrow();
       expect(recordFunnelcakeSuccess).not.toHaveBeenCalled();
+      expect(recordFunnelcakeFailure).toHaveBeenCalledOnce();
       expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, expect.any(String),
         expect.objectContaining({ failure: 'invalid-response' }));
     },
   );
+
+  it.each([
+    ['fetchBulkUsers', 'bulkUsers'],
+    ['fetchBulkVideoStats', 'bulkVideoStats'],
+    ['fetchBulkVideos', 'bulkVideos'],
+  ] as const)('tells a timeout from a dropped connection in %s', async (name, operation) => {
+    const client = await import('./funnelcakeClient');
+    vi.mocked(fetch).mockRejectedValueOnce(Object.assign(new Error('deadline'), { name: 'TimeoutError' }))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ isTimeout: true });
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'deadline',
+      expect.objectContaining({ operation, failure: 'timeout' }));
+    await expect(client[name](API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ isTimeout: false });
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'Failed to fetch',
+      expect.objectContaining({ operation, failure: 'network' }));
+  });
+
+  it('counts a bulk videos response without a list as an answer with no videos', async () => {
+    const { fetchBulkVideos } = await import('./funnelcakeClient');
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json(null));
+    await expect(fetchBulkVideos(API_URL, [TEST_PUBKEY])).resolves.toMatchObject({ videos: [], missing: [] });
+    expect(recordFunnelcakeSuccess).toHaveBeenCalledOnce();
+    expect(recordFunnelcakeFailure).not.toHaveBeenCalled();
+  });
 
   it('describes a failed request without copying the identifier or search text', async () => {
     const { funnelcakeRequest } = await import('./funnelcakeClient');
@@ -123,6 +148,11 @@ describe('funnelcakeClient', () => {
       .rejects.toMatchObject({ isTimeout: true });
     expect(recordFunnelcakeFailure).toHaveBeenCalledWith(API_URL, 'deadline', {
       operation: 'userVideos', failure: 'timeout', elapsedMs: expect.any(Number),
+    });
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(funnelcakeRequest(API_URL, '/api/users/private-id/videos')).rejects.toMatchObject({ isTimeout: false });
+    expect(recordFunnelcakeFailure).toHaveBeenLastCalledWith(API_URL, 'Failed to fetch', {
+      operation: 'userVideos', failure: 'network', elapsedMs: expect.any(Number),
     });
     vi.mocked(fetch).mockResolvedValueOnce(new Response('down', { status: 502 }));
     await expect(fetchBulkUsers(API_URL, [TEST_PUBKEY])).rejects.toMatchObject({ statusCode: 502 });
