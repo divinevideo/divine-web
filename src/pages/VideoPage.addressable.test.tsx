@@ -1460,21 +1460,25 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + recommended)));
   });
 
-  it('restores both neighbours of a third-page For You share after a duplicate row', async () => {
+  it.each(['foryou', 'trending', 'discovery'] as const)('restores both neighbours of a third-page %s share after a duplicate row', async source => {
     viewer.user = { pubkey: '1'.repeat(64) };
     const rows = Array.from({ length: 5 }, (_, n) => ({
       id: String(n + 1).repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: 'clip-' + n, video_url: 'https://media.example/' + n + '.mp4',
     }));
     const [first, second, before, selected, after] = rows;
-    mockRecommendations.mockImplementation(async (_url, { cursor }) => {
+    const feed = source === 'foryou' ? mockRecommendations : mockTrending;
+    feed.mockImplementation(async (_url, options) => {
+      const cursor = options.cursor ?? options.before;
       if (!cursor) return { videos: [first], has_more: true, next_cursor: 'two' };
       if (cursor === 'two') return { videos: [second], has_more: true, next_cursor: 'three' };
       return { videos: [before, before, selected, after], has_more: false };
     });
     mockFetchVideoById.mockResolvedValue(selected);
-    const path = '/video/' + first.id + '?source=foryou&index=0';
-    client = renderAt(buildVideoNavigationUrl(selected.id, { source: 'foryou' }, 26));
+    const path = '/video/' + first.id + '?source=' + source + '&index=0';
+    client = renderAt(source === 'foryou'
+      ? buildVideoNavigationUrl(selected.id, { source }, 26)
+      : path + '&play=compilation&event=' + selected.id + '&eventIndex=26');
     await waitFor(() => expect(screen.getByText(selected.id)).toHaveAttribute('data-index', '26'));
     const card = screen.getByText(selected.id);
     const share = buildCompilationPlaybackUrl(path, {

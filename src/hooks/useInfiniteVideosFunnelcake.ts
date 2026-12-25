@@ -26,6 +26,12 @@ export type FunnelcakeSortMode = 'trending' | 'recent' | 'loops' | 'engagement' 
 export type PopularSource = 'new' | 'classic' | 'all';
 export type PopularPeriod = 'now' | 'today' | 'week' | 'month' | 'all';
 
+// These detail queues use the original page slot to reopen a shared clip.
+// Record local positions before deduplication, then add the page offset once.
+function needsPagePositions(feedType: FunnelcakeFeedType) {
+  return feedType === 'classics' || feedType === 'trending' || feedType === 'home' || feedType === 'recent';
+}
+
 interface UseInfiniteVideosFunnelcakeOptions {
   feedType: FunnelcakeFeedType;
   apiUrl?: string;          // Override API URL (for classics always using Divine)
@@ -348,7 +354,7 @@ function consumeEdgeInjectedFeed(
         limit: EDGE_INJECTED_FEED_LIMIT,
       })
     : edgePayload;
-  const page = feedType === 'recommendations' || feedType === 'classics'
+  const page = feedType === 'recommendations' || needsPagePositions(feedType)
     ? transformToVideoPage(payload, edgeCursorType, 0)
     : transformToVideoPage(payload, edgeCursorType);
 
@@ -495,7 +501,7 @@ export function useInfiniteVideosFunnelcake({
   const indexPages = useIndexedVideoPages<FunnelcakeVideoPage>(pageSize);
   return useInfiniteQuery<FunnelcakeVideoPage, Error>({
     queryKey,
-    select: feedType === 'classics' ? indexPages : undefined,
+    select: needsPagePositions(feedType) ? indexPages : undefined,
 
     initialData: matchesInitialEdge
       ? {
@@ -713,7 +719,7 @@ export function useInfiniteVideosFunnelcake({
       const parseStart = performance.now();
       const navigationOffset = feedType === 'recommendations'
         ? ((isRecommendationsCursorParam || isPopularFallback) ? pageParam.navigationOffset ?? 0 : 0)
-        : feedType === 'classics' ? 0 : undefined;
+        : needsPagePositions(feedType) ? 0 : undefined;
       let page = transformToVideoPage(response, cursorType, navigationOffset);
 
       if (isArchiveClassicsParam && pageParam.seenVideoKeys.length > 0) {

@@ -228,8 +228,9 @@ describe('edge-injected feed handling', () => {
     // Opaque-cursor feed: injected envelope passed straight through with 'cursor' type
     expect(mockTransformToVideoPage).toHaveBeenCalledWith(
       expect.objectContaining({ next_cursor: 'o:10' }),
-      'cursor'
+      'cursor', 0,
     );
+    expect(result.current.data?.pages[0].videos[0].navigationIndex).toBe(0);
     expect(mockFetchVideosV2).not.toHaveBeenCalled();
     expect(result.current.data?.pages[0].videos).toHaveLength(1);
     expect(result.current.hasNextPage).toBe(true);
@@ -286,8 +287,9 @@ describe('edge-injected feed handling', () => {
     });
     expect(mockTransformToVideoPage).toHaveBeenCalledWith(
       expect.objectContaining({ videos: rawVideos, has_more: true }),
-      'timestamp'
+      'timestamp', 0,
     );
+    expect(result.current.data?.pages[0].videos[0].navigationIndex).toBe(0);
     expect(mockFetchVideos).not.toHaveBeenCalled();
   });
 
