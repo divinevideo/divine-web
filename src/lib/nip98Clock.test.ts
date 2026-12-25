@@ -87,6 +87,23 @@ describe('signed reads on a device with an inaccurate clock', () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it.each(['notifications', 'unread count', 'supporter status'])('does not prompt for an abandoned %s read', async read => {
+    const { fetchNotifications, fetchUnreadCount } = await import('./funnelcakeClient');
+    const { fetchSupporter } = await import('./supportersClient');
+    const controller = new AbortController();
+    const { signal } = controller;
+    const signEvent = vi.fn(async event => event);
+    const signer = { signEvent } as unknown as NostrSigner;
+    const api = 'https://relay.divine.video';
+    const pubkey = 'a'.repeat(64);
+    const request = read === 'notifications' ? fetchNotifications(api, pubkey, signer, { signal })
+      : read === 'unread count' ? fetchUnreadCount(api, pubkey, signer, signal)
+        : fetchSupporter(signer, pubkey, signal);
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(signEvent).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['https://supporters.staging.divine.video', server],
     ['https://supporters.example.org', local],
