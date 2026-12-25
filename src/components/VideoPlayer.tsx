@@ -146,6 +146,63 @@ interface VideoPlayerProps {
   manageVisibility?: boolean;
 }
 
+// GIFs have no HTMLMediaElement to report an error. Probe a failed public
+// image once, then use the same authenticated blob path as protected posters.
+function GifPlayer({ src, className, restricted, onRefusal, onRetry, onRetryVisibleChange }: {
+  src: string;
+  className?: string;
+  restricted: boolean;
+  onRefusal: () => void;
+  onRetry: () => void;
+  onRetryVisibleChange?: (visible: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const { isVerified } = useAdultVerification();
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const { mediaUrl, isLoading } = useAuthenticatedMediaUrl(src, { ageRestricted: restricted });
+  const locked = restricted && !isVerified;
+  const error = failed || (!locked && !mediaUrl && !isLoading);
+  useEffect(() => {
+    if (!error || !onRetryVisibleChange) return;
+    onRetryVisibleChange(true);
+    return () => onRetryVisibleChange(false);
+  }, [error, onRetryVisibleChange]);
+
+  async function handleImageError(image: HTMLImageElement) {
+    if (!restricted && isDivineMediaOrigin(src)) {
+      const result = await checkMediaAuth(src);
+      if (!image.isConnected) return;
+      if (isAuthRefusal(result)) return onRefusal();
+    }
+    setFailed(true);
+  }
+
+  return (
+    <div className={cn('relative overflow-hidden', className)}>
+      {locked ? <AgeVerificationOverlay onVerified={onRetry} /> : error ? (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-neutral-950 text-white">
+          <p>{t('videoPlayer.gifLoadFailed')}</p>
+          <Button type="button" variant="secondary" onClick={event => {
+            event.stopPropagation();
+            onRetry();
+          }}>{t('videoPlayer.retry')}</Button>
+        </div>
+      ) : (
+        <>
+          {mediaUrl && (!restricted || mediaUrl !== src) && (
+            <img src={mediaUrl} alt={t('videoPlayer.gifAlt')} className="w-full h-full object-contain"
+              onLoad={() => setLoaded(true)} onError={event => void handleImageError(event.currentTarget)} />
+          )}
+          {!loaded && <div className="absolute inset-0 flex items-center justify-center bg-black/80">
+            <div className="w-8 h-8 border-2 border-brand-light-green border-t-brand-green rounded-full animate-spin" />
+          </div>}
+        </>
+      )}
+    </div>
+  );
+}
+
 interface TouchState {
   startX: number;
   startY: number;
@@ -2033,27 +2090,20 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Handle GIF format (use img tag)
     const currentUrl = allUrls[currentUrlIndex] || src;
     if (/^[^?#]*\.gif(?:[?#]|$)/i.test(currentUrl)) {
-      return (
-        <div className={cn('relative overflow-hidden', className)}>
-          <img
-            src={currentUrl}
-            alt={t('videoPlayer.gifAlt')}
-            className="w-full h-full object-contain"
-            onLoad={() => setIsLoading(false)}
-            onError={() => setHasError(true)}
-          />
-          {isLoading && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/80">
-              <div className="w-8 h-8 border-2 border-brand-light-green border-t-brand-green rounded-full animate-spin" />
-            </div>
-          )}
-          {hasError && (
-            <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-              {t('videoPlayer.gifLoadFailed')}
-            </div>
-          )}
-        </div>
-      );
+      const restricted = isDivineMediaOrigin(currentUrl) && (videoData?.ageRestricted === true || retryUrl === currentUrl);
+      return <GifPlayer
+        key={JSON.stringify([videoId, currentUrl, restricted, isAdultVerified, authRetryCount])}
+        src={currentUrl}
+        className={className}
+        restricted={restricted}
+        onRefusal={() => {
+          markAgeRestricted(videoData ?? videoId);
+          onAuthRequired?.(currentUrl);
+          setDiscoveredUrl(currentUrl);
+        }}
+        onRetry={() => setAuthRetryCount(count => count + 1)}
+        onRetryVisibleChange={onRetryVisibleChange}
+      />;
     }
 
     return (

@@ -50,6 +50,7 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
     if (tag[0] === 'url' || (!revision && tag[0] === 'r')) return explicitUrl && tag[1] === video.videoUrl;
     const meta = parseImetaTag(tag);
     if (!meta || meta.url !== video.videoUrl) return false;
+    if (!revision && !meta.mimeType && meta.hlsUrl === video.videoUrl) return true;
     if (gif && meta.mimeType?.toLowerCase() === 'image/gif') return true;
     return meta.mimeType ? /^(video\/|application\/(?:vnd\.apple\.|x-)?mpegurl$)/i.test(meta.mimeType) : explicitUrl;
   });
@@ -720,8 +721,12 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         };
         const sameClip = !distinguishNotFound && preservedRestrictions &&
           (preservedRestrictions.id === video.id || videoAddress(preservedRestrictions) === videoAddress(video));
-        if (profileFallback && previous?.status === 'matched') {
-          return { status: 'matched', video: sameClip ? mergeDuplicateRestrictions(previous.video, video) : previous.video };
+        // An ordinary miss keeps the last match in preservedRestrictions.
+        // A profile hit for that event can restore the match, never its stale URL.
+        if (profileFallback && !removed && preservedRestrictions
+          && (previous?.status === 'matched' || preservedRestrictions.id === video.id)) {
+          const retained = sameClip ? mergeDuplicateRestrictions(preservedRestrictions, video) : preservedRestrictions;
+          return { status: 'matched', video: retained };
         }
         const candidate = sameClip ? mergeDuplicateRestrictions(video, preservedRestrictions) : video;
         // An exact event can arrive without a media URL. Keep its warnings

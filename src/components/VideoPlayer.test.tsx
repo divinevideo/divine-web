@@ -61,6 +61,7 @@ vi.mock('@/hooks/useAdultVerification', () => ({
     getAuthHeader: vi.fn().mockResolvedValue(null),
   })),
   checkMediaAuth: vi.fn().mockResolvedValue({ authorized: true, status: 200 }),
+  fetchWithAuth: vi.fn(),
 }));
 
 vi.mock('@/hooks/useVideoMetricsTracker', () => ({
@@ -222,6 +223,46 @@ describe('VideoPlayer', () => {
       const src = 'https://example.com/clip.GIF?version=2#preview';
       const view = render(<VideoPlayer videoId="gif" src={src} />);
       expect(view.container.querySelector('img')).toHaveAttribute('src', src);
+    });
+
+    it.each([false, true])('recovers a refused GIF for a viewer with verification %s', async isVerified => {
+      const { useAdultVerification, checkMediaAuth, fetchWithAuth } = await import('@/hooks/useAdultVerification');
+      const src = 'https://media.divine.video/clip.gif?v=2';
+      const getAuthHeader = vi.fn().mockResolvedValue('Nostr signed');
+      const verification = { ...useAdultVerification(), isVerified, getAuthHeader };
+      vi.mocked(checkMediaAuth).mockResolvedValueOnce({ authorized: false, status: 403 });
+      vi.mocked(fetchWithAuth).mockResolvedValue(new Response(new Blob(['gif'], { type: 'image/gif' })));
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:gif');
+      const refused = vi.fn();
+      const restore = vi.mocked(useAdultVerification).getMockImplementation();
+      vi.mocked(useAdultVerification).mockReturnValue(verification);
+      try {
+        const view = render(<VideoPlayer videoId="gif" src={src} onAuthRequired={refused} />);
+        fireEvent.error(view.container.querySelector('img')!);
+        await waitFor(() => expect(refused).toHaveBeenCalledWith(src));
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('gif');
+        if (isVerified) {
+          await waitFor(() => expect(view.container.querySelector('img')).toHaveAttribute('src', 'blob:gif'));
+          expect(fetchWithAuth).toHaveBeenCalledWith(src, 'Nostr signed');
+          expect(getAuthHeader).toHaveBeenCalledTimes(1);
+        } else {
+          expect(await screen.findByText(/age-restricted content/i)).toBeInTheDocument();
+          expect(getAuthHeader).not.toHaveBeenCalled();
+        }
+      } finally {
+        vi.mocked(checkMediaAuth).mockReset();
+        if (restore) vi.mocked(useAdultVerification).mockImplementation(restore);
+      }
+    });
+
+    it('does not probe or sign failed GIFs on another origin', async () => {
+      const { checkMediaAuth, fetchWithAuth } = await import('@/hooks/useAdultVerification');
+      const view = render(<VideoPlayer videoId="external" src="https://media.divine.video:8443/clip.gif" />);
+      fireEvent.error(view.container.querySelector('img')!);
+      await act(async () => {});
+      expect(checkMediaAuth).not.toHaveBeenCalled();
+      expect(fetchWithAuth).not.toHaveBeenCalled();
+      expect(localStorage.getItem('discovered-age-restricted-video-ids')).toBeNull();
     });
 
     it('does not attach HLS after a player unmounts during runtime loading', async () => {

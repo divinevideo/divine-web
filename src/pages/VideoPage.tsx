@@ -661,11 +661,18 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   usePageContentReady(archiveLookupFailed ? 'error' : isLoading ? null : currentVideo ? 'ready' : 'error');
 
   // Calculate navigation state from available videos
-  const currentIndex = useMemo(() => {
-    if (!videos || !id) return -1;
-    if (resolvedRevision) return videos.findIndex(video => video.id === funnelcakeVideo?.id);
-    return videos.findIndex(isRouteVideo);
-  }, [videos, id, isRouteVideo, resolvedRevision, funnelcakeVideo]);
+  const findActiveSlot = useCallback((queue: ParsedVideoData[]) => {
+    if (resolvedRevision && funnelcakeVideo) {
+      // A fetched page can still name the original. A tag alone cannot identify this slot.
+      const original = queue.findIndex(row => row.compilationAnchorId === lookupId ||
+        (row.id === lookupId && videoAddress(row) === videoAddress(funnelcakeVideo)));
+      return original >= 0 ? original : queue.findIndex(row => row.id === funnelcakeVideo.id);
+    }
+    const exact = queue.findIndex(row => row.id === lookupId);
+    return exact >= 0 && !routeAuthor && standardPlayback.directVideo?.id === lookupId
+      ? exact : queue.findIndex(isRouteVideo);
+  }, [funnelcakeVideo, isRouteVideo, lookupId, resolvedRevision, routeAuthor, standardPlayback.directVideo?.id]);
+  const currentIndex = useMemo(() => videos && id ? findActiveSlot(videos) : -1, [videos, id, findActiveSlot]);
   const navigationIndexBase = isUsingFunnelcakeVideos
     ? funnelcakeWindowOffset - (prependedFallbackArchive ? 1 : 0)
     : 0;
@@ -708,7 +715,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       }
     }
 
-    const activeIndexInNext = nextVideos.findIndex(isRouteVideo);
+    const activeIndexInNext = findActiveSlot(nextVideos);
     const baseIndex = activeIndexInNext >= 0 ? activeIndexInNext : currentIndex;
     const nextIndex = nextVideos.findIndex((video, index) => index > baseIndex && !shouldHideVideo(video));
     const nextVideo = nextVideos[nextIndex];
@@ -735,7 +742,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     isFetchingNextFunnelcakePage,
     applyArchiveQueue,
     prependedFallbackArchive,
-    isRouteVideo,
+    findActiveSlot,
     currentIndex,
     navigate,
     state,

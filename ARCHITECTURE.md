@@ -320,7 +320,9 @@ When a checked event leaves the source window, an exact Play all link
 can still open a single-clip queue. A verified revision takes precedence over a stale feed match. The replaced
 row still contributes warnings. A player can retry with authentication
 after verification only for the refused event and source combination.
-Playback refusals do not turn on poster authentication. With hls.js a verified
+Playback refusals do not turn on poster authentication. Protected posters
+and GIFs use the same HTTPS origin check as video playback. A failed
+public GIF can trigger a check and one authenticated load after verification. With hls.js a verified
 viewer gets one automatic authenticated retry after a refused unsigned
 Divine manifest. Native HLS cannot attach these headers. A refusal records
 the viewer gate in either player layout, even for a verified viewer, only

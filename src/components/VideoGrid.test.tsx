@@ -237,6 +237,15 @@ describe('VideoGrid age-restricted gating', () => {
     expect(renderHook(() => usePlayerAgeGate(clip)).result.current.discoveredAgeGate).toBe(false);
   });
 
+  it.each(['https://media.divine.video:8443', 'http://media.divine.video'])('leaves a poster on %s unsigned', origin => {
+    const getAuthHeader = vi.fn();
+    mockUseAdultVerification.mockReturnValue({ isVerified: true, getAuthHeader });
+    const thumbnailUrl = origin + '/poster.jpg';
+    mockUseCurrentUser.mockReturnValue({ user: { pubkey: 'a'.repeat(64) } });
+    renderGrid(<VideoGrid videos={[makeVideo({ thumbnailUrl, ageRestricted: true })]} />);
+    expect(getAuthHeader).not.toHaveBeenCalled();
+  });
+
   it('keeps a discovered gate across revisions but signs only the refused poster', async () => {
     const { checkMediaAuth } = await import('@/hooks/useAdultVerification');
     vi.mocked(checkMediaAuth).mockResolvedValueOnce({ authorized: false, status: 401 });

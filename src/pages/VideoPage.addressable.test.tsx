@@ -397,18 +397,23 @@ describe('VideoPage author-named video links', () => {
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('event=' + id));
   });
 
-  it('keeps checked media through a profile fallback and applies the profile warning', async () => {
+  it.each([0, 2])('keeps checked media through %i misses before a profile fallback', async misses => {
     const id = 'd'.repeat(64);
     const exact = {
       id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/direct.mp4',
     };
-    mockFetchVideoById.mockResolvedValueOnce(exact).mockImplementation(async (_url, _id, _author, _signal, options) => {
+    mockFetchVideoById.mockResolvedValueOnce(exact);
+    for (let i = 0; i < misses; i++) mockFetchVideoById.mockResolvedValueOnce(null);
+    mockFetchVideoById.mockImplementation(async (_url, _id, _author, _signal, options) => {
       options?.onProfileFallback?.();
       return { ...exact, age_restricted: true, video_url: 'https://media.example/stale.mp4' };
     });
     client = renderAt('/video/' + id + '?source=profile&pubkey=' + AUTHOR);
     await screen.findByText(id);
+    for (let i = 0; i < misses; i++) {
+      await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    }
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
     await waitFor(() => expect(screen.getByText(id)).toHaveAttribute('data-age-restricted', 'true'));
     expect(screen.getByText(id)).toHaveAttribute('data-src', exact.video_url);
@@ -481,11 +486,12 @@ describe('VideoPage author-named video links', () => {
     });
     mockSearchVideos.mockResolvedValue({ videos: [
       makeRow(ids[0], 'first'), makeRow(ids[1], SHARED_D_TAG), makeRow(ids[2], 'last'),
+      { ...makeRow('4'.repeat(64), ids[1]), pubkey: SQUATTER },
     ] });
     mockFetchVideoById.mockResolvedValue(makeRow(ids[3], SHARED_D_TAG));
     client = renderAt('/video/' + ids[1] + '?source=search&q=clip&index=1');
     expect(await screen.findByText(ids[3])).toBeInTheDocument();
-    await waitFor(() => expect(screen.getAllByTestId('video-card')).toHaveLength(3));
+    await waitFor(() => expect(screen.getAllByTestId('video-card')).toHaveLength(4));
     expect(screen.queryByText(ids[1])).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
     expect(mockNavigate).toHaveBeenCalledWith('/video/' + ids[1] + '?source=search&q=clip&index=1&play=compilation&event=' + ids[1]);
@@ -642,6 +648,17 @@ describe('VideoPage author-named video links', () => {
     mockFetchVideoById.mockResolvedValue({ ...video, video_url: '' });
     await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
     expect(screen.getByText(id)).toHaveAttribute('data-src', 'https://media.example/restored.mp4');
+  });
+
+  it('plays an exact event with a declared extensionless HLS source and no relay copy', async () => {
+    const id = 'd'.repeat(64);
+    const url = 'https://media.example/stream';
+    mockFetchVideoById.mockResolvedValue({
+      id, pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000, d_tag: SHARED_D_TAG, video_url: url, hls_url: url,
+      tags: [['d', SHARED_D_TAG], ['imeta', 'url ' + url, 'hls ' + url]],
+    });
+    client = renderAt('/video/' + id);
+    expect(await screen.findByText(id)).toHaveAttribute('data-src', url);
   });
 
   it.each(['reference', 'gif', 'divine path'])('checks bare d tag responses before restoring an explicit %s', async form => {
