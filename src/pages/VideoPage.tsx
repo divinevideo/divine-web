@@ -1141,6 +1141,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
 
   useCompilationFullscreen({
     videos: prefetchVideos,
+    replacement: resolvedRevision && funnelcakeVideo ? { original: lookupId, current: funnelcakeVideo.id } : undefined,
     fetchNextPage: compilationFetchNextPage,
     hasNextPage: compilationHasNextPage,
     isFetchingNextPage: isFetchingNextFunnelcakePage,
@@ -1299,6 +1300,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     // fewer warnings. Keep checked bare links on the reconciled queue.
     const keepDetailQueue = archiveEventId || resolvedRevision || (
       !isRestorations && !routeAuthor && !routeTarget.eventId && isHex64(lookupId)
+      && (standardPlayback.directVideo || standardPlayback.directRevision || standardPlayback.directPreservedRestrictions)
     );
     if (cleanBasePath && !keepDetailQueue) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
@@ -1319,7 +1321,8 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     legacyParams.set('play', 'compilation');
     if (startVideo?.id) {
       if (keepDetailQueue) {
-        legacyParams.set('event', startVideo.id);
+        const atReplacement = resolvedRevision && startVideo.id === funnelcakeVideo?.id;
+        legacyParams.set('event', atReplacement ? lookupId : startVideo.id);
         legacyParams.delete('video');
       } else {
         legacyParams.set('video', startVideo.id);
@@ -1335,6 +1338,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     routeAuthor,
     routeTarget.eventId,
     lookupId,
+    funnelcakeVideo?.id,
+    standardPlayback.directVideo,
+    standardPlayback.directRevision,
+    standardPlayback.directPreservedRestrictions,
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,

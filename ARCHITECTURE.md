@@ -317,13 +317,17 @@ Divine manifest. Native HLS cannot attach these headers. A refusal records
 the viewer gate in either player layout, even for a verified viewer, only
 when the failed resource belongs to Divine media. Other hosts can retry
 without setting an age gate. The hls.js loader checks the HTTPS media
-origin separately for each request. A restored exact event also uses its
-direct media URLs and keeps stricter warnings from its original slot.
+origin separately for each request. Progressive retries resume at the refused
+URL and check the same origin before authentication. A restored exact
+event uses its direct media URLs and keeps captions and stricter warnings
+from its original slot.
 An exact row without usable media contributes warnings only. A cached
 removal is checked again on revisit. Fullscreen hides the tap layer
 and stickers while Retry is visible so the action takes pointer input.
 A matching cached feed slot keeps its neighbours when replaced. Play all
-uses the checked detail queue with an exact event anchor. Removal
+keeps checked rows on the detail queue. The original event anchor follows
+its verified revision. Other anchors remain exact. With only a relay
+result and no direct restrictions, Play all uses the paginated source. Removal
 releases the registered fullscreen queue and closes the replacement.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
 suppresses the stale event and its relay fallback through later misses

@@ -72,11 +72,11 @@ vi.mock('@/hooks/useValidatedProfileLinkPath', () => ({
 // exactly as the real VideoPlayer does via setRefs.
 vi.mock('@/components/VideoPlayer', () => ({
   VideoPlayer: forwardRef<HTMLVideoElement, {
-    videoId: string; videoData: ParsedVideoData; playbackAuthRequired?: boolean; onError?: () => void; onAuthRequired?: () => void; onRetryVisibleChange?: (visible: boolean) => void;
-  }>(({ videoId, videoData, playbackAuthRequired, onError, onAuthRequired, onRetryVisibleChange }, ref) => (
-    <video ref={ref} onError={onError} onStalled={onAuthRequired}
+    videoId: string; videoData: ParsedVideoData; refusedPlaybackUrl?: string; onError?: () => void; onAuthRequired?: (url: string) => void; onRetryVisibleChange?: (visible: boolean) => void;
+  }>(({ videoId, videoData, refusedPlaybackUrl, onError, onAuthRequired, onRetryVisibleChange }, ref) => (
+    <video ref={ref} onError={onError} onStalled={() => onAuthRequired?.(videoData.videoUrl)}
       onAbort={() => onRetryVisibleChange?.(true)} onPlaying={() => onRetryVisibleChange?.(false)}
-      data-auth={String(!!playbackAuthRequired)} data-metadata-auth={String(!!videoData.ageRestricted)} data-testid={`vp-${videoId}`} />
+      data-auth={String(!!refusedPlaybackUrl)} data-metadata-auth={String(!!videoData.ageRestricted)} data-testid={`vp-${videoId}`} />
   )),
 }));
 

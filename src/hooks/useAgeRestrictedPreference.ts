@@ -86,11 +86,11 @@ export function useDiscoveredAgeRestrictedIds(enabled = true): ReadonlySet<strin
 export function usePlayerAgeGate(video: ParsedVideoData, hlsUrl?: string) {
   const discovered = useDiscoveredAgeRestrictedIds();
   const source = JSON.stringify([mediaAuthKey(video), hlsUrl]);
-  const [refused, setRefused] = useState<string>();
-  const onAuthRequired = useCallback(() => setRefused(source), [source]);
-  const playbackAuthRequired = source === refused;
-  const discoveredAgeGate = source === refused || discovered.has(discoveryKey(video)) || discovered.has(video.id);
-  return { discoveredAgeGate, playbackAuthRequired, onAuthRequired };
+  const [refused, setRefused] = useState<{ source: string; url: string }>();
+  const onAuthRequired = useCallback((url: string) => setRefused({ source, url }), [source]);
+  const refusedPlaybackUrl = source === refused?.source ? refused.url : undefined;
+  const discoveredAgeGate = !!refusedPlaybackUrl || discovered.has(discoveryKey(video)) || discovered.has(video.id);
+  return { discoveredAgeGate, refusedPlaybackUrl, onAuthRequired };
 }
 
 export function useAgeRestrictedPreference() {

@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { VideoPlayer } from './VideoPlayer';
+import type { ParsedVideoData } from '@/types/video';
 
 const mockRegisterVideo = vi.fn();
 const mockUnregisterVideo = vi.fn();
@@ -1052,7 +1053,7 @@ describe('VideoPlayer', () => {
       vi.mocked(useAdultVerification).mockImplementation(() => verification);
       try {
         render(<VideoPlayer videoId="gated" src={manifest} hlsUrl={manifest}
-          poster={poster} playbackAuthRequired={known} isPriority />);
+          poster={poster} refusedPlaybackUrl={known ? manifest : undefined} isPriority />);
         await waitFor(() => expect(hlsTestState.instances).toHaveLength(1));
         if (!known) {
           expect(vi.mocked(Hls).mock.calls[0][0]?.loader).toBeUndefined();
@@ -1188,7 +1189,7 @@ describe('VideoPlayer', () => {
         expect(screen.getByText(/age-restricted content/i)).toBeInTheDocument();
       });
 
-      expect(onAuthRequired).toHaveBeenCalled();
+      expect(onAuthRequired).toHaveBeenCalledWith('https://media.divine.video/protected-video');
       expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('unknown-age-restricted');
 
       expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
@@ -1285,6 +1286,23 @@ describe('VideoPlayer', () => {
       } finally {
         canPlayType.mockRestore();
       }
+    });
+
+    it('resumes the refused progressive fallback after verification and leaves other hosts unsigned', async () => {
+      const { useAdultVerification } = await import('@/hooks/useAdultVerification');
+      const getAuthHeader = vi.fn().mockResolvedValue(null);
+      vi.mocked(useAdultVerification).mockReturnValue({ ...useAdultVerification(), isVerified: true, getAuthHeader });
+      const external = 'https://example.com/primary.mp4';
+      const fallback = 'https://media.divine.video/refused.mp4';
+      const view = render(<VideoPlayer videoId="mixed" src={external} fallbackUrls={[fallback]}
+        refusedPlaybackUrl={fallback} />);
+      await waitFor(() => expect(getAuthHeader).toHaveBeenCalledWith(fallback, 'GET'));
+      expect(getAuthHeader).toHaveBeenCalledTimes(1);
+      view.unmount();
+      const { container } = render(<VideoPlayer videoId="external" src={external}
+        videoData={{ id: 'external', ageRestricted: true, videoUrl: external } as ParsedVideoData} />);
+      await waitFor(() => expect(container.querySelector('video')).toHaveAttribute('src', external));
+      expect(getAuthHeader).toHaveBeenCalledTimes(1);
     });
 
     it('retries unknown age-restricted media with auth for verified viewers after a 401 probe', async () => {

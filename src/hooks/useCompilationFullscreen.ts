@@ -16,6 +16,8 @@ interface UseCompilationFullscreenOptions {
   pageProgress?: number;
   enabled?: boolean;
   seriesContext?: FullscreenSeriesContext;
+  /** Only the requested detail slot may follow its verified revision. */
+  replacement?: { original: string; current: string };
 }
 
 export function useCompilationFullscreen({
@@ -26,16 +28,18 @@ export function useCompilationFullscreen({
   pageProgress = videos.length,
   enabled = true,
   seriesContext,
+  replacement,
 }: UseCompilationFullscreenOptions) {
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const request = useMemo(
-    () => parseCompilationPlaybackParams(searchParams, {
-      pathname: location.pathname,
-      hash: location.hash,
-    }),
-    [location.hash, location.pathname, searchParams]
-  );
+  const original = replacement?.original;
+  const current = replacement?.current;
+  const request = useMemo(() => {
+    const parsed = parseCompilationPlaybackParams(searchParams, location);
+    return current && parsed.exactEventId && parsed.videoId === original
+      ? { ...parsed, videoId: current }
+      : parsed;
+  }, [current, location, original, searchParams]);
   const {
     state: fullscreenState,
     setVideosForFullscreen,

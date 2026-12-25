@@ -108,7 +108,7 @@ export function FullscreenVideoItem({
   // Keyed by video so an item reused for another video covers it again.
   const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
   const effectiveHlsUrl = getInitialHlsUrl(video);
-  const { discoveredAgeGate, playbackAuthRequired, onAuthRequired } = usePlayerAgeGate(video, effectiveHlsUrl);
+  const { discoveredAgeGate, refusedPlaybackUrl, onAuthRequired } = usePlayerAgeGate(video, effectiveHlsUrl);
   const isAgeGated = (requiresAgeVerification(video) || discoveredAgeGate) && !isAdultVerified;
   // Nothing behind a content warning loads or plays until the viewer reveals it.
   const warningKey = contentWarningRevealKey(video);
@@ -321,7 +321,7 @@ export function FullscreenVideoItem({
             subtitlesVisible={showSubtitles}
             onAuthRequired={onAuthRequired}
             onRetryVisibleChange={setRetryVisible}
-            playbackAuthRequired={playbackAuthRequired}
+            refusedPlaybackUrl={refusedPlaybackUrl}
             videoData={video}
             trafficSource={trafficSource}
           />

@@ -31,3 +31,15 @@ it('finds the requested clip past a page that adds no visible videos', () => {
   rerender({ videos: [first, target], hasNextPage: false, fetchNextPage, pageProgress: 3 });
   expect(fullscreen.enterFullscreen).toHaveBeenCalledWith([first, target], 1, undefined);
 });
+
+it.each([['original', 1], ['other', 0]] as const)('opens the checked slot without changing other anchors (%s)', (anchor, start) => {
+  const videos = [{ id: 'other' }, { id: 'latest' }] as ParsedVideoData[];
+  renderHook(() => useCompilationFullscreen({
+    videos, replacement: { original: 'original', current: 'latest' },
+  }), {
+    wrapper: ({ children }) => (
+      <MemoryRouter initialEntries={['/video/original?play=compilation&event=' + anchor]}>{children}</MemoryRouter>
+    ),
+  });
+  expect(fullscreen.enterFullscreen).toHaveBeenLastCalledWith(videos, start, undefined);
+});

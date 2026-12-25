@@ -28,6 +28,15 @@ import type { FunnelcakeVideoRaw } from '@/types/funnelcake';
 import type { SortMode } from '@/types/nostr';
 import type { ResolvedFeaturedTab } from '@/types/featuredTabs';
 
+function restoreExactRow(direct: ParsedVideoData, row: ParsedVideoData): ParsedVideoData {
+  return mergeDuplicateRestrictions({
+    ...direct,
+    textTrackContent: direct.textTrackContent ?? row.textTrackContent,
+    textTrackRef: direct.textTrackRef ?? row.textTrackRef,
+    textTrackLanguage: direct.textTrackLanguage ?? row.textTrackLanguage,
+  }, row);
+}
+
 function hasDirectMedia(video: ParsedVideoData): boolean {
   try {
     const url = new URL(video.videoUrl);
@@ -677,7 +686,10 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
             })
           : await fetchVideoById(funnelcakeUrl, videoId, author ? undefined : pubkey, signal);
 
-      if (raw === 'gone') return { status: 'not_found', originalGone: true };
+      if (raw === 'gone') return {
+        status: 'not_found', originalGone: true,
+        preservedRestrictions: previous?.status === 'matched' ? previous.video : previous?.preservedRestrictions,
+      };
       const video = raw ? transformFunnelcakeVideo(raw, { allowRegularVideos: Boolean(routeTarget) }) : null;
       if (distinguishNotFound && raw && !video) {
         throw new ArchiveLookupRejectedError('Video lookup returned an unusable payload');
@@ -697,7 +709,11 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
         // An exact event can arrive without a media URL. Keep its warnings
         // for a playable feed/relay copy, but never use it to reverse a 410.
         if (bareHexLookup && video.id === videoId && !hasDirectMedia(video)) {
-          return removed ?? { status: 'other', video: candidate };
+          if (removed) return { ...removed, preservedRestrictions: candidate };
+          if (previous?.status === 'matched' && sameClip && hasDirectMedia(previous.video)) {
+            return { status: 'matched', video: mergeDuplicateRestrictions(previous.video, candidate) };
+          }
+          return { status: 'other', video: candidate };
         }
         if (!routeTarget || isTarget(video)) return { status: 'matched', video: candidate };
         let relaySkipped = false;
@@ -767,9 +783,8 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       // can still contribute restrictions, never its stale media URL.
       let merged = directVideo;
       for (const row of contextVideos ?? []) {
-        if (row.id === merged.id || videoAddress(row) === videoAddress(merged)) {
-          merged = mergeDuplicateRestrictions(merged, row);
-        }
+        if (row.id === merged.id) merged = restoreExactRow(merged, row);
+        else if (videoAddress(row) === videoAddress(merged)) merged = mergeDuplicateRestrictions(merged, row);
       }
       return merged;
     }
@@ -792,7 +807,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       // A restored direct event can carry corrected URLs even with the same ID.
       const restored = bareHexLookup && directVideo && directVideo.id === item.id;
       let next = restored
-        ? mergeDuplicateRestrictions({ ...directVideo, navigationIndex: (item as NavigationVideo).navigationIndex }, item)
+        ? { ...restoreExactRow(directVideo, item), navigationIndex: (item as NavigationVideo).navigationIndex }
         : item;
       const itemKey = videoAddress(item);
       for (const source of directModerationSources) {

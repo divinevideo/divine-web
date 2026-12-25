@@ -110,8 +110,8 @@ interface VideoPlayerProps {
   muted?: boolean;
   loopPlayback?: boolean;
   maxPlaybackDuration?: number; // Seconds before looping back to start (default: MAX_PLAYBACK_DURATION)
-  playbackAuthRequired?: boolean;
-  onAuthRequired?: () => void;
+  refusedPlaybackUrl?: string;
+  onAuthRequired?: (url: string) => void;
   onRetryVisibleChange?: (visible: boolean) => void;
   onLoadStart?: () => void;
   onLoadedData?: () => void;
@@ -172,7 +172,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
       loopPlayback = true,
       retryMutedAutoplay = false,
       maxPlaybackDuration = MAX_PLAYBACK_DURATION,
-      playbackAuthRequired = false,
+      refusedPlaybackUrl,
       onAuthRequired,
       onRetryVisibleChange,
       onLoadStart,
@@ -223,7 +223,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     );
 
     const [initialSsrMatch] = useState(() => {
-      if (!isPriority || videoData?.ageRestricted === true || hlsUrl) {
+      if (!isPriority || videoData?.ageRestricted === true || refusedPlaybackUrl || hlsUrl) {
         return { urlIndex: -1, hasElement: false, hasLoadedFrame: false, isPlayingNow: false };
       }
       const handoff = peekSsrVideoHandoff();
@@ -244,7 +244,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [hasLoadedOnce, setHasLoadedOnce] = useState(() => initialSsrMatch.hasLoadedFrame);
     const [posterLoadFailed, setPosterLoadFailed] = useState(false);
     const [hasError, setHasError] = useState(false);
-    const [requiresAuth, setRequiresAuth] = useState(false);
+    const [authRequiredUrl, setAuthRequiredUrl] = useState<string>();
+    const requiresAuth = !!authRequiredUrl;
     const [denial, setDenial] = useState<'protected' | 'external' | null>(null);
     const authDeniedAfterVerification = denial !== null;
     useEffect(() => {
@@ -255,9 +256,10 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const [authCheckPending, setAuthCheckPending] = useState(() => videoData?.ageRestricted === true); // Only block poster while probing known age-restricted media
     const [authRetryCount, setAuthRetryCount] = useState(0);
     const [currentUrlIndex, setCurrentUrlIndex] = useState(() =>
-      initialSsrMatch.urlIndex >= 0 ? initialSsrMatch.urlIndex : 0
+      refusedPlaybackUrl ? Math.max(0, baseUrls.indexOf(refusedPlaybackUrl)) : Math.max(0, initialSsrMatch.urlIndex)
     );
-    const [discoveredAgeRestricted, setDiscoveredAgeRestricted] = useState(false);
+    const [discoveredUrl, setDiscoveredUrl] = useState<string>();
+    const retryUrl = discoveredUrl ?? refusedPlaybackUrl;
     const isChangingMuteState = useRef(false);
     const preservePreHydrationUnmuteRef = useRef(false);
     const adoptedResumeInFlightRef = useRef(false);
@@ -271,16 +273,16 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Adult verification hook
     const { isVerified: isAdultVerified, getAuthHeader } = useAdultVerification();
     useEffect(() => {
-      if (requiresAuth) onAuthRequired?.();
-      if (requiresAuth || discoveredAgeRestricted || denial === 'protected') markAgeRestricted(videoData ?? videoId);
-    }, [requiresAuth, discoveredAgeRestricted, denial, onAuthRequired, videoData, videoId]);
+      if (authRequiredUrl) onAuthRequired?.(authRequiredUrl);
+      if (authRequiredUrl || discoveredUrl || denial === 'protected') markAgeRestricted(videoData ?? videoId);
+    }, [authRequiredUrl, discoveredUrl, denial, onAuthRequired, videoData, videoId]);
     // Keep the latest auth-header generator in a ref. getAuthHeader is keyed on the
     // signer, so a late-resolving signer (e.g. a browser extension that injects after
     // load) hands us a new reference. Reading it through a ref keeps it out of the load
     // effect's dependency array, so resolving auth never aborts an in-flight video load.
     const getAuthHeaderRef = useRef(getAuthHeader);
     getAuthHeaderRef.current = getAuthHeader;
-    const isKnownAgeRestricted = videoData?.ageRestricted === true || playbackAuthRequired || discoveredAgeRestricted;
+    const isKnownAgeRestricted = videoData?.ageRestricted === true || !!retryUrl;
 
     const bunnyParentHash = useMemo(() => {
       if (isKnownAgeRestricted || requiresAuth) return null;
@@ -493,7 +495,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
 
     const { mediaUrl: authenticatedPosterUrl } = useAuthenticatedMediaUrl(poster, {
       enabled: shouldPrepareMedia && !!poster && !requiresAuth && !authCheckPending,
-      ageRestricted: videoData?.ageRestricted === true,
+      ageRestricted: videoData?.ageRestricted === true && !!poster && isDivineMediaOrigin(poster),
     });
     const overlayPosterUrl = authenticatedPosterUrl ||
       (poster && !isProtectedDivineMediaUrl(poster) ? poster : undefined);
@@ -1055,13 +1057,12 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
             setDenial('protected');
             setIsLoading(false);
           } else if (isAdultVerified) {
-            setDiscoveredAgeRestricted(true);
+            setDiscoveredUrl(authProbeUrl);
             setIsLoading(true);
             setDenial(null);
             setAuthRetryCount(prev => prev + 1);
-            setCurrentUrlIndex(0);
           } else {
-            setRequiresAuth(true);
+            setAuthRequiredUrl(authProbeUrl);
             setIsLoading(false);
           }
           return;
@@ -1146,15 +1147,14 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     // Handle age verification completion - retry video load
     const handleAgeVerified = useCallback(() => {
       verboseLog(`[VideoPlayer ${videoId}] Age verified, retrying video load`);
-      setDiscoveredAgeRestricted(true);
-      setRequiresAuth(false);
+      setDiscoveredUrl(authRequiredUrl ?? effectiveHlsUrl ?? allUrls[currentUrlIndex]);
+      setAuthRequiredUrl(undefined);
       setAuthCheckPending(false); // No need to re-check, user just verified
       setIsLoading(true);
       setHasError(false);
       setDenial(null);
       setAuthRetryCount(prev => prev + 1);
-      setCurrentUrlIndex(0);
-    }, [videoId]);
+    }, [videoId, authRequiredUrl, effectiveHlsUrl, allUrls, currentUrlIndex]);
 
     // Handle play/pause state changes
     const handlePlay = () => {
@@ -1597,7 +1597,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         setAuthCheckPending(false);
         if (isAuthRefusal(authResult)) {
           verboseLog(`[VideoPlayer ${videoId}] Auth required (${authResult.status})`);
-          setRequiresAuth(true);
+          setAuthRequiredUrl(urlToCheck);
           setIsLoading(false);
         }
       };
@@ -1732,7 +1732,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                   } else if (isAdultVerified) {
                     setDenial('protected');
                   } else {
-                    setRequiresAuth(true);
+                    setAuthRequiredUrl(failedUrl);
                   }
                   setIsLoading(false);
                   hlsRef.current = null;
@@ -1804,7 +1804,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
           // rejects any malformed auth header with 401 even when the blob is public,
           // so attaching auth optimistically locks users out of public content
           // whenever their signer produces an invalid event (e.g., JWT signer bugs).
-          if (isAdultVerified && isKnownAgeRestricted && !isBunnyPlaybackUrl(currentUrl)) {
+          const needsDirectAuth = videoData?.ageRestricted === true || currentUrl === retryUrl;
+          if (isAdultVerified && needsDirectAuth && isDivineMediaOrigin(currentUrl)) {
             verboseLog(`[VideoPlayer ${videoId}] Fetching MP4 with NIP-98 auth`);
             // The whole clip downloads before the element gets a src, so no `loadstart`
             // holds off next-video warming meanwhile (it may have reopened at the age gate).
@@ -1848,7 +1849,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
                     if (isAdultVerified) {
                       setDenial('protected');
                     } else {
-                      setRequiresAuth(true);
+                      setAuthRequiredUrl(currentUrl);
                     }
                     setIsLoading(false);
                   } else if (currentUrlIndex < allUrls.length - 1) {
@@ -1994,7 +1995,7 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
         }
       };
 
-    }, [effectiveHlsUrl, hlsUrl, leaveRefusedHls, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, needsHlsAuth, shouldPrepareMedia, isBunnySelectionPending, useAdoptedSlot]); // React to HLS URL, fallback, visibility, Bunny selection, adoption fallback, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
+    }, [effectiveHlsUrl, hlsUrl, leaveRefusedHls, currentUrlIndex, allUrls, videoId, requiresAuth, isAdultVerified, authRetryCount, isKnownAgeRestricted, retryUrl, videoData?.ageRestricted, needsHlsAuth, shouldPrepareMedia, isBunnySelectionPending, useAdoptedSlot]); // React to HLS URL, fallback, visibility, Bunny selection, adoption fallback, and auth changes (getAuthHeader is read via ref to avoid restarting loads on signer churn)
 
     // Cleanup on unmount
     useEffect(() => {

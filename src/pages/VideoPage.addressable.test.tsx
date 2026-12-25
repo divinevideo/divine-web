@@ -103,7 +103,7 @@ vi.mock('react-infinite-scroll-component', () => ({
 }));
 vi.mock('@/components/VideoCard', () => ({
   VideoCard: ({ video, shareUrl }: { video: ParsedVideoData; shareUrl?: string }) => (
-    <div data-testid="video-card" data-src={video.videoUrl} data-pubkey={video.pubkey} data-share-url={shareUrl}
+    <div data-testid="video-card" data-src={video.videoUrl} data-cc={video.textTrackContent} data-track={video.textTrackRef} data-pubkey={video.pubkey} data-share-url={shareUrl}
       data-age-restricted={String(requiresAgeVerification(video))} data-media-auth={String(Boolean(video.ageRestricted))} data-warnings={video.contentWarnings?.join(',')}
       data-effective-share-url={shareUrl ?? getVideoShareUrl(video)}>{video.id}</div>
   ),
@@ -455,7 +455,7 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(screen.getAllByTestId('video-card')).toHaveLength(3));
     expect(screen.queryByText(ids[1])).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/video/' + ids[1] + '?source=search&q=clip&index=1&play=compilation&event=' + ids[3]);
+    expect(mockNavigate).toHaveBeenCalledWith('/video/' + ids[1] + '?source=search&q=clip&index=1&play=compilation&event=' + ids[1]);
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + ids[0]));
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
@@ -531,7 +531,7 @@ describe('VideoPage author-named video links', () => {
     const restored = 'https://media.example/restored.mp4';
     const expected = hasMedia ? restored : row.video_url;
     mockSearchVideos.mockResolvedValue({ videos: [
-      { ...row, age_restricted: hasMedia }, { ...row, id: 'e'.repeat(64), d_tag: 'next' },
+      { ...row, age_restricted: hasMedia, text_track_content: 'WEBVTT', text_track_ref: 'track' }, { ...row, id: 'e'.repeat(64), d_tag: 'next' },
     ] });
     mockFetchVideoById.mockResolvedValue({ ...row, video_url: hasMedia ? restored : '', age_restricted: !hasMedia });
     client = renderAt(path);
@@ -539,13 +539,15 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(card).toHaveAttribute('data-src', expected));
     expect(card).toHaveAttribute('data-age-restricted', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
+    expect(card).toHaveAttribute('data-cc', 'WEBVTT');
+    expect(card).toHaveAttribute('data-track', 'track');
     const target = path + '&play=compilation&event=' + id;
     expect(mockNavigate).toHaveBeenCalledWith(target);
     cleanup();
     function Queue() {
       const { state } = useFullscreenFeed();
       const first = state.isOpen && state.videos[0];
-      return first ? <output data-testid="active-clip" data-src={first.videoUrl}>{String(requiresAgeVerification(first))}</output> : null;
+      return first ? <output data-testid="active-clip" data-cc={first.textTrackContent} data-src={first.videoUrl}>{String(requiresAgeVerification(first))}</output> : null;
     }
     render(
       <UnheadProvider head={createHead()}>
@@ -562,6 +564,7 @@ describe('VideoPage author-named video links', () => {
     const playing = await screen.findByTestId('active-clip');
     expect(playing).toHaveAttribute('data-src', expected);
     expect(playing).toHaveTextContent('true');
+    expect(playing).toHaveAttribute('data-cc', 'WEBVTT');
   });
 
   it('checks a cached search hit before playback and recovers after a recorded removal', async () => {
@@ -572,7 +575,7 @@ describe('VideoPage author-named video links', () => {
     };
     const path = '/video/' + id + '?source=search&q=clip';
     mockFetchVideoById.mockResolvedValue(video);
-    mockSearchVideos.mockResolvedValue({ videos: [{ ...video, age_restricted: true }] });
+    mockSearchVideos.mockResolvedValue({ videos: [video] });
     client = renderAt(path);
     await screen.findByText(id);
     await waitFor(() => expect(client?.isFetching()).toBe(0));
@@ -585,7 +588,7 @@ describe('VideoPage author-named video links', () => {
     await act(async () => { reject(Object.assign(new Error('Gone'), { statusCode: 410, videoGone: true })); });
     await screen.findByText('Video not found');
     expect(screen.queryByTestId('video-card')).toBeNull();
-    mockFetchVideoById.mockResolvedValueOnce({ ...video, video_url: '' });
+    mockFetchVideoById.mockResolvedValueOnce({ ...video, video_url: '', age_restricted: true });
     cleanup();
     renderAt(path, client);
     await waitFor(() => expect(client?.isFetching()).toBe(0));
@@ -598,6 +601,9 @@ describe('VideoPage author-named video links', () => {
     expect(restored).toHaveAttribute('data-src', 'https://media.example/restored.mp4');
     expect(restored).toHaveAttribute('data-age-restricted', 'true');
     expect(restored).toHaveAttribute('data-media-auth', 'false');
+    mockFetchVideoById.mockResolvedValue({ ...video, video_url: '' });
+    await act(async () => { await client?.invalidateQueries({ queryKey: ['funnelcake-video', id] }); });
+    expect(screen.getByText(id)).toHaveAttribute('data-src', 'https://media.example/restored.mp4');
   });
 
   it('keeps a 410 through a direct miss even if a stale profile row could match', async () => {
@@ -647,6 +653,16 @@ describe('VideoPage author-named video links', () => {
     await waitFor(() => expect(client?.isFetching()).toBe(0));
     expect(mockQuery).not.toHaveBeenCalled();
     expect(screen.queryByTestId('video-card')).toBeNull();
+  });
+
+  it('hands a relay-only trending queue back to the paginated source', async () => {
+    const first = videoEvent(AUTHOR, 'd'.repeat(64));
+    const second = videoEvent(SQUATTER, 'e'.repeat(64));
+    relayEvents.push(first, second);
+    mockFetchVideoById.mockResolvedValue(null);
+    client = renderAt('/video/' + first.id + '?source=trending');
+    fireEvent.click(await screen.findByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/trending/play#' + first.id);
   });
 
   it('withholds a cached trending replacement until the original warning check finishes', async () => {
