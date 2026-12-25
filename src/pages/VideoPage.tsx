@@ -1295,10 +1295,10 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
       cleanBasePath = '/home';
     }
 
-    // Archive routes stay on the current `/v/` route so exact-event verification,
-    // removal detection, and moderation reconciliation remain active throughout
-    // compilation playback.
-    if (cleanBasePath && !archiveEventId) {
+    // The source queue can still contain the superseded ID. Keep verified
+    // replacements and pinned archives on the detail page's checked queue.
+    const keepDetailQueue = archiveEventId || resolvedRevision;
+    if (cleanBasePath && !keepDetailQueue) {
       const compilationUrl = buildCompilationPlaybackUrl(cleanBasePath, {
         videoId: startVideo?.id,
         extraParams: { sort: effectiveNavigationContext?.sortMode },
@@ -1316,7 +1316,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
     const legacyParams = new URLSearchParams(search);
     legacyParams.set('play', 'compilation');
     if (startVideo?.id) {
-      if (archiveEventId) {
+      if (keepDetailQueue) {
         legacyParams.set('event', startVideo.id);
         legacyParams.delete('video');
       } else {
@@ -1328,6 +1328,7 @@ function VideoPageContent({ context, restorations, videoId, archiveEventId, arch
   }, [
     activeVisibleIndex,
     archiveEventId,
+    resolvedRevision,
     currentVideo,
     effectiveNavigationContext,
     featuredTab?.slug,

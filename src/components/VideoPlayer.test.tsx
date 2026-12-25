@@ -1093,6 +1093,7 @@ describe('VideoPlayer', () => {
         expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
         expect(video).not.toHaveAttribute('poster');
         expect(container.querySelector(posterSelector)).not.toBeInTheDocument();
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('hls-auth-poster');
       });
     });
 
@@ -1273,6 +1274,7 @@ describe('VideoPlayer', () => {
           expect(screen.getByTestId('age-restricted-media-placeholder')).toBeInTheDocument();
         });
         await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(JSON.parse(localStorage.getItem('discovered-age-restricted-video-ids') ?? '[]')).toContain('native-hls-verified-denied');
         expect(checkMediaAuth).toHaveBeenCalledTimes(1);
         expect(screen.queryByText('Failed to load video')).not.toBeInTheDocument();
       } finally {

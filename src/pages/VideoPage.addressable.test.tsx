@@ -454,6 +454,8 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByText(ids[3])).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByTestId('video-card')).toHaveLength(3));
     expect(screen.queryByText(ids[1])).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Play all' }));
+    expect(mockNavigate).toHaveBeenCalledWith('/video/' + ids[1] + '?source=search&q=clip&index=1&play=compilation&event=' + ids[3]);
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
     expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + ids[0]));
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });

@@ -315,7 +315,8 @@ Playback refusals do not turn on poster authentication. With hls.js a verified
 viewer gets one automatic authenticated retry after a refused unsigned
 Divine manifest. Native HLS cannot attach these headers. A refusal records
 the viewer gate in either player layout, even for a verified viewer.
-A matching cached feed slot keeps its neighbours when replaced. Removal
+A matching cached feed slot keeps its neighbours when replaced. Play all
+uses the checked detail queue with an exact event anchor. Removal
 releases the registered fullscreen queue and closes the replacement.
 Stop at the first match, with a four-second deadline. A 410 on either bare-ID lookup
 suppresses the stale event and its relay fallback through later misses

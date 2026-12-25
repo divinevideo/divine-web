@@ -262,8 +262,8 @@ export const VideoPlayer = forwardRef<HTMLVideoElement, VideoPlayerProps>(
     const { isVerified: isAdultVerified, getAuthHeader } = useAdultVerification();
     useEffect(() => {
       if (requiresAuth) onAuthRequired?.();
-      if (requiresAuth || discoveredAgeRestricted) markAgeRestricted(videoData ?? videoId);
-    }, [requiresAuth, discoveredAgeRestricted, onAuthRequired, videoData, videoId]);
+      if (requiresAuth || discoveredAgeRestricted || authDeniedAfterVerification) markAgeRestricted(videoData ?? videoId);
+    }, [requiresAuth, discoveredAgeRestricted, authDeniedAfterVerification, onAuthRequired, videoData, videoId]);
     // Keep the latest auth-header generator in a ref. getAuthHeader is keyed on the
     // signer, so a late-resolving signer (e.g. a browser extension that injects after
     // load) hands us a new reference. Reading it through a ref keeps it out of the load
