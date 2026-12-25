@@ -59,7 +59,11 @@ function getNavigationIndex(video: ParsedVideoData, fallbackIndex: number): numb
   return typeof navigationIndex === 'number' ? navigationIndex : fallbackIndex;
 }
 
-type VideoRestrictions = Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'inheritedAgeRestriction' | 'contentWarnings'>;
+type ProtectedMedia = Pick<ParsedVideoData, 'id' | 'videoUrl'>;
+type VideoRestrictions = Pick<ParsedVideoData, 'id' | 'pubkey' | 'kind' | 'vineId' | 'ageRestricted' | 'inheritedAgeRestriction' | 'contentWarnings'> & {
+  videoUrl?: string;
+  protectedMedia?: ProtectedMedia[];
+};
 
 function isSameVideoOrAddress(a: VideoRestrictions, b: VideoRestrictions): boolean {
   return a.id === b.id || videoAddress(a) === videoAddress(b);
@@ -70,15 +74,20 @@ function mergeKnownRestrictions(
   known?: VideoRestrictions,
 ): ParsedVideoData {
   if (!known || !isSameVideoOrAddress(video, known)) return video;
-  const inheritGate = !video.ageRestricted && !video.inheritedAgeRestriction
+  const sameMedia = (media: { id: string; videoUrl?: string }) =>
+    !!video.videoUrl && video.id === media.id && video.videoUrl === media.videoUrl;
+  const restoreAuth = !video.ageRestricted && ((known.ageRestricted && sameMedia(known))
+    || known.protectedMedia?.some(sameMedia));
+  const inheritGate = !restoreAuth && !video.ageRestricted && !video.inheritedAgeRestriction
     && (known.ageRestricted || known.inheritedAgeRestriction);
   const mergedWarnings = known.contentWarnings?.length
     ? Array.from(new Set([...(video.contentWarnings ?? []), ...known.contentWarnings]))
     : video.contentWarnings;
   const warningsChanged = (mergedWarnings?.length ?? 0) !== (video.contentWarnings?.length ?? 0);
-  if (!inheritGate && !warningsChanged) return video;
+  if (!restoreAuth && !inheritGate && !warningsChanged) return video;
   return {
     ...video,
+    ...(restoreAuth ? { ageRestricted: true } : {}),
     ...(inheritGate ? { inheritedAgeRestriction: true } : {}),
     ...(mergedWarnings?.length ? { contentWarnings: mergedWarnings } : {}),
   };
@@ -104,7 +113,14 @@ function useRouteRestrictions({ video, previous, revision, context, rows }: {
       const known = restrictions.get(address)
         ?? client.getQueryData<VideoRestrictions>(['video-route-restrictions', address]);
       const { id, pubkey, kind, vineId, ageRestricted, inheritedAgeRestriction, contentWarnings } = mergeKnownRestrictions(item, known);
-      restrictions.set(address, { id, pubkey, kind, vineId, ageRestricted, inheritedAgeRestriction, contentWarnings });
+      // Multiple revisions can share the viewer gate. Keep the exact media
+      // pairs separately so another revision cannot erase or acquire auth.
+      let protectedMedia = known?.protectedMedia;
+      if (item.ageRestricted && item.videoUrl
+        && !protectedMedia?.some(media => media.id === id && media.videoUrl === item.videoUrl)) {
+        protectedMedia = [...(protectedMedia ?? []), { id, videoUrl: item.videoUrl }];
+      }
+      restrictions.set(address, { id, pubkey, kind, vineId, ageRestricted, inheritedAgeRestriction, contentWarnings, protectedMedia });
     }
     return restrictions;
   }, [client, context, previous, revision, rows, video]);

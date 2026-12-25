@@ -856,6 +856,19 @@ describe('VideoCard', () => {
     expect(screen.queryByText('Log in to view')).not.toBeInTheDocument();
   });
 
+  it('covers a revealed card again when its warnings expand', () => {
+    const video = makeVideo({ contentWarnings: ['spoiler'] });
+    const view = render(<VideoCard video={video} mode="thumbnail" />);
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
+    view.rerender(<VideoCard video={{ ...video, contentWarnings: ['spoiler', 'flashing-lights'] }} mode="thumbnail" />);
+    expect(screen.queryByTestId('thumbnail-player')).not.toBeInTheDocument();
+    expect(screen.getByText('Flashing lights')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'View anyway' }));
+    view.rerender(<VideoCard video={{ ...video, contentWarnings: ['flashing-lights', 'spoiler'] }} mode="thumbnail" />);
+    expect(screen.getByTestId('thumbnail-player')).toBeInTheDocument();
+  });
+
   it('covers a flashing-lights card until the viewer chooses to view it', () => {
     render(<VideoCard video={makeVideo({ contentWarnings: ['flashing-lights'] })} mode="thumbnail" />);
 

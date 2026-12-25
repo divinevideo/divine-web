@@ -38,6 +38,12 @@ export const CONTENT_WARNING_LABELS = [
 
 export type ContentWarningLabel = typeof CONTENT_WARNING_LABELS[number];
 
+// A reveal applies only to the labels the viewer saw, regardless of order.
+export function contentWarningRevealKey(video: Pick<ParsedVideoData, 'id' | 'contentWarnings'>): string | null {
+  if (!video.contentWarnings?.length) return null;
+  return JSON.stringify([video.id, [...new Set(video.contentWarnings)].sort()]);
+}
+
 const KNOWN_LABELS: ReadonlySet<string> = new Set(CONTENT_WARNING_LABELS);
 
 /** Moderation spellings other clients use, resolved as `ContentLabel.fromValue` does. */

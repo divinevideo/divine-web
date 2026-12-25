@@ -186,6 +186,22 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByTestId('video-card')).toHaveAttribute('data-age-restricted', 'true');
   });
 
+  it.each([true, false])('retains media authentication only for the same event and URL (%s)', async sameUrl => {
+    const video = {
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/protected.mp4',
+    };
+    mockFetchVideoById.mockResolvedValueOnce({ ...video, age_restricted: true })
+      .mockResolvedValueOnce({ ...video, video_url: sameUrl ? video.video_url : 'https://media.example/other.mp4' });
+    client = renderAt('/video/' + video.id);
+    expect(await screen.findByTestId('video-card')).toHaveAttribute('data-media-auth', 'true');
+    cleanup();
+    renderAt('/video/' + nip19.noteEncode(video.id), client);
+    const card = await screen.findByTestId('video-card');
+    expect(card).toHaveAttribute('data-age-restricted', 'true');
+    expect(card).toHaveAttribute('data-media-auth', String(sameUrl));
+  });
+
   it.each(['address', 'exact'])('carries the gate to a shared %s link in the same session', async type => {
     const oldId = 'd'.repeat(64);
     const current = {

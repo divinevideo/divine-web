@@ -56,7 +56,7 @@ import { debugLog } from '@/lib/debug';
 import { useLoginDialog } from '@/contexts/LoginDialogContext';
 import { AgeRestrictedMediaPlaceholder } from '@/components/AgeRestrictedMediaPlaceholder';
 import { ContentWarningOverlay } from '@/components/ContentWarningOverlay';
-import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
+import { contentWarningRevealKey, getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useValidatedProfileLinkPath } from '@/hooks/useValidatedProfileLinkPath';
 import { LazyOverlay } from '@/components/LazyOverlay';
 import { prefetchWhenIdle } from '@/lib/prefetchWhenIdle';
@@ -400,7 +400,8 @@ export function VideoCard({
   const date = new Date(timestamp * 1000);
   const isAgeGated = requiresAgeVerification(video) && (!currentUser || !isAdultVerified);
   // Nothing behind a content warning loads or plays until the viewer reveals it.
-  const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
+  const warningKey = contentWarningRevealKey(video);
+  const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;
   const isMediaCovered = isAgeGated || showContentWarning;
 
   useEffect(() => {
@@ -752,7 +753,7 @@ export function VideoCard({
                 <ContentWarningOverlay
                   labels={video.contentWarnings ?? []}
                   thumbnailUrl={getContentWarningBackdropUrl(video)}
-                  onReveal={() => setRevealedWarningsFor(video.id)}
+                  onReveal={() => setRevealedWarningsFor(warningKey)}
                 />
               ) : !isPlaying ? (
                 <ThumbnailPlayer

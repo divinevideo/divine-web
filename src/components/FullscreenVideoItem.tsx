@@ -27,7 +27,7 @@ import { useMuteItem } from '@/hooks/useModeration';
 import { useDeleteVideo } from '@/hooks/useDeleteVideo';
 import { useIsOwnVideo } from '@/hooks/useIsOwnVideo';
 import { useAdultVerification } from '@/hooks/useAdultVerification';
-import { getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
+import { contentWarningRevealKey, getContentWarningBackdropUrl, requiresAgeVerification } from '@/lib/contentWarnings';
 import { useToast } from '@/hooks/useToast';
 import { enhanceAuthorData } from '@/lib/generateProfile';
 import { genUserName } from '@/lib/genUserName';
@@ -108,7 +108,8 @@ export function FullscreenVideoItem({
   const [revealedWarningsFor, setRevealedWarningsFor] = useState<string | null>(null);
   const isAgeGated = requiresAgeVerification(video) && !isAdultVerified;
   // Nothing behind a content warning loads or plays until the viewer reveals it.
-  const showContentWarning = !isAgeGated && !!video.contentWarnings?.length && revealedWarningsFor !== video.id;
+  const warningKey = contentWarningRevealKey(video);
+  const showContentWarning = !isAgeGated && warningKey !== null && revealedWarningsFor !== warningKey;
   const isMediaCovered = isAgeGated || showContentWarning;
   // Subscribe to bandwidth tier changes for adaptive HLS quality
   const _bandwidthTier = useBandwidthTier();
@@ -351,7 +352,7 @@ export function FullscreenVideoItem({
               <ContentWarningOverlay
                 labels={video.contentWarnings ?? []}
                 thumbnailUrl={getContentWarningBackdropUrl(video)}
-                onReveal={() => setRevealedWarningsFor(video.id)}
+                onReveal={() => setRevealedWarningsFor(warningKey)}
               />
             )}
           </div>

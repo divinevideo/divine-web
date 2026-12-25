@@ -133,7 +133,11 @@ const video = {
 } as unknown as ParsedVideoData;
 
 function renderItem(prefix?: ReactNode, overrides?: Partial<ParsedVideoData>) {
-  return render(
+  return render(itemElement(prefix, overrides));
+}
+
+function itemElement(prefix?: ReactNode, overrides?: Partial<ParsedVideoData>) {
+  return (
     <>
       {prefix}
       <FullscreenVideoItem
@@ -308,6 +312,16 @@ describe('FullscreenVideoItem tap-to-pause', () => {
 });
 
 describe('FullscreenVideoItem content warnings', () => {
+  it('covers a revealed fullscreen clip again when its warnings expand', () => {
+    authMocks.useAdultVerification.mockReturnValue({ isVerified: true });
+    const view = renderItem(undefined, { contentWarnings: ['spoiler'] });
+    fireEvent.click(screen.getByText('contentWarningOverlay.viewAnyway'));
+    expect(screen.getByTestId('vp-video-1')).toBeInTheDocument();
+    view.rerender(itemElement(undefined, { contentWarnings: ['spoiler', 'flashing-lights'] }));
+    expect(screen.queryByTestId('vp-video-1')).not.toBeInTheDocument();
+    expect(screen.getByText('contentWarningOverlay.labels.flashingLights')).toBeInTheDocument();
+  });
+
   it('keeps a flashing-lights video from loading until the viewer chooses to see it', () => {
     renderItem(undefined, { contentWarnings: ['flashing-lights'] });
 

@@ -310,6 +310,9 @@ If verification fails, a matching relay clip still inherits the current flags.
 A restriction from another revision keeps the adult viewer gate in place
 without enabling authenticated requests for the replacement’s media.
 The grid, player, series thumbnails and prefetch checks respect that gate.
+Remember media authentication only for the exact event ID and video URL.
+Inline and fullscreen reveals apply to the same event and warning set.
+A newly discovered warning covers the player again.
 Fastly and Cloudflare omit media from HTML, previews and
 embeds for bare hex responses matching neither the event ID nor the d tag.
 Those embeds show a Watch on Divine link to the player that checks the
