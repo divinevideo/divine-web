@@ -44,6 +44,7 @@ function hasDirectMedia(video: ParsedVideoData, tags?: string[][], revision = fa
   const isVideoMime = (value: string) => {
     const mime = value.split(';', 1)[0].trim().toLowerCase();
     return mime.startsWith('video/') || /^application\/(?:vnd\.apple\.|x-)?mpegurl$/.test(mime)
+      || (!revision && /^audio\/(?:x-)?mpegurl$/.test(mime))
       || (!revision && explicitUrl && mime === 'application/octet-stream')
       || (gif && mime === 'image/gif');
   };

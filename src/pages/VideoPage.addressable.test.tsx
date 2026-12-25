@@ -392,6 +392,40 @@ describe('VideoPage author-named video links', () => {
     expect(screen.getAllByTestId('video-card')).toHaveLength(1);
   });
 
+  it('applies the feed mute list in Play all before advancing to the next clip', async () => {
+    viewer.user = { pubkey: '1'.repeat(64) };
+    const first = {
+      id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/first.mp4',
+    };
+    const muted = { ...first, id: 'e'.repeat(64), d_tag: 'muted', content: 'A spoiler here' };
+    const next = { ...first, id: 'f'.repeat(64), d_tag: 'next' };
+    mockFetchVideoById.mockResolvedValue(first);
+    mockSearchVideos.mockResolvedValue({ videos: [first, muted, next] });
+    client = new QueryClient();
+    client.setQueryData(['mute-list', viewer.user.pubkey], [{ type: 'word', value: 'spoiler' }]);
+    renderAt('/video/' + first.id + '?source=hashtag&hashtag=clip&play=compilation&event=' + first.id, client);
+    await screen.findByText(next.id);
+    expect(screen.queryByText(muted.id)).toBeNull();
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + next.id)));
+  });
+
+  it.each(['hot', 'top'])('keeps the selected Trending sort in the checked queue (%s)', async sort => {
+    const first = videoEvent(AUTHOR, 'd'.repeat(64));
+    const hot = videoEvent(SQUATTER, 'e'.repeat(64));
+    const top = videoEvent(SQUATTER, 'f'.repeat(64));
+    mockQuery.mockImplementation(async ([filter]) => [first, filter.search === 'sort:top' ? top : hot]);
+    mockFetchVideoById.mockResolvedValue({
+      id: first.id, pubkey: AUTHOR, kind: 34236, created_at: first.created_at,
+      d_tag: SHARED_D_TAG, video_url: 'https://media.example/checked.mp4',
+    });
+    client = renderAt('/video/' + first.id + '?source=trending&sort=' + sort + '&play=compilation&event=' + first.id);
+    expect(await screen.findByText(first.id)).toHaveAttribute('data-src', 'https://media.example/checked.mp4');
+    await screen.findByText(sort === 'top' ? top.id : hot.id);
+    expect(screen.queryByText(sort === 'top' ? hot.id : top.id)).toBeNull();
+  });
+
   it.each(['removed', 'corrected', 'revision'])('honours an earlier direct check for a Play all neighbour (%s)', async mode => {
     const first = {
       id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
@@ -885,7 +919,7 @@ describe('VideoPage author-named video links', () => {
     expect(screen.getByText(id)).toHaveAttribute('data-src', 'https://media.example/restored.mp4');
   });
 
-  it.each([['stream', 'video/mp4'], ['clip.ogv', 'video/ogg']])('plays an exact event with a declared %s URL', async (path, mime) => {
+  it.each([['stream', 'video/mp4'], ['clip.ogv', 'video/ogg'], ['legacy.m3u8', 'audio/mpegurl'], ['stream.m3u8', 'audio/x-mpegurl']])('plays an exact event with a declared %s URL', async (path, mime) => {
     const id = 'd'.repeat(64);
     const url = 'https://media.example/' + path;
     mockFetchVideoById.mockResolvedValue({

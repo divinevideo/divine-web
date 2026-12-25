@@ -16,6 +16,10 @@ const { videos, mounts } = vi.hoisted(() => ({
   })),
   mounts: [] as string[],
 }));
+vi.mock('@/hooks/useModeration', () => {
+  const checkContent = () => ({ shouldFilter: false });
+  return { useContentModeration: () => ({ checkContent }) };
+});
 vi.mock('@unhead/react', () => ({ useSeoMeta: vi.fn(), useHead: vi.fn() }));
 vi.mock('@/hooks/useDivineSession', () => ({ useDivineSession: () => ({ session: { token: 'test-hosted-session' } }) }));
 vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => vi.fn() }));

@@ -115,6 +115,9 @@ export function useVideoNavigation(videoId: string, options: UseVideoNavigationO
   const hasFeedContext = Boolean(feedTypeForWebSocket && !isPeopleListContext && !isVideoListContext && !isRestorationsContext);
   const { data: feedVideos, isLoading: feedVideosLoading } = useVideoEvents({
     feedType: feedTypeForWebSocket,
+    ...(context?.sortMode && context.sortMode !== 'relevance'
+      && ['hot', 'top', 'rising', 'controversial', 'classic'].includes(context.sortMode)
+      && { sortMode: context.sortMode }),
     hashtag: context?.hashtag,
     pubkey: context?.pubkey,
     limit: 50,

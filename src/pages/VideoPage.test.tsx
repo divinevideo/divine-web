@@ -52,6 +52,10 @@ const { publishAsyncMock, currentUser } = vi.hoisted(() => ({
   currentUser: { value: null as { pubkey: string } | null },
 }));
 
+vi.mock('@/hooks/useModeration', () => {
+  const checkContent = () => ({ shouldFilter: false });
+  return { useContentModeration: () => ({ checkContent }) };
+});
 vi.mock('@unhead/react', () => ({
   useSeoMeta: vi.fn(),
   useHead: vi.fn(),

@@ -20,6 +20,7 @@ import { useAppContext } from '@/hooks/useAppContext';
 import { useInfiniteVideosFunnelcake } from '@/hooks/useInfiniteVideosFunnelcake';
 import { useRecentRestorations } from '@/hooks/useRecentRestorations';
 import { useVideoByIdFunnelcake } from '@/hooks/useVideoByIdFunnelcake';
+import { useContentModeration } from '@/hooks/useModeration';
 import { hasDiscoveredGate, useAgeRestrictedPreference, useDiscoveredAgeRestrictedIds } from '@/hooks/useAgeRestrictedPreference';
 import { useAuthor } from '@/hooks/useAuthor';
 import { useBatchedVideoInteractions } from '@/hooks/useBatchedVideoInteractions';
@@ -340,7 +341,12 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
     [navigationTarget],
   );
   const navigate = useSubdomainNavigate();
-  const { shouldHideVideo } = useAgeRestrictedPreference();
+  const { shouldHideVideo: hiddenByAge } = useAgeRestrictedPreference();
+  const { checkContent } = useContentModeration();
+  const shouldHideVideo = useCallback((video: ParsedVideoData) =>
+    hiddenByAge(video) || checkContent({
+      pubkey: video.pubkey, eventId: video.id, hashtags: video.hashtags, text: video.content,
+    }).shouldFilter, [checkContent, hiddenByAge]);
   const isVideoVisible = useCallback((video: ParsedVideoData) => isRouteVideo(video) || !shouldHideVideo(video), [isRouteVideo, shouldHideVideo]);
   const excludePinnedDuplicateRef = useRef<((video: ParsedVideoData) => boolean) | null>(null);
   const isContextPageVideoVisible = useCallback(
@@ -853,8 +859,8 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
   }, [visibleVideos]);
 
   const prefetchVideos = useMemo(() => videos?.filter((video, index) =>
-    (resolvedRevision && index === currentIndex) || isVideoVisible(video)) ?? [],
-  [videos, resolvedRevision, currentIndex, isVideoVisible]);
+    index === currentIndex || !shouldHideVideo(video)) ?? [],
+  [videos, currentIndex, shouldHideVideo]);
 
   const hasMoreToShow = maxRendered < (videos?.length || 0);
   const hiddenRowsInWindow = visibleVideos.length < Math.min(maxRendered, videos?.length || 0);

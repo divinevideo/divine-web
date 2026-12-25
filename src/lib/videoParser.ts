@@ -41,7 +41,7 @@ export function getPrimaryHlsUrl({ videoUrl, hlsUrl }: Pick<ParsedVideoData, 'vi
   return hlsUrl === videoUrl || isHlsVideoUrl(videoUrl) ? videoUrl : undefined;
 }
 
-const HLS_MIME = /^application\/(?:vnd\.apple\.|x-)?mpegurl(?:;|$)/i;
+const HLS_MIME = /^(?:application\/(?:vnd\.apple\.|x-)?|audio\/(?:x-)?)mpegurl(?:;|$)/i;
 
 /**
  * Parse imeta tag to extract video metadata
@@ -145,7 +145,7 @@ export function parseImetaTag(tag: string[]): VideoMetadata | null {
     }
   }
 
-  if (!metadata.url || metadata.mimeType?.toLowerCase().startsWith('audio/')) return null;
+  if (!metadata.url || (metadata.mimeType?.toLowerCase().startsWith('audio/') && !HLS_MIME.test(metadata.mimeType))) return null;
   if (isHlsVideoUrl(metadata.url) || HLS_MIME.test(metadata.mimeType ?? '')) {
     metadata.hlsUrl = metadata.url;
   }
