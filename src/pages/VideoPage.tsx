@@ -905,8 +905,9 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
   useEffect(() => {
     if (!id || funnelcakeLoading || resolvedRevision || isRequestedVideoRemoved) return;
 
-    const usingWebsocketFallback = (!funnelcakeVideo && !!wsVideo) || (!funnelcakeVideos && !!wsVideos?.length);
-    if (!usingWebsocketFallback) return;
+    // Play all can fetch relay neighbours after REST supplied the clip.
+    // Disabled relay queries may also retain that queue after fullscreen closes.
+    if (funnelcakeVideo || (!wsVideo && !wsVideos?.length)) return;
 
     const reason = funnelcakeError?.message || 'REST returned no matching video';
     const fallbackKey = `VideoPage|${id}|${profileContextPubkey ?? ''}|${context?.hashtag ?? ''}|${reason}`;
@@ -934,7 +935,6 @@ function VideoPageContent({ context, discoveryFeed, restorations, videoId, archi
     isRequestedVideoRemoved,
     funnelcakeLoading,
     funnelcakeVideo,
-    funnelcakeVideos,
     id,
     wsVideo,
     wsVideos,

@@ -480,8 +480,7 @@ export function useVideoByIdFunnelcake(options: UseVideoByIdOptions): UseVideoBy
       const response = await fetchUserVideos(funnelcakeUrl, pubkey, {
         limit: NAVIGATION_WINDOW_SIZE,
         offset: Number(pageParam),
-        sort: sortMode === 'relevance' ? 'recent' : sourceSort,
-        ...archiveFilter,
+        sort: sortMode === 'top' ? 'loops' : 'recent',
         signal,
       });
 

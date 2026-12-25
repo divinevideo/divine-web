@@ -87,7 +87,8 @@ vi.mock('@/hooks/useFollowList', () => ({ useFollowList: () => ({ data: [] }) })
 vi.mock('@/hooks/usePeopleLists', () => ({ usePeopleList: () => ({ data: null, isLoading: false }) }));
 const peopleList = vi.hoisted(() => ({ data: null as null | { pages: { videos: ParsedVideoData[] }[] }, isLoading: false }));
 vi.mock('@/hooks/usePeopleListVideos', () => ({ usePeopleListVideos: () => peopleList }));
-vi.mock('@/lib/funnelcakeFallbackReporting', () => ({ reportFunnelcakeFallback: vi.fn() }));
+const reportFallback = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/funnelcakeFallbackReporting', () => ({ reportFunnelcakeFallback: reportFallback }));
 vi.mock('@/hooks/useSubdomainNavigate', () => ({ useSubdomainNavigate: () => mockNavigate }));
 vi.mock('@/hooks/useAuthor', () => ({ useAuthor: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useBatchedVideoInteractions', () => ({ useBatchedVideoInteractions: () => ({ interactions: new Map() }) }));
@@ -158,6 +159,7 @@ describe('VideoPage author-named video links', () => {
     mockRecommendations.mockReset();
     peopleList.data = null;
     relayEvents.length = 0;
+    reportFallback.mockClear();
     mockFetchVideoById.mockReset();
     mockFetchUserVideos.mockReset().mockResolvedValue({ videos: [] });
     mockSearchVideos.mockReset().mockResolvedValue({ videos: [] });
@@ -424,6 +426,19 @@ describe('VideoPage author-named video links', () => {
     expect(await screen.findByText(first.id)).toHaveAttribute('data-src', 'https://media.example/checked.mp4');
     await screen.findByText(sort === 'top' ? top.id : hot.id);
     expect(screen.queryByText(sort === 'top' ? hot.id : top.id)).toBeNull();
+    expect(reportFallback).not.toHaveBeenCalled();
+  });
+
+  it('reports a genuine direct miss when the relay supplies the selected clip', async () => {
+    const first = videoEvent(AUTHOR, 'd'.repeat(64));
+    relayEvents.push(first, videoEvent(SQUATTER, 'e'.repeat(64)));
+    mockFetchVideoById.mockResolvedValue(null);
+    client = renderAt('/video/' + first.id + '?source=trending&play=compilation&event=' + first.id);
+    await screen.findByText(first.id);
+    await waitFor(() => expect(reportFallback).toHaveBeenCalledTimes(1));
+    expect(reportFallback).toHaveBeenCalledWith(expect.objectContaining({
+      source: 'VideoPage', reason: 'REST returned no matching video',
+    }));
   });
 
   it.each(['removed', 'corrected', 'revision'])('honours an earlier direct check for a Play all neighbour (%s)', async mode => {
@@ -454,29 +469,31 @@ describe('VideoPage author-named video links', () => {
     expect(mockFetchVideoById).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['hashtag', 'profile'])('preserves the source sort and Classic successor in Play all (%s)', async source => {
+  it.each(['hashtag', 'profile'])('preserves the source sort and successor in Play all (%s)', async source => {
     const first = {
       id: 'd'.repeat(64), pubkey: AUTHOR, kind: 34236, created_at: 1_700_000_000,
       d_tag: SHARED_D_TAG, video_url: 'https://media.example/first.mp4',
     };
     const native = { ...first, id: 'e'.repeat(64), d_tag: 'native' };
-    const classic = { ...first, id: 'f'.repeat(64), d_tag: 'archive' };
+    const next = { ...first, id: 'f'.repeat(64), d_tag: 'archive' };
     mockFetchVideoById.mockResolvedValue(first);
     const results = (options: { sort?: string; classic?: boolean; platform?: string }) => ({
-      videos: [first, options.sort === 'loops' && options.classic && options.platform === 'vine' ? classic : native],
+      videos: [first, options.sort === 'loops' && options.classic && options.platform === 'vine' ? next : native],
     });
     mockSearchVideos.mockImplementation((_url, options) => results(options));
-    mockFetchUserVideos.mockImplementation((_url, _author, options) => results(options));
+    mockFetchUserVideos.mockImplementation((_url, _author, options) => ({
+      videos: [first, options.sort === 'loops' ? next : native],
+    }));
     const params = source === 'hashtag' ? 'hashtag&hashtag=clip' : 'profile&pubkey=' + AUTHOR;
     const path = '/video/' + first.id + '?source=' + params + '&play=compilation&event=' + first.id;
-    client = renderAt(path + '&sort=top');
+    client = renderAt(source === 'hashtag' ? path + '&sort=top' : path);
     await screen.findByText(native.id);
     cleanup();
-    renderAt(path + '&sort=classic', client);
-    await screen.findByText(classic.id);
+    renderAt(path + (source === 'hashtag' ? '&sort=classic' : '&sort=top'), client);
+    await screen.findByText(next.id);
     expect(screen.queryByText(native.id)).toBeNull();
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + classic.id)));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(expect.stringContaining('/video/' + next.id)));
   });
 
   it.each(['cold', 'warm', 'relay'])('holds an exact Play all anchor to the event despite a tag collision (%s)', async state => {
